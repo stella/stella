@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 
 import type { env } from "@/api/env";
-import { readDeploymentFlag } from "@/api/env-feature-access";
+import { readDeploymentFlag } from "@/api/lib/feature-access/deployment-flag-binding";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
 /**
@@ -38,7 +38,6 @@ const LOCAL_DEV_ACCESS_BY_FLAG = {
   FEATURE_CITATION_CHECK: LOCAL_DEV_ACCESS.followsFlag,
   FEATURE_CONFIGURED_ACCESS: LOCAL_DEV_ACCESS.followsFlag,
   FEATURE_CONFLICT_CHECK: LOCAL_DEV_ACCESS.followsFlag,
-  FEATURE_ENTERPRISE_SSO: LOCAL_DEV_ACCESS.followsFlag,
   FEATURE_FILE_USAGE_LIMITS: LOCAL_DEV_ACCESS.followsFlag,
   FEATURE_FREE_TIER: LOCAL_DEV_ACCESS.followsFlag,
   FEATURE_GOVERNED_WORKFLOW: LOCAL_DEV_ACCESS.open,

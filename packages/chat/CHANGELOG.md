@@ -1,5 +1,27 @@
 # @stll/chat
 
+## 0.6.19
+
+### Patch Changes
+
+- [#9789](https://github.com/stella/stella/pull/9789) [`57eceda`](https://github.com/stella/stella/commit/57eceda60d569fde1f5f3ae382275e6292ee4470) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@tanstack/ai-client` 1.2.1.
+- Updated dependencies [[`f1737ec`](https://github.com/stella/stella/commit/f1737ec93e2e707379cfd2724c781b6cb159e787)]:
+  - @stll/ui@0.93.0
+
+## 0.6.18
+
+### Patch Changes
+
+- Updated dependencies [[`164c5dc`](https://github.com/stella/stella/commit/164c5dcfd507aee3a45bfe4ee85299403e00eaae), [`684c8e0`](https://github.com/stella/stella/commit/684c8e0f7f5398b728ee4822ab130bc02027f37f)]:
+  - @stll/ui@0.92.0
+
+## 0.6.17
+
+### Patch Changes
+
+- Updated dependencies [[`3762bf8`](https://github.com/stella/stella/commit/3762bf8c0652749952f215af3e86010237338984), [`2c8afcc`](https://github.com/stella/stella/commit/2c8afccef1e41d1829a69a75575615329137f564), [`8b35843`](https://github.com/stella/stella/commit/8b3584382e97b6a3c4c80436f849d42eb9384740), [`98bdc5c`](https://github.com/stella/stella/commit/98bdc5c5baa038b6f1bcdfca24e38038f4bee0e5), [`7655d51`](https://github.com/stella/stella/commit/7655d51a49597eecd510b5b212ce8ab8bc88cc61)]:
+  - @stll/ui@0.91.0
+
 ## 0.6.16
 
 ### Patch Changes

@@ -58,6 +58,7 @@ export const DOC_SOURCES = {
       "@tanstack/charts",
       "@tanstack/devtools-vite",
       "@tanstack/eslint-plugin-router",
+      "@tanstack/hotkeys",
       "@tanstack/react-devtools",
       "@tanstack/react-form",
       "@tanstack/react-hotkeys",
@@ -733,11 +734,11 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
   noLlmsTxt,
 ).concat(
   {
-    checkedAt: "2026-11-04T00:00:00.000Z",
-    dependency: "date-holidays",
+    checkedAt: "2026-11-30T00:00:00.000Z",
+    dependency: "samlify",
     explanation:
-      "https://raw.githubusercontent.com/commenthol/date-holidays/master/llms.txt and https://commenthol.github.io/date-holidays/llms.txt return 404. Use the official API documentation in https://github.com/commenthol/date-holidays#api directly.",
-    expiresAt: "2026-12-04T00:00:00.000Z",
+      "https://samlify.js.org/llms.txt and https://raw.githubusercontent.com/tngan/samlify/master/llms.txt return 404. Use the documentation at https://samlify.js.org and the type declarations in the package directly.",
+    expiresAt: "2026-12-30T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
@@ -764,7 +765,6 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     "prosemirror-dropcursor",
     "prosemirror-gapcursor",
     "prosemirror-history",
-    "prosemirror-inputrules",
     "prosemirror-keymap",
     "prosemirror-model",
     "prosemirror-state",

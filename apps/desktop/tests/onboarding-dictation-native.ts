@@ -3,6 +3,7 @@ import { panic } from "better-result";
 
 import type { OnboardingSnapshot } from "../src/onboarding/onboarding-types";
 import type { DictationSnapshot } from "../src/onboarding/use-dictation";
+import { isCustomWords } from "../src/shared/custom-words";
 import type { PermissionsSnapshot } from "../src/shared/permissions";
 
 /**
@@ -12,15 +13,20 @@ import type { PermissionsSnapshot } from "../src/shared/permissions";
  */
 
 export const DICTATION_OFF = {
-  available: true,
+  access: "available",
   cleanup: true,
-  cloudAvailable: false,
+  cloudAccess: "unavailable",
   cloudModel: null,
   customWords: [],
   destination: "local",
   enabled: false,
   failure: null,
   holdKey: "combination",
+  instructionPhrases: {
+    builtIn: ["pokyn k úpravě", "cleanup instruction"],
+    mode: "builtIn",
+  },
+  keyMode: "holdOrLock",
   keys: { code: "Space", modifiers: ["control", "alt"] },
   model: { status: "missing" },
   modelBytes: 740_363_168,
@@ -28,7 +34,13 @@ export const DICTATION_OFF = {
   shareTextBeforeCursor: false,
   shareWindowTitle: false,
   shortcutTaken: false,
+  stopPhrases: {
+    builtIn: ["konec diktátu", "end dictation", "stop dictation"],
+    mode: "builtIn",
+  },
   textBeforeCursorAvailable: true,
+  learnFromEdits: "off",
+  learnFromEditsSeconds: 30,
 } satisfies DictationSnapshot;
 
 export const DICTATION_STEP = {
@@ -92,7 +104,7 @@ const CLOUD_MODELS = {
 
 export type NativeSide = {
   /** The dictation snapshot, or what a native side without it answers. */
-  dictation: DictationSnapshot | { available: false };
+  dictation: DictationSnapshot | { access: "unavailable" };
   /** While set, reading the dictation snapshot fails. */
   dictationUnreadable: boolean;
   onboarding: OnboardingSnapshot;
@@ -135,9 +147,15 @@ const changed = (
       return { ...dictation, shareWindowTitle: enabledArgument(args) };
     case "dictation_set_share_text_before_cursor":
       return { ...dictation, shareTextBeforeCursor: enabledArgument(args) };
+    case "dictation_set_learn_from_edits": {
+      const choice = argument(args, "choice");
+      return choice === "on" || choice === "off"
+        ? { ...dictation, learnFromEdits: choice }
+        : panic("unknown learn-from-edits choice");
+    }
     case "dictation_set_destination": {
       const destination = argument(args, "destination");
-      if (destination === "cloud" && !dictation.cloudAvailable) {
+      if (destination === "cloud" && dictation.cloudAccess !== "available") {
         return panic("stella AI transcription is not available");
       }
       return destination === "cloud" || destination === "local"
@@ -152,8 +170,7 @@ const changed = (
     }
     case "dictation_set_custom_words": {
       const words = argument(args, "words");
-      return Array.isArray(words) &&
-        words.every((word) => typeof word === "string")
+      return isCustomWords(words)
         ? { ...dictation, customWords: words }
         : panic("unknown words");
     }

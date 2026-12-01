@@ -493,7 +493,7 @@ describe("account erasure spans every organization", () => {
         tx: raw,
         scope: { type: "account" },
         userId: brandPersistedUserId(ids.userA1),
-        actorUserId: brandPersistedUserId(ids.userA1),
+        actor: { type: "user", userId: brandPersistedUserId(ids.userA1) },
       });
 
       expect(

@@ -27,6 +27,7 @@ import {
   INVOICE_ATTACHMENT,
   INVOICE_BILLING_PURPOSE,
   INVOICE_STATUS,
+  invoiceAdvanceDeductions,
   invoiceLines,
   invoices,
   timeEntries,
@@ -39,6 +40,10 @@ import {
   type FieldDiffs,
 } from "@/api/lib/audit-log";
 import { recordBillingCapCrossings } from "@/api/lib/billing/arrangements";
+import {
+  type DeductionAmountRow,
+  deductionAmountsOf,
+} from "@/api/lib/billing/invoice-advance-deductions";
 import { checkInvoiceBillingArrangement } from "@/api/lib/billing/invoice-arrangements";
 import {
   invoiceContentMutationRefusal,
@@ -139,6 +144,8 @@ export type InvoiceLineDraft = LineVat & {
   billingPurpose: (typeof invoiceLines.$inferSelect)["billingPurpose"];
   timeEntryId: SafeId<"timeEntry"> | null;
   expenseId: SafeId<"expense"> | null;
+  /** The original line a `credited_line` credits in full; null otherwise. */
+  creditedLineId: SafeId<"invoiceLine"> | null;
   recordedDescription?: string;
 };
 
@@ -202,6 +209,7 @@ export const timeEntryLineDraft = (
   billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
   timeEntryId: entry.id,
   expenseId: null,
+  creditedLineId: null,
 });
 
 type ExpenseForLine = {
@@ -240,6 +248,7 @@ export const expenseLineDraft = (
     billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
     timeEntryId: null,
     expenseId: expense.id,
+    creditedLineId: null,
   };
 };
 
@@ -300,7 +309,70 @@ export const manualLineDraft = (
     billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
     timeEntryId: null,
     expenseId: null,
+    creditedLineId: null,
   });
+};
+
+/** The stored original line a credit-note line is drafted from. */
+export type CreditableLine = LineVat & {
+  id: SafeId<"invoiceLine">;
+  description: string;
+  quantity: string;
+  unit: string | null;
+  unitPrice: CentsAmount;
+  netAmount: CentsAmount;
+};
+
+export type LineCredit =
+  { type: "full" } | { type: "amount"; netAmount: CentsAmount };
+
+/**
+ * A credit-note line for one original line: in full, it mirrors the original
+ * and names it, so issuing the credit note releases the work it billed; an
+ * amount is a manual correction at the original's VAT that releases nothing.
+ */
+export const creditLineDraft = (
+  original: CreditableLine,
+  credit: LineCredit,
+): InvoiceLineDraft => {
+  const vat = {
+    vatRateBps: original.vatRateBps,
+    vatTreatment: original.vatTreatment,
+    exemptionReason: original.exemptionReason,
+  };
+  switch (credit.type) {
+    case "full":
+      return {
+        description: original.description,
+        quantity: original.quantity,
+        unit: original.unit,
+        unitPrice: original.unitPrice,
+        netAmount: cents(Math.abs(original.netAmount)),
+        ...vat,
+        source: INVOICE_LINE_SOURCE.CREDITED_LINE,
+        billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
+        timeEntryId: null,
+        expenseId: null,
+        creditedLineId: original.id,
+      };
+    case "amount":
+      return {
+        description: original.description,
+        quantity: "1",
+        unit: null,
+        unitPrice: credit.netAmount,
+        netAmount: credit.netAmount,
+        ...vat,
+        source: INVOICE_LINE_SOURCE.MANUAL,
+        billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
+        timeEntryId: null,
+        expenseId: null,
+        creditedLineId: null,
+      };
+    default:
+      credit satisfies never;
+      return panic("Unknown credit line kind");
+  }
 };
 
 type LineAmountInput = Pick<LineVat, "vatRateBps" | "vatTreatment"> & {
@@ -323,6 +395,7 @@ export const priceLines = (
   const calculated = calculateDocumentTotals({
     documentType,
     lines: drafts.map(toLineInput),
+    advanceDeductions: [],
   });
   if (calculated.isErr()) {
     return Result.err(
@@ -504,6 +577,7 @@ export const insertInvoiceLines = async (
         billingPurpose: line.billingPurpose,
         timeEntryId: line.timeEntryId,
         expenseId: line.expenseId,
+        creditedLineId: line.creditedLineId,
       })),
     )
     .returning({
@@ -761,13 +835,21 @@ export const requireDraftInvoiceForEntryChanges = async (
   return Result.ok(result.value);
 };
 
-const calculateInvoiceAmounts = (
-  lines: readonly LineAmountInput[],
-  documentType: InvoiceDocumentType,
-) => {
+type InvoiceAmountsSource = {
+  lines: readonly LineAmountInput[];
+  documentType: InvoiceDocumentType;
+  advanceDeductions: readonly DeductionAmountRow[];
+};
+
+const calculateInvoiceAmounts = ({
+  lines,
+  documentType,
+  advanceDeductions,
+}: InvoiceAmountsSource) => {
   const calculated = calculateDocumentTotals({
     documentType,
     lines: lines.map(toLineInput),
+    advanceDeductions: advanceDeductions.map(deductionAmountsOf),
   });
   if (calculated.isErr()) {
     return panic(
@@ -778,14 +860,10 @@ const calculateInvoiceAmounts = (
   return calculated.value;
 };
 
-/** Invoice totals and VAT breakdown over the given lines. */
-const invoiceTotals = (
-  lines: readonly LineAmountInput[],
-  documentType: InvoiceDocumentType = "invoice",
-) => calculateInvoiceAmounts(lines, documentType).totals;
-
 type InvoiceForReadTotals = {
   documentType: InvoiceDocumentType;
+  /** Paid advances a final invoice deducts (`invoice-advance-deductions`). */
+  advanceDeductions: readonly DeductionAmountRow[];
   /** NULL marks totals written before invoice lines existed. */
   netAmount: CentsAmount | null;
   totalAmount: CentsAmount;
@@ -870,10 +948,11 @@ const readInvoiceSourceLines = (
 
 /** Totals for an invoice read, which never writes. */
 const readInvoiceAmounts = (invoice: InvoiceForReadTotals) =>
-  calculateInvoiceAmounts(
-    readInvoiceSourceLines(invoice),
-    invoice.documentType,
-  );
+  calculateInvoiceAmounts({
+    lines: readInvoiceSourceLines(invoice),
+    documentType: invoice.documentType,
+    advanceDeductions: invoice.advanceDeductions,
+  });
 
 type InvoiceForDocumentLines = Omit<InvoiceForReadTotals, "lines"> & {
   lines: readonly (InvoiceForReadTotals["lines"][number] & LineQuantity)[];
@@ -888,10 +967,11 @@ type InvoiceForDocumentLines = Omit<InvoiceForReadTotals, "lines"> & {
 export const readInvoiceDocumentLines = (invoice: InvoiceForDocumentLines) => {
   const source = readInvoiceSourceLines(invoice);
   const sign = invoice.documentType === "credit_note" ? -1 : 1;
-  const { lines, totals } = calculateInvoiceAmounts(
-    source,
-    invoice.documentType,
-  );
+  const { lines, totals } = calculateInvoiceAmounts({
+    lines: source,
+    documentType: invoice.documentType,
+    advanceDeductions: invoice.advanceDeductions,
+  });
   return {
     lines: lines.map((line, index) => {
       const billed =
@@ -997,7 +1077,48 @@ export const recalculateInvoiceTotals = async (
     })
     .from(invoiceLines)
     .where(and(eq(invoiceLines.invoiceId, scope.invoiceId)));
-  const totals = invoiceTotals(lines, stored.documentType);
+  const deductionRead = await readBounded(
+    tx
+      .select({
+        vatRateBps: invoiceAdvanceDeductions.vatRateBps,
+        vatTreatment: invoiceAdvanceDeductions.vatTreatment,
+        netAmount: invoiceAdvanceDeductions.netAmount,
+        vatAmount: invoiceAdvanceDeductions.vatAmount,
+        grossAmount: invoiceAdvanceDeductions.grossAmount,
+      })
+      .from(invoiceAdvanceDeductions)
+      .where(eq(invoiceAdvanceDeductions.invoiceId, scope.invoiceId)),
+    LIMITS.invoiceLinesPerInvoice,
+  );
+  if (deductionRead.type === "overflow") {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "advance_deduction_refused",
+        message: "Invoice advance deductions exceed the invoice limit",
+        hint: "Deduct fewer advances on this invoice.",
+      }),
+    );
+  }
+  const deductions = deductionRead.rows;
+  // Lines can change under a deduction; one that no longer fits its rate's
+  // lines is refused here rather than stored as a negative bucket.
+  const calculated = calculateDocumentTotals({
+    documentType: stored.documentType,
+    lines: lines.map(toLineInput),
+    advanceDeductions: deductions.map(deductionAmountsOf),
+  });
+  if (calculated.isErr()) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "advance_deduction_refused",
+        message: calculated.error.message,
+        hint: "Change the invoice lines or the advance deductions so each deduction fits the lines at its VAT rate.",
+      }),
+    );
+  }
+  const { totals } = calculated.value;
   const valid = await validateInvoiceDocument(tx, {
     invoiceId: scope.invoiceId,
     workspaceId: scope.workspaceId,
@@ -1073,6 +1194,8 @@ export const INVOICE_LINE_COLUMNS = {
 const INVOICE_LINE_OMITTED_COLUMNS = [
   "organizationId",
   "invoiceId",
+  // The credit link is read where it is shown: the invoice detail.
+  "creditedLineId",
   "createdAt",
   "updatedAt",
 ] as const satisfies readonly (keyof typeof invoiceLines.$inferSelect)[];

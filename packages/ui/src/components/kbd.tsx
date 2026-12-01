@@ -28,7 +28,7 @@ const Kbd = ({
   return (
     <kbd
       className={cn(
-        "inline-flex shrink-0 items-center justify-center gap-0.5 font-sans leading-none font-medium tabular-nums",
+        "inline-flex shrink-0 items-center justify-center gap-0.5 font-sans font-medium tabular-nums",
         KBD_VARIANT_CLASS_NAME[variant],
         className,
       )}

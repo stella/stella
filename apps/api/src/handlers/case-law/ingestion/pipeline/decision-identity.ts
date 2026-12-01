@@ -2,6 +2,11 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 
 import { isPrintedCourtJurisdiction } from "@stll/api-contract/court-identity";
+import {
+  STATED_ECLI_IDENTITY,
+  type StatedEcliIdentity,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
@@ -19,11 +24,13 @@ import {
   DECISION_ECLI_IDENTITY_AMBIGUOUS,
   DECISION_REKEYED_BY_ECLI,
   ECLI_IDENTITY_ADOPTABLE_ROWS,
+  FOREIGN_OWNER,
   MAX_LEGACY_DOCKET_CANDIDATES,
   MAX_LOGGED_DECISION_DATE_LENGTH,
   MAX_LOGGED_DOCKET_LENGTH,
   MAX_SOURCE_IDENTITY_CANDIDATES,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import type { ForeignOwnedDecision } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { planSupplementComposition } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
@@ -47,17 +54,12 @@ import type { PlainTextError } from "@/api/lib/case-law/plain-text";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
-import {
-  STATED_ECLI_IDENTITY,
-  type StatedEcliIdentity,
-} from "@/api/lib/legal-search/adapter-manifest";
 import { DANGEROUS_CHARS } from "@/api/lib/legal-search/corpus-sanitize";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
   observedDocketOf,
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
-import type { IngestionResult } from "@/api/lib/legal-search/ingestion-types";
 import { logger } from "@/api/lib/observability/logger";
 
 /** An ECLI's lookup spelling, or undefined when nothing searchable remains. */
@@ -253,6 +255,9 @@ export const observeDecision = ({
 
 const IDENTITY_COLUMNS = {
   id: true,
+  // A publisher identity can resolve, through an alias, to a decision another
+  // source owns; its owner decides whether this observation may write it.
+  sourceId: true,
   // The primary reference is derived from the payload, not the payload
   // itself: an unchanged source hash cannot say the reference or its kind
   // did not change.
@@ -859,6 +864,29 @@ export const lockSourceIdentitiesTx = async (
   }
 };
 
+/**
+ * The decision identity resolution reached, when another source owns it, and
+ * whether that decision was erased.
+ */
+const foreignOwnedDecision = (
+  existing: Pick<IdentityRow, "id" | "sourceId" | "redactedAt"> | undefined,
+  sourceId: SafeId<"caseLawSource">,
+): (ForeignOwnedDecision & { redactedAt: Date | null }) | null =>
+  existing === undefined || existing.sourceId === sourceId
+    ? null
+    : {
+        decisionId: existing.id,
+        ownerSourceId: existing.sourceId,
+        redactedAt: existing.redactedAt,
+      };
+
+export const DECISION_IDENTITY_OUTCOME = {
+  /** The observation writes its own source's decision or a new one. */
+  RESOLVED: "resolved",
+  /** The observation's identity names a decision another source owns. */
+  FOREIGN_OWNER,
+} as const;
+
 type ResolveDecisionIdentityOptions = ObservedDecision & {
   sourceId: SafeId<"caseLawSource">;
   statedEcliIdentity: StatedEcliIdentity;
@@ -876,6 +904,9 @@ type ResolveDecisionIdentityOptions = ObservedDecision & {
  * publisher aliases are reserved below. A heuristic repair alias may adopt
  * an existing owner, but is never claimed when absent: otherwise two normal
  * identified rows with the same degraded fingerprint could collapse.
+ *
+ * A decision another source owns is answered as `FOREIGN_OWNER` before
+ * anything is bound or reserved: an observation never writes it.
  */
 export const resolveDecisionIdentityTx = async (
   tx: Transaction,
@@ -954,6 +985,13 @@ export const resolveDecisionIdentityTx = async (
       repairClaimedDecisionId,
       storedDecisionId,
     });
+  const foreignOwned = foreignOwnedDecision(existing, sourceId);
+  if (foreignOwned !== null) {
+    // A republication link can point this source's publisher identity at a
+    // decision another source owns. Nothing is bound or reserved for it
+    // here: the identity stays as the link left it.
+    return { type: DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER, ...foreignOwned };
+  }
   const decisionId = claimedDecisionId ?? existing?.id ?? proposedDecisionId;
   const existingIdentity = existing?.sourceDocumentId ?? undefined;
   const incomingSupersedesExisting =
@@ -985,7 +1023,12 @@ export const resolveDecisionIdentityTx = async (
         sourceDocumentId: persistedSourceDocumentId,
         updatedAt: sql`${caseLawDecisions.updatedAt}`,
       })
-      .where(eq(caseLawDecisions.id, existing.id));
+      .where(
+        and(
+          eq(caseLawDecisions.id, existing.id),
+          eq(caseLawDecisions.sourceId, sourceId),
+        ),
+      );
   }
 
   const identitiesToReserve = [...exactSourceIdentityCandidates];
@@ -1048,6 +1091,7 @@ export const resolveDecisionIdentityTx = async (
   });
 
   return {
+    type: DECISION_IDENTITY_OUTCOME.RESOLVED,
     existing,
     decisionId,
     persistedSourceDocumentId,
@@ -1056,9 +1100,15 @@ export const resolveDecisionIdentityTx = async (
   };
 };
 
-/** Which decision an observation writes, as identity resolution decided. */
-export type DecisionIdentity = Awaited<
+/** What identity resolution decided for an observation. */
+type DecisionIdentityResolution = Awaited<
   ReturnType<typeof resolveDecisionIdentityTx>
+>;
+
+/** Which decision an observation writes, as identity resolution decided. */
+export type DecisionIdentity = Extract<
+  DecisionIdentityResolution,
+  { type: typeof DECISION_IDENTITY_OUTCOME.RESOLVED }
 >;
 
 /** The stored row identity resolution matched, as it read it. */

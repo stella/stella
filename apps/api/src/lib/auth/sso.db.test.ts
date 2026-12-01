@@ -1,5 +1,5 @@
 import { symmetricEncrypt } from "better-auth/crypto";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { decodeJwt } from "jose";
@@ -13,18 +13,27 @@ import { createTestState } from "@stll/test-state";
 import {
   account,
   session,
+  SSO_PROVIDER_OIDC_CONFIG_SCOPE,
   ssoProvider,
   twoFactor,
   user,
 } from "@/api/db/auth-schema";
 import { env } from "@/api/env";
+import { ssoProviderUrls } from "@/api/handlers/organization-settings/sso/sso-urls";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { getAuth, resolveMemberAuthorization } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
+import { probeOidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import { ORGANIZATION_ENDPOINT_SSO } from "@/api/lib/auth/sso-organization-guard";
+import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { sealText } from "@/api/lib/db/sealed-text";
+import {
+  createOrganizationOidcProvider,
+  createOrganizationSsoDomain,
+  recordOrganizationSsoDomainCheck,
+} from "@/api/lib/db/sso-management";
 import { readDevOtp } from "@/api/lib/dev-otp-store";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
@@ -195,41 +204,7 @@ const signedAccessTokenSchema = v.looseObject({
 });
 
 describe("organization SSO", () => {
-  test("is hidden while the deployment switch is off, and decides nothing", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", false);
-    const { owner, organization, provider } = await providerFixture("off");
-    await setSsoRequirement(testDb, organization.id, "required");
-
-    const started = await getAuth().handler(
-      new Request(getAuthEndpointUrl("sign-in/sso"), {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: new URL(env.FRONTEND_URL).origin,
-        },
-        body: JSON.stringify({
-          providerId: provider.providerId,
-          callbackURL: "/",
-        }),
-      }),
-    );
-    expect(started.status).toBe(404);
-
-    const ownerSession = await sessionOf(owner.cookieHeader());
-    expect(ownerSession?.session.id).toBeString();
-    // The requirement exists, yet a password-less session still reaches the
-    // organization exactly as before.
-    expect(
-      await ssoAccessFor(
-        organization.id,
-        owner.userId,
-        browserSession(ownerSession?.session.id),
-      ),
-    ).toBe("not_required");
-  });
-
   test("signs a new identity in through the real callback, bound to its provider generation", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const { organization, domain } = await providerFixture("signin");
     // Several domains per provider: the second one admits the address.
@@ -300,7 +275,6 @@ describe("organization SSO", () => {
   // never asks for this app's second factor, even after the account enrolled
   // one; see the classification in session-path-classification.ts.
   test("creates an SSO session for an account with local two-factor without a local challenge", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const { provider, domain } = await providerFixture("totp");
     const subject = `totp-${unique()}`;
@@ -334,7 +308,6 @@ describe("organization SSO", () => {
   });
 
   test("never links an existing account by email alone", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const domain = `link-${unique()}.test`;
     const existingEmail = `existing-${unique()}@${domain}`;
@@ -377,7 +350,6 @@ describe("organization SSO", () => {
   ])(
     "refuses to create an account for $name",
     async ({ addressDomain, emailVerified, error }) => {
-      testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
       const idp = await createIdentityProvider();
       const { provider, domain } = await providerFixture("refuse");
 
@@ -427,7 +399,6 @@ describe("organization SSO", () => {
   ] satisfies { name: string; fault: TokenFault; error: string }[])(
     "refuses $name with a stable public error",
     async ({ fault, error }) => {
-      testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
       const idp = await createIdentityProvider();
       const { provider, domain } = await providerFixture("fault");
 
@@ -446,7 +417,6 @@ describe("organization SSO", () => {
   );
 
   test("refuses a callback whose state the sign-in did not issue", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const { provider, domain } = await providerFixture("state");
 
@@ -464,7 +434,6 @@ describe("organization SSO", () => {
   });
 
   test("refuses user info that names another subject than the ID token", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const owner = await signInHuman(`sso-userinfo-${unique()}@stella.dev`);
     const organization = await createOrganization(owner, "userinfo");
@@ -485,8 +454,9 @@ describe("organization SSO", () => {
     expect(await sessionOf(refused.cookieHeader())).toBeNull();
   });
 
-  test("admits an address the ID token verifies when user info leaves out email_verified", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
+  // Providers are stored without a user-info endpoint for this reason: with
+  // one, the plugin reads email_verified from the unsigned user-info response.
+  test("takes the address's verification from user info when a provider has a user-info endpoint", async () => {
     const idp = await createIdentityProvider();
     const owner = await signInHuman(`sso-uiclaims-${unique()}@stella.dev`);
     const organization = await createOrganization(owner, "uiclaims");
@@ -496,23 +466,219 @@ describe("organization SSO", () => {
     });
     const email = `uiclaims-${unique()}@${domain}`;
 
-    const signedIn = await signInWithSso(
+    const refused = await signInWithSso(
       idp,
       provider.providerId,
       verifiedClaims(`uiclaims-${unique()}`, email),
       { fault: { userInfoOmits: ["email_verified"] } },
     );
+    expect(refused.location.searchParams.get("error")).toBe(
+      "sso_email_unverified",
+    );
+    expect(await sessionOf(refused.cookieHeader())).toBeNull();
+  });
+
+  /**
+   * A provider for one Entra ID tenant, created the way the settings API
+   * creates it (from the discovery probe's result, for a DNS-verified
+   * domain), and that tenant's IdP. Its discovery document points at local
+   * endpoints; sign-in never rediscovers them, which the plugin would refuse
+   * for an origin outside this app's.
+   */
+  const entraFixture = async (name: string) => {
+    const tenantId = Bun.randomUUIDv7();
+    const issuer = `https://login.microsoftonline.com/${tenantId}/v2.0`;
+    const owner = await signInHuman(`sso-${name}-${unique()}@stella.dev`);
+    const organization = await createOrganization(owner, name);
+    const organizationId = brandPersistedOrganizationId(organization.id);
+    const domain = `${name}-${unique()}.test`;
+    const claim = (
+      await createOrganizationSsoDomain(testDb, {
+        organizationId,
+        createdBy: owner.userId,
+        domain,
+      })
+    ).unwrap();
+    (
+      await recordOrganizationSsoDomainCheck(testDb, {
+        organizationId,
+        domainId: claim.id,
+        verified: true,
+        checkedAt: new Date(0),
+      })
+    ).unwrap();
+    const document = new TextEncoder().encode(
+      JSON.stringify({
+        issuer,
+        authorization_endpoint: `${IDP_ORIGIN}/authorize`,
+        token_endpoint: `${IDP_ORIGIN}/token`,
+        jwks_uri: `${IDP_ORIGIN}/jwks`,
+        userinfo_endpoint: `${IDP_ORIGIN}/userinfo`,
+      }),
+    );
+    const discovery = (
+      await probeOidcDiscovery({
+        issuer,
+        permit: grantThirdPartyOutboundPermit(),
+        fetchBytes: async () =>
+          Result.ok({
+            status: 200,
+            ok: true,
+            headers: new Headers({ "content-type": "application/json" }),
+            body: document.buffer.slice(
+              document.byteOffset,
+              document.byteOffset + document.byteLength,
+            ),
+          }),
+      })
+    ).unwrap();
+    const provider = (
+      await createOrganizationOidcProvider(testDb, {
+        organizationId,
+        userId: owner.userId,
+        displayName: "Entra ID",
+        discovery,
+        clientId: CLIENT_ID,
+        clientSecret: "fixture-client-secret",
+        domains: [domain],
+        urls: ssoProviderUrls,
+      })
+    ).unwrap();
+    const idp = await createIdentityProvider({ issuer });
+    /**
+     * The ID token a live single-tenant Entra ID app registration sends
+     * (optional claims email, xms_edov, verified_primary_email): no
+     * email_verified.
+     */
+    const claims = (email: string) => ({
+      sub: `entra-${unique()}`,
+      ver: "2.0",
+      tid: tenantId,
+      email,
+      xms_edov: true,
+      verified_primary_email: [email],
+      preferred_username: `upn-${unique()}@fixture.onmicrosoft.com`,
+      name: "Fixture Person",
+    });
+    return { idp, provider, domain, claims };
+  };
+
+  test("admits the ID token a live Entra ID tenant sends, through the xms_edov mapping", async () => {
+    const { idp, provider, domain, claims } = await entraFixture("entra");
+    const email = `entra-${unique()}@${domain}`;
+
+    const signedIn = await signInWithSso(
+      idp,
+      provider.providerId,
+      claims(email),
+    );
     expect(signedIn.location.searchParams.get("error")).toBeNull();
-    // The account records the address as the signed ID token verified it.
     const created = await testDb
       .select({ email: user.email, emailVerified: user.emailVerified })
       .from(user)
       .where(eq(user.id, signedIn.userId ?? panic("the sign-in was refused")));
     expect(created).toEqual([{ email, emailVerified: true }]);
+    expect(await storedProvenance(signedIn.cookieHeader())).toEqual([
+      { ssoProviderId: provider.id },
+    ]);
+  });
+
+  test.each([
+    {
+      name: "without xms_edov",
+      overrides: { xms_edov: undefined },
+      fault: {},
+      error: "sso_email_unverified",
+    },
+    {
+      name: "with xms_edov false",
+      overrides: { xms_edov: false },
+      fault: {},
+      error: "sso_email_unverified",
+    },
+    {
+      // The mapping reads xms_edov alone for an Entra ID tenant.
+      name: "with email_verified true but no xms_edov",
+      overrides: { xms_edov: undefined, email_verified: true },
+      fault: {},
+      error: "sso_email_unverified",
+    },
+    {
+      name: "from another tenant",
+      overrides: {},
+      fault: {
+        issuer:
+          "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000000/v2.0",
+      },
+      error: "sso_sign_in_failed",
+    },
+  ] satisfies {
+    name: string;
+    overrides: Record<string, unknown>;
+    fault: TokenFault;
+    error: string;
+  }[])(
+    "refuses an Entra ID token $name",
+    async ({ overrides, fault, error }) => {
+      const { idp, provider, domain, claims } = await entraFixture("entra-no");
+
+      const refused = await signInWithSso(
+        idp,
+        provider.providerId,
+        { ...claims(`entra-${unique()}@${domain}`), ...overrides },
+        { fault },
+      );
+      expect(refused.location.searchParams.get("error")).toBe(error);
+      expect(await sessionOf(refused.cookieHeader())).toBeNull();
+    },
+  );
+
+  test("reads only email_verified from a provider that is not an Entra ID tenant", async () => {
+    const idp = await createIdentityProvider();
+    const { provider, domain } = await providerFixture("notentra");
+
+    const refused = await signInWithSso(idp, provider.providerId, {
+      sub: `notentra-${unique()}`,
+      email: `notentra-${unique()}@${domain}`,
+      xms_edov: true,
+    });
+    expect(refused.location.searchParams.get("error")).toBe(
+      "sso_email_unverified",
+    );
+  });
+
+  test("refuses to start a sign-in through an OIDC provider stored without its endpoints", async () => {
+    const { provider } = await providerFixture("noendpoints");
+    // A row stored before endpoints were required on write.
+    const sealed = sealText(
+      SSO_PROVIDER_OIDC_CONFIG_SCOPE,
+      fixtureOidcConfig({
+        authorizationEndpoint: undefined,
+        tokenEndpoint: undefined,
+        jwksEndpoint: undefined,
+      }),
+    ).unwrap();
+    await testDb.execute(
+      sql`update sso_provider set oidc_config = ${sealed} where id = ${provider.id}`,
+    );
+    const started = await getAuth().handler(
+      new Request(getAuthEndpointUrl("sign-in/sso"), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: new URL(env.FRONTEND_URL).origin,
+        },
+        body: JSON.stringify({
+          providerId: provider.providerId,
+          callbackURL: "/",
+        }),
+      }),
+    );
+    expect(started.status).toBe(400);
+    expect(await errorCodeOf(started)).toBe("sso_provider_reconnect_required");
   });
 
   test("keeps an SSO session's provenance when local two-factor enrollment replaces it, and starts every new sign-in without it", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const { organization, provider, domain } = await providerFixture("enroll");
     const email = `enroll-${unique()}@${domain}`;
@@ -578,7 +744,6 @@ describe("organization SSO", () => {
   });
 
   test("creates a session outside any endpoint without SSO provenance", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const member = await signInHuman(`sso-server-${unique()}@stella.dev`);
     const { internalAdapter } = await getAuth().$context;
     // A server call runs the production database hooks with no endpoint
@@ -592,7 +757,6 @@ describe("organization SSO", () => {
   });
 
   test("a provider recreated under the same id does not inherit the earlier provider's identities or sessions", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const { organization, provider, domain } =
       await providerFixture("generation");
@@ -686,12 +850,11 @@ describe("organization SSO", () => {
   );
 
   test("refuses to use a stored configuration that overrides user profiles", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const { provider } = await providerFixture("override");
     // Written around the column's admission, as a direct database edit
     // would be.
     const sealed = sealText(
-      "stella:sealed-text:v1:sso_provider.oidc_config",
+      SSO_PROVIDER_OIDC_CONFIG_SCOPE,
       fixtureOidcConfig({ overrideUserInfo: true }),
     ).unwrap();
     await testDb.execute(
@@ -722,7 +885,6 @@ describe("organization SSO", () => {
   });
 
   test("a required organization admits only its providers' sessions, and refuses the rest without signing them out", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const owner = await signInHuman(`sso-gate-owner-${unique()}@stella.dev`);
     const required = await createOrganization(owner, "required");
@@ -897,7 +1059,6 @@ describe("organization SSO", () => {
   });
 
   test("decides each organization endpoint on the organization it acts on, and only for its members", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const owner = await signInHuman(`sso-scope-owner-${unique()}@stella.dev`);
     const required = await createOrganization(owner, "scope-required");
     const open = await createOrganization(owner, "scope-open");
@@ -950,7 +1111,6 @@ describe("organization SSO", () => {
   });
 
   test("decides SSO before signing an access token that no stored row records", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const owner = await signInHuman(`sso-jwt-owner-${unique()}@stella.dev`);
     const organization = await createOrganization(owner, "jwt");
     await owner.setActiveOrganization(organization.id);

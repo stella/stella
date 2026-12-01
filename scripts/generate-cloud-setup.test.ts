@@ -39,7 +39,11 @@ test("cloud setup bytes come from the shared generator and bind the Node selecto
     const arm64 = "b".repeat(64);
     const toolchainPath = path.join(directory, "stll-toolchain.json");
     const toolchain = v.parse(
-      v.looseObject({ cloud: v.looseObject({}) }),
+      v.looseObject({
+        cloud: v.looseObject({
+          runtimeArchiveSha256: v.optional(v.looseObject({})),
+        }),
+      }),
       JSON.parse(await readFile(toolchainPath, "utf-8")),
     );
     await writeFile(
@@ -48,7 +52,10 @@ test("cloud setup bytes come from the shared generator and bind the Node selecto
         ...toolchain,
         cloud: {
           ...toolchain.cloud,
-          runtimeArchiveSha256: { node: { "26.10.1": { amd64, arm64 } } },
+          runtimeArchiveSha256: {
+            ...toolchain.cloud.runtimeArchiveSha256,
+            node: { "26.10.1": { amd64, arm64 } },
+          },
         },
       }),
     );

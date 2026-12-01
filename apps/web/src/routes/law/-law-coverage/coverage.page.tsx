@@ -26,6 +26,7 @@ import {
   caseLawCoverageAnchor,
   toCaseLawCountryParam,
 } from "@/features/case-law/case-law-jurisdiction";
+import { caseLawSourceQualifiers } from "@/features/case-law/case-law-source-label.logic";
 import { CaseLawHealthSignal } from "@/features/case-law/components/case-law-health-signal";
 import { caseLawCompletenessPercent } from "@/features/case-law/coverage-completeness";
 import { caseLawCoverageOptions } from "@/features/case-law/queries/decisions";
@@ -644,6 +645,7 @@ const SourcesTable = ({
   sources: readonly CaseLawCoverageSource[];
 }) => {
   const t = useTranslations();
+  const qualifiers = caseLawSourceQualifiers(sources);
 
   return (
     // No heading above it, so the table names itself for a screen reader.
@@ -651,13 +653,24 @@ const SourcesTable = ({
       <TableColumns columns={SOURCE_COLUMNS} />
       <SourcesTableHead />
       {sources.map((source) => (
-        <SourceRows key={source.adapterKey} source={source} />
+        <SourceRows
+          key={source.adapterKey}
+          qualifier={qualifiers.get(source.adapterKey) ?? null}
+          source={source}
+        />
       ))}
     </CoverageTable>
   );
 };
 
-const SourceRows = ({ source }: { source: CaseLawCoverageSource }) => {
+const SourceRows = ({
+  qualifier,
+  source,
+}: {
+  /** What tells this source apart from a sibling of the same name. */
+  qualifier: string | null;
+  source: CaseLawCoverageSource;
+}) => {
   const t = useTranslations();
   const format = useFormatter();
   const [expanded, setExpanded] = useState(false);
@@ -697,6 +710,12 @@ const SourceRows = ({ source }: { source: CaseLawCoverageSource }) => {
               rel="noreferrer"
             >
               <bdi>{source.name}</bdi>
+              {qualifier !== null && (
+                <span className="text-muted-foreground">
+                  {" · "}
+                  <bdi>{qualifier}</bdi>
+                </span>
+              )}
             </a>
             {source.health !== "current" && (
               <div className="mt-1 ps-1 text-xs">

@@ -18,6 +18,7 @@ import {
   expenses,
   fields,
   INVOICE_PAYMENT_ORIGIN,
+  invoiceAdvanceDeductions,
   invoiceLines,
   invoicePayments,
   invoices,
@@ -104,11 +105,16 @@ const createState = (db: TestDatabase) => {
     createSafeId<"invoiceLine">(),
     createSafeId<"invoiceLine">(),
     createSafeId<"invoiceLine">(),
+    createSafeId<"invoiceLine">(),
   ];
   const invoicePaymentIds = [
     createSafeId<"invoicePayment">(),
     createSafeId<"invoicePayment">(),
+    createSafeId<"invoicePayment">(),
   ];
+  const advanceInvoiceId = createSafeId<"invoice">();
+  const finalInvoiceId = createSafeId<"invoice">();
+  const advanceDeductionId = createSafeId<"invoiceAdvanceDeduction">();
   const workspaceContactIds = [
     createSafeId<"workspaceContact">(),
     createSafeId<"workspaceContact">(),
@@ -152,6 +158,9 @@ const createState = (db: TestDatabase) => {
     invoiceLineIds,
     invoicePaymentIds,
     workspaceContactIds,
+    advanceInvoiceId,
+    finalInvoiceId,
+    advanceDeductionId,
     taskAssigneeId,
     contactRelationshipId,
   };
@@ -441,6 +450,28 @@ const seedClausesAndTemplates = async (state: FixtureState): Promise<void> => {
       invoiceDate: "2026-10-05",
       currency: "EUR",
     },
+    {
+      id: state.advanceInvoiceId,
+      organizationId,
+      clientId: state.clientId,
+      workspaceId: state.matterB,
+      invoiceNumber: "EXP-B-ADV-1",
+      documentType: "advance",
+      status: "finalized",
+      finalizedAt: new Date("2026-10-04T09:00:00Z"),
+      sellerProfileId: state.sellerProfileId,
+      invoiceDate: "2026-10-04",
+      currency: "EUR",
+    },
+    {
+      id: state.finalInvoiceId,
+      organizationId,
+      clientId: state.clientId,
+      workspaceId: state.matterB,
+      sellerProfileId: state.sellerProfileId,
+      invoiceDate: "2026-10-06",
+      currency: "EUR",
+    },
   ]);
 };
 
@@ -582,6 +613,7 @@ const seedBilling = async (state: FixtureState): Promise<void> => {
     matterA,
     matterB,
     orgInvoiceId,
+    creditNoteId,
     matterInvoiceId,
     secondMatterInvoiceId,
     taskIds,
@@ -589,6 +621,9 @@ const seedBilling = async (state: FixtureState): Promise<void> => {
     expenseIds,
     invoiceLineIds,
     invoicePaymentIds,
+    advanceInvoiceId,
+    finalInvoiceId,
+    advanceDeductionId,
   } = state;
   await db.insert(expenses).values([
     {
@@ -744,6 +779,25 @@ const seedBilling = async (state: FixtureState): Promise<void> => {
       source: INVOICE_LINE_SOURCE.EXPENSE,
       expenseId: expenseIds.at(1) ?? panic("Missing expense fixture ID"),
     },
+    {
+      id: invoiceLineIds.at(3) ?? panic("Missing invoice line fixture ID"),
+      organizationId,
+      workspaceId: matterB,
+      invoiceId: creditNoteId,
+      position: 0,
+      description: "Cross-matter line",
+      quantity: "1",
+      unit: "item",
+      unitPrice: cents(1000),
+      vatRateBps: 0,
+      vatTreatment: "domestic_vat",
+      netAmount: cents(-1000),
+      vatAmount: cents(0),
+      grossAmount: cents(-1000),
+      source: INVOICE_LINE_SOURCE.CREDITED_LINE,
+      creditedLineId:
+        invoiceLineIds.at(0) ?? panic("Missing invoice line fixture ID"),
+    },
   ]);
   await db.insert(invoicePayments).values([
     {
@@ -766,7 +820,30 @@ const seedBilling = async (state: FixtureState): Promise<void> => {
       origin: INVOICE_PAYMENT_ORIGIN.LEGACY,
       recordedBy: userId,
     },
+    {
+      id: invoicePaymentIds.at(2) ?? panic("Missing payment fixture ID"),
+      organizationId,
+      invoiceId: advanceInvoiceId,
+      amount: cents(1210),
+      paidOn: "2026-10-05",
+      method: "bank_transfer",
+      origin: INVOICE_PAYMENT_ORIGIN.LEGACY,
+      recordedBy: userId,
+    },
   ]);
+  await db.insert(invoiceAdvanceDeductions).values({
+    id: advanceDeductionId,
+    organizationId,
+    invoiceId: finalInvoiceId,
+    advanceInvoiceId,
+    advanceNumber: "EXP-B-ADV-1",
+    advanceIssueDate: "2026-10-04",
+    vatRateBps: 2100,
+    vatTreatment: "domestic_vat",
+    netAmount: cents(1000),
+    vatAmount: cents(210),
+    grossAmount: cents(1210),
+  });
 };
 
 export const seedDataExportCompleteness = async (

@@ -9,6 +9,7 @@ import {
   FrameTitle,
 } from "@stll/ui/frame";
 
+import { AUTHENTICATOR_CODE_LENGTH } from "@/components/auth/code-length.logic";
 import {
   AuthCodeActionRow,
   AuthCodeVerificationPending,
@@ -53,7 +54,9 @@ const TwoFactorPendingView = () => (
       />
     }
     title={<PendingText barClassName="w-40" id="auth.twoFactor.title" />}
-    verification={<AuthCodeVerificationPending />}
+    verification={
+      <AuthCodeVerificationPending length={AUTHENTICATOR_CODE_LENGTH} />
+    }
   />
 );
 

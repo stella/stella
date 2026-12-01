@@ -63,6 +63,7 @@ import {
 import { REFRESH_CASE_LAW_SITEMAP_SHARDS_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-shard-refresh";
 import { FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-touch-fold";
 import { REFRESH_CASE_LAW_SOURCE_ARRIVALS_TASK } from "@/api/lib/scheduler/tasks/case-law-source-arrivals-refresh";
+import { MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK } from "@/api/lib/scheduler/tasks/case-law-source-redistribution-mirror";
 import { SWEEP_CHAT_COMMAND_RECEIPTS_TASK } from "@/api/lib/scheduler/tasks/chat-command-receipt-retention";
 import { SEND_CHAT_LIMIT_REMINDERS_TASK } from "@/api/lib/scheduler/tasks/chat-limit-reminders";
 import { SWEEP_CHAT_RUN_LOGS_TASK } from "@/api/lib/scheduler/tasks/chat-run-log-retention";
@@ -70,6 +71,7 @@ import { PURGE_CHAT_SECRETS_TASK } from "@/api/lib/scheduler/tasks/chat-secret-r
 import { CHAT_THREAD_COMPACTOR_TASK } from "@/api/lib/scheduler/tasks/chat-thread-compactor";
 import { REAP_OWNERLESS_CHAT_TURNS_TASK } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
 import { BACKFILL_CORPUS_INDEX_JOB_DETAIL_TASK } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
+import { SWEEP_CORPUS_PROJECTION_REVISIONS_TASK } from "@/api/lib/scheduler/tasks/corpus-projection-revision-sweep";
 import { MAINTAIN_DATA_EXPORTS_TASK } from "@/api/lib/scheduler/tasks/data-export-maintenance";
 import { CHECK_DATA_INVARIANTS_TASK } from "@/api/lib/scheduler/tasks/data-invariants";
 import { EXPIRE_DESKTOP_EDIT_SESSIONS_TASK } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry";
@@ -497,12 +499,32 @@ export const DECLARED_SCHEDULER_JOBS = [
   },
   {
     description:
+      "Delete corpus projection revision rows a later revision supersedes",
+    id: SCHEDULER_BACKFILL_IDS.projectionRevisions,
+    firstRun: "on-registration",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: SWEEP_CORPUS_PROJECTION_REVISIONS_TASK,
+    reads: "load-governed",
+  },
+  {
+    description:
       "Resume the case-law population seed that startup admits while pending",
     id: SCHEDULER_REPAIR_BACKFILL_IDS.populationSeed,
     firstRun: "on-registration",
     mode: "recurring",
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: SEED_CASE_LAW_POPULATION_COUNTS_TASK,
+    reads: "load-governed",
+  },
+  {
+    description:
+      "Follow source redistribution changes into the decisions that mirror them",
+    id: SCHEDULER_BACKFILL_IDS.sourceRedistribution,
+    firstRun: "on-registration",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK,
     reads: "load-governed",
   },
   {

@@ -181,7 +181,7 @@ jobs:
       - name: Mint App token
         if: steps.select.outputs.branch != ''
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.STELLA_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}
@@ -195,7 +195,7 @@ jobs:
       # checked-out head and fails if the branch moved since the capture.
       - name: Push regenerated baselines
         if: steps.select.outputs.branch != ''
-        uses: stella/.github/.github/actions/signed-commit@2664e46f02aea7164ba71bcdd485a686166993a4
+        uses: stella/.github/.github/actions/signed-commit@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
         with:
           token: ${{ steps.app-token.outputs.token }}
           mode: append

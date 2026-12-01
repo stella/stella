@@ -1,6 +1,7 @@
 //! What dictation does to other sound while it records: nothing (the
-//! default), lower the output volume, or (on a Mac) pause what Music or
-//! Spotify is playing, so it does not end up in the transcript. Optionally
+//! default), lower the output volume, or pause what plays (on a Mac, Music
+//! and Spotify; on Windows, every player in the system media controls), so
+//! it does not end up in the transcript. Optionally
 //! only while sound plays through speakers: a microphone does not hear
 //! headphones.
 //!
@@ -10,7 +11,8 @@
 //! unwinds the dictation thread. Quitting puts back what a dictation still
 //! holds. A record written before the volume changes lets the next launch
 //! put back what a crash left. A volume the speaker changed meanwhile is
-//! left as they set it.
+//! left as they set it, and a player the speaker paused is never resumed:
+//! only what was playing and dictation paused is played again.
 
 #![cfg_attr(
   not(dictation),
@@ -49,19 +51,20 @@ pub enum WhileDictating {
   Nothing,
   Lower,
   #[cfg_attr(
-    not(target_os = "macos"),
-    allow(dead_code, reason = "offered on a Mac only")
+    not(any(target_os = "macos", target_os = "windows")),
+    allow(dead_code, reason = "offered on a Mac and on Windows only")
   )]
   Pause,
 }
 
 impl WhileDictating {
-  /// Pausing reaches the Mac's music players only.
-  pub const OFFERED: &'static [Self] = if cfg!(target_os = "macos") {
-    &[Self::Nothing, Self::Lower, Self::Pause]
-  } else {
-    &[Self::Nothing, Self::Lower]
-  };
+  /// Pausing reaches the Mac's music players and Windows' media sessions.
+  pub const OFFERED: &'static [Self] =
+    if cfg!(any(target_os = "macos", target_os = "windows")) {
+      &[Self::Nothing, Self::Lower, Self::Pause]
+    } else {
+      &[Self::Nothing, Self::Lower]
+    };
 
   /// The stored preference; anything unknown or not offered here is
   /// nothing.
@@ -104,8 +107,15 @@ enum Held {
     previous: f32,
     lowered: f32,
   },
-  /// These players were playing and were paused.
+  /// These Mac players were playing and were paused.
   Paused { players: Vec<Player> },
+  /// Windows media sessions that were playing and were paused, by the app
+  /// that owns each: one entry per session.
+  #[cfg_attr(
+    not(target_os = "windows"),
+    allow(dead_code, reason = "Windows pauses media sessions")
+  )]
+  PausedSessions { apps: Vec<String> },
 }
 
 /// What the running dictation holds, for the guard and for quitting.
@@ -234,7 +244,38 @@ fn undo(held: Held) {
       }
     }
     Held::Paused { players } => platform::resume(&players),
+    Held::PausedSessions { apps } => platform::resume_sessions(&apps),
   }
+}
+
+/// Which of the sessions paused now to resume when only the apps whose
+/// sessions dictation paused are known (a record a crash left): as many of
+/// each app's paused sessions as were held. An app with more sessions paused
+/// now than were held is left alone, since which of them the speaker paused
+/// cannot be told. `paused_now` holds the owning app of each paused session.
+#[cfg_attr(
+  not(all(dictation, target_os = "windows")),
+  allow(dead_code, reason = "Windows pauses media sessions")
+)]
+fn sessions_to_resume(held: &[String], paused_now: &[Option<String>]) -> Vec<usize> {
+  let held_count = |app: &str| held.iter().filter(|held| *held == app).count();
+  let paused_count = |app: &str| {
+    paused_now
+      .iter()
+      .filter(|now| now.as_deref() == Some(app))
+      .count()
+  };
+  paused_now
+    .iter()
+    .enumerate()
+    .filter(|(_, app)| {
+      app.as_deref().is_some_and(|app| {
+        let held = held_count(app);
+        held > 0 && paused_count(app) <= held
+      })
+    })
+    .map(|(index, _)| index)
+    .collect()
 }
 
 /// Whether the volume is still the one dictation set: one the speaker
@@ -336,6 +377,9 @@ mod platform {
     Some(Held::Paused { players })
   }
 
+  /// Windows media sessions are never held on a Mac.
+  pub fn resume_sessions(_apps: &[String]) {}
+
   pub fn resume(players: &[Player]) {
     for player in players {
       if script(&format!(
@@ -392,11 +436,18 @@ mod platform {
     traits::{DeviceTrait, HostTrait},
   };
 
-  use super::{Held, Player};
+  use std::sync::Mutex;
+
+  use stella_desktop_macos::{MediaPlayback, MediaSession, media_sessions};
+
+  use super::{Held, Player, sessions_to_resume};
 
   pub use stella_desktop_macos::{
     default_output_device_id, output_volume, set_output_volume,
   };
+
+  /// The sessions the running dictation paused.
+  static PAUSED: Mutex<Vec<MediaSession>> = Mutex::new(Vec::new());
 
   /// What the default endpoint says it is: headphones and headsets by their
   /// form factor, and Bluetooth devices, most of which are worn.
@@ -416,11 +467,64 @@ mod platform {
       })
   }
 
-  /// Not offered here: `WhileDictating::OFFERED` leaves it out.
-  pub const fn pause() -> Option<Held> {
-    None
+  /// Pauses each media session that is playing. The sessions themselves
+  /// are kept, so exactly those are played again; the record keeps their
+  /// apps, for a crash.
+  pub fn pause() -> Option<Held> {
+    let paused = media_sessions()?
+      .into_iter()
+      .filter(|session| session.playback() == Some(MediaPlayback::Playing))
+      .filter(MediaSession::pause)
+      .collect::<Vec<_>>();
+    if paused.is_empty() {
+      return None;
+    }
+    tracing::info!(count = paused.len(), "dictation paused media");
+    let apps = paused
+      .iter()
+      .map(|session| session.app().unwrap_or_default())
+      .collect();
+    *PAUSED.lock().unwrap_or_else(|error| error.into_inner()) = paused;
+    Some(Held::PausedSessions { apps })
   }
 
+  /// Plays again each session this dictation paused that is still paused:
+  /// one the speaker played, stopped or closed meanwhile is left alone.
+  /// Without the sessions (a record a crash left), goes by their apps.
+  pub fn resume_sessions(apps: &[String]) {
+    let paused =
+      std::mem::take(&mut *PAUSED.lock().unwrap_or_else(|error| error.into_inner()));
+    let to_resume = if paused.is_empty() {
+      let Some(now) = media_sessions() else {
+        tracing::warn!("dictation could not list media to resume");
+        return;
+      };
+      let paused_now = now
+        .into_iter()
+        .filter(|session| session.playback() == Some(MediaPlayback::Paused))
+        .collect::<Vec<_>>();
+      let paused_apps = paused_now.iter().map(MediaSession::app).collect::<Vec<_>>();
+      let picked = sessions_to_resume(apps, &paused_apps);
+      paused_now
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| picked.contains(index))
+        .map(|(_, session)| session)
+        .collect::<Vec<_>>()
+    } else {
+      paused
+        .into_iter()
+        .filter(|session| session.playback() == Some(MediaPlayback::Paused))
+        .collect::<Vec<_>>()
+    };
+    for session in to_resume {
+      if !session.play() {
+        tracing::warn!("dictation could not resume media");
+      }
+    }
+  }
+
+  /// Not held on Windows: its players are media sessions.
   pub fn resume(_players: &[Player]) {}
 }
 
@@ -450,6 +554,8 @@ mod platform {
   }
 
   pub fn resume(_players: &[Player]) {}
+
+  pub fn resume_sessions(_apps: &[String]) {}
 }
 
 #[cfg(test)]
@@ -469,7 +575,7 @@ mod tests {
     assert_eq!(WhileDictating::parse(Some("mute")), WhileDictating::Nothing);
     assert_eq!(
       WhileDictating::parse(Some("pause")),
-      if cfg!(target_os = "macos") {
+      if cfg!(any(target_os = "macos", target_os = "windows")) {
         WhileDictating::Pause
       } else {
         WhileDictating::Nothing
@@ -497,10 +603,66 @@ mod tests {
     let paused = Held::Paused {
       players: vec![Player::Spotify],
     };
-    for held in [lowered, paused] {
+    let sessions = Held::PausedSessions {
+      apps: vec!["Spotify.exe".to_string(), String::new()],
+    };
+    for held in [lowered, paused, sessions] {
       let stored = serde_json::to_string(&held).unwrap();
       assert_eq!(serde_json::from_str::<Held>(&stored).unwrap(), held);
     }
+  }
+
+  fn apps(apps: &[&str]) -> Vec<String> {
+    apps.iter().map(ToString::to_string).collect()
+  }
+
+  fn paused_now(apps: &[Option<&str>]) -> Vec<Option<String>> {
+    apps
+      .iter()
+      .map(|app| app.map(ToString::to_string))
+      .collect()
+  }
+
+  #[test]
+  fn after_a_crash_only_sessions_dictation_paused_are_resumed() {
+    // The player dictation paused is paused still; another app's paused
+    // session was paused by the speaker.
+    assert_eq!(
+      sessions_to_resume(
+        &apps(&["Spotify.exe"]),
+        &paused_now(&[Some("Chrome"), Some("Spotify.exe")])
+      ),
+      vec![1]
+    );
+    // Two sessions of one app held, both paused still.
+    assert_eq!(
+      sessions_to_resume(
+        &apps(&["Chrome", "Chrome"]),
+        &paused_now(&[Some("Chrome"), Some("Chrome")])
+      ),
+      vec![0, 1]
+    );
+    // One was resumed by the speaker meanwhile: the other is played.
+    assert_eq!(
+      sessions_to_resume(&apps(&["Chrome", "Chrome"]), &paused_now(&[Some("Chrome")])),
+      vec![0]
+    );
+  }
+
+  #[test]
+  fn a_session_that_cannot_be_told_apart_is_left_alone() {
+    // One Chrome session held, two paused now: one of them the speaker
+    // paused, and which cannot be told.
+    assert!(
+      sessions_to_resume(
+        &apps(&["Chrome"]),
+        &paused_now(&[Some("Chrome"), Some("Chrome")])
+      )
+      .is_empty()
+    );
+    // A session that does not name its app matches nothing held.
+    assert!(sessions_to_resume(&apps(&[""]), &paused_now(&[None])).is_empty());
+    assert!(sessions_to_resume(&[], &paused_now(&[Some("Chrome")])).is_empty());
   }
 
   #[test]

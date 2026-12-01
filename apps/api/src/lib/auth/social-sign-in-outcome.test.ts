@@ -21,6 +21,10 @@ describe("social sign-in outcome", () => {
   test.each<[string, SocialSignInOutcome]>([
     [`${errorUrl}?error=account_not_linked`, "account_not_linked"],
     [`${errorUrl}?error=identity_not_allowed`, "identity_not_allowed"],
+    [
+      `${errorUrl}?error=email_confirmation_required`,
+      "email_confirmation_required",
+    ],
     [`${errorUrl}?error=invalid_code`, "failed"],
     [errorUrl, "completed"],
     [`${errorUrl}?error=`, "failed"],

@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 1,
+  "reason": "executeNativeExtraction fails the attempt when the structure worker was killed from outside, beside the extraction worker failure it already throws, so the durable run retries instead of recording a structure the worker never read."
+}

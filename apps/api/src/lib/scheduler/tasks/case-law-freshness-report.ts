@@ -5,7 +5,10 @@ import { Temporal } from "@stll/time";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   emitCaseLawFreshnessReport,
+  emitCaseLawUnsettledDeleteHolds,
+  observeCaseLawUnsettledDeleteHoldsFailure,
   readCaseLawFreshnessReportTx,
+  readCaseLawUnsettledDeleteHoldsTx,
 } from "@/api/lib/observability/case-law-freshness-metrics";
 import {
   emitCorpusProjectionUnservedReport,
@@ -31,7 +34,8 @@ export const reportCaseLawFreshnessTask: SchedulerTask = async ({
     readCaseLawFreshnessReportTx,
   );
   emitCaseLawFreshnessReport(report);
-  // The unserved gauge and the split census are telemetry: each failure is
+  // The unserved gauge, the split census and the unsettled-delete holds are
+  // telemetry: each failure is
   // observed on its own sink and leaves the freshness task's outcome alone.
   const unserved = await Result.tryPromise({
     try: async () =>
@@ -59,5 +63,17 @@ export const reportCaseLawFreshnessTask: SchedulerTask = async ({
   });
   if (Result.isError(census)) {
     observeSplitCensusFailure(census.error);
+  }
+  const holds = await Result.tryPromise({
+    try: async () =>
+      await withAggregateTransaction(db, readCaseLawUnsettledDeleteHoldsTx),
+    catch: (error: unknown) => error,
+  });
+  if (Result.isError(holds)) {
+    observeCaseLawUnsettledDeleteHoldsFailure(holds.error);
+  } else if (Result.isError(holds.value)) {
+    observeCaseLawUnsettledDeleteHoldsFailure(holds.value.error);
+  } else {
+    emitCaseLawUnsettledDeleteHolds(holds.value.value);
   }
 };

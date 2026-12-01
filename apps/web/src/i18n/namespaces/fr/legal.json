@@ -128,8 +128,8 @@
       "healthDelayed": "En retard",
       "healthDisabled": "Désactivé",
       "healthSnapshot": "Instantané figé",
-      "healthStalled": "À l’arrêt",
-      "healthUnknown": "Jamais exécuté",
+      "healthStalled": "Mise à jour interrompue",
+      "healthUnknown": "Pas encore chargé",
       "inPreparation": "En préparation",
       "lastSync": "Dernière synchronisation",
       "notCountedYet": "Pas encore décompté",
@@ -176,6 +176,15 @@
       "countryMismatch": "Filtres supprimés car ils ne correspondent pas à {country} : {filters}.",
       "remove": "Retirer le filtre {filter}",
       "showInCountry": "Afficher {filter} pour {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Mises à jour de la jurisprudence désactivées",
+      "moreSourcesBehind": "{count, plural, one {et # autre source} many {et # autres sources} other {et # autres sources}}",
+      "snapshot": "Jurisprudence issue d’un instantané figé",
+      "sourcesBehind": "Sources non à jour",
+      "unknown": "Date de mise à jour de la jurisprudence inconnue",
+      "updated": "Jurisprudence mise à jour {time}"
     },
     "languages": {
       "count": "{count, plural, one {# langue} other {# langues} many {# langues}}",
@@ -336,8 +345,6 @@
       "abstract": "Résumé",
       "appealReviews": {
         "conflict": "Les informations sur le recours sont incomplètes ou contradictoires. Son issue doit être vérifiée.",
-        "corpusOnly": "Aucune décision statuant sur un recours contre cette décision n’a été trouvée dans le corpus disponible. Cela ne prouve pas qu’aucun recours n’existe.",
-        "noneFound": "Aucune décision de recours trouvée",
         "overturned": "Annulée ou réformée",
         "partly": "Partiellement annulée",
         "reviewedBy": "Décisions de réexamen",

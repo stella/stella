@@ -481,6 +481,7 @@ export const MyWeek = ({
                 />
                 {dialog.matter === null && (
                   <Button
+                    className="w-full"
                     onClick={() => setDialog({ type: "closed" })}
                     variant="ghost"
                   >

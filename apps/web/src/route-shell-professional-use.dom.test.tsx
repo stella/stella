@@ -21,7 +21,11 @@ test("a signed-out visitor passes the professional-use boundary without reading 
       await requireProfessionalUseForSignedInRoute({
         authContext: signedOut,
         queryClient,
-        location: { pathname: "/law/cze/cases", searchStr: "?q=contract" },
+        location: {
+          hash: "",
+          pathname: "/law/cze/cases",
+          searchStr: "?q=contract",
+        },
       }),
     ).toBe(signedOut);
     expect(queryClient.getQueryCache().getAll()).toEqual([]);

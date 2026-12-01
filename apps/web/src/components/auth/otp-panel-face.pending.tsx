@@ -13,6 +13,7 @@ import { InboxQuickJumpPending } from "@/components/auth/inbox-quick-jump-face";
 import { OTPEmailText } from "@/components/auth/otp-panel-text";
 import { PendingText, useIntlMounted } from "@/components/pending-text";
 
+import { EMAIL_CODE_LENGTH } from "./code-length.logic";
 import {
   AuthCodeActionRow,
   AuthCodeVerificationPending,
@@ -99,7 +100,7 @@ export const OTPPanelPendingContent = ({ email }: { email: string }) => {
         )}
       </OTPProfessionalUseStatement>
       <OTPPanelLayout
-        code={<AuthCodeVerificationPending />}
+        code={<AuthCodeVerificationPending length={EMAIL_CODE_LENGTH} />}
         description={
           <>
             {intlMounted ? (

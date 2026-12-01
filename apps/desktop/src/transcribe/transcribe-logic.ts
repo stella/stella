@@ -4,6 +4,9 @@
  * start at, as text to copy or save.
  */
 
+import { isDictationAccess } from "../shared/dictation-access";
+import type { DictationAccess } from "../shared/dictation-access";
+
 export const TRANSCRIBE_FILE_EVENT = "transcribe-file";
 export const TRANSCRIBE_PIECE_EVENT = "transcribe-piece";
 export const TRANSCRIBE_FINISHED_EVENT = "transcribe-finished";
@@ -27,7 +30,9 @@ export type FileChoice =
 export type TranscribeSnapshot = {
   available: boolean;
   localReady: boolean;
-  cloudAvailable: boolean;
+  /** Whether stella AI can be chosen, and when not, whether the
+   *  organization keeps transcription on this computer. */
+  cloudAccess: DictationAccess;
   destination: TranscribeDestination;
   file: FileChoice | null;
   running: number | null;
@@ -118,7 +123,7 @@ export const isTranscribeSnapshot = (
   isRecord(value) &&
   typeof value["available"] === "boolean" &&
   typeof value["localReady"] === "boolean" &&
-  typeof value["cloudAvailable"] === "boolean" &&
+  isDictationAccess(value["cloudAccess"]) &&
   (value["destination"] === "local" || value["destination"] === "cloud") &&
   (value["file"] === null || isFileChoice(value["file"])) &&
   (value["running"] === null || typeof value["running"] === "number");

@@ -375,7 +375,7 @@ const logCensusPage = ({
 };
 
 /** One line per open pass started over instead of resumed, with why. */
-const logPassRestart = ({
+export const logCorpusIndexRoutePassRestart = ({
   route,
   pass,
   restarted: { reason, abandoned },
@@ -587,7 +587,7 @@ const censusPage = async (
   }
   const { pass, restarted } = started;
   if (restarted !== null) {
-    logPassRestart({ route, pass, restarted });
+    logCorpusIndexRoutePassRestart({ route, pass, restarted });
   }
   const pageStartedAt = performance.now();
   const { walked, censusMs } = await walkPage(

@@ -82,3 +82,29 @@ export const selectEffectiveRateEntry = <T extends RateEntry>({
     forSelector({ userId: null, role: null, activityCode: null })
   );
 };
+
+type SelectAcrossTablesOptions<T extends RateEntry> = Omit<
+  SelectEffectiveRateEntryOptions<T>,
+  "rateTableId"
+> & {
+  /** Most specific owner first: the matter's, its client's, the firm's. */
+  rateTableIds: readonly string[];
+};
+
+/**
+ * The first table, most specific owner first, that prices the work at all
+ * prices it. A less specific table only fills what the more specific ones
+ * leave unpriced, so adding one never changes an already priced lookup.
+ */
+export const selectEffectiveRateAcrossTables = <T extends RateEntry>({
+  rateTableIds,
+  ...lookup
+}: SelectAcrossTablesOptions<T>): T | undefined => {
+  for (const rateTableId of rateTableIds) {
+    const entry = selectEffectiveRateEntry({ ...lookup, rateTableId });
+    if (entry !== undefined) {
+      return entry;
+    }
+  }
+  return undefined;
+};

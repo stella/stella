@@ -2,7 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
-import { INVOICE_ISSUE_BLOCKER } from "@stll/api-contract/billing";
+import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
 import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -31,6 +31,26 @@ const WORKSPACE_ID = toSafeId<"workspace">(
 );
 const ENTRY_ID = toSafeId<"timeEntry">("00000000-0000-4000-8000-000000000022");
 const INVOICE_ID = toSafeId<"invoice">("00000000-0000-4000-8000-000000000023");
+const CLIENT_ID = toSafeId<"contact">("00000000-0000-4000-8000-000000000025");
+
+const SERIES_MISSING = {
+  code: "invoice_number_series_missing",
+  ...INVOICE_ISSUE_BLOCKERS.invoice_number_series_missing,
+} as const satisfies InvoiceIssueBlocker;
+const SELLER_MISSING = {
+  code: "invoice_seller_profile_missing",
+  ...INVOICE_ISSUE_BLOCKERS.invoice_seller_profile_missing,
+} as const satisfies InvoiceIssueBlocker;
+const SELLER_VAT_ID_MISSING = {
+  code: "invoice_seller_vat_id_missing",
+  ...INVOICE_ISSUE_BLOCKERS.invoice_seller_vat_id_missing,
+  rule: "cz_vat_act_s29",
+} as const satisfies InvoiceIssueBlocker;
+const BUYER_ADDRESS_MISSING = {
+  code: "invoice_buyer_address_missing",
+  ...INVOICE_ISSUE_BLOCKERS.invoice_buyer_address_missing,
+  rule: "cz_vat_act_s29",
+} as const satisfies InvoiceIssueBlocker;
 
 const prefill = (issueBlockers: InvoiceIssueBlocker[]) =>
   ({
@@ -49,6 +69,7 @@ const prefill = (issueBlockers: InvoiceIssueBlocker[]) =>
     },
     sellerSource: "default",
     issueBlockers,
+    clientId: CLIENT_ID,
     buyer: {
       buyerName: "Northwind Shipping",
       buyerRegistrationId: null,
@@ -138,7 +159,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const mountAtIssueStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
+const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -170,6 +191,10 @@ const mountAtIssueStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
     </QueryClientProvider>,
   );
   await click(messages.billing.invoiceComposer.continueToDetails);
+};
+
+const mountAtIssueStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
+  await mountAtDetailsStep(issueBlockers);
   await click(messages.billing.invoiceComposer.continueToIssue);
 };
 
@@ -188,7 +213,7 @@ const toastText = (slot: "title" | "description") =>
   );
 
 test("without a number series the review step is not ready and names where to set one up", async () => {
-  await mountAtIssueStep([INVOICE_ISSUE_BLOCKER.numberSeriesMissing]);
+  await mountAtIssueStep([SERIES_MISSING]);
 
   expect(
     screen.getByText(messages.billing.invoiceComposer.notReadyTitle),
@@ -222,7 +247,7 @@ test("without a number series the review step is not ready and names where to se
 });
 
 test("without a seller the review step links to the billing profiles", async () => {
-  await mountAtIssueStep([INVOICE_ISSUE_BLOCKER.sellerProfileMissing]);
+  await mountAtIssueStep([SELLER_MISSING]);
 
   expect(
     screen.getByText(messages.errors.apiCodes.invoiceSellerProfileMissing, {
@@ -244,11 +269,45 @@ test("without a seller the review step links to the billing profiles", async () 
   ).toBe("true");
 });
 
+test("a missing particular shows beside the field that fixes it, with a link to its record", async () => {
+  await mountAtDetailsStep([SELLER_VAT_ID_MISSING, BUYER_ADDRESS_MISSING]);
+
+  expect(
+    screen.getByText(messages.errors.apiCodes.invoiceSellerVatIdMissing),
+  ).toBeDefined();
+  expect(
+    screen
+      .getByRole("link", { name: messages.billing.sellerProfiles.edit })
+      .getAttribute("href"),
+  ).toBe("/settings/organization/billing");
+  expect(
+    screen.getByText(messages.errors.apiCodes.invoiceBuyerAddressMissing),
+  ).toBeDefined();
+  expect(
+    screen
+      .getByRole("link", { name: messages.contacts.editContact })
+      .getAttribute("href"),
+  ).toBe(`/contacts/${CLIENT_ID}`);
+
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  expect(
+    screen.getByText(messages.billing.invoiceComposer.notReadyTitle),
+  ).toBeDefined();
+  expect(
+    screen
+      .getByRole("button", {
+        name: messages.billing.invoiceComposer.issueInvoice,
+        description: messages.errors.apiCodes.invoiceSellerVatIdMissing,
+      })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
+});
+
 test("a refused issue shows the reason its code names, and that the draft was kept", async () => {
   // Ready when reviewed; the series is gone by the time the issue arrives.
   transitionAnswer = Response.json(
     {
-      code: INVOICE_ISSUE_BLOCKER.numberSeriesMissing,
+      code: SERIES_MISSING.code,
       message: "No default number series configured for this document type",
       hint: "Create a number series (number-series.create) for this documentType and this seller or all sellers, set it as default, then finalize again.",
     },

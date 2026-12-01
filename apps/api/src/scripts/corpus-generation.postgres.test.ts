@@ -128,7 +128,7 @@ const stalePlan = (): Extract<CorpusIndexFlipPlan, { type: "flip" }> => ({
     replacing: { type: "unchecked" },
     exemptMinutes: 20,
     coverage: { pageSize: 1000, pageBudget: 1 },
-    maxProofAgeHours: 24,
+    proofAge: { type: "maximum_age", maxAgeHours: 24 },
   },
   candidate: { generation: TARGET.generation, updatedAtUs: "0" },
   serving: null,

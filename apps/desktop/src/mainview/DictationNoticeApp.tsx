@@ -117,7 +117,9 @@ const DictationNoticeApp = () => {
             </Button>
           )}
           {copy.action === "chooseMicrophone" ||
-          snapshot.kind === "modelWithdrawn" ? null : (
+          snapshot.kind === "modelWithdrawn" ||
+          snapshot.kind === "lengthLimit" ||
+          snapshot.kind === "instructionNotApplied" ? null : (
             <Button
               onClick={() => {
                 respond("chooseMicrophone");

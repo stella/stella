@@ -1303,6 +1303,6 @@ export const takeDownloadNotices = async (): Promise<DownloadNotices> =>
     const notices = await readNotices();
     await chrome.storage.session.remove(BROWSER_DOWNLOAD_NOTICES_STORAGE_KEY);
     await chrome.action.setBadgeText({ text: "" });
-    await chrome.action.setTitle({ title: "" });
+    // The worker restores the connection tooltip once the notices are gone.
     return notices;
   });

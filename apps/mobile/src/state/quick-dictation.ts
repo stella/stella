@@ -3,7 +3,7 @@ import type { LearnedFix } from "@stll/transcript/corrections";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
-import { cleanUpDictation, transcribeWithinClass } from "@/state/dictation";
+import { finalText, transcribeWithinClass } from "@/state/dictation";
 import {
   DICTATION_CHUNK_RULES,
   DICTATION_TOTAL_MAX_MS,
@@ -136,8 +136,8 @@ export type QuickDictationText =
  * The dictation's text: each piece transcribed with the model the person
  * picked, or only one of its provider, region side and retention when the
  * server cannot serve it (`transcribeWithinClass`), joined in spoken order,
- * tidied by stella AI when the person turned cleanup on (the words as heard
- * when cleanup fails), with the fixes learned from their corrections.
+ * its citations written and tidied by stella AI as the person chose
+ * (`finalText`), with the fixes learned from their corrections.
  */
 export const transcribeQuickDictation = async ({
   fetch,
@@ -186,18 +186,17 @@ export const transcribeQuickDictation = async ({
   if (joined === "") {
     return { type: "silent" };
   }
-  const cleaned = preferences.cleanup
-    ? await cleanUpDictation({
-        fetch,
-        source,
-        transcript: joined,
-        locale,
-        style: preferences.style,
-        translateTo: preferences.translateTo,
-      })
-    : null;
-  const text =
-    cleaned?.isOk() === true && cleaned.value !== "" ? cleaned.value : joined;
+  const text = await finalText({
+    fetch,
+    source,
+    cleanup: preferences.cleanup,
+    style: preferences.style,
+    translateTo: preferences.translateTo,
+    citations: preferences.citations,
+    spoken: [locale],
+    joined,
+    locale,
+  });
   return { type: "text", text: applyLearnedFixes(text, learned) };
 };
 

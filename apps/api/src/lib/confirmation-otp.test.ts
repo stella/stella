@@ -10,6 +10,7 @@ import {
 import { eq } from "drizzle-orm";
 
 import { verification } from "@/api/db/auth-schema";
+import { hashStoredCode } from "@/api/lib/auth/email-otp-storage";
 import {
   consumeConfirmationOtp,
   generateSixDigitOtp,
@@ -61,7 +62,7 @@ describe("consumeConfirmationOtp (burn survives an enclosing rollback)", () => {
     await testDb.insert(verification).values({
       id: Bun.randomUUIDv7(),
       identifier,
-      value,
+      value: hashStoredCode(value),
       expiresAt,
     });
   };
@@ -116,6 +117,25 @@ describe("consumeConfirmationOtp (burn survives an enclosing rollback)", () => {
     expect(await countOtp(identifier)).toBe(0);
   });
 
+  test("a row holding the code itself does not verify", async () => {
+    const email = `plain-${Bun.randomUUIDv7()}@example.test`;
+    const identifier = `delete-account:${email}`;
+    await testDb.insert(verification).values({
+      id: Bun.randomUUIDv7(),
+      identifier,
+      value: "444444",
+      expiresAt: future(),
+    });
+
+    const result = await consumeConfirmationOtp(testDb, {
+      purpose: "delete-account",
+      email,
+      code: "444444",
+    });
+    expect(Result.isError(result)).toBe(true);
+    expect(await countOtp(identifier)).toBe(0);
+  });
+
   test("an expired code is burned and rejected as expired", async () => {
     const email = `expired-${Bun.randomUUIDv7()}@test.local`;
     const identifier = `delete-account:${email}`;
@@ -125,11 +145,14 @@ describe("consumeConfirmationOtp (burn survives an enclosing rollback)", () => {
       purpose: "delete-account",
       email,
       code: "333333",
-      errorCode: { invalid: "otp_invalid", expired: "otp_expired" },
+      errorCode: {
+        invalid: "account_deletion_otp_invalid",
+        expired: "account_deletion_otp_expired",
+      },
     });
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).toBe("otp_expired");
+      expect(result.error.code).toBe("account_deletion_otp_expired");
     }
     expect(await countOtp(identifier)).toBe(0);
   });

@@ -1,12 +1,12 @@
 import { APIError } from "@better-auth/core/error";
-import type { AuthContext, Verification } from "better-auth";
+import type { AuthContext } from "better-auth";
 import { Result } from "better-result";
-import { timingSafeEqual } from "node:crypto";
 
 import { AUTH_ACCESS_RESET_ERROR_CODE } from "@stll/auth-model";
-import { sha256Bytes } from "@stll/sha256/node";
 
+import { storedCodeMatches } from "@/api/lib/auth/email-otp-storage";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
+import type { VerificationPreflightRefusal } from "@/api/lib/rate-limit/otp-account-budget";
 import { isRecord } from "@/api/lib/type-guards";
 
 export const EMAIL_OTP_ALLOWED_ATTEMPTS = 3;
@@ -17,18 +17,46 @@ const EMAIL_OTP_SIGN_IN_PATH = "/sign-in/email-otp";
 type EmailOtpResetConfirmationOptions = {
   path: string;
   body: unknown;
-  adapter: Pick<AuthContext["adapter"], "findMany">;
-  internalAdapter: Pick<AuthContext["internalAdapter"], "findUserByEmail">;
+  internalAdapter: Pick<
+    AuthContext["internalAdapter"],
+    | "findUserByEmail"
+    | "findVerificationValue"
+    | "consumeVerificationValue"
+    | "createVerificationValue"
+    | "deleteVerificationByIdentifier"
+  >;
 };
 
-// This reads Better Auth's plain OTP storage without consuming proof or attempts.
-// Keep its attempt budget shared with the configured emailOTP plugin.
+/** Better Auth's email OTP refusals, answered the same way here. */
+const CODE_REFUSALS = {
+  OTP_EXPIRED: { status: "BAD_REQUEST", message: "OTP expired" },
+  INVALID_OTP: { status: "BAD_REQUEST", message: "Invalid OTP" },
+  TOO_MANY_ATTEMPTS: { status: "FORBIDDEN", message: "Too many attempts" },
+} as const;
+
+const codeRefusal = (
+  code: keyof typeof CODE_REFUSALS,
+): VerificationPreflightRefusal => ({
+  error: new APIError(CODE_REFUSALS[code].status, {
+    code,
+    message: CODE_REFUSALS[code].message,
+  }),
+  codeAccepted: false,
+});
+
+/**
+ * Asks for confirmation before an email code resets an account's other sign-in
+ * methods. It checks the code the way Better Auth's own preflight does: it
+ * takes the code row, compares, and puts the row back (one more attempt on a
+ * mismatch), so the check shares the code's attempt limit with the endpoint.
+ */
 export const requireEmailOtpResetConfirmation = async ({
   path,
   body,
   internalAdapter,
-  adapter,
-}: EmailOtpResetConfirmationOptions) => {
+}: EmailOtpResetConfirmationOptions): Promise<
+  Result<void, VerificationPreflightRefusal>
+> => {
   if (path !== EMAIL_OTP_SIGN_IN_PATH || !isRecord(body)) {
     return Result.ok(undefined);
   }
@@ -41,66 +69,57 @@ export const requireEmailOtpResetConfirmation = async ({
     return Result.ok(undefined);
   }
   const email = normalizeEmail(rawEmail);
-
-  const verifications = await adapter.findMany<Verification>({
-    model: "verification",
-    where: [{ field: "identifier", value: `sign-in-otp-${email}` }],
-    sortBy: { field: "createdAt", direction: "desc" },
-    limit: 1,
-  });
-  const verification = verifications.at(0);
-  if (!verification || verification.expiresAt < new Date()) {
-    return Result.ok(undefined);
-  }
-  const separator = verification.value.lastIndexOf(":");
-  const storedOtp =
-    separator === -1
-      ? verification.value
-      : verification.value.slice(0, separator);
-  const attempts =
-    separator === -1 ? "0" : verification.value.slice(separator + 1);
-  if (Number.parseInt(attempts || "0", 10) >= EMAIL_OTP_ALLOWED_ATTEMPTS) {
-    return Result.ok(undefined);
-  }
-  if (!timingSafeEqual(sha256Bytes(otp), sha256Bytes(storedOtp))) {
-    return Result.ok(undefined);
-  }
-
   const account = await internalAdapter.findUserByEmail(email, {
     includeAccounts: true,
   });
   if (!account || account.user.emailVerified || account.accounts.length === 0) {
     return Result.ok(undefined);
   }
-  return Result.err(
-    new APIError("CONFLICT", {
+
+  const identifier = `sign-in-otp-${email}`;
+  const current = await internalAdapter.findVerificationValue(identifier);
+  if (!current) {
+    // The endpoint answers a missing code itself.
+    return Result.ok(undefined);
+  }
+  if (current.expiresAt < new Date()) {
+    await internalAdapter.deleteVerificationByIdentifier(identifier);
+    return Result.err(codeRefusal("OTP_EXPIRED"));
+  }
+  const consumed = await internalAdapter.consumeVerificationValue(identifier);
+  if (!consumed) {
+    return Result.err(codeRefusal("INVALID_OTP"));
+  }
+  const separator = consumed.value.lastIndexOf(":");
+  const storedOtp =
+    separator === -1 ? consumed.value : consumed.value.slice(0, separator);
+  const attempts = Number.parseInt(
+    separator === -1 ? "0" : consumed.value.slice(separator + 1) || "0",
+    10,
+  );
+  if (attempts >= EMAIL_OTP_ALLOWED_ATTEMPTS) {
+    return Result.err(codeRefusal("TOO_MANY_ATTEMPTS"));
+  }
+  const matches = storedCodeMatches(otp, storedOtp);
+  // A code sent while this one was out supersedes it.
+  if (!(await internalAdapter.findVerificationValue(identifier))) {
+    await internalAdapter.createVerificationValue({
+      identifier,
+      value: matches ? consumed.value : `${storedOtp}:${attempts + 1}`,
+      expiresAt: consumed.expiresAt,
+    });
+  }
+  if (!matches) {
+    return Result.err(codeRefusal("INVALID_OTP"));
+  }
+  return Result.err({
+    error: new APIError("CONFLICT", {
       code: AUTH_ACCESS_RESET_ERROR_CODE,
       message: "Confirm resetting account access to sign in with this code.",
       providers: [
         ...new Set(account.accounts.map(({ providerId }) => providerId)),
       ],
     }),
-  );
-};
-
-/**
- * The email whose account an email-code sign-in is promoting to verified, when
- * this user update is that promotion. Better Auth removes the account's linked
- * providers and sessions before it writes the promotion and creates the new
- * session after it, so credentials swept at this point cannot outlive the reset
- * through a displaced sign-in.
- */
-export const emailOtpPromotionEmail = (
-  update: Record<string, unknown>,
-  context: { path?: string | undefined; body?: unknown } | null | undefined,
-): string | undefined => {
-  if (
-    context?.path !== EMAIL_OTP_SIGN_IN_PATH ||
-    update["emailVerified"] !== true ||
-    !isRecord(context.body)
-  ) {
-    return undefined;
-  }
-  const email = context.body["email"];
-  return typeof email === "string" ? normalizeEmail(email) : undefined;
+    codeAccepted: true,
+  });
 };

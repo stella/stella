@@ -151,6 +151,47 @@ describe("KSeF FA(3)", () => {
     expect(await schemaErrors(xml)).toBe("");
   });
 
+  test("a final invoice after advance invoices is ROZ with the reduced sums", async () => {
+    const xml = fa3(
+      polish({
+        number: "FV/2026/10/0043",
+        lines: ORDINARY.lines,
+        advanceDeductions: [
+          {
+            advanceNumber: "FZ/2026/08/0007",
+            advanceIssueDate: "2026-08-31",
+            vatRateBps: 2300,
+            vatTreatment: "domestic_vat",
+            netAmountMinor: cents(100_000),
+            vatAmountMinor: cents(23_000),
+            grossAmountMinor: cents(123_000),
+          },
+          {
+            advanceNumber: "FZ/2026/09/0002",
+            advanceIssueDate: "2026-09-15",
+            vatRateBps: 2300,
+            vatTreatment: "domestic_vat",
+            netAmountMinor: cents(50_000),
+            vatAmountMinor: cents(11_500),
+            grossAmountMinor: cents(61_500),
+          },
+        ],
+      }),
+    );
+    expect(between(xml, "RodzajFaktury")).toEqual(["ROZ"]);
+    expect(between(xml, "NrKSeFZN")).toEqual(["1", "1"]);
+    expect(between(xml, "NrFaZaliczkowej")).toEqual([
+      "FZ/2026/08/0007",
+      "FZ/2026/09/0002",
+    ]);
+    // The lines state the whole order; the sums and P_15 what is still due.
+    expect(between(xml, "P_11")).toEqual(["2700.00", "1500.00"]);
+    expect(between(xml, "P_13_1")).toEqual(["2700.00"]);
+    expect(between(xml, "P_14_1")).toEqual(["621.00"]);
+    expect(between(xml, "P_15")).toEqual(["3321.00"]);
+    expect(await schemaErrors(xml)).toBe("");
+  });
+
   test("names each file after its invoice number", async () => {
     const files = buildKsefFa3Files([ORDINARY], GENERATED_AT).unwrap();
     expect(files.map((file) => file.fileName)).toEqual(["FV_2026_10_0042.xml"]);

@@ -232,7 +232,7 @@ const GuideSupportFooter = () => {
     <SheetFooter className="flex-col items-stretch gap-2 sm:flex-col sm:justify-start">
       <div className="grid grid-cols-3 gap-2">
         <Button
-          className="min-w-0"
+          className="w-full min-w-0"
           render={
             <a
               // The label duplicates the visible text: the anchor's children
@@ -250,7 +250,7 @@ const GuideSupportFooter = () => {
           <bdi>{SUPPORT_CHANNEL_NAMES.discord}</bdi>
         </Button>
         <Button
-          className="min-w-0"
+          className="w-full min-w-0"
           render={
             <a
               aria-label={SUPPORT_CHANNEL_NAMES.github}
@@ -266,7 +266,7 @@ const GuideSupportFooter = () => {
           <bdi>{SUPPORT_CHANNEL_NAMES.github}</bdi>
         </Button>
         <Button
-          className="min-w-0"
+          className="w-full min-w-0"
           render={
             <a
               aria-label={t("common.documentation")}

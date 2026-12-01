@@ -66,12 +66,6 @@ const clientFileId = createSafeId<"agentSkillResource">();
 
 testState.beforeAll(async () => {
   testState.setConfig("FEATURE_TIME_BILLING", true);
-  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-    "activity-timeline": [ids.orgA, ids.orgB].map((organizationId) => ({
-      type: "organization" as const,
-      organizationId,
-    })),
-  });
   db = await getTestDb();
   await setupRlsTestData(db, ids);
   const skillA = createSafeId<"agentSkill">();
@@ -332,7 +326,7 @@ test("a revision read in one session time zone matches in any other", async () =
 type Caller = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
-  /** Whether the caller holds the time-billing enrolment. */
+  /** Whether the caller holds the time-billing and activity-timeline enrolments. */
   enrolled?: boolean;
   /** Replaces the update's second read, the settings view. */
   readView?: typeof readSettingsView;
@@ -355,7 +349,10 @@ const callSettings = async (
         userId,
         identity: { email: `${userId}@example.test`, emailVerified: true },
         enrolments: enrolled
-          ? [{ featureId: "time-billing", organizationId, userId }]
+          ? [
+              { featureId: "time-billing", organizationId, userId },
+              { featureId: "activity-timeline", organizationId, userId },
+            ]
           : [],
       }),
       consumedProof: await claimFixtureDeviceProof({

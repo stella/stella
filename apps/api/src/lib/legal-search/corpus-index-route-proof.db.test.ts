@@ -74,6 +74,7 @@ import {
   setLogSinkForTesting,
 } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
+import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -653,6 +654,10 @@ describe("route readiness proof", () => {
       });
     }
     const prove = async (late: number) => {
+      // The census start is read before the census is sent.
+      const timing = await runInTransaction(
+        async (tx) => await proofTimingAt(tx),
+      );
       const census = await proveCorpusProjectionRevisionsPresent({
         client: engineClient,
         indexId: ROUTE.indexId,
@@ -663,7 +668,7 @@ describe("route readiness proof", () => {
           await proveAcceptedCorpusProjectionAppendsTx(tx, {
             indexId: ROUTE.indexId,
             census: census.isOk() ? census.value : panic("Census failed"),
-            timing: { type: "after_barrier" },
+            timing,
           }),
       );
     };

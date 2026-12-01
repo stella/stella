@@ -2,6 +2,11 @@ import { panic, Result } from "better-result";
 
 import type { getLawTextBlock, searchConsolidatedLegislation } from "@stll/boe";
 import type { runEntityCheck } from "@stll/business-registries/entity-checks";
+import {
+  type ReadOutcome,
+  readPresent,
+  readUnavailable,
+} from "@stll/case-law-ingestion-core/read-outcome";
 import type { PermissionInput } from "@stll/permissions";
 import type { listSkillMetadata } from "@stll/skills";
 
@@ -28,6 +33,7 @@ import type {
   listCaseLawProvisionDecisions,
   searchDecisionsHandler,
 } from "@/api/handlers/case-law/decisions/search";
+import type { CountedCourtVocabulary } from "@/api/handlers/case-law/decisions/shelf-courts";
 import type { resolveAnnotationTarget } from "@/api/handlers/legal-reader/annotations/document-blocks";
 import type { admitLawRead } from "@/api/handlers/legal-resolve/admission";
 import type { resolveDecision } from "@/api/handlers/legal-resolve/decision";
@@ -94,11 +100,6 @@ import type {
 } from "@/api/lib/chat/browser-site-notes/store";
 import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
-import {
-  type ReadOutcome,
-  readPresent,
-  readUnavailable,
-} from "@/api/lib/errors/read-outcome";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import type { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import type { CorpusIndexQueryVariant } from "@/api/lib/legal-search/corpus-query-variant-policy";
@@ -220,8 +221,17 @@ export type McpRequestContext = {
     readBrowserSiteNotes?: typeof readBrowserSiteNotes;
     saveBrowserSiteNotes?: typeof saveBrowserSiteNotes;
     searchDecisionsHandler?: typeof searchDecisionsHandler;
+    /**
+     * The reader every public case-law read of a case-law search call goes
+     * through, uncached, so the request work harness measures each statement.
+     */
+    caseLawPublicReadDb?: Parameters<
+      typeof searchDecisionsHandler
+    >[0]["caseLawDb"];
     caseLawSearchContinuation?: CaseLawContinuation;
     publicReadResponseDeadlineMs?: number;
+    /** The clock a continued run is timed on; the engine queue's in tests. */
+    publicReadRunClock?: () => number;
     legislationSearchContinuation?: LegislationContinuation;
     compatCorpusContinuation?: CompatCorpusContinuation;
     listCaseLawProvisionDecisions?: typeof listCaseLawProvisionDecisions;
@@ -239,6 +249,13 @@ export type McpRequestContext = {
     corpusIndexQueryVariant?: CorpusIndexQueryVariant;
     /** Every court spelling one corpus country holds, for reading a court filter. */
     readCaseLawCourtNames?: (country: string) => Promise<readonly string[]>;
+    /**
+     * The counted court vocabulary a court filter reads, below the cache, so a
+     * test drives the freshness and caching around it.
+     */
+    readCountedCaseLawCourtVocabulary?: (
+      country: string,
+    ) => Promise<CountedCourtVocabulary>;
     readAdmittedCaseLawCourtPage?: (request: {
       country: string;
       after: string | null;

@@ -17,6 +17,14 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import type { SaosItem } from "@stll/case-law-adapters/pl-courts";
+import { plCourtsAdapter } from "@stll/case-law-adapters/pl-courts";
+import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  SourceReconciliation,
+  StoredRawResultReader,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { DAY_IN_MS } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -28,8 +36,6 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
-import type { SaosItem } from "@/api/handlers/case-law/ingestion/adapters/pl-courts";
-import { plCourtsAdapter } from "@/api/handlers/case-law/ingestion/adapters/pl-courts";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
   RECONCILIATION_INGEST_BUDGET_MS,
@@ -45,16 +51,10 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { addUtcDays, toUtcDateString } from "@/api/lib/dates";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
-import { EMPTY_AST } from "@/api/lib/legal-search/ingestion-types";
-import type {
-  SourceReconciliation,
-  StoredRawResultReader,
-} from "@/api/lib/legal-search/ingestion-types";
 import {
   PARTIAL_OBSERVATION_FIELD,
   PARTIAL_OBSERVATION_KEY,
 } from "@/api/lib/legal-search/partial-observation-sql";
-import { plainTextIngestionResult } from "@/api/lib/legal-search/plain-text-assembly";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { planLines } from "@/api/tests/helpers/explain-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";

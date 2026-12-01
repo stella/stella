@@ -309,7 +309,10 @@ describe("migration ledger adoption", () => {
     );
   });
 
-  test("the migration ledger design is pinned to Drizzle rc.5", async () => {
+  // Re-checked for rc.6: `readMigrationFiles` and `getMigrationsToRun` are
+  // unchanged, and the shared migrator keeps the ledger table, its v0 -> v1
+  // upgrade and one transaction for every pending statement.
+  test("the migration ledger design is pinned to Drizzle rc.6", async () => {
     expect(
       await Bun.file(
         nodePath.resolve(
@@ -317,7 +320,7 @@ describe("migration ledger adoption", () => {
           "../../../../../node_modules/drizzle-orm/package.json",
         ),
       ).json(),
-    ).toMatchObject({ version: "1.0.0-rc.5" });
+    ).toMatchObject({ version: "1.0.0-rc.6" });
   });
 });
 

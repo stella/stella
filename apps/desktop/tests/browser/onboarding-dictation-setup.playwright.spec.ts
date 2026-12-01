@@ -230,7 +230,7 @@ test("without stella AI for the account the transcription screen offers no choic
   page,
 }) => {
   await openOnboardingWindow(page, STEP, {
-    dictation: { ...DICTATION, cloudAvailable: false },
+    dictation: { ...DICTATION, cloudAccess: "unavailable" },
     language: "en",
     platform: "mac",
     scheme: "light",

@@ -763,6 +763,10 @@
     "kind": "priority",
     "qualifier": "Publication to TestFlight from main, dispatched by hand or, for preview, by the release plan after a merge."
   },
+  "candidate:.github/workflows/release-npm-catch-up.yml/publish-cli": {
+    "kind": "priority",
+    "qualifier": "Dispatches the stable CLI publication for a final release tag when the release's own publication refused before its release pull request landed and npm does not serve that version yet."
+  },
   "candidate:.github/workflows/release-pr.yml/version": {
     "kind": "priority",
     "qualifier": "Publishes the version packages pull request."
@@ -903,27 +907,27 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier13:.github/workflows/audit-branch-protection.yml/audit": {
+  "supplier14:.github/workflows/audit-branch-protection.yml/audit": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier13:.github/workflows/changeset-release-pr.yml/version": {
+  "supplier14:.github/workflows/changeset-release-pr.yml/version": {
     "kind": "priority",
     "qualifier": "Publishes the shared changeset release pull request."
   },
-  "supplier13:.github/workflows/label-sync.yml/sync": {
+  "supplier14:.github/workflows/label-sync.yml/sync": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier13:.github/workflows/npm-independent-release.yml/release": {
+  "supplier14:.github/workflows/npm-independent-release.yml/release": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
   },
-  "supplier13:.github/workflows/pr-lint.yml/pr-lint": {
+  "supplier14:.github/workflows/pr-lint.yml/pr-lint": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier13:.github/workflows/provenance-update.yml/update": {
+  "supplier14:.github/workflows/provenance-update.yml/update": {
     "kind": "priority",
     "qualifier": "Publishes provenance updates with contents write."
   }

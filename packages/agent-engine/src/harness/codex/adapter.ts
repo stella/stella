@@ -12,6 +12,7 @@ import {
   type HarnessAdapter,
   type HarnessAuth,
   type HarnessCapability,
+  type HarnessCompletionInput,
   type HarnessInputFile,
   type HarnessInputFileType,
   type HarnessLiveSession,
@@ -51,6 +52,7 @@ import { readRateLimits } from "./rate-limits";
 import {
   CODEX_APPROVAL_MODES,
   isCodexApprovalMode,
+  openCompletionThread,
   openThread,
 } from "./thread";
 import { type CodexCapacityRetry, CodexTurnSession } from "./turn";
@@ -135,7 +137,17 @@ const CODEX_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   steer: true,
   // `thread/fork` with `lastTurnId` copies the thread through one turn.
   fork: true,
+  // A read-only thread with `outputSchema` on `turn/start`, from the release
+  // that schema was verified on (`CODEX_COMPLETION_RANGE`).
+  completion: true,
 };
+
+/**
+ * The Codex releases a completion runs on: `turn/start`'s `outputSchema` was
+ * verified against 0.172.0's app-server bindings. An older release keeps
+ * completions off.
+ */
+const CODEX_COMPLETION_RANGE = ">=0.172.0";
 
 /** Codex takes images as input; a PDF stays a path the agent opens. */
 const CODEX_INPUT_FILE_TYPES = [
@@ -163,9 +175,15 @@ const turnInputItems = (
   { type: "text", text, text_elements: [] },
 ];
 
-const capabilities = (): HarnessCapability[] =>
+/** What this Codex release does, by its reported version. */
+const capabilities = (version: string): HarnessCapability[] =>
   Object.entries(CODEX_CAPABILITIES).flatMap(([capability, supported]) =>
-    supported && isCapability(capability) ? [capability] : [],
+    supported &&
+    isCapability(capability) &&
+    (capability !== "completion" ||
+      Bun.semver.satisfies(version, CODEX_COMPLETION_RANGE))
+      ? [capability]
+      : [],
   );
 
 const isCapability = (value: string): value is HarnessCapability =>
@@ -460,7 +478,7 @@ const probe = async (
       version,
       auth,
       models,
-      capabilities: capabilities(),
+      capabilities: capabilities(version),
       // Codex sandboxes every command at each of its levels.
       approvalModes: [...CODEX_APPROVAL_MODES],
       usageLimit,
@@ -756,6 +774,118 @@ const startProcessTurn = async (
     : Result.ok(begun.value);
 };
 
+/**
+ * The tool server name a completion's turn session watches for: none is
+ * registered, so no call ever carries it.
+ */
+const NO_TOOL_SERVER = "stella_completion_none";
+
+/**
+ * A completion (`HarnessCompletionInput`) in a new server: one fresh thread
+ * that cannot act (`completionThreadParams`) and one turn whose final message
+ * Codex holds to `outputSchema`. Not retried: a caller waiting on it answers
+ * from elsewhere sooner than a second start would.
+ */
+const startCompletion = async (
+  options: CodexHarnessAdapterOptions,
+  input: HarnessCompletionInput,
+): Promise<Result<HarnessTurn, HarnessStartError>> => {
+  const prompt = buildTurnPrompt({
+    transcript: input.transcript,
+    mode: "standalone",
+  });
+  if (Result.isError(prompt)) {
+    return prompt;
+  }
+  if (!path.isAbsolute(input.workspaceDir)) {
+    panic("Codex adapter: the workspace directory must be an absolute path");
+  }
+  const appServer = new CodexProcess({
+    gracePeriodMs: options.gracePeriodMs,
+    detached: createDetached(options.onBackgroundError),
+    reportError: options.onBackgroundError,
+  });
+  const session = new CodexTurnSession({
+    gracePeriodMs: options.gracePeriodMs,
+    detached: createDetached(options.onBackgroundError),
+    stellaServer: NO_TOOL_SERVER,
+    browserServers: new Set(),
+    capacityRetry: options.capacityRetry ?? DEFAULT_CAPACITY_RETRY,
+    background: appServer.turnBackground,
+  });
+  appServer.route(session.handlers);
+  const connected = await connect({
+    options,
+    cwd: input.workspaceDir,
+    environment: toolPathEnvironment(options.environment, []),
+    handlers: appServer.handlers,
+  });
+  if (Result.isError(connected)) {
+    session.abandon();
+    const { reason, message } = connected.error;
+    return Result.err(new HarnessStartError({ reason, message }));
+  }
+  const { client } = connected.value;
+  appServer.attach(client);
+  session.attach(client);
+  const fail = async (error: HarnessStartError) => {
+    session.abandon();
+    await client.kill();
+    return Result.err(error);
+  };
+  const auth = await readAccount(client);
+  if (auth === null || auth.type === "signed_out") {
+    return fail(
+      new HarnessStartError(
+        auth === null
+          ? {
+              reason: "protocol_violation",
+              message: "The harness did not report its account.",
+            }
+          : {
+              reason: "auth_required",
+              message: "The harness is not signed in.",
+            },
+      ),
+    );
+  }
+  const opened = await openCompletionThread(client, input);
+  if (Result.isError(opened)) {
+    return fail(opened.error);
+  }
+  const { threadId, continuation } = opened.value;
+  const started = await client.request("turn/start", {
+    threadId,
+    input: turnInputItems([], prompt.value),
+    ...(input.reasoningEffort === null
+      ? {}
+      : { effort: input.reasoningEffort }),
+    ...(input.outputSchema === null
+      ? {}
+      : { outputSchema: input.outputSchema }),
+  });
+  const parsed = Result.isOk(started)
+    ? v.safeParse(TurnStartResponseSchema, started.value)
+    : null;
+  if (parsed === null || !parsed.success) {
+    return fail(
+      new HarnessStartError({
+        reason: "start_rejected",
+        message: Result.isError(started)
+          ? readableCodexMessage(started.error.message)
+          : "The harness answered turn/start with an unexpected shape.",
+      }),
+    );
+  }
+  session.begin({
+    threadId,
+    turnId: parsed.output.turn.id,
+    startedAt: parsed.output.turn.startedAt ?? null,
+    continuation,
+  });
+  return Result.ok(session.turn());
+};
+
 export const createCodexHarnessAdapter = (
   options: CodexHarnessAdapterOptions,
 ): HarnessAdapter => {
@@ -765,5 +895,6 @@ export const createCodexHarnessAdapter = (
     inputFileTypes: CODEX_INPUT_FILE_TYPES,
     probe: async () => probe(options),
     startTurn: async (input) => startTurn(options, input),
+    startCompletion: async (input) => startCompletion(options, input),
   };
 };

@@ -63,6 +63,7 @@ import {
   takeDownloadNotices,
 } from "../lib/download-guard";
 import { executeAtMostOnce } from "../lib/execution-ledger";
+import { openOrFocusStella } from "../lib/open-stella";
 import {
   forgetOpenedTab,
   judgeOpenedTab,
@@ -84,6 +85,7 @@ import {
 import {
   BROWSER_CONTROLLER_STORAGE_KEY,
   BROWSER_DESKTOP_LINK_STORAGE_KEY,
+  BROWSER_DOWNLOAD_NOTICES_STORAGE_KEY,
 } from "../lib/storage-keys";
 import {
   forgetContainedTab,
@@ -98,7 +100,10 @@ import {
   readControlledTabId,
   replaceControlledTab,
 } from "../lib/tab-executor";
-import { trustedStellaOriginFromUrl } from "../lib/trusted-origin";
+import {
+  STELLA_START_ORIGIN,
+  trustedStellaOriginFromUrl,
+} from "../lib/trusted-origin";
 import { rememberWebDownloadTarget } from "../lib/web-download-target";
 
 /**
@@ -554,6 +559,30 @@ const handlePopupRequest = async (
           ? { status: "done" }
           : { status: "unsupported-tab" };
       });
+    case "open-and-pair":
+      return await session.change<PopupResponse>(async () => {
+        const opened = await openOrFocusStella(
+          {
+            activateTab: async (tabId) =>
+              await chrome.tabs.update(tabId, { active: true }),
+            createTab: async (url) => await chrome.tabs.create({ url }),
+            focusWindow: async (windowId) =>
+              await chrome.windows.update(windowId, { focused: true }),
+            queryTabs: async () => await chrome.tabs.query({}),
+          },
+          {
+            originFromUrl: trustedStellaOriginFromUrl,
+            startOrigin: STELLA_START_ORIGIN,
+          },
+        );
+        if (opened.status === "no-origin" || opened.status === "not-opened") {
+          return { status: "unsupported-tab" };
+        }
+        const paired = await pairStellaTab(opened.tabId);
+        return paired.status === "paired"
+          ? { status: "done" }
+          : { status: "unsupported-tab" };
+      });
     case "adopt":
       return await session.change<PopupResponse>(async () => {
         const controller = await readBrowserController();
@@ -612,7 +641,8 @@ export default defineBackground(() => {
   chrome.storage.session.onChanged.addListener((changes) => {
     if (
       BROWSER_CONTROLLER_STORAGE_KEY in changes ||
-      BROWSER_DESKTOP_LINK_STORAGE_KEY in changes
+      BROWSER_DESKTOP_LINK_STORAGE_KEY in changes ||
+      BROWSER_DOWNLOAD_NOTICES_STORAGE_KEY in changes
     ) {
       syncActionIcon().catch(() => undefined);
     }
@@ -625,6 +655,7 @@ export default defineBackground(() => {
     }
   });
   chrome.permissions.onAdded.addListener(() => {
+    syncActionIcon().catch(() => undefined);
     desktopLink.connect().catch(() => undefined);
   });
   chrome.permissions.onRemoved.addListener(() => {
@@ -637,7 +668,10 @@ export default defineBackground(() => {
           await desktopLink.disconnect();
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        syncActionIcon().catch(() => undefined);
+      });
   });
 
   chrome.tabs.onRemoved.addListener((tabId) => {

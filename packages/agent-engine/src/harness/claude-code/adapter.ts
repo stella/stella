@@ -20,6 +20,7 @@ import {
   type HarnessAdapter,
   type HarnessAuth,
   type HarnessCapability,
+  type HarnessCompletionInput,
   type HarnessContinuationRequest,
   type HarnessImageMediaType,
   type HarnessInputFile,
@@ -130,6 +131,9 @@ const CLAUDE_CODE_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   // `--fork-session --resume-session-at` copies the session through one
   // transcript entry into a new session.
   fork: true,
+  // No tools and no server, answering through `--json-schema`'s structured
+  // output tool (`startCompletion`).
+  completion: true,
 };
 
 /** Claude reads images and PDFs as model input. */
@@ -1364,6 +1368,124 @@ const startTurn = async (
   return opened;
 };
 
+/**
+ * The CLI's arguments for a completion: no built-in tools, no MCP server, no
+ * settings, skills or commands from anywhere, no session kept, and nothing
+ * that would ask. With an output schema, the CLI answers through its
+ * structured output tool, the one call the turn may make.
+ */
+const completionArgs = (input: HarnessCompletionInput) => [
+  ...PROTOCOL_ARGS,
+  "--tools",
+  "",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+  "--permission-mode",
+  "dontAsk",
+  ...(input.outputSchema === null
+    ? []
+    : [
+        "--json-schema",
+        JSON.stringify(input.outputSchema),
+        "--allowedTools",
+        STRUCTURED_OUTPUT_TOOL,
+      ]),
+  "--model",
+  input.model,
+  ...(input.reasoningEffort === null
+    ? []
+    : ["--effort", input.reasoningEffort]),
+];
+
+/** The tool the CLI answers through when it runs with `--json-schema`. */
+const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
+
+/** The server name a completion's session watches for: none is registered. */
+const NO_TOOL_SERVER = "stella_completion_none";
+
+/**
+ * A completion (`HarnessCompletionInput`) in a new CLI process that ends with
+ * its one turn. Not retried: a caller waiting on it answers from elsewhere
+ * sooner than a second start would.
+ */
+const startCompletion = async (
+  options: ClaudeCodeHarnessAdapterOptions,
+  input: HarnessCompletionInput,
+): Promise<Result<HarnessTurn, HarnessStartError>> => {
+  const prompt = buildTurnPrompt({
+    transcript: input.transcript,
+    mode: "standalone",
+  });
+  if (Result.isError(prompt)) {
+    return prompt;
+  }
+  const cli = new ClaudeProcess({
+    gracePeriodMs: options.gracePeriodMs,
+    detached: createDetached(options.onBackgroundError),
+  });
+  const sessionId = harnessSessionId(crypto.randomUUID());
+  const session = new ClaudeCodeTurnSession({
+    gracePeriodMs: options.gracePeriodMs,
+    detached: createDetached(options.onBackgroundError),
+    stellaServer: NO_TOOL_SERVER,
+    sandboxNetworkHosts: new Set(),
+    approvedPlanMode: null,
+    background: cli.turnBackground(sessionId),
+    structuredAnswer: input.outputSchema !== null,
+  });
+  cli.route(session.handlers);
+  const connected = await connect({
+    options,
+    cwd: input.workspaceDir,
+    args: [...completionArgs(input), "--session-id", sessionId],
+    environment: toolPathEnvironment(options.environment, []),
+    handlers: cli.handlers,
+    // Instructions travel over stdio, never on the command line.
+    initialize: { appendSystemPrompt: input.instructions },
+  });
+  if (Result.isError(connected)) {
+    session.abandon();
+    const { reason, message } = connected.error;
+    return Result.err(new HarnessStartError({ reason, message }));
+  }
+  const { client, init } = connected.value;
+  cli.attach(client);
+  session.attach(client);
+  if (authOf(init).type === "signed_out") {
+    session.abandon();
+    await client.kill();
+    return Result.err(
+      new HarnessStartError({
+        reason: "auth_required",
+        message: "The harness is not signed in to a Claude subscription.",
+      }),
+    );
+  }
+  session.begin({
+    sessionId,
+    continuation: { type: "fresh" },
+    unavailable: [],
+  });
+  const uuid = crypto.randomUUID();
+  session.promptWritten(uuid);
+  client.send({
+    type: "user",
+    message: { role: "user", content: prompt.value },
+    parent_tool_use_id: null,
+    session_id: sessionId,
+    uuid,
+  });
+  const turn = session.turn();
+  return Result.ok({
+    ...turn,
+    // Nothing of a completion's process is kept for a later turn.
+    release: async () => {
+      await turn.dispose();
+      return null;
+    },
+  });
+};
+
 export const createClaudeCodeHarnessAdapter = (
   options: ClaudeCodeHarnessAdapterOptions,
 ): HarnessAdapter => {
@@ -1373,5 +1495,6 @@ export const createClaudeCodeHarnessAdapter = (
     inputFileTypes: CLAUDE_CODE_INPUT_FILE_TYPES,
     probe: async () => probe(options),
     startTurn: async (input) => startTurn(options, input),
+    startCompletion: async (input) => startCompletion(options, input),
   };
 };

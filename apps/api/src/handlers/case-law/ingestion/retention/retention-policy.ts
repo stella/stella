@@ -15,11 +15,11 @@
  * lint rule keeps parser modules and AST builders out of the projection
  * modules, which is what makes the two implementations independent.
  */
-import type { IngestionResult } from "@/api/lib/legal-search/ingestion-types";
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   validateAst,
   ValidationSource,
-} from "@/api/lib/legal-search/parsers/validate-ast";
+} from "@stll/case-law-parsers/validate-ast";
 
 export type RetentionProjectionContext = {
   readonly sourceRawObjects: NonNullable<IngestionResult["sourceRawObjects"]>;

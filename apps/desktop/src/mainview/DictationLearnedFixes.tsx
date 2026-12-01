@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
+import { ListEmpty } from "@stll/ui/list";
 import {
   SettingsRow,
   settingsRowIds,
@@ -14,6 +15,10 @@ import {
 import { Switch } from "@stll/ui/switch";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import type {
+  LearnFromEditsChoice,
+  LearnFromEditsState,
+} from "../shared/learn-from-edits";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
@@ -34,7 +39,13 @@ const ROW_ID = "dictation-learned";
  * not listed; deleting removes them too. When the list cannot be read it
  * says so, with a way to try again, and deleting still works.
  */
-export const DictationLearnedFixes = ({ shortcut }: { shortcut: string }) => {
+export const DictationLearnedFixes = ({
+  learnFromEdits,
+  shortcut,
+}: {
+  learnFromEdits: LearnFromEditsRowProps;
+  shortcut: string;
+}) => {
   const t = useTranslations("dictation.learned");
   const tSettings = useTranslations("settings");
   const [stored, setStored] = useState<Stored>({ status: "reading" });
@@ -106,10 +117,9 @@ export const DictationLearnedFixes = ({ shortcut }: { shortcut: string }) => {
           </Button>
         ) : null}
       </SettingsRow>
+      <LearnFromEditsRow {...learnFromEdits} />
       {stored.status === "read" && listed.length === 0 ? (
-        <li className="text-muted-foreground px-4 pb-3 text-xs">
-          {t("empty")}
-        </li>
+        <ListEmpty>{t("empty")}</ListEmpty>
       ) : null}
       {listed.map((fix) => (
         <LearnedFixRow
@@ -126,21 +136,97 @@ export const DictationLearnedFixes = ({ shortcut }: { shortcut: string }) => {
           }}
         />
       ))}
-      <li className="px-4 py-2.5">
-        <Button
-          aria-describedby={ids.description}
-          disabled={busy || nothingToDelete}
-          disabledReason={busy ? t("working") : t("empty")}
-          onClick={() => {
-            void run(async () => invoke<unknown>("dictation_learned_delete"));
-          }}
-          variant="outline"
-        >
-          {t("delete")}
-        </Button>
-      </li>
+      {/* Nothing stored, nothing to delete: the empty row says so. Fixes
+          still being learned are not listed but are deleted too. */}
+      {nothingToDelete ? null : (
+        <li className="px-4 py-2.5">
+          <Button
+            aria-describedby={ids.description}
+            disabled={busy}
+            disabledReason={t("working")}
+            onClick={() => {
+              void run(async () => invoke<unknown>("dictation_learned_delete"));
+            }}
+            variant="outline"
+          >
+            {t("delete")}
+          </Button>
+        </li>
+      )}
     </SettingsSection>
   );
+};
+
+type LearnFromEditsRowProps = {
+  /** Resolves to whether the native side stored the choice. */
+  onChange: (choice: LearnFromEditsChoice) => Promise<boolean>;
+  /** How long after a dictation its field is read at most. */
+  seconds: number;
+  state: LearnFromEditsState;
+};
+
+const LEARN_FROM_EDITS_ROW_ID = "dictation-learn-from-edits";
+
+/** Whether stella reads the field a dictation went into again to learn
+ *  from the speaker's corrections: off by default, and only a note where
+ *  the organization turned it off. Not offered where it cannot work. */
+const LearnFromEditsRow = ({
+  onChange,
+  seconds,
+  state,
+}: LearnFromEditsRowProps) => {
+  const t = useTranslations("dictation.learnFromEdits");
+  const ids = settingsRowIds(LEARN_FROM_EDITS_ROW_ID);
+  const [failed, setFailed] = useState(false);
+  const choose = async (choice: LearnFromEditsChoice) => {
+    setFailed(!(await onChange(choice)));
+  };
+  if (state === "unsupported") {
+    return null;
+  }
+  const managed = state === "turnedOffByOrganization";
+  return (
+    <SettingsRow
+      depth="nested"
+      description={t("description", { seconds })}
+      disabled={managed}
+      footer={<LearnFromEditsNote failed={failed} managed={managed} />}
+      id={LEARN_FROM_EDITS_ROW_ID}
+      title={t("title")}
+    >
+      <Switch
+        aria-describedby={ids.description}
+        aria-labelledby={ids.label}
+        checked={state === "on"}
+        disabled={managed}
+        onCheckedChange={(checked) => {
+          void choose(checked ? "on" : "off");
+        }}
+      />
+    </SettingsRow>
+  );
+};
+
+const LearnFromEditsNote = ({
+  failed,
+  managed,
+}: {
+  failed: boolean;
+  managed: boolean;
+}) => {
+  const t = useTranslations("dictation");
+  if (managed) {
+    return (
+      <p className="text-muted-foreground text-xs">
+        {t("learnFromEdits.managed")}
+      </p>
+    );
+  }
+  return failed ? (
+    <p className="text-destructive-foreground text-xs" role="alert">
+      {t("learned.failed")}
+    </p>
+  ) : null;
 };
 
 const LearnedFixRow = ({

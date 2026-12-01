@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { DAY_IN_MS } from "@stll/time";
 
 import { COVERAGE_CURRENT_WITHIN_MS } from "@/api/handlers/case-law/decisions/coverage-health";
@@ -11,7 +12,6 @@ import {
 } from "@/api/handlers/case-law/decisions/status";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
-import { ADAPTER_KEYS } from "@/api/lib/legal-search/ingestion-constants";
 import type { LegalBrowseFacets } from "@/api/lib/legal-search/types";
 
 /**
@@ -35,18 +35,23 @@ type SourceRow = {
   enabled: boolean;
   lastSyncAt: Date | null;
   importSnapshotDate: string | null;
+  publishedDecisions: number;
 };
 
 const sourceOf = (
   adapterKey: string,
   syncedDaysAgo: number,
-  enabled = true,
+  {
+    decisions = 100,
+    enabled = true,
+  }: { decisions?: number; enabled?: boolean } = {},
 ): SourceRow => ({
   id: createSafeId<"caseLawSource">(),
   adapterKey,
   enabled,
   lastSyncAt: new Date(NOW.getTime() - syncedDaysAgo * DAY_IN_MS),
   importSnapshotDate: null,
+  publishedDecisions: decisions,
 });
 
 const CURRENT_CZ_SOURCE = sourceOf(ADAPTER_KEYS.CZ_NS, 0);
@@ -113,6 +118,16 @@ test("counts the bucket of the jurisdiction it was scoped to", async () => {
     decisions: 1_034_211,
     updatedAt: UPDATED_AT,
     health: "current",
+    syncedAt: NOW.toISOString(),
+    sources: [
+      {
+        adapterKey: ADAPTER_KEYS.CZ_NS,
+        name: "Nejvyšší soud",
+        publicHomeUrl: expect.any(String),
+        health: "current",
+        lastSyncAt: NOW.toISOString(),
+      },
+    ],
   });
 });
 
@@ -180,13 +195,40 @@ test("a source registry past the read bound fails the status instead of judging 
   expect(result.error.message).toContain("read bound of 1 rows");
 });
 
-test("one stalled court makes the country stalled, as on the coverage page", async () => {
+test("the country reads as the sources holding most of its decisions", async () => {
   expect(
-    await healthOf([CURRENT_CZ_SOURCE, sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 9)]),
+    await healthOf([
+      CURRENT_CZ_SOURCE,
+      sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 9, { decisions: 1000 }),
+    ]),
   ).toBe("stalled");
   expect(
-    await healthOf([CURRENT_CZ_SOURCE, sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 3)]),
+    await healthOf([
+      CURRENT_CZ_SOURCE,
+      sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 3, { decisions: 1000 }),
+    ]),
   ).toBe("delayed");
+  // A small source behind is listed with its sync, not made the headline.
+  const { result } = await loadWith({
+    readSources: async () =>
+      complete([
+        sourceOf(ADAPTER_KEYS.CZ_NS, 4, { decisions: 164_000 }),
+        sourceOf(ADAPTER_KEYS.CZ_NS_SBIRKA, 10, { decisions: 4000 }),
+      ]),
+  });
+  if (Result.isError(result)) {
+    throw result.error;
+  }
+  expect(result.value.health).toBe("delayed");
+  expect(result.value.syncedAt).toBe(
+    new Date(NOW.getTime() - 4 * DAY_IN_MS).toISOString(),
+  );
+  expect(
+    result.value.sources.map(({ adapterKey, health }) => [adapterKey, health]),
+  ).toEqual([
+    [ADAPTER_KEYS.CZ_NS, "delayed"],
+    [ADAPTER_KEYS.CZ_NS_SBIRKA, "stalled"],
+  ]);
 });
 
 test("judges the country only by its own sources", async () => {
@@ -198,7 +240,7 @@ test("judges the country only by its own sources", async () => {
   expect(
     await healthOf([
       CURRENT_CZ_SOURCE,
-      sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 30, false),
+      sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 30, { enabled: false }),
     ]),
   ).toBe("current");
   expect(await healthOf([sourceOf(ADAPTER_KEYS.SK_COURTS, 0)])).toBe("unknown");

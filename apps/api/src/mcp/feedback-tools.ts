@@ -26,11 +26,11 @@ import type {
 } from "@stll/api-contract/feedback";
 import { Temporal } from "@stll/time";
 
-import { env } from "@/api/env";
 import { feedbackIntakeGuards } from "@/api/handlers/feedback/intake-guards";
 import { sanitizeFeedbackReport } from "@/api/handlers/feedback/sanitize-report";
 import type { SanitizableFeedbackField } from "@/api/handlers/feedback/sanitize-report";
 import { submitFeedbackReport } from "@/api/handlers/feedback/submit";
+import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import {
   checkFeedbackApproval,
@@ -412,7 +412,7 @@ const handlePrepareFeedbackTool: McpToolHandler<
         now: Temporal.Now.instant().epochMilliseconds,
         organizationId: context.organizationId,
         report,
-        secret: env.BETTER_AUTH_SECRET,
+        key: deriveSigningKey("feedbackApproval"),
         userId: context.userId,
       }),
       redactions,
@@ -440,7 +440,7 @@ const handleSubmitFeedbackTool: McpToolHandler<
     now: Temporal.Now.instant().epochMilliseconds,
     organizationId: context.organizationId,
     report,
-    secret: env.BETTER_AUTH_SECRET,
+    key: deriveSigningKey("feedbackApproval"),
     userId: context.userId,
   });
   if (approval !== "valid") {

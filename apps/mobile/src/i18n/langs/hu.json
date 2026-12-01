@@ -81,6 +81,12 @@
     "documentOpen": "Megnyitás",
     "documentPreparing": "A dokumentum létrehozása folyamatban",
     "documentReady": "A dokumentum kész",
+    "draftCheck": {
+      "failed": "A források alapján végzett automatikus ellenőrzés nem futott le. Használat előtt nézze át a piszkozatot.",
+      "needsUser": "A források alapján ellenőrizve. {count, plural, one {# pont az Ön döntésére vár.} other {# pont az Ön döntésére vár.}}",
+      "passed": "A források alapján ellenőrizve",
+      "revised": "A források alapján ellenőrizve. A javított változat alább következik."
+    },
     "edit": {
       "action": "Szerkesztés",
       "cancel": "Mégse",
@@ -390,6 +396,7 @@
       "read_section": "Szakasz olvasása",
       "read_site_notes": "Webhelyjegyzetek olvasása",
       "read_story": "Dokumentumrész olvasása",
+      "reformat_into_template": "Újraformázás sablon szerint",
       "remember": "Mentés a memóriába",
       "remove_matter_member": "Ügytag eltávolítása",
       "reply_comment": "Megjegyzés megválaszolása",
@@ -902,6 +909,8 @@
     "deleteAccountHint": "Megnyitja a fiókját a weben, ahol mindazzal együtt törölheti, ami az öné.",
     "dictationBuiltInMicrophone": "Mindig az iPhone mikrofonjának használata",
     "dictationBuiltInMicrophoneHint": "Az iPhone mikrofonjával rögzít akkor is, ha AirPods vagy autó csatlakozik, így azok teljes hangminőségben szólnak tovább, és nem váltanak hívás módba.",
+    "dictationCitations": "Jogszabályi hivatkozások formázása",
+    "dictationCitationsHint": "A csehül vagy szlovákul diktált hivatkozások a jogszabályokban szokásos formában íródnak: a „paragraf dva odstavec jedna písmeno a” alakból „§ 2 odst. 1 písm. a)” lesz.",
     "dictationCleanup": "Javítás AI-jal",
     "dictationCleanupHint": "Kijavítja a felismerési hibákat és a kimondott formázást, például „új sor”. Csak a szöveg, nem a hang megy a stella alkalmazáson keresztül a szervezete AI-szolgáltatójához; a stella nem tárolja.",
     "dictationLearnedDelete": "A stella által tanultak törlése",

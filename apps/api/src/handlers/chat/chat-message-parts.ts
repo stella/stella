@@ -72,6 +72,7 @@ import {
   proveParsedToolOutput,
   provePersistedChatMessageContentV3,
   provePersistedJsonArray,
+  provePersistedJsonObject,
   provePersistedToolCallMetadata,
 } from "@/api/lib/chat/persisted-message-content";
 import type {
@@ -161,6 +162,7 @@ const KNOWN_STORED_FIELDS = {
     name: true,
     output: { value: true },
     providerMetadata: { call: true, result: true },
+    resultMetadata: true,
     state: true,
     type: true,
   } satisfies Record<keyof PersistedToolCallPart, true | KnownFields>,
@@ -651,6 +653,9 @@ const persistedV3PartToChatPart = ({
               known.providerMetadata,
             ),
           }),
+      ...(part.resultMetadata === undefined
+        ? {}
+        : { resultMetadata: part.resultMetadata }),
       state: part.state,
       type: "tool-call",
     };
@@ -1724,7 +1729,9 @@ const CHAT_PART_VALIDATORS = {
     typeof part["arguments"] === "string" &&
     isTanStackToolCallState(part["state"]) &&
     (part["providerMetadata"] === undefined ||
-      isPersistedToolProviderMetadata(part["providerMetadata"])),
+      isPersistedToolProviderMetadata(part["providerMetadata"])) &&
+    (part["resultMetadata"] === undefined ||
+      isPersistedJsonObject(part["resultMetadata"])),
   "tool-result": (part) =>
     typeof part["toolCallId"] === "string" &&
     isTanStackToolResultContent(part["content"]) &&
@@ -2254,6 +2261,9 @@ const encodeChatPart = ({
       ...(part.providerMetadata === undefined
         ? {}
         : { providerMetadata: part.providerMetadata }),
+      ...(part.resultMetadata === undefined
+        ? {}
+        : { resultMetadata: provePersistedJsonObject(part.resultMetadata) }),
       state: part.state,
       type: "tool-call",
     };

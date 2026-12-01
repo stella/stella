@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
+
 import { getCaseLawIngestionMetadata } from "@/api/handlers/case-law/metadata";
-import { decodeSourceRawEnvelope } from "@/api/lib/legal-search/ingestion-types";
 import { clearRootDbMocks } from "@/api/tests/helpers/mock-root-db";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
@@ -9,15 +10,14 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 const testFetchState = createTestFetch();
 
 const { createAtCourtsAdapter } =
-  await import("@/api/handlers/case-law/ingestion/adapters/at-courts");
+  await import("@stll/case-law-adapters/at-courts");
 const { readGatedResponseText } =
-  await import("@/api/handlers/case-law/ingestion/adapters/publisher-read");
+  await import("@stll/case-law-adapters/publisher-read");
 const { czNsAdapter } =
   await import("@/api/handlers/case-law/ingestion/adapters/cz-ns");
 const { czRegionalAdapter } =
   await import("@/api/handlers/case-law/ingestion/adapters/cz-regional");
-const { plCourtsAdapter } =
-  await import("@/api/handlers/case-law/ingestion/adapters/pl-courts");
+const { plCourtsAdapter } = await import("@stll/case-law-adapters/pl-courts");
 const { skCourtsAdapter } =
   await import("@/api/handlers/case-law/ingestion/adapters/sk-courts");
 

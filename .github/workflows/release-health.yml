@@ -82,7 +82,22 @@ jobs:
             echo "::error::release_ref must be a stable release such as v1.2.3"
             exit 1
           fi
-          published_at="$(bash "$GH_RETRY_SCRIPT" api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_REF}" --jq '.published_at // empty')"
+          # Right after publication the tag lookup can still answer 404 or a
+          # draft for a short time; wait for it, but fail any other error.
+          published_at=""
+          status_file="$RUNNER_TEMP/release-lookup-status"
+          for attempt in 1 2 3 4 5 6; do
+            rm -f "$status_file"
+            if published_at="$(GH_RETRY_STATUS_FILE="$status_file" bash "$GH_RETRY_SCRIPT" api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_REF}" --jq '.published_at // empty')"; then
+              [[ -z "$published_at" ]] || break
+            elif [[ "$(cut -d ' ' -f 1 "$status_file" 2>/dev/null)" != 404 ]]; then
+              exit 1
+            fi
+            if ((attempt < 6)); then
+              echo "${RELEASE_REF} is not published yet (attempt ${attempt}/6); retrying in 10s"
+              sleep 10
+            fi
+          done
           if [[ -z "$published_at" ]]; then
             echo "::error::${RELEASE_REF} is not a published release"
             exit 1
@@ -172,7 +187,7 @@ jobs:
 
       - name: Mint private record token
         id: record-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.STELLA_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}

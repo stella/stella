@@ -1,0 +1,178 @@
+[
+  {
+    "name": "at the start a sentence starts",
+    "before": "",
+    "text": "dobrý den.",
+    "expected": { "erase": 0, "text": "Dobrý den." }
+  },
+  {
+    "name": "a word meets a word with a space",
+    "before": "Shrň",
+    "text": "smlouvu o dílo.",
+    "expected": { "erase": 0, "text": " smlouvu o dílo." }
+  },
+  {
+    "name": "after a space no second one",
+    "before": "Shrň ",
+    "text": "smlouvu.",
+    "expected": { "erase": 0, "text": "smlouvu." }
+  },
+  {
+    "name": "after a line break a sentence starts",
+    "before": "Shrň\n",
+    "text": "smlouvu.",
+    "expected": { "erase": 0, "text": "Smlouvu." }
+  },
+  {
+    "name": "after a full stop a sentence starts",
+    "before": "Hotovo. ",
+    "text": "zítra pošlu fakturu.",
+    "expected": { "erase": 0, "text": "Zítra pošlu fakturu." }
+  },
+  {
+    "name": "mid-sentence the model's capital goes",
+    "before": "Shrň ",
+    "text": "Smlouvu o dílo.",
+    "expected": { "erase": 0, "text": "smlouvu o dílo." }
+  },
+  {
+    "name": "an opening bracket takes the text without a space",
+    "before": "Viz (",
+    "text": "Příloha 2",
+    "expected": { "erase": 0, "text": "příloha 2" }
+  },
+  {
+    "name": "a comma goes right after the word",
+    "before": "Odpověď",
+    "text": ", prosím.",
+    "expected": { "erase": 0, "text": ", prosím." }
+  },
+  {
+    "name": "a comma takes back the space after the word",
+    "before": "Odpověď ",
+    "text": ", prosím.",
+    "expected": { "erase": 1, "text": ", prosím." }
+  },
+  {
+    "name": "a full stop ends the sentence before and the next one starts",
+    "before": "Pošlu to zítra ",
+    "text": ". díky.",
+    "expected": { "erase": 1, "text": ". Díky." }
+  },
+  {
+    "name": "a mark the text before ends with is not written twice",
+    "before": "Pošlu to zítra. ",
+    "text": ". díky.",
+    "expected": { "erase": 0, "text": "Díky." }
+  },
+  {
+    "name": "a comma after a comma is not written twice",
+    "before": "Ano, ",
+    "text": ", souhlasím.",
+    "expected": { "erase": 0, "text": "souhlasím." }
+  },
+  {
+    "name": "another mark goes on after the one before",
+    "before": "Opravdu?",
+    "text": "! Ano.",
+    "expected": { "erase": 0, "text": "! Ano." }
+  },
+  {
+    "name": "a line break before a comma stays",
+    "before": "Dál\n",
+    "text": ", a pak",
+    "expected": { "erase": 0, "text": ", a pak" }
+  },
+  {
+    "name": "only a doubled mark leaves nothing to type",
+    "before": "Hotovo. ",
+    "text": ".",
+    "expected": { "erase": 0, "text": "" }
+  },
+  {
+    "name": "a name keeps its capital mid-sentence",
+    "before": "Smlouva s ",
+    "text": "Novákem.",
+    "names": ["Novák"],
+    "expected": { "erase": 0, "text": "Novákem." }
+  },
+  {
+    "name": "a name in another case keeps its capital without diacritics too",
+    "before": "Smlouva s ",
+    "text": "Novakem.",
+    "names": ["Novák s.r.o."],
+    "expected": { "erase": 0, "text": "Novakem." }
+  },
+  {
+    "name": "a word in capitals keeps them",
+    "before": "Podle ",
+    "text": "EBITDA.",
+    "expected": { "erase": 0, "text": "EBITDA." }
+  },
+  {
+    "name": "I keeps its capital",
+    "before": "and then ",
+    "text": "I'll send it.",
+    "locale": "en",
+    "expected": { "erase": 0, "text": "I'll send it." }
+  },
+  {
+    "name": "in German a noun keeps its capital mid-sentence",
+    "before": "Gestern kam der ",
+    "text": "Vertrag.",
+    "locale": "de",
+    "expected": { "erase": 0, "text": "Vertrag." }
+  },
+  {
+    "name": "a sentence starts after a closing quote that ends one",
+    "before": "Řekl „ano.“ ",
+    "text": "pošlu to.",
+    "expected": { "erase": 0, "text": "Pošlu to." }
+  },
+  {
+    "name": "a quote after a space opens a quotation",
+    "before": "He said \"",
+    "text": "Fine",
+    "locale": "en",
+    "expected": { "erase": 0, "text": "fine" }
+  },
+  {
+    "name": "a quote after a word closes it",
+    "before": "He said \"fine\"",
+    "text": "and left.",
+    "locale": "en",
+    "expected": { "erase": 0, "text": " and left." }
+  },
+  {
+    "name": "a word with a capital inside keeps it at a sentence start",
+    "before": "",
+    "text": "iPhone je tu.",
+    "expected": { "erase": 0, "text": "iPhone je tu." }
+  },
+  {
+    "name": "a question in Arabic ends a sentence",
+    "before": "هل وصل العقد؟ ",
+    "text": "نعم.",
+    "locale": "ar",
+    "expected": { "erase": 0, "text": "نعم." }
+  },
+  {
+    "name": "an exclamation ends a sentence",
+    "before": "Díky! ",
+    "text": "ozvu se.",
+    "expected": { "erase": 0, "text": "Ozvu se." }
+  },
+  {
+    "name": "a Spanish opening question mark opens without a space",
+    "before": "Le pregunté: ¿",
+    "text": "Firmó el contrato?",
+    "locale": "es",
+    "expected": { "erase": 0, "text": "firmó el contrato?" }
+  },
+  {
+    "name": "leading spaces of the text go",
+    "before": "Shrň ",
+    "text": "  smlouvu.",
+    "expected": { "erase": 0, "text": "smlouvu." }
+  }
+]

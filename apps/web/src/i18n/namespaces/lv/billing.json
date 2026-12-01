@@ -75,7 +75,10 @@
       "manageCodes": "Pārvaldīt kodus",
       "noCodesYet": "Nav norēķinu kodu",
       "task": "Uzdevums",
-      "taskCode": "Uzdevuma kods"
+      "taskCode": "Uzdevuma kods",
+      "teamCodeHint": "Komandas kods. To var mainīt norēķinu iestatījumos.",
+      "teamCodes": "Komandas norēķinu kodi",
+      "teamCodesDescription": "Pieejami katrā lietā līdzās tās pašas kodiem."
     },
     "decimalHours": "({hours}st.)",
     "deleteSelected": "Dzēst atlasītos",
@@ -192,9 +195,45 @@
     "invoiceNarrativePlaceholder": "Klientam paredzēts apraksts (neobligāti)",
     "invoices": {
       "addEntries": "Pievienot ierakstus",
+      "advance": {
+        "create": "Izveidot avansa rēķinu",
+        "description": "Melnrakstā ir viena rinda ar lietas PVN likmi. Pārskatiet to pirms pabeigšanas.",
+        "fillIn": "Ievadiet aprakstu un summu"
+      },
+      "allDocuments": "Visi dokumentu veidi",
       "confirmDelete": "Tas neatgriezeniski dzēsīs šo rēķina melnrakstu un atsaistīs visus ierakstus. Šo darbību nevar atcelt.",
       "confirmVoid": "Anulējot šo rēķinu, tiks atsaistīti visi laika ieraksti un izdevumi, atgriežot tos iepriekšējā statusā.",
       "createInvoice": "Izveidot rēķinu",
+      "credit": {
+        "amount": "Daļēja summa",
+        "amountTooHigh": "Ne vairāk kā {amount}",
+        "chooseLine": "Izvēlieties vismaz vienu kreditējamo rindu",
+        "create": "Izveidot kredītrēķinu",
+        "description": "Pilnā apmērā kreditēta rinda pēc kredītrēķina izrakstīšanas atkal kļūst rēķināma. Daļējas summas gadījumā darbs paliek izrakstīts rēķinā.",
+        "full": "Pilnā apmērā",
+        "none": "Nekreditēt"
+      },
+      "creditFor": "Kredītrēķins rēķinam {invoiceNumber}",
+      "creditNotes": "Kredītrēķini",
+      "creditedInFull": "Kreditēts pilnā apmērā",
+      "deduction": {
+        "advanceDeducted": "Šo avansu ieskaita kāds rēķins. Vispirms anulējiet šo rēķinu vai noņemiet ieskaitu no tā melnraksta.",
+        "advanceMeta": "Izrakstīts {date} · samaksāts {paid} · ieskaitīts citur {deducted}",
+        "amountDue": "Maksājams pēc avansiem: {amount}",
+        "amountTooHigh": "Var ieskaitīt ne vairāk kā {amount}",
+        "deduct": "Ieskaitīt",
+        "deductAdvance": "Ieskaitīt avansu",
+        "deductedAdvances": "Ieskaitītie avansi",
+        "deductedBy": "Ieskaitīts rēķinos",
+        "description": "Samaksātie avansi, ko tas pats pārdevējs šim klientam izrakstījis valūtā {currency}. Katrs ieskaits atskaita avansā norādīto PVN.",
+        "exportUnsupported": "Šis formāts nevar ietvert avansu ieskaitus. Eksportējiet rēķinu ISDOC vai UBL formātā vai lejupielādējiet PDF.",
+        "none": "Nav palicis neviens samaksāts avanss, ko ieskaitīt.",
+        "refused": "Avansa ieskaits tika noraidīts. Pārbaudiet summas, kā arī rēķina pārdevēju un valūtu.",
+        "save": "Saglabāt ieskaitus",
+        "skip": "Neieskaitīt",
+        "title": "Ieskaitīt samaksātos avansus",
+        "tooMany": "Samaksāto avansu ir vairāk, nekā šis logs parāda."
+      },
       "dueDate": "Apmaksas termiņš",
       "editInvoice": "Rediģēt rēķinu",
       "export": {
@@ -204,6 +243,7 @@
         "exporting": "Gatavo eksportu…",
         "isdoc": "ISDOC e-rēķins (ABRA Gen u. c.)",
         "ksefFa3": "KSeF e-rēķins FA(3) (XML)",
+        "peppolSk": "Peppol (Slovākija)",
         "spreadsheets": "Izklājlapas",
         "xlsx": "Rēķini (XLSX)",
         "xlsxLines": "Rēķinu rindas (XLSX)"
@@ -212,6 +252,7 @@
       "invoiceDate": "Rēķina datums",
       "invoiceDetail": "Rēķina detaļas",
       "invoiceNumber": "Rēķina numurs",
+      "issueCreditNote": "Izrakstīt kredītrēķinu",
       "lineOverrides": {
         "editedRecorded": "Rediģēts · reģistrēts: {description}, {quantity} × {rate}",
         "quantity": "Daudzums",
@@ -220,6 +261,7 @@
       "linkedExpenses": "Saistītie izdevumi",
       "linkedTimeEntries": "Saistītie laika ieraksti",
       "markSent": "Atzīmēt kā nosūtītu",
+      "newAdvance": "Jauns avansa rēķins",
       "noEntries": "Nav ierakstu, kas saistīti ar šo rēķinu",
       "noInvoices": "Rēķinu vēl nav",
       "paidAt": "Apmaksāts",
@@ -351,6 +393,7 @@
     },
     "rates": {
       "addRate": "Pievienot likmi",
+      "createRateCard": "Izveidot likmju sarakstu",
       "createRateTable": "Izveidot likmju tabulu",
       "defaultRate": "Noklusējuma likme",
       "deleteRateTable": "Dzēst likmju tabulu",
@@ -358,16 +401,30 @@
       "effectiveFrom": "Spēkā no",
       "effectiveRateRequired": "Šai lietai, personai un datumam nav noteikta spēkā esoša likme. Pievienojiet likmi vai reģistrējiet laiku kā neapmaksājamu.",
       "effectiveTo": "Spēkā līdz",
+      "fallback": {
+        "client": "Šai lietai nav savas likmju tabulas. Tās laiku novērtē pēc klienta likmju saraksta ({clientCard}).",
+        "clientAndTeam": "Šai lietai nav savas likmju tabulas. Tās laiku novērtē pēc klienta likmju saraksta ({clientCard}), pēc tam pēc komandas likmju saraksta ({teamCard}).",
+        "none": "Šai lietai nav likmju tabulas, un likmju saraksta nav ne tās klientam, ne komandai. Lai novērtētu laiku, izveidojiet likmju tabulu.",
+        "team": "Šai lietai nav savas likmju tabulas. Tās laiku novērtē pēc komandas likmju saraksta ({teamCard})."
+      },
+      "firstCardIsDefault": "Pirmais likmju saraksts ir noklusējuma saraksts.",
       "firstTableIsDefault": "Lietas pirmā likmju tabula ir noklusējuma tabula.",
       "hourlyRate": "Stundas likme",
       "logNonBillable": "Reģistrēt kā neapmaksājamu",
+      "manageRateCards": "Pārvaldīt likmju sarakstus",
+      "noRateCards": "Likmju sarakstu vēl nav",
       "noRateEntries": "Likmju ierakstu vēl nav",
       "noRateFound": "Likme nav konfigurēta",
       "noRateTables": "Likmju tabulu vēl nav",
       "ongoing": "Notiekošs",
       "onlyDefaultApplies": "Tiek piemērotas tikai lietas noklusējuma tabulas likmes.",
+      "onlyDefaultCardApplies": "Tiek piemērotas tikai noklusējuma likmju saraksta likmes.",
       "override": "Ignorēt",
       "perHour": "/h",
+      "rateCard": "Likmju saraksts",
+      "rateCardNoLongerAvailable": "Šis likmju saraksts vairs nav pieejams. Atgriezieties un atlasiet citu sarakstu.",
+      "rateCardSectionDescription": "Likmes lietām bez savas likmju tabulas un norēķinu kodi, ko var izmantot katrā lietā.",
+      "rateCards": "Likmju saraksti",
       "rateCount": "{count, plural, zero {# likmes} one {# likme} other {# likmes}}",
       "rateEntries": "Likmju ieraksti",
       "rateResolved": "Likme noteikta",
@@ -375,6 +432,11 @@
       "rateTables": "Likmju tabulas",
       "rates": "Likmes",
       "setAsDefault": "Iestatīt kā noklusējumu",
+      "source": {
+        "client": "No klienta likmju saraksta",
+        "matter": "No lietas likmju tabulas",
+        "organization": "No komandas likmju saraksta"
+      },
       "tableNamePlaceholder": "piem. Standarta 2025"
     },
     "revertToDraft": "Atgriezt kā melnrakstu",

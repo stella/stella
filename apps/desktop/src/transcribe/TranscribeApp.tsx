@@ -21,6 +21,7 @@ import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import type { DictationAccess } from "../shared/dictation-access";
 import { detectDesktopPlatform } from "../shared/shortcut-keys";
 import { WindowDragRegion } from "../shared/WindowDragRegion";
 import {
@@ -203,7 +204,7 @@ const TranscribeApp = () => {
     setModel(MODEL_LOADING);
     loadModel();
   }, [loadModel]);
-  const cloudAvailable = snapshot?.cloudAvailable === true;
+  const cloudAvailable = snapshot?.cloudAccess === "available";
   useExternalSyncEffect(
     () => (cloudAvailable ? loadModel() : undefined),
     [cloudAvailable, loadModel],
@@ -227,7 +228,7 @@ const TranscribeApp = () => {
       const awaitsModel =
         !usable &&
         chosen.destination === "cloud" &&
-        chosen.snapshot?.cloudAvailable === true;
+        chosen.snapshot?.cloudAccess === "available";
       setStartFailed(!usable && !awaitsModel);
       if (awaitsModel) {
         setKept(file);
@@ -400,7 +401,7 @@ const usableFor = ({
   snapshot !== null &&
   (destination === "local"
     ? snapshot.localReady
-    : snapshot.cloudAvailable && model.status === "ready");
+    : snapshot.cloudAccess === "available" && model.status === "ready");
 
 const report = (
   code:
@@ -535,11 +536,11 @@ const ChooseScreen = ({
       return undefined;
     }
     if (destination === "local") {
-      return snapshot.cloudAvailable
+      return snapshot.cloudAccess === "available"
         ? t("destination.localMissingCloud")
         : t("destination.localMissing");
     }
-    if (!snapshot.cloudAvailable) {
+    if (snapshot.cloudAccess !== "available") {
       return t("destination.useLocal");
     }
     return model.status === "failed"
@@ -629,7 +630,7 @@ const ChooseScreen = ({
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">{t("destination.title")}</p>
               <DestinationNote
-                cloudAvailable={snapshot.cloudAvailable}
+                cloudAccess={snapshot.cloudAccess}
                 destination={destination}
                 localReady={snapshot.localReady}
                 model={model}
@@ -650,7 +651,7 @@ const ChooseScreen = ({
               <ToggleGroupItem<TranscribeDestination> value="local">
                 {t("destination.thisComputer")}
               </ToggleGroupItem>
-              {snapshot.cloudAvailable ? (
+              {snapshot.cloudAccess === "available" ? (
                 <ToggleGroupItem<TranscribeDestination> value="cloud">
                   {t("destination.cloud")}
                 </ToggleGroupItem>
@@ -676,21 +677,22 @@ const ChooseScreen = ({
 const DestinationNote = ({
   destination,
   localReady,
-  cloudAvailable,
+  cloudAccess,
   model,
   onRetryModel,
 }: {
   destination: TranscribeDestination;
   localReady: boolean;
-  cloudAvailable: boolean;
+  cloudAccess: DictationAccess;
   model: ModelState;
   onRetryModel: () => void;
 }) => {
   const t = useTranslations("transcribe");
+  const dictationT = useTranslations("dictation.destination");
   if (destination === "local" && !localReady) {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
-        {cloudAvailable
+        {cloudAccess === "available"
           ? t("destination.localMissingCloud")
           : t("destination.localMissing")}
       </p>
@@ -699,7 +701,9 @@ const DestinationNote = ({
   if (destination === "local") {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
-        {t("destination.localDescription")}
+        {cloudAccess === "managed"
+          ? dictationT("managed")
+          : t("destination.localDescription")}
       </p>
     );
   }

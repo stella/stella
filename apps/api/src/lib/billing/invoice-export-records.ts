@@ -1,5 +1,9 @@
 import { panic, Result } from "better-result";
 
+import {
+  INVOICE_LINE_SOURCE,
+  type InvoiceLineSource,
+} from "@stll/api-contract";
 import type {
   InvoiceExportLine,
   InvoiceExportRecord,
@@ -14,6 +18,7 @@ import type { TimeZoneId } from "@stll/time";
 import { INVOICE_STATUS } from "@/api/db/schema";
 import type { InvoiceStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { deductionAmountsOf } from "@/api/lib/billing/invoice-advance-deductions";
 import {
   INVOICE_DETAIL_RELATIONS,
   INVOICE_DOCUMENT_COLUMNS,
@@ -316,6 +321,27 @@ const sourceOf = (
   return expense === undefined ? "manual" : "expense";
 };
 
+/**
+ * How an e-billing format types a stored line. A credit-note line that
+ * credits an original line in full is, to the recipient, an adjustment like
+ * any manual credit line.
+ */
+const exportLineSource = (
+  source: InvoiceLineSource,
+): InvoiceExportLine["source"] => {
+  switch (source) {
+    case INVOICE_LINE_SOURCE.MANUAL:
+    case INVOICE_LINE_SOURCE.TIME_ENTRY:
+    case INVOICE_LINE_SOURCE.EXPENSE:
+      return source;
+    case INVOICE_LINE_SOURCE.CREDITED_LINE:
+      return INVOICE_LINE_SOURCE.MANUAL;
+    default:
+      source satisfies never;
+      return panic("Unknown invoice line source");
+  }
+};
+
 type ExportLinesOptions = {
   invoice: LoadedInvoice;
   amounts: DocumentAmounts;
@@ -364,7 +390,10 @@ const exportLines = ({
       vatRateBps: line.vatRateBps,
       vatTreatment: line.vatTreatment,
       exemptionReason: exportText(line.exemptionReason),
-      source: stored?.source ?? sourceOf(entry, expense),
+      source:
+        stored === undefined
+          ? sourceOf(entry, expense)
+          : exportLineSource(stored.source),
       date: entry?.dateWorked ?? expense?.dateIncurred ?? null,
       timekeeper: entry?.userId
         ? {
@@ -541,6 +570,11 @@ export const toExportRecords = (
         country: invoice.buyerCountry,
       }),
       lines,
+      advanceDeductions: invoice.advanceDeductions.map((row) => ({
+        ...deductionAmountsOf(row),
+        advanceNumber: row.advanceNumber,
+        advanceIssueDate: row.advanceIssueDate,
+      })),
       totals: amounts.totals,
     });
   }

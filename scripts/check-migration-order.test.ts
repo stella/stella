@@ -418,6 +418,15 @@ describe("migration immutability", () => {
       if (typeof firstUpgraded !== "object" || firstUpgraded === null) {
         throw new TypeError("Expected the canonical base snapshot");
       }
+      // The installed Kit decides the current format, so the probe for a
+      // version past it is derived rather than written down.
+      const upgradedVersion =
+        "version" in firstUpgraded && typeof firstUpgraded.version === "string"
+          ? Number(firstUpgraded.version)
+          : Number.NaN;
+      if (!Number.isSafeInteger(upgradedVersion)) {
+        throw new TypeError("Expected the upgraded snapshot to name a version");
+      }
       // A version bump alone cannot bless schema, identity or footprint edits.
       for (const changed of [
         { ...firstUpgraded, ddl: [] },
@@ -425,7 +434,7 @@ describe("migration immutability", () => {
         { ...firstUpgraded, id: "33333333-3333-4333-8333-333333333333" },
         { ...firstUpgraded, prevIds: ["33333333-3333-4333-8333-333333333333"] },
         { ...firstUpgraded, version: "8" },
-        { ...firstUpgraded, version: "10" },
+        { ...firstUpgraded, version: String(upgradedVersion + 1) },
         { ...firstUpgraded, addedMetadata: true },
       ]) {
         const edited = new Map(headSnapshots);

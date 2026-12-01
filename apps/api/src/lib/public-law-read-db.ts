@@ -31,6 +31,7 @@ import {
   requestBoundedTimeoutMs,
   requestBudgetExpiry,
 } from "@/api/lib/load/request-latency-budget";
+import { requestOriginAttributes } from "@/api/lib/observability/exception-scope";
 import { logger } from "@/api/lib/observability/logger";
 import {
   getPgDriverErrorCode,
@@ -116,25 +117,23 @@ const observePublicLawStatement = async <T>(
       }),
   });
   const durationMs = Math.round(performance.now() - startedAt);
-  if (Result.isError(outcome)) {
-    if (getPgErrorCode(outcome.error) === "57014") {
-      logger.warn("public_law.read_statement_cancelled", {
-        "statement.callsite": statementName,
-        durationMs,
-      });
-    } else if (durationMs >= SLOW_PUBLIC_LAW_STATEMENT_MS) {
-      logger.warn("public_law.read_statement_slow", {
-        "statement.callsite": statementName,
-        durationMs,
-      });
-    }
+  const cancelled =
+    Result.isError(outcome) &&
+    getPgErrorCode(outcome.error) === PG_ERROR.QUERY_CANCELED;
+  if (!cancelled && durationMs < SLOW_PUBLIC_LAW_STATEMENT_MS) {
     return outcome;
   }
-  if (durationMs >= SLOW_PUBLIC_LAW_STATEMENT_MS) {
-    logger.warn("public_law.read_statement_slow", {
-      "statement.callsite": statementName,
-      durationMs,
-    });
+  // The callsite names the query; the origin names the surface that ran it,
+  // which a callsite shared by several routes and tools cannot.
+  const attributes = {
+    "statement.callsite": statementName,
+    ...requestOriginAttributes(),
+    durationMs,
+  };
+  if (cancelled) {
+    logger.warn("public_law.read_statement_cancelled", attributes);
+  } else {
+    logger.warn("public_law.read_statement_slow", attributes);
   }
   return outcome;
 };

@@ -53,6 +53,10 @@ import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatLocalRunQuestionContext } from "@/components/chat/chat-local-run-question-context";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
+import {
+  CHAT_READING_COLUMN_CLASS_NAME,
+  CHAT_THREAD_CONVERSATION_CLASS,
+} from "@/components/chat/chat-reading-column";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import { getUserMessageHistory } from "@/components/chat/chat-ui-tools";
 import { continuePausedTurnWhenReady } from "@/components/chat/continue-paused-turn.logic";
@@ -128,10 +132,8 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { ChatBackgroundTasks } from "@/routes/_protected.chat/-components/chat-background-tasks";
 import { ChatThreadFilesButton } from "@/routes/_protected.chat/-components/chat-file-stack";
 import { ChatForkedFromBanner } from "@/routes/_protected.chat/-components/chat-forked-from-banner";
-import { CHAT_READING_COLUMN_CLASS_NAME } from "@/routes/_protected.chat/-components/chat-reading-column";
 import { ChatThreadRecap } from "@/routes/_protected.chat/-components/chat-thread-recap";
 import {
-  CHAT_THREAD_CONVERSATION_CLASS,
   CHAT_THREAD_MOVE_TO_SIDE_CLASS,
   CHAT_THREAD_NEW_CHAT_LABEL_CLASS,
   CHAT_THREAD_TRANSCRIPT_CLASS,

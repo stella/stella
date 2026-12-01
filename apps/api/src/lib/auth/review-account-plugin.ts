@@ -10,7 +10,10 @@ import {
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE } from "@stll/auth-model";
+import {
+  AUTH_CREDENTIAL_PROVIDER_ID,
+  AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE,
+} from "@stll/auth-model";
 
 import {
   checkReviewAccountAccess,
@@ -33,7 +36,10 @@ import {
 } from "@/api/lib/auth/review-account-token-subjects";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ACCOUNT_ATTEMPT_RATE_LIMITS } from "@/api/lib/rate-limit/budget-config";
-import type { createAccountAttemptBudget } from "@/api/lib/rate-limit/otp-account-budget";
+import {
+  type createAccountAttemptBudget,
+  isAccountAttemptReservation,
+} from "@/api/lib/rate-limit/otp-account-budget";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -178,8 +184,6 @@ const createBodyEmailHook = ({
     return undefined;
   });
 
-const CREDENTIAL_PROVIDER_ID = "credential";
-
 /** Server-only: the operator command's one way to create the review account. */
 export const REVIEW_ACCOUNT_CREATE_USER_PATH = "/review-account/create-user";
 
@@ -282,7 +286,7 @@ export const createReviewAccountDatabaseHooks = (
   ): Promise<undefined> => {
     if (
       config.email === undefined ||
-      account.providerId === CREDENTIAL_PROVIDER_ID ||
+      account.providerId === AUTH_CREDENTIAL_PROVIDER_ID ||
       context === null ||
       context === undefined
     ) {
@@ -552,11 +556,14 @@ export const createReviewAccountPlugin = ({
         {
           matcher: ({ path }) => configured && path === SIGN_IN_EMAIL_PATH,
           handler: createAuthMiddleware(async (ctx) => {
-            const key: unknown = Reflect.get(ctx.context, BUDGET_CONTEXT_KEY);
-            if (typeof key !== "string" || !signInBudget) {
+            const keys: unknown = Reflect.get(ctx.context, BUDGET_CONTEXT_KEY);
+            if (!isAccountAttemptReservation(keys) || !signInBudget) {
               return undefined;
             }
-            await signInBudget.complete(key, !isAPIError(ctx.context.returned));
+            await signInBudget.complete(
+              keys,
+              !isAPIError(ctx.context.returned),
+            );
             return undefined;
           }),
         },

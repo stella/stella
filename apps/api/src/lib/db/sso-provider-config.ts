@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import * as v from "valibot";
 
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 import { isRecord } from "@/api/lib/type-guards";
@@ -68,6 +69,54 @@ export const admitSsoOidcConfig = (
   }
   return Result.ok(json);
 };
+
+const storedOidcEndpointsSchema = v.object({
+  authorizationEndpoint: v.exactOptional(v.string()),
+  tokenEndpoint: v.exactOptional(v.string()),
+  jwksEndpoint: v.exactOptional(v.string()),
+});
+
+/**
+ * Whether a stored OIDC configuration lacks the endpoints sign-in needs, as
+ * the plugin's `needsRuntimeDiscovery` decides it: each one present and
+ * non-empty. The plugin would rediscover missing ones, and it refuses
+ * discovery from any origin outside the auth trusted origins (this app's own),
+ * so such a provider can never sign anyone in.
+ */
+export const lacksStoredOidcEndpoints = (json: string): boolean => {
+  const parsed = Result.try((): unknown => JSON.parse(json));
+  if (parsed.isErr()) {
+    return true;
+  }
+  const endpoints = v.safeParse(storedOidcEndpointsSchema, parsed.value);
+  return (
+    !endpoints.success ||
+    !endpoints.output.authorizationEndpoint ||
+    !endpoints.output.tokenEndpoint ||
+    !endpoints.output.jwksEndpoint
+  );
+};
+
+/**
+ * What a new or rewritten OIDC provider configuration must also keep: the
+ * endpoints sign-in needs, stored since creation runs discovery through the
+ * SSRF-checked probe. Checked on write only: a row stored before endpoints
+ * were required stays readable, so sign-in can refuse it with a code that
+ * asks an administrator to set the connection up again.
+ */
+export const admitNewSsoOidcConfig = (
+  json: string,
+): Result<string, ConfigurationError> =>
+  admitSsoOidcConfig(json).andThen((admitted) =>
+    lacksStoredOidcEndpoints(admitted)
+      ? Result.err(
+          new ConfigurationError({
+            message:
+              "SSO provider configuration must store its authorization, token and JWKS endpoints",
+          }),
+        )
+      : Result.ok(admitted),
+  );
 
 /**
  * The invariants a stored SAML 2.0 provider configuration must keep, checked

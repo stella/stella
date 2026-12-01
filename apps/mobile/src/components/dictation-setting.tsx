@@ -14,6 +14,7 @@ import type {
 } from "@stll/api-contract/desktop-dictation-cleanup";
 import type { DesktopDictationModels } from "@stll/api-contract/desktop-dictation-transcription";
 import { displayLanguageName } from "@stll/locales";
+import type { DictationCitationForm } from "@stll/transcript/citations";
 import { Button } from "@stll/ui/button";
 import { Switch } from "@stll/ui/switch";
 import { Text } from "@stll/ui/text";
@@ -42,7 +43,8 @@ import { useUiColors } from "@/theme";
 /**
  * How this account dictates on this phone: the model, with where it runs and
  * whether its provider keeps the audio said beside it, whether stella AI
- * tidies the text (and while it does, in which style and language), and
+ * tidies the text (and while it does, in which style and language),
+ * whether dictated legal citations are written in citation form, and
  * whether the iPhone's own microphone records. All are kept on the phone,
  * so the choice shows what was written, not what was tapped.
  */
@@ -91,6 +93,9 @@ export const DictationSetting = ({
         <DictationChoices
           disabled={saving}
           models={models}
+          onCitations={(citations) => {
+            save((current) => ({ ...current, citations }));
+          }}
           onCleanup={(cleanup) => {
             save((current) => ({ ...current, cleanup }));
           }}
@@ -189,6 +194,7 @@ const ChoiceRows = <T extends string | null>({
 const DictationChoices = ({
   disabled,
   models,
+  onCitations,
   onCleanup,
   onMicrophone,
   onModel,
@@ -198,6 +204,7 @@ const DictationChoices = ({
 }: {
   disabled: boolean;
   models: Promise<Result<DesktopDictationModels, ApiError>>;
+  onCitations: (citations: DictationCitationForm) => void;
   onCleanup: (cleanup: boolean) => void;
   onMicrophone: (microphone: DictationMicrophone) => void;
   onModel: (modelId: string | null, modelClass: ModelClass | null) => void;
@@ -361,6 +368,20 @@ const DictationChoices = ({
           </View>
         </>
       ) : null}
+      <View className="border-border bg-card flex-row items-center gap-3 rounded-xl border p-4">
+        <Text className="flex-1">{t("dictationCitations")}</Text>
+        <Switch
+          accessibilityLabel={t("dictationCitations")}
+          checked={preferences.citations === "written"}
+          disabled={disabled}
+          onCheckedChange={(checked) => {
+            onCitations(checked ? "written" : "as-dictated");
+          }}
+        />
+      </View>
+      <View className="px-1">
+        <Text variant="caption">{t("dictationCitationsHint")}</Text>
+      </View>
       {DICTATION_ROUTE_AVAILABLE ? (
         <>
           <View className="border-border bg-card flex-row items-center gap-3 rounded-xl border p-4">

@@ -325,13 +325,13 @@
   "case-law.search-candidate-rows": {
     "scans": [
       {
-        "position": "root/0/1/0/0/0",
+        "position": "root/0/1/0/0/1",
         "relation": "case_law_decisions",
         "nodeType": "Index Scan",
         "index": "case_law_decisions_provision_scope_cursor_idx"
       },
       {
-        "position": "root/0/1/0/0/0/0/1",
+        "position": "root/0/1/0/0/1/0/1",
         "relation": "corpus_index_projection_states",
         "nodeType": "Index Scan",
         "index": "corpus_index_projection_states_pkey"
@@ -427,13 +427,13 @@
   "case-law.search-page-rows": {
     "scans": [
       {
-        "position": "root/0/1/0/0/0",
+        "position": "root/0/1/0/0/1",
         "relation": "case_law_decisions",
         "nodeType": "Index Scan",
         "index": "case_law_decisions_provision_scope_cursor_idx"
       },
       {
-        "position": "root/0/1/0/0/0/0/1",
+        "position": "root/0/1/0/0/1/0/1",
         "relation": "corpus_index_projection_states",
         "nodeType": "Index Scan",
         "index": "corpus_index_projection_states_pkey"
@@ -1055,28 +1055,64 @@
         "index": "corpus_index_projection_intents_delete_unproven_idx"
       },
       {
-        "position": "root/4/0/0/0/1/0",
+        "position": "root/4/0/0/0/0/0/1/0",
         "relation": "corpus_index_projection_states",
         "nodeType": "Index Scan",
         "index": "corpus_index_projection_states_pkey"
       },
       {
-        "position": "root/4/0/0/1/0/0",
-        "relation": "corpus_index_projection_intents",
-        "nodeType": "Index Scan",
-        "index": "corpus_index_projection_intents_identity_uidx"
-      },
-      {
-        "position": "root/4/0/1/0",
+        "position": "root/5/0/0/0/1/0",
         "relation": "corpus_index_projection_states",
         "nodeType": "Index Scan",
         "index": "corpus_index_projection_states_pkey"
       },
       {
-        "position": "root/4/1/0/0",
+        "position": "root/5/0/0/1/0/0",
         "relation": "corpus_index_projection_intents",
         "nodeType": "Index Scan",
         "index": "corpus_index_projection_intents_identity_uidx"
+      },
+      {
+        "position": "root/5/0/1/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_pkey"
+      },
+      {
+        "position": "root/5/1/0/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_identity_uidx"
+      },
+      {
+        "position": "root/14/0/1/0/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_pkey"
+      },
+      {
+        "position": "root/14/0/1/0/1/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_outstanding_idx"
+      },
+      {
+        "position": "root/14/0/1/0/2",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_outstanding_idx"
+      },
+      {
+        "position": "root/14/0/1/0/3/0/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_outstanding_idx"
+      },
+      {
+        "position": "root/14/0/1/0/4/0/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_outstanding_idx"
       }
     ]
   },
@@ -1096,32 +1132,38 @@
       }
     ]
   },
-  "corpus-index.flip-page-recount": {
+  "corpus-index.flip-applied-census": {
     "scans": [
       {
-        "position": "root/1/0/0",
+        "position": "root/0",
         "relation": "corpus_index_projection_states",
-        "nodeType": "Index Only Scan",
-        "index": "corpus_index_projection_states_pkey"
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_applied_census_idx"
+      },
+      {
+        "position": "root/1/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_identity_uidx"
       }
     ]
   },
   "corpus-index.flip-behind-cursor": {
     "scans": [
       {
-        "position": "root/0/0/0/1",
+        "position": "root/0/0",
         "relation": "corpus_index_projection_states",
         "nodeType": "Index Only Scan",
-        "index": "corpus_index_projection_states_pkey"
+        "index": "corpus_index_projection_states_created_seq_idx"
       },
       {
-        "position": "root/1/0/1/0",
+        "position": "root/2/0/1/0",
         "relation": "corpus_index_projection_states",
         "nodeType": "Index Scan",
         "index": "corpus_index_projection_states_pkey"
       },
       {
-        "position": "root/1/1/0",
+        "position": "root/2/1/0",
         "relation": "corpus_index_projection_states",
         "nodeType": "Index Only Scan",
         "index": "corpus_index_projection_states_pkey"

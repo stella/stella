@@ -8,8 +8,13 @@ import { Temporal } from "@stll/time";
 import { verification } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
+import {
+  hashStoredCode,
+  storedCodeMatches,
+} from "@/api/lib/auth/email-otp-storage";
 import { lockAccountRowByEmail } from "@/api/lib/db/account-row";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { HandlerErrorCode } from "@/api/lib/errors/tagged-errors";
 import { checkSessionCredentialIssuer } from "@/api/lib/synthetic-principal/credential-policy";
 
 /**
@@ -77,7 +82,7 @@ export const createConfirmationOtp = async ({
         await tx.insert(verification).values({
           id,
           identifier,
-          value: otp,
+          value: hashStoredCode(otp),
           expiresAt: new Date(
             Temporal.Now.instant().epochMilliseconds +
               CONFIRMATION_OTP_EXPIRY_MS,
@@ -103,8 +108,8 @@ export const createConfirmationOtp = async ({
  * module.
  */
 type ConfirmationOtpErrorCodes = {
-  invalid: string;
-  expired: string;
+  invalid: HandlerErrorCode;
+  expired: HandlerErrorCode;
 };
 
 type VerifyConfirmationOtpParams = {
@@ -162,7 +167,7 @@ export const consumeConfirmationOtp = async (
         .where(eq(verification.identifier, identifier))
         .returning();
 
-      if (!consumed || consumed.value !== code) {
+      if (!consumed || !storedCodeMatches(code, consumed.value)) {
         throw new HandlerError({
           ...(errorCode ? { code: errorCode.invalid } : {}),
           status: 400,

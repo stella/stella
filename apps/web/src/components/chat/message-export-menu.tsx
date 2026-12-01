@@ -208,7 +208,7 @@ export const MessageExportMenu = ({
         side="top"
       >
         <div className="flex flex-col gap-3">
-          <PopoverTitle className="text-sm font-medium">
+          <PopoverTitle className="font-medium" size="sm">
             {t("common.export.title")}
           </PopoverTitle>
           <p className="text-muted-foreground text-xs">
@@ -274,6 +274,7 @@ export const MessageExportMenu = ({
             </Label>
           )}
           <Button
+            className="w-full"
             aria-live="polite"
             disabled={
               isExportPending ||

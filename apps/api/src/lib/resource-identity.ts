@@ -199,6 +199,8 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     reason: "projection",
   },
   documentReviewRun: { type: "non_resource", reason: "job" },
+  // Rebuilt from the file of one entity version; the document is the resource.
+  documentUnderstandingRecord: { type: "non_resource", reason: "projection" },
   documentType: {
     type: "resource",
     resourceType: RESOURCE_TYPE.DOCUMENT_TYPE,
@@ -226,6 +228,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   invoiceLine: { type: "non_resource", reason: "subresource" },
   invoiceSend: { type: "non_resource", reason: "subresource" },
   invoicePayment: { type: "non_resource", reason: "subresource" },
+  invoiceAdvanceDeduction: { type: "non_resource", reason: "subresource" },
   justification: { type: "non_resource", reason: "subresource" },
   legislationDocument: {
     type: "resource",

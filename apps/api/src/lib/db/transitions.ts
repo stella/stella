@@ -1962,8 +1962,22 @@ export const claimInvoiceExpenses = async (
       invoiceDescription: expenses.invoiceDescription,
     });
 
+/**
+ * Which billed entries return to the ledger: every entry the locked invoice
+ * bills (voiding it), or those a credit note for one original credits in full
+ * (issuing it; the locks are the credit note's).
+ */
+type ReleasedTimeEntries =
+  | { type: "invoice" }
+  | {
+      type: "credited";
+      originalInvoiceId: SafeId<"invoice">;
+      timeEntryIds: readonly SafeId<"timeEntry">[];
+    };
+
 type ReleaseInvoiceTimeEntriesOptions = {
   matterLocks: AcquiredInvoiceMatterLocks;
+  entries: ReleasedTimeEntries;
   now: Date;
   recordAuditEvent: AuditRecorder;
 };
@@ -1972,11 +1986,26 @@ type ReleaseInvoiceTimeEntriesOptions = {
 export const releaseInvoiceTimeEntries = async (
   tx: Transaction,
   {
-    matterLocks: { invoiceId },
+    matterLocks,
+    entries,
     now,
     recordAuditEvent,
   }: ReleaseInvoiceTimeEntriesOptions,
 ) => {
+  const [invoiceId, selected] = (() => {
+    switch (entries.type) {
+      case "invoice":
+        return [matterLocks.invoiceId, undefined] as const;
+      case "credited":
+        return [
+          entries.originalInvoiceId,
+          inArray(timeEntries.id, [...entries.timeEntryIds]),
+        ] as const;
+      default:
+        entries satisfies never;
+        return panic("Unknown time entry release");
+    }
+  })();
   const reverted = await tx
     .update(timeEntries)
     .set({
@@ -1985,10 +2014,10 @@ export const releaseInvoiceTimeEntries = async (
       invoiceAttachment: INVOICE_ATTACHMENT.CHARGED,
       updatedAt: now,
     })
-    .where(and(eq(timeEntries.invoiceId, invoiceId)))
+    .where(and(eq(timeEntries.invoiceId, invoiceId), selected))
     .returning({ id: timeEntries.id });
   if (reverted.length === 0) {
-    return;
+    return reverted;
   }
   await recordAuditEvent(
     tx,
@@ -2005,6 +2034,7 @@ export const releaseInvoiceTimeEntries = async (
       },
     })),
   );
+  return reverted;
 };
 
 type DeriveCaseLawParsedInputStateBatchOptions = {

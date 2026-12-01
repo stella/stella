@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
+import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import {
   entities,
   entityVersions,
@@ -11,13 +12,13 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
-import type { RlsDatabase } from "@/api/db/scoped";
+import type { CurrentMembershipScope, RlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
-import { env } from "@/api/env";
 import { readFileContentEndpoint } from "@/api/handlers/files/read-content";
 import type { createReadFileContentEndpoint } from "@/api/handlers/files/read-content";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
+import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { createFileKey } from "@/api/lib/file-key";
@@ -41,6 +42,10 @@ type FileContentMeasurementOptions = {
 
 const BUCKET = process.env["S3_BUCKET"] ?? "stella";
 const NOW = Date.UTC(2026, 9, 25, 12);
+const CURRENT_MEMBERSHIP = {
+  type: WORKSPACE_ACCESS_MODE.membership,
+  serverValidatedWorkspaceIds: [],
+} as const satisfies CurrentMembershipScope;
 
 export const fileContentScalingScenario = {
   name: "granted file content",
@@ -156,19 +161,13 @@ export const fileContentScalingScenario = {
       );
       const database = asTestRaw<RlsDatabase<Transaction>>(markRlsDatabase(db));
       const endpoint = createEndpoint({
-        database: {
-          scoped: (scope) =>
-            createScopedDb(
-              database,
-              scope.workspaceIds,
-              scope.organizationId,
-              scope.userId,
-            ),
-          tenantless: async (fn) =>
-            await db.transaction(
-              async (tx) => await fn(asTestRaw<Transaction>(tx)),
-            ),
-        },
+        database: (grantee) =>
+          createScopedDb(
+            database,
+            CURRENT_MEMBERSHIP,
+            grantee.organizationId,
+            grantee.userId,
+          ),
         now: () => NOW,
       });
       const grant = createFileContentGrant({
@@ -176,7 +175,7 @@ export const fileContentScalingScenario = {
         now: NOW,
         organizationId,
         purpose: "download",
-        secret: env.BETTER_AUTH_SECRET,
+        key: deriveSigningKey("fileContentGrant"),
         userId,
         workspaceId,
       });
@@ -184,7 +183,8 @@ export const fileContentScalingScenario = {
       const checked = checkFileContentGrant({
         grant,
         now: NOW,
-        secret: env.BETTER_AUTH_SECRET,
+        key: deriveSigningKey("fileContentGrant"),
+        rootSigned: null,
       });
       if (checked.status !== "valid") {
         return panic("File content scaling requires a valid grant");

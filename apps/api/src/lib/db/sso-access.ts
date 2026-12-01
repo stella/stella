@@ -14,7 +14,6 @@ import type { Transaction } from "@/api/db/types";
 import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
 import type { SafeId } from "@/api/lib/branded-types";
 import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
-import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { typedPgArray } from "@/api/lib/search/sql";
 
 /**
@@ -30,7 +29,7 @@ import { typedPgArray } from "@/api/lib/search/sql";
  */
 
 export const SSO_ACCESS_STATUS = {
-  /** The organization does not require SSO, or SSO is not deployed. */
+  /** The organization does not require SSO. */
   notRequired: "not_required",
   /** One of the organization's providers created this browser session. */
   satisfied: "satisfied",
@@ -44,10 +43,6 @@ export const SSO_ACCESS_STATUS = {
 export type SsoAccess = {
   status: (typeof SSO_ACCESS_STATUS)[keyof typeof SSO_ACCESS_STATUS];
 };
-
-/** Whether organization SSO is deployed; read per call like every flag. */
-export const isEnterpriseSsoDeployed = (): boolean =>
-  isDeploymentFeatureEnabled("FEATURE_ENTERPRISE_SSO");
 
 /** Whether the organization requires SSO; reads the policy row by key. */
 const organizationRequiresSso = (
@@ -72,13 +67,10 @@ const providerOfOrganization = (
 
 /**
  * A boolean condition on a joined `session` row: the organization admits it.
- * True for every session while SSO is not deployed. The caller keeps its own
- * liveness and membership conditions.
+ * The caller keeps its own liveness and membership conditions.
  */
 export const ssoAdmitsSession = (organizationId: SQLWrapper): SQL<boolean> =>
-  isEnterpriseSsoDeployed()
-    ? sql<boolean>`(not ${organizationRequiresSso(organizationId)} or ${providerOfOrganization(session.ssoProviderId, organizationId)})`
-    : sql<boolean>`true`;
+  sql<boolean>`(not ${organizationRequiresSso(organizationId)} or ${providerOfOrganization(session.ssoProviderId, organizationId)})`;
 
 const constantStatus = (
   status: SsoAccess["status"],
@@ -93,9 +85,6 @@ const constantStatus = (
 export const ssoAccessColumn = (
   authentication: MemberAuthentication,
 ): SQL<SsoAccess["status"]> => {
-  if (!isEnterpriseSsoDeployed()) {
-    return constantStatus(SSO_ACCESS_STATUS.notRequired);
-  }
   switch (authentication.kind) {
     case "credential":
       return constantStatus(SSO_ACCESS_STATUS.notEvaluated);
@@ -152,9 +141,6 @@ export const readSessionSsoAccess = async (
   db: SsoDecisionDb,
   { organizationId, userId, sessionId, session: liveness }: SessionSsoLookup,
 ): Promise<SsoAccess> => {
-  if (!isEnterpriseSsoDeployed()) {
-    return { status: SSO_ACCESS_STATUS.notRequired };
-  }
   const live =
     liveness === "live"
       ? sql`and ${liveSessionPredicate(new Date(), session)}`
@@ -210,9 +196,8 @@ export const ssoRefusesSessionInAny = async (
   }: SsoRequestLookup,
 ): Promise<boolean> => {
   if (
-    !isEnterpriseSsoDeployed() ||
     organizationIds.length + organizationSlugs.length + invitationIds.length ===
-      0
+    0
   ) {
     return false;
   }

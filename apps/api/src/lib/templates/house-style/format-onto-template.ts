@@ -23,13 +23,22 @@ import {
   acceptDecisions,
   collectAmbiguities,
 } from "@/api/lib/templates/house-style/ambiguity";
-import type { AmbiguityResolver } from "@/api/lib/templates/house-style/ambiguity";
-import { TemplateEngineError } from "@/api/lib/templates/house-style/folio-contract";
 import type {
+  AmbiguityItem,
+  AmbiguityResolver,
+} from "@/api/lib/templates/house-style/ambiguity";
+import { closeNumberParts } from "@/api/lib/templates/house-style/designators";
+import {
+  TemplateEngineError,
+  textFieldsOf,
+} from "@/api/lib/templates/house-style/folio-contract";
+import type {
+  DocxBlockManifest,
   TemplateEngineRefusal,
   TemplatePlan,
   TemplatePlanEngine,
   TemplatePlanReport,
+  TrackedChangesChoice,
 } from "@/api/lib/templates/house-style/folio-contract";
 import { buildLabelIndex } from "@/api/lib/templates/house-style/label-index";
 import { buildTemplatePlan } from "@/api/lib/templates/house-style/plan-builder";
@@ -37,10 +46,17 @@ import type {
   FormattingNote,
   PlannedLabelIssue,
 } from "@/api/lib/templates/house-style/plan-builder";
-import type { NumberingMode } from "@/api/lib/templates/house-style/plan-numbering";
+import type {
+  NumberingMode,
+  PlanLanguages,
+} from "@/api/lib/templates/house-style/plan-numbering";
 import { detectReferences } from "@/api/lib/templates/house-style/reference-detector";
 import { findTopicSuspicions } from "@/api/lib/templates/house-style/reference-suspicions";
-import { proposeBlockRoles } from "@/api/lib/templates/house-style/role-proposer";
+import {
+  isBulleted,
+  proposeBlockRoles,
+} from "@/api/lib/templates/house-style/role-proposer";
+import type { HouseStyleRole } from "@/api/lib/templates/house-style/role-proposer";
 import {
   inferTemplateProfile,
   validateTemplateProfile,
@@ -49,6 +65,67 @@ import type {
   TemplateProfile,
   TemplateProfileIssue,
 } from "@/api/lib/templates/house-style/template-profile";
+
+/** Kinds of field that print a number they count themselves. */
+const SELF_NUMBERING_KINDS = /^AUTONUM(?:LGL|OUT)?$/u;
+
+type ReferenceResult = TemplatePlanReport["references"]["results"][number];
+
+/**
+ * Whether the source vouches for a field the plan kept from it, to a
+ * paragraph whose number a field counts. The engine cannot say what such
+ * a number reads. But the plan keeps such a field only where it places
+ * every paragraph that counts one, so where the template brings no field
+ * of that kind along, the output counts the same fields in the same order
+ * as the source and the field shows what it showed there.
+ */
+const vouchedBySource = (
+  manifest: DocxBlockManifest,
+  report: TemplatePlanReport,
+  { blockId, targetBlockId, expectedText }: ReferenceResult,
+): boolean => {
+  const block = manifest.blocks.find(({ id }) => id === blockId);
+  const target = manifest.blocks.find(({ id }) => id === targetBlockId);
+  return (
+    target?.selfNumbers !== undefined &&
+    block !== undefined &&
+    textFieldsOf(block).some(
+      ({ start, end, targetBlockId: cited }) =>
+        cited === targetBlockId &&
+        block.text.slice(start, end) === expectedText,
+    ) &&
+    !report.leftovers.fields.some(({ kind }) => SELF_NUMBERING_KINDS.test(kind))
+  );
+};
+
+/** Whether a reference result is of a field the plan wrote as a PAGEREF. */
+const isPageReference = (
+  { references }: TemplatePlan,
+  { blockId, targetBlockId, expectedText }: ReferenceResult,
+): boolean =>
+  references?.some(
+    (reference) =>
+      reference.field === "PAGEREF" &&
+      reference.blockId === blockId &&
+      reference.targetBlockId === targetBlockId &&
+      reference.expectedText === expectedText,
+  ) === true;
+
+/**
+ * Whether a reference's field text is contradicted: neither the engine nor
+ * the source vouches for it. A page reference shows a page, which the
+ * output's layout gives when it opens: no text vouches for it, and none
+ * has to.
+ */
+const contradicted = (
+  manifest: DocxBlockManifest,
+  report: TemplatePlanReport,
+  plan: TemplatePlan,
+  result: ReferenceResult,
+): boolean =>
+  !isPageReference(plan, result) &&
+  result.predictedText !== result.expectedText &&
+  !(result.predictedText === null && vouchedBySource(manifest, report, result));
 
 /** Applies of one document; each repair costs one. */
 const ATTEMPTS_MAX = 8;
@@ -82,7 +159,7 @@ type FormattingOutcome = {
   pages: PageCounts;
 };
 
-class TemplateProfileRejectedError extends TaggedError(
+export class TemplateProfileRejectedError extends TaggedError(
   "TemplateProfileRejectedError",
 )<{
   message: string;
@@ -94,7 +171,7 @@ const LABEL_ISSUES_MAX = 50;
 
 /** The output would not show a label the source shows. Nothing is
  *  returned for such a document. */
-class TemplateLabelsNotKeptError extends TaggedError(
+export class TemplateLabelsNotKeptError extends TaggedError(
   "TemplateLabelsNotKeptError",
 )<{
   message: string;
@@ -116,15 +193,33 @@ type FormatOptions = {
   profile?: TemplateProfile;
   mode: NumberingMode;
   resolveAmbiguities: AmbiguityResolver;
+  /** What to do with a document's tracked changes: format one view of it,
+   *  or keep the changes as changes in the output (`keep`), refused by
+   *  name when the document tracks something the output cannot carry. Left
+   *  out, every change is accepted and the note says so. */
+  trackedChanges?: TrackedChangesChoice;
+  /** The languages of the document and of the template, when known: a
+   *  template in another language is used as the closest one, and the note
+   *  says so. */
+  languages?: PlanLanguages;
 };
 
-type Formatted = {
+export type Formatted = {
   docx: Uint8Array;
+  /** The source as it was formatted: the chosen view of a document with
+   *  tracked changes, the accepted one when the changes are kept. The
+   *  note's block ids are ids of its blocks. */
+  manifest: DocxBlockManifest;
   plan: TemplatePlan;
   profile: TemplateProfile;
   note: FormattingNote;
   outcome: FormattingOutcome;
+  /** The role questions no answer decided: each block and the roles it was
+   *  offered, the one it was placed as first. */
+  roleQuestions: RoleQuestion[];
 };
+
+type RoleQuestion = { blockId: string; options: HouseStyleRole[] };
 
 type Exclusions = {
   numbering: Set<string>;
@@ -146,10 +241,14 @@ const exclusionFor = (
     case "reference-target-unplaced":
     case "highlight-span-invalid":
       return "marks";
-    // Writing the label as text was the way out already.
+    // Writing the label as text was the way out already; a file that
+    // cannot be opened or an output that did not hold up leaves nothing of
+    // the plan to take back.
     case "label-not-writable":
     case "tracked-changes":
     case "unsupported-content":
+    case "archive-unreadable":
+    case "verification-failed":
     case "other":
       return null;
     default: {
@@ -181,22 +280,29 @@ const numberedBlockIds = ({ body }: TemplatePlan): Set<string> => {
   return ids;
 };
 
-/** Numbered paragraphs whose output label is not the source's. */
+/**
+ * Numbered paragraphs whose output label is not the source's. A bullet is
+ * held to being one, not to its glyph: the same mark reads as another
+ * character in another font.
+ */
 const changedLabels = (
   plan: TemplatePlan,
   { blocks }: TemplatePlanReport,
+  bullets: ReadonlySet<string>,
 ): string[] => {
   const numbered = numberedBlockIds(plan);
   return blocks
     .filter(
       ({ blockId, sourceLabel, outputLabel }) =>
         numbered.has(blockId) &&
+        !bullets.has(blockId) &&
         // A list level that prints nothing shows no label to hold the
         // output to: the paragraph's typed label is checked as it is
         // stripped.
         sourceLabel !== null &&
         sourceLabel.trim() !== "" &&
-        sourceLabel.trim() !== (outputLabel ?? "").trim(),
+        // A number typed with blanks between its parts is printed closed up.
+        closeNumberParts(sourceLabel.trim()) !== (outputLabel ?? "").trim(),
     )
     .map(({ blockId }) => blockId);
 };
@@ -209,10 +315,14 @@ const changedLabels = (
 const unkeptLabels = (
   mode: NumberingMode,
   { blocks }: TemplatePlanReport,
+  bullets: ReadonlySet<string>,
 ): PlannedLabelIssue[] => {
   const issues: PlannedLabelIssue[] = [];
   for (const block of blocks) {
-    const source = (block.sourceLabel ?? "").trim();
+    const typed = (block.sourceLabel ?? "").trim();
+    // A label the list prints is held to the number closed up.
+    const source =
+      (block.outputLabel ?? "").trim() === "" ? typed : closeNumberParts(typed);
     if (block.disposition === "omitted" || source === "") {
       continue;
     }
@@ -220,6 +330,8 @@ const unkeptLabels = (
     const written = (block.labelAsText ?? "").trim();
     if (printed === "" && written === "") {
       issues.push({ blockId: block.blockId, kind: "lost" });
+    } else if (bullets.has(block.blockId) && printed !== "") {
+      // A bullet that is still a bullet kept what it shows.
     } else if (
       (written !== "" && (written !== source || printed !== "")) ||
       (written === "" && mode === "keepSource" && printed !== source)
@@ -230,8 +342,167 @@ const unkeptLabels = (
   return issues;
 };
 
+const bulletIdsOf = ({ blocks }: DocxBlockManifest): Set<string> =>
+  new Set(blocks.filter((block) => isBulleted(block)).map(({ id }) => id));
+
 const sum = (entries: readonly { count: number }[]): number =>
   entries.reduce((total, { count }) => total + count, 0);
+
+/** The note says what the output's headers kept of the source's and what
+ *  they left out, where the source's headers held anything. */
+const withSourceHeaders = (
+  note: FormattingNote,
+  { sourceHeaders }: TemplatePlanReport,
+): FormattingNote => {
+  if (
+    sourceHeaders === undefined ||
+    (sourceHeaders.kept.length === 0 &&
+      Object.values(sourceHeaders.leftOut).every((count) => count === 0))
+  ) {
+    return note;
+  }
+  return {
+    ...note,
+    items: [...note.items, { kind: "sourceHeaders", ...sourceHeaders }],
+  };
+};
+/** The note says how many links of the source to a place in itself the
+ *  output shows as plain text. */
+const withInternalLinks = (
+  note: FormattingNote,
+  { dropped }: TemplatePlanReport,
+): FormattingNote =>
+  dropped.internalHyperlinks === 0
+    ? note
+    : {
+        ...note,
+        items: [
+          ...note.items,
+          { kind: "internalLinksAsText", links: dropped.internalHyperlinks },
+        ],
+      };
+
+/** The note says how many of the source's comments the output carries and
+ *  how many had no place, where the source has any. */
+const withSourceComments = (
+  note: FormattingNote,
+  { sourceComments }: TemplatePlanReport,
+): FormattingNote =>
+  sourceComments === undefined ||
+  (sourceComments.kept === 0 && sourceComments.leftOut === 0)
+    ? note
+    : {
+        ...note,
+        items: [...note.items, { kind: "sourceComments", ...sourceComments }],
+      };
+
+/** The note says which fields of the source the output shows as text. */
+const withFieldsAsText = (
+  note: FormattingNote,
+  { dropped }: TemplatePlanReport,
+): FormattingNote =>
+  dropped.sourceFields.length === 0
+    ? note
+    : {
+        ...note,
+        items: [
+          ...note.items,
+          { kind: "fieldsAsText", fields: [...dropped.sourceFields] },
+        ],
+      };
+
+/** What the engine's report counts for the outcome of a formatting. */
+const leftOf = ({
+  footnotes,
+  endnotes,
+  leftovers,
+  dropped,
+}: TemplatePlanReport): Omit<
+  FormattingOutcome,
+  "attempts" | "repairs" | "pages"
+> => ({
+  footnotes,
+  endnotes,
+  frozenFields: sum(leftovers.frozenFields),
+  liveFields: sum(leftovers.fields),
+  fillerLeft: sum(leftovers.filler),
+  droppedComments: dropped.comments,
+  droppedSectionBreaks: dropped.sectionBreaks,
+});
+
+/** The role questions no answer decided, with the roles each was offered. */
+const roleQuestionsLeft = (
+  open: readonly AmbiguityItem[],
+  decisions: ReadonlyMap<string, string>,
+): RoleQuestion[] =>
+  open.flatMap((item) =>
+    item.kind === "blockRole" && !decisions.has(item.id)
+      ? [
+          {
+            blockId: item.blockId,
+            options: item.options.map(({ role }) => role),
+          },
+        ]
+      : [],
+  );
+
+/** Source and output page counts, when the engine can lay both out. */
+const measurePages = async (
+  engine: TemplatePlanEngine,
+  source: Uint8Array,
+  output: Uint8Array,
+): Promise<PageCounts> => {
+  if (engine.layout === undefined) {
+    return { status: "notMeasured" };
+  }
+  const [before, after] = await Promise.all([
+    engine.layout(source),
+    engine.layout(output),
+  ]);
+  return before.isOk() && after.isOk()
+    ? {
+        status: "measured",
+        source: before.value.pages,
+        output: after.value.pages,
+      }
+    : { status: "notMeasured" };
+};
+
+/**
+ * The manifest a document is formatted from. One that tracks changes is
+ * read again as the caller asks: in one view, or with the changes kept.
+ * When nobody chooses, every change is accepted.
+ *
+ * A reading that keeps the changes comes with the document as it reads
+ * with them rejected: a citation becomes a field only where its target
+ * shows the same number in both.
+ */
+const readView = async (
+  engine: TemplatePlanEngine,
+  source: Uint8Array,
+  asRead: DocxBlockManifest,
+  view: TrackedChangesChoice | undefined,
+): Promise<
+  Result<
+    { manifest: DocxBlockManifest; rejectedView?: DocxBlockManifest },
+    TemplateEngineError
+  >
+> => {
+  if (asRead.trackedChanges === 0) {
+    return Result.ok({ manifest: asRead });
+  }
+  const viewed = await engine.analyze(source, {
+    trackedChanges: view ?? "accept",
+  });
+  if (viewed.isErr() || viewed.value.trackedChangesKept === undefined) {
+    return viewed.map((manifest) => ({ manifest }));
+  }
+  const rejected = await engine.analyze(source, { trackedChanges: "reject" });
+  return rejected.map((rejectedView) => ({
+    manifest: viewed.value,
+    rejectedView,
+  }));
+};
 
 /**
  * Formats `source` onto `template`. Returns the output with the plan that
@@ -245,6 +516,8 @@ export const formatOntoTemplate = async ({
   profile: confirmed,
   mode,
   resolveAmbiguities,
+  trackedChanges,
+  languages,
 }: FormatOptions): Promise<
   Result<
     Formatted,
@@ -267,7 +540,11 @@ export const formatOntoTemplate = async ({
   if (highlighted.isErr()) {
     return Result.err(highlighted.error);
   }
-  const manifest = analyzed.value;
+  const viewed = await readView(engine, source, analyzed.value, trackedChanges);
+  if (viewed.isErr()) {
+    return Result.err(viewed.error);
+  }
+  const { manifest, rejectedView } = viewed.value;
   const profile = confirmed ?? inferTemplateProfile(inspected.value);
   const issues = validateTemplateProfile(profile, inspected.value).filter(
     ({ severity }) => severity === "error",
@@ -282,6 +559,7 @@ export const formatOntoTemplate = async ({
   }
 
   const index = buildLabelIndex(manifest);
+  const bullets = bulletIdsOf(manifest);
   const roles = proposeBlockRoles({ manifest, index });
   const { references } = detectReferences(manifest, index);
   const suspicions = findTopicSuspicions({ manifest, index, references });
@@ -291,6 +569,10 @@ export const formatOntoTemplate = async ({
   const decisions = acceptDecisions(
     open,
     await resolveAmbiguities(structuredClone(open)),
+  );
+  const roleItems = open.filter(
+    (item): item is Extract<AmbiguityItem, { kind: "blockRole" }> =>
+      item.kind === "blockRole",
   );
 
   const exclusions: Exclusions = {
@@ -333,9 +615,13 @@ export const formatOntoTemplate = async ({
       mode,
       index,
       decisions,
+      roleItems,
       suspicions,
       exclusions,
       sourceHighlightColors: highlighted.value,
+      trackedChangesStated: trackedChanges !== undefined,
+      rejectedView,
+      ...(languages === undefined ? {} : { languages }),
     });
     if (built.labelsNotKept.length > 0) {
       return Result.err(
@@ -369,15 +655,13 @@ export const formatOntoTemplate = async ({
     let repaired = false;
     // The house scheme renumbers on purpose.
     for (const blockId of mode === "keepSource"
-      ? changedLabels(built.plan, report)
+      ? changedLabels(built.plan, report, bullets)
       : []) {
       repaired = exclude("numbering", blockId, "labelDiffers") || repaired;
     }
-    for (const { targetBlockId, expectedText, predictedText } of report
-      .references.results) {
-      // A field whose text the engine cannot vouch for is no more
-      // returned than one it contradicts.
-      if (predictedText !== expectedText) {
+    for (const result of report.references.results) {
+      const { targetBlockId, predictedText } = result;
+      if (contradicted(manifest, report, built.plan, result)) {
         const cause =
           predictedText === null ? "fieldTextUnverified" : "fieldTextDiffers";
         repaired = exclude("targets", targetBlockId, cause) || repaired;
@@ -387,7 +671,7 @@ export const formatOntoTemplate = async ({
       continue;
     }
     // Nothing is left to take back, so what the report shows is final.
-    const unkept = unkeptLabels(mode, report);
+    const unkept = unkeptLabels(mode, report, bullets);
     if (unkept.length > 0) {
       return Result.err(
         new TemplateLabelsNotKeptError({
@@ -411,36 +695,20 @@ export const formatOntoTemplate = async ({
   }
 
   const { built, docx, report } = settled;
-  let pages: PageCounts = { status: "notMeasured" };
-  if (engine.layout !== undefined) {
-    const [before, after] = await Promise.all([
-      engine.layout(source),
-      engine.layout(docx),
-    ]);
-    if (before.isOk() && after.isOk()) {
-      pages = {
-        status: "measured",
-        source: before.value.pages,
-        output: after.value.pages,
-      };
-    }
-  }
+  const pages = await measurePages(engine, source, docx);
   return Result.ok({
     docx,
+    manifest,
     plan: built.plan,
     profile,
-    note: built.note,
-    outcome: {
-      attempts,
-      repairs,
-      footnotes: report.footnotes,
-      endnotes: report.endnotes,
-      frozenFields: sum(report.leftovers.frozenFields),
-      liveFields: sum(report.leftovers.fields),
-      fillerLeft: sum(report.leftovers.filler),
-      droppedComments: report.dropped.comments,
-      droppedSectionBreaks: report.dropped.sectionBreaks,
-      pages,
-    },
+    note: withInternalLinks(
+      withFieldsAsText(
+        withSourceComments(withSourceHeaders(built.note, report), report),
+        report,
+      ),
+      report,
+    ),
+    outcome: { attempts, repairs, ...leftOf(report), pages },
+    roleQuestions: roleQuestionsLeft(open, decisions),
   });
 };

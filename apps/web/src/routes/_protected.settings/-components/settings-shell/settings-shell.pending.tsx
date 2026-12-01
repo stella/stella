@@ -19,7 +19,6 @@ import {
   KeyboardIcon,
   LandmarkIcon,
   ListOrderedIcon,
-  MonitorIcon,
   PlugIcon,
   ShieldIcon,
   UserIcon,
@@ -64,11 +63,6 @@ export const ACCOUNT_SECTION = {
       icon: ShieldIcon,
     },
     {
-      to: "/settings/account/desktop",
-      labelKey: "settings.account.desktop",
-      icon: MonitorIcon,
-    },
-    {
       to: "/settings/account/connections",
       labelKey: "settings.connections.title",
       icon: PlugIcon,
@@ -110,7 +104,6 @@ export const ORGANIZATION_SECTIONS = [
         to: "/settings/organization/sso",
         labelKey: "settings.organization.sso.title",
         icon: ShieldIcon,
-        gate: "enterpriseSso",
       },
       {
         to: "/settings/organization/usage",

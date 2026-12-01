@@ -111,7 +111,7 @@ export const CitationTimelinePanel = ({
   return (
     <>
       <div className="flex items-baseline justify-between gap-2">
-        <PopoverTitle className="text-foreground text-sm font-medium">
+        <PopoverTitle className="text-foreground font-medium" size="sm">
           {t("caseLaw.viewer.citedBy")}
         </PopoverTitle>
         <span className="text-muted-foreground text-xs tabular-nums">

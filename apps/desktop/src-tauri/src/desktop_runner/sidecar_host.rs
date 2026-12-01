@@ -54,16 +54,16 @@ use super::journal::SharedJournal;
 use super::run_folders;
 use crate::harness_sidecar::{
   self, BackgroundTasks, HarnessLaunchSettings, HarnessProbe, HarnessProcess,
-  HarnessSidecar, RestoreOutcome, ResumeError, SidecarDelivery, SidecarFolderRestore,
-  SidecarRunOutput, SidecarRunSession, SidecarRunStart, SidecarSettings,
-  SkillFolderRef,
+  HarnessSidecar, RestoreOutcome, ResumeError, SidecarCompletionStart, SidecarDelivery,
+  SidecarFolderRestore, SidecarRunOutput, SidecarRunSession, SidecarRunStart,
+  SidecarSettings, SkillFolderRef,
 };
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
-  FolderRestore, FolderRestoreOutcome, Harness, HarnessCapability, HarnessReport,
-  HarnessUnavailableReason, JsonObject, LinkedFolderReport, MAX_FRAME_BYTES,
-  MissingHarness, RejectReason, RunAnswer, RunApproval, RunInput, RunOutcome,
-  RunSiteGrants, RunStart, RunTokenRefresh, UnavailableHarness,
+  CompletionRunStart, FolderRestore, FolderRestoreOutcome, Harness, HarnessCapability,
+  HarnessReport, HarnessUnavailableReason, JsonObject, LinkedFolderReport,
+  MAX_FRAME_BYTES, MissingHarness, RejectReason, RunAnswer, RunApproval, RunInput,
+  RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh, UnavailableHarness,
 };
 
 const LOG_TARGET: &str = "desktop_runner::host";
@@ -428,6 +428,39 @@ fn refusal(report: Option<&HarnessReport>, start: &RunStart) -> Option<RejectRea
         // Resuming the whole session instead would hand the harness turns
         // the chat no longer holds.
         Some(RejectReason::HarnessUnsupported)
+      } else {
+        None
+      }
+    }
+  }
+}
+
+/// Why a completion cannot run here, read from its harness's cached report:
+/// as for a run, and a harness that does not report completions refuses it.
+fn completion_refusal(
+  report: Option<&HarnessReport>,
+  start: &CompletionRunStart,
+) -> Option<RejectReason> {
+  match report {
+    None | Some(HarnessReport::NotInstalled(_)) => {
+      Some(RejectReason::HarnessNotInstalled)
+    }
+    Some(HarnessReport::NeedsLogin(_)) => Some(RejectReason::HarnessNeedsLogin),
+    Some(HarnessReport::LimitUntil(_)) => Some(RejectReason::HarnessLimited),
+    Some(HarnessReport::Unsupported(_)) => Some(RejectReason::HarnessUnsupported),
+    Some(HarnessReport::Unavailable(_)) => Some(RejectReason::HarnessUnavailable),
+    Some(HarnessReport::Ready(ready)) => {
+      if ready.version != start.harness_version {
+        Some(RejectReason::HarnessVersionUnavailable)
+      } else if !ready.capabilities.contains(&HarnessCapability::Completion) {
+        Some(RejectReason::HarnessUnsupported)
+      } else if !ready.models.iter().any(|model| {
+        model.id == start.model
+          && start
+            .reasoning_effort
+            .is_none_or(|effort| model.reasoning_efforts.contains(&effort))
+      }) {
+        Some(RejectReason::ModelUnavailable)
       } else {
         None
       }
@@ -1294,6 +1327,69 @@ impl HarnessHost for SidecarHarnessHost {
       Ok(outputs) => outputs,
       Err(error) => {
         tracing::warn!(target: LOG_TARGET, ?error, "the harness holder took no run");
+        locked(&self.shared.runs).remove(&run_id);
+        return Err(error.reject_reason());
+      }
+    };
+    self.spawn_pump(sidecar, run_id, outputs, sink, Some(installed.lease));
+    Ok(())
+  }
+
+  /// A completion run: no folder of the member's, no MCP token or files; the
+  /// holder runs it in a folder of its own and removes that after.
+  fn start_completion(
+    &self,
+    start: CompletionRunStart,
+    sink: RunSink,
+  ) -> Result<(), RejectReason> {
+    let cached = self.shared.cached(start.harness);
+    if cached.is_none() && self.shared.harnesses.installed(start.harness).is_some() {
+      // Installed, but its first probe has not answered: not missing.
+      return Err(RejectReason::HarnessUnavailable);
+    }
+    if let Some(reason) =
+      completion_refusal(cached.as_ref().map(|cached| &cached.report), &start)
+    {
+      return Err(reason);
+    }
+    let sidecar = self.shared.sidecar().ok_or(RejectReason::AtCapacity)?;
+    let installed = self
+      .shared
+      .harnesses
+      .installed(start.harness)
+      .ok_or(RejectReason::HarnessNotInstalled)?;
+    if installed.version != start.harness_version {
+      return Err(RejectReason::HarnessVersionUnavailable);
+    }
+    let credentials = cached.and_then(|cached| cached.credentials);
+    locked(&self.shared.runs).insert(
+      start.run_id.clone(),
+      HostRun {
+        sink: sink.clone(),
+        grant: credentials.as_ref().and_then(|held| held.grant.clone()),
+        model: Some(start.model.clone()),
+        thread_id: Some(start.run_id.clone()),
+        folder_id: None,
+        _awake: crate::keep_awake::hold(),
+      },
+    );
+    let run_id = start.run_id.clone();
+    let outputs = sidecar.start_completion(SidecarCompletionStart {
+      run_id: start.run_id,
+      harness: start.harness,
+      executable: installed.executable.to_string_lossy().into_owned(),
+      config_dir: installed.config_dir.to_string_lossy().into_owned(),
+      launch: credentials.map(|held| held.settings).unwrap_or_default(),
+      model: start.model,
+      reasoning_effort: start.reasoning_effort,
+      instructions: start.instructions,
+      messages: start.messages,
+      output_schema: start.output_schema,
+    });
+    let outputs = match outputs {
+      Ok(outputs) => outputs,
+      Err(error) => {
+        tracing::warn!(target: LOG_TARGET, ?error, "the harness holder took no completion");
         locked(&self.shared.runs).remove(&run_id);
         return Err(error.reject_reason());
       }

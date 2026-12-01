@@ -165,7 +165,7 @@ describe("what native code sends", () => {
       isTranscribeSnapshot({
         available: true,
         localReady: false,
-        cloudAvailable: true,
+        cloudAccess: "available",
         destination: "cloud",
         file: null,
         running: null,

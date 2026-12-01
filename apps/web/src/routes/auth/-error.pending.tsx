@@ -15,6 +15,8 @@ import { PendingText } from "@/components/pending-text";
 import type { TranslationKey } from "@/i18n/types";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
+import { codeRecoveryTitleId, isCodeRecoveryError } from "./-error.logic";
+
 type AuthErrorShellProps = {
   title: ReactNode;
   description?: ReactNode;
@@ -64,10 +66,12 @@ export const AuthErrorPending = framePendingView(() => {
     select: (search) => search.error,
   });
 
-  if (error === "account_not_linked") {
+  if (isCodeRecoveryError(error)) {
     return (
       <AuthErrorShell
-        title={<PendingText id="auth.signIn" barClassName="w-12" />}
+        title={
+          <PendingText id={codeRecoveryTitleId(error)} barClassName="w-12" />
+        }
         description={
           <span aria-hidden="true" className="grid">
             <FaceLabelPending className="w-full" />

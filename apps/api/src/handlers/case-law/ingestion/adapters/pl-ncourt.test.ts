@@ -21,14 +21,13 @@ import {
   DECISION_DOCUMENT_ROLE,
   type DecisionDocumentRole,
 } from "@stll/api-contract/decision-document-role";
-
-import { plCommonCourtRulingKeys } from "@/api/handlers/case-law/ingestion/adapters/pl-common-court-ruling-keys";
+import { plCommonCourtRulingKeys } from "@stll/case-law-adapters/pl-common-court-ruling-keys";
 import {
   buildPlDecision,
   normalizeSaosDumpItem,
   PL_COURTS_RULING_DECISION_TYPES,
   PL_COURTS_STANDALONE_REASONS_DECISION_TYPE,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-courts";
+} from "@stll/case-law-adapters/pl-courts";
 import {
   assemblePlNcourtDecision as uncheckedAssemblePlNcourtDecision,
   encodePlNcourtCursor,
@@ -45,39 +44,40 @@ import {
   readPlNcourtDetail,
   readPlNcourtListing,
   readPlNcourtListingRow,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-ncourt";
+} from "@stll/case-law-adapters/pl-ncourt";
 import type {
   PlNcourtBuild,
   PlNcourtComponent,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-ncourt";
-import { PL_NCOURT_COURT_NAMES } from "@/api/handlers/case-law/ingestion/adapters/pl-ncourt-courts";
-import { parsePlDecisionContent as uncheckedParsePlDecisionContent } from "@/api/handlers/case-law/ingestion/parsers/pl-courts";
-import { readPlNcourtContent } from "@/api/handlers/case-law/ingestion/parsers/pl-ncourt";
-import { projectPlNcourtSourceRaw } from "@/api/handlers/case-law/ingestion/retention/sources/pl-ncourt";
-import { DECISION_SUPPLEMENT_KIND } from "@/api/lib/legal-search/decision-supplement-kind";
-import { DOCUMENT_ROLE_UNMAPPED } from "@/api/lib/legal-search/document-role-diagnostics";
+} from "@stll/case-law-adapters/pl-ncourt";
+import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import type {
   IngestionResult,
   StoredRawReparseInput,
-} from "@/api/lib/legal-search/ingestion-types";
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   decodeSourceRawEnvelope,
   PUBLISHER_REQUEST,
-} from "@/api/lib/legal-search/ingestion-types";
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { parsePlDecisionContent as uncheckedParsePlDecisionContent } from "@stll/case-law-parsers/pl-courts";
+import { readPlNcourtContent } from "@stll/case-law-parsers/pl-ncourt";
+import { PL_NCOURT_COURT_NAMES } from "@stll/case-law-parsers/pl-ncourt-courts";
 import {
   AST_BOUNDARY_WHITESPACE,
   AST_CONTENT_LOST,
   AST_STRUCTURE_DEGRADED,
   validateAndLog,
   validateAst,
-} from "@/api/lib/legal-search/parsers/validate-ast";
-import { encodeSourceRawEnvelope } from "@/api/lib/legal-search/source-raw-envelope";
+} from "@stll/case-law-parsers/validate-ast";
+
+import { projectPlNcourtSourceRaw } from "@/api/handlers/case-law/ingestion/retention/sources/pl-ncourt";
+import { DOCUMENT_ROLE_UNMAPPED } from "@/api/lib/legal-search/document-role-diagnostics";
 import {
   resetLogSinkForTesting,
   setLogSinkForTesting,
 } from "@/api/lib/observability/logger";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
-import { guardParser } from "@/api/tests/helpers/parser-reader-guard";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -685,9 +685,9 @@ describe("building a judgment", () => {
             listingXml: listed.fragments[0],
           }),
         );
-        expect(failure).toContain(`answered ${status}`);
+        expect(failure).toContain(String(status));
         // A 5xx is retried, a rate-limit refusal is asked once.
-        expect(requests.length).toBe(status === 429 ? 1 : 3);
+        expect(requests.length).toBe(status === 429 ? 1 : 6);
       }
     } finally {
       Bun.sleep = originalSleep;
@@ -2137,9 +2137,9 @@ describe("the walk", () => {
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request, init?: RequestInit) => {
         const response = await stubbed(input, init);
-        if (urlOf(input).pathname.endsWith("/judgement/content")) {
+        if (urlOf(input).pathname.endsWith("/judgement/details")) {
           documents += 1;
-          if (documents === 2) {
+          if (documents === 3) {
             controller.abort();
           }
         }

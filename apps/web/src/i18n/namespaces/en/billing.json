@@ -75,7 +75,10 @@
       "manageCodes": "Manage codes",
       "noCodesYet": "No billing codes yet",
       "task": "Task",
-      "taskCode": "Task code"
+      "taskCode": "Task code",
+      "teamCodeHint": "A team code. Change it in the billing settings.",
+      "teamCodes": "Team billing codes",
+      "teamCodesDescription": "Offered in every matter beside the matter's own codes."
     },
     "decimalHours": "({hours}h)",
     "deleteSelected": "Delete selected",
@@ -192,9 +195,45 @@
     "invoiceNarrativePlaceholder": "Client-facing description (optional)",
     "invoices": {
       "addEntries": "Add entries",
+      "advance": {
+        "create": "Create advance invoice",
+        "description": "The draft bills one line at the matter's VAT rate. Review it before you finalize.",
+        "fillIn": "Enter a description and an amount"
+      },
+      "allDocuments": "All document types",
       "confirmDelete": "This will permanently delete this draft invoice and unlink all entries. This action cannot be undone.",
       "confirmVoid": "Voiding this invoice will unlink all time entries and expenses, reverting them to their previous status.",
       "createInvoice": "Create invoice",
+      "credit": {
+        "amount": "Partial amount",
+        "amountTooHigh": "At most {amount}",
+        "chooseLine": "Choose at least one line to credit",
+        "create": "Create credit note",
+        "description": "A line credited in full becomes billable again once the credit note is issued. A partial amount leaves its work billed.",
+        "full": "In full",
+        "none": "Not credited"
+      },
+      "creditFor": "Credit note for {invoiceNumber}",
+      "creditNotes": "Credit notes",
+      "creditedInFull": "Credited in full",
+      "deduction": {
+        "advanceDeducted": "An invoice deducts this advance. Void that invoice or remove the deduction from its draft first.",
+        "advanceMeta": "Issued {date} · paid {paid} · deducted elsewhere {deducted}",
+        "amountDue": "Due after advances: {amount}",
+        "amountTooHigh": "At most {amount} can be deducted",
+        "deduct": "Deduct",
+        "deductAdvance": "Deduct advance",
+        "deductedAdvances": "Deducted advances",
+        "deductedBy": "Deducted on invoices",
+        "description": "Paid advances issued to this client by the same seller in {currency}. Each deduction takes off the VAT the advance stated.",
+        "exportUnsupported": "This format cannot carry advance deductions. Export the invoice as ISDOC or UBL, or download the PDF.",
+        "none": "No paid advance is left to deduct.",
+        "refused": "The advance deduction was refused. Check the amounts and the invoice's seller and currency.",
+        "save": "Save deductions",
+        "skip": "Do not deduct",
+        "title": "Deduct paid advances",
+        "tooMany": "More paid advances exist than this dialog lists."
+      },
       "dueDate": "Due date",
       "editInvoice": "Edit invoice",
       "export": {
@@ -204,6 +243,7 @@
         "exporting": "Preparing export…",
         "isdoc": "ISDOC e-invoice (ABRA Gen and others)",
         "ksefFa3": "KSeF e-invoice FA(3) (XML)",
+        "peppolSk": "Peppol (Slovakia)",
         "spreadsheets": "Spreadsheets",
         "xlsx": "Invoices (XLSX)",
         "xlsxLines": "Invoice lines (XLSX)"
@@ -212,6 +252,7 @@
       "invoiceDate": "Invoice date",
       "invoiceDetail": "Invoice detail",
       "invoiceNumber": "Invoice number",
+      "issueCreditNote": "Issue credit note",
       "lineOverrides": {
         "editedRecorded": "Edited · recorded: {description}, {quantity} × {rate}",
         "quantity": "Quantity",
@@ -220,6 +261,7 @@
       "linkedExpenses": "Linked expenses",
       "linkedTimeEntries": "Linked time entries",
       "markSent": "Mark as sent",
+      "newAdvance": "New advance invoice",
       "noEntries": "No entries linked to this invoice",
       "noInvoices": "No invoices yet",
       "paidAt": "Paid at",
@@ -351,6 +393,7 @@
     },
     "rates": {
       "addRate": "Add rate",
+      "createRateCard": "Create rate card",
       "createRateTable": "Create rate table",
       "defaultRate": "Default rate",
       "deleteRateTable": "Delete rate table",
@@ -358,16 +401,30 @@
       "effectiveFrom": "Effective from",
       "effectiveRateRequired": "No effective rate is set for this matter, person and date. Add a rate or log this time as non-billable.",
       "effectiveTo": "Effective to",
+      "fallback": {
+        "client": "This matter has no rate table of its own. Its time is priced from the client's rate card ({clientCard}).",
+        "clientAndTeam": "This matter has no rate table of its own. Its time is priced from the client's rate card ({clientCard}), then the team's rate card ({teamCard}).",
+        "none": "This matter has no rate table, and neither its client nor the team has a rate card. Create a rate table to price its time.",
+        "team": "This matter has no rate table of its own. Its time is priced from the team's rate card ({teamCard})."
+      },
+      "firstCardIsDefault": "The first rate card is the default.",
       "firstTableIsDefault": "The matter's first rate table is its default.",
       "hourlyRate": "Hourly rate",
       "logNonBillable": "Log as non-billable",
+      "manageRateCards": "Manage rate cards",
+      "noRateCards": "No rate cards yet",
       "noRateEntries": "No rate entries yet",
       "noRateFound": "No rate configured",
       "noRateTables": "No rate tables yet",
       "ongoing": "Ongoing",
       "onlyDefaultApplies": "Rates apply only from the matter's default table.",
+      "onlyDefaultCardApplies": "Rates apply only from the default rate card.",
       "override": "Override",
       "perHour": "/hr",
+      "rateCard": "Rate card",
+      "rateCardNoLongerAvailable": "This rate card is no longer available. Go back and choose another card.",
+      "rateCardSectionDescription": "Rates for matters without a rate table of their own, and billing codes every matter can use.",
+      "rateCards": "Rate cards",
       "rateCount": "{count, plural, one {# rate} other {# rates}}",
       "rateEntries": "Rate entries",
       "rateResolved": "Rate resolved",
@@ -375,6 +432,11 @@
       "rateTables": "Rate tables",
       "rates": "Rates",
       "setAsDefault": "Set as default",
+      "source": {
+        "client": "From the client's rate card",
+        "matter": "From the matter's rate table",
+        "organization": "From the team's rate card"
+      },
       "tableNamePlaceholder": "e.g. Standard 2025"
     },
     "revertToDraft": "Revert to draft",

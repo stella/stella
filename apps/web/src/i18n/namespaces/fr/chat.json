@@ -106,6 +106,8 @@
       "editedLabel": "Réponse modifiée",
       "failed": "La modification n’a pas pu être préparée. Réessayez.",
       "formatKind": "Mise en forme",
+      "formatNoText": "La sélection ne contient aucun texte auquel appliquer ce format.",
+      "formatUnavailable": "Ce format ne peut pas être appliqué au texte sélectionné.",
       "heading": "Titre {level}",
       "history": "Historique de la réponse",
       "historyEmpty": "Aucune version antérieure.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Cette sélection ne peut pas être modifiée. Sélectionnez un passage continu.",
       "invalidUrl": "Saisissez une adresse HTTP ou HTTPS valide.",
       "linkAddress": "Adresse du lien",
+      "linkSingleBlock": "Un lien doit rester dans un seul paragraphe ou élément de liste.",
       "orderedList": "Liste numérotée",
       "proposal": "Modification proposée",
       "requesting": "Préparation des modifications…",
@@ -122,11 +125,11 @@
       "revertKind": "Version restaurée",
       "rewriteUnavailableAnonymized": "Les réponses ne peuvent pas être reformulées en mode anonymisé.",
       "stale": "Cette réponse a été modifiée. Sélectionnez à nouveau le texte.",
+      "styleUnsupportedBlock": "Ce style de texte ne peut pas être appliqué aux blocs sélectionnés.",
       "submit": "Demander une modification",
       "textStyle": "Style de texte",
       "unorderedList": "Liste à puces",
-      "waitForAnswer": "Attendez que la réponse soit terminée.",
-      "wholeBlockRequired": "Sélectionnez un paragraphe ou une liste entière pour changer son style."
+      "waitForAnswer": "Attendez que la réponse soit terminée."
     },
     "answerNotFinished": "stella n’a pas pu terminer cette réponse.",
     "answerQuote": {
@@ -329,7 +332,13 @@
       "pickMatterPrompt": "Choisissez un dossier dans lequel enregistrer ce document.",
       "previewName": "Document : {name}",
       "previewWaiting": "En attente du contenu…",
-      "savePendingReview": "Traitez les suggestions de l’IA en attente avant d’enregistrer le document."
+      "savePendingReview": "Traitez les suggestions de l’IA en attente avant d’enregistrer le document.",
+      "verification": {
+        "failed": "La vérification automatique par rapport aux sources n’a pas eu lieu. Relisez le brouillon avant de l’utiliser.",
+        "needsUser": "Vérifié par rapport aux sources. {count, plural, one {# point nécessite votre décision.} many {# points nécessitent votre décision.} other {# points nécessitent votre décision.}}",
+        "passed": "Vérifié par rapport aux sources",
+        "revised": "Vérifié par rapport aux sources. Une version corrigée suit."
+      }
     },
     "credentialPasteAction": "Utiliser une carte privée",
     "credentialPasteDescription": "Ce texte ressemble à un identifiant. Utilisez une carte privée pour qu’il n’apparaisse pas dans la conversation. Collez-le à nouveau dans la carte lorsqu’elle s’affiche.",
@@ -934,6 +943,7 @@
       "read_section": "Lecture d'une section",
       "read_site_notes": "Lecture des notes du site web",
       "read_story": "Lecture d'une partie du document",
+      "reformat_into_template": "Reformater selon le modèle",
       "remember": "Mémorisation",
       "remove_matter_member": "Retirer un membre du dossier",
       "reply_comment": "Réponse au commentaire",

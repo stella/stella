@@ -128,8 +128,8 @@
       "healthDelayed": "Vėluoja",
       "healthDisabled": "Išjungta",
       "healthSnapshot": "Fiksuota momentinė kopija",
-      "healthStalled": "Sustojęs",
-      "healthUnknown": "Niekada nevykdyta",
+      "healthStalled": "Neatnaujinama",
+      "healthUnknown": "Dar neįkelta",
       "inPreparation": "Rengiama",
       "lastSync": "Paskutinis sinchronizavimas",
       "notCountedYet": "Dar nesuskaičiuota",
@@ -176,6 +176,15 @@
       "countryMismatch": "Pašalinti filtrai, kurie netaikomi pasirinktai šaliai ({country}): {filters}.",
       "remove": "Pašalinti filtrą {filter}",
       "showInCountry": "Rodyti {filter} šalyje {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Teismų praktikos atnaujinimas išjungtas",
+      "moreSourcesBehind": "{count, plural, one {ir dar # šaltinis} few {ir dar # šaltiniai} many {ir dar # šaltinio} other {ir dar # šaltinių}}",
+      "snapshot": "Teismų praktika iš fiksuotos momentinės kopijos",
+      "sourcesBehind": "Neatnaujinti šaltiniai",
+      "unknown": "Teismų praktikos atnaujinimo laikas nežinomas",
+      "updated": "Teismų praktika atnaujinta {time}"
     },
     "languages": {
       "count": "{count, plural, one {# kalba} few {# kalbos} many {# kalbos} other {# kalbų}}",
@@ -336,8 +345,6 @@
       "abstract": "Santrauka",
       "appealReviews": {
         "conflict": "Duomenys apie peržiūrą yra neišsamūs arba prieštaringi. Peržiūros rezultatą reikia patikrinti.",
-        "corpusOnly": "Turimame rinkinyje nerasta sprendimo, kuriuo peržiūrimas šis sprendimas. Tai neįrodo, kad skundas nepateiktas.",
-        "noneFound": "Peržiūrinčio sprendimo nerasta",
         "overturned": "Panaikinta arba pakeista",
         "partly": "Iš dalies panaikinta",
         "reviewedBy": "Peržiūrintys sprendimai",

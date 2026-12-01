@@ -1,4 +1,7 @@
-import { AUTH_SOCIAL_PROVIDER_IDS } from "@stll/auth-model";
+import {
+  AUTH_EMAIL_CONFIRMATION_REQUIRED_ERROR_CODE,
+  AUTH_SOCIAL_PROVIDER_IDS,
+} from "@stll/auth-model";
 
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -9,6 +12,7 @@ import { isRecord } from "@/api/lib/type-guards";
 const SOCIAL_SIGN_IN_OUTCOMES = [
   "completed",
   "account_not_linked",
+  AUTH_EMAIL_CONFIRMATION_REQUIRED_ERROR_CODE,
   "identity_not_allowed",
   "failed",
 ] as const;
@@ -94,6 +98,8 @@ export const classifySocialCallback = (
   switch (error) {
     case "account_not_linked":
       return "account_not_linked";
+    case AUTH_EMAIL_CONFIRMATION_REQUIRED_ERROR_CODE:
+      return AUTH_EMAIL_CONFIRMATION_REQUIRED_ERROR_CODE;
     case "identity_not_allowed":
       return "identity_not_allowed";
     default:

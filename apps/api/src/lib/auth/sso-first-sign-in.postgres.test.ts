@@ -2,11 +2,8 @@ import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { createTestState } from "@stll/test-state";
-
 import { account, session, ssoProvider } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
-import { env } from "@/api/env";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
@@ -20,7 +17,6 @@ import {
   verifiedClaims,
 } from "@/api/tests/helpers/sso-identity-provider";
 
-const testState = createTestState({ file: import.meta.path, config: env });
 // timeout: one email-code sign-in and one SSO sign-in through the real auth
 // stack against Postgres.
 setDefaultTimeout(120_000);
@@ -39,7 +35,6 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
     // has committed; an in-process database shares one connection and would
     // see it either way.
     test("a new identity's first sign-in keeps the session its callback created", async () => {
-      testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
       const owner = await signInHuman(`sso-pg-owner-${unique()}@stella.dev`);
       const organization = await createOrganization(owner, "pg-first");
       const domain = `pg-first-${unique()}.test`;

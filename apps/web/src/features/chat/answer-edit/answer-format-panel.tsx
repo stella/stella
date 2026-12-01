@@ -25,13 +25,20 @@ import type { TranslationKey } from "@/i18n/types";
 import type { AnswerEditAnchor } from "./answer-edit-api";
 import { AnswerEditFrame } from "./answer-edit-panel";
 import type { AnswerSourceSelection } from "./answer-edit-selection";
-import { AnswerFormatProposal } from "./answer-format-proposal";
+import {
+  AnswerFormatProposal,
+  UNSUPPORTED_FORMAT_LABEL_KEYS,
+} from "./answer-format-proposal";
 import { AnswerLinkForm } from "./answer-link-form";
 import {
+  answerStyleAvailability,
   formatAnswerSpan,
   selectedMarkdownLinkUrl,
 } from "./markdown-format.logic";
-import type { AnswerFormatAction } from "./markdown-format.logic";
+import type {
+  AnswerFormatAction,
+  AnswerFormatAvailability,
+} from "./markdown-format.logic";
 
 export const AnswerFormatPanel = ({
   entry,
@@ -74,10 +81,7 @@ export const AnswerFormatPanel = ({
             removalResult.status === "unsupported"
               ? {
                   status: "unavailable",
-                  reason:
-                    removalResult.reason === "autolink-label"
-                      ? "chat.answerEdit.autolinkLabel"
-                      : "chat.answerEdit.invalidSelection",
+                  reason: UNSUPPORTED_FORMAT_LABEL_KEYS[removalResult.reason],
                 }
               : { status: "available" }
           }
@@ -97,6 +101,11 @@ export const AnswerFormatPanel = ({
         />
       );
     }
+    const styles = answerStyleAvailability({
+      source: selection.source,
+      start: selection.start,
+      end: selection.end,
+    });
     return (
       <AnswerEditFrame
         className="w-80 space-y-2 p-2"
@@ -123,7 +132,11 @@ export const AnswerFormatPanel = ({
           </SelectTrigger>
           <SelectPopup>
             {CHAT_MESSAGE_EDIT_STYLES.map((style) => (
-              <SelectItem key={style} value={style}>
+              <SelectItem
+                key={style}
+                value={style}
+                disabled={styles[style].status === "unavailable"}
+              >
                 {t(ANSWER_STYLE_LABEL_KEYS[style], { level: style.slice(-1) })}
               </SelectItem>
             ))}
@@ -149,13 +162,23 @@ export const AnswerFormatPanel = ({
 };
 
 export const AnswerFormattingControls = ({
+  availability,
   disabled,
   onSelect,
 }: {
+  availability: Record<AnswerFormatEntry, AnswerFormatAvailability>;
   disabled: boolean;
   onSelect: (entry: AnswerFormatEntry) => void;
 }) => {
   const t = useTranslations();
+  const disabledReason = (offer: AnswerFormatAvailability) => {
+    if (disabled) {
+      return t("chat.answerEdit.waitForAnswer");
+    }
+    return offer.status === "unavailable"
+      ? t(UNSUPPORTED_FORMAT_LABEL_KEYS[offer.reason])
+      : undefined;
+  };
   return (
     <>
       {ANSWER_FORMAT_ENTRIES.map((entry) => (
@@ -163,8 +186,8 @@ export const AnswerFormattingControls = ({
           key={entry}
           size="icon-sm"
           variant="ghost"
-          disabled={disabled}
-          disabledReason={t("chat.answerEdit.waitForAnswer")}
+          disabled={disabled || availability[entry].status === "unavailable"}
+          disabledReason={disabledReason(availability[entry])}
           aria-label={t(ANSWER_FORMAT_LABEL_KEYS[entry])}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onSelect(entry)}

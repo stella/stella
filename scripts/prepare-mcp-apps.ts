@@ -49,6 +49,8 @@ if (!hasPreparedGeneratedSources(root)) {
       // Concurrent package builds write these; the Turbo task excludes them too.
       "!packages/**/dist/**",
       "!packages/**/*.tsbuildinfo",
+      // Concurrent Cargo tests of the Rust packages write their build here.
+      "!packages/**/target/**",
       "!packages/**/.env*",
       "!apps/api/src/**/.env*",
     ],

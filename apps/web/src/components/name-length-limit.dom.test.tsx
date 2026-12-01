@@ -37,7 +37,7 @@ const { InlineEdit } = await import("@/components/inline-edit");
 const { SaveAsTemplateDialogView } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/view/save-as-template-dialog");
 const { CreateRateTableForm } =
-  await import("@/routes/_protected.workspaces/$workspaceId/-components/billing/rate-management-dialog");
+  await import("@/components/billing/rate-management-dialog");
 
 const inputMaxLength = (element: HTMLElement) => {
   expect(element).toBeInstanceOf(HTMLInputElement);
@@ -120,6 +120,7 @@ test("creating a rate table shows the server's length verdict under the name", a
     withIntl(
       <CreateRateTableForm
         hasDefaultTable
+        scope="matter"
         onCancel={() => undefined}
         onSubmit={async (values) => {
           submitted.push(values.name);
@@ -161,6 +162,7 @@ test.each([
       withIntl(
         <CreateRateTableForm
           hasDefaultTable={hasDefaultTable}
+          scope="matter"
           onCancel={() => undefined}
           onSubmit={async (values) => {
             submitted.push({ isDefault: values.isDefault });

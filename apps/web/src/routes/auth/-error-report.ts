@@ -2,6 +2,7 @@ import { TaggedError } from "better-result";
 
 import type { OAuthCallbackErrorCode } from "@stll/api-contract/oauth-callback-error";
 import { OAUTH_CALLBACK_ERROR_CODES } from "@stll/api-contract/oauth-callback-error";
+import { AUTH_EMAIL_CONFIRMATION_REQUIRED_ERROR_CODE } from "@stll/auth-model";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 
 import {
@@ -54,7 +55,11 @@ export const reportOAuthCallbackError = ({
     message: `OAuth callback failed: ${reason}`,
     reason,
   });
-  if (reason === "account_not_linked") {
+  // Both are answered on the page by an emailed code, not a failure toast.
+  if (
+    reason === "account_not_linked" ||
+    reason === AUTH_EMAIL_CONFIRMATION_REQUIRED_ERROR_CODE
+  ) {
     reportWithoutToast(error, "auth", "/auth/error");
     return;
   }

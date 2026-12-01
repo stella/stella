@@ -22,6 +22,12 @@ import { DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION } from "@/api/lib/document
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
 import { readDocxDeclaredSourceLanguage } from "@/api/lib/document-translation/docx-language";
 import { recordEntityVersionDetectedLanguage } from "@/api/lib/document-translation/version-language";
+import {
+  composeDocumentStructure,
+  fileReading,
+} from "@/api/lib/document-understanding/layers";
+import { recordNativeDocumentStructure } from "@/api/lib/document-understanding/native-structure";
+import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
 import { enqueueUploadedMailFiling } from "@/api/lib/email/inbound/upload-enqueue";
 import type { FileKey } from "@/api/lib/file-key";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -37,6 +43,7 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { restoreManualOcrRunAfterProjectionLoss } from "@/api/lib/search/document-processing-manual-ocr-restore";
 import {
   extractFileTextResult,
+  readDocumentStructureResult,
   resolveExtractionMimeType,
 } from "@/api/lib/search/extract-content";
 import { canExtractMimeType } from "@/api/lib/search/extractable-mime-types";
@@ -547,8 +554,10 @@ export const executeNativeExtraction = async ({
     extractText,
     extractMailboxText,
     persistProjection,
+    readStructure,
     recordLanguage,
     recordSignature,
+    recordStructure,
     requestAutomaticOcr,
     restoreManualOcr,
     readZipNameCodePage: readOrganizationZipNameCodePage,
@@ -623,6 +632,21 @@ export const executeNativeExtraction = async ({
     return persistenceOutcome;
   }
 
+  const structureRecorded = await recordNativeDocumentStructure({
+    buffer,
+    database,
+    extractionMimeType: source.extractionMimeType,
+    lifecycleSignal,
+    readStructure,
+    recordStructure,
+    run,
+    streamed: mailboxFormat !== undefined,
+    text,
+  });
+  if (Result.isError(structureRecorded)) {
+    throw structureRecorded.error;
+  }
+
   await recordDocxVersionLanguage({
     buffer,
     database,
@@ -679,8 +703,10 @@ export type ExecuteNativeExtractionDependencies = {
   extractText: typeof extractFileTextResult;
   extractMailboxText: typeof readStoredMailboxText;
   persistProjection: typeof persistNativeExtractionProjection;
+  readStructure: typeof readDocumentStructureResult;
   recordLanguage: typeof recordEntityVersionDetectedLanguage;
   recordSignature: typeof recordNearDuplicateSignature;
+  recordStructure: typeof recordDocumentStructure;
   requestAutomaticOcr: typeof requestAutomaticDocumentOcr;
   restoreManualOcr: typeof restoreManualOcrRunAfterProjectionLoss;
   readZipNameCodePage: typeof readZipNameCodePage;
@@ -692,8 +718,10 @@ const EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES: ExecuteNativeExtractionDependencie
     extractText: extractFileTextResult,
     extractMailboxText: readStoredMailboxText,
     persistProjection: persistNativeExtractionProjection,
+    readStructure: readDocumentStructureResult,
     recordLanguage: recordEntityVersionDetectedLanguage,
     recordSignature: recordNearDuplicateSignature,
+    recordStructure: recordDocumentStructure,
     requestAutomaticOcr: requestAutomaticDocumentOcr,
     restoreManualOcr: restoreManualOcrRunAfterProjectionLoss,
     readZipNameCodePage,
@@ -833,6 +861,59 @@ const resolveNativeExtractionSource = (
   });
 };
 
+/**
+ * A file no processing run reads (an encrypted one, or a format with neither
+ * a parser nor a PDF rendition) still gets its structure: one whole-file unit
+ * that says why it was not read. A later run for the same field, once a
+ * rendition exists, replaces it.
+ */
+const recordUnprocessedFileStructure = async ({
+  entity,
+  entityId,
+  filePropertyId,
+  recordStructure,
+}: {
+  entity: ExtractionEntity;
+  entityId: SafeId<"entity">;
+  filePropertyId: SafeId<"property"> | undefined;
+  recordStructure: NonNullable<
+    ProcessExtractionDependencies["recordStructure"]
+  >;
+}): Promise<void> => {
+  const workspace = entity.workspace;
+  const version = entity.currentVersion;
+  const fileFieldRow =
+    version === null
+      ? null
+      : findExtractionFileFieldRow(version.fields, filePropertyId);
+  if (!workspace || !version || !fileFieldRow) {
+    return;
+  }
+  const fileField = fileFieldRow.content;
+  await recordStructure({
+    source: "none",
+    structure: composeDocumentStructure({
+      format: resolveExtractionMimeType({
+        fileName: fileField.fileName,
+        mimeType: fileField.mimeType,
+      }),
+      maxChars: LIMITS.extractedContentMaxChars,
+      reading: fileReading(fileField.encrypted ? "encrypted" : "unsupported"),
+      text: null,
+      textIsMarkdown: false,
+    }),
+    target: {
+      entityId,
+      entityVersionId: version.id,
+      fieldId: fileFieldRow.id,
+      organizationId: toSafeId<"organization">(workspace.organizationId),
+      sourceFileId: fileField.id,
+      sourceSha256Hex: fileField.sha256Hex,
+      workspaceId: toSafeId<"workspace">(workspace.id),
+    },
+  });
+};
+
 const nativeExtractionRunValues = (request: NativeExtractionRunRequest) =>
   ({
     id: createSafeId<"documentProcessingRun">(),
@@ -951,6 +1032,8 @@ export const processExtraction = async (
     database = extractionOwnerDb,
     enqueueRun = enqueueDocumentProcessingRun,
     indexEntity = async (id) => await getSearchMaintenance().indexEntity(id),
+    recordStructure = async (input) =>
+      await recordDocumentStructure(extractionOwnerDb, input),
   }: ProcessExtractionDependencies = {},
 ): Promise<void> => {
   const entity = await readExtractionEntity(database, entityId);
@@ -966,6 +1049,12 @@ export const processExtraction = async (
   );
   if (!source) {
     await indexEntity(entityId);
+    await recordUnprocessedFileStructure({
+      entity,
+      entityId,
+      filePropertyId: options?.filePropertyId,
+      recordStructure,
+    });
     return;
   }
 
@@ -1077,4 +1166,7 @@ export type ProcessExtractionDependencies = {
   database?: Pick<typeof rootDb, "insert" | "query" | "select" | "update">;
   enqueueRun?: typeof enqueueDocumentProcessingRun;
   indexEntity?: (entityId: SafeId<"entity">) => Promise<void>;
+  recordStructure?: (
+    input: Parameters<typeof recordDocumentStructure>[1],
+  ) => Promise<boolean>;
 };

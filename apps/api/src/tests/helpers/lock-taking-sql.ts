@@ -27,7 +27,10 @@ const lockTakingSqlOf = async (
       await session.run(statement);
     },
   });
-  return statements.at(1) ?? panic("Gated statement emitted no SQL");
+  return (
+    statements.find((text) => !text.startsWith("SET ")) ??
+    panic("Gated statement emitted no SQL")
+  );
 };
 
 const BLOCK = /^DO \$online_ddl\$ BEGIN (.*) END \$online_ddl\$$/u;

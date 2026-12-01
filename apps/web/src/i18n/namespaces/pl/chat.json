@@ -106,6 +106,8 @@
       "editedLabel": "Edytowana odpowiedź",
       "failed": "Nie udało się przygotować zmiany. Spróbuj ponownie.",
       "formatKind": "Formatowanie",
+      "formatNoText": "Zaznaczenie nie zawiera tekstu, do którego można zastosować ten format.",
+      "formatUnavailable": "Tego formatu nie można zastosować do zaznaczonego tekstu.",
       "heading": "Nagłówek {level}",
       "history": "Historia odpowiedzi",
       "historyEmpty": "Brak wcześniejszych wersji.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Nie można edytować tego zaznaczenia. Zaznacz ciągły fragment tekstu.",
       "invalidUrl": "Wprowadź prawidłowy adres HTTP lub HTTPS.",
       "linkAddress": "Adres linku",
+      "linkSingleBlock": "Link musi pozostać w obrębie jednego akapitu lub elementu listy.",
       "orderedList": "Lista numerowana",
       "proposal": "Proponowana zmiana",
       "requesting": "Przygotowywanie zmian…",
@@ -122,11 +125,11 @@
       "revertKind": "Przywrócona wersja",
       "rewriteUnavailableAnonymized": "W trybie anonimizacji nie można przeredagować odpowiedzi.",
       "stale": "Ta odpowiedź się zmieniła. Zaznacz tekst ponownie.",
+      "styleUnsupportedBlock": "Tego stylu tekstu nie można zastosować do zaznaczonych bloków.",
       "submit": "Poproś o zmianę",
       "textStyle": "Styl tekstu",
       "unorderedList": "Lista punktowana",
-      "waitForAnswer": "Poczekaj, aż odpowiedź się zakończy.",
-      "wholeBlockRequired": "Aby zmienić styl, zaznacz cały akapit lub listę."
+      "waitForAnswer": "Poczekaj, aż odpowiedź się zakończy."
     },
     "answerNotFinished": "stella nie dokończyła tej odpowiedzi.",
     "answerQuote": {
@@ -329,7 +332,13 @@
       "pickMatterPrompt": "Wybierz sprawę, w której chcesz zapisać ten dokument.",
       "previewName": "Dokument: {name}",
       "previewWaiting": "Oczekiwanie na treść…",
-      "savePendingReview": "Przed zapisaniem dokumentu rozstrzygnij oczekujące sugestie AI."
+      "savePendingReview": "Przed zapisaniem dokumentu rozstrzygnij oczekujące sugestie AI.",
+      "verification": {
+        "failed": "Automatyczna kontrola na podstawie źródeł nie została wykonana. Sprawdź wersję roboczą przed jej użyciem.",
+        "needsUser": "Sprawdzono na podstawie źródeł. {count, plural, one {# punkt wymaga Twojej decyzji.} few {# punkty wymagają Twojej decyzji.} many {# punktów wymaga Twojej decyzji.} other {# punktu wymaga Twojej decyzji.}}",
+        "passed": "Sprawdzono na podstawie źródeł",
+        "revised": "Sprawdzono na podstawie źródeł. Poprawiona wersja znajduje się poniżej."
+      }
     },
     "credentialPasteAction": "Użyj prywatnej karty",
     "credentialPasteDescription": "Ten tekst przypomina dane dostępowe. Użyj prywatnej karty, aby nie trafił do czatu. Gdy karta się pojawi, wklej wartość ponownie.",
@@ -934,6 +943,7 @@
       "read_section": "Odczytywanie sekcji",
       "read_site_notes": "Odczytywanie notatek o witrynie",
       "read_story": "Odczytywanie części dokumentu",
+      "reformat_into_template": "Przeformatuj według szablonu",
       "remember": "Zapamiętywanie",
       "remove_matter_member": "Usuń członka sprawy",
       "reply_comment": "Odpowiadanie na komentarz",
