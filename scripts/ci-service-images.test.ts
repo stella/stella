@@ -17,11 +17,15 @@ import {
   compareMirrorImages,
   compareProductMirrorReferences,
   composeImageOverrides,
+  disabledMirror,
   dockerfileImages,
   inspectMirror,
   isNewPin,
   mirrorFallback,
   mirrorImageReference,
+  mirrorRequired,
+  PULL_REQUEST_PIN_LIMITS,
+  pullRequestPins,
   resolveImageReference,
   waitForNewPin,
 } from "./ci-service-images";
@@ -412,6 +416,12 @@ describe("CI image publishing boundary", () => {
         }),
       }),
     );
+    // A newer head of the same pull request cancels the older run; runs on
+    // main never cancel each other.
+    expect(workflow).toHaveProperty("concurrency", {
+      group: `\${{ github.workflow }}-\${{ github.event_name == 'workflow_run' && format('pull-request-{0}', github.event.workflow_run.head_branch) || github.ref }}`,
+      "cancel-in-progress": `\${{ github.event_name == 'workflow_run' }}`,
+    });
     // A branch's or pull request's pins are data for main's code: dispatch
     // stays main-only, fork pull requests never run the job, and the branch
     // name or head SHA reaches the shell only through the environment.
@@ -562,30 +572,181 @@ describe("CI mirror lookup", () => {
     expect(isNewPin(mirrored, undefined)).toBe(false);
   });
 
-  test("fails a merge group on an absent digest and warns everywhere else", () => {
+  test("merge groups and this repository's pull requests require the mirror", () => {
+    const repository = "stella/stella";
+    const pullRequest = (fullName: string) => ({
+      pull_request: { head: { repo: { full_name: fullName } } },
+    });
+    expect(
+      mirrorRequired({ eventName: "merge_group", repository, event: {} }),
+    ).toBe(true);
+    expect(
+      mirrorRequired({
+        eventName: "pull_request",
+        repository,
+        event: pullRequest(repository),
+      }),
+    ).toBe(true);
+    expect(
+      mirrorRequired({
+        eventName: "pull_request",
+        repository,
+        event: pullRequest("someone/stella"),
+      }),
+    ).toBe(false);
+    // An unreadable event does not prove a fork.
+    expect(
+      mirrorRequired({
+        eventName: "pull_request",
+        repository,
+        event: undefined,
+      }),
+    ).toBe(true);
+    for (const eventName of ["push", "schedule", "workflow_dispatch"]) {
+      expect(mirrorRequired({ eventName, repository, event: {} })).toBe(false);
+    }
+  });
+
+  test("a required mirror fails closed on every failure and only a fork falls back", () => {
     const absent = { state: "absent" as const, detail: "not found" };
-    const unreachable = { state: "unreachable" as const, detail: "timeout" };
-    const queued = mirrorFallback({
+    const unreachable = { state: "unreachable" as const, detail: "denied" };
+    const missing = mirrorFallback({
       reference,
       lookup: absent,
-      eventName: "merge_group",
+      required: true,
     });
-    expect(queued.fail).toBe(true);
-    expect(queued.message).toStartWith("::error title=ci-mirror-missing::");
-    expect(queued.message).toContain('"Mirror CI service images" run');
-    for (const [lookup, eventName] of [
-      [absent, "pull_request"],
-      [unreachable, "merge_group"],
-      [unreachable, undefined],
-    ] as const) {
-      const fallback = mirrorFallback({ reference, lookup, eventName });
+    expect(missing.fail).toBe(true);
+    expect(missing.message).toStartWith("::error title=ci-mirror-missing::");
+    expect(missing.message).toContain('"Mirror CI service images" run');
+    const failed = mirrorFallback({
+      reference,
+      lookup: unreachable,
+      required: true,
+    });
+    expect(failed.fail).toBe(true);
+    expect(failed.message).toStartWith("::error title=ci-mirror-unreachable::");
+    expect(failed.message).toContain("denied");
+    const disabled = disabledMirror({ reference, required: true });
+    expect(disabled.fail).toBe(true);
+    expect(disabled.message).toStartWith("::error title=ci-mirror-disabled::");
+    for (const fallback of [
+      mirrorFallback({ reference, lookup: absent, required: false }),
+      mirrorFallback({ reference, lookup: unreachable, required: false }),
+      disabledMirror({ reference, required: false }),
+    ]) {
       expect(fallback.fail).toBe(false);
       expect(fallback.message).toStartWith(
         "::warning title=ci-mirror-fallback::",
       );
-      expect(fallback.message).toContain(lookup.detail);
       expect(fallback.message).not.toContain("\n");
     }
+  });
+
+  test("a disabled mirror is reported for every mirrored image", async () => {
+    const image = mirrorImages.at(0);
+    if (!image) {
+      throw new TypeError("Image inventory is empty");
+    }
+    const reported: string[] = [];
+    expect(
+      await resolveImageReference({
+        reference: image.source,
+        enabled: false,
+        available: async () => {
+          throw new TypeError("A disabled mirror is not queried");
+        },
+        disabled: (mirror) => reported.push(mirror),
+      }),
+    ).toBe(image.source);
+    expect(reported).toEqual([mirrorImageReference(image)]);
+  });
+});
+
+describe("unreviewed pin lists", () => {
+  const main = [
+    {
+      source: `docker.io/library/postgres:18@sha256:${"1".repeat(64)}`,
+      name: "postgres",
+    },
+    {
+      source: `docker.io/library/redis:8@sha256:${"2".repeat(64)}`,
+      name: "redis",
+    },
+  ];
+  const pin = (name: string, repository: string, digit: string) => ({
+    source: `${repository}:1@sha256:${digit.repeat(64)}`,
+    name,
+  });
+  const plan = (images: unknown, limits = PULL_REQUEST_PIN_LIMITS) =>
+    pullRequestPins(JSON.stringify(images), main, limits);
+
+  test("lists only the new digests of names main already maps to the same repository", () => {
+    const bumped = pin("postgres", "docker.io/library/postgres", "3");
+    expect(plan([bumped, main[1]])).toEqual({ images: [bumped], problems: [] });
+    expect(plan(main)).toEqual({ images: [], problems: [] });
+  });
+
+  test("refuses a mirror name main does not have", () => {
+    const { images, problems } = plan([
+      ...main,
+      pin("mysql", "docker.io/library/mysql", "3"),
+    ]);
+    expect(images).toEqual([]);
+    expect(problems.join("\n")).toContain("Mirror name mysql is not on main");
+  });
+
+  test("refuses another upstream repository or registry under an existing name", () => {
+    for (const repository of [
+      "attacker.example/postgres",
+      "docker.io/someone/postgres",
+    ]) {
+      const { images, problems } = plan([pin("postgres", repository, "3")]);
+      expect(images, repository).toEqual([]);
+      expect(problems.join("\n"), repository).toContain(
+        "copies docker.io/library/postgres on main",
+      );
+    }
+  });
+
+  test("refuses more new digests than one run may mirror", () => {
+    const added = ["3", "4", "5"].map((digit) =>
+      pin("postgres", "docker.io/library/postgres", digit),
+    );
+    const { images, problems } = plan(added, {
+      ...PULL_REQUEST_PIN_LIMITS,
+      newPins: 2,
+    });
+    expect(images).toEqual([]);
+    expect(problems.join("\n")).toContain(
+      "at most 2 are mirrored before review",
+    );
+  });
+
+  test("refuses an oversized, overlong, malformed or invalid list", () => {
+    const cases: [
+      string,
+      unknown,
+      Partial<typeof PULL_REQUEST_PIN_LIMITS>,
+      string,
+    ][] = [
+      ["bytes", main, { bytes: 10 }, "exceeds 10 bytes"],
+      ["entries", main, { entries: 1 }, "more than 1 entries"],
+      ["shape", [{ source: main[0]?.source }], {}, "source and name strings"],
+      ["object", { postgres: main[0] }, {}, "source and name strings"],
+      [
+        "unpinned",
+        [{ source: "docker.io/library/postgres:19", name: "postgres" }],
+        {},
+        "Invalid mirror source",
+      ],
+    ];
+    for (const [label, images, limits, expected] of cases) {
+      const result = plan(images, { ...PULL_REQUEST_PIN_LIMITS, ...limits });
+      expect(result.images, label).toEqual([]);
+      expect(result.problems.join("\n"), label).toContain(expected);
+    }
+    const broken = pullRequestPins("[{", main);
+    expect(broken.problems.join("\n")).toContain("not valid JSON");
   });
 });
 
@@ -674,6 +835,95 @@ esac
   };
 };
 
+const runUnreviewedMirror = (maxBytes: string, childSize = "700") => {
+  const digest = `sha256:${"d".repeat(64)}`;
+  const child = `sha256:${"e".repeat(64)}`;
+  const source = `docker.io/library/postgres:19@${digest}`;
+  const root = fixture({
+    "bin/bun": `#!/bin/bash
+printf '%s\\n' "$*" >> "$MIRROR_COMMAND_LOG"
+printf '${source}\\tpostgres\\n'
+`,
+    "bin/crane": `#!/bin/bash
+printf '%s\\t' "$@" >> "$MIRROR_COMMAND_LOG"
+printf '\\n' >> "$MIRROR_COMMAND_LOG"
+case "$1" in
+  manifest)
+    case "$2" in
+      ${source}) printf '{"manifests":[{"digest":"${child}"},{"digest":"${child}"}]}' ;;
+      docker.io/library/postgres@${child}) printf '{"config":{"size":100},"layers":[{"size":${childSize}}]}' ;;
+      *) exit 40 ;;
+    esac
+    ;;
+  digest) printf '%s\\n' '${digest}' ;;
+  copy) ;;
+  *) exit 41 ;;
+esac
+`,
+    "inventory.json": "[]",
+    "summary.md": "",
+  });
+  chmodSync(path.join(root, "bin/bun"), 0o755);
+  chmodSync(path.join(root, "bin/crane"), 0o755);
+  const log = path.join(root, "commands.tsv");
+  writeFileSync(log, "");
+  const result = Bun.spawnSync({
+    cmd: [
+      "bash",
+      path.join(import.meta.dir, "ci-mirror-service-images.sh"),
+      path.join(root, "output"),
+      path.join(root, "inventory.json"),
+    ],
+    env: {
+      ...process.env,
+      PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
+      MIRROR_COMMAND_LOG: log,
+      CI_MIRROR_MAX_NEW_BYTES: maxBytes,
+      GITHUB_STEP_SUMMARY: path.join(root, "summary.md"),
+    },
+  });
+  const commands = readFileSync(log, "utf-8")
+    .trim()
+    .split("\n")
+    .map((line) => line.trim().split("\t"));
+  return {
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    commands,
+    digest,
+    root,
+  };
+};
+
+describe("unreviewed registry copies", () => {
+  test("publish under a tag derived from the digest, never the shared tag", () => {
+    const { exitCode, commands, digest, root } = runUnreviewedMirror("1600");
+    expect(exitCode).toBe(0);
+    expect(commands.at(0)?.join("\t")).toEndWith(
+      ` --list ${path.join(root, "inventory.json")}`,
+    );
+    const copies = commands.filter((command) => command.at(0) === "copy");
+    expect(copies.map((command) => command.at(-1))).toEqual([
+      `ghcr.io/stella/ci-mirror/postgres:${digest.replace(":", "-")}`,
+    ]);
+    expect(JSON.stringify(commands)).not.toContain("ci-mirror/postgres:19");
+  });
+
+  test("refuse images above the size limit before copying anything", () => {
+    const { exitCode, stderr, commands } = runUnreviewedMirror("1599");
+    expect(exitCode).not.toBe(0);
+    expect(stderr).toContain("::error title=ci-mirror-refused::");
+    expect(stderr).toContain("1600 bytes");
+    expect(commands.some((command) => command.at(0) === "copy")).toBe(false);
+  });
+
+  test("refuse an image whose size cannot be read", () => {
+    const { exitCode, commands } = runUnreviewedMirror("999999", '"x"');
+    expect(exitCode).not.toBe(0);
+    expect(commands.some((command) => command.at(0) === "copy")).toBe(false);
+  });
+});
+
 describe("registry copies and digest artifacts", () => {
   test("emits the validated inventory as actual tab-separated lines", () => {
     const result = Bun.spawnSync({
@@ -693,14 +943,25 @@ describe("registry copies and digest artifacts", () => {
     );
   });
 
-  test("lists a branch inventory file after validating only its entries", () => {
-    const upstream = `docker.io/library/postgres:19@sha256:${"c".repeat(64)}`;
+  test("lists only the allowed new pins of an unreviewed inventory file", () => {
+    const first = mirrorImages.at(0);
+    if (!first) {
+      throw new TypeError("Image inventory is empty");
+    }
+    const digest = first.source.split("@").at(1) ?? "";
+    const bumped = {
+      ...first,
+      source: first.source.replace(digest, () => `sha256:${"c".repeat(64)}`),
+    };
     const root = fixture({
-      "valid.json": JSON.stringify([{ source: upstream, name: "postgres" }]),
-      "invalid.json": JSON.stringify([
-        { source: "docker.io/library/postgres:19", name: "postgres" },
+      "valid.json": JSON.stringify([bumped, ...mirrorImages.slice(1)]),
+      "foreign.json": JSON.stringify([
+        {
+          ...bumped,
+          source: bumped.source.replace(/^[^/]+/u, "attacker.example"),
+        },
       ]),
-      "malformed.json": JSON.stringify([{ source: upstream }]),
+      "new-name.json": JSON.stringify([{ ...bumped, name: "unreviewed" }]),
     });
     const list = (file: string) =>
       Bun.spawnSync({
@@ -714,11 +975,14 @@ describe("registry copies and digest artifacts", () => {
 
     const valid = list("valid.json");
     expect(valid.exitCode).toBe(0);
-    expect(valid.stdout.toString()).toBe(`${upstream}\tpostgres\n`);
-    for (const file of ["invalid.json", "malformed.json"]) {
-      const rejected = list(file);
-      expect(rejected.exitCode, file).not.toBe(0);
-      expect(rejected.stdout.toString(), file).toBe("");
+    expect(valid.stdout.toString()).toBe(`${bumped.source}\t${bumped.name}\n`);
+    for (const file of ["foreign.json", "new-name.json"]) {
+      const refused = list(file);
+      expect(refused.exitCode, file).not.toBe(0);
+      expect(refused.stdout.toString(), file).toBe("");
+      expect(refused.stderr.toString(), file).toContain(
+        "::error title=ci-mirror-refused::",
+      );
     }
   });
 
@@ -1004,7 +1268,8 @@ describe("CI build and compose mapping", () => {
             ...process.env,
             PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
             CI_IMAGE_MIRROR_ENABLED: "true",
-            GITHUB_EVENT_NAME: "pull_request",
+            // Outside merge groups and pull requests a missing digest falls back.
+            GITHUB_EVENT_NAME: "push",
             BUILD_ARGS_LOG: log,
           },
         },

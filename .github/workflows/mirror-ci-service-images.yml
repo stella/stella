@@ -31,10 +31,10 @@ on:
 permissions: {}
 
 concurrency:
-  # Pull request runs all start on main; one group per head keeps a pending
-  # run from replacing another pull request's.
-  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_sha || github.ref }}
-  cancel-in-progress: false
+  # One group per pull request branch (from GitHub's run record):
+  # a newer head cancels the run for an older one. Runs on main never cancel.
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_run' && format('pull-request-{0}', github.event.workflow_run.head_branch) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_run' }}
 
 env:
   GIT_CONFIG_COUNT: "3"

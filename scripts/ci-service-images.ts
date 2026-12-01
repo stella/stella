@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { isPathStrictlyInside } from "../packages/portable-path/src/index";
@@ -185,16 +185,23 @@ type ResolveImageOptions = {
   reference: string;
   enabled: boolean;
   available: (reference: string) => Promise<boolean>;
+  /** Called for a mirrored image when mirroring is disabled for the run. */
+  disabled?: (mirror: string) => void;
 };
 
 export const resolveImageReference = async ({
   reference,
   enabled,
   available,
+  disabled,
 }: ResolveImageOptions) => {
   const canonical = canonicalImage(reference);
   const image = mirrorImages.find(({ source }) => source === canonical);
-  if (!image || !enabled) {
+  if (!image) {
+    return reference;
+  }
+  if (!enabled) {
+    disabled?.(mirrorImageReference(image));
     return reference;
   }
   const mirror = mirrorImageReference(image);
@@ -242,21 +249,70 @@ export const inspectMirror = async (
 const annotation = (text: string) =>
   text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
 
+/**
+ * Merge groups and pull requests from this repository use the CI mirror or
+ * fail: every shard falling back at once is what exhausts the upstream pull
+ * limit. Only a fork pull request, which cannot read the mirror, falls back.
+ */
+export const mirrorRequired = ({
+  eventName,
+  repository,
+  event,
+}: {
+  eventName: string | undefined;
+  repository: string | undefined;
+  event: unknown;
+}) => {
+  if (eventName === "merge_group") {
+    return true;
+  }
+  if (eventName !== "pull_request") {
+    return false;
+  }
+  const head =
+    typeof event === "object" &&
+    event !== null &&
+    "pull_request" in event &&
+    typeof event.pull_request === "object" &&
+    event.pull_request !== null &&
+    "head" in event.pull_request &&
+    typeof event.pull_request.head === "object" &&
+    event.pull_request.head !== null &&
+    "repo" in event.pull_request.head &&
+    typeof event.pull_request.head.repo === "object" &&
+    event.pull_request.head.repo !== null &&
+    "full_name" in event.pull_request.head.repo
+      ? event.pull_request.head.repo.full_name
+      : undefined;
+  // Without a readable head repository the run is not proven to be a fork.
+  return typeof head !== "string" || head === repository;
+};
+
+const PIN_CHANGE_HINT =
+  'A pull request that changes scripts/ci-service-images.json publishes its new pins in its "Mirror CI service images" run: check that run, then run this again.';
+
 export const mirrorFallback = ({
   reference,
   lookup,
-  eventName,
+  required,
 }: {
   reference: string;
   lookup: MirrorLookup;
-  eventName: string | undefined;
+  required: boolean;
 }) => {
-  // Every shard of a merge group would pull the same upstream image at once.
-  if (lookup.state === "absent" && eventName === "merge_group") {
+  if (required && lookup.state === "absent") {
     return {
       fail: true,
       message: `::error title=ci-mirror-missing::${annotation(
-        `${reference} is not in the CI mirror. The "Mirror CI service images" run of the pull request that changed scripts/ci-service-images.json publishes it: check that run, then queue the pull request again.`,
+        `${reference} is not in the CI mirror. ${PIN_CHANGE_HINT}`,
+      )}`,
+    };
+  }
+  if (required) {
+    return {
+      fail: true,
+      message: `::error title=ci-mirror-unreachable::${annotation(
+        `The CI mirror lookup for ${reference} failed (${lookup.detail}). This run does not fall back to the upstream registry.`,
       )}`,
     };
   }
@@ -266,6 +322,98 @@ export const mirrorFallback = ({
       `CI mirror ${lookup.state} (${lookup.detail}): ${reference}; using the pinned upstream image`,
     )}`,
   };
+};
+
+export const disabledMirror = ({
+  reference,
+  required,
+}: {
+  reference: string;
+  required: boolean;
+}) =>
+  required
+    ? {
+        fail: true,
+        message: `::error title=ci-mirror-disabled::${annotation(
+          `Mirroring is disabled for this run (the registry login failed or no token is available), but this run must use the CI mirror for ${reference}. It does not fall back to the upstream registry.`,
+        )}`,
+      }
+    : {
+        fail: false,
+        message: `::warning title=ci-mirror-fallback::${annotation(
+          `CI mirror disabled: ${reference}; using the pinned upstream image`,
+        )}`,
+      };
+
+/** Limits on a pin list that has not been reviewed yet. */
+export const PULL_REQUEST_PIN_LIMITS = {
+  bytes: 64 * 1024,
+  entries: 64,
+  newPins: 4,
+};
+
+const upstreamRepository = (source: string) => {
+  const tagged = source.slice(0, source.indexOf("@"));
+  return tagged.slice(0, tagged.lastIndexOf(":"));
+};
+
+/**
+ * The new pins a pull request (or a dispatched branch) may publish before it
+ * is merged. main's own list is the allowlist: each mirror name keeps the
+ * upstream repository it has on main, so a new image family or another
+ * registry must merge through review first and is then mirrored on push.
+ */
+export const pullRequestPins = (
+  text: string,
+  main: readonly MirrorImage[],
+  limits = PULL_REQUEST_PIN_LIMITS,
+): { images: MirrorImage[]; problems: string[] } => {
+  const refuse = (problem: string) => ({ images: [], problems: [problem] });
+  if (new TextEncoder().encode(text).length > limits.bytes) {
+    return refuse(`The pin list exceeds ${limits.bytes} bytes`);
+  }
+  let inventory: unknown;
+  try {
+    inventory = JSON.parse(text);
+  } catch {
+    return refuse("The pin list is not valid JSON");
+  }
+  if (!Array.isArray(inventory) || !inventory.every(isMirrorImage)) {
+    return refuse("The pin list must list source and name strings");
+  }
+  if (inventory.length > limits.entries) {
+    return refuse(`The pin list has more than ${limits.entries} entries`);
+  }
+  const images = inventory.map(({ source, name }) => ({ source, name }));
+  const problems = compareMirrorImages(
+    images.map(({ source }) => source),
+    images,
+  );
+  const reviewed = new Set(main.map(({ source }) => source));
+  const repositories = new Map(
+    main.map(({ source, name }) => [name, upstreamRepository(source)]),
+  );
+  const added = images.filter(({ source }) => !reviewed.has(source));
+  for (const { source, name } of added) {
+    const repository = repositories.get(name);
+    if (repository === undefined) {
+      problems.push(
+        `Mirror name ${name} is not on main; a new image merges through review before it is mirrored`,
+      );
+    } else if (upstreamRepository(source) !== repository) {
+      problems.push(
+        `Mirror name ${name} copies ${repository} on main, not ${upstreamRepository(source)}`,
+      );
+    }
+  }
+  if (added.length > limits.newPins) {
+    problems.push(
+      `The pin list adds ${added.length} digests; at most ${limits.newPins} are mirrored before review`,
+    );
+  }
+  return problems.length > 0
+    ? { images: [], problems }
+    : { images: added, problems };
 };
 
 // A pull request that adds a pin starts its mirror run beside its CI. The
@@ -332,6 +480,24 @@ const inspectWithDocker = async (reference: string) => {
   return { ok: (await child.exited) === 0, detail };
 };
 
+const readEvent = (): unknown => {
+  const eventPath = process.env["GITHUB_EVENT_PATH"];
+  if (!eventPath) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(readFileSync(eventPath, "utf-8"));
+  } catch {
+    return undefined;
+  }
+};
+
+const required = mirrorRequired({
+  eventName: process.env["GITHUB_EVENT_NAME"],
+  repository: process.env["GITHUB_REPOSITORY"],
+  event: readEvent(),
+});
+
 const mirrorAvailable = async (reference: string) => {
   const budget = await newPinWaitMilliseconds(reference);
   const lookup = await waitForNewPin(
@@ -354,11 +520,7 @@ const mirrorAvailable = async (reference: string) => {
   if (lookup.state === "available") {
     return true;
   }
-  const fallback = mirrorFallback({
-    reference,
-    lookup,
-    eventName: process.env["GITHUB_EVENT_NAME"],
-  });
+  const fallback = mirrorFallback({ reference, lookup, required });
   // Stdout carries the resolved references; annotations go to stderr.
   process.stderr.write(`${fallback.message}\n`);
   if (fallback.fail) {
@@ -561,7 +723,18 @@ if (import.meta.main) {
   const mode = args.at(0);
   const enabled = process.env["CI_IMAGE_MIRROR_ENABLED"] === "true";
   const resolve = async (reference: string) =>
-    resolveImageReference({ reference, enabled, available: mirrorAvailable });
+    resolveImageReference({
+      reference,
+      enabled,
+      available: mirrorAvailable,
+      disabled: (mirror) => {
+        const outcome = disabledMirror({ reference: mirror, required });
+        process.stderr.write(`${outcome.message}\n`);
+        if (outcome.fail) {
+          process.exit(1);
+        }
+      },
+    });
   if (mode === "--image") {
     const reference = args.at(1);
     assert.ok(reference, "An image reference is required");
@@ -640,27 +813,16 @@ if (import.meta.main) {
       process.exit(childExitStatus(child));
     }
   } else if (mode === "--list" && args.at(1) !== undefined) {
-    // A pre-merge mirror run reads a branch's inventory as data; the branch's
-    // own CI checks that inventory against the references it changes.
-    const inventory: unknown = JSON.parse(
+    // An unreviewed pin list: main's list is the allowlist and the limits
+    // bound one run. Only the digests main does not have are listed.
+    const { images, problems } = pullRequestPins(
       await Bun.file(args.at(1) ?? "").text(),
-    );
-    const images = Array.isArray(inventory)
-      ? inventory.filter(isMirrorImage).map(({ source, name }) => ({
-          source,
-          name,
-        }))
-      : [];
-    assert.ok(
-      Array.isArray(inventory) && images.length === inventory.length,
-      "The inventory must list source and name strings",
-    );
-    const problems = compareMirrorImages(
-      images.map(({ source }) => source),
-      images,
+      mirrorImages,
     );
     if (problems.length > 0) {
-      process.stderr.write(`${problems.join("\n")}\n`);
+      process.stderr.write(
+        `${problems.map((problem) => `::error title=ci-mirror-refused::${annotation(problem)}`).join("\n")}\n`,
+      );
       process.exit(1);
     }
     for (const { source, name } of images) {
