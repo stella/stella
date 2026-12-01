@@ -18,7 +18,7 @@ import { projectResponseText } from "@/api/lib/search/project-response-text";
 export const createBrowseCourtsRoute = (caseLawDb = caseLawPublicReadDb) =>
   createSafeBoundedPublicHandler(
     {
-      effect: "unverified",
+      effect: "read",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "public_indexing" },

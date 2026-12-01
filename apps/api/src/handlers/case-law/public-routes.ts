@@ -209,7 +209,7 @@ const listDecisionFacets = createSafeBoundedPublicHandler(
 
 const listLatestDecisions = createSafeBoundedPublicHandler(
   {
-    effect: "unverified",
+    effect: "read",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
