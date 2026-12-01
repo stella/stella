@@ -5240,6 +5240,8 @@ mod tests {
             window_title: Some(title.into()),
             document: None,
             privacy: CapturedWindowPrivacy::Ordinary,
+            window: None,
+            read: DetailsRead::Answered,
           },
         );
       }
