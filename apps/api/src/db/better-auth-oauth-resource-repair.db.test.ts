@@ -275,7 +275,7 @@ test("the deploy repair adds a new audience to an existing database", async () =
         expect(policies).toContainEqual({
           identifier: resource.identifier,
           allowedScopes: resource.allowedScopes.toSorted(compareCodeUnit),
-          updatedAt: expect.any(String),
+          updatedAt: expect.any(Date),
         });
       }
       // And the registration that existed before the upgrade can request it,
@@ -588,7 +588,7 @@ test("the deploy repair takes a released policy to the configured scopes", async
               ...(released?.allowedScopes ?? []),
             ]),
           ].toSorted(compareCodeUnit),
-          updatedAt: expect.any(String),
+          updatedAt: expect.any(Date),
         });
       }
       expect(policies).toContainEqual(
@@ -777,7 +777,7 @@ test("a newer release's scopes and audiences survive this release's repair", asy
         allowedScopes: [...served.allowedScopes, newerScope].toSorted(
           compareCodeUnit,
         ),
-        updatedAt: expect.any(String),
+        updatedAt: expect.any(Date),
       });
       expect(await resourceIdentifiers(transaction)).toContainEqual({
         identifier: newerAudience,
