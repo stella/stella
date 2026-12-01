@@ -31,10 +31,10 @@ import {
 
 import { member, organization, session, user } from "@/api/db/auth-schema";
 import { featureEnrolments } from "@/api/db/schema";
-import { env } from "@/api/env";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
 import { sessionCookieName } from "@/api/lib/auth/auth-cookie-name";
 import { acceptProfessionalUse } from "@/api/lib/auth/professional-use";
+import { signBetterAuthSessionCookie } from "@/api/lib/auth/signing-keys";
 import { toSafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { assertConfiguredBetterAuthOAuthPolicy } from "@/api/lib/db/assert-better-auth-oauth-policy";
@@ -511,14 +511,7 @@ async function seed() {
   );
 
   // --- Playwright storage-state ---
-  // better-auth uses signed cookies: the cookie value is
-  // "{token}.{hmac_base64}" where HMAC is SHA-256 with the
-  // BETTER_AUTH_SECRET. We replicate this so getSignedCookie()
-  // can verify and extract the token.
-  const signature = new Bun.CryptoHasher("sha256", env.BETTER_AUTH_SECRET)
-    .update(SESSION_TOKEN)
-    .digest("base64");
-  const signedCookieValue = `${SESSION_TOKEN}.${signature}`;
+  const signedCookieValue = signBetterAuthSessionCookie(SESSION_TOKEN);
 
   const storageState = {
     cookies: [
