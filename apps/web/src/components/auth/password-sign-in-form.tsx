@@ -199,6 +199,7 @@ export const PasswordSignInForm = ({
 
   return (
     <Form
+      density="snug"
       dirty={dirty}
       onDiscard={() => form.reset()}
       errors={formErrors}

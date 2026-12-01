@@ -79,9 +79,11 @@ export const SignInPanelShell = ({
     {terms !== undefined && (
       <p className="text-foreground-muted text-center text-xs">{terms}</p>
     )}
-    {professionalUse !== undefined && professionalUse !== null && (
-      <p className="text-foreground-muted text-xs">{professionalUse}</p>
-    )}
+    {professionalUse !== undefined &&
+      professionalUse !== null &&
+      professionalUse !== false && (
+        <p className="text-foreground-muted text-xs">{professionalUse}</p>
+      )}
   </div>
 );
 
@@ -199,7 +201,8 @@ export const SignInPanelPending = ({
       }
       beforeCredentials={
         <SignInEmailDivider>
-          {configuredSocialProviders.length > 0 && (
+          {(configuredSocialProviders.length > 0 ||
+            singleSignOn === "offered") && (
             <FaceLabelPending className="w-28" />
           )}
         </SignInEmailDivider>
