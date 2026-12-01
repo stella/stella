@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
+import { DEMO_ACCOUNT_OTP_LENGTH_TRANSITION } from "@/api/lib/auth/demo-account-otp-length";
 import { DEMO_ACCOUNT_OTP_WARNING_EVENT } from "@/api/lib/auth/demo-account-otp-policy";
 
 const baseEnv = {
@@ -259,6 +260,29 @@ describe("API environment", () => {
         SELFHOST_LOCAL_PASSWORD_AUTH: "true",
       }),
     ).toBe("true");
+  });
+
+  test("accepts a configured sign-in code at the current or previous length only", () => {
+    const boot = (code: string) =>
+      bootApiEnvironment({
+        ...baseEnv,
+        DEMO_ACCOUNT_EMAIL: "account@example.test",
+        DEMO_ACCOUNT_OTP: code,
+      });
+    for (const length of [
+      DEMO_ACCOUNT_OTP_LENGTH_TRANSITION.current,
+      DEMO_ACCOUNT_OTP_LENGTH_TRANSITION.previous,
+    ]) {
+      const accepted = boot("7".repeat(length));
+      expect(accepted.exitCode, accepted.stderr.toString()).toBe(0);
+    }
+    const refused = boot(
+      "7".repeat(DEMO_ACCOUNT_OTP_LENGTH_TRANSITION.previous + 1),
+    );
+    expect(refused.exitCode).not.toBe(0);
+    expect(refused.stderr.toString()).toContain(
+      "DEMO_ACCOUNT_OTP must have the current or the previous sign-in code length",
+    );
   });
 
   test("rejects mock AI in a production-shaped runtime", () => {

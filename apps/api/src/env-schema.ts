@@ -3,7 +3,6 @@ import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { normalizeOutlookTaskPaneOrigin } from "@stll/api-contract/outlook-client";
-import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
 import {
   NODE_ENV,
   type NodeEnvLabel,
@@ -17,6 +16,7 @@ import {
 } from "@/api/env-apple-sign-in";
 import { envBaseServerSchema, featureFlagSchema } from "@/api/env-base-schema";
 import { softLawFullTextPermittedSourcesSchema } from "@/api/env-soft-law";
+import { isAcceptedDemoAccountOtpLength } from "@/api/lib/auth/demo-account-otp-length";
 import {
   AUTH_CLIENT_ADDRESS_HEADER,
   ORIGIN_VERIFY_HEADER,
@@ -478,7 +478,14 @@ export const envApiServerSchema = {
    */
   DEMO_ACCOUNT_EMAIL: v.optional(emailAddressSchema),
   DEMO_ACCOUNT_OTP: v.optional(
-    v.pipe(v.string(), v.digits(), v.length(AUTH_EMAIL_CODE_LENGTH)),
+    v.pipe(
+      v.string(),
+      v.digits(),
+      v.check(
+        isAcceptedDemoAccountOtpLength,
+        "DEMO_ACCOUNT_OTP must have the current or the previous sign-in code length",
+      ),
+    ),
   ),
   DEMO_ACCOUNT_ORGANIZATION_ID: v.optional(
     v.pipe(v.string(), v.regex(AUTH_PROVIDER_ID_PATTERN)),
