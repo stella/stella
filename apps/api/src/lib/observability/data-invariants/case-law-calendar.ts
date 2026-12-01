@@ -69,7 +69,14 @@ const mismatchedLevels = async (
     year?: number;
     month?: number;
   }) => {
-    const counts = await readCalendarLevel(tx, country, level, "counts");
+    // Counts with the pending queue: a request may lag by one fold, the
+    // counts and their queue together may not.
+    const counts = await readCalendarLevel(
+      tx,
+      country,
+      level,
+      "counts-pending",
+    );
     const walk = await readCalendarLevel(tx, country, level, "walk");
     if (!isDeepStrictEqual(counts, walk)) {
       mismatches += 1;

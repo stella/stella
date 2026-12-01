@@ -18,6 +18,7 @@ import {
 import {
   type SchedulerDb,
   type SchedulerTask,
+  type SchedulerTaskContext,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
 
@@ -43,7 +44,7 @@ export type CaseLawCountSeed = {
   seedBatch: (options: {
     tx: Transaction;
     size: number;
-    runId: string;
+    runId: SchedulerTaskContext["runId"];
   }) => Promise<CountSeedBatch>;
   events: {
     seeded: string;

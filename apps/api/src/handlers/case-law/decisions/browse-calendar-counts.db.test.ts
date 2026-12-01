@@ -17,7 +17,10 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { readBrowseCalendarHandler } from "@/api/handlers/case-law/decisions/browse-hubs";
+import {
+  readBrowseCalendarHandler,
+  readCalendarLevel,
+} from "@/api/handlers/case-law/decisions/browse-hubs";
 import { HttpStatusResponse } from "@/api/http/status";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type {
@@ -151,6 +154,24 @@ const expectCalendarEqualsWalk = async () => {
   await answerByCalendar();
   const counted = await everyLevel();
   expect(counted).toEqual(walked);
+};
+
+/** Every level the walk names, read from the counts with their pending queue. */
+const expectPendingEqualsWalk = async () => {
+  await answerByWalk();
+  const walked = await everyLevel();
+  const pending = await readerDb(async (tx) => {
+    const levels: { level: Level; answer: unknown }[] = [];
+    for (const { level } of walked) {
+      // db-await-in-loop: the levels the walk named, read in one transaction.
+      levels.push({
+        level,
+        answer: await readCalendarLevel(tx, COUNTRY, level, "counts-pending"),
+      });
+    }
+    return levels;
+  });
+  expect(pending).toEqual(walked);
 };
 
 const resetCourts = async () => {
@@ -319,10 +340,12 @@ test(
                 change satisfies never;
             }
           }
-          if (foldBeforeReading) {
-            await foldAll();
+          // Before the fold: the counts with their queue equal the walk.
+          if (!foldBeforeReading) {
+            await expectPendingEqualsWalk();
           }
-          // Pending deltas or folded, the live view answers the same.
+          // After it: what a request reads equals the walk.
+          await foldAll();
           await expectCalendarEqualsWalk();
         },
       ),
@@ -448,9 +471,10 @@ test(
     expect(await withheldRowsSeenByReader()).toEqual(none);
     await flip(true);
     expect(await withheldRowsSeenByReader()).toEqual({
+      // A dated decision: its year, month and day rows.
       counts: 0,
-      deltas: 2,
-      live: 2,
+      deltas: 3,
+      live: 3,
     });
     await flip(false);
     expect(await withheldRowsSeenByReader()).toEqual(none);
@@ -460,9 +484,9 @@ test(
     expect(await withheldRowsSeenByReader()).toEqual(none);
     await flip(true);
     expect(await withheldRowsSeenByReader()).toEqual({
-      counts: 2,
+      counts: 3,
       deltas: 0,
-      live: 2,
+      live: 3,
     });
     await flip(false);
     expect(await withheldRowsSeenByReader()).toEqual(none);
@@ -530,8 +554,8 @@ test(
         {
           target: `${COUNTRY}:${COURTS[1]}`,
           reason: "calendar-mismatch",
-          // The year's months and that month's days both disagree.
-          observed: 2,
+          // That month's days disagree; its month row still agrees.
+          observed: 1,
           expected: "every compared level equal to the walk",
         },
       ],

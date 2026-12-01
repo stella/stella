@@ -3978,12 +3978,10 @@ export const caseLawPopulationSeedState = p.pgTable(
   ],
 );
 
-/**
- * A calendar row's granularity: a year, a day, or the undated decisions.
- * Months are a range sum over a year's day rows.
- */
+/** A calendar row's granularity: a year, a month, a day, or the undated. */
 export const CASE_LAW_CALENDAR_GRANULARITIES = [
   "year",
+  "month",
   "day",
   "undated",
 ] as const;
@@ -3992,7 +3990,7 @@ const caseLawCalendarCountColumns = () => ({
   country: p.varchar({ length: 3 }).notNull(),
   court: p.varchar({ length: 512 }).notNull(),
   granularity: p.text({ enum: CASE_LAW_CALENDAR_GRANULARITIES }).notNull(),
-  /** First day of the year, the day, or `-infinity` for undated decisions. */
+  /** First day of the year, month or day, or `-infinity` for the undated. */
   period: p.date().notNull(),
   sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
   total: p.integer().notNull(),
@@ -4050,9 +4048,6 @@ export const caseLawCalendarDeltas = p.pgTable(
       "case_law_calendar_deltas_granularity_valid",
       calendarGranularityCheck(t.granularity),
     ),
-    p
-      .index("case_law_calendar_deltas_key_idx")
-      .on(t.country, t.court, t.granularity, t.period),
     p.pgPolicy("case_law_calendar_delta_owner_access", {
       for: "all",
       to: "public",
@@ -4102,6 +4097,11 @@ export const caseLawCalendarSeedState = p.pgTable(
     sourceId: safeUuid<"caseLawSource">("source_id"),
     foldGeneration: p.integer("fold_generation").notNull().default(0),
     foldedAt: timestamptz("folded_at"),
+    /** The highest queue identity a fold has taken; bounds the backlog. */
+    foldedThrough: p
+      .bigint("folded_through", { mode: "number" })
+      .notNull()
+      .default(0),
     phase: p
       .text({ enum: CASE_LAW_POPULATION_SEED_PHASES })
       .notNull()

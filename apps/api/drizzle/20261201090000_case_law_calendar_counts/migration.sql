@@ -1,9 +1,9 @@
 SET lock_timeout = '1s';--> statement-breakpoint
 SET statement_timeout = '30s';--> statement-breakpoint
 
--- A court's decisions per year and per day, and its undated ones, by source.
--- Months are a range sum over a year's day rows. The source policy is not
--- stored: the reader's row policy applies it, as for the population counts.
+-- A court's decisions per year, month and day, and its undated ones, by
+-- source. The source policy is not stored: the reader's row policy applies
+-- it, as for the population counts.
 CREATE TABLE public.case_law_calendar_counts (
   country varchar(3) NOT NULL,
   court varchar(512) NOT NULL,
@@ -13,7 +13,7 @@ CREATE TABLE public.case_law_calendar_counts (
   total integer NOT NULL,
   CONSTRAINT case_law_calendar_counts_pkey PRIMARY KEY (country, court, granularity, period, source_id),
   CONSTRAINT case_law_calendar_counts_total_positive CHECK (total > 0),
-  CONSTRAINT case_law_calendar_counts_granularity_valid CHECK (granularity IN ('year', 'day', 'undated'))
+  CONSTRAINT case_law_calendar_counts_granularity_valid CHECK (granularity IN ('year', 'month', 'day', 'undated'))
 );--> statement-breakpoint
 CREATE TABLE public.case_law_calendar_deltas (
   id bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
@@ -24,9 +24,8 @@ CREATE TABLE public.case_law_calendar_deltas (
   source_id uuid NOT NULL,
   delta integer NOT NULL,
   CONSTRAINT case_law_calendar_deltas_nonzero CHECK (delta <> 0),
-  CONSTRAINT case_law_calendar_deltas_granularity_valid CHECK (granularity IN ('year', 'day', 'undated'))
+  CONSTRAINT case_law_calendar_deltas_granularity_valid CHECK (granularity IN ('year', 'month', 'day', 'undated'))
 );--> statement-breakpoint
-CREATE INDEX case_law_calendar_deltas_key_idx ON public.case_law_calendar_deltas (country, court, granularity, period);--> statement-breakpoint
 -- The decisions counted, one row each while published: the replay checkpoint
 -- that keeps a backfill and a concurrent write from counting one twice.
 CREATE TABLE public.case_law_calendar_projections (
@@ -43,6 +42,9 @@ CREATE TABLE public.case_law_calendar_seed_state (
   phase text NOT NULL DEFAULT 'scan',
   fold_generation integer NOT NULL DEFAULT 0,
   folded_at timestamptz,
+  -- The highest queue identity a fold has taken: the queue's identity
+  -- sequence minus this bounds the pending backlog without reading it.
+  folded_through bigint NOT NULL DEFAULT 0,
   CONSTRAINT case_law_calendar_seed_phase_valid CHECK (phase IN ('scan', 'fold', 'complete'))
 );--> statement-breakpoint
 INSERT INTO public.case_law_calendar_seed_state (slot) VALUES (0);--> statement-breakpoint
@@ -77,35 +79,39 @@ CREATE POLICY public_law_reader_access ON public.case_law_calendar_deltas FOR SE
     AND (s.descriptor IS NULL OR s.descriptor->>'allowsRedistribution' = 'true')));--> statement-breakpoint
 GRANT SELECT (id, country, court, granularity, period, source_id, delta) ON public.case_law_calendar_deltas TO stella_public_law_reader;--> statement-breakpoint
 
--- Two index probes at any queue size. The fold drains oldest-first, so the
--- identity span bounds the queue from above; a gap only reads it as longer.
+-- Whether the pending queue is inside the window the population counts use
+-- (16,384 deltas), read without touching the queue: identities handed out
+-- minus the highest the fold has taken. A rolled-back or unfolded straggler
+-- only reads the backlog as longer.
 -- stella-migration-safety: reviewed security-definer - read-only bounded backlog assertion with fixed search path; exposes no queue rows or operational checkpoint
-CREATE FUNCTION public.case_law_calendar_backlog_within_window()
+CREATE FUNCTION public.case_law_calendar_fold_within_window()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $function$
-  SELECT coalesce(max(id) - min(id) + 1, 0) <= 16384 FROM public.case_law_calendar_deltas
+  SELECT coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.case_law_calendar_deltas', 'id')::regclass), 0)
+    - seed.folded_through <= 16384
+  FROM public.case_law_calendar_seed_state seed WHERE seed.slot = 0
 $function$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION public.case_law_calendar_backlog_within_window() FROM PUBLIC;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.case_law_calendar_backlog_within_window() TO stella_public_law_reader;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.case_law_calendar_fold_within_window() FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.case_law_calendar_fold_within_window() TO stella_public_law_reader;--> statement-breakpoint
 
--- Folded counts plus the pending queue while it is inside its window. The
--- queue is not materialized, so a reader's key reaches its index: a level
--- stays one range read however long the queue is.
+-- Folded counts plus the pending queue while it is inside its window: what
+-- the census compares with the walk. Requests read the folded counts alone,
+-- so no request reads the queue.
 CREATE VIEW public.case_law_calendar_counts_live WITH (security_invoker = true) AS
 SELECT country, court, granularity, period, source_id, sum(total)::integer AS total
 FROM (
   SELECT country, court, granularity, period, source_id, total FROM public.case_law_calendar_counts
   UNION ALL
   SELECT country, court, granularity, period, source_id, delta AS total FROM public.case_law_calendar_deltas
-  WHERE (SELECT public.case_law_calendar_backlog_within_window())
+  WHERE (SELECT public.case_law_calendar_fold_within_window())
 ) calendar
 GROUP BY country, court, granularity, period, source_id
 HAVING sum(total) <> 0;--> statement-breakpoint
 GRANT SELECT (country, court, granularity, period, source_id, total) ON public.case_law_calendar_counts_live TO stella_public_law_reader;--> statement-breakpoint
 
--- Projection rows become grouped signed deltas: a year and a day row for a
--- dated decision, an undated row otherwise. Writers never lock a counter.
+-- Projection rows become grouped signed deltas: a year, a month and a day row
+-- for a dated decision, an undated row otherwise. Writers never lock a counter.
 -- stella-migration-safety: reviewed security-definer - trigger-only function with fixed search path and PUBLIC execute revoked; appends only derived public calendar deltas
 CREATE FUNCTION public.apply_case_law_calendar_projection()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
@@ -124,6 +130,8 @@ BEGIN
     FROM (' || delta_sql || ') projection_rows
     CROSS JOIN LATERAL (
       SELECT ''year''::text AS granularity, date_trunc(''year'', projection_rows.decision_date)::date AS period
+      WHERE projection_rows.decision_date IS NOT NULL
+      UNION ALL SELECT ''month'', date_trunc(''month'', projection_rows.decision_date)::date
       WHERE projection_rows.decision_date IS NOT NULL
       UNION ALL SELECT ''day'', projection_rows.decision_date
       WHERE projection_rows.decision_date IS NOT NULL
@@ -157,15 +165,22 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $function$
 BEGIN
+  -- Ids as an array: a transition table has no statistics, and a join
+  -- against it could scan every projection per row. An array is one primary
+  -- key probe per id at any batch size.
   IF TG_OP = 'DELETE' THEN
     DELETE FROM public.case_law_calendar_projections p
-    USING old_calendar_decisions d WHERE p.decision_id = d.id;
+    WHERE p.decision_id = ANY (ARRAY(SELECT d.id FROM old_calendar_decisions d));
     RETURN NULL;
   END IF;
-  DELETE FROM public.case_law_calendar_projections p
-  USING new_calendar_decisions d
-  WHERE p.decision_id = d.id
-    AND NOT public.case_law_statute_citation_is_published(d.metadata, d.redacted_at);
+  -- Only an update can withdraw a projected decision; an insert has none yet.
+  IF TG_OP = 'UPDATE' THEN
+    DELETE FROM public.case_law_calendar_projections p
+    WHERE p.decision_id = ANY (ARRAY(
+      SELECT d.id FROM new_calendar_decisions d
+      WHERE NOT public.case_law_statute_citation_is_published(d.metadata, d.redacted_at)
+    ));
+  END IF;
   INSERT INTO public.case_law_calendar_projections AS projection (decision_id, source_id, country, court, decision_date)
   SELECT d.id, d.source_id, d.country, d.court, d.decision_date
   FROM new_calendar_decisions d
@@ -242,7 +257,9 @@ BEGIN
   END IF;
   DELETE FROM public.case_law_calendar_deltas WHERE id = ANY(selected_ids);
   UPDATE public.case_law_calendar_seed_state
-  SET fold_generation = fold_generation + 1, folded_at = clock_timestamp() WHERE slot = 0;
+  SET fold_generation = fold_generation + 1, folded_at = clock_timestamp(),
+    folded_through = greatest(folded_through, (SELECT max(selected) FROM unnest(selected_ids) selected))
+  WHERE slot = 0;
   RETURN QUERY SELECT cardinality(selected_ids), NOT EXISTS (SELECT 1 FROM public.case_law_calendar_deltas);
 END
 $function$;--> statement-breakpoint
@@ -318,15 +335,15 @@ END
 $function$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.seed_case_law_calendar_counts(integer) FROM PUBLIC;--> statement-breakpoint
 
--- Whether the calendar answers for a country exactly: every source that
--- publishes in it is behind the seed cursor (sources are scanned in id
--- order), and the pending queue is inside the live view's window.
+-- Whether the folded counts answer for a country: every source that publishes
+-- in it is behind the seed cursor (sources are scanned in id order), and the
+-- fold is no further behind than the window the population counts allow.
 -- stella-migration-safety: reviewed security-definer - read-only readiness verdict with fixed search path; returns one boolean and exposes no cursor, source or count
 CREATE FUNCTION public.case_law_calendar_ready(country text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $function$
-  SELECT public.case_law_calendar_backlog_within_window()
+  SELECT public.case_law_calendar_fold_within_window()
     AND (
       seed.phase <> 'scan'
       OR NOT EXISTS (
