@@ -1043,7 +1043,7 @@
           "spValuesRail": "Reikšmių kopijavimas",
           "spValuesTitle": "Nukopijuokite programos stella reikšmes teikėjui"
         },
-        "title": "Vienkartinis prisijungimas (SSO)",
+        "title": "Bendroji autentifikacija (SSO)",
         "wizard": {
           "attributeEmail": "El. paštas (privaloma)",
           "attributeGivenName": "Vardas",

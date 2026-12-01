@@ -1043,7 +1043,7 @@
           "spValuesRail": "Vērtību kopēšana",
           "spValuesTitle": "Nokopējiet lietotnes stella vērtības nodrošinātājam"
         },
-        "title": "Vienotā pieteikšanās (SSO)",
+        "title": "Vienotā pierakstīšanās (SSO)",
         "wizard": {
           "attributeEmail": "E-pasts (obligāts)",
           "attributeGivenName": "Vārds",

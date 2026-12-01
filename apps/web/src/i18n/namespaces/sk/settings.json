@@ -1043,7 +1043,7 @@
           "spValuesRail": "Skopírovať hodnoty",
           "spValuesTitle": "Skopírujte hodnoty z aplikácie stella k poskytovateľovi"
         },
-        "title": "Jednotné prihlásenie (SSO)",
+        "title": "Jediné prihlásenie (SSO)",
         "wizard": {
           "attributeEmail": "E-mail (povinný)",
           "attributeGivenName": "Meno",
