@@ -287,9 +287,7 @@
     "snoozeTomorrow": "Holnapig",
     "snoozedUntil": "Elhalasztva eddig: {date}",
     "suggestion": {
-      "assign": "Hozzárendelés",
-      "createDeadline": "Határidő létrehozása",
-      "createTask": "Feladat létrehozása"
+      "assign": "Hozzárendelés"
     },
     "verdict": {
       "safe": "Biztonságos"
@@ -428,6 +426,7 @@
     "linkedEntities": "Kapcsolt elemek",
     "myTasksTitle": "Feladataim",
     "myWorkTitle": "Saját munkám",
+    "newDeadline": "Új határidő",
     "newTask": "Új feladat",
     "noActivity": "Még nincs tevékenység",
     "noAssignees": "Nincsenek közreműködők",
@@ -438,6 +437,7 @@
     "notFound": "A feladat nem található",
     "openWorkflowRun": "Munkafolyamat futtatásának megnyitása",
     "overdue": "Lejárt",
+    "overdueDueDate": "<status>Lejárt</status> · {date}",
     "owner": "Kezeli",
     "priority": "Prioritás",
     "priorityValues": {
@@ -903,7 +903,6 @@
       "removeMemberConfirm": "Eltávolítja ezt a tagot az ügyből?",
       "selectMemberToAdd": "Válassza ki a hozzáadni kívánt tagot."
     },
-    "newDocument": "Új dokumentum",
     "newFolder": "Új mappa",
     "noDocuments": "Még nincsenek dokumentumok",
     "noGrouping": "Ne csoportosítson",

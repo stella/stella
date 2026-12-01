@@ -310,6 +310,8 @@ export type HarnessCompletionInput = {
   instructions: string;
   /** The messages to answer, newest last. */
   transcript: readonly HarnessTranscriptMessage[];
+  /** Images and PDFs the model reads with the messages. */
+  inputFiles: readonly HarnessInputFile[];
   /** A JSON Schema the final message must match, passed to the harness natively. */
   outputSchema: Readonly<Record<string, unknown>> | null;
 };

@@ -51,6 +51,7 @@ import {
 import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
+import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { CopyControl } from "@/components/copy-control";
 import {
   approveOrgSsoPendingMember,
@@ -72,7 +73,6 @@ import {
   CopyValueField,
   SSO_PROTOCOL_NAMES,
   ssoAuthOrigin,
-  SsoBrandMark,
 } from "./sso-shared";
 
 type Refresh = () => Promise<void>;

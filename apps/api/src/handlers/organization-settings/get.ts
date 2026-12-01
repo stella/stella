@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import type { ChatLocalRunApprovalCeiling } from "@stll/api-contract/chat-run-target";
+import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import type { TimeZoneId } from "@stll/time";
 
 import { ORGANIZATION_AI_INSTRUCTIONS_MAX_LENGTH } from "@/api/db/organization-settings-constants";
@@ -14,6 +15,7 @@ import {
   DEFAULT_TIME_MINIMUM_UNIT_MINUTES,
   DEFAULT_TIME_NARRATIVE_REQUIRED,
 } from "@/api/db/schema";
+import { desktopAIActionPolicyOf } from "@/api/lib/ai-execution/desktop-ai-actions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -61,8 +63,11 @@ const config = {
     "Read the organization's general settings: document processing mode, " +
     "matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt " +
     "caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar " +
-    "decides the organization's day, and localRunMaxApprovalMode, the most a " +
-    "chat turn run on a member's computer may do without asking. declaredFeatureIds identifies policies in force; " +
+    "decides the organization's day, localRunMaxApprovalMode, the most a " +
+    "chat turn run on a member's computer may do without asking, and desktopAIActions, whether AI actions run on " +
+    "the acting member's connected computer when it can take them (preferred) or never on members' computers, " +
+    "chats run there included (off). " +
+    "declaredFeatureIds identifies policies in force; " +
     "capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. " +
     "timeZoneSource says whether the zone was " +
     "chosen or derived from the primary practice jurisdiction (Europe/Prague " +
@@ -93,6 +98,7 @@ type OrganizationSettingsRow = {
   managedAIResidency: ManagedAIResidency;
   memoryExtractionEnabled: boolean;
   localRunMaxApprovalMode: ChatLocalRunApprovalCeiling;
+  desktopAIActions: DesktopAIActionPolicy;
   timeMinimumUnitMinutes: number;
   timeEditWindowDays: number;
   timeLockedThroughMonth: string | null;
@@ -176,6 +182,7 @@ export const projectOrganizationSettingsRow = (
     managedAIResidency: row?.managedAIResidency ?? DEFAULT_MANAGED_AI_RESIDENCY,
     memoryExtractionEnabled: row?.memoryExtractionEnabled ?? false,
     localRunMaxApprovalMode: localRunApprovalCeilingOf(row),
+    desktopAIActions: desktopAIActionPolicyOf(row),
     ...projectTimePolicy(row),
     ...projectTimeZone(row, practiceJurisdictions),
   };
@@ -200,6 +207,7 @@ const readOrganizationSettings = createSafeRootHandler(
             managedAIResidency: true,
             memoryExtractionEnabled: true,
             localRunMaxApprovalMode: true,
+            desktopAIActions: true,
             timeMinimumUnitMinutes: true,
             timeEditWindowDays: true,
             timeLockedThroughMonth: true,

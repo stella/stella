@@ -619,3 +619,15 @@ describe("a citation label's provisions", () => {
     expect(anchorsOf("CZE", "občanský soudní řád")).toEqual([]);
   });
 });
+
+test.each([
+  ["Article 6 of Regulation (EU) 2016/679", "number", 13, 37],
+  ["Article 6 GDPR", "alias", 10, 14],
+] as const)(
+  "EU grammar projection preserves the instrument binding evidence in %s",
+  (text, source, start, end) => {
+    expect(
+      PROVISION_CITATION_GRAMMARS.EU.locateAbbreviatedProvisions(text),
+    ).toMatchObject([{ source, evidenceSpan: { start, end } }]);
+  },
+);

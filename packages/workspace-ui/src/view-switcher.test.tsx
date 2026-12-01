@@ -6,6 +6,7 @@ import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/inspector";
 import { MenuItem } from "@stll/ui/menu";
 
 import { WorkspaceViewSwitcher } from "./view-switcher";
+import { WorkspaceViewTabName } from "./view-switcher-face";
 
 const VIEWS = [
   { id: "table", name: "All matters", kind: "table" },
@@ -13,6 +14,14 @@ const VIEWS = [
 ] as const;
 
 describe("WorkspaceViewSwitcher", () => {
+  test("renders an unnamed view's display label in muted text", () => {
+    const markup = renderToStaticMarkup(
+      <WorkspaceViewTabName name="" namePlaceholder="Tabulka" />,
+    );
+    expect(markup).toContain("Tabulka");
+    expect(markup).toContain("text-muted-foreground");
+  });
+
   test("renders generic view identity and host presentation slots", () => {
     const markup = renderToStaticMarkup(
       <WorkspaceViewSwitcher

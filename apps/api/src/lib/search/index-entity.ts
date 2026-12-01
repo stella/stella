@@ -244,9 +244,13 @@ const buildSearchDocument = async (
   for (const field of sortedFields) {
     const text = extractFieldText(field.content);
     if (text) {
-      // Use file name or first text value as title fallback
+      // Task names come from the task itself. Their fields remain searchable.
       const content = field.content;
-      if (!title && (content.type === "file" || content.type === "text")) {
+      if (
+        entity.kind !== "task" &&
+        !title &&
+        (content.type === "file" || content.type === "text")
+      ) {
         title = content.type === "file" ? content.fileName : text.slice(0, 256);
       }
       fieldTexts.push(text);

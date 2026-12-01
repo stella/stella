@@ -1,0 +1,7 @@
+{
+  "add-foreign-key": "The table is new and empty, so its foreign keys validate no existing rows. Each foreign key takes a SHARE ROW EXCLUSIVE lock on the referenced chat_threads, organization, user or workspaces table; the 1s lock_timeout bounds each wait and the locks are held only until this short, catalog-only migration commits.",
+  "row-level-security": "Row security is enabled and forced on the new empty table before application code can write it.",
+  "create-policy": "Policies are catalog-only additions to the new empty table and run under the migration's one-second lock timeout.",
+  "create-trigger": "The trigger is created on the new empty table, which no application code writes before this migration commits.",
+  "alter-policy": "ALTER POLICY on chat_threads, chat_messages and chat_message_revisions is a catalog-only change that rewrites no rows; its ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits."
+}

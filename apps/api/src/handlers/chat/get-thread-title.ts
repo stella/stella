@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { chatThreads } from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
+import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
@@ -24,8 +25,8 @@ const config = {
   query: v.object({ workspaceId: v.optional(resourceIdSchema("workspace")) }),
 } satisfies HandlerConfig;
 
-// Returns just a chat thread's title, scoped to the caller's org/user/
-// workspace. Kept as its own slice so shared chrome (the breadcrumb) can read
+// Returns just a chat thread's title, scoped to the caller's org, the
+// threads they own or that are shared with them, and the workspace. Kept as its own slice so shared chrome (the breadcrumb) can read
 // a single thread's title by id without paging the grouped-threads list; a
 // missing thread is a 404, never an empty title.
 const getThreadTitle = createSafeRootHandler(
@@ -57,8 +58,10 @@ const getThreadTitle = createSafeRootHandler(
           .where(
             and(
               eq(chatThreads.id, params.threadId),
-              eq(chatThreads.organizationId, session.activeOrganizationId),
-              eq(chatThreads.userId, user.id),
+              readableChatThreadPredicate({
+                organizationId: session.activeOrganizationId,
+                userId: user.id,
+              }),
               scope.scope === "workspace"
                 ? eq(chatThreads.workspaceId, scope.workspaceId)
                 : isNull(chatThreads.workspaceId),

@@ -182,6 +182,25 @@ describe("task assignees", () => {
     expect(unset.sent.at(-1)?.body).toEqual({ name: "Mine" });
   });
 
+  test("a new task can be sent without a name", async () => {
+    const { fetch, sent } = recording({ entityId: "task-12" });
+    const created = await createTask({
+      dueDate: null,
+      fetch,
+      matterId: "matter-1",
+      name: "",
+      source: sourceFor(fetch),
+    });
+    expect(created.isOk() ? created.value : null).toBe("task-12");
+    expect(sent).toEqual([
+      {
+        body: { name: "" },
+        method: "PUT",
+        url: "https://stella.example.com/v1/tasks/matter-1",
+      },
+    ]);
+  });
+
   test("only chosen people who are the matter's members get a new task, in the members' order", () => {
     const members = [
       { userId: "user-3", user: { id: "user-3", name: "Member Three" } },

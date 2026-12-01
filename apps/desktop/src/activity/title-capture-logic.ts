@@ -4,6 +4,7 @@ import type {
   ActivityAppExclusion,
   ActivityCaptureSettings,
 } from "./activity-types";
+import { isPasswordManagerApp } from "./capture-modes";
 
 /** The capture settings that decide whether an app's window titles are
  * recorded. */
@@ -20,13 +21,15 @@ export type TitleCaptureSettings = Pick<
 /**
  * The first gate that keeps an app's window titles from being recorded from
  * now on, in the order the native recorder checks them: the details choice,
- * the app's own app-name-only choice, platform access, then managed policy
+ * the app's own app-name-only choice, a password manager's fixed app name
+ * only, platform access, then managed policy
  * for browsers and a browser's own opt-in. `open` means titles are recorded.
  */
 export type TitleGate =
   | { type: "open" }
   | { type: "detailsOff" }
   | { type: "appNameOnly" }
+  | { type: "passwordManager" }
   | { type: "accessibilityRequired" }
   | { type: "unavailable" }
   | { browser: ActivityAppExclusion; type: "browserManaged" }
@@ -74,6 +77,10 @@ export const titleGate = (
     findApp(settings.appNameOnlyApps, identifier) !== undefined
   ) {
     return { type: "appNameOnly" };
+  }
+  // No choice or access opens a password manager's titles.
+  if (settings.captureDetails && isPasswordManagerApp(identifier)) {
+    return { type: "passwordManager" };
   }
   const shared = sharedTitleGate(settings);
   if (shared.type !== "open") {

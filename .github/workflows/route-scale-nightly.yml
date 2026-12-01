@@ -122,7 +122,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Pull the pinned browser image and clear registry credentials
-        timeout-minutes: 2
+        timeout-minutes: 6
         run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
 
       - name: Log out of GitHub Container Registry

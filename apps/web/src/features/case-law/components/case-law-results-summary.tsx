@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { SEARCH_TOTAL_TYPE, type SearchTotal } from "@stll/api-contract/search";
+import { InlineSkeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import { DECISION_LIST_HEADING_KEYS } from "@/features/case-law/decision-order.logic";
@@ -17,6 +18,12 @@ type CaseLawResultsSummaryProps = {
   page: number;
   relaxedHitCount: number | undefined;
   total: SearchTotal;
+  /**
+   * The count is on its way in the search's own description request: the
+   * line holds its place, shimmering, rather than reading "page 1" and then
+   * growing.
+   */
+  totalPending: boolean;
 };
 
 export const CaseLawResultsSummary = ({
@@ -40,6 +47,7 @@ const CaseLawResultsSummaryText = ({
   page,
   relaxedHitCount = 0,
   total,
+  totalPending,
 }: Omit<CaseLawResultsSummaryProps, "isRefreshing">) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -63,11 +71,14 @@ const CaseLawResultsSummaryText = ({
   if (relaxedHitCount > 0) {
     if (total.type === SEARCH_TOTAL_TYPE.NOT_COUNTED) {
       return (
-        <p className="text-xs tabular-nums">
+        <p aria-busy={totalPending} className="text-xs tabular-nums">
           {t("caseLaw.pagination.pageWithPartialMatchCount", {
             page: format.number(page),
             relaxedCount: relaxedHitCount,
           })}
+          {totalPending && (
+            <InlineSkeleton className="ms-2 inline-block h-3 w-24 align-middle" />
+          )}
         </p>
       );
     }
@@ -113,8 +124,11 @@ const CaseLawResultsSummaryText = ({
       );
     case SEARCH_TOTAL_TYPE.NOT_COUNTED:
       return (
-        <p className="text-xs tabular-nums">
+        <p aria-busy={totalPending} className="text-xs tabular-nums">
           {t("common.page", { page: format.number(page) })}
+          {totalPending && (
+            <InlineSkeleton className="ms-2 inline-block h-3 w-24 align-middle" />
+          )}
         </p>
       );
     default:

@@ -1675,6 +1675,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "SCOPE_UNKNOWN",
   // CI image resolution and smoke tooling; product defaults remain upstream.
   "CI_IMAGE_MIRROR_ENABLED",
+  "CI_MIRROR_MAX_NEW_BYTES",
   "CI_PLAYWRIGHT_IMAGE",
   "POSTGRES_IMAGE",
   "REDIS_IMAGE",
@@ -2060,6 +2061,14 @@ export const TOOLING_ENV_KEYS = new Set([
   // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.
   "SEARCH_SCORE_OUTPUT",
   "SEARCH_SCORE_ONLY",
+  // The search timing mode (`search-timing.test.ts`): on, where it writes, its label,
+  // engine delay, repeats, and concurrent callers.
+  "SEARCH_TIMING",
+  "SEARCH_TIMING_OUTPUT",
+  "SEARCH_TIMING_LABEL",
+  "SEARCH_TIMING_DELAY_MS",
+  "SEARCH_TIMING_REPEATS",
+  "SEARCH_TIMING_CONCURRENT",
   "STELLA_RUN_VALKEY_TESTS",
   "STELLA_SEED_ID_NAMESPACE",
   "STELLA_SEED_LOCALE",

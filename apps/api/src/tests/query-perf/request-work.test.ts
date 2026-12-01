@@ -262,6 +262,25 @@ test("only a change that drops no measured surface admits new surfaces' allowanc
   expect(newlyMeasuredSurfaces(base, ["GET /a", "GET /c"])).toEqual([]);
 });
 
+/**
+ * Ceiling raises admitted by name, each from exactly the base ceiling it was
+ * granted against to exactly its new one, so a ceiling lowered later cannot
+ * climb back. Read-ahead moves these two cases' readings on identical code
+ * (#9917); the calendar counts (#9889) delete both entries, and this list
+ * with them.
+ */
+const ADMITTED_RAISE = {
+  from: { pagesAtN: 1548, pagesAt2N: 4588 },
+  to: { pagesAtN: 1552, pagesAt2N: 4611 },
+};
+const ADMITTED_CEILING_RAISES = new Map([
+  ["GET /v1/case/browse/calendar country value 0", ADMITTED_RAISE],
+  ["GET /v1/case/browse/calendar court hit", ADMITTED_RAISE],
+]);
+
+const sameCeiling = (left: AllowanceCeiling, right: AllowanceCeiling) =>
+  left.pagesAtN === right.pagesAtN && left.pagesAt2N === right.pagesAt2N;
+
 test("allowances name measured cases and only shrink", () => {
   const keys = new Set(measuredRequests().map(requestKey));
   expect(
@@ -316,11 +335,22 @@ test("allowances name measured cases and only shrink", () => {
   expect(
     [...allowances].filter(([id, ceiling]) => {
       const was = baseCeilings.get(id);
+      const admitted = ADMITTED_CEILING_RAISES.get(id);
       return (
         was !== undefined &&
-        (ceiling.pagesAtN > was.pagesAtN || ceiling.pagesAt2N > was.pagesAt2N)
+        (ceiling.pagesAtN > was.pagesAtN ||
+          ceiling.pagesAt2N > was.pagesAt2N) &&
+        !(
+          admitted !== undefined &&
+          sameCeiling(was, admitted.from) &&
+          sameCeiling(ceiling, admitted.to)
+        )
       );
     }),
+  ).toEqual([]);
+  // An admitted raise leaves with its entry.
+  expect(
+    [...ADMITTED_CEILING_RAISES.keys()].filter((id) => !allowances.has(id)),
   ).toEqual([]);
 });
 

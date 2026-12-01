@@ -3,6 +3,7 @@ import { and, inArray, notInArray, or, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
 import { AUDIT_CHANGES_STATUS } from "@stll/api-contract/audit-log";
+import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
 import { auditActivityActionSql, auditLogs } from "@/api/db/schema";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log.constants";
@@ -56,6 +57,12 @@ const CHAT_THREAD_SETTING_FIELDS = [
   "workspaceId",
 ] as const;
 
+/**
+ * A share of a chat thread: the participant's role before and after (null
+ * when not shared). The participant and the kind of change are in `metadata`.
+ */
+const CHAT_THREAD_SHARE_FIELDS = ["participantRole"] as const;
+
 const CHAT_SNAPSHOT_FIELDS = ["created", "deleted"] as const;
 
 const CHAT_MESSAGE_CHANGE_FIELDS = ["createDocumentDestination"] as const;
@@ -71,6 +78,7 @@ const CHAT_MESSAGE_CHANGE_FIELDS = ["createDocumentDestination"] as const;
 const CHAT_CHANGE_FIELDS = {
   [AUDIT_RESOURCE_TYPE.CHAT_THREAD]: new Set<string>([
     ...CHAT_THREAD_SETTING_FIELDS,
+    ...CHAT_THREAD_SHARE_FIELDS,
     ...CHAT_SNAPSHOT_FIELDS,
   ]),
   [AUDIT_RESOURCE_TYPE.CHAT_MESSAGE]: new Set<string>(
@@ -96,10 +104,19 @@ type ChatThreadSettings = Partial<
 export type ChatAuditChanges = {
   [AUDIT_RESOURCE_TYPE.CHAT_THREAD]: Partial<
     Record<(typeof CHAT_THREAD_SETTING_FIELDS)[number], AuditDiff>
-  > & {
-    created?: { old: null; new: ChatThreadSettings };
-    deleted?: { old: ChatThreadSettings; new: null };
-  };
+  > &
+    Partial<
+      Record<
+        (typeof CHAT_THREAD_SHARE_FIELDS)[number],
+        {
+          old: ChatThreadParticipantRole | null;
+          new: ChatThreadParticipantRole | null;
+        }
+      >
+    > & {
+      created?: { old: null; new: ChatThreadSettings };
+      deleted?: { old: ChatThreadSettings; new: null };
+    };
   [AUDIT_RESOURCE_TYPE.CHAT_MESSAGE]: Partial<
     Record<(typeof CHAT_MESSAGE_CHANGE_FIELDS)[number], AuditDiff>
   >;

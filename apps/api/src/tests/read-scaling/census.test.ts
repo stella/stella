@@ -38,6 +38,7 @@ import {
   chatQueuedMessageReadScalingScenario,
   chatQueueReadScalingScenario,
 } from "./chat-queue";
+import { chatThreadShareScalingScenarios } from "./chat-thread-shares";
 import { chatPinnedThreadsScalingScenario } from "./chat-threads";
 import { citationCheckApiScalingScenario } from "./citation-check";
 import { claimCommentScalingScenarios } from "./claim-comments";
@@ -162,6 +163,7 @@ const measuredApiScenarios = [
   chatLocalRunStepContentScalingScenario,
   chatActiveRunsScalingScenario,
   chatPinnedThreadsScalingScenario,
+  ...chatThreadShareScalingScenarios,
   chatLimitReminderScalingScenario,
   chatQueueReadScalingScenario,
   chatQueuedMessageReadScalingScenario,

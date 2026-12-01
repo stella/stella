@@ -177,6 +177,7 @@
       "remove": "Retirer le filtre {filter}",
       "showInCountry": "Afficher {filter} pour {country}"
     },
+    "filtersUnavailable": "Les filtres n’ont pas pu être chargés.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Mises à jour de la jurisprudence désactivées",
@@ -345,8 +346,6 @@
       "abstract": "Résumé",
       "appealReviews": {
         "conflict": "Les informations sur le recours sont incomplètes ou contradictoires. Son issue doit être vérifiée.",
-        "corpusOnly": "Aucune décision statuant sur un recours contre cette décision n’a été trouvée dans le corpus disponible. Cela ne prouve pas qu’aucun recours n’existe.",
-        "noneFound": "Aucune décision de recours trouvée",
         "overturned": "Annulée ou réformée",
         "partly": "Partiellement annulée",
         "reviewedBy": "Décisions de réexamen",

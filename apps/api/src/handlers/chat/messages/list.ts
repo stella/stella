@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -9,9 +10,11 @@ import {
   CHAT_TURN_STEERING,
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
+import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
 import { booleanFromString } from "@stll/api-contract/http-input";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
+import { chatThreads } from "@/api/db/schema";
 import { chatMessageFromPersisted } from "@/api/handlers/chat/chat-message-parts";
 import {
   estimateChatContextPromptTokens,
@@ -32,6 +35,11 @@ import { loadWindowedThreadMessages } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
 import { readLatestChatCompactionOnTx } from "@/api/handlers/chat/persistent-compaction";
 import {
+  chatThreadAccessColumns,
+  chatThreadAccessOf,
+  readableChatThreadPredicate,
+} from "@/api/handlers/chat/thread-shares/access";
+import {
   EMPTY_CHAT_THREAD_ATTACHED_FILES,
   readChatThreadAttachedFiles,
 } from "@/api/handlers/chat/threads/list-context";
@@ -44,7 +52,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resolveEffectiveChatModelId } from "@/api/lib/chat-model-selection";
-import { THREAD_ARTEFACT_PROVENANCE_COLUMNS } from "@/api/lib/chat/artefact-provenance";
+import { THREAD_ARTEFACT_PROVENANCE_SELECTION } from "@/api/lib/chat/artefact-provenance";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
 import {
   chatRunTargetOf,
@@ -133,8 +141,9 @@ const config = {
       "Returns chat messages and computed context metadata, not stored-file grants.",
   },
   description:
-    "Read the most recent page of one of your own chat threads, together " +
-    "with the thread's context matters, model and reasoning-effort settings, " +
+    "Read the most recent page of a chat thread you own or that is shared " +
+    "with you, together with how you reach it (access: owner, or a share " +
+    "and its role), the thread's context matters, model and reasoning-effort settings, " +
     "anonymization flag, whether web search is available and enabled, and an " +
     "estimate of the model context the next send would carry. Pass " +
     "matterId for a matter-scoped thread and omit it for a global one; a " +
@@ -212,6 +221,10 @@ const getMessages = createSafeRootHandler(
       getWorkspaceAccess,
       workspaceId,
     });
+    const reader = {
+      organizationId: session.activeOrganizationId,
+      userId: user.id,
+    };
 
     // The next-send context estimate the meter renders, built for every
     // response — an existing thread, a brand-new empty one, or a draft that
@@ -279,26 +292,32 @@ const getMessages = createSafeRootHandler(
     // while paying for a single `set_config`.
     const reads = yield* Result.await(
       safeDb(async (tx) => {
-        const thread = await tx.query.chatThreads.findFirst({
-          where: {
-            id: { eq: threadId },
-            userId: { eq: user.id },
-          },
-          columns: {
-            activeSkill: true,
-            workspaceId: true,
-            contextMatterIds: true,
-            webSearchEnabled: true,
-            usedAnonymization: true,
-            chatModel: true,
-            chatReasoningEffort: true,
-            chatLocalRunTarget: true,
-            chatCloudApprovals: true,
-            forkedFromMessageId: true,
-            parentThreadId: true,
-            updatedAt: true,
-          },
-        });
+        const thread = (
+          await tx
+            .select({
+              activeSkill: chatThreads.activeSkill,
+              workspaceId: chatThreads.workspaceId,
+              contextMatterIds: chatThreads.contextMatterIds,
+              webSearchEnabled: chatThreads.webSearchEnabled,
+              usedAnonymization: chatThreads.usedAnonymization,
+              chatModel: chatThreads.chatModel,
+              chatReasoningEffort: chatThreads.chatReasoningEffort,
+              chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+              chatCloudApprovals: chatThreads.chatCloudApprovals,
+              forkedFromMessageId: chatThreads.forkedFromMessageId,
+              parentThreadId: chatThreads.parentThreadId,
+              updatedAt: chatThreads.updatedAt,
+              ...chatThreadAccessColumns(reader),
+            })
+            .from(chatThreads)
+            .where(
+              and(
+                eq(chatThreads.id, threadId),
+                readableChatThreadPredicate(reader),
+              ),
+            )
+            .limit(1)
+        ).at(0);
 
         // Widened to also cover the web-search BYOK key columns, so this one
         // row read serves both the native-tool-override computation below
@@ -387,20 +406,25 @@ const getMessages = createSafeRootHandler(
         // by primary key under the same RLS scope, so a parent the reader can
         // no longer see resolves to no row instead of leaking its title.
         const parent = thread.parentThreadId
-          ? await tx.query.chatThreads.findFirst({
-              where: {
-                id: { eq: thread.parentThreadId },
-                userId: { eq: user.id },
-              },
-              columns: {
-                id: true,
-                title: true,
-                titleSource: true,
-                ...THREAD_ARTEFACT_PROVENANCE_COLUMNS,
-                subjectDecisionId: true,
-                workspaceId: true,
-              },
-            })
+          ? (
+              await tx
+                .select({
+                  id: chatThreads.id,
+                  title: chatThreads.title,
+                  titleSource: chatThreads.titleSource,
+                  ...THREAD_ARTEFACT_PROVENANCE_SELECTION,
+                  subjectDecisionId: chatThreads.subjectDecisionId,
+                  workspaceId: chatThreads.workspaceId,
+                })
+                .from(chatThreads)
+                .where(
+                  and(
+                    eq(chatThreads.id, thread.parentThreadId),
+                    readableChatThreadPredicate(reader),
+                  ),
+                )
+                .limit(1)
+            ).at(0)
           : undefined;
 
         const checkpoint = await readLatestChatCompactionOnTx({
@@ -453,6 +477,8 @@ const getMessages = createSafeRootHandler(
     if (reads.kind === "not-found") {
       if (allowMissingThread) {
         return Result.ok({
+          // A draft with no row yet is the caller's own.
+          access: { type: CHAT_THREAD_ACCESS_TYPE.owner },
           activeSkill: null,
           activeTurnId: null,
           activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
@@ -564,6 +590,8 @@ const getMessages = createSafeRootHandler(
     });
 
     return Result.ok({
+      /** How the caller reaches the thread: owner, or a share and its role. */
+      access: chatThreadAccessOf(thread, user.id),
       activeSkill: thread.activeSkill,
       activeTurnId: page.activeTurnId,
       /** Whether the active turn takes a message mid-turn (`ChatTurnSteering`). */

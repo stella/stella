@@ -368,12 +368,6 @@ gloss "(self-hosting)" on first mention. German **"Eigenbetrieb"** is a
 public-law term for a municipal enterprise, which is a live collision on a legal
 product's page.
 
-**Known divergence:** `apps/web`'s `settings.account.desktopSelfHostTitle` uses
-the loan in all twelve locales, including fr, es, hu, and pt-BR, where this table
-takes the native term. That is a technical settings label rather than a settled
-product term, so the landing does not copy it; align the app on this table when
-that screen is next touched.
-
 ## The hero: one structure, every locale
 
 `hero.title` is the positioning line ("Put AI to work on every matter.");

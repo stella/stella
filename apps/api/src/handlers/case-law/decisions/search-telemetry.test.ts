@@ -22,6 +22,7 @@ import {
   createCaseLawSearchTrace,
   DECISION_QUERY_CLASS,
   decisionQueryClass,
+  RANKED_COUNTS_START,
   recordCaseLawSearchCall,
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
@@ -39,6 +40,9 @@ import {
 } from "@/api/lib/legal-search/corpus-engine-answer";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
+import { runWithinRequestLatencyBudget } from "@/api/lib/load/request-latency-budget";
+import { OTLP_LOG_ATTRIBUTE_LIMIT } from "@/api/lib/observability/otlp-log-exporter";
+import { runWithRequestId } from "@/api/lib/observability/request-context";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
@@ -182,6 +186,8 @@ describe("the completed-search record", () => {
     roundCapHit: false,
     rounds: 1,
     highlightRounds: 1,
+    rankedCountsEarlyReads: 0,
+    rankedCountsStart: RANKED_COUNTS_START.none,
     hitDispositions: { malformed: 3, excluded: 2, drift: 1 },
     time: timeWith(97, 33),
     totalMs: 130.2,
@@ -452,6 +458,8 @@ describe("the completed-search record", () => {
       engineRequests: 3,
       rounds: 1,
       highlightRounds: 1,
+      rankedCountsEarlyReads: 0,
+      rankedCountsStart: "none",
       malformed: 3,
       excluded: 2,
       drift: 1,
@@ -499,6 +507,79 @@ describe("the completed-search record", () => {
       earlyStopped: true,
     });
     expect(recording.records).toHaveLength(1);
+  });
+
+  test("every search record stays within the attributes the exporter keeps", async () => {
+    // Every optional field present: inside a call, a request and a budget.
+    await runWithRequestId(
+      "request-1",
+      async () =>
+        await runWithinRequestLatencyBudget(
+          { label: "search_case_law", budgetMs: 60_000 },
+          async () =>
+            await recordCaseLawSearchCall({
+              surface: SEARCH_CALL_SURFACE.mcp,
+              profile: {
+                shape: {
+                  intent: "term",
+                  filter: "courts",
+                  phrasings: "2-3",
+                  page: "first",
+                },
+                phrasingCount: 2,
+                filterCount: 1,
+                courtFilter: "courts",
+              },
+              country: "CZE",
+              outcomeOf: () => SEARCH_CALL_OUTCOME.partial,
+              run: async () => {
+                await timeCaseLawSearchPhrasing({
+                  index: 0,
+                  run: async () =>
+                    await runTracedCaseLawSearch({
+                      country: "CZE",
+                      observer: "unobserved",
+                      run: async () => {
+                        reportCaseLawSearchCompleted(searchEvent);
+                        return await Promise.resolve("page");
+                      },
+                    }),
+                  answered: () => true,
+                });
+                await Result.tryPromise({
+                  try: async () =>
+                    await timeCaseLawSearchPhrasing({
+                      index: 1,
+                      run: async () =>
+                        await runTracedCaseLawSearch({
+                          country: "CZE",
+                          observer: "unobserved",
+                          run: async (trace) => {
+                            trace.queryClass = "term";
+                            throw new Error("stopped");
+                          },
+                        }),
+                      answered: () => true,
+                    }),
+                  catch: (cause) => cause,
+                });
+              },
+            }),
+        ),
+    );
+
+    expect(recording.records.map(({ message }) => message)).toEqual([
+      "case_law.search.completed",
+      "case_law.search.incomplete",
+      "case_law.search_call.completed",
+    ]);
+    expect(
+      recording.records.flatMap(({ message, attributes = {} }) =>
+        Object.keys(attributes).length > OTLP_LOG_ATTRIBUTE_LIMIT
+          ? [[message, Object.keys(attributes).length]]
+          : [],
+      ),
+    ).toEqual([]);
   });
 
   test("the database total is what its breakdown adds up to", () => {
@@ -832,6 +913,8 @@ describe("the search-call record", () => {
       hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
       hitsReturned: 0,
       highlightRounds: 0,
+      rankedCountsEarlyReads: 0,
+      rankedCountsStart: RANKED_COUNTS_START.none,
       indexMs: 0,
       pageRowsRead: 0,
       passagesScanned: 0,

@@ -149,6 +149,8 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
     hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
     hitsReturned,
     highlightRounds: 1,
+    rankedCountsEarlyReads: 0,
+    rankedCountsStart: "none",
     indexMs: 5,
     pageRowsRead: hitsReturned,
     passagesScanned: 100 * n,

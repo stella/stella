@@ -12,6 +12,10 @@ import {
   type ChatThreadPinState,
   type ChatThreadReadState,
 } from "@stll/api-contract/chat";
+import {
+  CHAT_THREAD_ACCESS_TYPE,
+  type ChatThreadAccess,
+} from "@stll/api-contract/chat-thread-shares";
 import { numberFromString } from "@stll/api-contract/http-input";
 import { classifyFailure } from "@stll/errors";
 
@@ -21,6 +25,11 @@ import {
   chatThreadListCursorCodec,
   encodeChatThreadListCursor,
 } from "@/api/handlers/chat/thread-list-pagination";
+import {
+  chatThreadAccessColumns,
+  chatThreadAccessOf,
+  sharedWithReaderPredicate,
+} from "@/api/handlers/chat/thread-shares/access";
 import {
   CHAT_THREAD_CONTEXT_MATTER_SCAN_LIMIT,
   CHAT_THREAD_CONTEXT_PREVIEW_LIMIT,
@@ -67,6 +76,8 @@ type ChatThreadDecision =
   { type: "present"; badge: PublicDecisionBadge } | { type: "unavailable" };
 
 type ChatThreadListItem = {
+  /** How the reader reaches the thread: owner, or shared with them and the role. */
+  access: ChatThreadAccess;
   context: ChatThreadContext;
   decision: ChatThreadDecision | null;
   id: string;
@@ -120,8 +131,11 @@ const config = {
   effect: "unverified",
   contract: "patch",
   description:
-    "List your own chat threads, most recently active first, split into " +
-    "global threads and groups per matter. Threads with no messages, and " +
+    "List your own chat threads and the threads shared with you, most " +
+    "recently active first, split into global threads and groups per " +
+    "matter. Each thread says how you reach it (access: owner, or a share " +
+    "and its role); a thread shared with you is never pinned and reads as " +
+    "read. Threads with no messages, and " +
     "threads belonging to a matter that is being deleted, are left out. " +
     "Each thread carries a bounded preview of its context: the matters and " +
     "files it drew on, with their total counts, and the case-law decision " +
@@ -163,21 +177,42 @@ const config = {
   }),
 } satisfies HandlerConfig;
 
-const readerStatesOf = ({
-  pinnedAt,
-  unread,
-}: {
-  pinnedAt: Date | null;
-  unread: boolean;
-}): Pick<ChatThreadListItem, "pinState" | "readState"> => ({
-  pinState:
-    pinnedAt === null
-      ? CHAT_THREAD_PIN_STATE.unpinned
-      : CHAT_THREAD_PIN_STATE.pinned,
-  readState: unread
-    ? CHAT_THREAD_READ_STATE.unread
-    : CHAT_THREAD_READ_STATE.read,
-});
+/**
+ * The reader's own states of a listed thread. Pin and read state are stored
+ * on the thread for its owner; a thread shared with the reader is listed
+ * unpinned and read, so the owner's own states never reach anyone else.
+ */
+const readerStatesOf = (
+  {
+    pinnedAt,
+    unread,
+  }: {
+    pinnedAt: Date | null;
+    unread: boolean;
+  },
+  access: ChatThreadAccess,
+): Pick<ChatThreadListItem, "pinState" | "readState"> => {
+  switch (access.type) {
+    case CHAT_THREAD_ACCESS_TYPE.owner:
+      return {
+        pinState:
+          pinnedAt === null
+            ? CHAT_THREAD_PIN_STATE.unpinned
+            : CHAT_THREAD_PIN_STATE.pinned,
+        readState: unread
+          ? CHAT_THREAD_READ_STATE.unread
+          : CHAT_THREAD_READ_STATE.read,
+      };
+    case CHAT_THREAD_ACCESS_TYPE.participant:
+      return {
+        pinState: CHAT_THREAD_PIN_STATE.unpinned,
+        readState: CHAT_THREAD_READ_STATE.read,
+      };
+    default:
+      access satisfies never;
+      return panic("Unhandled chat thread access");
+  }
+};
 
 const THREAD_LIST_PROJECTION = {
   createdAt: chatThreads.createdAt,
@@ -207,6 +242,22 @@ type ListCursor = NonNullable<
   ReturnType<typeof chatThreadListCursorCodec.decode>
 >;
 type ListedRow = { id: SafeId<"chatThread">; updatedAtCursor: string };
+
+const compareText = (left: string, right: string) => {
+  if (left === right) {
+    return 0;
+  }
+  return left < right ? -1 : 1;
+};
+
+/**
+ * The list's order, `updated_at DESC, id DESC`, over rows read from separate
+ * streams. The cursor value is the fixed-width UTC microsecond text and ids
+ * are lowercase UUID text, so text order is the database's order.
+ */
+const newestListedFirst = (left: ListedRow, right: ListedRow) =>
+  compareText(right.updatedAtCursor, left.updatedAtCursor) ||
+  compareText(right.id, left.id);
 
 type ReadListPageOptions<Row extends ListedRow> = {
   cursor: ListCursor | null;
@@ -353,9 +404,12 @@ export const createGetThreads = ({
         );
       }
 
+      const reader = {
+        organizationId: session.activeOrganizationId,
+        userId: user.id,
+      };
       const conditions: SQL[] = [
         eq(chatThreads.organizationId, session.activeOrganizationId),
-        eq(chatThreads.userId, user.id),
         sql`(
         ${chatThreads.workspaceId} IS NULL
         OR ${workspacesTable.status} <> 'deleting'
@@ -373,13 +427,19 @@ export const createGetThreads = ({
       if (scope.scope === "workspace") {
         conditions.push(eq(chatThreads.workspaceId, scope.workspaceId));
       }
+      // The caller's own threads and the threads shared with them are read
+      // as two keyset-ordered streams and merged, so each stays on its own
+      // index instead of one OR that defeats both. Pins are the owner's own
+      // reader state, so a shared thread is never pinned for its reader.
+      const ownedConditions: SQL[] = [eq(chatThreads.userId, user.id)];
       if (query.pinState !== undefined) {
-        conditions.push(
+        ownedConditions.push(
           query.pinState === CHAT_THREAD_PIN_STATE.pinned
             ? isNotNull(chatThreads.pinnedAt)
             : isNull(chatThreads.pinnedAt),
         );
       }
+      const readsShared = query.pinState !== CHAT_THREAD_PIN_STATE.pinned;
       const search = query.search?.trim();
       const searchPattern = search ? `%${escapeLike(search)}%` : null;
       // Membership-mode RLS filters workspace-scoped threads and verifies every
@@ -421,10 +481,14 @@ export const createGetThreads = ({
               ? undefined
               : or(ilike(chatThreads.title, searchPattern), matterMatch);
 
-          const readBatch = async (after: typeof cursor) => {
+          const readStream = async (
+            after: typeof cursor,
+            streamCondition: SQL,
+          ) => {
             let listQuery = tx
               .select({
                 ...THREAD_LIST_PROJECTION,
+                ...chatThreadAccessColumns(reader),
                 matterMatched: matterMatch,
                 unread: UNREAD_BESIDE_LATEST_ANSWER,
               })
@@ -450,9 +514,27 @@ export const createGetThreads = ({
                     idColumn: chatThreads.id,
                   });
             return await listQuery
-              .where(and(...conditions, searchCondition, keyset))
+              .where(
+                and(...conditions, streamCondition, searchCondition, keyset),
+              )
               .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id))
               .limit(limit + 1);
+          };
+
+          // Both streams resume after the same cursor, so the first
+          // `limit + 1` rows of their merge are exactly the next rows of the
+          // combined list.
+          const readBatch = async (after: typeof cursor) => {
+            const owned = await readStream(
+              after,
+              and(...ownedConditions) ?? sql`false`,
+            );
+            const shared = readsShared
+              ? await readStream(after, sharedWithReaderPredicate(reader))
+              : [];
+            return [...owned, ...shared]
+              .toSorted(newestListedFirst)
+              .slice(0, limit + 1);
           };
 
           // A withdrawn title is masked when listed, so its stored text cannot
@@ -505,12 +587,14 @@ export const createGetThreads = ({
             : CHAT_THREAD_ORIGIN.fork;
         const context = contexts.get(thread.id) ?? EMPTY_CHAT_THREAD_CONTEXT;
         const decision = decisionOf(thread.subjectDecisionId);
+        const access = chatThreadAccessOf(thread, user.id);
         const item = {
+          access,
           context,
           decision,
           id: thread.id,
           origin,
-          ...readerStatesOf(thread),
+          ...readerStatesOf(thread, access),
           title: withdrawal.thread(thread).title,
           createdAt: thread.createdAt,
           updatedAt: thread.updatedAt,

@@ -24,6 +24,7 @@
     "caseLaw.refreshSitemapShards",
     "caseLaw.refreshSourceArrivals",
     "caseLaw.reportFreshness",
+    "caseLaw.seedCalendarCounts",
     "caseLaw.seedPopulationCounts",
     "chat.compactThreads",
     "chat.purgeSecrets",

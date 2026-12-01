@@ -256,6 +256,8 @@ describe("activity contract", () => {
       latestDate: "2026-03-10",
       deletionStatus: "available",
       persistence: "encrypted",
+      recordingStatus: "recording",
+      stoppedReason: null,
       retention: "month",
       excludedApps: [],
       otherAccountHistoryDays: 0,
@@ -271,6 +273,22 @@ describe("activity contract", () => {
       sourceAppVisuals: [],
     };
     expect(isActivitySettingsSnapshot(settings)).toBe(true);
+    const pause = { type: "timed", resumeAt: "2026-03-10T12:15:00Z" };
+    expect(isActivitySettingsSnapshot({ ...settings, pause })).toBe(false);
+    expect(
+      isActivitySettingsSnapshot({
+        ...settings,
+        pause,
+        recordingStatus: "paused",
+      }),
+    ).toBe(true);
+    expect(
+      isActivitySettingsSnapshot({
+        ...settings,
+        pause: { ...pause, resumeAt: "invalid" },
+        recordingStatus: "paused",
+      }),
+    ).toBe(false);
     expect(isActivitySettingsSnapshot({ ...settings, apps: undefined })).toBe(
       false,
     );

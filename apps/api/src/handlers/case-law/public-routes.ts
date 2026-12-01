@@ -41,6 +41,8 @@ import {
   searchPhrasingClass,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
 import {
+  searchDecisionFacetsBodySchema,
+  searchDecisionFacetsResponseSchema,
   searchDecisionsBodySchema,
   searchDecisionsResponseSchema,
 } from "@/api/handlers/case-law/decisions/search-schema";
@@ -511,6 +513,47 @@ const searchDecisions = createSafeBoundedPublicHandler(
   },
 );
 
+/**
+ * A search's description without its page: the facets and the total its
+ * first page answers when it names the same facets, from the same reads and
+ * the same cache. A reader asks it beside the page, so the hits are drawn
+ * without waiting for the counts over the whole result set.
+ */
+const searchDecisionFacets = createSafeBoundedPublicHandler(
+  {
+    contract: "patch",
+    accountAccess: ACCOUNT_ACCESS.sandbox,
+    mcp: { type: "internal", reason: "search_ui" },
+    cache: { kind: "none" },
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Reads the public corpus's counts for one search; writes nothing.",
+    },
+    body: searchDecisionFacetsBodySchema,
+    response: searchDecisionFacetsResponseSchema,
+  },
+  async function* ({ body, request }) {
+    const answer = yield* Result.await(
+      Result.tryPromise(
+        async () =>
+          await searchDecisionsHandler({
+            body: { ...body, describeOnly: true },
+            caseLawDb: caseLawPublicReadDb,
+            observer: "unobserved",
+            signal: request.signal,
+          }),
+      ),
+    );
+    // A refusal passes through as it is; a page gives up its description.
+    return Result.ok(
+      "hits" in answer
+        ? { facets: answer.facets, total: answer.total }
+        : answer,
+    );
+  },
+);
+
 const listSitemapShardDecisions = createSafeBoundedPublicHandler(
   {
     effect: "unverified",
@@ -592,6 +635,7 @@ export const publicCaseLawRoute = routes(
     "/browse/calendar": { GET: readBrowseCalendar },
     "/decisions": { GET: listDecisions },
     "/decisions/facets": { GET: listDecisionFacets },
+    "/decisions/search/facets": { POST: searchDecisionFacets },
     "/decisions/filter-validation": { GET: validateDecisionFilters },
     "/decisions/status": { GET: readCaseLawCorpusStatus },
     "/decisions/latest": { GET: listLatestDecisions },

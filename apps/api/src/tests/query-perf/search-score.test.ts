@@ -250,7 +250,8 @@ describe.skipIf(!enabled)("search scorecard on PostgreSQL", () => {
           });
           await deadline.run(
             "seed",
-            async () => await seedRequestWorkCorpus(db),
+            async () =>
+              await seedRequestWorkCorpus(db, { languageAlternates: true }),
           );
           const engine = installSearchScoreEngine();
           const options = { database: measuring, processDatabase, engine };

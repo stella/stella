@@ -7,6 +7,7 @@ import { SearchXIcon } from "@stll/ui/icons";
 import { SearchField } from "@stll/ui/search-field";
 
 import { AssistantSetup } from "@/components/assistant-setup";
+import { DesktopConnectionGroup } from "@/features/desktop/desktop-connection-card";
 import { externalApiOrigin } from "@/lib/api-origins";
 import { ConnectionsPageShell } from "@/routes/_protected.settings/-account.connections.pending";
 import {
@@ -60,6 +61,7 @@ export function ConnectionsPage() {
         <SharepointGroup access={sharepoint.access} state={sharepoint.state} />
       )}
       {showApps && <AppsGroup apps={apps} />}
+      {!isSearching && <DesktopConnectionGroup />}
       {!isSearching && <BrowserExtensionGroup />}
       {showSites && <BrowserSitesGroup sites={sites} />}
       {!isSearching && <ClientSetupGroups apiOrigin={externalApiOrigin()} />}
