@@ -2,66 +2,17 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import {
-  type FrozenRestorationManifestEntry,
   planDecisionBodyRestoration,
-  restorationDigest,
   restorationManifestSchema,
-  type RestorationObservation,
-  type RestorationPlanReader,
 } from "@/api/scripts/decision-body-restoration-plan";
-
-const rootId = "00000000-0000-4000-8000-000000000001";
-const companionId = "00000000-0000-4000-8000-000000000002";
-const holderId = "00000000-0000-4000-8000-000000000003";
-const entry: FrozenRestorationManifestEntry = {
-  decisionId: rootId,
-  expectedContentHash: "a".repeat(64),
-  publisher: {
-    sourceId: "00000000-0000-4000-8000-000000000004",
-    sourceDocumentId: "publisher-document",
-    sourceRawS3Key: "raw/own.json",
-    documentUrl: "https://example.org/own.pdf",
-    courtId: "court-one",
-    caseNumber: "1/2024",
-    language: "sk",
-  },
-  classification: {
-    type: "clear-conflict",
-    evidenceSha256: "b".repeat(64),
-    openingSha256: restorationDigest("Opening ".repeat(100).slice(0, 190)),
-    attachedCourtId: "court-two",
-    recordCourtId: "court-one",
-    recordDocket: "1/2024",
-  },
-};
-const observation = (id: string): RestorationObservation => ({
-  id,
-  identity: {
-    ...entry.publisher,
-    courtId: id === companionId ? "court-two" : "court-one",
-  },
-  adapterKey: "sk-courts",
-  contentHash: entry.expectedContentHash,
-  rowFingerprint: id,
-  pointers: [`objects/${id}`, null, null],
-  uploadPointers: [],
-  payloadAddressPresent: true,
-  counts: { outgoingCitations: 2, provisionRows: 3 },
-  hasAnalysis: true,
-  published: true,
-  provisionState: { generation: "3" },
-});
-const reader = (
-  overrides: Partial<RestorationPlanReader> = {},
-): RestorationPlanReader => ({
-  observe: async (id) => observation(id),
-  companions: async () => [companionId],
-  holders: async () => [holderId],
-  text: async () => "Opening ".repeat(100),
-  pointerKind: () => "object",
-  requestIntervalMs: 500,
-  ...overrides,
-});
+import {
+  companionId,
+  entry,
+  holderId,
+  observation,
+  reader,
+  rootId,
+} from "@/api/tests/fixtures/decision-body-restoration";
 
 describe("bounded body restoration plan", () => {
   test("rejects duplicate ids, unconfirmed classifications and extra apply inputs", () => {
@@ -81,17 +32,16 @@ describe("bounded body restoration plan", () => {
         .success,
     ).toBe(false);
   });
-  test("plan reads a missing hash and publisher identity, then freezes them for review", async () => {
-    const result = await planDecisionBodyRestoration(
-      { ...entry, expectedContentHash: null, publisher: null },
-      reader(),
-    );
-    expect(result.outcome).toBe("requires-companion-body-review");
-    if (!("entry" in result)) {
-      return;
-    }
-    expect(result.entry.expectedContentHash).toBe(entry.expectedContentHash);
-    expect(result.contentHashSource).toBe("observed-at-plan");
+  test("a classified candidate requires the frozen hash and publisher identity", () => {
+    expect(
+      v.safeParse(restorationManifestSchema, [
+        { ...entry, expectedContentHash: null },
+      ]).success,
+    ).toBe(false);
+    expect(
+      v.safeParse(restorationManifestSchema, [{ ...entry, publisher: null }])
+        .success,
+    ).toBe(false);
   });
   test("a stale hash reads no body or companion", async () => {
     let extraReads = 0;

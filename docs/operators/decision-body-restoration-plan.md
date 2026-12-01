@@ -2,7 +2,7 @@
 
 This command prepares a finite private report for an explicit list of decisions.
 It has no apply mode, production writes, publisher client or maintenance lease.
-Every database transaction comes through `openCaseLawReadOnlySession`.
+Every database transaction comes through `openCaseLawNonCoordinatingReadOnlySession`: READ ONLY is set first on raw pools, without a schema or maintenance advisory lane. It is for short diagnostics, not writes or migration-consistent snapshots.
 
 ```sh
 bun run apps/api/src/scripts/plan-decision-body-restoration.ts \
@@ -11,14 +11,15 @@ bun run apps/api/src/scripts/plan-decision-body-restoration.ts \
 
 Use the normal API runtime environment and a read-only database role. The output
 directory must not exist; it is created with mode0700, and receipt files use
-mode0600 and exclusive creation. Keep all inputs and outputs private. A failure
+mode0600 and exclusive creation. Input manifests and output destinations are checked by resolved real paths and repository ancestry (including worktree Git files, bare repositories and parent symlinks); paths inside a repository are refused before any artifact or database reader is created. Keep all inputs and outputs private. A failure
 leaves partial receipts without a completed summary; it does not authorize an
 apply. Use a new directory when repeating a plan.
 
 The JSON input is an array of at most1000 unique entries (at most4MiB). Each entry
-has `decisionId`; optional `expectedContentHash` and `publisher` fields freeze
+has `decisionId`, REQUIRED `expectedContentHash` and `publisher` fields freezing
 `sourceId`, `sourceDocumentId`, `sourceRawS3Key`, `documentUrl`, `courtId`,
-`caseNumber`, and `language`. When absent/null, plan reads and freezes both in its receipt; a future apply must use the reviewed frozen values. `classification` includes the original `recordCourtId`/`recordDocket` (checked against the current row) and `type: "clear-conflict"`,
+`caseNumber`, and `language`. Missing values are refused; current values are
+never substituted for census evidence. `classification` includes the original `recordCourtId`/`recordDocket` (checked against the current row) and `type: "clear-conflict"`,
 `attachedCourtId`, `evidenceSha256` (the independent classification receipt's
 digest), and `openingSha256` (SHA256 of the UTF-8 first190 Unicode code points
 of the text classified). The latter must match the current authoritative text.

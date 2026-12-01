@@ -20,8 +20,8 @@ export const restorationManifestSchema = v.pipe(
   v.array(
     v.strictObject({
       decisionId: uuid,
-      expectedContentHash: v.optional(v.nullable(digest)),
-      publisher: v.optional(v.nullable(restorationIdentitySchema)),
+      expectedContentHash: digest,
+      publisher: restorationIdentitySchema,
       classification: v.strictObject({
         type: v.literal("clear-conflict"),
         evidenceSha256: digest,
@@ -116,14 +116,13 @@ type PlanAdmission =
       type: "admitted";
       entry: FrozenRestorationManifestEntry;
       observed: RestorationObservation;
-      contentHashSource: "observed-at-plan" | "manifest";
+      contentHashSource: "manifest";
     }
   | {
       type:
         | "missing"
         | "hash-changed"
         | "identity-changed"
-        | "body-hash-absent"
         | "classification-record-changed";
     };
 
@@ -135,21 +134,11 @@ const admitPlanObservation = (
     return { type: "missing" };
   }
   const expectedHash = input.expectedContentHash;
-  if (
-    expectedHash !== undefined &&
-    expectedHash !== null &&
-    observed.contentHash !== expectedHash
-  ) {
+  if (observed.contentHash !== expectedHash) {
     return { type: "hash-changed" };
   }
   const identity = observed.identity;
-  const expectedIdentity = input.publisher;
-  if (
-    identity === null ||
-    (expectedIdentity !== undefined &&
-      expectedIdentity !== null &&
-      !identityMatches(identity, expectedIdentity))
-  ) {
+  if (identity === null || !identityMatches(identity, input.publisher)) {
     return { type: "identity-changed" };
   }
   if (
@@ -158,21 +147,11 @@ const admitPlanObservation = (
   ) {
     return { type: "classification-record-changed" };
   }
-  if (observed.contentHash === null) {
-    return { type: "body-hash-absent" };
-  }
   return {
     type: "admitted",
     observed,
-    entry: {
-      ...input,
-      publisher: identity,
-      expectedContentHash: observed.contentHash,
-    },
-    contentHashSource:
-      expectedHash === undefined || expectedHash === null
-        ? "observed-at-plan"
-        : "manifest",
+    entry: input,
+    contentHashSource: "manifest",
   };
 };
 

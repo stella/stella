@@ -777,3 +777,62 @@ export const openCaseLawReadOnlySession = async ({
   handles,
 }: ReadOnlySessionOptions = {}): Promise<CaseLawScriptHandles> =>
   readOnlyHandles(handles ?? (await loadWriteHandles()));
+
+type NonCoordinatingReadPools = {
+  root: Pick<typeof rootDatabase, "transaction">;
+  ingestion: Pick<typeof rootDatabase, "transaction">;
+};
+
+/**
+ * Short plans and diagnostics that must not hold up a schema owner. Every
+ * transaction starts READ ONLY on a raw pool, without a maintenance or schema
+ * advisory lane. Never use for writes or a view that must remain consistent
+ * across a migration. Finish database reads before starting object-store I/O.
+ */
+export const openCaseLawNonCoordinatingReadOnlySession = async ({
+  rawPools,
+}: {
+  rawPools?: NonCoordinatingReadPools;
+} = {}): Promise<CaseLawScriptHandles> => {
+  const { stellaIngestion } = await import("@/api/db/rls");
+  const { withAggregateTransaction } =
+    await import("@/api/lib/db/aggregate-lock");
+  const pools =
+    rawPools ??
+    (await (async () => {
+      const { rootDb, rlsDb } = await import("@/api/db/root");
+      return { root: rootDb, ingestion: rlsDb };
+    })());
+  const rootTransaction = async <T>(
+    fn: (tx: Transaction) => Promise<T>,
+  ): Promise<T> =>
+    await withAggregateTransaction(pools.root, async (tx) => {
+      await tx.execute(sql`SET TRANSACTION READ ONLY`);
+      return await fn(tx);
+    });
+  const handles: CaseLawScriptHandles = {
+    rootDb: {
+      transaction: rootTransaction,
+      execute: async <TRow extends Record<string, unknown>>(
+        query: SQLWrapper | string,
+      ) =>
+        await rootTransaction(
+          async (tx) => await tx.execute<TRow>(query, "objects"),
+        ),
+    },
+    ingestionDb: async (fn) =>
+      await withAggregateTransaction(pools.ingestion, async (tx) => {
+        await tx.execute(sql`SET TRANSACTION READ ONLY`);
+        await tx.execute(
+          sql`SELECT set_config('role', '${sql.raw(stellaIngestion.name)}', true)`,
+        );
+        return await fn(tx);
+      }),
+  };
+  if (rawPools === undefined) {
+    const { assertDatabaseLoginPosture } =
+      await import("@/api/lib/db/assert-database-login-posture");
+    await assertDatabaseLoginPosture(handles.rootDb);
+  }
+  return handles;
+};

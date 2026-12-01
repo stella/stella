@@ -21,6 +21,7 @@ const LANE_MODULE = "@/api/lib/case-law/maintenance-lane";
 const DOORS = [
   "enterCaseLawMaintenanceLane",
   "openCaseLawReadOnlySession",
+  "openCaseLawNonCoordinatingReadOnlySession",
 ] as const;
 
 /** The handles a script must not reach for directly: the "third way". */
