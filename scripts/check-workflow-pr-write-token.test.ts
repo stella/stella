@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -117,68 +116,6 @@ ${condition}    steps:
     expect(checkWorkflowPrivilegeSource(ciFile, source(""))).not.toHaveLength(
       0,
     );
-  });
-  test("the service image mirror exemption holds only for its reviewed shape", () => {
-    const file = ".github/workflows/mirror-ci-service-images.yml";
-    const source = readFileSync(
-      path.resolve(import.meta.dirname, "..", file),
-      "utf-8",
-    );
-    expect(checkWorkflowPrivilegeSource(file, source)).toEqual([]);
-    const mutations: [string, string][] = [
-      // A fork's run would be admitted.
-      [
-        "\n      && github.event.workflow_run.head_repository.full_name == github.repository))",
-        "))",
-      ],
-      // Any triggering event would be admitted.
-      ["\n      && github.event.workflow_run.event == 'pull_request'", ""],
-      // A wider token.
-      [
-        "      contents: read\n      packages: write",
-        "      contents: write\n      packages: write",
-      ],
-      // A repository secret.
-      [
-        `          GHCR_TOKEN: \${{ github.token }}`,
-        `          GHCR_TOKEN: \${{ secrets.GHCR_TOKEN }}`,
-      ],
-    ];
-    for (const [from, to] of mutations) {
-      expect(source, from).toContain(from);
-      expect(
-        checkWorkflowPrivilegeSource(
-          file,
-          // The writer is the last job; admission repeats its condition.
-          `${source.slice(0, source.lastIndexOf(from))}${to}${source.slice(source.lastIndexOf(from) + from.length)}`,
-        ),
-        from,
-      ).not.toHaveLength(0);
-    }
-    // Under workflow_run a head checkout is the same finding class as the
-    // write token this exemption covers, so the shape is asserted directly:
-    // every checkout uses the default revision of this repository.
-    const parsed: unknown = Bun.YAML.parse(source);
-    const steps =
-      typeof parsed === "object" &&
-      parsed !== null &&
-      "jobs" in parsed &&
-      typeof parsed.jobs === "object" &&
-      parsed.jobs !== null &&
-      "mirror" in parsed.jobs &&
-      typeof parsed.jobs.mirror === "object" &&
-      parsed.jobs.mirror !== null &&
-      "steps" in parsed.jobs.mirror &&
-      Array.isArray(parsed.jobs.mirror.steps)
-        ? parsed.jobs.mirror.steps
-        : [];
-    const checkouts = steps.filter((step: unknown) =>
-      JSON.stringify(step).includes('"uses":"actions/checkout@'),
-    );
-    expect(checkouts).toHaveLength(1);
-    expect(checkouts.at(0)).toHaveProperty("with", {
-      "persist-credentials": false,
-    });
   });
   test("refuses workflow_run head tooling with write access", () => {
     expect(

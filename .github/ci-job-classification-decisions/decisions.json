@@ -439,10 +439,6 @@
     "kind": "ordinary",
     "qualifier": "Removes held pull requests from the merge queue on label and reopen events using a pull-request write token."
   },
-  "candidate:.github/workflows/mirror-ci-service-images.yml/admit": {
-    "kind": "support",
-    "qualifier": "Prerequisites follow the workflow's execution conditions."
-  },
   "candidate:.github/workflows/mirror-ci-service-images.yml/mirror": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."

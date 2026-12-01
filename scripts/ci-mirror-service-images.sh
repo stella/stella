@@ -7,7 +7,8 @@ output=${1:?Usage: ci-mirror-service-images.sh <output-directory> [inventory.jso
 inventory=${2:-}
 mkdir -p "$output"
 # Validate before publishing anything; avoid process substitution hiding failure.
-# An explicit inventory is a branch's pin list, mirrored before it merges.
+# An explicit inventory is a branch's pin list, mirrored before it is queued:
+# only its new digests of names and repositories main already mirrors.
 bun "$repo/scripts/ci-service-images.ts" --list ${inventory:+"$inventory"} > "$output/sources.tsv"
 
 # Compressed bytes of every platform image, attestations included. Only a
@@ -53,7 +54,7 @@ image_bytes() {
 }
 
 if [[ -n "$inventory" ]]; then
-  # An unreviewed pin list is bounded in size before anything is copied.
+  # A branch's pin list is bounded in size before anything is copied.
   max_bytes=${CI_MIRROR_MAX_NEW_BYTES:-17179869184}
   if [[ ! "$max_bytes" =~ ^[0-9]{1,15}$ ]]; then
     printf 'CI_MIRROR_MAX_NEW_BYTES must be a whole number of bytes\n' >&2
@@ -77,12 +78,6 @@ printf 'source\treference\n' > "$output/digests.tsv"
 while IFS=$'\t' read -r source name; do
   tagged=${source%@*}
   tag=${tagged##*:}
-  if [[ -n "$inventory" ]]; then
-    # Unreviewed copies get a tag derived from their digest, so they never
-    # move a tag another pin or a reader uses.
-    digest=${source##*@}
-    tag=${digest/:/-}
-  fi
   target="ghcr.io/stella/ci-mirror/$name:$tag"
   source_digest=$(crane digest "$source")
   if [[ ! "$source_digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then

@@ -277,46 +277,15 @@ const annotation = (text: string) =>
   text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
 
 /**
- * Merge groups and pull requests from this repository use the CI mirror or
- * fail: every shard falling back at once is what exhausts the upstream pull
- * limit. Only a fork pull request, which cannot read the mirror, falls back.
+ * A merge group uses the CI mirror or fails: every shard falling back at once
+ * is what exhausts the upstream pull limit. Pull request and other runs warn
+ * and fall back to the pinned upstream image.
  */
-export const mirrorRequired = ({
-  eventName,
-  repository,
-  event,
-}: {
-  eventName: string | undefined;
-  repository: string | undefined;
-  event: unknown;
-}) => {
-  if (eventName === "merge_group") {
-    return true;
-  }
-  if (eventName !== "pull_request") {
-    return false;
-  }
-  const head =
-    typeof event === "object" &&
-    event !== null &&
-    "pull_request" in event &&
-    typeof event.pull_request === "object" &&
-    event.pull_request !== null &&
-    "head" in event.pull_request &&
-    typeof event.pull_request.head === "object" &&
-    event.pull_request.head !== null &&
-    "repo" in event.pull_request.head &&
-    typeof event.pull_request.head.repo === "object" &&
-    event.pull_request.head.repo !== null &&
-    "full_name" in event.pull_request.head.repo
-      ? event.pull_request.head.repo.full_name
-      : undefined;
-  // Without a readable head repository the run is not proven to be a fork.
-  return typeof head !== "string" || head === repository;
-};
+export const mirrorRequired = (eventName: string | undefined) =>
+  eventName === "merge_group";
 
 const PIN_CHANGE_HINT =
-  'A pull request that changes scripts/ci-service-images.json publishes its new pins in its "Mirror CI service images" run: check that run, then run this again.';
+  "A pull request that changes scripts/ci-service-images.json is mirrored before it is queued. A maintainer runs: gh workflow run mirror-ci-service-images.yml -R stella/stella --ref main -f pins-ref=<pull request branch> and queues the pull request again once that run succeeds.";
 
 export const mirrorFallback = ({
   reference,
@@ -372,23 +341,24 @@ export const disabledMirror = ({
         )}`,
       };
 
-/** Limits on a pin list that has not been reviewed yet. */
-export const PULL_REQUEST_PIN_LIMITS = {
+/** Limits on a branch's pin list mirrored before it is queued. */
+export const BRANCH_PIN_LIMITS = {
   bytes: 64 * 1024,
   entries: 64,
   newPins: 4,
 };
 
 /**
- * The new pins a pull request (or a dispatched branch) may publish before it
- * is merged. main's own list is the allowlist: each mirror name keeps the
- * upstream repository it has on main, so a new image family or another
- * registry must merge through review first and is then mirrored on push.
+ * The new pins a dispatched mirror run may copy from a branch's pin list
+ * before the branch is queued. main's own list is the allowlist: each mirror
+ * name keeps the upstream repository it has on main, and a repository main
+ * mirrors keeps its names. A new image family is not copied: its merge group
+ * pulls it from upstream (newImageFamily) and the push trigger mirrors it.
  */
-export const pullRequestPins = (
+export const branchPins = (
   text: string,
   main: readonly MirrorImage[],
-  limits = PULL_REQUEST_PIN_LIMITS,
+  limits = BRANCH_PIN_LIMITS,
 ): { images: MirrorImage[]; problems: string[] } => {
   const refuse = (problem: string) => ({ images: [], problems: [problem] });
   if (new TextEncoder().encode(text).length > limits.bytes) {
@@ -419,8 +389,8 @@ export const pullRequestPins = (
   const reviewed = new Set(main.map(({ source }) => source));
   const baseNames = new Set(main.map(({ name }) => name));
   // A new image family (a name and a repository main has neither of) is not
-  // mirrored before review: its pull request pulls it from upstream, and the
-  // push trigger mirrors it once it is merged.
+  // mirrored before review: its pull request and merge group pull it from
+  // upstream (newImageFamily), and the push trigger mirrors it once merged.
   const added = images.filter(
     ({ source, name }) => !reviewed.has(source) && baseNames.has(name),
   );
@@ -432,26 +402,6 @@ export const pullRequestPins = (
   return problems.length > 0
     ? { images: [], problems }
     : { images: added, problems };
-};
-
-/**
- * A fork's pull request cannot publish to the mirror, so a pin change it
- * makes would pass its own CI from upstream and then fail its merge group,
- * which requires the mirror. It fails its own inventory check instead.
- */
-export const forkPinChange = (
-  head: readonly MirrorImage[],
-  base: readonly MirrorImage[] | undefined,
-) => {
-  const entries = (images: readonly MirrorImage[]) =>
-    images
-      .map(({ name, source }) => `${name}\t${source}`)
-      .toSorted()
-      .join("\n");
-  if (base !== undefined && entries(head) === entries(base)) {
-    return undefined;
-  }
-  return "A pull request from a fork cannot change scripts/ci-service-images.json: its digests must be in the CI mirror before it can be queued. A maintainer pushes the change to a branch of this repository, whose mirror run publishes them, and opens the pull request from there.";
 };
 
 /**
@@ -495,34 +445,6 @@ export const mappingProblems = (
   }
   return problems;
 };
-
-// A pull request that adds a pin starts its mirror run beside its CI. The
-// planner waits a bounded time for such a digest; a pin the base branch
-// already had does not wait, since the base's mirror runs published it.
-export const waitForNewPin = async (
-  lookup: () => Promise<MirrorLookup>,
-  wait: (milliseconds: number) => Promise<void>,
-  budgetMilliseconds: number,
-  intervalMilliseconds = 20_000,
-) => {
-  let result = await lookup();
-  for (
-    let waited = 0;
-    result.state === "absent" && waited < budgetMilliseconds;
-    waited += intervalMilliseconds
-  ) {
-    await wait(intervalMilliseconds);
-    result = await lookup();
-  }
-  return result;
-};
-
-export const isNewPin = (
-  reference: string,
-  base: readonly MirrorImage[] | undefined,
-) =>
-  base !== undefined &&
-  !base.some((image) => mirrorImageReference(image) === reference);
 
 /**
  * An image a pull request introduces, under a name and from an upstream
@@ -632,21 +554,6 @@ const readBase = () => (baseInventory ??= readBaseInventory());
 const imageFor = (mirror: string) =>
   mirrorImages.find((image) => mirrorImageReference(image) === mirror);
 
-const newPinWaitMilliseconds = async (reference: string) => {
-  const seconds = Number(process.env["CI_MIRROR_NEW_PIN_WAIT_SECONDS"] ?? 0);
-  if (!Number.isInteger(seconds) || seconds <= 0) {
-    return 0;
-  }
-  const base = await readBase();
-  const image = imageFor(reference);
-  // A new image family is never mirrored before merge: nothing to wait for.
-  return isNewPin(reference, base) &&
-    image !== undefined &&
-    !newImageFamily(image, base)
-    ? seconds * 1000
-    : 0;
-};
-
 /** Whether this run may pull this image from upstream when the mirror fails. */
 const fallbackAllowed = async (mirror: string) => {
   if (!required) {
@@ -685,31 +592,10 @@ const readEvent = (): unknown => {
   }
 };
 
-const required = mirrorRequired({
-  eventName: process.env["GITHUB_EVENT_NAME"],
-  repository: process.env["GITHUB_REPOSITORY"],
-  event: readEvent(),
-});
+const required = mirrorRequired(process.env["GITHUB_EVENT_NAME"]);
 
 const mirrorAvailable = async (reference: string) => {
-  const budget = await newPinWaitMilliseconds(reference);
-  const lookup = await waitForNewPin(
-    async () => {
-      const result = await inspectMirror(
-        reference,
-        inspectWithDocker,
-        Bun.sleep,
-      );
-      if (result.state === "absent" && budget > 0) {
-        process.stderr.write(
-          `Waiting for this pull request's mirror run to publish ${reference}\n`,
-        );
-      }
-      return result;
-    },
-    Bun.sleep,
-    budget,
-  );
+  const lookup = await inspectMirror(reference, inspectWithDocker, Bun.sleep);
   if (lookup.state === "available") {
     return true;
   }
@@ -1029,7 +915,7 @@ if (import.meta.main) {
   } else if (mode === "--list" && args.at(1) !== undefined) {
     // An unreviewed pin list: main's list is the allowlist and the limits
     // bound one run. Only the digests main does not have are listed.
-    const { images, problems } = pullRequestPins(
+    const { images, problems } = branchPins(
       await Bun.file(args.at(1) ?? "").text(),
       mirrorImages,
     );
@@ -1049,12 +935,6 @@ if (import.meta.main) {
       mirrorImages,
     );
     problems.push(...compareCiMirrorReferences(references, mirrorImages));
-    if (process.env["GITHUB_EVENT_NAME"] === "pull_request" && !required) {
-      const problem = forkPinChange(mirrorImages, await readBase());
-      if (problem !== undefined) {
-        problems.push(problem);
-      }
-    }
     if (mode !== "--list") {
       const tracked = Bun.spawn(["git", "ls-files", "-z"], {
         cwd: root,

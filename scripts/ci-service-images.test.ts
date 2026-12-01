@@ -14,6 +14,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  BRANCH_PIN_LIMITS,
+  branchPins,
   collectImageReferences,
   compareCiMirrorReferences,
   compareMirrorImages,
@@ -22,19 +24,14 @@ import {
   disabledMirror,
   dockerfileImages,
   eventBaseSha,
-  forkPinChange,
   inspectMirror,
-  isNewPin,
   mirrorFallback,
   mirrorImageReference,
   mirrorRequired,
   newImageFamily,
-  PULL_REQUEST_PIN_LIMITS,
-  pullRequestPins,
   repositoryIdentity,
   resolveImageReference,
   validateInventory,
-  waitForNewPin,
 } from "./ci-service-images";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
 
@@ -362,28 +359,7 @@ describe("CI image publishing boundary", () => {
     );
   });
 
-  test("marks a pin-change pull request without privileges", () => {
-    const marker: unknown = Bun.YAML.parse(
-      readFileSync(
-        path.join(
-          import.meta.dir,
-          "../.github/workflows/service-image-pin-change.yml",
-        ),
-        "utf-8",
-      ),
-    );
-    expect(marker).toEqual(
-      expect.objectContaining({
-        name: "Service image pin change",
-        on: { pull_request: { paths: ["scripts/ci-service-images.json"] } },
-        permissions: {},
-      }),
-    );
-    expect(JSON.stringify(marker)).not.toContain("secrets.");
-    expect(JSON.stringify(marker)).not.toContain('"permissions":{"');
-  });
-
-  test("publishes only through manual, scheduled or merged pin-change runs with narrowly scoped job permissions", () => {
+  test("publishes only through manual, scheduled or merged pin-change runs on main, never from a pull request", () => {
     const workflow: unknown = Bun.YAML.parse(
       readFileSync(
         path.join(
@@ -394,6 +370,8 @@ describe("CI image publishing boundary", () => {
       ),
     );
 
+    // No pull request, pull_request_target or workflow_run trigger: nothing
+    // a pull request or a fork does starts this job.
     expect(workflow).toEqual(
       expect.objectContaining({
         on: {
@@ -410,77 +388,38 @@ describe("CI image publishing boundary", () => {
             branches: ["main"],
             paths: ["scripts/ci-service-images.json"],
           },
-          workflow_run: {
-            workflows: ["Service image pin change"],
-            types: ["requested"],
-          },
         },
         permissions: {},
-        jobs: expect.objectContaining({
+        jobs: {
           mirror: expect.objectContaining({
             permissions: { contents: "read", packages: "write" },
           }),
-        }),
+        },
       }),
     );
-    // No run shares a workflow-level group with a pull request run, so a
-    // fork's run cannot replace or cancel it before admission rejects it.
-    expect(workflow).toHaveProperty("concurrency", {
-      group: `\${{ github.workflow }}-\${{ github.event_name == 'workflow_run' && format('run-{0}', github.run_id) || github.ref }}`,
-      "cancel-in-progress": false,
-    });
-    // Only the admitted writer coalesces, on the key admission names.
-    expect(workflow).toHaveProperty("jobs.mirror.needs", "admit");
-    expect(workflow).toHaveProperty("jobs.mirror.concurrency", {
-      group: `mirror-ci-service-images-\${{ needs.admit.outputs.key }}`,
-      "cancel-in-progress": `\${{ github.event_name == 'workflow_run' }}`,
-    });
-    expect(workflow).toHaveProperty("jobs.admit.permissions", {});
-    expect(JSON.stringify(record(workflow, "jobs", "admit"))).not.toContain(
-      "actions/checkout",
-    );
-    expect(record(workflow, "jobs", "admit")["if"]).toBe(
-      record(workflow, "jobs", "mirror")["if"],
-    );
-    // A branch's or pull request's pins are data for main's code: dispatch
-    // stays main-only, fork pull requests never run the job, and the branch
-    // name or head SHA reaches the shell only through the environment.
+    // Dispatch runs main's code only; the branch name reaches the shell only
+    // through the environment.
     expect(workflow).toHaveProperty(
       "jobs.mirror.if",
       expect.stringContaining(
-        "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+        "github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'",
       ),
     );
-    expect(workflow).toHaveProperty(
-      "jobs.mirror.if",
-      expect.stringContaining(
-        "github.event.workflow_run.head_repository.full_name == github.repository",
-      ),
-    );
-    const steps: unknown =
-      typeof workflow === "object" &&
-      workflow !== null &&
-      "jobs" in workflow &&
-      typeof workflow.jobs === "object" &&
-      workflow.jobs !== null &&
-      "mirror" in workflow.jobs &&
-      typeof workflow.jobs.mirror === "object" &&
-      workflow.jobs.mirror !== null &&
-      "steps" in workflow.jobs.mirror
-        ? workflow.jobs.mirror.steps
-        : undefined;
+    const steps = record(workflow, "jobs", "mirror")["steps"];
     expect(steps).toContainEqual({
       name: "Checkout",
       uses: expect.stringMatching(/^actions\/checkout@[0-9a-f]{40}$/u),
       with: { "persist-credentials": false },
     });
+    expect(
+      (Array.isArray(steps) ? steps : []).filter((step: unknown) =>
+        JSON.stringify(step).includes('"uses":"actions/checkout@'),
+      ),
+    ).toHaveLength(1);
     expect(steps).toContainEqual(
       expect.objectContaining({
         id: "pins",
-        env: {
-          PINS_REF: `\${{ inputs.pins-ref }}`,
-          PINS_SHA: `\${{ github.event.workflow_run.head_sha }}`,
-        },
+        env: { PINS_REF: `\${{ inputs.pins-ref }}` },
         run: expect.not.stringContaining("${{"),
       }),
     );
@@ -501,106 +440,7 @@ const record = (value: unknown, ...keys: string[]) => {
   return current as Record<string, unknown>;
 };
 
-describe("mirror admission", () => {
-  const workflow: unknown = Bun.YAML.parse(
-    readFileSync(
-      path.join(
-        import.meta.dir,
-        "../.github/workflows/mirror-ci-service-images.yml",
-      ),
-      "utf-8",
-    ),
-  );
-  const steps = record(workflow, "jobs", "admit")["steps"];
-  const script = Array.isArray(steps)
-    ? (steps as { id?: string; run?: string }[]).find(
-        (step) => step.id === "key",
-      )?.run
-    : undefined;
-  const sha = "a".repeat(40);
-  const pullRequest = (number: number, head = 1, base = 1) => ({
-    number,
-    head: { repo: { id: head } },
-    base: { repo: { id: base } },
-  });
-  const admit = (eventName: string, event: unknown) => {
-    if (script === undefined) {
-      throw new TypeError("admission step required");
-    }
-    const root = fixture({
-      "event.json": JSON.stringify(event),
-      output: "",
-    });
-    const result = Bun.spawnSync({
-      cmd: ["bash", "-c", script],
-      env: {
-        PATH: process.env["PATH"] ?? "",
-        EVENT_NAME: eventName,
-        REPOSITORY_ID: "1",
-        RUN_ID: "77",
-        GITHUB_EVENT_PATH: path.join(root, "event.json"),
-        GITHUB_OUTPUT: path.join(root, "output"),
-      },
-    });
-    return {
-      exitCode: result.exitCode,
-      output: readFileSync(path.join(root, "output"), "utf-8"),
-    };
-  };
-  const run = (overrides: Record<string, unknown>) => ({
-    workflow_run: {
-      head_repository: { id: 1 },
-      head_sha: sha,
-      head_branch: "deps/postgres",
-      pull_requests: [pullRequest(42)],
-      ...overrides,
-    },
-  });
-
-  test("keys a pull request run on the repository id and pull request number", () => {
-    expect(admit("workflow_run", run({}))).toEqual({
-      exitCode: 0,
-      output: "key=1-pull-request-42\n",
-    });
-    // The branch name never enters the key, in any case.
-    expect(
-      admit("workflow_run", run({ head_branch: "DEPS/Postgres" })),
-    ).toEqual({ exitCode: 0, output: "key=1-pull-request-42\n" });
-  });
-
-  test("rejects a run whose head is another repository", () => {
-    const result = admit(
-      "workflow_run",
-      run({ head_repository: { id: 2 }, pull_requests: [] }),
-    );
-    expect(result.exitCode).not.toBe(0);
-    expect(result.output).toBe("");
-  });
-
-  test("gives a run without exactly one pull request a key of its own", () => {
-    for (const pullRequests of [
-      [],
-      [pullRequest(42), pullRequest(43)],
-      [pullRequest(42, 2, 1)],
-    ]) {
-      expect(
-        admit("workflow_run", run({ pull_requests: pullRequests })),
-      ).toEqual({ exitCode: 0, output: "key=1-run-77\n" });
-    }
-  });
-
-  test("rejects a malformed head commit", () => {
-    expect(admit("workflow_run", run({ head_sha: "main" })).exitCode).not.toBe(
-      0,
-    );
-  });
-
-  test("puts every run on main in one group", () => {
-    expect(admit("push", {})).toEqual({ exitCode: 0, output: "key=1-main\n" });
-  });
-});
-
-describe("reading an unreviewed pin list", () => {
+describe("reading a branch pin list", () => {
   const steps = record(
     Bun.YAML.parse(
       readFileSync(
@@ -641,8 +481,7 @@ esac
       cwd: path.join(import.meta.dir, ".."),
       env: {
         PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
-        PINS_SHA: "a".repeat(40),
-        PINS_REF: "",
+        PINS_REF: "deps/postgres",
         PIN_TYPE: type,
         PIN_SIZE: size,
         RUNNER_TEMP: root,
@@ -727,91 +566,20 @@ describe("CI mirror lookup", () => {
     expect(lookup.state).toBe("absent");
   });
 
-  test("waits a bounded time for a pin the base branch does not have", async () => {
-    const answers = ["absent", "absent", "available"] as const;
-    const waits: number[] = [];
-    const lookup = await waitForNewPin(
-      async () => ({ state: answers[waits.length] ?? "absent", detail: "" }),
-      async (milliseconds) => {
-        waits.push(milliseconds);
-      },
-      60,
-      20,
-    );
-    expect(lookup.state).toBe("available");
-    expect(waits).toEqual([20, 20]);
-
-    let calls = 0;
-    const exhausted = await waitForNewPin(
-      async () => {
-        calls += 1;
-        return { state: "absent", detail: "not found" };
-      },
-      async () => {},
-      60,
-      20,
-    );
-    expect(exhausted.state).toBe("absent");
-    expect(calls).toBe(4);
-
-    const unreachable = await waitForNewPin(
-      async () => ({ state: "unreachable", detail: "timeout" }),
-      async () => {
-        throw new TypeError("Only an absent digest waits");
-      },
-      60,
-      20,
-    );
-    expect(unreachable.state).toBe("unreachable");
-  });
-
-  test("only a pin missing from the base inventory is new", () => {
-    const image = mirrorImages.at(0);
-    if (!image) {
-      throw new TypeError("Image inventory is empty");
-    }
-    const mirrored = mirrorImageReference(image);
-    expect(isNewPin(mirrored, mirrorImages)).toBe(false);
-    expect(isNewPin(mirrored, [])).toBe(true);
-    expect(isNewPin(mirrored, undefined)).toBe(false);
-  });
-
-  test("merge groups and this repository's pull requests require the mirror", () => {
-    const repository = "stella/stella";
-    const pullRequest = (fullName: string) => ({
-      pull_request: { head: { repo: { full_name: fullName } } },
-    });
-    expect(
-      mirrorRequired({ eventName: "merge_group", repository, event: {} }),
-    ).toBe(true);
-    expect(
-      mirrorRequired({
-        eventName: "pull_request",
-        repository,
-        event: pullRequest(repository),
-      }),
-    ).toBe(true);
-    expect(
-      mirrorRequired({
-        eventName: "pull_request",
-        repository,
-        event: pullRequest("someone/stella"),
-      }),
-    ).toBe(false);
-    // An unreadable event does not prove a fork.
-    expect(
-      mirrorRequired({
-        eventName: "pull_request",
-        repository,
-        event: undefined,
-      }),
-    ).toBe(true);
-    for (const eventName of ["push", "schedule", "workflow_dispatch"]) {
-      expect(mirrorRequired({ eventName, repository, event: {} })).toBe(false);
+  test("only a merge group requires the mirror", () => {
+    expect(mirrorRequired("merge_group")).toBe(true);
+    for (const eventName of [
+      "pull_request",
+      "push",
+      "schedule",
+      "workflow_dispatch",
+      undefined,
+    ]) {
+      expect(mirrorRequired(eventName), String(eventName)).toBe(false);
     }
   });
 
-  test("a required mirror fails closed on every failure and only a fork falls back", () => {
+  test("a merge group fails closed on every failure and other runs fall back", () => {
     const absent = { state: "absent" as const, detail: "not found" };
     const unreachable = { state: "unreachable" as const, detail: "denied" };
     const missing = mirrorFallback({
@@ -821,7 +589,9 @@ describe("CI mirror lookup", () => {
     });
     expect(missing.fail).toBe(true);
     expect(missing.message).toStartWith("::error title=ci-mirror-missing::");
-    expect(missing.message).toContain('"Mirror CI service images" run');
+    expect(missing.message).toContain(
+      "gh workflow run mirror-ci-service-images.yml -R stella/stella --ref main -f pins-ref=<pull request branch>",
+    );
     const failed = mirrorFallback({
       reference,
       lookup: unreachable,
@@ -914,7 +684,7 @@ describe("pin list spelling", () => {
       expect(newImageFamily({ name: "database", source }, base), source).toBe(
         false,
       );
-      const { images, problems } = pullRequestPins(
+      const { images, problems } = branchPins(
         JSON.stringify([...base, { name: "database", source }]),
         base,
       );
@@ -924,7 +694,7 @@ describe("pin list spelling", () => {
   });
 
   test("a rename that keeps its source byte for byte is refused", () => {
-    const { images, problems } = pullRequestPins(
+    const { images, problems } = branchPins(
       JSON.stringify([{ ...base[0], name: "database" }]),
       base,
     );
@@ -971,44 +741,6 @@ describe("pin list spelling", () => {
       expect(result.stdout.toString(), args.join(" ")).toBe("");
       expect(result.stderr.toString(), args.join(" ")).toContain(
         "ci-mirror-inventory",
-      );
-    }
-  });
-});
-
-describe("fork pull requests", () => {
-  const base = [
-    {
-      source: `docker.io/library/postgres:18@sha256:${"1".repeat(64)}`,
-      name: "postgres",
-    },
-    {
-      source: `docker.io/library/redis:8@sha256:${"2".repeat(64)}`,
-      name: "redis",
-    },
-  ];
-
-  test("an unchanged pin list passes, in any order", () => {
-    expect(forkPinChange(base, base)).toBeUndefined();
-    expect(forkPinChange(base.toReversed(), base)).toBeUndefined();
-  });
-
-  test("any pin change, or an unreadable base, fails the fork's own check", () => {
-    const bumped = [
-      {
-        ...base[0],
-        source: `docker.io/library/postgres:18@sha256:${"3".repeat(64)}`,
-      },
-      base[1],
-    ];
-    for (const [label, head, against] of [
-      ["bumped digest", bumped, base],
-      ["removed entry", base.slice(1), base],
-      ["renamed", [{ ...base[0], name: "database" }, base[1]], base],
-      ["unreadable base", base, undefined],
-    ] as const) {
-      expect(forkPinChange(head as typeof base, against), label).toContain(
-        "A maintainer pushes the change to a branch of this repository",
       );
     }
   });
@@ -1111,7 +843,7 @@ describe("new image families", () => {
   });
 });
 
-describe("unreviewed pin lists", () => {
+describe("branch pin lists", () => {
   const main = [
     {
       source: `docker.io/library/postgres:18@sha256:${"1".repeat(64)}`,
@@ -1126,8 +858,8 @@ describe("unreviewed pin lists", () => {
     source: `${repository}:1@sha256:${digit.repeat(64)}`,
     name,
   });
-  const plan = (images: unknown, limits = PULL_REQUEST_PIN_LIMITS) =>
-    pullRequestPins(JSON.stringify(images), main, limits);
+  const plan = (images: unknown, limits = BRANCH_PIN_LIMITS) =>
+    branchPins(JSON.stringify(images), main, limits);
 
   test("lists only the new digests of names main already maps to the same repository", () => {
     const bumped = pin("postgres", "docker.io/library/postgres", "3");
@@ -1170,7 +902,7 @@ describe("unreviewed pin lists", () => {
       pin("postgres", "docker.io/library/postgres", digit),
     );
     const { images, problems } = plan(added, {
-      ...PULL_REQUEST_PIN_LIMITS,
+      ...BRANCH_PIN_LIMITS,
       newPins: 2,
     });
     expect(images).toEqual([]);
@@ -1183,7 +915,7 @@ describe("unreviewed pin lists", () => {
     const cases: [
       string,
       unknown,
-      Partial<typeof PULL_REQUEST_PIN_LIMITS>,
+      Partial<typeof BRANCH_PIN_LIMITS>,
       string,
     ][] = [
       ["bytes", main, { bytes: 10 }, "exceeds 10 bytes"],
@@ -1198,11 +930,11 @@ describe("unreviewed pin lists", () => {
       ],
     ];
     for (const [label, images, limits, expected] of cases) {
-      const result = plan(images, { ...PULL_REQUEST_PIN_LIMITS, ...limits });
+      const result = plan(images, { ...BRANCH_PIN_LIMITS, ...limits });
       expect(result.images, label).toEqual([]);
       expect(result.problems.join("\n"), label).toContain(expected);
     }
-    const broken = pullRequestPins("[{", main);
+    const broken = branchPins("[{", main);
     expect(broken.problems.join("\n")).toContain("not valid JSON");
   });
 });
@@ -1380,9 +1112,9 @@ esac
   };
 };
 
-describe("unreviewed registry copies", () => {
-  test("publish under a tag derived from the digest, never the shared tag", () => {
-    const { exitCode, commands, digest, root } = runUnreviewedMirror({
+describe("branch registry copies", () => {
+  test("copy a branch's new pin under its upstream tag", () => {
+    const { exitCode, commands, root } = runUnreviewedMirror({
       maxBytes: "1600",
     });
     expect(exitCode).toBe(0);
@@ -1391,9 +1123,8 @@ describe("unreviewed registry copies", () => {
     );
     const copies = commands.filter((command) => command.at(0) === "copy");
     expect(copies.map((command) => command.at(-1))).toEqual([
-      `ghcr.io/stella/ci-mirror/postgres:${digest.replace(":", "-")}`,
+      "ghcr.io/stella/ci-mirror/postgres:19",
     ]);
-    expect(JSON.stringify(commands)).not.toContain("ci-mirror/postgres:19");
   });
 
   test("measure a single image as well as an index", () => {

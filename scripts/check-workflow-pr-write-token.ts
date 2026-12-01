@@ -273,18 +273,6 @@ export const WORKFLOW_PRIVILEGE_ALLOWLIST = {
       secrets: ["STELLA_RELEASE_APP_ID", "STELLA_RELEASE_APP_PRIVATE_KEY"],
     },
   },
-  ".github/workflows/mirror-ci-service-images.yml:mirror": {
-    reason:
-      "a workflow_run runs main's code for a pin-change pull request from this repository; the pull request supplies only its head SHA, whose pin list is read as data, and every copied digest is checked against its upstream source",
-    covers: WORKFLOW_RUN_WRITE,
-    requires: {
-      conjuncts: [
-        "github.event.workflow_run.event == 'pull_request'",
-        "github.event.workflow_run.head_repository.full_name == github.repository",
-      ],
-    },
-    privileges: { write: ["packages"], secrets: [] },
-  },
   ".github/workflows/release-desktop.yml:build": {
     reason:
       "the workflow_run release reference is resolved and admitted from the trusted release workflow",

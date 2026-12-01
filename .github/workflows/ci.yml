@@ -950,16 +950,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # A same-repository pull request that adds a pin waits here, up to 8
-      # minutes, for its own mirror run instead of sending every job to the
-      # upstream registry. Pins the base branch already had never wait.
       - name: Resolve available CI images
         id: images
         if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
-        timeout-minutes: 11
+        timeout-minutes: 3
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && steps.registry.outcome == 'success' }}
-          CI_MIRROR_NEW_PIN_WAIT_SECONDS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && '480' || '0' }}
         run: bun scripts/ci-service-images.ts --resolve >> "$GITHUB_OUTPUT"
 
       - name: Log out of GitHub Container Registry
