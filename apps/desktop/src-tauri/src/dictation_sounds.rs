@@ -8,7 +8,7 @@ use std::{thread, time::Duration};
 
 use cpal::{
   FromSample, SampleFormat, SizedSample,
-  traits::{DeviceTrait, HostTrait, StreamTrait},
+  traits::{DeviceTrait, StreamTrait},
 };
 
 use crate::dictation_audio::samples_in;
@@ -50,8 +50,7 @@ pub fn play(cue: Cue) {
 }
 
 fn play_now(cue: Cue) -> Result<(), String> {
-  let device = cpal::default_host()
-    .default_output_device()
+  let device = crate::dictation_engine::default_output_endpoint(&cpal::default_host())
     .ok_or("no output device")?;
   let config = device
     .default_output_config()

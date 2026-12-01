@@ -16,7 +16,6 @@ import type { Transaction } from "@/api/db/types";
 import type { getAuth } from "@/api/lib/auth";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
-  isEnterpriseSsoDeployed,
   readSessionSsoAccess,
   SSO_ACCESS_STATUS,
 } from "@/api/lib/db/sso-access";
@@ -183,9 +182,6 @@ export const createSsoOrganizationGuardPlugin = () =>
           matcher: (ctx) =>
             ctx.path?.startsWith(ORGANIZATION_PATH_PREFIX) ?? false,
           handler: createAuthMiddleware(async (ctx) => {
-            if (!isEnterpriseSsoDeployed()) {
-              return;
-            }
             const endpoint = ENDPOINT_SSO_BY_PATH.get(ctx.path);
             if (endpoint === "recovery") {
               return;

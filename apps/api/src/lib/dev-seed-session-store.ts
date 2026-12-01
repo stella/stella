@@ -1,7 +1,7 @@
 import { session } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
-import { env } from "@/api/env";
 import { sessionCookieName } from "@/api/lib/auth/auth-cookie-name";
+import { signBetterAuthSessionCookie } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
 import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 import { requireLocalDevOpen } from "@/api/runtime-mode";
@@ -66,11 +66,7 @@ export const mintDevSeedSession = async ({
     userAgent: "stella-dev-firm-knowledge-seed",
   });
 
-  const signature = new Bun.CryptoHasher("sha256", env.BETTER_AUTH_SECRET)
-    .update(token)
-    .digest("base64");
-
   return {
-    cookie: `${sessionCookieName()}=${token}.${signature}`,
+    cookie: `${sessionCookieName()}=${signBetterAuthSessionCookie(token)}`,
   };
 };

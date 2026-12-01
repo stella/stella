@@ -30,7 +30,6 @@ import {
 
 import {
   discardRecording,
-  finalText,
   transcribePiece,
 } from "@/components/dictation-transcription";
 import { useKeptDictations } from "@/components/kept-dictations";
@@ -43,7 +42,11 @@ import {
   tapForDictation,
   watchDictationDevice,
 } from "@/native/dictation-device";
-import { DICTATION_MAX_SECONDS, readMatterVocabulary } from "@/state/dictation";
+import {
+  DICTATION_MAX_SECONDS,
+  finalText,
+  readMatterVocabulary,
+} from "@/state/dictation";
 import type { Dictated } from "@/state/dictation";
 import {
   DICTATION_TOTAL_MAX_MS,
@@ -949,10 +952,13 @@ const gatherText = async (current: Run): Promise<Gathered> => {
   }
   const setup = await current.setup;
   const text = await finalText({
+    fetch,
     source: setup.source,
     cleanup: setup.preferences.cleanup,
     style: setup.preferences.style,
     translateTo: setup.preferences.translateTo,
+    citations: setup.preferences.citations,
+    spoken: [current.locale],
     joined,
     locale: current.locale,
   });

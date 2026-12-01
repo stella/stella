@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { parseUsReporterReference } from "@stll/api-contract/us-reporter-citation";
+import type { CitationOpinionScope } from "@stll/case-law-ingestion-core/ingestion-types";
+import { CitationScopesRejectedError } from "@stll/case-law-parsers/citation-scopes";
 import { plainTextOf } from "@stll/legal-ast/document-ast";
 import type {
   Block,
@@ -21,13 +23,11 @@ import type {
   DecisionCitationExtraction,
   ExtractedCitation,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
-import { CitationScopesRejectedError } from "@/api/handlers/case-law/ingestion/citation-scopes";
 import {
   countUnresolvedTargets,
   US_CITATION_OCCURRENCE_LIMIT,
 } from "@/api/handlers/case-law/ingestion/us-citation-occurrences";
 import type { UsCitationOccurrence } from "@/api/handlers/case-law/ingestion/us-citation-occurrences";
-import type { CitationOpinionScope } from "@/api/lib/legal-search/ingestion-types";
 
 const paragraph = (
   id: string,
@@ -594,6 +594,7 @@ describe("reading the text", () => {
         identifierType: "reporter-citation",
         identifierValue: "347 U.S. 483",
         citedCourtHint: null,
+        citedCourtCountry: null,
         citedSheetNumber: null,
         citedDecisionDate: null,
       },

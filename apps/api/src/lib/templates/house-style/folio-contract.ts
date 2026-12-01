@@ -34,6 +34,14 @@ export type DocxBlock = {
     abstractNumId: number;
     bullet?: true;
     bulletFont?: string;
+    /** The level's text (`%1.%2`); absent from older manifests and for a
+     *  bullet. */
+    lvlText?: string;
+    /** The format the level counts in (`w:numFmt`, `decimal` under legal
+     *  numbering); stated with `lvlText`. */
+    numFmt?: string;
+    /** The level prints its counters in arabic numerals (`w:isLgl`). */
+    legal?: true;
   } | null;
   styleId: string | null;
   styleName: string | null;
@@ -44,12 +52,23 @@ export type DocxBlock = {
   /** Pictures, drawings and embedded objects anchored in the block; a block
    *  that holds one is not empty even without text. */
   inlineObjects?: number;
+  /** How many of them are drawn shapes fixed to the page: single floating
+   *  shapes without a picture and without text of their own (a rule, a dot,
+   *  a line) whose horizontal place is counted from the page or a margin.
+   *  Absent without one, and from an engine that does not count them. */
+  pageShapes?: number;
   /** Page breaks among the paragraph's runs; a paragraph without text can
    *  hold one. */
   pageBreaks?: number;
   /** Offsets in `text` at which the paragraph holds a field that numbers
    *  itself: the number it prints is in no text. Absent without one. */
   selfNumbers?: number[];
+  /** The tracked changes the paragraph holds, in a manifest read with the
+   *  changes kept: where each sits in `text`. Absent without one. */
+  revisions?: DocxBlockRevision[];
+  /** The paragraph's cross-reference fields, in the order they stand.
+   *  Absent without one, and from an engine that does not report them. */
+  crossReferences?: DocxBlockCrossReference[];
   /** The paragraph starts on a new page by its own formatting or its
    *  style's. */
   pageBreakBefore?: true;
@@ -59,17 +78,67 @@ export type DocxBlock = {
   /** The paragraph alignment in effect (`w:jc`): the paragraph's own, else
    *  its style's. Absent when neither states one. */
   alignment?: string;
+  /** How much of the paragraph's text the reader sees in bold (style,
+   *  character styles and runs): `all`, or `some` (a name set apart from
+   *  the rest of its line). Absent when none is, and from an engine that
+   *  does not read it. */
+  bold?: "all" | "some";
   /** The space the paragraph states for itself in front of it and behind
    *  it, in twentieths of a point; a side it does not state is left out.
    *  Absent when it states neither, and from an engine that does not
    *  report it. What its style gives is not here. */
   spacing?: TemplatePlanSpacing;
+  /** The space in effect in front of the paragraph and behind it, in
+   *  twentieths of a point: each side its own, else its style's, else the
+   *  document defaults', else none. A side set to auto spacing or counted
+   *  in lines is left out. The line spacing resolved the same way, single
+   *  where nothing states one. Absent from an engine that does not report
+   *  it. */
+  spacingInEffect?: {
+    before?: number;
+    after?: number;
+    line?: number;
+    lineRule?: TemplatePlanLineRule;
+  };
   /** The indent in effect, in twentieths of a point: where the
    *  paragraph's lines start, and what its first line adds to that
    *  (negative for a hanging indent). Absent when nothing states one, and
    *  from a manifest read before it was reported. */
   indent?: { left: number; firstLine: number };
+  /** The tab stops in effect, from the style's chain and the paragraph's
+   *  own, by position. Absent without one, and from an engine that does
+   *  not report them. */
+  tabStops?: DocxTabStop[];
   cells?: { row: number; col: number; blockIds: string[] }[];
+};
+
+/** A tracked change inside a paragraph. An insertion spans the text it
+ *  added; a deletion takes no place in the text read with the changes
+ *  accepted, so its `start` and `end` are the one offset it was made at. */
+type DocxBlockRevision = {
+  kind: "insertion" | "deletion";
+  start: number;
+  end: number;
+  author: string;
+  date: string | null;
+  /** The change is of a paragraph mark, not of text. */
+  paragraphMark?: true;
+};
+
+/** A `REF` field of a paragraph: without a number switch it shows the
+ *  content of the bookmark it names. */
+type DocxBlockCrossReference = {
+  /** The span of the paragraph's `text` the field's result takes. */
+  start: number;
+  end: number;
+  /** The field's code as the document states it. */
+  instruction: string;
+  bookmark: string;
+  /** The paragraph the bookmark starts and ends in; null when no bookmark
+   *  of that name does both in one paragraph. */
+  targetBlockId: string | null;
+  /** Whether the bookmark holds all of that paragraph's content. */
+  targetWhole: boolean;
 };
 
 /** One section of a document: how it begins after the one before it, and
@@ -86,6 +155,10 @@ export type DocxSection = {
     left: number | null;
   };
   columns: number;
+  /** The section shows a header or footer of its own: other content than
+   *  the section before it shows on those pages. Absent from an engine
+   *  that does not report it. */
+  ownHeaders?: true;
 };
 
 export type DocxBlockManifest = {
@@ -108,12 +181,20 @@ export type DocxBlockManifest = {
   /** The view the manifest was read in and what was resolved for it:
    *  every block, label and hash is that view's. */
   trackedChangesResolved?: TrackedChanges & { view: TrackedChangesView };
+  /** What the manifest keeps, when it was read with the changes kept:
+   *  every block, label and hash is the accepted view's, and the blocks
+   *  say where their changes sit. */
+  trackedChangesKept?: TrackedChanges;
   warnings: string[];
 };
 
 /** One of the two texts a document with tracked changes holds: with every
  *  change accepted, or with every change rejected. */
 export type TrackedChangesView = "accept" | "reject";
+
+/** What to do with a document's tracked changes: format one view of it,
+ *  or keep the changes as changes in the output. */
+export type TrackedChangesChoice = TrackedChangesView | "keep";
 
 /** The tracked changes of a document's main story and notes, by kind. */
 export type TrackedChanges = {
@@ -171,6 +252,10 @@ export type TemplateStyle = {
   size?: number | null;
   /** Whether the style keeps its paragraph with the next one. */
   keepNext?: boolean;
+  /** Whether the style starts its paragraphs on a new page, inheritance
+   *  and the document's defaults resolved. Absent from an inspection read
+   *  before it was reported. */
+  pageBreakBefore?: boolean;
   /** The left indent the style gives its paragraphs, in twentieths of a
    *  point; null when none states one. Absent from an inspection read
    *  before it was reported. */
@@ -208,6 +293,9 @@ export type TemplateInspection = {
    *  what its run properties belong to. Absent from an inspection read
    *  before they were reported. */
   invisibleEffects?: TemplateInvisibleEffect[];
+  /** The sections of the template's main story, as a manifest reports
+   *  them. Absent from an inspection read before they were passed on. */
+  sections?: DocxSection[];
 };
 
 /** A text effect that shows nothing. It can still change how the text is
@@ -234,11 +322,14 @@ type TemplateInvisibleEffect = {
  *  template. Items that share a `group` are counted in one instance of that
  *  list, which the first of them starts; `restartFrom` is the number the
  *  instance begins the item's level with. */
+/** `sourceNumId` (with `numId: "new"`) keeps the source's own list: the
+ *  output carries a copy of it and the paragraph counts in that copy. */
 export type TemplatePlanNumbering = {
-  numId: number;
+  numId: number | "new";
   ilvl: number;
   restartFrom?: number;
   group?: string;
+  sourceNumId?: number;
 };
 
 type TemplatePlanMerge = "lineBreak" | "space" | "none";
@@ -248,7 +339,18 @@ export type TemplatePlanAlignment = "left" | "center" | "right" | "both";
 
 /** The space in front of a paragraph and behind it, in twentieths of a
  *  point: at least one side. */
-export type TemplatePlanSpacing = { before?: number; after?: number };
+/** How a line spacing is counted: `auto` in 240ths of a line, `exact` and
+ *  `atLeast` in twentieths of a point. */
+type TemplatePlanLineRule = "auto" | "exact" | "atLeast";
+
+export type TemplatePlanSpacing = {
+  before?: number;
+  after?: number;
+  /** The spacing of the paragraph's lines, counted by `lineRule` (`auto`
+   *  when left out). Left out by an engine that does not know it. */
+  line?: number;
+  lineRule?: TemplatePlanLineRule;
+};
 
 export type TemplatePlanNestedParagraph = {
   blockId: string;
@@ -257,6 +359,10 @@ export type TemplatePlanNestedParagraph = {
   stripLabel?: string;
   /** As on a source item. */
   labelAsText?: boolean;
+  /** As on a source item. */
+  dropPageShapes?: boolean;
+  /** As on a source item. */
+  indent?: TemplatePlanIndent;
   /** As on a source item. */
   alignment?: TemplatePlanAlignment;
   /** The paragraph's own space in front of it and behind it, over its
@@ -280,6 +386,27 @@ export type TemplatePlanSection = {
 };
 
 /** A paragraph indent a plan states; a side left out stays as it is. */
+/** The characters that fill the space in front of a tab stop. */
+type TemplatePlanTabLeader =
+  "dot" | "hyphen" | "underscore" | "heavy" | "middleDot";
+
+/** A tab stop a paragraph of the source has, from the margin. */
+export type DocxTabStop = {
+  position: number;
+  alignment: "left" | "center" | "right" | "decimal" | "bar" | "num";
+  leader?: TemplatePlanTabLeader;
+};
+
+/** A plan item's tab stop: a left stop's position, or a stop with its
+ *  alignment (left when absent) and leader. */
+export type TemplatePlanTabStop =
+  | number
+  | {
+      position: number;
+      alignment?: "left" | "center" | "right" | "decimal" | "bar";
+      leader?: TemplatePlanTabLeader;
+    };
+
 export type TemplatePlanIndent = {
   left?: number;
   hanging?: number;
@@ -306,6 +433,10 @@ export type TemplatePlanSourceItem = {
    *  the file is opened: not a bullet glyph, not a number a language
    *  spells. */
   labelAsText?: boolean;
+  /** Write the paragraph without its drawn shapes that are fixed to the
+   *  page (`pageShapes` of the block). Everything else it holds is placed.
+   *  Left out by an engine that does not know it. */
+  dropPageShapes?: boolean;
   /** Joins the next plan item, a bare source paragraph, into this one. */
   mergeNext?: TemplatePlanMerge;
   /** Starts the paragraph on a new page. Not for a table, nor for a block
@@ -317,19 +448,36 @@ export type TemplatePlanSourceItem = {
   /** Keeps the paragraph on the page of the one after it. An engine that
    *  does not know the option writes the paragraph without it. */
   keepNext?: boolean;
+  /** `"source"`: the paragraph's runs show the emphasis the source's text
+   *  shows over the style they go to (what the style gives and the source
+   *  did not show is switched off). Set only from a block's `bold`, which
+   *  an engine without the option does not report. */
+  emphasis?: "source";
   /** The paragraph's own indent, over its style's and its list level's,
    *  in twentieths of a point. As `keepNext`, it is left out by an engine
    *  that does not know it. */
   indent?: TemplatePlanIndent;
-  /** The paragraph's own left tab stops, in twentieths of a point from
-   *  the left margin, ascending. As `keepNext`, left out by an engine that
-   *  does not know them. */
-  tabStops?: number[];
+  /** The paragraph's own tab stops, ascending: a position in twentieths
+   *  of a point from the left margin for a left stop, or a stop with its
+   *  alignment and leader. As `keepNext`, left out by an engine that does
+   *  not know them. */
+  tabStops?: TemplatePlanTabStop[];
+  /** The paragraph's stops are `tabStops` only: the other stops its style
+   *  sets are cleared. */
+  tabStopsOnly?: true;
   /** The paragraph's own alignment, over its style's. As `keepNext`, left
    *  out by an engine that does not know it. */
   alignment?: TemplatePlanAlignment;
+  /** The paragraph's own outline level (0 for level 1), which the kept
+   *  contents list it by with `fields.contentsOutlineLevels`. An engine
+   *  that does not know it leaves it out. */
+  outlineLevel?: number;
   /** Table only: the paragraph style of its cells. */
   cellStyleId?: string;
+  /** Table only: the width the table is laid out at, in twentieths of a
+   *  point; its columns and cells are scaled to it. Left out by an engine
+   *  that does not know it. */
+  width?: number;
   /** Table only: placement of single paragraphs inside it. */
   nested?: TemplatePlanNestedParagraph[];
 };
@@ -337,7 +485,16 @@ export type TemplatePlanSourceItem = {
 type TemplatePlanItem =
   | { kind: "template"; templateBlockIds: string[] }
   | TemplatePlanSourceItem
-  | { kind: "slot"; templateBlockId: string; sourceBlockIds: string[] };
+  | {
+      kind: "slot";
+      templateBlockId: string;
+      sourceBlockIds: string[];
+      /** A lead of the first source block the slot does not take: the name
+       *  of a field that the kept template paragraph named here shows. The
+       *  rest is placed word for word. An engine that does not know the
+       *  option places the block whole. */
+      dropLead?: { text: string; shownByTemplateBlockId: string };
+    };
 
 type TemplatePlanOmitReason =
   "empty" | "sourceToc" | "pageArtifact" | "duplicateLabel";
@@ -347,10 +504,25 @@ export type TemplatePlanReference = {
   start: number;
   end: number;
   targetBlockId: string;
-  /** REF field switches, e.g. `\n \t \h`. */
+  /** The field's switches, e.g. `\n \t \h`. */
   instruction: string;
   expectedText: string;
+  /** The field written: `REF` (the default) or `PAGEREF`. An engine that
+   *  does not know it writes a REF. */
+  field?: "REF" | "PAGEREF";
 };
+
+/** The source's REF fields of a block: those that show the text or number
+ *  of what they point to. A manifest lists its PAGEREF fields among them
+ *  too; those show a page, or words of the drafter's, never a citation. */
+export const textFieldsOf = (
+  block: Pick<DocxBlock, "crossReferences">,
+): NonNullable<DocxBlock["crossReferences"]> =>
+  block.crossReferences === undefined
+    ? []
+    : block.crossReferences.filter(({ instruction }) =>
+        /^\s*REF\b/iu.test(instruction),
+      );
 
 export type TemplatePlanHighlight = {
   blockId: string;
@@ -366,6 +538,9 @@ export type TemplatePlanNumberingPatch = {
   lvlText?: string;
   /** What follows the label. */
   suff?: "tab" | "space" | "nothing";
+  /** Legal numbering: every counter of the level's text in arabic
+   *  numerals (`w:isLgl`). */
+  isLgl?: boolean;
   /** The face the level's label is set in: for a bullet whose mark is a
    *  character of a text face. */
   font?: string;
@@ -383,19 +558,93 @@ export type TemplatePlan = {
   numberingPatches?: TemplatePlanNumberingPatch[];
   references?: TemplatePlanReference[];
   highlights?: TemplatePlanHighlight[];
-  fields?: { freezeKinds?: string[]; updateOnOpen?: boolean };
+  fields?: {
+    freezeKinds?: string[];
+    updateOnOpen?: boolean;
+    /** The kept contents also list paragraphs by their own outline level
+     *  (the field's `\u` switch). An engine that does not know it leaves
+     *  the field's code as it is. */
+    contentsOutlineLevels?: boolean;
+  };
   /** Compatibility settings switched on in the output's settings, which
    *  are otherwise the template's. */
   compat?: { doNotExpandShiftReturn?: boolean };
   /** The section the body ends with, when its page is another than the
    *  template's. */
   lastSection?: TemplatePlanSection;
+  /** The template section, counted from 0, the output's pages and headers
+   *  are built from; left out, the template's last. */
+  bodySection?: number;
   /** Paragraphs inside kept template tables written without their text.
    *  An engine that does not know the option leaves them as they are. */
   emptyTemplateBlockIds?: string[];
-  /** The view of a source with tracked changes the plan is made for. The
-   *  output carries no revision. */
-  trackedChanges?: TrackedChangesView;
+  /** What the plan does with the tracked changes of its source: it is made
+   *  for one view, and the output carries no revision; or it keeps them,
+   *  and the output carries each as the change it is. */
+  trackedChanges?: TrackedChangesChoice;
+  /** Whether the output's headers and footers keep the source's: their
+   *  content after the template's own, in the header or footer for the
+   *  same pages. An engine that does not know the option gives the
+   *  template's alone. */
+  sourceHeaders?: "drop" | "keep";
+  /** Whether the output carries the source's comments: each whose anchor
+   *  the output places, on the same text. An engine that does not know the
+   *  option carries none. */
+  comments?: "drop" | "keep";
+  /** Whether the source's links to a place in itself lead to the output
+   *  paragraph that stands for their target. An engine that does not know
+   *  the option writes their text. */
+  internalLinks?: "drop" | "keep";
+  /** Whether the output keeps the colours and run shading that mark part
+   *  of the source's text (a red note, a grey placeholder); the colour of
+   *  most of the text stays the template's. An engine that does not know
+   *  the option keeps none. */
+  textColors?: "drop" | "keep";
+};
+
+/** What the output carries of the source's comments. */
+export type SourceCommentsReport = {
+  kept: number;
+  /** Comments anchored where the output has no place (an omitted block, a
+   *  note, a header). */
+  leftOut: number;
+};
+
+/** What the output's headers and footers carry of the source's. */
+export type SourceHeadersReport = {
+  kept: {
+    family: "header" | "footer";
+    kind: "first" | "default" | "even";
+    part: string;
+    paragraphs: number;
+    /** The template had none for those pages: a new part holds them. */
+    created: boolean;
+    /** The output section a later section's content went to; absent for
+     *  the content every section shows. */
+    section?: number;
+  }[];
+  leftOut: {
+    firstPageParts: number;
+    evenPageParts: number;
+    sharedParts: number;
+    unsupportedObjects: number;
+    /** Parts of later sections of the source the output merges into
+     *  another section. Absent from an engine that carries the first
+     *  section's alone. */
+    laterSectionParts?: number;
+    /** Headers and footers whose page number was left out because the
+     *  template's own numbers the same pages. Absent from an engine that
+     *  shows both. */
+    pageNumbers?: number;
+  };
+  /** Output headers and footers that show two page numbers: the
+   *  template's and the source's. Absent from an engine that does not
+   *  count them. */
+  pageNumbersTwice?: number;
+  /** Headers where a picture of the document's own header lies over a
+   *  picture of the template's (a logo on the firm's logo). Absent from an
+   *  engine that does not look. */
+  pictureOverlaps?: number;
 };
 
 /** The part of the engine's report the plan is repaired and the formatting
@@ -434,7 +683,14 @@ export type TemplatePlanReport = {
     sourceFields: { kind: string; count: number }[];
     internalHyperlinks: number;
     sectionBreaks: number;
+    /** Drawn shapes fixed to the page that placed paragraphs were written
+     *  without. Absent from an engine that drops none. */
+    pageShapes?: number;
   };
+  /** Present when the plan kept the source's headers and footers. */
+  sourceHeaders?: SourceHeadersReport;
+  /** Present when the plan kept the source's comments. */
+  sourceComments?: SourceCommentsReport;
 };
 
 /** Why the engine refused; the codes a plan can be repaired after. Any
@@ -481,11 +737,12 @@ type TemplateLayoutSignals = { pages: number };
  *  not depend on the package release that carries it. */
 export type TemplatePlanEngine = {
   /** With `trackedChanges`, the manifest of that view of a document with
-   *  tracked changes. An engine that cannot read a view answers as if none
-   *  was asked for. */
+   *  tracked changes, or of its accepted view with the changes kept. An
+   *  engine that cannot read a view answers as if none was asked for; one
+   *  that cannot keep what the document tracks refuses by name. */
   analyze: (
     docx: Uint8Array,
-    options?: { trackedChanges?: TrackedChangesView },
+    options?: { trackedChanges?: TrackedChangesChoice },
   ) => Promise<Result<DocxBlockManifest, TemplateEngineError>>;
   inspect: (
     docx: Uint8Array,
@@ -579,6 +836,7 @@ const blockSchema = v.strictObject({
   outlineLevel: v.nullable(v.pipe(v.number(), v.integer())),
   sectionIndex: v.pipe(v.number(), v.integer(), v.minValue(0)),
   hash: v.string(),
+  pageShapes: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(1))),
   inlineObjects: v.exactOptional(
     v.pipe(v.number(), v.integer(), v.minValue(0)),
   ),
@@ -586,13 +844,46 @@ const blockSchema = v.strictObject({
   selfNumbers: v.exactOptional(
     v.array(v.pipe(v.number(), v.integer(), v.minValue(0))),
   ),
+  revisions: v.exactOptional(
+    v.array(
+      v.strictObject({
+        kind: v.picklist(["insertion", "deletion"]),
+        start: v.pipe(v.number(), v.integer(), v.minValue(0)),
+        end: v.pipe(v.number(), v.integer(), v.minValue(0)),
+        author: v.string(),
+        date: v.nullable(v.string()),
+        paragraphMark: v.exactOptional(v.literal(true)),
+      }),
+    ),
+  ),
+  crossReferences: v.exactOptional(
+    v.array(
+      v.strictObject({
+        start: v.pipe(v.number(), v.integer(), v.minValue(0)),
+        end: v.pipe(v.number(), v.integer(), v.minValue(0)),
+        instruction: v.string(),
+        bookmark: v.string(),
+        targetBlockId: v.nullable(v.string()),
+        targetWhole: v.boolean(),
+      }),
+    ),
+  ),
   pageBreakBefore: v.exactOptional(v.literal(true)),
   endsSection: v.exactOptional(v.literal(true)),
   alignment: v.exactOptional(v.string()),
+  bold: v.exactOptional(v.picklist(["all", "some"])),
   spacing: v.exactOptional(
     v.strictObject({
       before: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(0))),
       after: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    }),
+  ),
+  spacingInEffect: v.exactOptional(
+    v.strictObject({
+      before: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+      after: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+      line: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+      lineRule: v.exactOptional(v.picklist(["auto", "exact", "atLeast"])),
     }),
   ),
   indent: v.exactOptional(
@@ -600,6 +891,24 @@ const blockSchema = v.strictObject({
       left: v.pipe(v.number(), v.integer()),
       firstLine: v.pipe(v.number(), v.integer()),
     }),
+  ),
+  tabStops: v.exactOptional(
+    v.array(
+      v.strictObject({
+        position: v.pipe(v.number(), v.integer()),
+        alignment: v.picklist([
+          "left",
+          "center",
+          "right",
+          "decimal",
+          "bar",
+          "num",
+        ]),
+        leader: v.exactOptional(
+          v.picklist(["dot", "hyphen", "underscore", "heavy", "middleDot"]),
+        ),
+      }),
+    ),
   ),
   cells: v.exactOptional(
     v.array(
@@ -634,6 +943,7 @@ const sectionSchema = v.strictObject({
     left: twips,
   }),
   columns: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  ownHeaders: v.exactOptional(v.literal(true)),
 });
 
 const count = v.pipe(v.number(), v.integer(), v.minValue(0));
@@ -668,6 +978,7 @@ const manifestSchema = v.strictObject({
       view: v.picklist(["accept", "reject"]),
     }),
   ),
+  trackedChangesKept: v.exactOptional(trackedChangesSchema),
   warnings: v.array(v.string()),
 });
 

@@ -6,18 +6,21 @@
  *
  * Two phases, so nothing slow ever runs under the fence.
  *
- * Phase 1 (`prepareCorpusIndexGenerationFlip`), no locks, short read-only
- * transactions, to fail fast and to gather what the fence cannot afford:
+ * Phase 1 (`prepareCorpusIndexGenerationFlip`), short read-only transactions
+ * whose statements are each bounded by a page or fetch size, to fail fast and
+ * to gather what the fence cannot afford:
  * - the pair as the registry holds it (status and update time of each row);
  * - every route proof of the candidate current (`readCorpusIndexRouteProofsTx`);
  * - the parity coverage walk over the serving generation's states, the long
- *   part (`walkCorpusIndexFlipCoverage`);
+ *   part (`walkCorpusIndexFlipCoverage`), after an insert watermark it takes
+ *   under the exclusive projection fence for one statement, its only lock;
  * - then, last, so the window before the fence is seconds and not the walk's
  *   length: the route proofs again, and the engine read against them. Every
  *   proven index must still be the incarnation its proof walked, and hold at
  *   least as many documents in total as the revisions PostgreSQL records as
- *   applied there expect (one exact count per index, after the sum is read,
- *   so inflow can only make it refuse, never pass, a loss).
+ *   applied there expect (one sum per index over one snapshot, read in
+ *   bounded fetches, then one exact count, so a revision applied after the
+ *   snapshot only adds to the count).
  *
  * Phase 2 (`commitCorpusIndexGenerationFlipTx`), one transaction with a short
  * `lock_timeout` and `statement_timeout`, so a busy database refuses instead
@@ -49,11 +52,14 @@
  * the go), and that every revision's documents are in the engine one by one:
  * the count is a total, which superseded copies not yet cleaned up also add
  * to, so it catches a loss larger than those leftovers and no other. The
- * route proof's census (at most `maxProofAgeHours` old) is what reads each
- * revision.
+ * route proof's census is what reads each revision: at most the maximum age
+ * old, or, when the operator accepts older unrevoked proofs for this one flip
+ * (`proofAge`), at most the accepted age; phase 2 judges the proofs by the
+ * same rule under the fence, and the receipt records the rule and, per
+ * route, the proving pass's start and its age then.
  */
 import { panic, Result, TaggedError } from "better-result";
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 
 import { declareFingerprintFields } from "@stll/errors";
 
@@ -64,7 +70,11 @@ import {
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
-import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
+import { clampSharedPoolTimeout } from "@/api/db/shared-pool-timeout-policy";
+import {
+  setSharedTransactionTimeouts,
+  sharedPoolTimeoutPolicy,
+} from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -72,6 +82,7 @@ import { readBounded } from "@/api/lib/db/read-bounded";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 import {
+  CORPUS_INDEX_FLIP_WATERMARK_LOCK_TIMEOUT_MS,
   type CorpusIndexFlipCoverageWalk,
   type CorpusIndexFlipPairRefusedError,
   type CorpusIndexFlipParity,
@@ -90,12 +101,19 @@ import {
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
+  CorpusIndexProjectionFenceBusyError,
   type CorpusIndexProjectionFlipFence,
   lockCorpusIndexProjectionFlipTx,
 } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import {
+  CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+  type CorpusIndexRouteProofAgeAcceptance,
+  corpusIndexRouteProofAgeHours,
+} from "@/api/lib/legal-search/corpus-index-route-proof-contract";
+import {
   checkCorpusIndexRouteProofIncarnations,
   type CorpusIndexGenerationRouteProofs,
+  type CurrentCorpusIndexRouteProof,
   readCorpusIndexRouteProofsTx,
 } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { readCorpusIndexRouteSeedingsUnderFlipFenceTx } from "@/api/lib/legal-search/corpus-index-route-seeding";
@@ -146,6 +164,8 @@ export type CorpusIndexFlipRefusal =
         | "statement_timeout"
         | "deadlock_victim"
         | "lane_budget_spent";
+      phase: CorpusIndexFlipPhase;
+      limit: CorpusIndexFlipBusyLimit;
     }
   | {
       class: "undecided";
@@ -191,7 +211,10 @@ type BusyReason = Extract<CorpusIndexFlipRefusal, { class: "busy" }>["reason"];
 export const corpusIndexFlipBusyReasonOf = (
   cause: unknown,
 ): BusyReason | null => {
-  if (isPgError(cause, PG_ERROR.LOCK_NOT_AVAILABLE)) {
+  if (
+    isPgError(cause, PG_ERROR.LOCK_NOT_AVAILABLE) ||
+    cause instanceof CorpusIndexProjectionFenceBusyError
+  ) {
     return "lock_unavailable";
   }
   if (isPgError(cause, PG_ERROR.QUERY_CANCELED)) {
@@ -210,20 +233,146 @@ export const corpusIndexFlipBusyReasonOf = (
   return null;
 };
 
-const BUSY_LINES: Record<BusyReason, string> = {
-  lock_unavailable: `a lock was not granted within ${String(FLIP_LOCK_TIMEOUT_MS)} ms`,
-  statement_timeout: `a statement ran past ${String(FLIP_STATEMENT_TIMEOUT_MS)} ms or was cancelled`,
-  deadlock_victim: "it was chosen as a deadlock victim",
-  lane_budget_spent: "the operator lane's time budget ran out",
+/** The phase of the flip the database or the lane declined. */
+type CorpusIndexFlipPhase = { type: "prepare" } | { type: "commit" };
+
+const PHASES = {
+  prepare: { type: "prepare" },
+  commit: { type: "commit" },
+} as const satisfies {
+  [Type in CorpusIndexFlipPhase["type"]]: Extract<
+    CorpusIndexFlipPhase,
+    { type: Type }
+  >;
+};
+
+/**
+ * The limit the refused statement ran under, as the shared pool's policy
+ * puts it in force: `ms` null where the pool sets none, so the server's
+ * default applies; `none` for a refusal no timeout made (a deadlock victim,
+ * the lane's budget).
+ */
+type CorpusIndexFlipBusyLimit =
+  | { type: "lock_timeout"; ms: number | null }
+  | { type: "statement_timeout"; ms: number | null }
+  | { type: "none" };
+
+const inForce = (requestedMs: number) =>
+  clampSharedPoolTimeout(requestedMs, sharedPoolTimeoutPolicy);
+
+/**
+ * The limits each phase's statements run under. Phase 1 sets one lock
+ * timeout, for its insert watermark's wait for the fence; every other phase 1
+ * statement runs under the pool's statement timeout and the server's lock
+ * timeout. Phase 2 sets both for its one transaction.
+ */
+export const CORPUS_INDEX_FLIP_LIMITS = {
+  prepare: {
+    statementTimeoutMs: sharedPoolTimeoutPolicy.effectiveStatementTimeoutMs,
+    watermarkLockTimeoutMs: inForce(
+      CORPUS_INDEX_FLIP_WATERMARK_LOCK_TIMEOUT_MS,
+    ),
+    lockTimeoutMs: null,
+  },
+  commit: {
+    statementTimeoutMs: inForce(FLIP_STATEMENT_TIMEOUT_MS),
+    lockTimeoutMs: inForce(FLIP_LOCK_TIMEOUT_MS),
+  },
+} as const;
+
+type FlipBusy = { reason: BusyReason; limit: CorpusIndexFlipBusyLimit };
+
+/**
+ * The busy refusal `cause` is in `phase`, with the limit of the statement
+ * that was refused, or null when `cause` is not the database or the lane
+ * declining the flip. In phase 1 only the insert watermark's wait refuses as
+ * the fence's own error; any other lock wait there ran under the server's
+ * lock timeout.
+ */
+const flipBusyOf = (
+  cause: unknown,
+  phase: CorpusIndexFlipPhase,
+): FlipBusy | null => {
+  const reason = corpusIndexFlipBusyReasonOf(cause);
+  if (reason === null) {
+    return null;
+  }
+  switch (reason) {
+    case "lock_unavailable":
+      switch (phase.type) {
+        case "prepare":
+          return {
+            reason,
+            limit: {
+              type: "lock_timeout",
+              ms:
+                cause instanceof CorpusIndexProjectionFenceBusyError
+                  ? CORPUS_INDEX_FLIP_LIMITS.prepare.watermarkLockTimeoutMs
+                  : CORPUS_INDEX_FLIP_LIMITS.prepare.lockTimeoutMs,
+            },
+          };
+        case "commit":
+          return {
+            reason,
+            limit: {
+              type: "lock_timeout",
+              ms: CORPUS_INDEX_FLIP_LIMITS.commit.lockTimeoutMs,
+            },
+          };
+        default:
+          phase satisfies never;
+          return panic("Unhandled flip phase");
+      }
+    case "statement_timeout":
+      return {
+        reason,
+        limit: {
+          type: "statement_timeout",
+          ms: CORPUS_INDEX_FLIP_LIMITS[phase.type].statementTimeoutMs,
+        },
+      };
+    case "deadlock_victim":
+    case "lane_budget_spent":
+      return { reason, limit: { type: "none" } };
+    default:
+      reason satisfies never;
+      return panic("Unhandled flip busy reason");
+  }
+};
+
+const PHASE_NAMES = {
+  prepare: "phase 1 (prepare)",
+  commit: "phase 2 (under the fence)",
+} as const satisfies Record<CorpusIndexFlipPhase["type"], string>;
+
+const busyLine = ({ reason, limit }: FlipBusy) => {
+  switch (limit.type) {
+    case "lock_timeout":
+      return limit.ms === null
+        ? "a lock was not granted within the server's default lock timeout (the pool sets none)"
+        : `a lock was not granted within ${String(limit.ms)} ms`;
+    case "statement_timeout":
+      return limit.ms === null
+        ? "a statement ran past the server's default statement timeout (the pool sets none) or was cancelled"
+        : `a statement ran past ${String(limit.ms)} ms or was cancelled`;
+    case "none":
+      return reason === "deadlock_victim"
+        ? "it was chosen as a deadlock victim"
+        : "the operator lane's time budget ran out";
+    default:
+      limit satisfies never;
+      return panic("Unhandled flip busy limit");
+  }
 };
 
 const refuseBusy = (
-  reason: BusyReason,
+  busy: FlipBusy,
+  phase: CorpusIndexFlipPhase,
   { family, candidate }: { family: CorpusFamily; candidate: string },
 ) =>
   refuse(
-    { class: "busy", reason },
-    `The flip of ${family}/${candidate} did not get its locks or its time (${BUSY_LINES[reason]}); nothing changed, retry when the projection is quieter`,
+    { class: "busy", reason: busy.reason, phase, limit: busy.limit },
+    `The flip of ${family}/${candidate} did not get its locks or its time in ${PHASE_NAMES[phase.type]} (${busyLine(busy)}); nothing changed, retry when the projection is quieter`,
   );
 
 export type CorpusIndexFlipRequest = {
@@ -240,20 +389,26 @@ export type CorpusIndexFlipRequest = {
   exemptMinutes: number;
   coverage: { pageSize: number; pageBudget: number };
   /** The oldest route proof (from its pass's start) the flip accepts. */
-  maxProofAgeHours: number;
+  proofAge: CorpusIndexFlipProofAge;
 };
+
+/**
+ * How old a route proof the flip takes as current: at most the maximum age
+ * (`maxAgeHours` may only tighten it), or, for this one flip, also an
+ * unrevoked proof up to the age an operator accepts.
+ */
+export type CorpusIndexFlipProofAge =
+  | { type: "maximum_age"; maxAgeHours: number }
+  | {
+      type: "operator_acceptance";
+      acceptance: CorpusIndexRouteProofAgeAcceptance;
+    };
 
 /** A registry row as the flip identifies it. */
 type RegistryIdentity = { generation: string; updatedAtUs: string };
 
 /** One route's proof, as phase 1 checked it against the engine. */
-type CheckedRouteProof = {
-  indexId: string;
-  incarnation: string;
-  provenPassStartedAtUs: string;
-  provenAtUs: string;
-  inspected: number;
-};
+type CheckedRouteProof = CurrentCorpusIndexRouteProof;
 
 /** One route's applied documents: PostgreSQL's sum, then the engine's count. */
 type RouteDocuments = {
@@ -394,7 +549,7 @@ const routeProofLines = (
           case "revoked":
             return `${indexId}: revoked (${status.reason})`;
           case "expired":
-            return `${indexId}: expired (proving pass started ${status.provenPassStartedAtUs} us)`;
+            return `${indexId}: expired (proving pass started ${status.provenPassStartedAtUs} us, ${corpusIndexRouteProofAgeHours(status.provenPassAgeUs)} h ago)`;
           case "unattested":
             return `${indexId}: group not attested (${status.reason})`;
           default:
@@ -408,6 +563,18 @@ const routeProofLines = (
   }
 };
 
+const proofAgeLine = (age: CorpusIndexFlipProofAge) => {
+  switch (age.type) {
+    case "maximum_age":
+      return `at most ${String(age.maxAgeHours)} h old`;
+    case "operator_acceptance":
+      return `at most ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)} h old, or unrevoked and at most ${String(age.acceptance.hours)} h old as the operator accepts`;
+    default:
+      age satisfies never;
+      return panic("Unhandled flip proof age");
+  }
+};
+
 const readCurrentProofsTx = async (
   tx: Transaction,
   request: CorpusIndexFlipRequest,
@@ -417,16 +584,21 @@ const readCurrentProofsTx = async (
     CorpusIndexGenerationFlipRefusedError
   >
 > => {
-  const proofs = await readCorpusIndexRouteProofsTx(
-    tx,
-    { family: request.family, generation: request.candidate },
-    { maxAgeHours: request.maxProofAgeHours },
-  );
+  const target = { family: request.family, generation: request.candidate };
+  const { proofAge } = request;
+  const proofs =
+    proofAge.type === "maximum_age"
+      ? await readCorpusIndexRouteProofsTx(tx, target, {
+          maxAgeHours: proofAge.maxAgeHours,
+        })
+      : await readCorpusIndexRouteProofsTx(tx, target, {
+          operatorAcceptance: proofAge.acceptance,
+        });
   return proofs.type === "all_current"
     ? Result.ok(proofs)
     : refuse(
         { class: "route_proofs", reason: "not_current" },
-        `Not every route of ${request.family}/${request.candidate} has a current proof (at most ${String(request.maxProofAgeHours)} h old)`,
+        `Not every route of ${request.family}/${request.candidate} has a current proof (${proofAgeLine(proofAge)})`,
         routeProofLines(proofs),
       );
 };
@@ -435,19 +607,33 @@ const states = corpusIndexProjectionStates;
 const intents = corpusIndexProjectionIntents;
 
 /**
- * The documents PostgreSQL records as applied on one index: the expected
- * count of every revision a state names there. Walks the applied-census
- * index and probes each named revision by its primary key.
+ * Applied states one census fetch reads at most, so each statement of the
+ * census is bounded by it whatever the route's size.
  */
-const readAppliedDocumentsTx = async (
-  tx: Transaction,
-  { family, generation }: { family: CorpusFamily; generation: string },
-  indexId: string,
-): Promise<{ appliedRevisions: number; expected: number }> => {
-  const row = executedRows(
-    await tx.execute(sql`
-      SELECT count(*)::int AS applied_revisions,
-        coalesce(sum(named.expected), 0)::float8 AS expected
+const CORPUS_INDEX_FLIP_CENSUS_FETCH_ROWS = 10_000;
+
+const APPLIED_CENSUS_CURSOR = sql.identifier(
+  "corpus_index_flip_applied_census",
+);
+
+type AppliedCensusTarget = {
+  family: CorpusFamily;
+  generation: string;
+  indexId: string;
+};
+
+/**
+ * The census cursor: the expected count of the revision every applied state
+ * of one index names, in entity order, so the plan walks the applied-census
+ * index from its start and every fetch reads on from where the last ended.
+ */
+export const corpusIndexFlipAppliedCensusCursorQuery = ({
+  family,
+  generation,
+  indexId,
+}: AppliedCensusTarget): SQL => sql`
+    DECLARE ${APPLIED_CENSUS_CURSOR} NO SCROLL CURSOR FOR
+      SELECT named.expected
       FROM ${states}
       JOIN LATERAL (
         SELECT ${intents.expectedDocumentCount} AS expected
@@ -460,25 +646,56 @@ const readAppliedDocumentsTx = async (
         AND ${states.appliedIndexId} = ${indexId}
         AND ${states.appliedAction} = 'upsert'
         AND ${states.appliedRevision} IS NOT NULL
-    `),
-  ).at(0);
-  if (
-    !isRecord(row) ||
-    typeof row["applied_revisions"] !== "number" ||
-    typeof row["expected"] !== "number" ||
-    !Number.isSafeInteger(row["expected"])
-  ) {
+      ORDER BY ${states.entityId}
+  `;
+
+/**
+ * The documents PostgreSQL records as applied on one index: the expected
+ * count of every revision a state names there, as of one snapshot. A cursor
+ * fixes the snapshot when it is declared and every fetch reads on from it;
+ * each fetch is its own statement, so the statement timeout bounds one
+ * fetch, never the whole route. (The runner's transaction has run a
+ * statement before this one, so it cannot be raised to repeatable read; the
+ * cursor gives the one snapshot instead.)
+ */
+export const readCorpusIndexAppliedDocumentsTx = async (
+  tx: Transaction,
+  target: AppliedCensusTarget,
+  fetchRows: number = CORPUS_INDEX_FLIP_CENSUS_FETCH_ROWS,
+): Promise<{ appliedRevisions: number; expected: number }> => {
+  if (!Number.isSafeInteger(fetchRows) || fetchRows < 1) {
+    return panic("Invalid applied census fetch size");
+  }
+  await tx.execute(corpusIndexFlipAppliedCensusCursorQuery(target));
+  const tally = { appliedRevisions: 0, expected: 0 };
+  const fetchNext = sql`FETCH FORWARD ${sql.raw(String(fetchRows))} FROM ${APPLIED_CENSUS_CURSOR}`;
+  for (;;) {
+    // db-await-in-loop: one bounded fetch per statement, all from the cursor's one snapshot
+    const fetched = await tx.execute(fetchNext);
+    const rows = executedRows(fetched);
+    for (const row of rows) {
+      const expected = isRecord(row) ? row["expected"] : undefined;
+      if (expected !== null && typeof expected !== "number") {
+        return panic("Malformed applied document count");
+      }
+      tally.appliedRevisions += 1;
+      tally.expected += expected ?? 0;
+    }
+    if (rows.length < fetchRows) {
+      break;
+    }
+  }
+  await tx.execute(sql`CLOSE ${APPLIED_CENSUS_CURSOR}`);
+  if (!Number.isSafeInteger(tally.expected)) {
     return panic("Malformed applied document count");
   }
-  return {
-    appliedRevisions: row["applied_revisions"],
-    expected: row["expected"],
-  };
+  return tally;
 };
 
 /** A parity refusal from either phase, as the flip's refusal. */
 const refuseParity = (
   error: CorpusIndexFlipPairRefusedError | CorpusIndexFlipParityReadError,
+  phase: CorpusIndexFlipPhase,
   request: CorpusIndexFlipRequest,
 ) => {
   if (error._tag === "CorpusIndexFlipPairRefusedError") {
@@ -489,10 +706,10 @@ const refuseParity = (
       error.message,
     );
   }
-  const busy = corpusIndexFlipBusyReasonOf(error.cause);
+  const busy = flipBusyOf(error.cause, phase);
   return busy === null
     ? refuse({ class: "undecided", reason: "read_failed" }, error.message)
-    : refuseBusy(busy, request);
+    : refuseBusy(busy, phase, request);
 };
 
 /**
@@ -540,11 +757,11 @@ const checkEngine = async (
     // db-await-in-loop: one PostgreSQL sum, then one engine count, per route, in that order
     const applied = await runInTransaction(
       async (tx) =>
-        await readAppliedDocumentsTx(
-          tx,
-          { family, generation: candidate },
+        await readCorpusIndexAppliedDocumentsTx(tx, {
+          family,
+          generation: candidate,
           indexId,
-        ),
+        }),
     );
     const counted = await engine.search({
       observer: "unobserved",
@@ -596,7 +813,7 @@ const walkServing = async (
     coverage: { ...request.coverage, resumeFrom: null },
   });
   if (walk.isErr()) {
-    return refuseParity(walk.error, request);
+    return refuseParity(walk.error, PHASES.prepare, request);
   }
   const { coverage, uncovered } = walk.value;
   if (coverage.missing > 0) {
@@ -691,10 +908,10 @@ export const prepareCorpusIndexGenerationFlip = async (options: {
   if (prepared.isOk()) {
     return prepared.value;
   }
-  const busy = corpusIndexFlipBusyReasonOf(prepared.error);
+  const busy = flipBusyOf(prepared.error, PHASES.prepare);
   return busy === null
     ? panic("Corpus generation flip preparation failed", prepared.error)
-    : refuseBusy(busy, options.request);
+    : refuseBusy(busy, PHASES.prepare, options.request);
 };
 
 /** What the flip gathered, and what it read under the fence. */
@@ -708,14 +925,31 @@ type CorpusIndexFlipEvidence = {
   parity: {
     exemptMinutes: number;
     watermark: string;
-    walk: { pages: number; walked: number; last: string | null };
+    walk: {
+      pages: number;
+      walked: number;
+      last: string | null;
+      insertWatermark: CorpusIndexFlipCoverageWalk["insertWatermark"];
+    };
     coverageWalked: number;
     tail: CorpusIndexFlipParity["tail"];
     behindCursor: CorpusIndexFlipParity["behindCursor"];
     walked: CorpusIndexFlipParity["regressions"]["walked"];
     exempt: number;
   } | null;
-  /** Read in phase 1 against the engine; under the fence every one was unchanged. */
+  /** The proof age rule both phases judged the proofs by. */
+  proofAge:
+    | { type: "maximum_age"; maxAgeHours: number }
+    | {
+        type: "operator_acceptance";
+        maximumAgeHours: number;
+        acceptedHours: number;
+      };
+  /**
+   * Checked against the engine in phase 1 and read again under the fence,
+   * unchanged; each pass's age and what it is current by are as read under
+   * the fence.
+   */
   routeProofs: readonly CheckedRouteProof[];
   /** Read in phase 1: PostgreSQL's sum, then the engine's total (a lower bound). */
   documents: readonly RouteDocuments[];
@@ -738,6 +972,24 @@ export type CorpusIndexFlipOutcome =
       evidenceDigest: string;
       receiptId: SafeId<"corpusIndexGenerationFlip">;
     };
+
+const recordedProofAge = (
+  age: CorpusIndexFlipProofAge,
+): CorpusIndexFlipEvidence["proofAge"] => {
+  switch (age.type) {
+    case "maximum_age":
+      return { type: "maximum_age", maxAgeHours: age.maxAgeHours };
+    case "operator_acceptance":
+      return {
+        type: "operator_acceptance",
+        maximumAgeHours: CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+        acceptedHours: age.acceptance.hours,
+      };
+    default:
+      age satisfies never;
+      return panic("Unhandled flip proof age");
+  }
+};
 
 const sameProof = (left: CheckedRouteProof, right: CheckedRouteProof) =>
   left.indexId === right.indexId &&
@@ -944,7 +1196,12 @@ const commitCorpusIndexGenerationFlipTx = async (
   await lockCorpusIndexGenerationActivationTx(tx, family);
   const fenced = await lockCorpusIndexProjectionFlipTx(tx);
   if (fenced.isErr()) {
-    return refuseBusy(fenced.error.reason, plan.request);
+    return refuseBusy(
+      flipBusyOf(fenced.error, PHASES.commit) ??
+        panic("The fence's refusal is not busy", fenced.error),
+      PHASES.commit,
+      plan.request,
+    );
   }
   const fence = fenced.value;
   const pair = await requireSamePairTx(tx, plan);
@@ -958,7 +1215,7 @@ const commitCorpusIndexGenerationFlipTx = async (
   if (parity.isErr()) {
     // A read the database cut short leaves this transaction aborted, so the
     // refusal commits nothing.
-    return refuseParity(parity.error, plan.request);
+    return refuseParity(parity.error, PHASES.commit, plan.request);
   }
   const decided = parity.value;
   const unsafe = decided === null ? null : verdictRefusal(decided, candidate);
@@ -1011,9 +1268,10 @@ const commitCorpusIndexGenerationFlipTx = async (
             exemptMinutes,
             watermark: decided.watermark.toString(),
             walk: {
-              pages: plan.walk.pages.length,
+              pages: plan.walk.pages,
               walked: plan.walk.coverage.walked,
               last: plan.walk.last,
+              insertWatermark: plan.walk.insertWatermark,
             },
             coverageWalked: decided.coverage.walked,
             tail: decided.tail,
@@ -1021,7 +1279,8 @@ const commitCorpusIndexGenerationFlipTx = async (
             walked: decided.regressions.walked,
             exempt: decided.regressions.exempt,
           },
-    routeProofs: plan.proofs,
+    proofAge: recordedProofAge(plan.request.proofAge),
+    routeProofs: proofs.value.routes,
     documents: plan.documents,
     seedings: {
       candidate: candidateSeedings.value,
@@ -1083,11 +1342,11 @@ export const runCorpusIndexGenerationFlip = async (
   if (ran.isOk()) {
     return ran.value;
   }
-  const busy = corpusIndexFlipBusyReasonOf(ran.error);
+  const busy = flipBusyOf(ran.error, PHASES.commit);
   return busy === null
     ? panic(
         "Corpus generation flip transaction failed; if it failed while committing, `serve` again reports already_serving when the flip landed",
         ran.error,
       )
-    : refuseBusy(busy, plan.request);
+    : refuseBusy(busy, PHASES.commit, plan.request);
 };

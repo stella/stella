@@ -36,6 +36,7 @@ import type { QueryView } from "@/lib/query-view.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 import { billingCodesOptions } from "@/lib/workspaces/queries/billing-codes";
+import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
 
 import { deriveTimeEntryPricing } from "./time-entry-pricing.logic";
@@ -148,6 +149,7 @@ export const TimeEntryForm = ({
     activityCodes,
     resolvedView,
     currentRate,
+    rateSource,
     narrativeLanguage,
     currentCurrency,
     formErrors,
@@ -234,6 +236,7 @@ export const TimeEntryForm = ({
         <TimeEntryRateFields
           currency={currentCurrency}
           rate={currentRate}
+          source={rateSource}
           override={rateOverride}
           draft={rateInputValue}
           invalid={pricingStatus === "invalid"}
@@ -382,11 +385,19 @@ const useTimeEntryFormState = ({
     initialPricingSelection(defaultValues, locale),
   );
 
-  const taskCodesQuery = useQuery(billingCodesOptions(workspaceId, "task"));
+  const taskCodesQuery = useQuery(
+    billingCodesOptions(
+      { scope: RATE_OWNER_SCOPE.MATTER, workspaceId },
+      "task",
+    ),
+  );
   const taskCodesView = queryView(taskCodesQuery);
   const taskCodes = loadedItems(taskCodesView);
   const activityCodesQuery = useQuery(
-    billingCodesOptions(workspaceId, "activity"),
+    billingCodesOptions(
+      { scope: RATE_OWNER_SCOPE.MATTER, workspaceId },
+      "activity",
+    ),
   );
   const activityCodesView = queryView(activityCodesQuery);
   const activityCodes = loadedItems(activityCodesView);
@@ -447,6 +458,13 @@ const useTimeEntryFormState = ({
         ? undefined
         : resolvedQuery,
   });
+  // Whose table priced the automatic rate; a manual rate names none.
+  const rateSource =
+    pricingSelection.type === "automatic" &&
+    !resolvedQuery.isPlaceholderData &&
+    resolvedView.type === "items"
+      ? resolvedView.items.source
+      : null;
   const currentRate = pricing.rateAtEntry;
   const currentCurrency = pricing.currency;
   const rateOverride = pricingSelection.type === "manual";
@@ -500,6 +518,7 @@ const useTimeEntryFormState = ({
     activityCodes,
     resolvedView,
     currentRate,
+    rateSource,
     narrativeLanguage,
     currentCurrency,
     formErrors,

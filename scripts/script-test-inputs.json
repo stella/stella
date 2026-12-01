@@ -372,6 +372,10 @@
     "scripts/promote-desktop-release.test.sh": ["**"],
     "scripts/promote-dispatch.test.ts": ["**"],
     "scripts/proof-run-titles.test.ts": ["**"],
+    "scripts/prune-superseded-release-drafts.test.ts": [
+      ".github/workflows/release.yml",
+      "scripts/prune-superseded-release-drafts.sh"
+    ],
     "scripts/public-law-surface-consumers.test.ts": ["**"],
     "scripts/publish-declarations.test.ts": ["**"],
     "scripts/publish-manifest.test.ts": ["**"],
@@ -493,6 +497,10 @@
       "scripts/upload-release-assets.sh"
     ],
     "scripts/validate-main-heavy-sha.test.ts": ["**"],
+    "scripts/verify-fast.test.ts": [
+      "scripts/verify-fast.ts",
+      "scripts/verify-error.ts"
+    ],
     "scripts/verify-release-candidate-tree.test.ts": ["**"],
     "scripts/verify-release-tree-proof.test.ts": ["**"],
     "scripts/verify-step.test.sh": ["**"],

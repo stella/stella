@@ -75,7 +75,10 @@
       "manageCodes": "Gerenciar códigos",
       "noCodesYet": "Ainda não há códigos de faturamento",
       "task": "Tarefa",
-      "taskCode": "Código da tarefa"
+      "taskCode": "Código da tarefa",
+      "teamCodeHint": "Um código da equipe. Altere-o nas configurações de faturamento.",
+      "teamCodes": "Códigos de faturamento da equipe",
+      "teamCodesDescription": "Oferecidos em todos os casos junto aos códigos próprios de cada caso."
     },
     "decimalHours": "({hours} h)",
     "deleteSelected": "Excluir selecionado",
@@ -192,9 +195,45 @@
     "invoiceNarrativePlaceholder": "Descrição voltada para o cliente (opcional)",
     "invoices": {
       "addEntries": "Adicionar entradas",
+      "advance": {
+        "create": "Criar fatura de adiantamento",
+        "description": "O rascunho fatura um item com a alíquota de imposto do caso. Revise-o antes de finalizar.",
+        "fillIn": "Informe uma descrição e um valor"
+      },
+      "allDocuments": "Todos os tipos de documento",
       "confirmDelete": "Esta ação excluirá permanentemente este rascunho de fatura e desvinculará todas as entradas. Esta ação não pode ser desfeita.",
       "confirmVoid": "A anulação desta fatura desvinculará todos os lançamentos de tempo e despesas, revertendo-os ao status anterior.",
       "createInvoice": "Criar fatura",
+      "credit": {
+        "amount": "Valor parcial",
+        "amountTooHigh": "No máximo {amount}",
+        "chooseLine": "Escolha pelo menos um item para creditar",
+        "create": "Criar nota de crédito",
+        "description": "Um item creditado integralmente volta a ser faturável quando a nota de crédito é emitida. Com um valor parcial, o trabalho continua faturado.",
+        "full": "Integralmente",
+        "none": "Não creditar"
+      },
+      "creditFor": "Nota de crédito da {invoiceNumber}",
+      "creditNotes": "Notas de crédito",
+      "creditedInFull": "Creditado integralmente",
+      "deduction": {
+        "advanceDeducted": "Uma fatura abate este adiantamento. Cancele primeiro essa fatura ou remova o abatimento do rascunho dela.",
+        "advanceMeta": "Emitido em {date} · pago {paid} · abatido em outras faturas {deducted}",
+        "amountDue": "A pagar após os adiantamentos: {amount}",
+        "amountTooHigh": "É possível abater no máximo {amount}",
+        "deduct": "Abater",
+        "deductAdvance": "Abater adiantamento",
+        "deductedAdvances": "Adiantamentos abatidos",
+        "deductedBy": "Abatido em faturas",
+        "description": "Adiantamentos pagos emitidos a este cliente pelo mesmo vendedor em {currency}. Cada abatimento retira o imposto indicado no adiantamento.",
+        "exportUnsupported": "Este formato não comporta abatimentos de adiantamentos. Exporte a fatura como ISDOC ou UBL ou baixe o PDF.",
+        "none": "Não resta nenhum adiantamento pago para abater.",
+        "refused": "O abatimento do adiantamento foi recusado. Confira os valores e o vendedor e a moeda da fatura.",
+        "save": "Salvar abatimentos",
+        "skip": "Não abater",
+        "title": "Abater adiantamentos pagos",
+        "tooMany": "Há mais adiantamentos pagos do que esta janela mostra."
+      },
       "dueDate": "Data de vencimento",
       "editInvoice": "Editar fatura",
       "export": {
@@ -204,6 +243,7 @@
         "exporting": "Preparando exportação…",
         "isdoc": "Fatura eletrônica ISDOC (ABRA Gen e outros)",
         "ksefFa3": "Fatura eletrônica KSeF FA(3) (XML)",
+        "peppolSk": "Peppol (Eslováquia)",
         "spreadsheets": "Planilhas",
         "xlsx": "Faturas (XLSX)",
         "xlsxLines": "Itens de fatura (XLSX)"
@@ -212,6 +252,7 @@
       "invoiceDate": "Data da fatura",
       "invoiceDetail": "Detalhe da fatura",
       "invoiceNumber": "Número da fatura",
+      "issueCreditNote": "Emitir nota de crédito",
       "lineOverrides": {
         "editedRecorded": "Editado · registrado: {description}, {quantity} × {rate}",
         "quantity": "Quantidade",
@@ -220,6 +261,7 @@
       "linkedExpenses": "Despesas vinculadas",
       "linkedTimeEntries": "Entradas de tempo vinculadas",
       "markSent": "Marcar como enviada",
+      "newAdvance": "Nova fatura de adiantamento",
       "noEntries": "Nenhuma entrada vinculada a esta fatura",
       "noInvoices": "Ainda não há faturas",
       "paidAt": "Pago em",
@@ -351,6 +393,7 @@
     },
     "rates": {
       "addRate": "Adicionar taxa",
+      "createRateCard": "Criar tarifário",
       "createRateTable": "Criar tabela de taxas",
       "defaultRate": "Taxa padrão",
       "deleteRateTable": "Excluir tabela de taxas",
@@ -358,16 +401,30 @@
       "effectiveFrom": "Vigente a partir de",
       "effectiveRateRequired": "Não há uma taxa vigente para este caso, esta pessoa e esta data. Adicione uma taxa ou registre o tempo como não faturável.",
       "effectiveTo": "Vigente até",
+      "fallback": {
+        "client": "Este caso não tem tabela de taxas própria. O tempo dele é valorado pelo tarifário do cliente ({clientCard}).",
+        "clientAndTeam": "Este caso não tem tabela de taxas própria. O tempo dele é valorado pelo tarifário do cliente ({clientCard}) e, depois, pelo da equipe ({teamCard}).",
+        "none": "Este caso não tem tabela de taxas, e nem o cliente nem a equipe têm tarifário. Crie uma tabela de taxas para valorar o tempo.",
+        "team": "Este caso não tem tabela de taxas própria. O tempo dele é valorado pelo tarifário da equipe ({teamCard})."
+      },
+      "firstCardIsDefault": "O primeiro tarifário é o padrão.",
       "firstTableIsDefault": "A primeira tabela de taxas do caso é a padrão.",
       "hourlyRate": "Valor por hora",
       "logNonBillable": "Registrar como não faturável",
+      "manageRateCards": "Gerenciar tarifários",
+      "noRateCards": "Ainda não há tarifários",
       "noRateEntries": "Ainda não há entradas de taxas",
       "noRateFound": "Nenhuma taxa configurada",
       "noRateTables": "Ainda não há tabelas de taxas",
       "ongoing": "Em andamento",
       "onlyDefaultApplies": "Só se aplicam as taxas da tabela padrão do caso.",
+      "onlyDefaultCardApplies": "Só se aplicam as taxas do tarifário padrão.",
       "override": "Substituir",
       "perHour": "/hora",
+      "rateCard": "Tarifário",
+      "rateCardNoLongerAvailable": "Este tarifário não está mais disponível. Volte e escolha outro tarifário.",
+      "rateCardSectionDescription": "Taxas para casos sem tabela de taxas própria e códigos de faturamento que qualquer caso pode usar.",
+      "rateCards": "Tarifários",
       "rateCount": "{count, plural, one {# taxa} many {# taxas} other {# taxas}}",
       "rateEntries": "Entradas de taxas",
       "rateResolved": "Taxa resolvida",
@@ -375,6 +432,11 @@
       "rateTables": "Tabelas de taxas",
       "rates": "Valores",
       "setAsDefault": "Definir como padrão",
+      "source": {
+        "client": "Do tarifário do cliente",
+        "matter": "Da tabela de taxas do caso",
+        "organization": "Do tarifário da equipe"
+      },
       "tableNamePlaceholder": "por exemplo Padrão 2025"
     },
     "revertToDraft": "Reverter para rascunho",

@@ -274,6 +274,7 @@ test("the default flag can be cleared only while another table in the matter sta
   const refused = {
     code: 400,
     response: {
+      code: "rate_table_default_required",
       message: "Cannot unset default: no other default rate table exists",
     },
   };

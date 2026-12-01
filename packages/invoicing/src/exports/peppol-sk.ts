@@ -54,6 +54,11 @@ const partyRefusal = (record: InvoiceExportRecord): string | null => {
 };
 
 const documentRefusal = (record: InvoiceExportRecord): string | null => {
+  // An advance document asks for a payment before the supply; the invoice the
+  // payee owes is the one for the received payment (§ 73 ods. 1 písm. b)
+  // zákona č. 222/2004 Z. z.). A final invoice that deducts paid advances is
+  // exported: each deduction is a document-level allowance in the advance's
+  // VAT category with the advance as a preceding invoice reference.
   if (record.documentType === "advance") {
     return "advance invoices are not supported; issue invoice type 380 for each received payment and deduct it on the final invoice";
   }

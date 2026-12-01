@@ -10,6 +10,7 @@ import { createTestState } from "@stll/test-state";
 
 import { apiRoutes } from "@/api/api-routes";
 import { env } from "@/api/env";
+import { firmBillingCodesRoute } from "@/api/handlers/billing-codes/firm/routes";
 import { billingCodesRoute } from "@/api/handlers/billing-codes/routes";
 import { clientInvoicesRoute } from "@/api/handlers/client-invoices/routes";
 import {
@@ -31,6 +32,7 @@ import {
 import { listsRoute } from "@/api/handlers/lists/routes";
 import { numberSeriesRoute } from "@/api/handlers/number-series/routes";
 import { organizationSettingsRoute } from "@/api/handlers/organization-settings/routes";
+import { rateCardsRoute } from "@/api/handlers/rates/cards/routes";
 import { ratesRoute } from "@/api/handlers/rates/routes";
 import { savedTimeNarrativesRoute } from "@/api/handlers/saved-time-narratives/routes";
 import { sellerProfilesRoute } from "@/api/handlers/seller-profiles/routes";
@@ -154,6 +156,7 @@ const isInvoiceSendRoute = (entry: RouteEntry) =>
 const TIME_BILLING_ROUTES: Readonly<Record<string, readonly RouteEntry[]>> = {
   billingCodesRoute,
   expensesRoute,
+  firmBillingCodesRoute,
   internalTimeEntriesRoute,
   invoicesRoute: invoicesRoute.filter((entry) => !isInvoiceSendRoute(entry)),
   clientInvoicesRoute,
@@ -167,6 +170,7 @@ const TIME_BILLING_ROUTES: Readonly<Record<string, readonly RouteEntry[]>> = {
   memberBillingAccessRoute: organizationSettingsRoute.filter(({ path }) =>
     /^\/organization-settings\/members\/[^/]+\/billing$/u.test(path),
   ),
+  rateCardsRoute,
   ratesRoute,
   savedTimeNarrativesRoute,
   sellerProfilesRoute,
@@ -751,28 +755,14 @@ describe("native time billing admission", () => {
                     membership: true,
                     user: { email: "member@example.test", emailVerified: true },
                     deploymentEnabled: true,
-                    grants:
-                      missing === "activity-timeline"
-                        ? {}
-                        : {
-                            "activity-timeline": [
-                              {
-                                type: "member",
-                                organizationId: ORGANIZATION_ID,
-                                email: "member@example.test",
-                              },
-                            ],
-                          },
-                    enrolments:
-                      missing === "time-billing"
-                        ? []
-                        : [
-                            {
-                              userId: USER_ID,
-                              organizationId: ORGANIZATION_ID,
-                              featureId: "time-billing",
-                            },
-                          ],
+                    grants: {},
+                    enrolments: (["time-billing", "activity-timeline"] as const)
+                      .filter((enrolled) => enrolled !== missing)
+                      .map((enrolled) => ({
+                        userId: USER_ID,
+                        organizationId: ORGANIZATION_ID,
+                        featureId: enrolled,
+                      })),
                   }),
                 ]),
               ),

@@ -27,6 +27,7 @@ import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   caseLawSources,
+  corpusIndexGenerationFlips,
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
@@ -46,14 +47,20 @@ import {
   corpusIndexManifestDigest,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
+import {
+  CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
+  CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+} from "@/api/lib/legal-search/corpus-index-route-proof-contract";
 import {
   CorpusGenerationLaneBusyError,
   runCorpusGenerationCommand,
   seedRunExit,
   type WithCorpusDatabase,
 } from "@/api/scripts/corpus-generation";
-import { createCorpusFlipFixture } from "@/api/tests/helpers/corpus-flip-fixture";
+import {
+  createCorpusFlipFixture,
+  flipRouteOf,
+} from "@/api/tests/helpers/corpus-flip-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -489,7 +496,7 @@ describe("corpus generation operator command", () => {
     expect(dry.err).toBe("");
     expect(dry.code).toBe(0);
     expect(dry.out).toContain(
-      "checked under the fence: behind the walk's cursor: 1 pages counted again, 0 moved",
+      "checked under the fence: behind the walk's cursor: 0 states inserted since the walk began",
     );
     expect(dry.out).toContain("Dry run: nothing written");
     expect(await statusOf("case_law_v10")).toBe("building");
@@ -538,6 +545,103 @@ describe("corpus generation operator command", () => {
     const replay = await serve(applyFlags);
     expect(replay.code).toBe(0);
     expect(replay.out).toContain("already serving");
+    await fixture.removeCanonical();
+  });
+
+  test("serve takes an older unrevoked proof only when the operator names the acceptance, on the dry run and the apply alike, and the receipt records it", async () => {
+    const fixture = createCorpusFlipFixture(
+      async (work) =>
+        await db.transaction(
+          async (tx) => await work(asTestRaw<Transaction>(tx)),
+        ),
+    );
+    await fixture.readyPair();
+    const aged = flipRouteOf("case_law_v10");
+    await fixture.ageProofs(
+      "case_law_v10",
+      CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS + 1,
+      aged,
+    );
+    const serve = async (flags: readonly string[]) =>
+      await run({
+        args: caseLaw("serve", "case_law_v10", ...flags),
+        flipEngine: fixture.engineClient,
+      });
+    const accept = ["--accept-proof-age-hours", "100"];
+    const applyFlags = [
+      "--apply",
+      "--replacing",
+      "case_law_v7",
+      "--actor",
+      "operator:test",
+      "--reason",
+      "go for the flip on older proofs",
+    ];
+
+    const dryDefault = await serve([]);
+    expect(dryDefault.code).toBe(11);
+    expect(dryDefault.err).toContain(`${aged}: expired (`);
+    expect(dryDefault.err).toContain("73.0 h ago)");
+
+    const dry = await serve(accept);
+    expect(dry.err).toBe("");
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain(
+      "proof age: current by default while its pass started at most 72 h ago; the operator accepts unrevoked proofs up to 100 h for this run, recorded in the receipt",
+    );
+    const routeLines = dry.out
+      .split("\n")
+      .filter((line) => / proven by a pass started /u.test(line));
+    expect(routeLines.length).toBeGreaterThan(1);
+    for (const line of routeLines) {
+      expect(line).toMatch(
+        line.startsWith(`checked: ${aged} `)
+          ? /, 73\.0 h ago, current only by the operator's acceptance of 100 h \(/u
+          : /, 0\.0 h ago, current by default \(/u,
+      );
+    }
+    expect(dry.out).toContain(
+      `route proofs current and unchanged since the engine was read; 1 only by the operator's acceptance of 100 h (${aged} 73.0 h)`,
+    );
+    expect(dry.out).toContain("Dry run: nothing written");
+
+    // The acceptance is never remembered: an apply without it refuses.
+    const applyDefault = await serve(applyFlags);
+    expect(applyDefault.code).toBe(11);
+    expect(await statusOf("case_law_v10")).toBe("building");
+
+    const applied = await serve([...applyFlags, ...accept]);
+    expect(applied.err).toBe("");
+    expect(applied.code).toBe(0);
+    expect(await statusOf("case_law_v10")).toBe("serving");
+    const [receipt, ...others] = await db
+      .select({
+        actor: corpusIndexGenerationFlips.actor,
+        evidence: corpusIndexGenerationFlips.evidence,
+      })
+      .from(corpusIndexGenerationFlips)
+      .where(
+        eq(
+          corpusIndexGenerationFlips.reason,
+          "go for the flip on older proofs",
+        ),
+      );
+    expect(others).toEqual([]);
+    expect(receipt).toMatchObject({
+      actor: "operator:test",
+      evidence: {
+        proofAge: {
+          type: "operator_acceptance",
+          maximumAgeHours: CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+          acceptedHours: 100,
+        },
+      },
+    });
+    const recorded = JSON.stringify(receipt?.evidence ?? null);
+    expect(recorded).toContain(`"indexId":"${aged}"`);
+    expect(recorded).toContain(`"currentBy":"operator_acceptance"`);
+    expect(recorded).toContain(`"currentBy":"maximum_age"`);
+    expect(recorded).toContain(`"provenPassAgeUs"`);
     await fixture.removeCanonical();
   });
 
@@ -734,6 +838,31 @@ describe("corpus generation operator command", () => {
         "--max-proof-age-hours",
         String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS + 1),
       ),
+      // An acceptance must be wider than the maximum age, within the hard
+      // bound, and never beside a tightened maximum.
+      caseLaw(
+        "serve",
+        "case_law_v7",
+        "--accept-proof-age-hours",
+        String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS),
+      ),
+      caseLaw(
+        "serve",
+        "case_law_v7",
+        "--accept-proof-age-hours",
+        String(CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS + 1),
+      ),
+      caseLaw("serve", "case_law_v7", "--accept-proof-age-hours", "100.5"),
+      caseLaw(
+        "serve",
+        "case_law_v7",
+        "--accept-proof-age-hours",
+        "100",
+        "--max-proof-age-hours",
+        "24",
+      ),
+      caseLaw("prove", "case_law_v10", "--accept-proof-age-hours", "100"),
+      caseLaw("retire", "case_law_v10", "--accept-proof-age-hours", "100"),
       caseLaw("parity", "case_law_v10", "--replacing", "case_law_v7"),
       caseLaw("parity", "case_law_v10", "--apply"),
       caseLaw("parity", "case_law_v10", "--exempt-minutes", "1441"),

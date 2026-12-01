@@ -89,9 +89,14 @@ import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-cont
 import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   corpusIndexProjectionAppendGateIsClear,
+  corpusIndexProjectionAppendHold,
+  corpusIndexProjectionAppendIsReachableBesideNamedCopy,
   corpusIndexProjectionAppendIsUnblocked,
+  corpusIndexProjectionAppendRequestCap,
+  corpusIndexProjectionAppendRequestIsFull,
   corpusIndexProjectionCleanupIsDue,
   corpusIndexProjectionNeedsWork,
+  type CorpusProjectionAppendGateOptions,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { LIMITS } from "@/api/lib/limits";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
@@ -1498,6 +1503,26 @@ const organizationKeyed = ({
   second: sql`hashtext(${id.organizationId})`,
   order: [aggregate, id.organizationId],
 });
+const organizationUserKeyed = ({
+  aggregate,
+  id,
+}: {
+  aggregate: AggregateName;
+  id: { organizationId: string; userId: string };
+}) => ({
+  second: sql`hashtext(${JSON.stringify([id.organizationId, id.userId])})`,
+  order: [aggregate, id.organizationId, id.userId],
+});
+const workspaceKeyed = ({
+  aggregate,
+  id,
+}: {
+  aggregate: AggregateName;
+  id: { workspaceId: string };
+}) => ({
+  second: sql`hashtext(${id.workspaceId})`,
+  order: [aggregate, id.workspaceId],
+});
 const advisoryResource = (options: AdvisoryIdentityOptions) => {
   switch (options.aggregate) {
     case "organizationObjectIntent":
@@ -1548,8 +1573,7 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
     case "sampleCase":
       return {
         first: sql`hashtext('lists.sample-case')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "professionalUseAcceptance":
       return {
@@ -1577,50 +1601,42 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
     case "chatToolGrants":
       return {
         first: sql`hashtext('chat.tool-grants')`,
-        second: sql`hashtext(${JSON.stringify([options.id.organizationId, options.id.userId])})`,
-        order: [
-          options.aggregate,
-          options.id.organizationId,
-          options.id.userId,
-        ],
+        ...organizationUserKeyed(options),
       };
     case "billingDraftSettings":
       return {
         first: sql`${BILLING_DRAFT_SETTINGS_LOCK_NAMESPACE}::integer`,
         ...organizationKeyed(options),
       };
-    case "desktopRunnerCapacity":
-      return {
-        first: sql`hashtext('desktop-runner-capacity')`,
-        second: sql`hashtext(${JSON.stringify([options.id.organizationId, options.id.userId])})`,
-        order: [
-          options.aggregate,
-          options.id.organizationId,
-          options.id.userId,
-        ],
-      };
     case "fileComparisonCapacity":
       return {
         first: sql`${0x0f_10_cc_b2}::integer`,
         ...organizationKeyed(options),
       };
+    case "rateCardOrganization":
+      return {
+        first: sql`${0x0f_10_cc_b9}::integer`,
+        ...organizationKeyed(options),
+      };
+    case "desktopRunnerCapacity":
+      return {
+        first: sql`hashtext('desktop-runner-capacity')`,
+        ...organizationUserKeyed(options),
+      };
     case "billingCodeCapacity":
       return {
         first: sql`hashtext('billing-code-capacity')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "expenseCapacity":
       return {
         first: sql`hashtext('expense-capacity')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "rateTableWorkspace":
       return {
         first: sql`hashtext('rate-table-workspace')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "mcpOAuthState":
       return {
@@ -3277,6 +3293,38 @@ export const lockOriginalInvoice = async (
     .limit(1)
     .for("update");
 
+type LockDeductedAdvancesOptions = {
+  advanceInvoiceIds: readonly SafeId<"invoice">[];
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * Locks the advances a final invoice deducts, in id order, after the caller
+ * holds the final invoice's own lock, and returns the ids it locked. The
+ * payment owner locks an advance's row before it reads the paid sum, so a
+ * deduction and a payment void of one advance are serialized and each sees
+ * the other's committed amounts. The caller reads what it checks about the
+ * locked rows itself.
+ */
+export const lockDeductedAdvances = async (
+  tx: Transaction,
+  { advanceInvoiceIds, workspaceId }: LockDeductedAdvancesOptions,
+) =>
+  advanceInvoiceIds.length === 0
+    ? []
+    : await tx
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(
+          and(
+            inArray(invoices.id, [...advanceInvoiceIds]),
+            invoiceInMatter(invoices, workspaceId),
+          ),
+        )
+        .orderBy(asc(invoices.id))
+        .limit(advanceInvoiceIds.length)
+        .for("update");
+
 type StaleDataExportRunLockOptions = {
   tx: Transaction;
   exportId: SafeId<"dataExport">;
@@ -3919,13 +3967,14 @@ export const lockCaseLawFallbackIdentities = async ({
 
 type LockBillingCodeOptions = {
   id: SafeId<"billingCode">;
-  workspaceId: SafeId<"workspace">;
+  /** Selects exactly the codes of the caller's owner (firm or matter). */
+  ownerCondition: SQL;
 };
 
 /** Fence new rate references before checking whether a code may be deleted. */
 export const lockBillingCode = async (
   tx: Transaction,
-  { id, workspaceId }: LockBillingCodeOptions,
+  { id, ownerCondition }: LockBillingCodeOptions,
 ) =>
   (
     await tx
@@ -3936,9 +3985,7 @@ export const lockBillingCode = async (
         label: billingCodes.label,
       })
       .from(billingCodes)
-      .where(
-        and(eq(billingCodes.id, id), eq(billingCodes.workspaceId, workspaceId)),
-      )
+      .where(and(eq(billingCodes.id, id), ownerCondition))
       .limit(1)
       .for("update")
   ).at(0);
@@ -4455,6 +4502,26 @@ const appendIsUnblocked = corpusIndexProjectionAppendIsUnblocked(
   corpusIndexProjectionStates,
 );
 
+const appendIsReachableBesideNamedCopy =
+  corpusIndexProjectionAppendIsReachableBesideNamedCopy(
+    corpusIndexProjectionStates,
+  );
+
+/** The gate's view of the state's entity, correlated to `corpus_index_projection_states`. */
+const stateAppendGate = (
+  retrieval: CorpusRevisionRetrieval,
+): CorpusProjectionAppendGateOptions => ({
+  retrieval,
+  namedRevision: corpusIndexProjectionStates.appliedRevision,
+  others: (condition) => sql`
+      SELECT 1
+      FROM ${corpusIndexProjectionIntents} outstanding
+      WHERE outstanding.family = ${corpusIndexProjectionStates.family}
+        AND outstanding.generation = ${corpusIndexProjectionStates.generation}
+        AND outstanding.entity_id = ${corpusIndexProjectionStates.entityId}
+        AND ${condition({ status: sql`outstanding.status`, id: sql`outstanding.id` })}`,
+});
+
 /**
  * No other revision of the state's entity holds its append back
  * (`corpusIndexProjectionAppendGateIsClear`), correlated to
@@ -4462,22 +4529,41 @@ const appendIsUnblocked = corpusIndexProjectionAppendIsUnblocked(
  */
 export const corpusProjectionAppendGateIsClear = (
   retrieval: CorpusRevisionRetrieval,
-): SQL =>
-  corpusIndexProjectionAppendGateIsClear({
-    retrieval,
-    others: (condition) => sql`
-      SELECT 1
-      FROM ${corpusIndexProjectionIntents} outstanding
-      WHERE outstanding.family = ${corpusIndexProjectionStates.family}
-        AND outstanding.generation = ${corpusIndexProjectionStates.generation}
-        AND outstanding.entity_id = ${corpusIndexProjectionStates.entityId}
-        AND ${condition(sql`outstanding.status`)}`,
-  });
+): SQL => corpusIndexProjectionAppendGateIsClear(stateAppendGate(retrieval));
+
+/**
+ * Which hold the same gate puts on the state's entity
+ * (`corpusIndexProjectionAppendHold`), for the surfaces that name it.
+ */
+export const corpusProjectionAppendHold = (
+  retrieval: CorpusRevisionRetrieval,
+) => corpusIndexProjectionAppendHold(stateAppendGate(retrieval));
+
+/**
+ * Which states the walk may reach at all. A `query_only` generation leaves
+ * out a replacement of a named copy until that copy settles
+ * (`corpusIndexProjectionAppendIsUnblocked`, the partial index the walk then
+ * reads). A generation whose hits carry their revision appends a replacement
+ * at a newer epoch beside the named copy, so it reaches those as well, and
+ * the gate decides (`corpusIndexProjectionAppendIsReachableBesideNamedCopy`).
+ */
+const appendWalkReaches = (retrieval: CorpusRevisionRetrieval): SQL => {
+  switch (retrieval.type) {
+    case "query_only":
+      return appendIsUnblocked;
+    case "stored":
+      return appendIsReachableBesideNamedCopy;
+    default:
+      retrieval satisfies never;
+      return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
+  }
+};
 
 /**
  * A state the append walk takes once its queue instant comes: an upsert that
- * needs work, names no live copy, and has nothing holding its append back.
- * The walk's own predicate; the deferred-state wake reads the same one.
+ * needs work, that the walk reaches (`appendWalkReaches`), and that has
+ * nothing holding its append back. The walk's own predicate; the
+ * deferred-state wake reads the same one.
  */
 const appendWalkTakes = (retrieval: CorpusRevisionRetrieval) =>
   and(
@@ -4488,7 +4574,7 @@ const appendWalkTakes = (retrieval: CorpusRevisionRetrieval) =>
       "repair_scheduled",
     ]),
     pendingDesiredState,
-    appendIsUnblocked,
+    appendWalkReaches(retrieval),
     corpusProjectionAppendGateIsClear(retrieval),
   );
 
@@ -4541,12 +4627,18 @@ type CorpusProjectionReservationQueueOptions = {
    */
   after?: CorpusProjectionReservationQueueKey | null;
   /**
-   * Only entities that may travel with others. One a failed shared append
-   * isolated keeps to single requests, which only the per-row path sends.
+   * Only entities at the full request cap. One a failed shared append capped
+   * is sent by the per-row path, which groups it by its cap.
    */
-  batchableOnly?: boolean;
+  fullRequestsOnly?: boolean;
   /** Entities the caller will not take this time; they keep their place. */
   skipEntityIds?: readonly string[];
+  /**
+   * `claim` (a reservation) locks what it reads and skips rows another
+   * reservation holds; `peek` (a read of how far behind a route is) locks
+   * nothing, so it never makes a reservation skip a row.
+   */
+  lock?: "claim" | "peek";
 };
 
 /** One position in the reservation queue's order. */
@@ -4571,24 +4663,28 @@ export const corpusProjectionReservationQueue = (
     scopedIndexId,
     excludedIndexIds,
     after = null,
-    batchableOnly = false,
+    fullRequestsOnly = false,
     skipEntityIds = [],
+    lock = "claim",
   }: CorpusProjectionReservationQueueOptions,
 ) => {
   const runnableAt = sql<Date>`coalesce(
     ${corpusIndexProjectionStates.retryNotBefore},
     ${corpusIndexProjectionStates.updatedAt}
   )`;
-  return tx
+  const queue = tx
     .select({
       runnableAt: sql<string>`(${runnableAt})::text`,
+      runnableAtMs: sql<number>`(extract(epoch FROM ${runnableAt}) * 1000)::float8`,
       entityId: corpusIndexProjectionStates.entityId,
       epoch: corpusIndexProjectionStates.desiredEpoch,
       fingerprint: corpusIndexProjectionStates.desiredFingerprint,
       indexId: corpusIndexProjectionStates.desiredIndexId,
       failureAttempts: corpusIndexProjectionStates.failureAttempts,
       lastFailureKind: corpusIndexProjectionStates.lastFailureKind,
-      appendMode: corpusIndexProjectionStates.appendMode,
+      appendRequestCap: corpusIndexProjectionAppendRequestCap(
+        corpusIndexProjectionStates,
+      ),
     })
     .from(corpusIndexProjectionStates)
     .innerJoin(
@@ -4623,8 +4719,10 @@ export const corpusProjectionReservationQueue = (
           : notInArray(corpusIndexProjectionStates.entityId, [
               ...skipEntityIds,
             ]),
-        batchableOnly
-          ? eq(corpusIndexProjectionStates.appendMode, "batchable")
+        fullRequestsOnly
+          ? corpusIndexProjectionAppendRequestIsFull(
+              corpusIndexProjectionStates,
+            )
           : undefined,
         after === null
           ? undefined
@@ -4635,11 +4733,19 @@ export const corpusProjectionReservationQueue = (
       ),
     )
     .orderBy(asc(runnableAt), asc(corpusIndexProjectionStates.entityId))
-    .limit(limit)
-    .for("update", {
-      of: corpusIndexProjectionStates,
-      skipLocked: true,
-    });
+    .limit(limit);
+  switch (lock) {
+    case "claim":
+      return queue.for("update", {
+        of: corpusIndexProjectionStates,
+        skipLocked: true,
+      });
+    case "peek":
+      return queue;
+    default:
+      lock satisfies never;
+      return panic(`Unhandled reservation queue lock: ${String(lock)}`);
+  }
 };
 
 /**
@@ -4950,11 +5056,18 @@ type CorpusProjectionAcceptedRowsOptions = {
   generation: string;
   entityIds: readonly string[];
   intentIds: readonly SafeId<"corpusIndexProjectionIntent">[];
+  /**
+   * Also lock the revisions the states name as applied, which a proof
+   * retires when it names a replacement (`namedRevisions`).
+   */
+  lockNamedRevisions: boolean;
 };
 
 /**
  * The rows that recording or proving an accepted append decides on, state
- * rows before their revisions as every projection writer takes them.
+ * rows before their revisions as every projection writer takes them. The
+ * revisions the states name, when asked for, are locked with the accepted
+ * ones, in one id-ordered pass after the states.
  */
 export const lockCorpusProjectionAcceptedRows = async (
   tx: Transaction,
@@ -4963,6 +5076,7 @@ export const lockCorpusProjectionAcceptedRows = async (
     generation,
     entityIds,
     intentIds,
+    lockNamedRevisions,
   }: CorpusProjectionAcceptedRowsOptions,
 ) => {
   const states = await tx
@@ -4978,14 +5092,27 @@ export const lockCorpusProjectionAcceptedRows = async (
     .orderBy(asc(corpusIndexProjectionStates.entityId))
     .limit(entityIds.length)
     .for("update");
-  const intents = await tx
+  const accepted = new Set<string>(intentIds);
+  const named = lockNamedRevisions
+    ? states.flatMap(({ appliedRevision }) =>
+        appliedRevision === null || accepted.has(appliedRevision)
+          ? []
+          : [appliedRevision],
+      )
+    : [];
+  const ids = [...new Set([...intentIds, ...named])];
+  const locked = await tx
     .select()
     .from(corpusIndexProjectionIntents)
-    .where(inArray(corpusIndexProjectionIntents.id, [...intentIds]))
+    .where(inArray(corpusIndexProjectionIntents.id, ids))
     .orderBy(asc(corpusIndexProjectionIntents.id))
-    .limit(intentIds.length)
+    .limit(ids.length)
     .for("update");
-  return { states, intents };
+  return {
+    states,
+    intents: locked.filter(({ id }) => accepted.has(id)),
+    namedRevisions: locked.filter(({ id }) => !accepted.has(id)),
+  };
 };
 
 /**

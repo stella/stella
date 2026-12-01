@@ -30,6 +30,7 @@ import { afterSignInNavigation } from "@/lib/redirect";
 import { emailSchema } from "@/lib/schema";
 
 import { reportOAuthCallbackError } from "./-error-report";
+import { codeRecoveryTitleId, isCodeRecoveryError } from "./-error.logic";
 import {
   authErrorDescriptionId,
   AuthErrorShell,
@@ -148,7 +149,7 @@ export const SocialRecoveryPanel = ({
     setStep({ type: "connect", provider });
   };
 
-  if (error === "account_not_linked" && step.type === "otp") {
+  if (isCodeRecoveryError(error) && step.type === "otp") {
     return (
       <OTPPanel
         signInAttempt={step.signInAttempt}
@@ -167,7 +168,7 @@ export const SocialRecoveryPanel = ({
     );
   }
 
-  if (error === "account_not_linked" && step.type === "connect") {
+  if (isCodeRecoveryError(error) && step.type === "connect") {
     return (
       <AuthErrorShell
         title={t.rich("auth.socialLink.connect", {
@@ -189,6 +190,7 @@ export const SocialRecoveryPanel = ({
               })}
             </Button>
             <Button
+              className="w-full"
               variant="ghost"
               disabled={connect.isPending}
               disabledReason={t("common.connecting")}
@@ -202,71 +204,12 @@ export const SocialRecoveryPanel = ({
     );
   }
 
-  const proofDescription = method
-    ? t.rich("auth.socialLink.methodHint", {
-        identity: renderProvider,
-        method: socialProviderName(method),
-      })
-    : t("auth.socialLink.emailProof");
-  const description =
-    error === "account_not_linked"
-      ? proofDescription
-      : t(authErrorDescriptionId(error));
-
-  return (
-    <AuthErrorShell
-      title={t(
-        error === "account_not_linked" ? "auth.signIn" : "auth.error.title",
-      )}
-      description={description}
-      panel={
-        error === "account_not_linked" ? (
-          <Form
-            density="snug"
-            onSubmit={(event) => {
-              event.preventDefault();
-              sendCode.mutate();
-            }}
-          >
-            <RecoveryEmailFields
-              email={
-                <Input
-                  aria-label={t("common.email")}
-                  autoComplete="email"
-                  autoFocus
-                  dir="ltr"
-                  type="email"
-                  required
-                  placeholder={t("auth.emailPlaceholder")}
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  disabled={sendCode.isPending}
-                />
-              }
-              submit={
-                <Button
-                  type="submit"
-                  className="w-full"
-                  loading={sendCode.isPending}
-                  disabled={
-                    sendCode.isPending ||
-                    !v.safeParse(
-                      emailSchema(t("validation.invalidEmail")),
-                      email,
-                    ).success
-                  }
-                  disabledReason={
-                    sendCode.isPending
-                      ? t("common.sending")
-                      : t("validation.invalidEmail")
-                  }
-                >
-                  {t("auth.continueWithEmail")}
-                </Button>
-              }
-            />
-          </Form>
-        ) : (
+  if (!isCodeRecoveryError(error)) {
+    return (
+      <AuthErrorShell
+        title={t("auth.error.title")}
+        description={t(authErrorDescriptionId(error))}
+        panel={
           <Button
             className="w-full"
             onClick={() =>
@@ -278,7 +221,69 @@ export const SocialRecoveryPanel = ({
           >
             {t("common.tryAgain")}
           </Button>
-        )
+        }
+      />
+    );
+  }
+
+  let description: ReactNode = t("auth.emailConfirmation.description");
+  if (error === "account_not_linked") {
+    description = method
+      ? t.rich("auth.socialLink.methodHint", {
+          identity: renderProvider,
+          method: socialProviderName(method),
+        })
+      : t("auth.socialLink.emailProof");
+  }
+
+  return (
+    <AuthErrorShell
+      title={t(codeRecoveryTitleId(error))}
+      description={description}
+      panel={
+        <Form
+          density="snug"
+          onSubmit={(event) => {
+            event.preventDefault();
+            sendCode.mutate();
+          }}
+        >
+          <RecoveryEmailFields
+            email={
+              <Input
+                aria-label={t("common.email")}
+                autoComplete="email"
+                autoFocus
+                dir="ltr"
+                type="email"
+                required
+                placeholder={t("auth.emailPlaceholder")}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                disabled={sendCode.isPending}
+              />
+            }
+            submit={
+              <Button
+                type="submit"
+                className="w-full"
+                loading={sendCode.isPending}
+                disabled={
+                  sendCode.isPending ||
+                  !v.safeParse(emailSchema(t("validation.invalidEmail")), email)
+                    .success
+                }
+                disabledReason={
+                  sendCode.isPending
+                    ? t("common.sending")
+                    : t("validation.invalidEmail")
+                }
+              >
+                {t("auth.continueWithEmail")}
+              </Button>
+            }
+          />
+        </Form>
       }
     />
   );

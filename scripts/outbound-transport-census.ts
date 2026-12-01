@@ -350,9 +350,16 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["global:fetch", "module:@stll/fetch"],
   },
   {
-    path: "apps/api/src/lib/errors/tagged-errors.ts",
+    path: "packages/case-law-ingestion-core/src/adapter-fetch-error.ts",
     class: "package-owned-client",
     reason: "Classifies failures produced by the shared HTTP client.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
+    path: "packages/case-law-ingestion-core/src/public-read-io-hook.ts",
+    class: "package-owned-client",
+    reason:
+      "Provides the default timeout-bounded publisher fetch handle when no host public-read context is registered.",
     transports: ["module:@stll/fetch"],
   },
   {

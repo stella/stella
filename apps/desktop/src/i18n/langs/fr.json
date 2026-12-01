@@ -68,6 +68,7 @@
     "browserQuestionLater": "Décider plus tard",
     "browserQuestionRecordTitles": "Enregistrer les titres",
     "browserQuestionTitle": "Enregistrer aussi les titres des onglets dans <bdi>{browser}</bdi> ?",
+    "browserTitlesManaged": "Votre organisation a désactivé les titres d’onglets des navigateurs sur cet ordinateur. Seul le nom de l’application est enregistré pour les navigateurs.",
     "browserTitlesRecordedFromNow": "Les titres des fenêtres de {browser} sont enregistrés dès maintenant.",
     "browserTitlesWithheld": "Les titres des fenêtres de {browser} ne sont pas enregistrés.",
     "byApp": "Par application",
@@ -242,6 +243,7 @@
     "newEntry": "Nouvelle saisie",
     "nextDay": "Jour suivant",
     "noMatters": "Aucun dossier trouvé. Essayez une autre recherche.",
+    "notAvailableHint": "Pour enregistrer, activez Activité dans stella, sous Paramètres › Compte › Fonctionnalités bêta. Elle nécessite Temps et facturation.",
     "openAccessibilitySettings": "Ouvrir les réglages d’accessibilité",
     "otherAccountHistory": "L’historique d’autres comptes reste enregistré sur cet appareil pour {days, plural, one {# jour} other {# jours}}.",
     "outagesUnreadable": "Impossible d’afficher les périodes où Activité n’a pas pu enregistrer.",
@@ -294,10 +296,13 @@
     "sliversNote": "Également sur cette plage : {apps}, sans dossier",
     "stopReason": {
       "blockedByPolicy": "Désactivée par votre organisation",
+      "keychainNotAnswering": "Le trousseau ne répond pas",
       "notAvailable": "Non disponible pour ce compte",
       "notConfirmed": "stella pas encore joignable",
       "reconnectNeeded": "Reconnexion nécessaire",
-      "signedOut": "Compte déconnecté"
+      "signedOut": "Compte déconnecté",
+      "storeKeyUnavailable": "Clé de l’activité enregistrée indisponible",
+      "storeUnreadable": "Activité enregistrée illisible"
     },
     "stoppedNotice": "Activité ne peut pas enregistrer : {reason}. Les enregistrements effectués restent consultables ici. Les modifications sont désactivées jusqu’à la reprise de l’enregistrement.",
     "suggestionPieceLabel": "Saisie suggérée : {matter}, {range}, {duration}, {total} au total",
@@ -698,6 +703,10 @@
     "webOrigin": "Origine web"
   },
   "dictation": {
+    "citations": {
+      "description": "Les citations dictées en tchèque ou en slovaque s’écrivent comme dans les textes de loi : « paragraf dva odstavec jedna písmeno a » devient « § 2 odst. 1 písm. a) ».",
+      "title": "Mettre en forme les citations juridiques"
+    },
     "cleanup": {
       "description": "Corrige les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail. Seul le texte, et non l’audio, est envoyé via stella au fournisseur d’IA de votre organisation ; stella ne le conserve pas.",
       "descriptionCloud": "stella AI corrige aussi les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail.",
@@ -754,8 +763,44 @@
       "full": "La liste contient au plus {limit, number} mots. Retirez-en un pour en ajouter un autre.",
       "group": "Mots personnalisés",
       "input": "Ajouter un mot ou un nom",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# mauvaise transcription} other {# mauvaises transcriptions}}",
+        "description": "Ce que la dictée écrit à la place de {word}, par exemple un mot qui se prononce de façon proche. stella les remplace par {word} après chaque dictée, même quand la correction par IA est activée. Elles restent sur cet ordinateur.",
+        "duplicate": "Ce terme figure déjà dans la liste, comme mot ou comme mauvaise transcription.",
+        "full": "Un mot accepte au plus {limit, number} mauvaises transcriptions. Retirez-en une pour en ajouter une autre.",
+        "input": "Ajouter une mauvaise transcription de {word}",
+        "invalid": "Une mauvaise transcription doit contenir une lettre ou un chiffre, et ne peut pas contenir | ni dépasser {limit, number} caractères.",
+        "title": "Mauvaises transcriptions de {word}"
+      },
       "remove": "Retirer {word}",
-      "title": "Mots et noms que stella doit écrire correctement"
+      "title": "Mots et noms que stella doit écrire correctement",
+      "transfer": {
+        "added": "Nouveaux mots : {count, number}",
+        "applyFailed": "Impossible d’enregistrer les mots importés. Réessayez.",
+        "confirm": "Importer",
+        "empty": "Le fichier ne contient aucun mot.",
+        "export": "Exporter",
+        "exportCsv": "Fichier CSV",
+        "exportText": "Fichier texte, un mot par ligne",
+        "fileName": "Mots de dictée",
+        "import": "Importer…",
+        "invalid": "Avec des caractères qu’un mot ne peut contenir, ignorés : {count, number}",
+        "listed": "Déjà dans la liste : {count, number}",
+        "merge": "Ajouter à la liste",
+        "misheardLeftOut": "Mauvaises transcriptions écartées : {count, number}",
+        "mode": "Mode d’import",
+        "notText": "Le fichier n’est ni un fichier texte ni un CSV.",
+        "overLimit": "Au-delà de la limite de {limit, number} mots, ignorés : {count, number}",
+        "removed": "Retirés de la liste : {count, number}",
+        "repeated": "Répétés dans le fichier : {count, number}",
+        "replace": "Remplacer la liste",
+        "reviewTitle": "Import de {name}",
+        "tooLarge": "Le fichier est trop volumineux pour une liste de mots.",
+        "tooLong": "Plus longs que {limit, number} caractères, ignorés : {count, number}",
+        "unavailable": "La dictée n’est pas disponible sur cet ordinateur.",
+        "unreadable": "Impossible de lire le fichier.",
+        "unwritable": "Impossible d’enregistrer la liste dans ce fichier."
+      }
     },
     "description": "Maintenez {shortcut} et parlez. Le texte apparaît dans l'application que vous utilisez. La parole est transcrite sur cet ordinateur et n'est pas conservée.",
     "descriptionCloud": "Maintenez {shortcut} et parlez. Le texte apparaît dans l’application que vous utilisez. La parole est transcrite par stella AI et n’est pas conservée par stella.",
@@ -765,6 +810,7 @@
       "cloudDescription": "L’audio quitte cet ordinateur : il est envoyé à stella puis, via le fournisseur d’IA de stella, au fournisseur du modèle choisi pour être transcrit. stella ne le conserve pas.",
       "local": "Cet ordinateur",
       "localDescription": "La parole est transcrite sur cet ordinateur et n'est pas conservée.",
+      "managed": "Votre organisation limite la transcription à cet ordinateur. L’audio ne le quitte jamais.",
       "model": "Modèle de transcription",
       "modelWithdrawn": "Le modèle choisi n’est plus proposé. Choisissez-en un autre ; en attendant, la dictée est transcrite sur cet ordinateur.",
       "outsideRegion": "Hors de votre région",
@@ -830,13 +876,32 @@
       "unavailable": "stella ne peut pas détecter {shortcut} sur cet ordinateur. Choisissez une autre touche.",
       "waiting": "stella détecte {shortcut} dès qu'il a accès à l'Accessibilité."
     },
+    "instructionPhrases": {
+      "description": "À la fin d’une dictée, dites l’une de ces phrases, puis comment rédiger le texte, par exemple « plus formel ». La correction la suit pour cette dictée seulement. Elle n’est jamais saisie et, si la correction est désactivée, elle est ignorée.",
+      "phrases": "Phrases qui introduisent une consigne",
+      "title": "Consigne à la voix"
+    },
     "keptInHistory": "Chaque dictée est aussi conservée dans l’historique du presse-papiers de cet ordinateur.",
+    "keyMode": {
+      "choices": {
+        "hold": "Désactivé",
+        "holdOrLock": "Appuyer deux fois"
+      },
+      "description": "Appuyez deux fois rapidement sur {shortcut} pour dicter sans la maintenir. Appuyez de nouveau sur {shortcut} pour terminer, ou sur Échap pour annuler.",
+      "descriptionSpace": "Appuyez deux fois rapidement sur {shortcut}, ou maintenez-la et appuyez sur Espace, pour dicter sans la maintenir. Appuyez de nouveau sur {shortcut} pour terminer, ou sur Échap pour annuler.",
+      "title": "Mains libres"
+    },
     "language": {
       "automatic": "Automatique",
       "automaticWith": "Automatique ({languages})",
       "description": "Automatique utilise les langues d’affichage et de clavier de cet ordinateur. S’il y en a plusieurs, chaque mot est reconnu dans la langue où vous le prononcez.",
       "noResults": "Aucune langue trouvée",
       "title": "Langue de dictée"
+    },
+    "learnFromEdits": {
+      "description": "Désactivé tant que vous ne l’activez pas. Pendant {seconds, number} secondes au plus après une dictée, tant que son champ reste actif, stella relit ce champ pour voir comment vous corrigez les mots dictés. Jamais dans un champ de mot de passe ni dans une fenêtre de stella. Ce qui est lu reste sur cet ordinateur, puis est oublié ; seuls les mots corrigés sont conservés, avec vos autres corrections.",
+      "managed": "Votre organisation a désactivé l’apprentissage à partir de vos modifications.",
+      "title": "Apprendre de vos modifications"
     },
     "learned": {
       "delete": "Supprimer ce que stella a appris",
@@ -850,6 +915,7 @@
       "working": "Enregistrement de la modification…"
     },
     "lede": "Maintenez <key>{shortcut}</key> et parlez. Le texte apparaît là où vous écrivez.",
+    "managed": "Votre organisation a désactivé la dictée et la transcription d’enregistrements sur cet ordinateur.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Vérifier l'accès au micro",
@@ -876,6 +942,10 @@
       "chooseModel": "Choisir un modèle…",
       "dismiss": "Fermer",
       "inputDevice": "Entrée : {device}",
+      "instructionBody": "Le texte a été saisi sans elle : la correction par l’IA était désactivée, indisponible ou ne l’a pas prise en compte.",
+      "instructionTitle": "Votre consigne orale n’a pas été appliquée",
+      "limitBody": "Tout ce que vous avez dit jusque-là a été transcrit. Lancez une nouvelle dictée pour continuer.",
+      "limitTitle": "La dictée a atteint sa durée maximale",
       "missingBody": "La dictée utilise {device} à la place.",
       "missingTitle": "{missing} n'est pas connecté",
       "modelBody": "Choisissez-en un dans Paramètres → Dictée. Cette dictée a été transcrite sur cet ordinateur.",
@@ -918,9 +988,12 @@
       "title": "Réglages pour une app"
     },
     "preview": {
+      "cancelAgain": "Appuyez à nouveau sur Échap pour abandonner cette dictée.",
       "finishing": "Finalisation…",
       "label": "Ce que vous avez dicté jusqu’ici",
-      "listening": "Écoute…"
+      "listening": "Écoute…",
+      "locked": "Écoute mains libres…",
+      "lockedHint": "Appuyez sur {key} pour terminer, sur Échap pour annuler."
     },
     "removeFailed": "Le modèle vocal n’a pas pu être supprimé. Réessayez.",
     "removeModel": "Supprimer",
@@ -934,7 +1007,19 @@
       "description": "Émettre un son bref et discret au début et à la fin de l’enregistrement.",
       "title": "Sons"
     },
+    "speechBackend": {
+      "cpu": "Sur le processeur",
+      "cpuAfterGpuCrash": "Sur le processeur : la carte graphique a échoué deux fois au démarrage du modèle vocal. stella réessaiera après sa prochaine mise à jour.",
+      "cpuForThisSession": "Sur le processeur jusqu’au redémarrage de stella : la carte graphique a échoué au démarrage du modèle vocal.",
+      "gpu": "Sur la carte graphique",
+      "title": "Où le modèle vocal s’exécute"
+    },
     "speechModel": "Modèle vocal",
+    "stopPhrases": {
+      "description": "En dictée mains libres, dites l’une de ces phrases puis marquez une pause pour terminer. La phrase n’est pas saisie.",
+      "phrases": "Phrases qui terminent une dictée",
+      "title": "Terminer à la voix"
+    },
     "title": "Dictée",
     "transcribeRecording": {
       "description": "Convertit en texte un fichier de dictaphone, un mémo vocal ou l’enregistrement d’une réunion jusqu’à 4 heures.",
@@ -947,11 +1032,16 @@
       "off": "Langue parlée",
       "title": "Écrire en"
     },
+    "voicePhrases": {
+      "hint": "Une phrase par ligne. Laissez le champ vide pour utiliser les phrases affichées.",
+      "saveFailed": "Les phrases n’ont pas pu être enregistrées. Chaque phrase doit compter au moins 2 mots et 6 lettres et au plus 60 caractères, et la liste contient au plus 8 phrases."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Baisser les autres sons",
         "nothing": "Ne rien faire",
-        "pause": "Mettre Musique et Spotify en pause"
+        "pause": "Mettre Musique et Spotify en pause",
+        "pauseMedia": "Mettre en pause ce qui est lu"
       },
       "description": "Ce qui arrive aux autres sons pendant que stella enregistre, pour qu’ils ne finissent pas dans le texte. Tout revient à la fin de l’enregistrement.",
       "speakersOnly": {
@@ -1016,11 +1106,14 @@
     "unusable": "Inutilisable"
   },
   "notification": {
-    "activityStoppedNotAvailableBody": "Activité n’est plus disponible pour ce compte. Les enregistrements effectués restent sur cet ordinateur.",
+    "activityStoppedKeychainBody": "Le trousseau n’a pas répondu à temps. Activité reprendra l’enregistrement dès qu’il répondra.",
+    "activityStoppedNotAvailableBody": "Activité n’est pas activée pour ce compte. Activez-la dans stella, sous Paramètres › Compte › Fonctionnalités bêta ; elle nécessite Temps et facturation. Les enregistrements effectués restent sur cet ordinateur.",
     "activityStoppedNotConfirmedBody": "stella n’a pas pu être joint depuis le démarrage de l’application. Activité reprendra l’enregistrement dès que possible.",
     "activityStoppedPolicyBody": "Votre organisation a désactivé Activité sur cet ordinateur. Les enregistrements effectués restent sur cet ordinateur.",
     "activityStoppedReconnectBody": "Reconnectez-vous à votre compte stella pour continuer l’enregistrement.",
     "activityStoppedSignedOutBody": "Connectez-vous de nouveau à votre compte stella pour continuer l’enregistrement.",
+    "activityStoppedStoreKeyBody": "Le trousseau n’a pas fourni à stella la clé de l’activité enregistrée. Ouvrez Activité pour voir ce que vous pouvez faire.",
+    "activityStoppedStoreUnreadableBody": "L’activité enregistrée sur cet ordinateur ne peut pas être lue. Ouvrez Activité pour voir ce que vous pouvez faire.",
     "activityStoppedTitle": "Activité a cessé d’enregistrer",
     "checkpointDelayedBody": "{fileName} : les modifications restent locales et seront réessayées automatiquement",
     "checkpointDelayedTitle": "Synchronisation du brouillon retardée",
@@ -1099,6 +1192,7 @@
     "dictationSetup": {
       "app": {
         "body": "La correction par l’IA peut écrire pour l’application dans laquelle vous dictez : un e-mail ressemble à un e-mail, un message de messagerie à un message de messagerie.",
+        "instruction": "Pour changer la façon dont une dictée est rédigée, dites « {phrase} » à la fin, puis comment, par exemple « plus formel ».",
         "notStored": "stella n’en conserve rien.",
         "off": "Sans correction, le texte est saisi tel qu’il a été transcrit et rien n’est envoyé à la correction par l’IA.",
         "sentAppKind": "Elle connaît le type d’application, par exemple e-mail, messagerie ou document, pas son nom.",
@@ -1108,15 +1202,22 @@
         "body": "Facultatif, et désactivé tant que vous ne l’activez pas. Lu uniquement au début d’une dictée, il ne va qu’à la correction par l’IA. stella n’en conserve rien.",
         "title": "Plus de contexte pour la correction"
       },
+      "learning": {
+        "body": "Quand vous corrigez deux fois un mot dicté de la même façon, stella peut ensuite l’écrire à votre manière. Cette fonction reste désactivée tant que vous ne l’activez pas ici, et vous pouvez la désactiver à tout moment dans les Réglages.",
+        "title": "Apprendre de votre façon de corriger"
+      },
       "microphone": {
         "body": "Maintenez {shortcut} et parlez : le texte apparaît là où vous écrivez. D’abord, autorisez le microphone pour que stella vous entende.",
         "bodyMac": "Maintenez {shortcut} et parlez : le texte apparaît là où vous écrivez. D’abord, autorisez le microphone pour que stella vous entende, et l’Accessibilité pour qu’elle puisse saisir le texte.",
         "choose": "Microphone pour dicter",
+        "handsFree": "Pour une longue dictée, appuyez deux fois rapidement sur {shortcut} et parlez sans la maintenir. Appuyez de nouveau dessus pour terminer.",
+        "stopPhrase": "Ou dites « {phrase} » puis marquez une pause.",
         "title": "Laissez stella vous entendre"
       },
       "screens": {
         "app": "Correction",
         "context": "Contexte",
+        "learning": "Modifications",
         "microphone": "Microphone",
         "transcription": "Transcription",
         "words": "Mots"
@@ -1518,17 +1619,24 @@
     "activityPaused": "Activité : En pause · {hours} h aujourd’hui",
     "activityRecording": "Activité : Enregistrement · {hours} h aujourd’hui",
     "activityResume": "Reprendre l’enregistrement",
-    "activityStoppedNotAvailable": "Activité : Arrêtée · Non disponible pour ce compte",
+    "activityStoppedKeychain": "Activité : Arrêtée · Le trousseau ne répond pas",
+    "activityStoppedNotAvailable": "Activité : Arrêtée · À activer dans les Fonctionnalités bêta de stella",
     "activityStoppedNotConfirmed": "Activité : Arrêtée · stella pas encore joignable",
     "activityStoppedPolicy": "Activité : Arrêtée · Désactivée par votre organisation",
     "activityStoppedReconnect": "Activité : Arrêtée · Reconnexion nécessaire",
     "activityStoppedSignedOut": "Activité : Arrêtée · Compte déconnecté",
+    "activityStoppedStoreKey": "Activité : Arrêtée · Clé de l’activité enregistrée indisponible",
+    "activityStoppedStoreUnreadable": "Activité : Arrêtée · Activité enregistrée illisible",
     "checkForUpdates": "Vérifier les mises à jour",
     "dictation": "Dictée",
+    "dictationCancel": "Annuler la dictée",
     "dictationFix": "Corriger la dernière dictée…",
     "dictationHint": "Maintenez {key} pour dicter",
+    "dictationManaged": "Dictée : Désactivée par votre organisation",
     "dictationRetype": "Retaper la dernière dictée",
     "dictationSettings": "Réglages de la dictée…",
+    "dictationStart": "Démarrer la dictée",
+    "dictationStop": "Arrêter la dictée",
     "dictationTurnOn": "Activer la dictée…",
     "documentsSyncing": "{count, plural, one {{count} document en synchronisation} other {{count} documents en synchronisation}}",
     "finishEditing": "Terminer la modification",

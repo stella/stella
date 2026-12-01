@@ -27,6 +27,7 @@ import {
   resolveWorkspaceRatesInTransaction,
   workspaceRateLookupKey,
 } from "@/api/lib/billing/rates";
+import type { ResolvedRate } from "@/api/lib/billing/rates";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
@@ -73,6 +74,7 @@ setDefaultTimeout(propertyTestTimeout(120_000));
 const BASE_EPOCH_MS = Date.UTC(2020, 0, 1);
 const DAY_MS = 86_400_000;
 const DEFAULT_CURRENCY = "USD";
+const RATE_SOURCE_MATTER = "matter";
 
 const isoDate = (dayOffset: number): string =>
   new Date(BASE_EPOCH_MS + dayOffset * DAY_MS).toISOString().slice(0, 10);
@@ -210,7 +212,7 @@ const pickLatest = (rows: ResolvedRow[]): ResolvedRow | null => {
 const expectedResolution = (
   rows: ResolvedRow[],
   date: string,
-): { hourlyRate: number; currency: string } | null => {
+): { hourlyRate: number; currency: string; source: "matter" } | null => {
   const inRange = rows.filter((row) => covers(row, date));
   const userWinner = pickLatest(
     inRange.filter((row) => row.userId === ids.userA1),
@@ -223,7 +225,7 @@ const expectedResolution = (
     );
   return winner === null
     ? null
-    : { hourlyRate: winner.rate, currency: DEFAULT_CURRENCY };
+    : { hourlyRate: winner.rate, currency: DEFAULT_CURRENCY, source: "matter" };
 };
 
 describe("effective-dated rate resolution", () => {
@@ -358,6 +360,7 @@ describe("resolveRate HTTP handler", () => {
     expect(result).toEqual({
       hourlyRate: USER_RATE,
       currency: DEFAULT_CURRENCY,
+      source: "matter",
     });
   });
 
@@ -368,6 +371,7 @@ describe("resolveRate HTTP handler", () => {
     expect(result).toEqual({
       hourlyRate: DEFAULT_RATE,
       currency: DEFAULT_CURRENCY,
+      source: "matter",
     });
   });
 
@@ -381,7 +385,11 @@ describe("resolveRate HTTP handler", () => {
       const result = await resolveRateHandler.handler(
         contextFor({ userId: ids.userA2, date }),
       );
-      expect(result).toEqual({ hourlyRate, currency: DEFAULT_CURRENCY });
+      expect(result).toEqual({
+        hourlyRate,
+        currency: DEFAULT_CURRENCY,
+        source: "matter",
+      });
     }
   });
 
@@ -477,7 +485,7 @@ describe("rate resolution across stored membership role values", () => {
   const resolveFor = async (
     userId: SafeId<"user">,
     dateWorked: string,
-  ): Promise<{ hourlyRate: number; currency: string } | null> => {
+  ): Promise<ResolvedRate | null> => {
     const result = await Result.gen(async function* () {
       return Result.ok(
         yield* resolveRate({
@@ -493,9 +501,10 @@ describe("rate resolution across stored membership role values", () => {
     }
     return result.value;
   };
-  const priced = (hourlyRate: number) => ({
+  const priced = (hourlyRate: number): ResolvedRate => ({
     hourlyRate,
     currency: DEFAULT_CURRENCY,
+    source: RATE_SOURCE_MATTER,
   });
 
   const rateByRole = {
@@ -642,6 +651,7 @@ test("bulk rates isolate matters and match singleton resolution across dates", a
     expect(bulk.get(workspaceRateLookupKey(secondMatterLookup))).toEqual({
       hourlyRate: 42_000,
       currency: "EUR",
+      source: "matter",
     });
     expect(
       bulk.get(

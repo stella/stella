@@ -2,6 +2,10 @@ import { useTranslations } from "use-intl";
 
 import { cn } from "@stll/ui/utils";
 
+import {
+  INVOICE_DOCUMENT_TYPE_LABELS,
+  type InvoiceDocumentType,
+} from "@/components/billing/invoice-document-type";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 
 const INVOICE_STATUS_STYLES = {
@@ -52,6 +56,20 @@ export const InvoiceStatusBadge = ({
       )}
     >
       {label}
+    </span>
+  );
+};
+
+/** Names an advance or a credit note; an ordinary invoice needs no label. */
+export const InvoiceDocumentTypeBadge = ({
+  documentType,
+}: {
+  documentType: InvoiceDocumentType;
+}) => {
+  const t = useTranslations();
+  return documentType === "invoice" ? null : (
+    <span className="text-muted-foreground inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium">
+      {t(INVOICE_DOCUMENT_TYPE_LABELS[documentType])}
     </span>
   );
 };

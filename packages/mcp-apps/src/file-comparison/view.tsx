@@ -60,6 +60,7 @@ const Content = ({ runtime }: FileComparisonProps) => {
       </section>
 
       <Button
+        className="w-full"
         id="upload"
         disabled={
           snapshot.uploadPhase === "active" ||

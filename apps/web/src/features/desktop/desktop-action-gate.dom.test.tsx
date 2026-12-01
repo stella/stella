@@ -142,6 +142,7 @@ const user = {
 const desktop = {
   version: "1.0.0",
   protocol: 2,
+  deviceName: null,
   lastSeenAt: "2026-10-06T07:00:00.000Z",
 };
 const PRESENCE_FIXTURES = {

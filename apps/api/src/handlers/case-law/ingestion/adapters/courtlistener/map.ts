@@ -1,35 +1,38 @@
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 import { panic, Result } from "better-result";
 
+import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  STORED_RAW_REPARSE_REJECTION,
+  toPlainTextIngestionResult,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  IngestionResult,
+  StoredRawReparseInput,
+  StoredRawReparseOutcome,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   composeCourtListenerText,
   type CourtListenerTextOutcome,
-} from "@/api/handlers/case-law/ingestion/parsers/courtlistener/compose";
-import { COURTLISTENER_TEXT_USABILITY } from "@/api/handlers/case-law/ingestion/parsers/courtlistener/usability";
+} from "@stll/case-law-parsers/courtlistener/compose";
+import {
+  COURTLISTENER_REJECTION_REASON,
+  type CourtListenerRecordRejectedError,
+  rejectCourtListenerRecord,
+} from "@stll/case-law-parsers/courtlistener/rejection";
+import { COURTLISTENER_TEXT_USABILITY } from "@stll/case-law-parsers/courtlistener/usability";
+
 import {
   absentTextField,
   checkedDecisionMetadata,
   presentTextField,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
-import { IMPORT_SOURCE_KEYS } from "@/api/lib/legal-search/ingestion-constants";
-import {
-  STORED_RAW_REPARSE_REJECTION,
-  toPlainTextIngestionResult,
-} from "@/api/lib/legal-search/ingestion-types";
-import type {
-  IngestionResult,
-  StoredRawReparseInput,
-  StoredRawReparseOutcome,
-} from "@/api/lib/legal-search/ingestion-types";
 
 import { planCourtListenerRecord } from "./plan";
 import { decodeCourtListenerRaw } from "./raw";
 import { admitCourtListenerRecord } from "./record";
-import {
-  COURTLISTENER_REJECTION_REASON,
-  type CourtListenerRecordRejectedError,
-  rejectCourtListenerRecord,
-} from "./rejection";
 import { hasVisibleText } from "./snapshot-columns";
 
 export const COURTLISTENER_IMPORT_KEY = IMPORT_SOURCE_KEYS.COURTLISTENER;

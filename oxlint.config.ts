@@ -149,7 +149,7 @@ const colourExemptions = [
       "a file format's own default.",
     files: [
       // The hidden-text style the court's published HTML uses.
-      "apps/api/src/handlers/case-law/ingestion/parsers/sk-us.ts",
+      "packages/case-law-parsers/src/sk-us.ts",
       // Class styles restored for the sender's own email markup.
       "apps/api/src/lib/files/email-sender-styles.ts",
       // Seeded sample emails and documents.
@@ -548,6 +548,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("require-truncated-text.fixture.ts", [
     "require-truncated-text/require-truncated-text",
   ]),
+  fixtureRuleOverride("no-painted-cutout.fixture.ts", [
+    "no-painted-cutout/no-painted-cutout",
+  ]),
   fixtureRuleOverride("prefer-temporal.fixture.ts", [
     "prefer-temporal/prefer-temporal",
   ]),
@@ -705,6 +708,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-ad-hoc-chat-link.fixture.tsx", [
     "no-ad-hoc-chat-link/no-ad-hoc-chat-link",
   ]),
+  fixtureRuleOverride("primitive-size-needs-leading.fixture.tsx", [
+    "primitive-size-needs-leading/primitive-size-needs-leading",
+  ]),
   fixtureRuleOverride("no-font-utility-in-reader.fixture.tsx", [
     "no-font-utility-in-reader/no-font-utility-in-reader",
   ]),
@@ -719,6 +725,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-sm-breakpoint-in-desktop.fixture.tsx", [
     "no-sm-breakpoint-in-desktop/no-sm-breakpoint-in-desktop",
+  ]),
+  fixtureRuleOverride("no-hand-rolled-setup-choice.fixture.tsx", [
+    "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice",
   ]),
   fixtureRuleOverride("dialog-footer-owns-actions.fixture.tsx", [
     "dialog-footer-owns-actions/dialog-footer-owns-actions",
@@ -1448,7 +1457,7 @@ const bunNativeFiles = [
   "apps/api/src/db/schema/bytea.test.ts",
   "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj-notice.test.ts",
   "apps/api/src/handlers/case-law/ingestion/adapters/hu-bhgy.ts",
-  "apps/api/src/handlers/case-law/ingestion/adapters/pl-nsa.ts",
+  "packages/case-law-adapters/src/pl-nsa.ts",
   "apps/api/src/handlers/case-law/ingestion/adapters/sk-us.test.ts",
   "apps/api/src/handlers/case-law/ingestion/parsers/eu-ecj-formex-parts.ts",
   "apps/api/src/handlers/chat/link-icons/cache.ts",
@@ -2155,8 +2164,8 @@ const config = defineConfig({
     // by the next regeneration. Bound instead by the conformance fixtures
     // in snowball/__fixtures__ and by
     // scripts/generate-snowball-stemmers.ts.
-    "apps/api/src/lib/legal-search/morphology/snowball/*.gen.ts",
-    "apps/api/src/lib/legal-search/morphology/snowball/base-stemmer.ts",
+    "packages/legal-morphology/src/snowball/*.gen.ts",
+    "packages/legal-morphology/src/snowball/base-stemmer.ts",
     // The template-pack content repository is a submodule with its own
     // toolchain and lint setup; this repo neither authors nor formats it.
     "packages/template-packs/content/**",
@@ -2222,6 +2231,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-physical-properties.ts",
     "./.oxlint-plugins/no-layout-motion-classes.ts",
     "./.oxlint-plugins/require-truncated-text.ts",
+    "./.oxlint-plugins/no-painted-cutout.ts",
     "./.oxlint-plugins/no-body-ownership-ids.ts",
     "./.oxlint-plugins/no-raw-error-logging.ts",
     "./.oxlint-plugins/no-raw-error-output.ts",
@@ -2464,6 +2474,8 @@ const config = defineConfig({
     "./.oxlint-plugins/no-disabled-tooltip-trigger.ts",
     "./.oxlint-plugins/disabled-control-needs-reason.ts",
     "./.oxlint-plugins/no-button-whitespace-normal.ts",
+    "./.oxlint-plugins/no-stretched-button.ts",
+    "./.oxlint-plugins/primitive-size-needs-leading.ts",
     "./.oxlint-plugins/no-dialog-trigger-menu-item.ts",
     "./.oxlint-plugins/no-decorated-search-input.ts",
     "./.oxlint-plugins/no-decorative-heading-accent.ts",
@@ -2473,6 +2485,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-justified-reader-text.ts",
     "./.oxlint-plugins/no-raw-reader-scroll.ts",
     "./.oxlint-plugins/no-sm-breakpoint-in-desktop.ts",
+    "./.oxlint-plugins/no-hand-rolled-setup-choice.ts",
     "./.oxlint-plugins/dialog-footer-owns-actions.ts",
     "./.oxlint-plugins/field-parts-inside-field.ts",
     "./.oxlint-plugins/no-dom-node-poll-assertion.ts",
@@ -2908,6 +2921,40 @@ const config = defineConfig({
         "bun-test-hygiene/no-wait-for-under-fake-timers": "error",
         "bun-test-hygiene/require-module-mock-reset": "error",
         "no-same-fixture-member-oracle/no-same-fixture-member-oracle": "error",
+      },
+    },
+    {
+      // Security test suites must never silently skip, stub, or conditionally
+      // bypass assertions. Only the five reviewed live-Postgres suites may
+      // gate `describe.skip` / `describe.skipIf` on `STELLA_RUN_POSTGRES_TESTS`.
+      files: ["apps/api/src/tests/security/**/*.test.ts"],
+      excludeFiles: [
+        "apps/api/src/tests/security/billing-arrangements.postgres.test.ts",
+        "apps/api/src/tests/security/billing-visibility.postgres.test.ts",
+        "apps/api/src/tests/security/case-law-decision-base-table-contract.postgres.test.ts",
+        "apps/api/src/tests/security/public-law-reader-role.postgres.test.ts",
+        "apps/api/src/tests/security/table-policy-settings.test.ts",
+      ],
+      rules: {
+        "bun-test-hygiene/no-disabled-tests": ["error", { strict: true }],
+      },
+    },
+    {
+      // Reviewed live-Postgres security suites may gate top-level `describe`
+      // blocks on `STELLA_RUN_POSTGRES_TESTS`, while all other skips/todos
+      // stay banned.
+      files: [
+        "apps/api/src/tests/security/billing-arrangements.postgres.test.ts",
+        "apps/api/src/tests/security/billing-visibility.postgres.test.ts",
+        "apps/api/src/tests/security/case-law-decision-base-table-contract.postgres.test.ts",
+        "apps/api/src/tests/security/public-law-reader-role.postgres.test.ts",
+        "apps/api/src/tests/security/table-policy-settings.test.ts",
+      ],
+      rules: {
+        "bun-test-hygiene/no-disabled-tests": [
+          "error",
+          { strict: true, allowDescribeEnvGate: "STELLA_RUN_POSTGRES_TESTS" },
+        ],
       },
     },
     {
@@ -3576,7 +3623,7 @@ const config = defineConfig({
       files: [
         "apps/api/src/db/schema.ts",
         "apps/api/src/db/auth-schema.ts",
-        "apps/api/src/handlers/case-law/ingestion/adapters/utils.ts",
+        "packages/case-law-adapters/src/utils.ts",
         "apps/web/src/components/workspaces/create-property.tsx",
         "packages/chat/src/html-to-markdown.ts",
       ],
@@ -3890,10 +3937,7 @@ const config = defineConfig({
       // does not read (it covers Czech, Slovak and Polish decisions).
       excludeFiles: [
         "packages/legal-ast/src/printed-paragraph-labels.ts",
-        "apps/api/src/handlers/case-law/ingestion/parsers/at-*.ts",
         "apps/api/src/handlers/case-law/ingestion/parsers/eu-ecj*.ts",
-        "apps/api/src/handlers/case-law/ingestion/parsers/hu-bhgy*.ts",
-        "apps/api/src/handlers/case-law/ingestion/parsers/uk-fcl*.ts",
         "**/*.test.ts",
       ],
       rules: {
@@ -4562,6 +4606,15 @@ const config = defineConfig({
       },
     },
     {
+      // A gap between overlapping shapes is cut (a mask, a line that stops
+      // short), never painted in the page colour, which shows as a frame on
+      // any other surface.
+      files: ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      rules: {
+        "no-painted-cutout/no-painted-cutout": "error",
+      },
+    },
+    {
       // Button's size variants set fixed heights; wrapped labels can overflow
       // the row and overlap the next one. The wrap layout owns its height.
       files: [
@@ -4571,6 +4624,31 @@ const config = defineConfig({
       ],
       rules: {
         "no-button-whitespace-normal/no-button-whitespace-normal": "error",
+      },
+    },
+    {
+      // A flex column or grid stretches a button across the card; a button
+      // sizes to its label unless its author states the full width.
+      files: [
+        "apps/*/src/**/*.tsx",
+        "packages/*/src/**/*.tsx",
+        ".oxlint-plugins/__fixtures__/no-stretched-button.fixture.tsx",
+      ],
+      rules: {
+        "no-stretched-button/no-stretched-button": "error",
+      },
+    },
+    {
+      // Primitives that set a leading for their own type size keep it under a
+      // caller's size (tailwind-merge 3.7.1); a caller that sets a size says
+      // the line height with it.
+      files: [
+        "apps/*/src/**/*.tsx",
+        "packages/*/src/**/*.tsx",
+        ".oxlint-plugins/__fixtures__/primitive-size-needs-leading.fixture.tsx",
+      ],
+      rules: {
+        "primitive-size-needs-leading/primitive-size-needs-leading": "error",
       },
     },
     {
@@ -4829,6 +4907,18 @@ const config = defineConfig({
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
         "no-sm-breakpoint-in-desktop/no-sm-breakpoint-in-desktop": "error",
+      },
+    },
+    {
+      // Setup screens offer a choice through the shared `ChoiceGroup` and
+      // `ChoiceCard`; only their owner draws radios and choice cards.
+      files: ["apps/desktop/src/onboarding/**/*.tsx"],
+      excludeFiles: [
+        "apps/desktop/src/onboarding/SetupScreenParts.tsx",
+        "**/*.test.tsx",
+      ],
+      rules: {
+        "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice": "error",
       },
     },
     {
@@ -5695,6 +5785,7 @@ const config = defineConfig({
     {
       files: [
         "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
+        "packages/case-law-adapters/src/**/*.ts",
         ".oxlint-plugins/__fixtures__/no-swallowed-item-error.fixture*.ts",
       ],
       excludeFiles: ["**/*.test.ts"],
@@ -5721,6 +5812,8 @@ const config = defineConfig({
       files: [
         "apps/api/src/handlers/case-law/ingestion/parsers/**/*.ts",
         "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
+        "packages/case-law-adapters/src/**/*.ts",
+        "packages/case-law-parsers/src/**/*.ts",
         "apps/api/src/lib/legal-search/parsers/**/*.ts",
         ".oxlint-plugins/__fixtures__/no-raw-parser-html.fixture.ts",
       ],
@@ -6323,7 +6416,7 @@ const config = defineConfig({
               "apps/api/src/env-file-derivative-worker.ts",
               "apps/api/src/env-converter.ts",
               "apps/api/src/db-url.ts",
-              "apps/api/src/handlers/case-law/ingestion/adapters/utils.ts",
+              "packages/case-law-adapters/src/utils.ts",
               // Publisher pacing must distinguish deployed runtimes without
               // importing the eager Redis environment schema at module load.
               "apps/api/src/handlers/case-law/ingestion/adapters/publisher-request-gate.ts",
@@ -6335,6 +6428,9 @@ const config = defineConfig({
               // environment before any app module loads; the web app's env
               // contract is the Vite build, not this process.
               "apps/web/src/runtime.ts",
+              // The server entry's render bound is an operational setting of
+              // the server process, read once when the entry loads.
+              "apps/web/src/ssr-admission.server.ts",
               // dispatch.ts is imported transitively by the chat tool
               // catalogue from contexts that do not run full env
               // validation (workers, scripts, tests). Reading
@@ -6687,9 +6783,13 @@ const config = defineConfig({
       // what authority weighting is read off. The deciding court therefore
       // comes from the record, through the shared resolver, never from a
       // constant in the adapter.
-      files: ["apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts"],
+      files: [
+        "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
+        "packages/case-law-adapters/src/**/*.ts",
+      ],
       excludeFiles: [
         "apps/api/src/handlers/case-law/ingestion/adapters/**/*.test.ts",
+        "packages/case-law-adapters/src/**/*.test.ts",
       ],
       rules: {
         "no-literal-decision-court/no-literal-decision-court": "error",
@@ -6699,9 +6799,13 @@ const config = defineConfig({
       // Publisher decision text carries an explicit present/absent state.
       // Keep its known keys out of open metadata and require raw literals to
       // cross the TextField construction boundary before adapters emit them.
-      files: ["apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts"],
+      files: [
+        "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
+        "packages/case-law-adapters/src/**/*.ts",
+      ],
       excludeFiles: [
         "apps/api/src/handlers/case-law/ingestion/adapters/**/*.test.ts",
+        "packages/case-law-adapters/src/**/*.test.ts",
       ],
       rules: {
         "no-raw-decision-text-fields/no-raw-decision-text-fields": "error",
@@ -6908,7 +7012,7 @@ const config = defineConfig({
       // host's browser frame (their own DOM tsconfig), not on the server.
       files: [
         "apps/api/src/**/*.{ts,tsx}",
-        "packages/{boe,business-registries,infosoud,legal-atlas}/src/**/*.ts",
+        "packages/{boe,business-registries,case-law-adapters,infosoud,legal-atlas}/src/**/*.ts",
       ],
       excludeFiles: [
         "**/*.test.ts",
@@ -7431,10 +7535,12 @@ const config = defineConfig({
       // scripts/source-fingerprint-baseline.json.
       files: [
         "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
+        "packages/case-law-adapters/src/**/*.ts",
         ".oxlint-plugins/__fixtures__/raw-hash-from-source-fingerprint.fixture.ts",
       ],
       excludeFiles: [
         "apps/api/src/**/*.test.ts",
+        "packages/case-law-adapters/src/**/*.test.ts",
         "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/**",
       ],
       rules: {
@@ -7474,6 +7580,7 @@ const config = defineConfig({
       // The fill pipeline: a new diagnostic channel joins the record.
       files: [
         "apps/api/src/lib/docx/**/*.ts",
+        "packages/docx-engine/src/**/*.ts",
         "apps/api/src/lib/templates/**/*.ts",
         "apps/api/src/lib/clauses/**/*.ts",
         "apps/api/src/handlers/templates/**/*.ts",
@@ -8000,7 +8107,10 @@ const config = defineConfig({
       },
     },
     {
-      files: ["apps/api/src/lib/docx/**/*.ts"],
+      files: [
+        "apps/api/src/lib/docx/**/*.ts",
+        "packages/docx-engine/src/**/*.ts",
+      ],
       rules: {
         "unicorn/prefer-modern-dom-apis": "off",
         "unicorn/prefer-dom-node-remove": "off",
@@ -8422,7 +8532,9 @@ const config = defineConfig({
       },
     },
     {
-      files: ["apps/web/src/routes/_protected.settings/**/*.{ts,tsx}"],
+      // Every surface that renders a SettingsRow: web, desktop and the
+      // shared packages, so an on/off setting reads the same everywhere.
+      files: ["apps/**/*.tsx", "packages/**/*.tsx"],
       excludeFiles: [
         "**/*.{test,spec}.{ts,tsx}",
         "**/__tests__/**",

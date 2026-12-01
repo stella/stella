@@ -13,26 +13,42 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@stll/ui/popover";
+import { ReviewStatusDot } from "@stll/ui/review-severity-dot";
+import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { caseLawCoverageAnchor } from "@/features/case-law/case-law-jurisdiction";
-import { CaseLawHealthSignal } from "@/features/case-law/components/case-law-health-signal";
+import { caseLawSourceQualifiers } from "@/features/case-law/case-law-source-label.logic";
+import {
+  CASE_LAW_HEALTH_LABEL_KEYS,
+  CASE_LAW_HEALTH_TONES,
+  CaseLawHealthSignal,
+} from "@/features/case-law/components/case-law-health-signal";
 import { caseLawCorpusStatusOptions } from "@/features/case-law/queries/decisions";
-import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
+import { useElapsedTime, useFormatter } from "@/i18n/formatting-context";
 import { caseLawCountryName } from "@/lib/case-law-route";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
 import { queryView } from "@/lib/query-view.logic";
 import { FULL_DATE_MEDIUM_TIME_FORMAT } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
+import {
+  caseLawFreshnessHeadline,
+  caseLawSourcesBehind,
+  SOURCES_BEHIND_SHOWN,
+} from "@/routes/law/-law-home/law-database-status.logic";
 
 /**
- * The corpus's freshness, where the chat's status row keeps its meter: the
- * country's health as one word with its dot, the same word the coverage page
- * gives the country, because the API derives both from the same sources.
- * Pressing it opens the two numbers a reader checks before trusting a search
- * (how much is searchable, when it last changed) and the way into the
- * coverage page, which lands on this country's section; the court-by-court
- * and source-by-source detail lives there, once.
+ * The corpus's freshness, where the chat's status row keeps its meter: a
+ * sentence about the data ("Case law updated 4 days ago") with the country's
+ * state as its dot. The subject is part of the sentence because the badge
+ * sits under a search box: a bare "Stalled" there reads as the search being
+ * stuck. The API derives the state and the instant together, so the time and
+ * the dot never disagree, and the coverage page states the same country.
+ *
+ * Pressing it opens what a reader checks before trusting a search (how much
+ * is searchable, when it was updated, which sources are behind and since
+ * when) and the way into the coverage page, which lands on this country's
+ * section.
  * Nothing is shown until the status is known; a dot that cannot say when
  * would be a decoration. Its box is held meanwhile: the badge is often the
  * row's only content, so an empty slot would collapse the row and push the
@@ -41,7 +57,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
 export const LawDatabaseStatus = ({ country }: { country: string }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const relativeTime = useRelativeTime();
+  const elapsed = useElapsedTime();
   const statusQuery = useQuery(caseLawCorpusStatusOptions(country));
   const statusView = queryView(statusQuery);
   useQueryViewError(statusView, "LawDatabaseStatus:query");
@@ -58,13 +74,32 @@ export const LawDatabaseStatus = ({ country }: { country: string }) => {
       </span>
     );
   }
-  const updatedAtDate = parseDeterministicDate(updatedAt);
+  const headline = caseLawFreshnessHeadline(status);
+  const freshness =
+    headline.type === "synced"
+      ? t("caseLaw.freshness.updated", { time: elapsed(headline.syncedAt) })
+      : t(headline.key);
+  const syncedAtDate =
+    headline.type === "synced"
+      ? parseDeterministicDate(headline.syncedAt)
+      : null;
   const countryName = caseLawCountryName(format, country);
+  const sources = caseLawSourcesBehind(status.sources);
+  const qualifiers = caseLawSourceQualifiers(status.sources);
+  const unlisted = sources.behind.length - SOURCES_BEHIND_SHOWN;
 
   return (
     <Popover>
-      <PopoverTrigger appearance="caption">
-        <CaseLawHealthSignal health={status.health} />
+      <PopoverTrigger
+        appearance="caption"
+        aria-label={t("caseLaw.freshness.accessibleName", {
+          freshness,
+          health: t(CASE_LAW_HEALTH_LABEL_KEYS[status.health]),
+        })}
+        className="max-w-full"
+      >
+        <ReviewStatusDot tone={CASE_LAW_HEALTH_TONES[status.health]} />
+        <TruncatedText hint={false}>{freshness}</TruncatedText>
       </PopoverTrigger>
       <PopoverPanel
         align="end"
@@ -72,7 +107,7 @@ export const LawDatabaseStatus = ({ country }: { country: string }) => {
         side="bottom"
       >
         <div className="flex items-center justify-between gap-4">
-          <PopoverTitle className="text-sm font-medium">
+          <PopoverTitle className="font-medium" size="sm">
             {countryName}
           </PopoverTitle>
           <CaseLawHealthSignal className="text-xs" health={status.health} />
@@ -83,15 +118,70 @@ export const LawDatabaseStatus = ({ country }: { country: string }) => {
               {format.number(status.decisions)}
             </span>
           </DetailsItem>
-          <DetailsItem label={t("common.lastUpdated")}>
-            {relativeTime(updatedAt)}
-            {updatedAtDate !== null && (
-              <span className="text-muted-foreground block">
-                {format.dateTime(updatedAtDate, FULL_DATE_MEDIUM_TIME_FORMAT)}
+          {headline.type === "synced" && (
+            <DetailsItem label={t("common.lastUpdated")}>
+              {elapsed(headline.syncedAt)}
+              {syncedAtDate !== null && (
+                <span className="text-muted-foreground block">
+                  {format.dateTime(syncedAtDate, FULL_DATE_MEDIUM_TIME_FORMAT)}
+                </span>
+              )}
+            </DetailsItem>
+          )}
+          {sources.tracked > 0 && (
+            <DetailsItem label={t("caseLaw.coverage.sourcesCurrent")}>
+              <span className="tabular-nums">
+                {t("common.stepProgress", {
+                  current: format.number(sources.current),
+                  total: format.number(sources.tracked),
+                })}
               </span>
-            )}
-          </DetailsItem>
+            </DetailsItem>
+          )}
         </DetailsGrid>
+        {sources.behind.length > 0 && (
+          // Only the sources behind, oldest first: the reader's question is
+          // which part of the corpus lags and since when, not a roll call.
+          <ul
+            aria-label={t("caseLaw.freshness.sourcesBehind")}
+            className="flex flex-col gap-1 text-xs"
+          >
+            {sources.behind
+              .slice(0, SOURCES_BEHIND_SHOWN)
+              .map(({ adapterKey, health, lastSyncAt, name }) => {
+                const qualifier = qualifiers.get(adapterKey) ?? null;
+                return (
+                  <li
+                    className="flex min-w-0 items-center justify-between gap-3"
+                    key={adapterKey}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <ReviewStatusDot tone={CASE_LAW_HEALTH_TONES[health]} />
+                      <TruncatedText>
+                        <bdi>{name}</bdi>
+                        {qualifier !== null && (
+                          <span className="text-muted-foreground">
+                            {" · "}
+                            <bdi>{qualifier}</bdi>
+                          </span>
+                        )}
+                      </TruncatedText>
+                    </span>
+                    <span className="text-muted-foreground shrink-0 tabular-nums">
+                      {lastSyncAt === null
+                        ? t(CASE_LAW_HEALTH_LABEL_KEYS[health])
+                        : elapsed(lastSyncAt)}
+                    </span>
+                  </li>
+                );
+              })}
+            {unlisted > 0 && (
+              <li className="text-muted-foreground">
+                {t("caseLaw.freshness.moreSourcesBehind", { count: unlisted })}
+              </li>
+            )}
+          </ul>
+        )}
         {/* This panel answers whether to trust a search here; the coverage
             page answers why, source by source and court by court, and opens
             on this country. Styled as the page's other secondary action,

@@ -45,8 +45,22 @@ pub enum Stage {
   Hidden,
   /// The key is down; the text grows as stretches are answered.
   Listening,
+  /// Hands-free: the key is up, and its next press finishes. Shown before
+  /// any text, so the speaker sees how to finish.
+  Locked,
   /// The key is up; the last stretch and cleanup are on their way.
   Finishing,
+}
+
+/// Whether the panel asks the speaker to cancel again: a long dictation's
+/// first cancel only asks (`dictation_cancel_confirm`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CancelPrompt {
+  #[default]
+  Hidden,
+  /// Cancelling again discards the dictation; otherwise it goes on.
+  PressAgain,
 }
 
 /// The edge of the window the card sits against: the one nearest the
@@ -65,6 +79,10 @@ pub struct PreviewSnapshot {
   pub stage: Stage,
   pub text: String,
   pub anchor: Anchor,
+  /// The key whose next press finishes a locked dictation, as the windows
+  /// name it.
+  pub finish_key: Option<String>,
+  pub cancel: CancelPrompt,
 }
 
 /// What the panel shows for the dictation in progress. Pure: the engine and
@@ -81,7 +99,30 @@ impl Preview {
   /// A dictation started: nothing to show until its first text.
   pub fn start(&mut self) -> bool {
     self.blocked = false;
+    self.snapshot.finish_key = None;
+    self.snapshot.cancel = CancelPrompt::Hidden;
     self.set(Stage::Listening, String::new())
+  }
+
+  /// A long dictation's first cancel: the panel asks for a second. Shown
+  /// beside a password field too, as it holds no text.
+  pub fn ask_cancel(&mut self) -> bool {
+    self.set_cancel(CancelPrompt::PressAgain)
+  }
+
+  /// The ask to cancel again lapsed.
+  pub fn keep_recording(&mut self) -> bool {
+    self.set_cancel(CancelPrompt::Hidden)
+  }
+
+  /// The dictation goes on hands-free until `key` is pressed again.
+  pub fn lock(&mut self, key: String) -> bool {
+    if self.blocked || self.snapshot.stage != Stage::Listening {
+      return false;
+    }
+    self.snapshot.finish_key = Some(key);
+    let text = self.snapshot.text.clone();
+    self.set(Stage::Locked, text)
   }
 
   /// The text so far, in recording order. Empty when a fallback or a
@@ -95,11 +136,13 @@ impl Preview {
 
   /// The key is up.
   pub fn release(&mut self) -> bool {
+    let prompt = self.set_cancel(CancelPrompt::Hidden);
     if self.blocked || self.snapshot.stage == Stage::Hidden {
-      return false;
+      return prompt;
     }
     let text = self.snapshot.text.clone();
-    self.set(Stage::Finishing, text)
+    self.snapshot.finish_key = None;
+    self.set(Stage::Finishing, text) || prompt
   }
 
   /// A password field has focus: the text goes, and nothing more is shown
@@ -112,12 +155,22 @@ impl Preview {
   /// The dictation ended: typed, failed or cancelled.
   pub fn end(&mut self) -> bool {
     self.blocked = false;
-    self.set(Stage::Hidden, String::new())
+    self.snapshot.finish_key = None;
+    let prompt = self.set_cancel(CancelPrompt::Hidden);
+    self.set(Stage::Hidden, String::new()) || prompt
   }
 
-  /// Whether the panel is on screen: during a dictation, once it has text.
+  /// Whether the panel is on screen: during a dictation, once it has text,
+  /// is locked or asks to cancel again.
   pub fn visible(&self) -> bool {
-    self.snapshot.stage != Stage::Hidden && !self.snapshot.text.is_empty()
+    if self.snapshot.cancel == CancelPrompt::PressAgain {
+      return true;
+    }
+    match self.snapshot.stage {
+      Stage::Hidden => false,
+      Stage::Locked => true,
+      Stage::Listening | Stage::Finishing => !self.snapshot.text.is_empty(),
+    }
   }
 
   pub fn snapshot(&self) -> PreviewSnapshot {
@@ -126,6 +179,12 @@ impl Preview {
 
   fn set_anchor(&mut self, anchor: Anchor) {
     self.snapshot.anchor = anchor;
+  }
+
+  fn set_cancel(&mut self, cancel: CancelPrompt) -> bool {
+    let changed = self.snapshot.cancel != cancel;
+    self.snapshot.cancel = cancel;
+    changed
   }
 
   /// Whether anything the panel shows changed.
@@ -183,6 +242,18 @@ pub fn text(app: &AppHandle, text: &str) {
 
 pub fn release(app: &AppHandle) {
   apply(app, Preview::release);
+}
+
+pub fn lock(app: &AppHandle, key: String) {
+  apply(app, |preview| preview.lock(key));
+}
+
+pub fn ask_cancel(app: &AppHandle) {
+  apply(app, Preview::ask_cancel);
+}
+
+pub fn keep_recording(app: &AppHandle) {
+  apply(app, Preview::keep_recording);
 }
 
 pub fn block(app: &AppHandle) {
@@ -390,6 +461,8 @@ mod tests {
         stage: Stage::Listening,
         text: "Dear Ms Novak, thank you".to_string(),
         anchor: Anchor::Top,
+        finish_key: None,
+        cancel: CancelPrompt::Hidden,
       }
     );
   }
@@ -475,6 +548,66 @@ mod tests {
     assert!(!watch.due(true));
     assert!(!watch.due(true));
     assert!(watch.due(true));
+  }
+
+  #[test]
+  fn a_locked_dictation_shows_how_to_finish_before_any_text() {
+    let mut preview = Preview::default();
+    preview.start();
+    assert!(preview.lock("fn".to_string()));
+    assert!(preview.visible());
+    assert_eq!(preview.snapshot().stage, Stage::Locked);
+    assert_eq!(preview.snapshot().finish_key.as_deref(), Some("fn"));
+    assert!(preview.text("a long memo"));
+    assert_eq!(preview.snapshot().stage, Stage::Locked);
+    assert!(preview.release());
+    assert_eq!(preview.snapshot().stage, Stage::Finishing);
+    assert_eq!(preview.snapshot().finish_key, None);
+    preview.end();
+    assert!(!preview.lock("fn".to_string()), "no dictation to lock");
+    assert!(!preview.visible());
+  }
+
+  #[test]
+  fn a_password_field_hides_a_locked_dictation_too() {
+    let mut preview = Preview::default();
+    preview.start();
+    preview.block();
+    assert!(!preview.lock("fn".to_string()));
+    assert!(!preview.visible());
+  }
+
+  #[test]
+  fn a_cancel_to_confirm_shows_until_it_lapses_or_the_dictation_ends() {
+    let mut preview = Preview::default();
+    preview.start();
+    assert!(!preview.visible());
+    assert!(preview.ask_cancel());
+    assert!(preview.visible(), "asks before any text");
+    assert_eq!(preview.snapshot().cancel, CancelPrompt::PressAgain);
+    assert!(!preview.ask_cancel());
+    assert!(preview.keep_recording());
+    assert!(!preview.visible());
+    preview.ask_cancel();
+    assert!(preview.release());
+    assert_eq!(preview.snapshot().cancel, CancelPrompt::Hidden);
+    preview.ask_cancel();
+    assert!(preview.end());
+    assert!(!preview.visible());
+  }
+
+  #[test]
+  fn beside_a_password_field_the_ask_shows_without_text() {
+    let mut preview = Preview::default();
+    preview.start();
+    preview.text("my account");
+    preview.block();
+    assert!(preview.ask_cancel());
+    assert!(preview.visible());
+    assert_eq!(preview.snapshot().stage, Stage::Hidden);
+    assert_eq!(preview.snapshot().text, "");
+    assert!(preview.release());
+    assert!(!preview.visible());
   }
 
   #[test]

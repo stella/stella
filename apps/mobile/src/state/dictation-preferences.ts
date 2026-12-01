@@ -10,6 +10,11 @@ import type {
   DesktopDictationCleanupStyle,
   DesktopDictationTranslationLanguage,
 } from "@stll/api-contract/desktop-dictation-cleanup";
+import {
+  DEFAULT_DICTATION_CITATION_FORM,
+  DICTATION_CITATION_FORMS,
+} from "@stll/transcript/citations";
+import type { DictationCitationForm } from "@stll/transcript/citations";
 
 import type { BeforeSessionEnd } from "@/connection/session-end";
 import { modelClassSchema } from "@/state/dictation-fallback";
@@ -22,7 +27,8 @@ import { keyPart } from "@/state/recent-searches";
  * the one the server offers by default, with where that model's audio goes
  * as the list said when it was picked, whether stella AI tidies the text
  * before it lands in the box, how it writes it, the language it writes it
- * in (null keeps the spoken one) and which microphone records. Kept per
+ * in (null keeps the spoken one), which microphone records and whether
+ * dictated legal citations are written in citation form. Kept per
  * server and person, like recent searches, and forgotten at sign-out.
  */
 export type DictationPreferences = {
@@ -32,6 +38,7 @@ export type DictationPreferences = {
   readonly style: DesktopDictationCleanupStyle;
   readonly translateTo: DesktopDictationTranslationLanguage | null;
   readonly microphone: DictationMicrophone;
+  readonly citations: DictationCitationForm;
 };
 
 /**
@@ -50,6 +57,7 @@ export const DEFAULT_DICTATION_PREFERENCES: DictationPreferences = {
   style: DESKTOP_DICTATION_DEFAULT_CLEANUP_STYLE,
   translateTo: null,
   microphone: "built-in",
+  citations: DEFAULT_DICTATION_CITATION_FORM,
 };
 
 // The style and language came later: a choice kept before them, or one a
@@ -72,6 +80,11 @@ const preferencesSchema = v.object({
   microphone: v.optional(
     v.picklist(DICTATION_MICROPHONES),
     DEFAULT_DICTATION_PREFERENCES.microphone,
+  ),
+  // Kept before citations were a choice: the default.
+  citations: v.fallback(
+    v.picklist(DICTATION_CITATION_FORMS),
+    DEFAULT_DICTATION_PREFERENCES.citations,
   ),
 });
 

@@ -75,11 +75,13 @@ const TRANSIENT_PROVIDER_NETWORK_CODES = new Set(
 );
 
 // The run error codes of a stream that ended before its terminal event: the
-// provider stream contract's own, and the one TanStack's adapters report
-// themselves (TanStack/ai#1494).
+// provider stream contract's own, the one TanStack's adapters report
+// themselves (TanStack/ai#1494), and the Gemini adapter's for a stream with
+// no finish reason.
 const INCOMPLETE_STREAM_CODES: ReadonlySet<string> = new Set([
   INCOMPLETE_STREAM_CODE,
   "incomplete-stream",
+  "truncated-stream",
 ]);
 
 /**

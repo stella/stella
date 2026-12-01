@@ -1,4 +1,4 @@
-import { SELF_SERVE_FEATURE_IDS } from "@/api/lib/feature-access/registry";
+import { SELF_SERVE_FEATURE_IDS } from "@stll/api-contract/feature-enrolments";
 
 import {
   organization,

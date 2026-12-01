@@ -18,12 +18,11 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { PencilIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
-import { useHydrationSafeHotkeyPlatform } from "@/hooks/use-hydration-safe-hotkey-platform";
+import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
-  formatHotkeyForPlatform,
   formatShortcutBinding,
   isEditableEventTarget,
   SHOW_SHORTCUTS_KEY,
@@ -82,8 +81,11 @@ const ShortcutGroupSection = ({ group }: ShortcutGroupSectionProps) => {
 
   return (
     <section aria-labelledby={headingId}>
+      {/* Rendered as authored: a category can name the brand, which is
+          always lowercase, and CSS casing would also override each locale's
+          own capitalization. */}
       <h3
-        className="text-muted-foreground mb-2 text-xs font-medium tracking-wide uppercase"
+        className="text-muted-foreground mb-2 text-xs font-medium"
         id={headingId}
       >
         {t(group.categoryKey)}
@@ -168,7 +170,7 @@ const RebindableBinding = ({
   onReset,
 }: RebindableBindingProps) => {
   const t = useTranslations();
-  const hotkeyPlatform = useHydrationSafeHotkeyPlatform();
+  const formatHotkey = useFormatHotkey();
   const [pending, setPending] = useState<HotkeyChord | null>(null);
   const [rebindError, setRebindError] = useState<RebindError | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -262,7 +264,7 @@ const RebindableBinding = ({
         <div className="flex items-center gap-2">
           <kbd className="border-primary bg-muted text-foreground min-w-16 rounded-sm border border-dashed px-1.5 py-0.5 text-center text-xs">
             {preview
-              ? formatHotkeyForPlatform(preview, hotkeyPlatform)
+              ? formatHotkey(preview)
               : t("navigation.shortcutsDialog.pressKeys")}
           </kbd>
           <Button
@@ -307,7 +309,7 @@ const RebindableBinding = ({
         </Button>
       ) : null}
       <kbd className="border-border bg-muted text-muted-foreground rounded-sm border px-1.5 py-0.5 text-xs">
-        {formatShortcutBinding({ type: "hotkey", hotkey }, hotkeyPlatform)}
+        {formatShortcutBinding({ type: "hotkey", hotkey }, formatHotkey)}
       </kbd>
       <Button
         // Coarse pointers show the edit action at rest; mouse users reveal it

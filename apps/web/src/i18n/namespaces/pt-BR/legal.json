@@ -124,12 +124,12 @@
       "decisionsAcross": "decisões de {count, plural, one {# jurisdição} other {# jurisdições} many {# jurisdições}}",
       "description": "Quanta jurisprudência o acervo contém, por país e por tribunal, e quão atualizada está cada fonte.",
       "generatedAt": "Números de {date}",
-      "healthCurrent": "Atualizado",
-      "healthDelayed": "Atrasada",
+      "healthCurrent": "Em dia",
+      "healthDelayed": "Com atraso",
       "healthDisabled": "Desativado",
       "healthSnapshot": "Instantâneo fixo",
-      "healthStalled": "Sem avanço",
-      "healthUnknown": "Nunca executado",
+      "healthStalled": "Atualização interrompida",
+      "healthUnknown": "Ainda não carregado",
       "inPreparation": "Em preparação",
       "lastSync": "Última sincronização",
       "notCountedYet": "Ainda não contado",
@@ -176,6 +176,15 @@
       "countryMismatch": "Filtros removidos porque não correspondem a {country}: {filters}.",
       "remove": "Remover o filtro {filter}",
       "showInCountry": "Mostrar {filter} em {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Atualizações de jurisprudência desativadas",
+      "moreSourcesBehind": "{count, plural, one {e mais # fonte} many {e mais # fontes} other {e mais # fontes}}",
+      "snapshot": "Jurisprudência de um instantâneo fixo",
+      "sourcesBehind": "Fontes desatualizadas",
+      "unknown": "Data de atualização da jurisprudência desconhecida",
+      "updated": "Jurisprudência atualizada {time}"
     },
     "languages": {
       "count": "{count, plural, one {# idioma} other {# idiomas} many {# idiomas}}",

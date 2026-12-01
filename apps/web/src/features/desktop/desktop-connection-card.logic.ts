@@ -12,8 +12,14 @@ import type { DesktopConnectionState } from "@/features/desktop/desktop-connecti
  * for presence: it answers only a connection the app itself started.
  */
 export type DesktopCardState =
-  | { type: "connected"; version: string; onThisComputer: boolean }
-  | { type: "outdated"; version: string }
+  | {
+      type: "connected";
+      version: string;
+      /** The computer's name its desktop reported; null when it reported none. */
+      deviceName: string | null;
+      onThisComputer: boolean;
+    }
+  | { type: "outdated"; version: string; deviceName: string | null }
   | { type: "approve" }
   | { type: "verifying" }
   | { type: "opening"; desktopUrl: string }
@@ -41,11 +47,16 @@ export const desktopCardState = ({
     return {
       type: "connected",
       version: presence.desktop.version,
+      deviceName: presence.desktop.deviceName,
       onThisComputer: false,
     };
   }
   if (presence?.type === "outdated") {
-    return { type: "outdated", version: presence.desktop.version };
+    return {
+      type: "outdated",
+      version: presence.desktop.version,
+      deviceName: presence.desktop.deviceName,
+    };
   }
   return { type: "missing" };
 };
@@ -71,7 +82,12 @@ function linkingCardState({
 }): DesktopCardState | null {
   switch (connection.status) {
     case "connected":
-      return { type: "connected", version: "", onThisComputer: true };
+      return {
+        type: "connected",
+        version: "",
+        deviceName: null,
+        onThisComputer: true,
+      };
     case "opening":
       return { type: "opening", desktopUrl: connection.desktopUrl };
     case "connecting":

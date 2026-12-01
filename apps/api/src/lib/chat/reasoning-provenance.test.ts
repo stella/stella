@@ -140,8 +140,8 @@ describe("reasoning provenance survives transcript boundaries", () => {
   test("adopting an unsigned historical part during streaming never invents its provenance", () => {
     const initial = message([{ type: "thinking", content: "Historical" }]);
     const resumed = message([
-      { type: "thinking", content: "Historical continued", stepId: "adopted" },
-      { type: "thinking", content: "New", stepId: "new", signature },
+      { type: "thinking", content: "Historical continued" },
+      { type: "thinking", content: "New", signature },
     ]);
     const stamped = stampReasoningProvenance({
       message: resumed,
@@ -270,14 +270,13 @@ describe("historical reasoning identity never crosses messages without a signatu
       signature,
     });
     const historical = message([
-      { ...thinking, stepId: "step-1", provenance: historicalProvenance },
+      { ...thinking, provenance: historicalProvenance },
       { type: "text", content: "Earlier answer" },
     ]);
     const current = {
       type: "thinking",
       content: "Current thinking",
       signature: "current-turn-signature",
-      stepId: "step-1",
     } as const;
     const initialMessages = [
       userMessage("019eb9fa-c91f-7000-9b9c-9365977dda70", "First"),
@@ -320,54 +319,46 @@ describe("historical reasoning identity never crosses messages without a signatu
       {
         type: "thinking",
         content: "Historical",
-        stepId: "step-1",
         provenance: knownProvenance(model),
       },
     ]);
     const stamped = stampReasoningProvenance({
-      message: laterMessage([
-        { type: "thinking", content: "Current", stepId: "step-1" },
-      ]),
+      message: laterMessage([{ type: "thinking", content: "Current" }]),
       model: anthropicModel,
       initialMessages: [historical],
     });
     expect(stamped.parts.at(0)).toEqual({
       type: "thinking",
       content: "Current",
-      stepId: "step-1",
       provenance: knownProvenance(anthropicModel),
     });
   });
 
-  test("unsigned reasoning keeps provenance by step id within its owning message", () => {
+  test("unsigned reasoning keeps provenance by its step position within its owning message", () => {
+    const firstProvenance = knownProvenance(model);
     const stepProvenance = knownProvenance(anthropicModel);
     const owning = message([
-      {
-        type: "thinking",
-        content: "First",
-        stepId: "step-1",
-        provenance: knownProvenance(model),
-      },
-      {
-        type: "thinking",
-        content: "Second",
-        stepId: "step-2",
-        provenance: stepProvenance,
-      },
+      { type: "thinking", content: "First", provenance: firstProvenance },
+      { type: "thinking", content: "Second", provenance: stepProvenance },
     ]);
+    // The SDK keys steps internally: the continued message holds every step,
+    // in step order.
     const stamped = stampReasoningProvenance({
       message: message([
-        { type: "thinking", content: "Second continued", stepId: "step-2" },
+        { type: "thinking", content: "First" },
+        { type: "thinking", content: "Second continued" },
       ]),
       model,
       initialMessages: [owning],
     });
-    expect(stamped.parts.at(0)).toEqual({
-      type: "thinking",
-      content: "Second continued",
-      stepId: "step-2",
-      provenance: stepProvenance,
-    });
+    expect(stamped.parts).toEqual([
+      { type: "thinking", content: "First", provenance: firstProvenance },
+      {
+        type: "thinking",
+        content: "Second continued",
+        provenance: stepProvenance,
+      },
+    ]);
   });
 
   test("signed reasoning keeps its provenance from an equal signature in another message", () => {

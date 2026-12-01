@@ -8,11 +8,18 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "17 4 * * 1"
+  # A merged pin change publishes its image at once, so jobs do not fall back
+  # to the upstream registry until the next scheduled run.
+  push:
+    branches:
+      - main
+    paths:
+      - scripts/ci-service-images.json
 
 permissions: {}
 
 concurrency:
-  group: mirror-ci-service-images
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 env:

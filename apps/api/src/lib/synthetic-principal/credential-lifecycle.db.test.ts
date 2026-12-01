@@ -24,7 +24,6 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
-import { env } from "@/api/env";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { AUTH_DATABASE_ADAPTER_OPTIONS } from "@/api/lib/auth-adapter-options";
 import { authCookiePolicy } from "@/api/lib/auth/auth-cookie-name";
@@ -270,7 +269,6 @@ const setup = async () => {
   });
   const auth = betterAuth({
     baseURL: "http://localhost:3001",
-    secret: env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(testDb, AUTH_DATABASE_ADAPTER_OPTIONS),
     advanced: authCookiePolicy(),
     session: {

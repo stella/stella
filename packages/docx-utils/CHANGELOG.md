@@ -1,5 +1,49 @@
 # @stll/docx-utils
 
+## 0.3.11
+
+### Patch Changes
+
+- [#9861](https://github.com/stella/stella/pull/9861) [`c76ca5f`](https://github.com/stella/stella/commit/c76ca5f66c22a18027da2235fa0348c2f569126b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.52.0.
+
+## 0.3.10
+
+### Patch Changes
+
+- [#9785](https://github.com/stella/stella/pull/9785) [`63a4866`](https://github.com/stella/stella/commit/63a486656af988d39453dc5c1fb3435f5c244844) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.51.9.
+
+## 0.3.9
+
+### Patch Changes
+
+- [#9752](https://github.com/stella/stella/pull/9752) [`9888c30`](https://github.com/stella/stella/commit/9888c305501ef99ebf26f083a579d4b258f2804c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.51.6.
+
+- [#9749](https://github.com/stella/stella/pull/9749) [`2ddb435`](https://github.com/stella/stella/commit/2ddb435148fa74a957d90c405a3b0090c5a7fec3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.51.4.
+
+## 0.3.8
+
+### Patch Changes
+
+- [#9734](https://github.com/stella/stella/pull/9734) [`666103e`](https://github.com/stella/stella/commit/666103edd00ac09062149b288fae17bab3387601) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.51.1.
+
+## 0.3.7
+
+### Patch Changes
+
+- [#9713](https://github.com/stella/stella/pull/9713) [`71d2410`](https://github.com/stella/stella/commit/71d24108c5e0e18c3eac83169ec37caaa8c0427b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.50.2.
+
+- [#9684](https://github.com/stella/stella/pull/9684) [`e66f25f`](https://github.com/stella/stella/commit/e66f25f1fac5714c155ecfee8b446dfc61f6b697) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.49.0.
+
+- [#9716](https://github.com/stella/stella/pull/9716) [`7789168`](https://github.com/stella/stella/commit/77891689ac8d945e9adb351e019b72f77278987c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.51.0.
+
+- [#9691](https://github.com/stella/stella/pull/9691) [`0ba8fc0`](https://github.com/stella/stella/commit/0ba8fc05dbcb94f2dc8297c272f5e8a8fbebd0e7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.50.0.
+
+## 0.3.6
+
+### Patch Changes
+
+- [#9648](https://github.com/stella/stella/pull/9648) [`3dfee80`](https://github.com/stella/stella/commit/3dfee8042f810d849cdd696dfe0dec693618173c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.48.1.
+
 ## 0.3.5
 
 ### Patch Changes

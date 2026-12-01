@@ -80,6 +80,18 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 37222
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 37633
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38003
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 38194
       }
     ],
     "anthropic/extended": [
@@ -162,6 +174,14 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 37712
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 38123
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38493
       }
     ],
     "bedrock/default": [
@@ -240,6 +260,18 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 37487
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 37898
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38268
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 38460
       }
     ],
     "bedrock/extended": [
@@ -318,6 +350,14 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 37976
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 38387
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38757
       }
     ],
     "google/default": [
@@ -392,6 +432,18 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 36203
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 36614
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 36984
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 37176
       }
     ],
     "google/extended": [
@@ -462,6 +514,18 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 36681
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 37092
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 37462
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 37653
       }
     ],
     "mistral/default": [
@@ -540,6 +604,14 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 38816
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 39264
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39634
       }
     ],
     "mistral/extended": [
@@ -618,6 +690,14 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 39343
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 39790
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 40160
       }
     ],
     "openai/default": [
@@ -696,6 +776,14 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 38387
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 38834
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39204
       }
     ],
     "openai/extended": [
@@ -774,6 +862,14 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 38903
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 39350
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39720
       }
     ],
     "openrouter-anthropic/default": [
@@ -852,6 +948,14 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 38763
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 39193
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39563
       }
     ],
     "openrouter-anthropic/extended": [
@@ -930,6 +1034,14 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 39275
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 39705
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 40075
       }
     ],
     "openrouter/default": [
@@ -1008,6 +1120,14 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 38763
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 39193
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39563
       }
     ],
     "openrouter/extended": [
@@ -1086,6 +1206,14 @@
       {
         "reason": "reformat_into_template joins chat's write tools",
         "tokens": 39275
+      },
+      {
+        "reason": "reformat_into_template takes role questions and answers",
+        "tokens": 39705
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 40075
       }
     ]
   },

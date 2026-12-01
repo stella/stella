@@ -104,6 +104,10 @@ export const SELF_REFERENCE_EXEMPTIONS: ReadonlyMap<string, string> = new Map([
     "A credit note may only reference a finalized invoice that is not itself a credit note (lib/billing/invoice-document-type.ts, under that row's lock), so the link is one level deep.",
   ],
   [
+    "invoice_lines.credited_line_id",
+    "Written once, when a credit note is created, to a line of its original, which is a finalized invoice that is not itself a credit note (lib/billing/invoice-create-operation.ts, under the original's lock); no writer changes it later, so the link is one level deep.",
+  ],
+  [
     "invoices.original_invoice_id,organization_id",
     "A credit note may only reference a finalized invoice that is not itself a credit note (lib/billing/invoice-document-type.ts, under that row's lock), so the link is one level deep.",
   ],

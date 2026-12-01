@@ -23,7 +23,7 @@ export type CaseLawHealth = Awaited<
  * tone, never on its own: colour is the second reading of the word, not the
  * only one.
  */
-const CASE_LAW_HEALTH_LABEL_KEYS = {
+export const CASE_LAW_HEALTH_LABEL_KEYS = {
   current: "caseLaw.coverage.healthCurrent",
   delayed: "caseLaw.coverage.healthDelayed",
   disabled: "caseLaw.coverage.healthDisabled",
@@ -38,7 +38,7 @@ const CASE_LAW_HEALTH_LABEL_KEYS = {
  * not faults and must not read as one beside a court that genuinely stopped
  * answering.
  */
-const CASE_LAW_HEALTH_TONES = {
+export const CASE_LAW_HEALTH_TONES = {
   current: "success",
   delayed: "warning",
   disabled: "neutral",

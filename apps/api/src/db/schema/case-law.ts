@@ -24,6 +24,9 @@ import {
   STATED_DATE_RELATIONS,
   VERSION_EVIDENCE_KINDS,
 } from "@stll/api-contract/provision-applied-version";
+import { DECISION_SUPPLEMENT_KINDS } from "@stll/case-law-ingestion-core/decision-supplement-kind";
+import { PORTRAIT_SOURCES } from "@stll/case-law-ingestion-core/judges-consts";
+import type { JudgeExternalRefs } from "@stll/case-law-ingestion-core/judges-consts";
 import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_TYPES,
@@ -42,6 +45,7 @@ import {
   SITEMAP_MONTH_INDEX,
 } from "@/api/db/case-law-sitemap-indexes";
 import { CITATION_AUTHORITY_SWEEP_SCOPES } from "@/api/handlers/case-law/citation-authority-sweep-scope";
+import { CITATION_COURT_COUNTRIES } from "@/api/handlers/case-law/citation-court-country";
 import { CITATION_DECISION_TYPE_HINTS } from "@/api/handlers/case-law/citation-decision-type-hint";
 import { citationIdentifierMatchKeyPendingSql } from "@/api/handlers/case-law/citation-identifier-match-key";
 import { CITATION_KINDS } from "@/api/handlers/case-law/citation-kind-values";
@@ -63,8 +67,6 @@ import {
   unsettledCitationSql,
 } from "@/api/handlers/case-law/citation-resolution-status";
 import { CITATION_SHEET_NUMBER_MAX_LENGTH } from "@/api/handlers/case-law/citation-sheet-number";
-import { PORTRAIT_SOURCES } from "@/api/handlers/case-law/judges/consts";
-import type { JudgeExternalRefs } from "@/api/handlers/case-law/judges/consts";
 import {
   AI_CITATION_REVIEW_ORIGINS,
   CITATION_REVIEW_ORIGIN,
@@ -116,7 +118,13 @@ import {
   publishedCaseLawDecisionSqlFor,
   unredactedCaseLawDecisionFor,
 } from "@/api/lib/case-law/published-decisions-sql";
-import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
+import {
+  CASE_LAW_LISTED_DATE_INDEXES,
+  DECISION_SOURCE_REDISTRIBUTION,
+  type DecisionSourceRedistribution,
+  listedCaseLawDecisionFor,
+  redistributableCaseLawSourceFor,
+} from "@/api/lib/case-law/redistribution-sql";
 import type {
   CaseLawResearchAnswerRun,
   CaseLawResearchColumnContent,
@@ -135,7 +143,6 @@ import { liveCaseLawLegacyReferenceSql } from "@/api/lib/legal-search/case-law-l
 import type { CollectionDocumentPart } from "@/api/lib/legal-search/collection-document-part";
 import type { CollectionDocumentPartRead } from "@/api/lib/legal-search/collection-document-part-read";
 import { PACK_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
-import { DECISION_SUPPLEMENT_KINDS } from "@/api/lib/legal-search/decision-supplement-kind";
 import {
   HELD_DECISION_MATCH_BASES,
   HELD_DECISION_MATCH_BASIS,
@@ -306,6 +313,10 @@ const CITATION_DECISION_TYPE_HINT_SQL_VALUES = CITATION_DECISION_TYPE_HINTS.map(
   (hint) => sql.raw(`'${hint}'`),
 );
 
+const CITATION_COURT_COUNTRY_SQL_VALUES = CITATION_COURT_COUNTRIES.map(
+  (state) => sql.raw(`'${state}'`),
+);
+
 const CITATION_RESOLUTION_STATUS_SQL_VALUES = CITATION_RESOLUTION_STATUSES.map(
   (status) => sql.raw(`'${status}'`),
 );
@@ -467,6 +478,24 @@ export const caseLawSources = p.pgTable(
     // migration-owned trigger validates inserts and descriptor changes while
     // permitting unrelated checkpoint updates on legacy malformed rows.
     descriptor: jsonb().$type<CorpusSourceDescriptor>(),
+    /**
+     * Advances whenever the descriptor's redistribution policy changes; a
+     * migration-owned trigger owns it. With the mirrored epoch below it tells
+     * the decisions' mirror of the policy (`source_redistribution`) that a
+     * change is unfollowed, including one undone since.
+     */
+    redistributionEpoch: p
+      .bigint("redistribution_epoch", { mode: "number" })
+      .default(1)
+      .notNull(),
+    /**
+     * The redistribution epoch every decision of the source mirrors. The
+     * mirror job advances it once it has walked the source's decisions.
+     */
+    redistributionMirroredEpoch: p
+      .bigint("redistribution_mirrored_epoch", { mode: "number" })
+      .default(0)
+      .notNull(),
     /**
      * How many decisions the publisher itself reports holding, with when it
      * was observed and where the number came from. Held-vs-total coverage is
@@ -758,6 +787,43 @@ const publishedLanguageDateIndex = (
     .where(publishedCaseLawDecisionFor(t));
 
 /**
+ * The public listing's three walks (the country, one court, one language),
+ * each newest or oldest first by the same key as the published walks above,
+ * but holding only the rows the listing may show. The published indexes also
+ * hold a withheld source's decisions, which a walk reads and drops one by
+ * one, so its reads grow with them; these hold none.
+ */
+const listedDateIndexes = (
+  t: PublishedCourtDateColumns & {
+    language: PgColumn;
+    sourceRedistribution: PgColumn;
+  },
+) => [
+  p
+    .index(CASE_LAW_LISTED_DATE_INDEXES.country)
+    .on(t.country, sql`coalesce(${t.decisionDate}, '-infinity'::date)`, t.id)
+    .where(listedCaseLawDecisionFor(t)),
+  p
+    .index(CASE_LAW_LISTED_DATE_INDEXES.court)
+    .on(
+      t.country,
+      t.court,
+      sql`coalesce(${t.decisionDate}, '-infinity'::date)`,
+      t.id,
+    )
+    .where(listedCaseLawDecisionFor(t)),
+  p
+    .index(CASE_LAW_LISTED_DATE_INDEXES.language)
+    .on(
+      t.country,
+      t.language,
+      sql`coalesce(${t.decisionDate}, '-infinity'::date)`,
+      t.id,
+    )
+    .where(listedCaseLawDecisionFor(t)),
+];
+
+/**
  * The resolver's candidate lookup, answered entirely from the index. The key
  * alone finds the candidates; jurisdiction and date are what decide between
  * them, and the target id is what gets written. Carrying all four keeps the
@@ -1000,6 +1066,18 @@ export const caseLawDecisions = p.pgTable(
     }),
     sourceObservationHash: p.varchar("source_observation_hash", { length: 64 }),
     redactedAt: timestamptz("redacted_at"),
+    /**
+     * The decision's source's redistribution policy, mirrored so a public
+     * walk's index can leave a withheld source's rows out. A migration-owned
+     * trigger derives it on every insert and source change; when the policy
+     * changes, the mirror job rewrites the source's rows in governed batches.
+     * Readers still join the source's own policy for what they serve.
+     */
+    sourceRedistribution: p
+      .varchar("source_redistribution", { length: 16 })
+      .$type<DecisionSourceRedistribution>()
+      .default(DECISION_SOURCE_REDISTRIBUTION.allowed)
+      .notNull(),
     corpusMirrorStatus: p
       .varchar("corpus_mirror_status", {
         length: 16,
@@ -1213,6 +1291,7 @@ export const caseLawDecisions = p.pgTable(
       .on(t.country, sql`coalesce(${t.decisionDate}, '-infinity'::date)`, t.id)
       .where(publishedCaseLawDecisionFor(t)),
     publishedLanguageDateIndex(t),
+    ...listedDateIndexes(t),
     p
       .index("case_law_decisions_source_generation_cursor_idx")
       .on(t.sourceId, t.createdAt, t.id),
@@ -1379,6 +1458,15 @@ export const caseLawDecisions = p.pgTable(
     // and an empty string would make every such decision a candidate for
     // every such citation.
     p.check("decisions_citation_key_non_empty", sql`${t.citationKey} <> ''`),
+    p.check(
+      "case_law_decisions_source_redistribution_values",
+      sql`${t.sourceRedistribution} IN (${sql.join(
+        Object.values(DECISION_SOURCE_REDISTRIBUTION).map((value) =>
+          sql.raw(`'${value}'`),
+        ),
+        sql`, `,
+      )})`,
+    ),
     ...globalCaseLawPolicies(),
     // Neither reader role holds a policy here: both read decisions through
     // the published and unredacted views, which own their row filters.
@@ -2840,6 +2928,18 @@ export const caseLawCitations = p.pgTable(
      */
     citedCourtHint: p.varchar("cited_court_hint", { length: 128 }),
     /**
+     * The country the citing text marked the cited court as belonging to
+     * ("Najvyššieho súdu Českej republiky" is `CZE`), ISO alpha-3 with `CSK`
+     * for Czechoslovakia; null when it named none. See
+     * `citation-court-country.ts`. Czech and Slovak courts share docket
+     * shapes, so this marker decides which corpus a citation resolves
+     * against (`citation-jurisdiction-policy.ts`).
+     */
+    citedCourtCountry: p.varchar("cited_court_country", {
+      length: 3,
+      enum: CITATION_COURT_COUNTRIES,
+    }),
+    /**
      * The sheet within the case file the citing text named ("č. j. 8 As
      * 287/2020-33"); null when it printed none. See
      * `citation-sheet-number.ts`. One docket names a file, which can hold
@@ -3053,6 +3153,13 @@ export const caseLawCitations = p.pgTable(
       // whatever else a dash happened to precede.
       "citations_cited_sheet_number_shape",
       sql`${t.citedSheetNumber} ~ '^[0-9]+$'`,
+    ),
+    p.check(
+      "citations_cited_court_country_values",
+      sql`${t.citedCourtCountry} IN (${sql.join(
+        CITATION_COURT_COUNTRY_SQL_VALUES,
+        sql.raw(","),
+      )})`,
     ),
     p.check(
       "citations_cited_decision_type_hint_values",

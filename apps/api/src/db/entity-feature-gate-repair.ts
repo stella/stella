@@ -72,7 +72,9 @@ const analyzeAndValidate = async (
       // relation's policy.
       await session.run(analyzeTable(tableName));
       for (const constraintName of ENTITY_FEATURE_GATE_CONSTRAINT_NAMES) {
-        await session.run(validateConstraint({ tableName, constraintName }));
+        await session.run(
+          await validateConstraint(session, { tableName, constraintName }),
+        );
       }
     },
   });

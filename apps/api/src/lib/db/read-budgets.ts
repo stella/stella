@@ -2,7 +2,8 @@ import mcpToolReadBudgets from "./mcp-read-budget-entries/registry.gen";
 import readBudgets from "./read-budget-entries/registry.gen";
 /**
  * Read budgets: how many shared buffers (8 KiB pages, hit or read) one call
- * of a hot statement, or one run of a scheduled job, may touch.
+ * of a hot statement, one run of a scheduled job, or one request of a public
+ * read surface (every statement it issues) may touch.
  *
  * Budgets are absolute. The query-perf gate (`apps/api/src/tests/query-perf`)
  * measures each one with `EXPLAIN (ANALYZE, BUFFERS)` on its fixture and fails
@@ -29,7 +30,10 @@ export type ScheduledJobReadBudgetId = {
   ]: (typeof READ_BUDGETS)[Id]["surface"] extends "scheduled-job" ? Id : never;
 }[ReadBudgetId];
 
-/** The read pages a budget allows: per call for a statement, per run for a job. */
+/**
+ * The read pages a budget allows: per call for a statement, per run for a
+ * job, per request (every statement summed) for a request surface.
+ */
 export const readBudgetPages = (id: ReadBudgetId) => {
   const budget = READ_BUDGETS[id];
   return budget.surface === "scheduled-job" ? budget.reads.pages : budget.pages;

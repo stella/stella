@@ -600,6 +600,7 @@ const LIGHT_CHECK_COMMANDS = [
   ],
   ["bun", "--cwd=packages/skills", "scripts/generate-manifests.ts", "--check"],
   ["bun", "scripts/generate-us-courts.ts", "--check"],
+  ["bun", "scripts/generate-holidays.ts", "--check"],
   ["bun", "scripts/db-registry-entries.ts", "--check"],
   ["bun", "scripts/generate-parser-registry.ts", "--check"],
   ["bun", "scripts/generate-main-heavy-infrastructure-steps.ts", "--check"],

@@ -254,6 +254,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/auth-model/src/**/*.ts",
   "packages/brand/src/**/*.ts",
   "packages/calculations/src/**/*.ts",
+  "packages/case-law-parsers/src/**/*.ts",
   "packages/catalogue/src/**/*.ts",
   "packages/chat-limits/src/**/*.ts",
   "packages/clipboard/src/**/*.ts",
@@ -263,10 +264,13 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/db-load-gate/src/**/*.ts",
   "packages/decision-reader/src/**/*.{ts,tsx}",
   "packages/docx-authoring/src/**/*.ts",
+  "packages/case-law-ingestion-core/src/**/*.ts",
+  "packages/docx-engine/src/**/*.ts",
   "packages/docx-utils/src/**/*.ts",
   "packages/errors/src/**/*.ts",
   "packages/fetch/src/**/*.ts",
   "packages/invoicing/src/**/*.ts",
+  "packages/legal-morphology/src/**/*.ts",
   "packages/legal-atlas/src/**/*.ts",
   "packages/mojibake/src/**/*.ts",
   "packages/parameter-store/src/**/*.ts",
@@ -296,7 +300,7 @@ export const RESULT_BOUNDARY_GLOBS = [
   "packages/browser-page/src/page-script.ts",
   // Adapter definitions return typed stored-read failures; the existing replay
   // callback protocol consumes those failures through Promise rejection.
-  "apps/api/src/lib/legal-search/stored-raw-reparse-boundary.ts",
+  "packages/case-law-ingestion-core/src/stored-raw-reparse-boundary.ts",
   // MCP request handlers translate typed gateway failures into SDK protocol errors.
   "apps/api/src/mcp/server-core.ts",
   // The tools/call callback observer preserves the SDK's result/rejection contract;
@@ -442,7 +446,13 @@ export const RESULT_BOUNDARY_GLOBS = [
   "packages/fetch/src/index.ts",
   // The publisher HTTP boundary keeps the fetch-compatible rejection contract;
   // adapters convert its typed failures to Result at their ingestion boundary.
-  "apps/api/src/handlers/case-law/ingestion/adapters/retry.ts",
+  "packages/case-law-adapters/src/retry.ts",
+  // Moved from apps/api/src/handlers/case-law/ingestion/adapters/; internal
+  // pagination/fetch helpers throw AdapterFetchError before converting to
+  // Result at the adapter boundary.
+  "packages/case-law-adapters/src/at-courts.ts",
+  "packages/case-law-adapters/src/pagination.ts",
+  "packages/case-law-adapters/src/pl-courts.ts",
   // The CLI entry point catches the dynamic load of the application shell so
   // a checkout without installed packages gets one actionable line; it cannot
   // import the Result library, which is one of the packages that may be missing.
@@ -634,6 +644,11 @@ export const RESULT_CONVENTION_OPT_OUTS = [
     unit: "apps/outlook/src/lib",
   },
   { reason: "unreviewed", unit: "apps/playground/src" },
+  {
+    reason:
+      "Case-law adapters throw AdapterFetchError across internal fetch/pagination helpers before converting to Result at the ingestion boundary; enroll once converted to Result.",
+    unit: "packages/case-law-adapters/src",
+  },
   { reason: "unreviewed", unit: "apps/web/src" },
   { reason: "unreviewed", unit: "apps/web/src/components" },
   { reason: "unreviewed", unit: "apps/web/src/components/ai-suggestions" },

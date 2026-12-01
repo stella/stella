@@ -139,7 +139,7 @@ const previousInvalidationFor = (factory: string): PreviousInvalidation => {
       const readers = [
         invoiceByIdOptions(WORKSPACE_ID, "invoice-coverage"),
         invoicePrefillOptions(WORKSPACE_ID),
-        invoicesInfiniteOptions(WORKSPACE_ID, 20),
+        invoicesInfiniteOptions(WORKSPACE_ID, 20, null),
       ];
       return {
         target,

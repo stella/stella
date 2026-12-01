@@ -78,7 +78,7 @@ const RunRow = ({
                 )}
               </span>
               <span className="tabular-nums">
-                {t("flows.runs.stepProgress", {
+                {t("common.stepCounter", {
                   current: format.number(
                     Math.min(run.currentStepIndex + 1, run.stepCount),
                   ),

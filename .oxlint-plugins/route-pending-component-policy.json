@@ -2,6 +2,7 @@
   "$comment": "What a route's pending half (*.pending.tsx) may import, besides other *.pending modules, *.logic modules and type-only imports. Pending halves ship in the entry chunk, so each entry here must stay small and context-free; __tests__/route-pending-component-closure.test.ts walks every entry's import closure and fails on closureBanned.",
   "pendingSafeModules": [
     "react",
+    "@stll/api-contract/feature-enrolments",
     "@stll/ui/bidi-text",
     "@stll/ui/calendar-primitives",
     "@stll/ui/composer-frame",
@@ -40,10 +41,12 @@
     "@stll/workspace-ui/view-strip",
     "@/components/auth/inbox-quick-jump-face",
     "@/components/auth/otp-panel-text",
+    "@/components/chat/chat-reading-column",
     "@/components/docx/docx-loading-sheet",
     "@/components/inspector/viewer-overlay-bar",
     "@/components/pending-cache",
     "@/components/pending-text",
+    "@/components/step-progress",
     "@/components/workspaces/table/mobile-table-orientation-gate",
     "@/components/workspaces/table/workspace-grid",
     "@/components/workspaces/table/workspace-table/skeleton-rows",
@@ -51,7 +54,6 @@
     "@/features/knowledge/views/templates/template-list-shape",
     "@/lib/consts",
     "@/lib/workspaces/types",
-    "@/routes/_protected.chat/-components/chat-reading-column",
     "@/routes/knowledge/-tools/tools-page-shape",
     "@/stores/config-store"
   ],

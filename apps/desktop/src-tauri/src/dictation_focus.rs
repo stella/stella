@@ -31,6 +31,21 @@ impl FocusTarget {
   pub const fn process_id(&self) -> i64 {
     self.process_id
   }
+
+  /// A target as focus reads it, for other modules' tests.
+  #[cfg(test)]
+  pub(crate) fn for_tests(
+    identifier: &str,
+    process_id: i64,
+    window: Option<isize>,
+  ) -> Self {
+    Self {
+      identifier: Some(identifier.to_string()),
+      name: identifier.to_string(),
+      process_id,
+      window,
+    }
+  }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

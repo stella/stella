@@ -12,6 +12,7 @@ import { eq, inArray } from "drizzle-orm";
 import { user as authUser } from "@/api/db/auth-schema";
 import {
   BILLING_STATUS,
+  expenses,
   featureEnrolments,
   INVOICE_PAYMENT_ORIGIN,
   INVOICE_STATUS,
@@ -53,6 +54,7 @@ setDefaultTimeout(120_000);
 let testDb: TestDatabase;
 let ids: TestIds;
 const seededEntries: SafeId<"timeEntry">[] = [];
+const seededExpenses: SafeId<"expense">[] = [];
 const seededIds: SafeId<"invoice">[] = [];
 let issuingSellerId: SafeId<"sellerProfile">;
 beforeAll(async () => {
@@ -87,6 +89,9 @@ afterAll(async () => {
     await testDb
       .delete(timeEntries)
       .where(inArray(timeEntries.id, seededEntries));
+  }
+  if (seededExpenses.length > 0) {
+    await testDb.delete(expenses).where(inArray(expenses.id, seededExpenses));
   }
   await removeIssuingSeller(testDb, issuingSellerId);
   await releaseRlsFixture();
@@ -674,5 +679,297 @@ describe("invoice document types", () => {
         }),
       ),
     ).toMatchObject({ code: 409 });
+  });
+});
+
+describe("credit notes that credit original lines", () => {
+  const seedExpense = async () => {
+    const id = createSafeId<"expense">();
+    seededExpenses.push(id);
+    await testDb.insert(expenses).values({
+      id,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      matterId: ids.entityA1,
+      dateIncurred: "2026-09-29",
+      amount: cents(5000),
+      currency: "USD",
+      category: "filing_fee",
+      description: "Court filing fee",
+      status: BILLING_STATUS.APPROVED,
+    });
+    return id;
+  };
+  /** An issued invoice billing two time entries and one expense. */
+  const issueOriginal = async () => {
+    const timeEntryIds = [await seedEntry(), await seedEntry()];
+    const expenseId = await seedExpense();
+    const invoiceId = createdId(
+      await createInvoice.handler(
+        contextFor(createInvoice.handler, {
+          params: { workspaceId: ids.wsA1 },
+          body: {
+            invoiceNumber: `ORIGINAL-${createSafeId<"invoice">()}`,
+            invoiceDate: "2026-09-29",
+            currency: "USD",
+            timeEntryIds,
+            expenseIds: [expenseId],
+          },
+        }),
+      ),
+    );
+    expect(await changeStatus(invoiceId, "finalize")).toEqual({
+      id: invoiceId,
+    });
+    const lines = await testDb.query.invoiceLines.findMany({
+      where: { invoiceId: { eq: invoiceId } },
+      columns: { id: true, timeEntryId: true, expenseId: true },
+    });
+    return { invoiceId, timeEntryIds, expenseId, lines };
+  };
+  type OriginalLine = {
+    id: SafeId<"invoiceLine">;
+    timeEntryId: SafeId<"timeEntry"> | null;
+    expenseId: SafeId<"expense"> | null;
+  };
+  const lineOf = (
+    lines: readonly OriginalLine[],
+    bills: (line: OriginalLine) => boolean,
+  ) =>
+    lines.find(bills) ?? panic("Expected the original to bill the seeded work");
+  const creditLines = async (
+    originalInvoiceId: SafeId<"invoice">,
+    lines: readonly (
+      | { type: "full"; lineId: SafeId<"invoiceLine"> }
+      | {
+          type: "amount";
+          lineId: SafeId<"invoiceLine">;
+          netAmountMinor: number;
+        }
+    )[],
+  ) =>
+    await createInvoice.handler(
+      contextFor(createInvoice.handler, {
+        params: { workspaceId: ids.wsA1 },
+        body: {
+          documentType: "credit_note",
+          originalInvoiceId,
+          invoiceNumber: `CREDIT-${createSafeId<"invoice">()}`,
+          invoiceDate: "2026-09-30",
+          currency: "USD",
+          timeEntryIds: [],
+          creditLines: lines,
+        },
+      }),
+    );
+  const workState = async (
+    timeEntryIds: readonly SafeId<"timeEntry">[],
+    expenseId: SafeId<"expense">,
+  ) => ({
+    entries: await testDb.query.timeEntries.findMany({
+      where: { id: { in: [...timeEntryIds] } },
+      columns: { id: true, status: true, invoiceId: true },
+      orderBy: { id: "asc" },
+    }),
+    expense: await testDb.query.expenses.findFirst({
+      where: { id: { eq: expenseId } },
+      columns: { status: true, invoiceId: true },
+    }),
+  });
+
+  test("a full credit releases every billed entry and expense once, on issue", async () => {
+    const original = await issueOriginal();
+    const creditId = createdId(
+      await creditLines(
+        original.invoiceId,
+        original.lines.map((line) => ({ type: "full", lineId: line.id })),
+      ),
+    );
+    // A draft credit note has not taken anything back yet.
+    const drafted = await workState(original.timeEntryIds, original.expenseId);
+    expect(
+      drafted.entries.every(
+        (entry) =>
+          entry.status === BILLING_STATUS.BILLED &&
+          entry.invoiceId === original.invoiceId,
+      ),
+    ).toBe(true);
+    expect(
+      await testDb.query.invoices.findFirst({
+        where: { id: { eq: creditId } },
+        columns: { totalAmount: true },
+      }),
+    ).toEqual({ totalAmount: cents(-5200) });
+
+    expect(await changeStatus(creditId, "finalize")).toEqual({ id: creditId });
+    const issued = await workState(original.timeEntryIds, original.expenseId);
+    expect(
+      issued.entries.map(({ status, invoiceId }) => ({ status, invoiceId })),
+    ).toEqual([
+      { status: BILLING_STATUS.APPROVED, invoiceId: null },
+      { status: BILLING_STATUS.APPROVED, invoiceId: null },
+    ]);
+    expect(issued.expense).toEqual({
+      status: BILLING_STATUS.APPROVED,
+      invoiceId: null,
+    });
+    const originalLines = await testDb.query.invoiceLines.findMany({
+      where: { invoiceId: { eq: original.invoiceId } },
+      columns: { releasedAt: true },
+    });
+    expect(originalLines.every((line) => line.releasedAt !== null)).toBe(true);
+
+    // Released work goes on a new invoice; the same lines cannot be credited again.
+    const rebilled = createdId(
+      await createInvoice.handler(
+        contextFor(createInvoice.handler, {
+          params: { workspaceId: ids.wsA1 },
+          body: {
+            invoiceDate: "2026-10-01",
+            currency: "USD",
+            timeEntryIds: original.timeEntryIds,
+            expenseIds: [original.expenseId],
+          },
+        }),
+      ),
+    );
+    expect(
+      (await workState(original.timeEntryIds, original.expenseId)).expense,
+    ).toEqual({ status: BILLING_STATUS.BILLED, invoiceId: rebilled });
+    const firstLine =
+      original.lines.at(0) ?? panic("Expected an original line");
+    expect(
+      await creditLines(original.invoiceId, [
+        { type: "full", lineId: firstLine.id },
+      ]),
+    ).toMatchObject({ code: 409 });
+  });
+
+  test("a partial credit releases only the credited lines' work; an amount releases nothing", async () => {
+    const original = await issueOriginal();
+    const creditedEntry =
+      original.timeEntryIds.at(0) ?? panic("Expected two seeded entries");
+    const keptEntry =
+      original.timeEntryIds.at(1) ?? panic("Expected two seeded entries");
+    const creditId = createdId(
+      await creditLines(original.invoiceId, [
+        {
+          type: "full",
+          lineId: lineOf(
+            original.lines,
+            (line) => line.timeEntryId === creditedEntry,
+          ).id,
+        },
+        {
+          type: "amount",
+          lineId: lineOf(
+            original.lines,
+            (line) => line.expenseId === original.expenseId,
+          ).id,
+          netAmountMinor: 1000,
+        },
+      ]),
+    );
+    expect(await changeStatus(creditId, "finalize")).toEqual({ id: creditId });
+    const issued = await workState(original.timeEntryIds, original.expenseId);
+    expect(
+      issued.entries.find((entry) => entry.id === creditedEntry),
+    ).toMatchObject({ status: BILLING_STATUS.APPROVED, invoiceId: null });
+    expect(
+      issued.entries.find((entry) => entry.id === keptEntry),
+    ).toMatchObject({
+      status: BILLING_STATUS.BILLED,
+      invoiceId: original.invoiceId,
+    });
+    expect(issued.expense).toEqual({
+      status: BILLING_STATUS.BILLED,
+      invoiceId: original.invoiceId,
+    });
+  });
+
+  test("an amount credit beyond its line, or one on another invoice's line, is refused", async () => {
+    const original = await issueOriginal();
+    const other = await issueOriginal();
+    const line = original.lines.at(0) ?? panic("Expected an original line");
+    expect(
+      await creditLines(original.invoiceId, [
+        { type: "amount", lineId: line.id, netAmountMinor: 1_000_000 },
+      ]),
+    ).toMatchObject({ code: 409 });
+    const otherLine = other.lines.at(0) ?? panic("Expected an original line");
+    expect(
+      await creditLines(original.invoiceId, [
+        { type: "full", lineId: otherLine.id },
+      ]),
+    ).toMatchObject({ code: 409 });
+  });
+
+  test("a line a draft credits in full takes no further amount credit", async () => {
+    const original = await issueOriginal();
+    const expenseLine = lineOf(
+      original.lines,
+      (line) => line.expenseId === original.expenseId,
+    );
+    createdId(
+      await creditLines(original.invoiceId, [
+        { type: "full", lineId: expenseLine.id },
+      ]),
+    );
+    // Within the original's total, so only the line reservation refuses it.
+    expect(
+      await creditLines(original.invoiceId, [
+        { type: "amount", lineId: expenseLine.id, netAmountMinor: 100 },
+      ]),
+    ).toMatchObject({ code: 409 });
+  });
+
+  test("a credit note that released work stays issued; its credited lines keep their amounts", async () => {
+    const original = await issueOriginal();
+    const line = lineOf(
+      original.lines,
+      (candidate) => candidate.timeEntryId === original.timeEntryIds.at(0),
+    );
+    const creditId = createdId(
+      await creditLines(original.invoiceId, [
+        { type: "full", lineId: line.id },
+      ]),
+    );
+    const creditLine =
+      (
+        await testDb.query.invoiceLines.findMany({
+          where: { invoiceId: { eq: creditId } },
+          columns: { id: true },
+        })
+      ).at(0) ?? panic("Expected a credited line");
+    expect(
+      await updateLine.handler(
+        contextFor(updateLine.handler, {
+          params: {
+            workspaceId: ids.wsA1,
+            invoiceId: creditId,
+            lineId: creditLine.id,
+          },
+          body: { unitPriceMinor: 1 },
+        }),
+      ),
+    ).toMatchObject({ code: 409 });
+    expect(
+      await updateInvoice.handler(
+        contextFor(updateInvoice.handler, {
+          params: { workspaceId: ids.wsA1, invoiceId: creditId },
+          body: { documentType: "invoice" },
+        }),
+      ),
+    ).toMatchObject({ code: 409 });
+    expect(await changeStatus(creditId, "finalize")).toEqual({ id: creditId });
+    for (const action of ["void", "revert_to_draft"] as const) {
+      expect(await changeStatus(creditId, action)).toMatchObject({
+        code: 409,
+      });
+    }
+    const after = await workState(original.timeEntryIds, original.expenseId);
+    expect(
+      after.entries.filter((entry) => entry.status === BILLING_STATUS.APPROVED),
+    ).toHaveLength(1);
   });
 });

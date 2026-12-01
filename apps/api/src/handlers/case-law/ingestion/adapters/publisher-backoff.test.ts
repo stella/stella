@@ -7,27 +7,27 @@ import {
   test,
 } from "bun:test";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
-import { DAY_IN_MS, Temporal } from "@stll/time";
-
-import { ADAPTER_KEYS } from "@/api/lib/legal-search/ingestion-constants";
-import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
-import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
-
 import {
   createPublisherGateSlot,
   PUBLISHER_GATES,
   readPublisherCooldown,
   withImmediatePublisherSlot,
-} from "./publisher-policy";
+} from "@stll/case-law-adapters/publisher-policy";
+import { fetchPublisher } from "@stll/case-law-adapters/retry";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { rejectionOf } from "@stll/property-testing/rejection";
+import { DAY_IN_MS, Temporal } from "@stll/time";
+
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+
 import {
   createPublisherRequestSlot,
   publisherGateKeys,
   resetPublisherGateFixtures,
   withPublisherGateFixture,
 } from "./publisher-request-gate";
-import { fetchPublisher } from "./retry";
 
 const testFetchState = createTestFetch();
 

@@ -5,7 +5,7 @@ import { panic, Result, TaggedError } from "better-result";
  *
  *   bun run src/scripts/corpus-generation.ts status
  *   bun run src/scripts/corpus-generation.ts register --family case_law --generation case_law_v7 [--apply]
- *   bun run src/scripts/corpus-generation.ts serve --family case_law --generation case_law_v10 [--replacing case_law_v7 --actor <id> --reason <text> --apply]
+ *   bun run src/scripts/corpus-generation.ts serve --family case_law --generation case_law_v10 [--accept-proof-age-hours 120] [--replacing case_law_v7 --actor <id> --reason <text> --apply]
  *   bun run src/scripts/corpus-generation.ts parity --family case_law --generation case_law_v10 [--exempt-minutes 20] [--coverage-pages 2000] [--coverage-from <entity|start>] [--list]
  *   bun run src/scripts/corpus-generation.ts seed --family case_law --generation case_law_v10 [--pages 1000]
  *   bun run src/scripts/corpus-generation.ts prove --family case_law --generation case_law_v10 [--hours 11] [--until-current] [--only-requested] [--concurrency 4]
@@ -23,6 +23,10 @@ import { panic, Result, TaggedError } from "better-result";
  * as its checks under the fence take (seconds), so run it as you would the
  * flip itself. `serve --apply` takes the decided watermark only: a
  * `--exempt-minutes` other than the default is for `parity` and dry runs.
+ * `--accept-proof-age-hours` accepts, for that one invocation, unrevoked
+ * route proofs older than the maximum age up to the hours named; it is never
+ * remembered, so the dry run and the apply each name it, and the receipt
+ * records it with each proving pass's start and age.
  *
  * `register` covers an environment with no generation registered; it reports
  * the planned transition and writes only under `--apply`, in one transaction
@@ -67,11 +71,14 @@ import { panic, Result, TaggedError } from "better-result";
  * whose hits carry their revision that an earlier release queued at a retired
  * revision's settlement bound (`corpus-index-projection-deferred-wake.ts`):
  * exactly those the append walk would take but for that instant. A dry run
- * (the default) prints how many and a digest of their ids; `--apply` wakes
+ * (the default) prints how many and a digest of their ids, and with
+ * `--results-out` writes the ids themselves to a new private file, read in
+ * the same transaction and checked against that digest; `--apply` wakes
  * them in bounded batches that never wait on a writer's rows, then prints
  * what it passed over, which a rerun takes.
  */
 import { eq } from "drizzle-orm";
+import { type FileHandle, open } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
 import {
@@ -82,6 +89,7 @@ import {
 } from "@stll/db-load-gate/backfill-pass";
 import { decideStart } from "@stll/db-load-gate/health";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
+import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import {
@@ -94,6 +102,7 @@ import { loadGateHealthConfig } from "@/api/env-online-index";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   type CaseLawRootHandle,
+  describeMaintenanceLaneHolder,
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
@@ -122,6 +131,7 @@ import {
   type CorpusIndexFlipEngine,
   type CorpusIndexFlipOutcome,
   type CorpusIndexFlipPlan,
+  type CorpusIndexFlipProofAge,
   type CorpusIndexFlipRefusal,
   type CorpusIndexGenerationFlipRefusedError,
   prepareCorpusIndexGenerationFlip,
@@ -154,15 +164,26 @@ import {
   DEFERRED_WAKE_LOCK_TIMEOUT_MS,
   type DeferredAppendStates,
   type DeferredWakeTarget,
+  readDeferredAppendStateIdsTx,
   readDeferredAppendStatesTx,
   wakeDeferredAppendStatesBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-deferred-wake";
-import { CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
+import {
+  acceptCorpusIndexRouteProofAge,
+  CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
+  CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+  corpusIndexRouteProofAgeHours,
+} from "@/api/lib/legal-search/corpus-index-route-proof-contract";
 import {
   type CorpusIndexRouteProofRun,
+  type CorpusIndexRouteProofSelection,
   createCorpusIndexRouteProofBrake,
   runCorpusIndexRouteProofs,
 } from "@/api/lib/legal-search/corpus-index-route-proof-runner";
+import type {
+  CorpusIndexGenerationRouteProofs,
+  CurrentCorpusIndexRouteProof,
+} from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import {
   advanceCorpusIndexGenerationSeedingTx,
   type CorpusIndexSeedingAdvance,
@@ -263,6 +284,9 @@ Options (retire):
                          projection history for a later run of retire, which
                          deletes it (after other work that must not share the
                          database with it).
+  --results-out <path>   wake-deferred: write each owed state's id, as read
+                         before any wake, to this new private file (one JSON
+                         line each, mode 0600); an existing file is refused.
 
 Options (serve):
   --replacing <g|none>   The generation the flip replaces, as the operator expects
@@ -270,6 +294,13 @@ Options (serve):
   --max-proof-age-hours <n>
                          Oldest route proof accepted, from its pass's start
                          (default and most ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)}).
+  --accept-proof-age-hours <n>
+                         Accept, for this run only, unrevoked route proofs
+                         whose pass started up to n hours ago (above ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)}, at
+                         most ${String(CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS)}). Only age is accepted: a revoked, never
+                         proven, unattested or replaced route still refuses.
+                         Name it on the dry run and on --apply alike; the
+                         receipt records it. Contradicts --max-proof-age-hours.
 
 Options (serve, parity):
   --exempt-minutes <n>   Serving applies newer than this many minutes are the
@@ -298,6 +329,17 @@ Options (prove):
   --only-requested       Prove the named generation alone: not the serving
                          one, nor the one the latest flip demoted.
   --concurrency <n>      Routes walked at once (default ${String(PROVE_DEFAULT_CONCURRENCY)}, at most ${String(PROVE_MAX_CONCURRENCY)}).
+  --route <index>        Walk only this route of the named generation
+                         (repeatable); a route the generation does not declare
+                         is refused. --until-current then stops once the named
+                         routes are current.
+  --renew-older-than <h> Renew each named route whose proof's pass started
+                         at least h hours ago (1 to ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS - 1)}): its open pass
+                         resumes if it started less than h hours ago and
+                         starts over otherwise. The route's proof stays read
+                         until a new pass proves it; a route renewed less
+                         than h hours ago is left alone, so a rerun
+                         converges. Needs --route.
 
 Exit codes (serve): 0 flipped (or, dry run, every check passed), 3 parity
 regressions, 4 undecided, 10 registry, 11 route proofs, 12 seeding, 13 engine
@@ -313,7 +355,8 @@ refused past 15 minutes (a flip holds the projection fence), 8 a route set
 aside (not attested, index missing or unknown documents), 9 a route failed
 repeatedly, 1 refused.
 Exit codes (wake-deferred): 0 nothing left owed (or, dry run, the count was
-read), 7 states held by a writer or a batch cap left owed (rerun), 14 busy (a
+read), 7 states held by a writer or a batch cap left owed, or the owed set
+changed while --results-out read it (rerun), 14 busy (a
 lock, such as a flip's fence, refused within its timeout; rerun), 1 refused.
 Exit codes (retire): 0 retired and cleaned up, or with --defer-cleanup retired
 with its history left for a later run (or, dry run, nothing refuses it), 6 paused by the database-load brake (run it again to resume), 10
@@ -331,8 +374,10 @@ const RETIRE_PROGRESS_EVERY_PAGES = 100;
 
 /** Rows `status` and the planners read; the registry holds a handful per family. */
 const REGISTRY_READ_LIMIT = 200;
-/** Budget for the whole write: lane, re-check, flip, audit. */
+/** Budget for the write beyond its lane wait: re-check, flip, audit. */
 const APPLY_TIMEOUT_MS = 60_000;
+/** How long an operator write queues for the lane: past a scheduled tick, short of a long pass. */
+const APPLY_LANE_WAIT_MS = 10 * 60_000;
 const APPLY_QUERY_TIMEOUT_MS = 10_000;
 
 const MODES = { dryRun: "dry_run", apply: "apply" } as const;
@@ -373,6 +418,16 @@ class CorpusGenerationSearchEndpointMissingError extends TaggedError(
   "CorpusGenerationSearchEndpointMissingError",
 )<{ message: string }> {}
 
+class CorpusGenerationUnknownRouteError extends TaggedError(
+  "CorpusGenerationUnknownRouteError",
+)<{
+  message: string;
+  family: CorpusFamily;
+  generation: string;
+  unknown: string[];
+  declared: string[];
+}> {}
+
 export class CorpusGenerationLaneBusyError extends TaggedError(
   "CorpusGenerationLaneBusyError",
 )<{ message: string }> {}
@@ -391,6 +446,7 @@ type CorpusGenerationRefusal =
   | RegistryRefusal
   | CorpusGenerationSearchEndpointMissingError
   | ParityRefusal
+  | CorpusGenerationUnknownRouteError
   | CorpusGenerationLaneBusyError;
 
 /** A target the code declares, with the manifest it is bound to. */
@@ -411,7 +467,7 @@ type CorpusGenerationCommand =
       receipt: { actor: string; reason: string } | null;
       exemptMinutes: number;
       coveragePages: number;
-      maxProofAgeHours: number;
+      proofAge: CorpusIndexFlipProofAge;
     }
   | {
       type: "parity";
@@ -429,6 +485,7 @@ type CorpusGenerationCommand =
       untilCurrent: boolean;
       onlyRequested: boolean;
       concurrency: number;
+      selection: CorpusIndexRouteProofSelection;
     }
   | {
       type: "retire";
@@ -443,6 +500,8 @@ type CorpusGenerationCommand =
       target: DeclaredTarget;
       wake: DeferredWakeTarget;
       mode: Mode;
+      /** A private file the owed states' ids are written to; null for none. */
+      resultsOut: string | null;
     };
 
 type GenerationRow = Pick<
@@ -525,11 +584,15 @@ type CommandValues = {
   actor?: string | undefined;
   reason?: string | undefined;
   "max-proof-age-hours"?: string | undefined;
+  "accept-proof-age-hours"?: string | undefined;
   "defer-cleanup"?: boolean | undefined;
   hours?: string | undefined;
   "until-current"?: boolean | undefined;
   "only-requested"?: boolean | undefined;
   concurrency?: string | undefined;
+  route?: string[] | undefined;
+  "renew-older-than"?: string | undefined;
+  "results-out"?: string | undefined;
 };
 
 /** Why `prove`'s options do not fit the command, or null when they do. */
@@ -538,15 +601,34 @@ const proveOptionRefusal = (
   values: CommandValues,
 ): string | null => {
   if (name === "prove") {
-    return values.apply === true || values["dry-run"] === true
-      ? "prove writes only route proofs and the repairs a census owes; it takes no --apply or --dry-run."
+    if (values.apply === true || values["dry-run"] === true) {
+      return "prove writes only route proofs and the repairs a census owes; it takes no --apply or --dry-run.";
+    }
+    return values["renew-older-than"] !== undefined &&
+      values.route === undefined
+      ? "--renew-older-than needs --route: name each route to renew; a whole generation is never renewed at once."
       : null;
   }
   return values.hours !== undefined ||
     values["until-current"] === true ||
     values["only-requested"] === true ||
-    values.concurrency !== undefined
-    ? "--hours, --until-current, --only-requested and --concurrency belong to prove."
+    values.concurrency !== undefined ||
+    values.route !== undefined ||
+    values["renew-older-than"] !== undefined
+    ? "--hours, --until-current, --only-requested, --concurrency, --route and --renew-older-than belong to prove."
+    : null;
+};
+
+/** Why an option only one command takes was given to another, or null. */
+const singleCommandOptionRefusal = (
+  name: (typeof COMMAND_NAMES)[number],
+  values: CommandValues,
+): string | null => {
+  if (name !== "retire" && values["defer-cleanup"] === true) {
+    return "--defer-cleanup belongs to retire.";
+  }
+  return name !== "wake-deferred" && values["results-out"] !== undefined
+    ? "--results-out belongs to wake-deferred."
     : null;
 };
 
@@ -562,16 +644,18 @@ const commandOptionRefusal = (
     values["coverage-from"] !== undefined || values.list === true;
   const receiptOptions =
     values.actor !== undefined || values.reason !== undefined;
+  const proofAgeOptions =
+    values["max-proof-age-hours"] !== undefined ||
+    values["accept-proof-age-hours"] !== undefined;
   const serveOptions =
-    receiptOptions ||
-    values.replacing !== undefined ||
-    values["max-proof-age-hours"] !== undefined;
+    receiptOptions || values.replacing !== undefined || proofAgeOptions;
   const proveRefusal = proveOptionRefusal(name, values);
   if (proveRefusal !== null) {
     return proveRefusal;
   }
-  if (name !== "retire" && values["defer-cleanup"] === true) {
-    return "--defer-cleanup belongs to retire.";
+  const ownedOptionRefusal = singleCommandOptionRefusal(name, values);
+  if (ownedOptionRefusal !== null) {
+    return ownedOptionRefusal;
   }
   if (name === "status") {
     return values.family === undefined &&
@@ -590,13 +674,12 @@ const commandOptionRefusal = (
     return "--coverage-from and --list belong to parity.";
   }
   if (name === "retire") {
-    return values.replacing === undefined &&
-      values["max-proof-age-hours"] === undefined
+    return values.replacing === undefined && !proofAgeOptions
       ? null
-      : "--replacing and --max-proof-age-hours belong to serve.";
+      : "--replacing, --max-proof-age-hours and --accept-proof-age-hours belong to serve.";
   }
   if (name !== "serve" && serveOptions) {
-    return "--replacing, --actor, --reason and --max-proof-age-hours belong to serve (--actor and --reason also to retire).";
+    return "--replacing, --actor, --reason, --max-proof-age-hours and --accept-proof-age-hours belong to serve (--actor and --reason also to retire).";
   }
   if (
     name === "parity" &&
@@ -605,6 +688,109 @@ const commandOptionRefusal = (
     return "parity only reads; it takes no --apply or --dry-run.";
   }
   return seedOptionRefusal(name, values);
+};
+
+/** `prove`: its budget, its pace and the routes it walks. */
+const parseProveCommand = (
+  target: DeclaredTarget,
+  values: CommandValues,
+): Result<CorpusGenerationCommand, CorpusGenerationUsageError> => {
+  const hours = parseWholeNumber(
+    values.hours,
+    PROVE_DEFAULT_HOURS,
+    PROVE_MAX_HOURS,
+  );
+  const concurrency = parseWholeNumber(
+    values.concurrency,
+    PROVE_DEFAULT_CONCURRENCY,
+    PROVE_MAX_CONCURRENCY,
+  );
+  if (hours === null || hours === 0) {
+    return usageError(
+      `--hours must be a whole number from 1 to ${String(PROVE_MAX_HOURS)}.`,
+    );
+  }
+  if (concurrency === null || concurrency === 0) {
+    return usageError(
+      `--concurrency must be a whole number from 1 to ${String(PROVE_MAX_CONCURRENCY)}.`,
+    );
+  }
+  const routes = values.route;
+  if (routes?.some((route) => route.length === 0) === true) {
+    return usageError("--route needs a route (index) id.");
+  }
+  const renewOlderThan = values["renew-older-than"];
+  const renewOlderThanHours =
+    renewOlderThan === undefined
+      ? null
+      : parseWholeNumber(
+          renewOlderThan,
+          0,
+          CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS - 1,
+        );
+  if (
+    renewOlderThan !== undefined &&
+    (renewOlderThanHours === null || renewOlderThanHours === 0)
+  ) {
+    return usageError(
+      `--renew-older-than must be a whole number of hours from 1 to ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS - 1)}.`,
+    );
+  }
+  return Result.ok({
+    type: "prove",
+    target,
+    hours,
+    untilCurrent: values["until-current"] === true,
+    onlyRequested: values["only-requested"] === true,
+    concurrency,
+    selection:
+      routes === undefined
+        ? { type: "every_route" }
+        : {
+            type: "routes",
+            indexIds: [...new Set(routes)],
+            renewOlderThanHours,
+          },
+  });
+};
+
+/**
+ * `serve`'s proof age: the maximum age, tightened by `--max-proof-age-hours`,
+ * or the operator's acceptance of older unrevoked proofs for this one run.
+ */
+const parseServeProofAge = (
+  values: CommandValues,
+): Result<CorpusIndexFlipProofAge, CorpusGenerationUsageError> => {
+  const accepted = values["accept-proof-age-hours"];
+  if (accepted !== undefined) {
+    if (values["max-proof-age-hours"] !== undefined) {
+      return usageError(
+        "--accept-proof-age-hours and --max-proof-age-hours contradict each other; pass one.",
+      );
+    }
+    const hours = parseWholeNumber(
+      accepted,
+      0,
+      CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
+    );
+    const acceptance =
+      hours === null ? null : acceptCorpusIndexRouteProofAge(hours);
+    return acceptance === null
+      ? usageError(
+          `--accept-proof-age-hours must be a whole number of hours above ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)} (proofs that young are current without it) and at most ${String(CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS)}.`,
+        )
+      : Result.ok({ type: "operator_acceptance", acceptance });
+  }
+  const maxAgeHours = parseWholeNumber(
+    values["max-proof-age-hours"],
+    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+  );
+  return maxAgeHours === null || maxAgeHours === 0
+    ? usageError(
+        `--max-proof-age-hours must be a whole number from 1 to ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)}.`,
+      )
+    : Result.ok({ type: "maximum_age", maxAgeHours });
 };
 
 const parseServeCommand = (
@@ -616,15 +802,9 @@ const parseServeCommand = (
     coveragePages,
   }: { exemptMinutes: number; coveragePages: number },
 ): Result<CorpusGenerationCommand, CorpusGenerationUsageError> => {
-  const maxProofAgeHours = parseWholeNumber(
-    values["max-proof-age-hours"],
-    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
-    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
-  );
-  if (maxProofAgeHours === null || maxProofAgeHours === 0) {
-    return usageError(
-      `--max-proof-age-hours must be a whole number from 1 to ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)}.`,
-    );
+  const proofAge = parseServeProofAge(values);
+  if (proofAge.isErr()) {
+    return Result.err(proofAge.error);
   }
   const replacing =
     values.replacing === undefined
@@ -662,7 +842,7 @@ const parseServeCommand = (
     receipt,
     exemptMinutes,
     coveragePages,
-    maxProofAgeHours,
+    proofAge: proofAge.value,
   });
 };
 
@@ -724,11 +904,15 @@ const parseCorpusGenerationCommand = (
           actor: { type: "string" },
           reason: { type: "string" },
           "max-proof-age-hours": { type: "string" },
+          "accept-proof-age-hours": { type: "string" },
           "defer-cleanup": { type: "boolean" },
+          "results-out": { type: "string" },
           hours: { type: "string" },
           "until-current": { type: "boolean" },
           "only-requested": { type: "boolean" },
           concurrency: { type: "string" },
+          route: { type: "string", multiple: true },
+          "renew-older-than": { type: "string" },
         },
       }),
     catch: (cause) =>
@@ -830,6 +1014,10 @@ const parseCorpusGenerationCommand = (
           `${target.value.family}/${target.value.generation} does not store its revision on its hits; its appends wait for an older revision's delete by design, so there is nothing to wake.`,
         );
       }
+      const resultsOut = values["results-out"] ?? null;
+      if (resultsOut === "") {
+        return usageError("--results-out needs a file path.");
+      }
       return Result.ok({
         type: "wake-deferred",
         target: target.value,
@@ -839,6 +1027,7 @@ const parseCorpusGenerationCommand = (
           retrieval,
         },
         mode,
+        resultsOut,
       });
     }
     case "seed": {
@@ -853,36 +1042,8 @@ const parseCorpusGenerationCommand = (
           )
         : Result.ok({ type: "seed", target: target.value, pages });
     }
-    case "prove": {
-      const hours = parseWholeNumber(
-        values.hours,
-        PROVE_DEFAULT_HOURS,
-        PROVE_MAX_HOURS,
-      );
-      const concurrency = parseWholeNumber(
-        values.concurrency,
-        PROVE_DEFAULT_CONCURRENCY,
-        PROVE_MAX_CONCURRENCY,
-      );
-      if (hours === null || hours === 0) {
-        return usageError(
-          `--hours must be a whole number from 1 to ${String(PROVE_MAX_HOURS)}.`,
-        );
-      }
-      if (concurrency === null || concurrency === 0) {
-        return usageError(
-          `--concurrency must be a whole number from 1 to ${String(PROVE_MAX_CONCURRENCY)}.`,
-        );
-      }
-      return Result.ok({
-        type: "prove",
-        target: target.value,
-        hours,
-        untilCurrent: values["until-current"] === true,
-        onlyRequested: values["only-requested"] === true,
-        concurrency,
-      });
-    }
+    case "prove":
+      return parseProveCommand(target.value, values);
     default:
       name satisfies never;
       return panic(`Unhandled command: ${String(name)}`);
@@ -1033,20 +1194,22 @@ const withOperatorDatabase: WithCorpusDatabase = async (access, work) => {
       return Result.ok(await work(rootDb));
     }
     case "write": {
-      // Bounded: a busy lane refuses instead of queueing a flip for hours
-      // behind another operator pass.
+      // Bounded: the write queues behind a pass already running, outlasting
+      // a scheduled tick, but refuses instead of queueing a flip for hours
+      // behind a long operator pass.
       const ran = await enterCaseLawMaintenanceLane({
         mode: "bounded",
-        signal: AbortSignal.timeout(APPLY_TIMEOUT_MS),
+        laneWaitMs: APPLY_LANE_WAIT_MS,
+        workTimeoutMs: APPLY_TIMEOUT_MS,
+        signal: AbortSignal.timeout(APPLY_LANE_WAIT_MS + APPLY_TIMEOUT_MS),
         statementTimeout: APPLY_QUERY_TIMEOUT_MS,
         lockTimeout: APPLY_QUERY_TIMEOUT_MS,
-        work: async ({ rootDb }) => ({ value: await work(rootDb) }),
+        work: async ({ rootDb }) => await work(rootDb),
       });
-      return ran === null
+      return ran.status === "busy"
         ? Result.err(
             new CorpusGenerationLaneBusyError({
-              message:
-                "Another case-law maintenance pass holds the lane; retry once it finishes",
+              message: `Another case-law maintenance pass (${describeMaintenanceLaneHolder(ran.holder)}) held the lane for ${APPLY_LANE_WAIT_MS / 60_000} minutes; retry once it finishes`,
             }),
           )
         : Result.ok(ran.value);
@@ -1402,6 +1565,36 @@ const serveExitCode = ({ class: refusalClass }: CorpusIndexFlipRefusal) => {
   }
 };
 
+/** The proof age rule a run judges route proofs by, as one line. */
+const proofAgeRuleLine = (age: CorpusIndexFlipProofAge): string => {
+  switch (age.type) {
+    case "maximum_age":
+      return `proof age: a route proof is current while its pass started at most ${String(age.maxAgeHours)} h ago`;
+    case "operator_acceptance":
+      return `proof age: current by default while its pass started at most ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)} h ago; the operator accepts unrevoked proofs up to ${String(age.acceptance.hours)} h for this run, recorded in the receipt`;
+    default:
+      age satisfies never;
+      return panic("Unhandled flip proof age");
+  }
+};
+
+const currentByLine = (
+  currentBy: CurrentCorpusIndexRouteProof["currentBy"],
+  age: CorpusIndexFlipProofAge,
+): string => {
+  switch (currentBy) {
+    case "maximum_age":
+      return "current by default";
+    case "operator_acceptance":
+      return age.type === "operator_acceptance"
+        ? `current only by the operator's acceptance of ${String(age.acceptance.hours)} h`
+        : panic("A proof current by an acceptance no run gave");
+    default:
+      currentBy satisfies never;
+      return panic("Unhandled proof currency");
+  }
+};
+
 /** What phase 1 found, line by line. */
 const describePlan = (
   plan: Extract<CorpusIndexFlipPlan, { type: "flip" }>,
@@ -1409,9 +1602,17 @@ const describePlan = (
   plan.serving === null
     ? `checked: no generation serves ${plan.request.family}; nothing to compare against`
     : `checked: ${plan.serving.generation} serves ${plan.request.family}; ${plan.request.candidate} is building`,
+  proofAgeRuleLine(plan.request.proofAge),
   ...plan.proofs.map(
-    ({ indexId, incarnation, provenPassStartedAtUs, inspected }) =>
-      `checked: ${indexId} proven by a pass started ${Temporal.Instant.fromEpochMilliseconds(Math.floor(Number(provenPassStartedAtUs) / 1000)).toString()} (${String(inspected)} revisions), engine incarnation ${incarnation} still held`,
+    ({
+      indexId,
+      incarnation,
+      provenPassStartedAtUs,
+      provenPassAgeUs,
+      currentBy,
+      inspected,
+    }) =>
+      `checked: ${indexId} proven by a pass started ${Temporal.Instant.fromEpochMilliseconds(Math.floor(Number(provenPassStartedAtUs) / 1000)).toString()}, ${corpusIndexRouteProofAgeHours(provenPassAgeUs)} h ago, ${currentByLine(currentBy, plan.request.proofAge)} (${String(inspected)} revisions), engine incarnation ${incarnation} still held`,
   ),
   ...plan.documents.map(
     ({ indexId, engine, expected, appliedRevisions }) =>
@@ -1420,7 +1621,7 @@ const describePlan = (
   ...(plan.walk === null
     ? []
     : [
-        `checked: coverage walk read every state of ${plan.walk.pair.serving} (${String(plan.walk.coverage.walked)} in ${String(plan.walk.pages.length)} pages); none that wants an upsert without a state in ${plan.request.candidate}`,
+        `checked: coverage walk read every state of ${plan.walk.pair.serving} (${String(plan.walk.coverage.walked)} in ${String(plan.walk.pages)} pages); none that wants an upsert without a state in ${plan.request.candidate}`,
       ]),
 ];
 
@@ -1429,7 +1630,7 @@ const behindCursorLine = (
 ): string => {
   switch (behind.type) {
     case "read":
-      return `behind the walk's cursor: ${String(behind.pages)} pages counted again, ${String(behind.changedPages)} moved; ${String(behind.reread)} states probed again, ${String(behind.missing)} without a candidate state`;
+      return `behind the walk's cursor: ${String(behind.inserted)} states inserted since the walk began; ${String(behind.reread)} states probed again, ${String(behind.missing)} without a candidate state`;
     case "not_read":
       return "behind the walk's cursor: not read (the walk did not reach its end)";
     case "unprovable":
@@ -1438,6 +1639,22 @@ const behindCursorLine = (
       behind satisfies never;
       return panic("Unhandled behind-cursor reading");
   }
+};
+
+/** The routes current under the fence only by the operator's acceptance. */
+const acceptedProofsLine = ({
+  proofAge,
+  routeProofs,
+}: Extract<CorpusIndexFlipOutcome, { type: "checked" }>["evidence"]) => {
+  if (proofAge.type !== "operator_acceptance") {
+    return "";
+  }
+  const accepted = routeProofs.filter(
+    ({ currentBy }) => currentBy === "operator_acceptance",
+  );
+  return accepted.length === 0
+    ? `; none relies on the operator's acceptance of ${String(proofAge.acceptedHours)} h`
+    : `; ${String(accepted.length)} only by the operator's acceptance of ${String(proofAge.acceptedHours)} h (${accepted.map(({ indexId, provenPassAgeUs }) => `${indexId} ${corpusIndexRouteProofAgeHours(provenPassAgeUs)} h`).join(", ")})`;
 };
 
 /** What phase 2 decided under the fence, line by line. */
@@ -1452,7 +1669,7 @@ const describeOutcome = (
           `checked under the fence: no regression against ${evidence.from ?? "(none)"}; tail ${evidence.parity.tail.type === "read" ? `${String(evidence.parity.tail.walked)} states read` : evidence.parity.tail.type}; walked ${String(evidence.parity.walked.pending)} pending, ${String(evidence.parity.walked.blocked)} blocked, ${String(evidence.parity.walked.absent)} proven gone, ${String(evidence.parity.walked.atRisk)} with a delete in flight; ${String(evidence.parity.exempt)} exempt as lag younger than ${evidence.parity.watermark} (${String(evidence.parity.exemptMinutes)} minutes)`,
           `checked under the fence: ${behindCursorLine(evidence.parity.behindCursor)}`,
         ]),
-    `checked under the fence: ${String(evidence.routeProofs.length)} route proofs current and unchanged since the engine was read`,
+    `checked under the fence: ${String(evidence.routeProofs.length)} route proofs current and unchanged since the engine was read${acceptedProofsLine(evidence)}`,
     `checked under the fence: every route of ${evidence.to} seeded (${evidence.seedings.candidate.map(({ indexId, passNumber }) => `${indexId} pass ${String(passNumber)}`).join(", ")})`,
     ...(evidence.seedings.serving === null
       ? []
@@ -1503,7 +1720,7 @@ const runServe = async (
       pageSize: PARITY_COVERAGE_PAGE,
       pageBudget: command.coveragePages,
     },
-    maxProofAgeHours: command.maxProofAgeHours,
+    proofAge: command.proofAge,
   };
   // Phase 1: no lock held, read-only transactions.
   const prepared = await withDatabase(
@@ -1666,8 +1883,17 @@ const describeParity = (
       ? [
           ...coverage.sample.map((entityId) => `  no state: ${entityId}`),
           ...regressions.sample.map(
-            ({ entityId, route, kind, servingEpoch, candidateEpoch }) =>
-              `  ${kind}: ${entityId} ${route ?? "(no route)"}, serving epoch ${String(servingEpoch)}, candidate epoch ${candidateEpoch === null ? "none" : String(candidateEpoch)}`,
+            ({
+              entityId,
+              route,
+              kind,
+              servingEpoch,
+              candidateEpoch,
+              appendHold,
+              unsettledDeletes,
+              oldestUnsettledDeleteAt,
+            }) =>
+              `  ${kind}: ${entityId} ${route ?? "(no route)"}, serving epoch ${String(servingEpoch)}, candidate epoch ${candidateEpoch === null ? "none" : String(candidateEpoch)}, append ${appendHold}, ${String(unsettledDeletes)} unsettled deletes${oldestUnsettledDeleteAt === null ? "" : ` (oldest ${oldestUnsettledDeleteAt})`}`,
           ),
         ]
       : []),
@@ -1939,8 +2165,23 @@ const PROVE_EXIT = {
 /** The exit code a proof run ends with, and the line that says why. */
 const proveRunExit = (
   run: Extract<CorpusIndexRouteProofRun, { type: "ran" }>,
+  selection: CorpusIndexRouteProofSelection,
 ): { code: number; line: string } => {
-  if ([...run.proofs.values()].every(({ type }) => type === "all_current")) {
+  if (selection.type === "routes") {
+    // A selected route counts as the run last read it: a renewed one only
+    // once a pass started within the renewal's bound proved it.
+    if (run.routes.length > 0 && run.routes.every(({ current }) => current)) {
+      return {
+        code: PROVE_EXIT.current,
+        line:
+          selection.renewOlderThanHours === null
+            ? "every selected route is current"
+            : `every selected route is current, proven by a pass started less than ${String(selection.renewOlderThanHours)} h before the renewal`,
+      };
+    }
+  } else if (
+    [...run.proofs.values()].every(({ type }) => type === "all_current")
+  ) {
     return {
       code: PROVE_EXIT.current,
       line: "every route of every proven generation is current",
@@ -2022,10 +2263,11 @@ const runProve = async (
     untilCurrent,
     onlyRequested,
     concurrency,
+    selection,
   }: Extract<CorpusGenerationCommand, { type: "prove" }>,
 ): Promise<Result<number, CorpusGenerationRefusal>> => {
   write(
-    `prove ${target.family}/${target.generation} (at most ${String(hours)} h${untilCurrent ? ", until every route is current" : ""}${onlyRequested ? ", this generation only" : ""})`,
+    `prove ${target.family}/${target.generation} (at most ${String(hours)} h${untilCurrent ? ", until every route is current" : ""}${onlyRequested ? ", this generation only" : ""}${selectionLabel(selection)})`,
   );
   write(declaredLine(target));
   const budgetMs = hours * 3_600_000;
@@ -2049,6 +2291,7 @@ const runProve = async (
       budget: { endsAt, pages: PROVE_MAX_PAGES },
       onlyRequested,
       untilCurrent,
+      selection,
       concurrency,
       fencePatienceMs: PROVE_PATIENCE_MS,
       now,
@@ -2065,6 +2308,17 @@ const runProve = async (
       }),
     );
   }
+  if (run.type === "unknown_routes") {
+    return Result.err(
+      new CorpusGenerationUnknownRouteError({
+        message: `${target.family}/${run.generation} declares no route ${run.unknown.join(", ")}; its routes are ${run.declared.length === 0 ? "none" : run.declared.join(", ")}`,
+        family: target.family,
+        generation: run.generation,
+        unknown: run.unknown,
+        declared: run.declared,
+      }),
+    );
+  }
   for (const report of run.routes) {
     write(
       `  ${report.route.generation}/${report.route.indexId}: ${String(report.pages)} pages, ${String(report.proofs)} proofs, ${String(report.repairs)} drift repairs this run`,
@@ -2073,10 +2327,73 @@ const runProve = async (
   for (const line of describeProofs(run)) {
     write(line);
   }
-  const exit = proveRunExit(run);
+  if (selection.type === "routes") {
+    for (const line of selectedExpiryLines(run)) {
+      write(line);
+    }
+  }
+  const exit = proveRunExit(run, selection);
   write(exit.line);
   return Result.ok(exit.code);
 };
+
+/** How the run's opening line names its routes: nothing for every route. */
+const selectionLabel = (selection: CorpusIndexRouteProofSelection): string =>
+  selection.type === "every_route"
+    ? ""
+    : `, routes ${selection.indexIds.join(", ")}${selection.renewOlderThanHours === null ? "" : `, renewing those proven ${String(selection.renewOlderThanHours)} h ago or more`}`;
+
+/** When the route's current proof's pass started; null when not current. */
+const currentProofStartUs = (
+  proofs: CorpusIndexGenerationRouteProofs | undefined,
+  indexId: string,
+): string | null => {
+  switch (proofs?.type) {
+    case undefined:
+    case "generation_absent":
+    case "open_route_set":
+      return null;
+    case "all_current":
+      return (
+        proofs.routes.find((route) => route.indexId === indexId)
+          ?.provenPassStartedAtUs ?? null
+      );
+    case "not_ready": {
+      const status = proofs.routes.find(
+        (reading) => reading.indexId === indexId,
+      )?.status;
+      return status?.type === "current" ? status.provenPassStartedAtUs : null;
+    }
+    default:
+      proofs satisfies never;
+      return panic("Unhandled route proofs reading");
+  }
+};
+
+/** Where an operator reads proof expiries: the team's clock. */
+const PROOF_EXPIRY_TIME_ZONE = "Europe/Prague";
+
+/**
+ * Until when each selected route's proof counts: its proving pass's start
+ * plus the maximum age, as the run last read it.
+ */
+const selectedExpiryLines = (
+  run: Extract<CorpusIndexRouteProofRun, { type: "ran" }>,
+): string[] =>
+  run.routes.map(({ route }) => {
+    const startUs = currentProofStartUs(
+      run.proofs.get(route.generation),
+      route.indexId,
+    );
+    if (startUs === null) {
+      return `  ${route.generation}/${route.indexId}: no current proof`;
+    }
+    const expires = Temporal.Instant.fromEpochMilliseconds(
+      Number(BigInt(startUs) / 1000n) +
+        CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS * 3_600_000,
+    ).toZonedDateTimeISO(PROOF_EXPIRY_TIME_ZONE);
+    return `  ${route.generation}/${route.indexId}: proof counts until ${expires.toString({ smallestUnit: "minute" })}`;
+  });
 
 /** Exit codes of `retire`, one per class of refusal, so a wrapper can tell them apart. */
 const RETIRE_EXIT = {
@@ -2537,29 +2854,120 @@ const deferredLine = (
   { count, idsSha256 }: DeferredAppendStates,
 ) => `${label}: ${String(count)} deferred state(s), ids sha256 ${idsSha256}`;
 
+/** Owed ids one read of a receipt takes at most. */
+const WAKE_RECEIPT_PAGE_IDS = 5000;
+
+/**
+ * Reads every owed state's id into `ids`, page by page in key order, in the
+ * transaction that counted them.
+ */
+const readOwedIds = async (
+  tx: Transaction,
+  wake: DeferredWakeTarget,
+  after: string | null,
+  ids: string[],
+): Promise<string[]> => {
+  const page = await readDeferredAppendStateIdsTx(tx, wake, {
+    after,
+    limit: WAKE_RECEIPT_PAGE_IDS,
+  });
+  ids.push(...page);
+  const last = page.at(-1);
+  return page.length < WAKE_RECEIPT_PAGE_IDS || last === undefined
+    ? ids
+    : await readOwedIds(tx, wake, last, ids);
+};
+
+/**
+ * Opens the private receipt before anything is read. A path that exists is
+ * refused rather than appended to, so one file never mixes two runs.
+ */
+const openReceipt = async (path: string) =>
+  await Result.tryPromise({
+    try: async () => ({ path, handle: await open(path, "wx", 0o600) }),
+    catch: (cause) =>
+      new CorpusGenerationUsageError({
+        message: `--results-out ${path} cannot be created (${cause instanceof Error ? cause.message : String(cause)}); a receipt is never written over or appended to an existing file.`,
+      }),
+  });
+
+/**
+ * Writes one JSON line per owed state to the receipt and says whether its
+ * ids digest to the count's digest: they differ only when the owed set
+ * changed between the two reads.
+ */
+const writeReceipt = async (
+  {
+    path,
+    handle,
+    ids,
+  }: { path: string; handle: FileHandle; ids: readonly string[] },
+  { target, owed }: { target: DeclaredTarget; owed: DeferredAppendStates },
+): Promise<{ line: string; consistent: boolean }> => {
+  await handle.writeFile(
+    ids
+      .map(
+        (entityId) =>
+          `${JSON.stringify({ family: target.family, generation: target.generation, entityId })}\n`,
+      )
+      .join(""),
+  );
+  await handle.close();
+  const idsSha256 = sha256Hex(ids.join(","));
+  return {
+    line: `receipt: ${String(ids.length)} owed state id(s) written to ${path}, ids sha256 ${idsSha256}`,
+    consistent: ids.length === owed.count && idsSha256 === owed.idsSha256,
+  };
+};
+
 const runWakeDeferred = async (
   { withDatabase, write }: CommandContext,
   {
     target,
     wake,
     mode,
+    resultsOut,
   }: Extract<CorpusGenerationCommand, { type: "wake-deferred" }>,
 ): Promise<Result<number, CorpusGenerationRefusal>> => {
   write(`wake-deferred ${target.family}/${target.generation} (${mode})`);
   write(declaredLine(target));
-  const before = await withDatabase(
+  const opened =
+    resultsOut === null ? Result.ok(null) : await openReceipt(resultsOut);
+  if (opened.isErr()) {
+    return Result.err(opened.error);
+  }
+  const receipt = opened.value;
+  const owed = await withDatabase(
     ACCESS.read,
     async (rootDb) =>
-      await withAggregateTransaction(
-        rootDb,
-        async (tx) => await readDeferredAppendStatesTx(tx, wake),
-      ),
+      await withAggregateTransaction(rootDb, async (tx) => ({
+        states: await readDeferredAppendStatesTx(tx, wake),
+        receipt:
+          receipt === null
+            ? null
+            : { ...receipt, ids: await readOwedIds(tx, wake, null, []) },
+      })),
   );
-  if (before.isErr()) {
-    return Result.err(before.error);
+  if (owed.isErr()) {
+    await receipt?.handle.close();
+    return Result.err(owed.error);
   }
-  write(deferredLine("owed", before.value));
-  if (mode === MODES.dryRun || before.value.count === 0) {
+  const before = owed.value.states;
+  write(deferredLine("owed", before));
+  if (owed.value.receipt !== null) {
+    const written = await writeReceipt(owed.value.receipt, {
+      target,
+      owed: before,
+    });
+    write(written.line);
+    if (!written.consistent) {
+      write(
+        "the owed states changed between the count and the receipt's read; nothing was woken; rerun for a consistent receipt",
+      );
+      return Result.ok(7);
+    }
+  }
+  if (mode === MODES.dryRun || before.count === 0) {
     write(modeLine(mode, "applied: nothing owed"));
     return Result.ok(0);
   }

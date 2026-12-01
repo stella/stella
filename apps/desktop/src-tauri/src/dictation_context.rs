@@ -113,7 +113,8 @@ impl AppKind {
         AppClass::Terminal => Self::Terminal,
         // Notes and the other rich editors not listed above.
         AppClass::Rich => Self::Document,
-        AppClass::Other => Self::Other,
+        // The app in the remote session is unknown.
+        AppClass::Remote | AppClass::Other => Self::Other,
       }
     }
   }

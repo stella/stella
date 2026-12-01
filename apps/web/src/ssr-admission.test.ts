@@ -1,70 +1,95 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
+import fc from "fast-check";
+import * as v from "valibot";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
-import { createStartRuntime } from "@stll/start-runtime";
+import { assertProperty } from "@stll/property-testing";
 
 import {
+  createRenderReportLog,
   createSsrAdmission,
-  createSsrShedReporter,
+  createSsrRefusalLog,
   DEFAULT_SSR_MAX_IN_FLIGHT,
   readSsrAdmissionLimits,
+  renderFamily,
   SSR_MAX_IN_FLIGHT_ENV,
-  SSR_SHED_RETRY_AFTER_SECONDS,
+  SSR_QUEUE_WAIT_MS,
+  SSR_SLOT_OVERDUE_MS,
   ssrAdmissionLimitsFor,
-  withSsrAdmission,
+} from "./ssr-admission";
+import type {
+  HoldRenderWork,
+  ScheduleTimeout,
+  SsrRenderReport,
 } from "./ssr-admission";
 
-const anonymousRequest = (init?: RequestInit) =>
-  new Request("https://stella.test/law/cze/statutes/fixture", init);
-const signedInRequest = (init?: RequestInit) =>
-  new Request("https://stella.test/workspaces", {
-    ...init,
-    headers: { cookie: "session=fixture" },
-  });
-
-type HeldRender = {
-  release: (response?: Response) => void;
-  fail: (error: unknown) => void;
-};
-
-// A handler whose renders stay in flight until the test settles them.
-const createHeldHandler = () => {
-  const held: HeldRender[] = [];
-  let calls = 0;
-  return {
-    held,
-    calls: () => calls,
-    handler: {
-      fetch: async () => {
-        calls += 1;
-        const render = Promise.withResolvers<Response>();
-        held.push({
-          release: (response = new Response("rendered")) =>
-            render.resolve(response),
-          fail: (error) => render.reject(error),
-        });
-        return await render.promise;
-      },
-    },
+// A clock the test advances; nothing here waits on real time.
+const createManualClock = () => {
+  let now = 0;
+  const timers = new Set<{ at: number; run: () => void }>();
+  const schedule: ScheduleTimeout = (callback, delayMs) => {
+    const timer = { at: now + delayMs, run: callback };
+    timers.add(timer);
+    return () => {
+      timers.delete(timer);
+    };
   };
+  const nextDue = () =>
+    [...timers]
+      .filter((timer) => timer.at <= now)
+      .toSorted((left, right) => left.at - right.at)
+      .at(0);
+  const advance = (ms: number) => {
+    now += ms;
+    for (let due = nextDue(); due !== undefined; due = nextDue()) {
+      timers.delete(due);
+      due.run();
+    }
+  };
+  return { schedule, advance, now: () => now };
 };
 
-// Lets the admission and the body pipe settle; no timer is involved.
+// Lets promise reactions and stream pulls settle; no timer is involved.
 const flush = async () => {
-  for (let turn = 0; turn < 20; turn++) {
+  for (let turn = 0; turn < 30; turn++) {
     await Promise.resolve();
   }
 };
 
+const anonymousRequest = (signal?: AbortSignal) =>
+  new Request("https://stella.test/law/cze/statutes/fixture", {
+    ...(signal && { signal }),
+  });
+const signedInRequest = (signal?: AbortSignal) =>
+  new Request("https://stella.test/workspaces", {
+    headers: { cookie: "session=fixture" },
+    ...(signal && { signal }),
+  });
+
+type Render = {
+  /** The loader work the render hands to `hold`. */
+  loader: PromiseWithResolvers<undefined>;
+  /** What the render returns. */
+  response: PromiseWithResolvers<Response>;
+};
+
+// Each admitted render starts one loader and returns once the test answers it.
+const createRenders = () => {
+  const started: Render[] = [];
+  const render = async (hold: HoldRenderWork) => {
+    const entry: Render = {
+      loader: Promise.withResolvers<undefined>(),
+      response: Promise.withResolvers<Response>(),
+    };
+    started.push(entry);
+    void hold(entry.loader.promise);
+    return await entry.response.promise;
+  };
+  return { started, render };
+};
+
 describe("SSR admission limits", () => {
-  test("default to a bound sized for the web task", () => {
-    const limits = readSsrAdmissionLimits({});
-    expect(limits.isOk()).toBe(true);
-    expect(limits.unwrap()).toEqual(
+  test("default to the measured bound", () => {
+    expect(readSsrAdmissionLimits({}).unwrap()).toEqual(
       ssrAdmissionLimitsFor(DEFAULT_SSR_MAX_IN_FLIGHT),
     );
     expect(
@@ -72,253 +97,560 @@ describe("SSR admission limits", () => {
     ).toEqual(ssrAdmissionLimitsFor(DEFAULT_SSR_MAX_IN_FLIGHT));
   });
 
-  test("read a configured bound and keep room for signed-in viewers", () => {
-    const limits = readSsrAdmissionLimits({
-      [SSR_MAX_IN_FLIGHT_ENV]: " 40 ",
-    }).unwrap();
-    expect(limits).toEqual({ total: 40, anonymous: 30 });
-    expect(ssrAdmissionLimitsFor(2)).toEqual({ total: 2, anonymous: 1 });
+  test("read a configured bound, keep room for signed-in viewers and queue as many as run", () => {
+    expect(
+      readSsrAdmissionLimits({ [SSR_MAX_IN_FLIGHT_ENV]: " 12 " }).unwrap(),
+    ).toEqual({ total: 12, anonymous: 9, queue: 12, anonymousQueue: 9 });
+    expect(ssrAdmissionLimitsFor(2)).toEqual({
+      total: 2,
+      anonymous: 1,
+      queue: 2,
+      anonymousQueue: 1,
+    });
+    // Signed-in viewers keep at least one slot and one place in the queue.
+    for (let total = 2; total <= 64; total++) {
+      const limits = ssrAdmissionLimitsFor(total);
+      expect(limits.total - limits.anonymous).toBeGreaterThanOrEqual(1);
+      expect(limits.queue - limits.anonymousQueue).toBeGreaterThanOrEqual(1);
+    }
   });
 
   test("reject a bound that is not a whole number in range", () => {
-    for (const value of ["0", "1", "1025", "-3", "2.5", "many", "1e3"]) {
-      const limits = readSsrAdmissionLimits({ [SSR_MAX_IN_FLIGHT_ENV]: value });
-      expect(limits.isErr()).toBe(true);
+    for (const raw of ["0", "1", "1025", "8.5", "-4", "many"]) {
+      expect(
+        readSsrAdmissionLimits({ [SSR_MAX_IN_FLIGHT_ENV]: raw }).isErr(),
+      ).toBe(true);
     }
   });
 });
 
 describe("SSR admission", () => {
-  test("never lets more requests render than the limit, and sheds the rest at once", async () => {
-    const admission = createSsrAdmission({ total: 3, anonymous: 3 });
-    const { handler, held, calls } = createHeldHandler();
-    const gated = withSsrAdmission({ admission, handler });
-
-    const admitted = [1, 2, 3].map(
-      async () => await gated.fetch(anonymousRequest()),
-    );
-    await flush();
-    expect(calls()).toBe(3);
-    expect(admission.inFlight().total).toBe(3);
-
-    const shed = await gated.fetch(anonymousRequest());
-    expect(shed.status).toBe(503);
-    expect(shed.headers.get("Retry-After")).toBe(
-      String(SSR_SHED_RETRY_AFTER_SECONDS),
-    );
-    expect(shed.headers.get("Cache-Control")).toBe("private, no-store");
-    expect(calls()).toBe(3);
-
-    for (const render of held) {
-      render.release();
-    }
-    for (const response of await Promise.all(admitted)) {
-      expect(await response.text()).toBe("rendered");
-    }
-    await flush();
-    expect(admission.inFlight().total).toBe(0);
-
-    const next = gated.fetch(anonymousRequest());
-    await flush();
-    held.at(-1)?.release();
-    expect((await next).status).toBe(200);
-  });
-
-  test("anonymous requests cannot take the slots kept for signed-in viewers", async () => {
-    const admission = createSsrAdmission({ total: 3, anonymous: 2 });
-    const { handler, held } = createHeldHandler();
-    const gated = withSsrAdmission({ admission, handler });
-
-    const first = gated.fetch(anonymousRequest());
-    const second = gated.fetch(anonymousRequest());
-    await flush();
-    expect((await gated.fetch(anonymousRequest())).status).toBe(503);
-
-    const signedIn = gated.fetch(signedInRequest());
-    await flush();
-    expect(admission.inFlight()).toEqual({ total: 3, anonymous: 2 });
-    expect((await gated.fetch(signedInRequest())).status).toBe(503);
-
-    for (const render of held) {
-      render.release();
-    }
-    await Promise.all([first, second, signedIn]);
-  });
-
-  test("holds a slot until the body has been sent", async () => {
-    const admission = createSsrAdmission({ total: 1, anonymous: 1 });
-    const body = new TransformStream<Uint8Array, Uint8Array>();
-    const gated = withSsrAdmission({
-      admission,
-      handler: { fetch: () => new Response(body.readable) },
+  test("a slot stays taken after the viewer leaves until the render's loader settles", async () => {
+    const clock = createManualClock();
+    const admission = createSsrAdmission({
+      limits: ssrAdmissionLimitsFor(2),
+      schedule: clock.schedule,
     });
-
-    const response = await gated.fetch(anonymousRequest());
-    expect(admission.inFlight().total).toBe(1);
-    expect((await gated.fetch(anonymousRequest())).status).toBe(503);
-
-    const writer = body.writable.getWriter();
-    const text = response.text();
-    await writer.write(new TextEncoder().encode("streamed"));
-    await writer.close();
-    expect(await text).toBe("streamed");
-    await flush();
-    expect(admission.inFlight().total).toBe(0);
-  });
-
-  test("releases the slot when the render throws or rejects", async () => {
-    const admission = createSsrAdmission({ total: 1, anonymous: 1 });
-    const failure = new Error("render failed");
-    const throwing = withSsrAdmission({
-      admission,
-      handler: {
-        fetch: () => {
-          throw failure;
-        },
-      },
-    });
-    expect(await rejectionOf(throwing.fetch(anonymousRequest()))).toBe(failure);
-    expect(admission.inFlight().total).toBe(0);
-
-    const { handler, held } = createHeldHandler();
-    const rejecting = withSsrAdmission({ admission, handler });
-    const pending = rejecting.fetch(anonymousRequest());
-    await flush();
-    expect(admission.inFlight().total).toBe(1);
-    held[0]?.fail(failure);
-    expect(await rejectionOf(pending)).toBe(failure);
-    expect(admission.inFlight().total).toBe(0);
-  });
-
-  test("releases the slot when the body fails or is cancelled", async () => {
-    const admission = createSsrAdmission({ total: 1, anonymous: 1 });
-    const failing = withSsrAdmission({
-      admission,
-      handler: {
-        fetch: () =>
-          new Response(
-            new ReadableStream({
-              pull: (controller) => controller.error(new Error("stream")),
-            }),
-          ),
-      },
-    });
-    const failed = await failing.fetch(anonymousRequest());
-    expect(await rejectionOf(failed.text())).toBeInstanceOf(Error);
-    await flush();
-    expect(admission.inFlight().total).toBe(0);
-
-    const endless = withSsrAdmission({
-      admission,
-      handler: {
-        fetch: () =>
-          new Response(
-            new ReadableStream({
-              pull: (controller) =>
-                controller.enqueue(new TextEncoder().encode(".")),
-            }),
-          ),
-      },
-    });
-    const response = await endless.fetch(anonymousRequest());
-    expect(admission.inFlight().total).toBe(1);
-    await response.body?.cancel();
-    await flush();
-    expect(admission.inFlight().total).toBe(0);
-  });
-
-  test("releases the slot when the viewer disconnects", async () => {
-    const admission = createSsrAdmission({ total: 1, anonymous: 1 });
-    const { handler, held } = createHeldHandler();
-    const gated = withSsrAdmission({ admission, handler });
+    const { started, render } = createRenders();
     const viewer = new AbortController();
 
-    const pending = gated.fetch(anonymousRequest({ signal: viewer.signal }));
+    const answered = admission.admit(anonymousRequest(viewer.signal), render);
     await flush();
-    expect(admission.inFlight().total).toBe(1);
     viewer.abort();
-    expect(admission.inFlight().total).toBe(0);
-    held[0]?.release();
-    await (await pending).text();
-    expect(admission.inFlight().total).toBe(0);
+    started[0]?.response.resolve(new Response("late document"));
+    await answered;
+    await flush();
+    // The response was cancelled with the viewer, but its loader still runs.
+    expect(admission.state().running).toBe(1);
+    started[0]?.loader.resolve(undefined);
+    await flush();
+    expect(admission.state()).toEqual({
+      running: 0,
+      anonymousRunning: 0,
+      queued: 0,
+      anonymousQueued: 0,
+    });
   });
 
-  test("a slot is released once however many ways the request ends", async () => {
-    const admission = createSsrAdmission({ total: 2, anonymous: 2 });
+  test("a waiting request whose viewer leaves gives up its place without rendering", async () => {
+    const clock = createManualClock();
+    const admission = createSsrAdmission({
+      limits: ssrAdmissionLimitsFor(2),
+      schedule: clock.schedule,
+    });
+    const { started, render } = createRenders();
+    const first = admission.admit(signedInRequest(), render);
+    const second = admission.admit(signedInRequest(), render);
+    await flush();
     const viewer = new AbortController();
-    const gated = withSsrAdmission({
-      admission,
-      handler: { fetch: () => new Response("rendered") },
-    });
-    const response = await gated.fetch(
-      anonymousRequest({ signal: viewer.signal }),
-    );
-    await response.text();
+    const waiting = admission.admit(signedInRequest(viewer.signal), render);
     await flush();
+    expect(admission.state().queued).toBe(1);
     viewer.abort();
-    expect(admission.inFlight()).toEqual({ total: 0, anonymous: 0 });
+    expect((await waiting).status).toBe(503);
+    expect(admission.state().queued).toBe(0);
+    for (const entry of started) {
+      entry.loader.resolve(undefined);
+      entry.response.resolve(new Response(null, { status: 204 }));
+    }
+    await Promise.all([first, second]);
+    await flush();
+    expect(started).toHaveLength(2);
+    expect(admission.state().running).toBe(0);
   });
-});
 
-describe("SSR admission in the runtime", () => {
-  test("health checks and static files bypass a saturated renderer", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "ssr-admission-"));
-    const clientDirectoryUrl = pathToFileURL(`${directory}${path.sep}`);
-    await Bun.write(new URL("robots.txt", clientDirectoryUrl), "User-agent: *");
-    const admission = createSsrAdmission({ total: 1, anonymous: 1 });
-    const { handler, held } = createHeldHandler();
-    const runtime = createStartRuntime({
-      clientDirectoryUrl,
-      handler: withSsrAdmission({ admission, handler }),
+  test("a slot whose work never settles is returned and reported after the overdue limit", async () => {
+    const clock = createManualClock();
+    const overdue: number[] = [];
+    const admission = createSsrAdmission({
+      limits: ssrAdmissionLimitsFor(2),
+      schedule: clock.schedule,
+      onOverdue: (state) => {
+        overdue.push(state.running);
+      },
+    });
+    const { started, render } = createRenders();
+    const answered = admission.admit(signedInRequest(), render);
+    await flush();
+    started[0]?.response.resolve(new Response(null, { status: 204 }));
+    await answered;
+    await flush();
+    clock.advance(SSR_SLOT_OVERDUE_MS - 1);
+    expect(admission.state().running).toBe(1);
+    clock.advance(1);
+    expect(admission.state().running).toBe(0);
+    expect(overdue).toEqual([0]);
+    // The late settlement cannot return the slot a second time.
+    started[0]?.loader.resolve(undefined);
+    await flush();
+    expect(admission.state().running).toBe(0);
+  });
+
+  test("each render is reported once when its slot returns, with its status, bytes and duration", async () => {
+    const clock = createManualClock();
+    const reports: SsrRenderReport[] = [];
+    const admission = createSsrAdmission({
+      limits: ssrAdmissionLimitsFor(2),
+      schedule: clock.schedule,
+      now: clock.now,
+      onRendered: (report) => {
+        reports.push(report);
+      },
+    });
+    const { started, render } = createRenders();
+    const answered = admission.admit(signedInRequest(), render);
+    await flush();
+    clock.advance(1200);
+    started[0]?.loader.resolve(undefined);
+    started[0]?.response.resolve(
+      new Response(new Blob(["<p>", "statute", "</p>"]).stream()),
+    );
+    expect(await (await answered).text()).toBe("<p>statute</p>");
+    await flush();
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({
+      status: 200,
+      bytes: "<p>statute</p>".length,
+      ms: 1200,
+      overdue: false,
     });
 
-    const rendering = runtime.fetch(anonymousRequest());
+    const failing = admission.admit(signedInRequest(), render);
     await flush();
-    expect((await runtime.fetch(anonymousRequest())).status).toBe(503);
-    expect((await runtime.fetch(signedInRequest())).status).toBe(503);
-
-    const health = await runtime.fetch(
-      new Request("https://stella.test/health"),
-    );
-    expect(health.status).toBe(200);
-    expect(await health.text()).toBe("ok");
-    const file = await runtime.fetch(
-      new Request("https://stella.test/robots.txt"),
-    );
-    expect(await file.text()).toBe("User-agent: *");
-
-    held[0]?.release();
-    expect((await rendering).status).toBe(200);
-    await rm(directory, { force: true, recursive: true });
+    started[1]?.loader.resolve(undefined);
+    started[1]?.response.reject(new Error("render failed"));
+    // swallow-ok: the render's own failure is what this step causes
+    await failing.catch((_error: unknown) => undefined);
+    await flush();
+    expect(reports).toHaveLength(2);
+    expect(reports[1]).toMatchObject({ status: 0, bytes: 0, overdue: false });
   });
-});
 
-describe("shed reporting", () => {
-  test("writes at most one line per interval, with the count since the last", () => {
+  test("the render log names only the path's family, and only for slow, large or overdue renders", () => {
     const lines: string[] = [];
-    let now = 0;
-    const admission = createSsrAdmission({ total: 4, anonymous: 3 });
-    const report = createSsrShedReporter({
+    const log = createRenderReportLog({
+      writeDiagnostic: (line) => {
+        lines.push(line);
+      },
+      memory: () => ({ rss: 600_000_000, heapUsed: 300_000_000 }),
+    });
+    const report = (pathname: string, ms: number, bytes: number) => ({
+      request: new Request(`https://stella.test${pathname}?search=private`),
+      status: 200,
+      bytes,
+      ms,
+      overdue: false,
+    });
+    log(report("/law/svk/statutes/fixture-act", 100, 2000));
+    expect(lines).toHaveLength(0);
+    log(report("/law/svk/statutes/fixture-act", 4000, 2_800_000));
+    log(report("/workspaces/0f8a2c4e/documents/7b1d", 900, 10));
+    const parsed = lines.map((line) => JSON.parse(line) as unknown);
+    expect(parsed).toEqual([
+      {
+        severity: "INFO",
+        message: "ssr.render_done",
+        route: "/law/svk/statutes",
+        status: 200,
+        bytes: 2_800_000,
+        ms: 4000,
+        overdue: false,
+        rss: 600_000_000,
+        heapUsed: 300_000_000,
+      },
+      expect.objectContaining({ route: "/other" }),
+    ]);
+    expect(lines.join("")).not.toContain("private");
+    expect(lines.join("")).not.toContain("fixture-act");
+  });
+
+  test("the path family comes from a closed set: text typed into an address never reaches the log", () => {
+    expect(renderFamily("/")).toBe("/");
+    expect(renderFamily("/law/svk/statutes/zakonnik-prace")).toBe(
+      "/law/svk/statutes",
+    );
+    expect(renderFamily("/law/cze/cases/nss/fixture")).toBe("/law/cze/cases");
+    expect(renderFamily("/law/cases")).toBe("/law/cases");
+    expect(renderFamily("/law")).toBe("/law");
+    expect(renderFamily("/workspaces/0f8a2c4e")).toBe("/other");
+    for (const [typed, family] of [
+      ["/jan.novak@example.cz", "/other"],
+      ["/law/jan.novak@example.cz/statutes", "/law/other"],
+      ["/law/svk/jan.novak@example.cz", "/law/svk/other"],
+      ["/%3Cscript%3E", "/other"],
+    ] as const) {
+      expect(renderFamily(typed)).toBe(family);
+    }
+  });
+
+  test("refusal lines come at most once per interval and their counts add up to every refusal", () => {
+    const clock = createManualClock();
+    const lines: string[] = [];
+    const limits = ssrAdmissionLimitsFor(4);
+    const record = createSsrRefusalLog({
+      limits,
       intervalMs: 10_000,
-      now: () => now,
+      schedule: clock.schedule,
       writeDiagnostic: (line) => {
         lines.push(line);
       },
     });
-    report(admission);
-    for (let index = 0; index < 50; index++) {
-      now += 100;
-      report(admission);
-    }
-    now += 10_000;
-    report(admission);
-    expect(lines).toHaveLength(2);
-    expect(JSON.parse(lines[0] ?? "")).toMatchObject({
-      message: "ssr.admission_shed",
-      shed: 1,
-      limit: 4,
-      anonymousLimit: 3,
+    const state = {
+      running: 4,
+      anonymousRunning: 3,
+      queued: 4,
+      anonymousQueued: 3,
+    };
+    const counted = v.object({
+      message: v.literal("ssr.admission_refused"),
+      refused: v.number(),
+      queueFull: v.number(),
+      queueDeadline: v.number(),
     });
-    expect(JSON.parse(lines[1] ?? "")).toMatchObject({ shed: 51 });
+    let refusals = 0;
+    for (let second = 0; second < 25; second++) {
+      for (let index = 0; index < 7; index++) {
+        record(index % 3 === 0 ? "queue-deadline" : "queue-full", state);
+        refusals += 1;
+      }
+      clock.advance(1000);
+    }
+    // A quiet interval closes the window; the next refusal is written at once.
+    clock.advance(20_000);
+    record("queue-full", state);
+    refusals += 1;
+    clock.advance(20_000);
+
+    const parsed = lines.map((line) => v.parse(counted, JSON.parse(line)));
+    expect(parsed.length).toBeLessThanOrEqual(5);
+    expect(parsed.at(0)?.refused).toBe(1);
+    expect(parsed.at(-1)?.refused).toBe(1);
+    expect(parsed.reduce((sum, line) => sum + line.refused, 0)).toBe(refusals);
+    for (const line of parsed) {
+      expect(line.queueFull + line.queueDeadline).toBe(line.refused);
+    }
+  });
+
+  // Every interleaving of arrivals, endings and time: the counted renders are
+  // exactly the ones whose work is still alive, never more than the bound, no
+  // request waits past its deadline, and everything returns once work stops.
+  test("every interleaving keeps the bound and returns each slot exactly when its work stops", async () => {
+    await assertProperty(
+      "every interleaving keeps the bound and returns each slot exactly when its work stops",
+      fc.asyncProperty(
+        fc.integer({ min: 2, max: LARGEST_BOUND }),
+        fc.array(stepArbitrary, { maxLength: MOST_STEPS, size: "max" }),
+        async (bound, steps) => {
+          const limits = ssrAdmissionLimitsFor(bound);
+          const clock = createManualClock();
+          const admission = createSsrAdmission({
+            limits,
+            schedule: clock.schedule,
+          });
+          const arrivals: Arrival[] = [];
+          for (const next of steps) {
+            const signedInWaitingBefore = arrivals.filter(
+              (arrival) =>
+                !arrival.anonymous &&
+                arrival.render === undefined &&
+                !arrival.answered,
+            ).length;
+            await applyStep({ next, admission, arrivals, clock });
+            await flush();
+            const state = admission.state();
+            // A signed-in arrival is refused at once only when the places
+            // kept for signed-in viewers are all taken by signed-in waiters.
+            const arrived =
+              next.kind === "arrive" ? arrivals.at(-1) : undefined;
+            if (
+              arrived !== undefined &&
+              !arrived.anonymous &&
+              arrived.answered &&
+              arrived.render === undefined
+            ) {
+              expect(signedInWaitingBefore).toBeGreaterThanOrEqual(
+                limits.queue - limits.anonymousQueue,
+              );
+            }
+            expect(state.anonymousQueued).toBeLessThanOrEqual(
+              limits.anonymousQueue,
+            );
+            expect(state.running).toBeLessThanOrEqual(limits.total);
+            expect(state.anonymousRunning).toBeLessThanOrEqual(
+              limits.anonymous,
+            );
+            expect(state.queued).toBeLessThanOrEqual(limits.queue);
+            expect(state.running).toBe(arrivals.filter(isAlive).length);
+            expect(state.anonymousRunning).toBe(
+              arrivals.filter(
+                (arrival) => arrival.anonymous && isAlive(arrival),
+              ).length,
+            );
+            const waiting = arrivals.filter(
+              (arrival) => arrival.render === undefined && !arrival.answered,
+            );
+            expect(state.queued).toBe(waiting.length);
+            expect(state.anonymousQueued).toBe(
+              waiting.filter((arrival) => arrival.anonymous).length,
+            );
+            // Nobody waits while a slot they may take is free.
+            for (const arrival of waiting) {
+              expect({
+                anonymous: arrival.anonymous,
+                couldRun:
+                  state.running < limits.total &&
+                  (!arrival.anonymous ||
+                    state.anonymousRunning < limits.anonymous),
+              }).toEqual({ anonymous: arrival.anonymous, couldRun: false });
+            }
+            for (const arrival of waiting) {
+              expect(clock.now() - arrival.arrivedAt).toBeLessThan(
+                SSR_QUEUE_WAIT_MS,
+              );
+            }
+          }
+          // Stop all work and let every wait run out: the admission is empty.
+          for (let round = 0; round < 2; round++) {
+            for (const arrival of arrivals) {
+              await endRender(arrival, "settle-loader");
+              await endRender(arrival, "respond");
+              await endRender(arrival, "read-body");
+            }
+            clock.advance(SSR_QUEUE_WAIT_MS);
+            await flush();
+          }
+          expect(admission.state()).toEqual({
+            running: 0,
+            anonymousRunning: 0,
+            queued: 0,
+            anonymousQueued: 0,
+          });
+          // Each request either rendered once or was answered 503 unrendered.
+          for (const arrival of arrivals) {
+            const status = await arrival.response
+              .then((response) => response.status)
+              // swallow-ok: a render that threw is a 500 here, not a refusal
+              .catch((_error: unknown) => 500);
+            expect(arrival.render === undefined).toBe(status === 503);
+          }
+        },
+      ),
+    );
   });
 });
+
+const LARGEST_BOUND = 5;
+const MOST_STEPS = 60;
+// Ticks stay short of the queue deadline so a wait can end inside a run, and
+// a run stays short of the overdue limit so only real endings return slots.
+const LONGEST_TICK_MS = 900;
+
+type EndHow =
+  | "complete"
+  | "settle-loader"
+  | "respond"
+  | "throw"
+  | "viewer-leaves"
+  | "read-body"
+  | "cancel-body";
+
+type Step =
+  | { kind: "arrive"; anonymous: boolean }
+  | { kind: "end"; pick: number; how: EndHow }
+  | { kind: "leave-queue"; pick: number }
+  | { kind: "tick"; ms: number };
+
+const stepArbitrary: fc.Arbitrary<Step> = fc.oneof(
+  fc.record({ kind: fc.constant("arrive" as const), anonymous: fc.boolean() }),
+  fc.record({
+    kind: fc.constant("end" as const),
+    pick: fc.nat(),
+    how: fc.constantFrom<EndHow>(
+      "complete",
+      "settle-loader",
+      "respond",
+      "throw",
+      "viewer-leaves",
+      "read-body",
+      "cancel-body",
+    ),
+  }),
+  fc.record({ kind: fc.constant("leave-queue" as const), pick: fc.nat() }),
+  fc.record({
+    kind: fc.constant("tick" as const),
+    ms: fc.integer({ min: 0, max: LONGEST_TICK_MS }),
+  }),
+);
+
+type Arrival = {
+  anonymous: boolean;
+  arrivedAt: number;
+  viewer: AbortController;
+  response: Promise<Response>;
+  answered: boolean;
+  render: Render | undefined;
+  loaderSettled: boolean;
+  responded: boolean;
+  bodyDone: boolean;
+  delivered: Response | undefined;
+};
+
+const isAlive = (arrival: Arrival) =>
+  arrival.render !== undefined && !(arrival.loaderSettled && arrival.bodyDone);
+
+const applyStep = async ({
+  next,
+  admission,
+  arrivals,
+  clock,
+}: {
+  next: Step;
+  admission: ReturnType<typeof createSsrAdmission>;
+  arrivals: Arrival[];
+  clock: ReturnType<typeof createManualClock>;
+}) => {
+  switch (next.kind) {
+    case "arrive": {
+      const viewer = new AbortController();
+      const arrival: Arrival = {
+        anonymous: next.anonymous,
+        arrivedAt: clock.now(),
+        viewer,
+        response: Promise.resolve(new Response(null)),
+        answered: false,
+        render: undefined,
+        loaderSettled: false,
+        responded: false,
+        bodyDone: false,
+        delivered: undefined,
+      };
+      arrival.response = admission.admit(
+        next.anonymous
+          ? anonymousRequest(viewer.signal)
+          : signedInRequest(viewer.signal),
+        async (hold) => {
+          const render: Render = {
+            loader: Promise.withResolvers<undefined>(),
+            response: Promise.withResolvers<Response>(),
+          };
+          arrival.render = render;
+          void hold(render.loader.promise);
+          return await render.response.promise;
+        },
+      );
+      const markAnswered = () => {
+        arrival.answered = true;
+      };
+      void arrival.response.then(markAnswered, markAnswered);
+      arrivals.push(arrival);
+      return;
+    }
+    case "tick":
+      clock.advance(next.ms);
+      return;
+    case "leave-queue": {
+      const waiting = arrivals.filter(
+        (arrival) => arrival.render === undefined && !arrival.answered,
+      );
+      waiting[next.pick % Math.max(1, waiting.length)]?.viewer.abort();
+      return;
+    }
+    case "end": {
+      const live = arrivals.filter(isAlive);
+      const arrival = live[next.pick % Math.max(1, live.length)];
+      if (arrival !== undefined) {
+        await endRender(arrival, next.how);
+      }
+      return;
+    }
+    default:
+      next satisfies never;
+  }
+};
+
+const endRender = async (arrival: Arrival, how: EndHow) => {
+  const render = arrival.render;
+  if (render === undefined) {
+    return;
+  }
+  switch (how) {
+    case "complete":
+      await endRender(arrival, "settle-loader");
+      await endRender(arrival, "respond");
+      await endRender(arrival, "read-body");
+      return;
+    case "settle-loader":
+      if (!arrival.loaderSettled) {
+        arrival.loaderSettled = true;
+        render.loader.resolve(undefined);
+      }
+      return;
+    case "respond":
+      if (!arrival.responded) {
+        arrival.responded = true;
+        render.response.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull(controller) {
+                controller.enqueue(new TextEncoder().encode("<p>rendered</p>"));
+                controller.close();
+              },
+            }),
+          ),
+        );
+        arrival.delivered = await arrival.response;
+        // A viewer that already left never reads it; the gate cancels it.
+        arrival.bodyDone ||= arrival.viewer.signal.aborted;
+      }
+      return;
+    case "throw":
+      if (!arrival.responded) {
+        arrival.responded = true;
+        arrival.bodyDone = true;
+        render.response.reject(new Error("render failed"));
+        // swallow-ok: the render's own failure is what this step causes
+        await arrival.response.catch((_error: unknown) => undefined);
+      }
+      return;
+    case "viewer-leaves":
+      if (!arrival.viewer.signal.aborted) {
+        arrival.viewer.abort();
+        arrival.bodyDone ||= arrival.responded;
+      }
+      return;
+    case "read-body":
+      if (arrival.delivered !== undefined && !arrival.bodyDone) {
+        arrival.bodyDone = true;
+        await arrival.delivered.text();
+      }
+      return;
+    case "cancel-body":
+      if (arrival.delivered !== undefined && !arrival.bodyDone) {
+        arrival.bodyDone = true;
+        await arrival.delivered.body?.cancel();
+      }
+      return;
+    default:
+      how satisfies never;
+  }
+};

@@ -73,6 +73,7 @@ const user = {
 const desktop = {
   version: "1.0.0",
   protocol: 2,
+  deviceName: "Example Laptop",
   lastSeenAt: "2026-10-06T07:00:00.000Z",
 };
 const PRESENCE_FIXTURES = {
@@ -135,6 +136,18 @@ test.each(
     expect(link).toHaveBeenCalledTimes(1);
   },
 );
+
+test("a linked app shows the computer it runs on, and nothing when it named none", () => {
+  spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
+  const named = mountCard(PRESENCE_FIXTURES.current);
+  expect(named.container.textContent).toContain("Computer: Example Laptop");
+  cleanup();
+  const unnamed = mountCard({
+    type: "current",
+    desktop: { ...desktop, deviceName: null },
+  });
+  expect(unnamed.container.textContent).not.toContain("Computer:");
+});
 
 const challengeFragment = `#desktop-account?${new URLSearchParams({
   correlationId: "90123344-5566-7788-9900-aabbccddeeff",

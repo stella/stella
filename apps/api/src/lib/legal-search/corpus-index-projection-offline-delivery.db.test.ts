@@ -27,6 +27,8 @@ import {
   reopenCorpusProjectionCleanupTx,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import {
+  CORPUS_INDEX_INTENT_STATUSES,
+  CORPUS_INDEX_NEVER_ACCEPTED_TRANSITIONS,
   CORPUS_INDEX_OFFLINE_REQUEST_MAX_REVISIONS,
   type CorpusIndexIntentStatus,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
@@ -36,11 +38,18 @@ import {
   reconcileCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
+  corpusIndexAppendPublishDelayMs,
   corpusProjectionAppendIngestBudgetMs,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { executeCorpusProjectionProofCycle } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import {
+  CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
+  type CorpusProjectionPublicationLog,
+  createCorpusProjectionPublicationLog,
+  observeCorpusProjectionPublication,
+} from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
   CORPUS_PROJECTION_OFFLINE_INDEXER_END_MARGIN_MS,
   CORPUS_PROJECTION_OFFLINE_RECORD_MARGIN_MS,
@@ -66,6 +75,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
+import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -113,6 +123,10 @@ const OFFLINE_DELIVERY_MIGRATION_URL = new URL(
 );
 const OFFLINE_FAULT_MIGRATION_URL = new URL(
   "../../../drizzle/20261115220000_corpus_projection_offline_fault/migration.sql",
+  import.meta.url,
+);
+const INGEST_WITHDRAWAL_MIGRATION_URL = new URL(
+  "../../../drizzle/20261201023800_corpus_projection_ingest_withdrawal/migration.sql",
   import.meta.url,
 );
 
@@ -245,6 +259,8 @@ type Model = {
   deliveries: Map<string, number>;
   /** Entities a step found handed to single requests, the per-row path. */
   everSingle: Set<string>;
+  /** The prover's readings of the engine's shard positions. */
+  publicationLog: CorpusProjectionPublicationLog;
 };
 
 const crashIf = (model: Model, matches: boolean, at: string) => {
@@ -282,6 +298,8 @@ const survive = async (run: () => Promise<unknown>) => {
 };
 
 const engineClient = (model: Model) => ({
+  // Offline runs publish splits of their own; no ingest shard ever lags.
+  readIngestShardPositions: caughtUpShardPositions,
   aggregate: async ({ query }: { indexId: string; query: string }) => {
     crashIf(model, model.crash.type === "census", "census");
     const buckets = Array.from(model.engine.published, ([key, count]) => ({
@@ -334,7 +352,7 @@ const readStates = async (entityIds: readonly string[]) =>
       desiredAction: corpusIndexProjectionStates.desiredAction,
       appliedRevision: corpusIndexProjectionStates.appliedRevision,
       workStatus: corpusIndexProjectionStates.workStatus,
-      appendMode: corpusIndexProjectionStates.appendMode,
+      appendRequestCap: corpusIndexProjectionStates.appendRequestCap,
       retryNotBefore: corpusIndexProjectionStates.retryNotBefore,
     })
     .from(corpusIndexProjectionStates)
@@ -377,10 +395,10 @@ const shardsOf = async (leases: readonly CorpusProjectionIntentLease[]) => {
   const capOf = (lease: CorpusProjectionIntentLease) =>
     caps.get(lease.intentId) ?? panic("A lease has no request cap");
   const shards = leases
-    .filter(({ appendMode }) => appendMode === "single")
+    .filter(({ appendRequestCap }) => appendRequestCap < 512)
     .map((lease) => [lease]);
   let rest = leases
-    .filter(({ appendMode }) => appendMode === "batchable")
+    .filter(({ appendRequestCap }) => appendRequestCap === 512)
     .toSorted((left, right) => capOf(left) - capOf(right));
   while (rest.length > 0) {
     const cap = capOf(rest[0] ?? panic("No lease to pack"));
@@ -693,6 +711,7 @@ const applyCommand = async (model: Model, next: Command) => {
           await executeCorpusProjectionProofCycle({
             runInTransaction: transactionRunner(model),
             client: engineClient(model),
+            log: model.publicationLog,
             ...TARGET,
             scope: {
               type: "subjects",
@@ -753,6 +772,7 @@ const applyCommand = async (model: Model, next: Command) => {
               timing: {
                 type: "after_barrier",
                 censusStart: provable.censusStart,
+                publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
               },
               testNow: provedAt,
             },
@@ -971,7 +991,7 @@ const assertStepInvariants = async (
     }
   }
   for (const state of states) {
-    if (state.appendMode === "single") {
+    if (state.appendRequestCap < 512) {
       model.everSingle.add(state.entityId);
     }
     const inFlight = intents.filter(
@@ -1071,6 +1091,7 @@ const newModel = async (
     poison: new Set(),
     deliveries: new Map(),
     everSingle: new Set(),
+    publicationLog: createCorpusProjectionPublicationLog(),
   };
 };
 
@@ -1275,6 +1296,7 @@ const prove = async (model: Model) =>
   await executeCorpusProjectionProofCycle({
     runInTransaction: transactionRunner(model),
     client: engineClient(model),
+    log: model.publicationLog,
     ...TARGET,
     scope: {
       type: "subjects",
@@ -1334,7 +1356,7 @@ describe("offline request caps", () => {
       ),
     ).toHaveLength(ENTITIES_PER_RUN);
     for (const state of states) {
-      expect(state.appendMode).toBe("batchable");
+      expect(state.appendRequestCap).toBe(512);
       expect(state.workStatus).toBe("retry_scheduled");
       expect((await stateOf(state.entityId)).failureAttempts).toBe(0);
     }
@@ -1664,16 +1686,15 @@ describe("offline request caps", () => {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           errorMessage: "the indexer refused the document",
-          rejection: "definite",
-          fault: "document",
           testNow: abandonedAt,
+          exit: { type: "unknown", rejection: "definite", fault: "document" },
         }),
     );
     expect(abandoned.status).toBe("cleanup_pending");
     const state = await stateOf(lease.entityId);
     // Alone in what was delivered, the fault is its own: charged, not split.
     expect(state.failureAttempts).toBe(1);
-    expect(state.appendMode).toBe("batchable");
+    expect(state.appendRequestCap).toBe(512);
   });
 });
 
@@ -1900,6 +1921,7 @@ describe("offline settlement", () => {
             timing: {
               type: "after_barrier",
               censusStart: provable.censusStart,
+              publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
             },
             testNow: provedAt,
           },
@@ -1908,20 +1930,37 @@ describe("offline settlement", () => {
     expect(outcomes).toEqual([
       { status: "awaiting_publication", intentId: lease.intentId },
     ]);
-    // Without a dated census, an offline revision is never given up either.
-    const undated = await db.transaction(
+    // Ingest publication evidence covering its acceptance decides nothing
+    // offline: only a census dated after the indexer's end does.
+    const publication = await observeCorpusProjectionPublication({
+      runInTransaction: transactionRunner(model),
+      client: { readIngestShardPositions: caughtUpShardPositions },
+      log: createCorpusProjectionPublicationLog(),
+      indexId: provable.indexId,
+      publishDelayMs: corpusIndexAppendPublishDelayMs(MANIFEST),
+      testNow: provedAt,
+    });
+    expect(
+      publication.type === "published_through" &&
+        publication.through.covers(recordedAt),
+    ).toBe(true);
+    const published = await db.transaction(
       async (tx) =>
         await proveAcceptedCorpusProjectionAppendsTx(
           asTestRaw<Transaction>(tx),
           {
             indexId: provable.indexId,
             census: census.isOk() ? census.value : panic("Census failed"),
-            timing: { type: "after_barrier" },
+            timing: {
+              type: "after_barrier",
+              censusStart: provable.censusStart,
+              publication,
+            },
             testNow: provedAt,
           },
         ),
     );
-    expect(undated).toEqual([
+    expect(published).toEqual([
       { status: "awaiting_publication", intentId: lease.intentId },
     ]);
   });
@@ -1930,24 +1969,24 @@ describe("offline settlement", () => {
     {
       committedBy: "the indexer's verdict",
       fault: "documents",
-      appendMode: "single",
+      appendRequestCap: 1,
       nextCap: CORPUS_INDEX_OFFLINE_REQUEST_MAX_REVISIONS,
     },
     {
       committedBy: "a kill of the run",
       fault: "killed",
-      appendMode: "batchable",
+      appendRequestCap: 512,
       nextCap: 1,
     },
     {
       committedBy: "the sweep",
       fault: "none",
-      appendMode: "batchable",
+      appendRequestCap: 512,
       nextCap: CORPUS_INDEX_OFFLINE_REQUEST_MAX_REVISIONS,
     },
   ] as const)(
-    "a partial offline revision committed by $committedBy goes to cleanup uncharged, its entity $appendMode, its next request at most $nextCap",
-    async ({ fault, appendMode, nextCap }) => {
+    "a partial offline revision committed by $committedBy goes to cleanup uncharged, its entity's request cap $appendRequestCap, its next offline request at most $nextCap",
+    async ({ fault, appendRequestCap, nextCap }) => {
       const model = await newModel();
       const leases = await reserve(model, 2);
       const startedAt = await now(model);
@@ -1986,13 +2025,13 @@ describe("offline settlement", () => {
       expect((await intentOf(exact.intentId)).status).toBe("applied");
       expect((await intentOf(partial.intentId)).status).toBe("cleanup_pending");
       // Shared with another, a partial count says only that one of them may
-      // be at fault: only a delivery its indexer ran to a verdict isolates
-      // the entity, and nobody is charged.
+      // be at fault: only a delivery its indexer ran to a verdict halves the
+      // entity's request cap, and nobody is charged.
       const state = await stateOf(partial.entityId);
-      expect(state.appendMode).toBe(appendMode);
+      expect(state.appendRequestCap).toBe(appendRequestCap);
       expect(state.failureAttempts).toBe(0);
       // Retired from a killed request it halves like a withdrawal from one;
-      // from a verdict it went to single requests; after a crash nothing is
+      // from a verdict its ingest cap halved instead; after a crash nothing is
       // known, so nothing halves.
       const caps = await db.transaction(
         async (tx) =>
@@ -2098,6 +2137,7 @@ describe("offline delivery guards", () => {
         "corpus_index_projection_intents_status_shape",
         "corpus_index_projection_intents_status_values",
       ],
+      replacedLater: ["corpus_index_projection_intents_status_shape"],
     },
     {
       migrationUrl: OFFLINE_FAULT_MIGRATION_URL,
@@ -2105,10 +2145,16 @@ describe("offline delivery guards", () => {
         "corpus_index_projection_intents_append_fault_shape",
         "corpus_index_projection_intents_append_fault_values",
       ],
+      replacedLater: [],
+    },
+    {
+      migrationUrl: INGEST_WITHDRAWAL_MIGRATION_URL,
+      names: ["corpus_index_projection_intents_status_shape"],
+      replacedLater: [],
     },
   ])(
     "the migration's checks are the ones the schema declares: $names",
-    async ({ migrationUrl, names }) => {
+    async ({ migrationUrl, names, replacedLater }) => {
       // The test database is pushed from the schema; production gets these
       // checks from the migration. Replace each schema check with the
       // migration's own clause and compare PostgreSQL's reading of both.
@@ -2122,6 +2168,10 @@ describe("offline delivery guards", () => {
         check: check ?? panic("A migration check has no clause"),
       }));
       expect(clauses.map(({ name }) => name).toSorted()).toEqual([...names]);
+      // A later migration replaced these; the schema declares the newest.
+      const current = clauses.filter(
+        ({ name }) => !replacedLater.some((replaced) => replaced === name),
+      );
       const definitions = async (tx: TestTransaction) =>
         new Map(
           (
@@ -2130,7 +2180,7 @@ describe("offline delivery guards", () => {
             FROM pg_constraint
             WHERE conrelid = 'corpus_index_projection_intents'::regclass
               AND conname IN (${sql.join(
-                clauses.map(({ name }) => sql`${name}`),
+                current.map(({ name }) => sql`${name}`),
                 sql`, `,
               )})
           `)
@@ -2144,7 +2194,7 @@ describe("offline delivery guards", () => {
           const fromSchema = await definitions(tx);
           await tx.execute(
             sql.raw(
-              `ALTER TABLE "corpus_index_projection_intents" ${clauses
+              `ALTER TABLE "corpus_index_projection_intents" ${current
                 .flatMap(({ name, check }) => [
                   `DROP CONSTRAINT "${name}"`,
                   `ADD CONSTRAINT "${name}" ${check} NOT VALID`,
@@ -2153,7 +2203,7 @@ describe("offline delivery guards", () => {
             ),
           );
           const fromMigration = await definitions(tx);
-          expect(fromSchema.size).toBe(clauses.length);
+          expect(fromSchema.size).toBe(current.length);
           expect(fromMigration).toEqual(fromSchema);
           // Leave the shared database as the schema pushed it.
           return panic("compared");
@@ -2163,7 +2213,7 @@ describe("offline delivery guards", () => {
     },
   );
 
-  test("only an offline revision can be withdrawn, and its delivery never changes", async () => {
+  test("an accepted ingest revision cannot be withdrawn, and its delivery never changes", async () => {
     const model = await newModel();
     const [lease] = await reserve(model, 1);
     if (lease === undefined) {
@@ -2251,6 +2301,176 @@ describe("offline delivery guards", () => {
     expect(await rejected(db.execute(offlineStart(sql`1`)))).toBe(
       "no rejection",
     );
+  });
+
+  test("an ingest revision is withdrawn only before acceptance and before any cleanup claim", async () => {
+    const model = await newModel();
+    const [refused, claimed] = await reserve(model, 2);
+    if (refused === undefined || claimed === undefined) {
+      panic("Expected two projection leases");
+    }
+    const startedAt = await now(model);
+    await db.transaction(
+      async (tx) =>
+        await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+          leases: [refused, claimed],
+          testNow: startedAt,
+        }),
+    );
+    const rejected = async (update: Promise<unknown>) =>
+      await update.then(
+        () => "no rejection",
+        (error: unknown) =>
+          error instanceof Error
+            ? `${error.message} ${String(error.cause)}`
+            : String(error),
+      );
+    const withdraw = (intentId: IntentId) => sql`
+      UPDATE corpus_index_projection_intents
+      SET status = 'withdrawn', lease_token = NULL, lease_expires_at = NULL,
+          append_publish_barrier_at = coalesce(append_publish_barrier_at, clock_timestamp()),
+          cleanup_not_before = NULL
+      WHERE id = ${intentId}
+    `;
+    // Refused before anything was persisted: straight from its start.
+    expect(await rejected(db.execute(withdraw(refused.intentId)))).toBe(
+      "no rejection",
+    );
+    // A revision a cleanup claim has touched may be partly deleted.
+    await db.execute(sql`
+      UPDATE corpus_index_projection_intents
+      SET status = 'cleanup_pending', lease_token = NULL, lease_expires_at = NULL,
+          append_publish_barrier_at = clock_timestamp(),
+          cleanup_not_before = clock_timestamp() + interval '1 hour',
+          cleanup_attempts = 1
+      WHERE id = ${claimed.intentId}
+    `);
+    expect(await rejected(db.execute(withdraw(claimed.intentId)))).toContain(
+      "only a never-accepted, never-claimed ingest revision can be withdrawn",
+    );
+    // An offline start is decided by its own census, never withdrawn here.
+    const { lease: offlineStart } = await startOffline(model, 1);
+    expect(
+      await rejected(db.execute(withdraw(offlineStart.intentId))),
+    ).toContain(
+      "only a never-accepted, never-claimed ingest revision can be withdrawn",
+    );
+  });
+
+  test("the guard's withdrawal branch is the never-accepted table: it admits only an unaccepted, unclaimed ingest revision", async () => {
+    // The guard names the statuses it withdraws from by hand; the table is
+    // what the code reads. A start is withdrawn on a refusal, which the table
+    // leaves out because a start is never in an applied revision's history.
+    const migration = await Bun.file(INGEST_WITHDRAWAL_MIGRATION_URL).text();
+    const branch =
+      /ELSIF NEW\."status" = 'withdrawn' AND OLD\."status" IN \(([^)]*)\)/u.exec(
+        migration,
+      )?.[1] ?? panic("The guard's withdrawal branch is missing");
+    const guarded = new Set(
+      [...branch.matchAll(/'([a-z_]+)'/gu)].map(([, status]) => status),
+    );
+    // Widened, so a status added to the table later is compared too.
+    const neverAccepted = (
+      from: CorpusIndexIntentStatus,
+    ): readonly CorpusIndexIntentStatus[] =>
+      CORPUS_INDEX_NEVER_ACCEPTED_TRANSITIONS[from];
+    const fromTable = CORPUS_INDEX_INTENT_STATUSES.filter((from) =>
+      neverAccepted(from).includes("withdrawn"),
+    );
+    expect(guarded).toEqual(new Set([...fromTable, "append_started"]));
+    expect(
+      CORPUS_INDEX_INTENT_STATUSES.flatMap((from) =>
+        neverAccepted(from).filter((to) => to !== "withdrawn"),
+      ),
+    ).toEqual([]);
+
+    // Four ingest revisions and two offline ones.
+    const model = await newModel(6);
+    const rejected = async (update: Promise<unknown>) =>
+      await update.then(
+        () => "no rejection",
+        (error: unknown) =>
+          error instanceof Error
+            ? `${error.message} ${String(error.cause)}`
+            : String(error),
+      );
+    const startIngest = async (count: number) => {
+      const leases = await reserve(model, count);
+      const startedAt = await now(model);
+      await db.transaction(
+        async (tx) =>
+          await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+            leases,
+            testNow: startedAt,
+          }),
+      );
+      return leases;
+    };
+    const queueCleanup = (intentId: IntentId, attempts: number) => sql`
+      UPDATE corpus_index_projection_intents
+      SET status = 'cleanup_pending', lease_token = NULL, lease_expires_at = NULL,
+          append_publish_barrier_at = coalesce(append_publish_barrier_at, clock_timestamp()),
+          cleanup_not_before = clock_timestamp() + interval '1 hour',
+          cleanup_attempts = ${attempts}
+      WHERE id = ${intentId}
+    `;
+    const withdraw = (intentId: IntentId) => sql`
+      UPDATE corpus_index_projection_intents
+      SET status = 'withdrawn', lease_token = NULL, lease_expires_at = NULL,
+          append_publish_barrier_at = coalesce(append_publish_barrier_at, clock_timestamp()),
+          cleanup_not_before = NULL
+      WHERE id = ${intentId}
+    `;
+    const refusal =
+      "only a never-accepted, never-claimed ingest revision can be withdrawn";
+
+    const [started, unclaimed, claimed, accepted] = await startIngest(4);
+    if (
+      started === undefined ||
+      unclaimed === undefined ||
+      claimed === undefined ||
+      accepted === undefined
+    ) {
+      panic("Expected four projection leases");
+    }
+    const recordedAt = await now(model);
+    await db.transaction(
+      async (tx) =>
+        await recordAcceptedCorpusProjectionAppendsTx(
+          asTestRaw<Transaction>(tx),
+          {
+            accepted: [
+              {
+                intentId: accepted.intentId,
+                leaseToken: accepted.leaseToken,
+                documentCount: 1,
+              },
+            ],
+            delivery: { type: "ingest_api" },
+            testNow: recordedAt,
+          },
+        ),
+    );
+    await db.execute(queueCleanup(unclaimed.intentId, 0));
+    await db.execute(queueCleanup(claimed.intentId, 1));
+    await db.execute(queueCleanup(accepted.intentId, 0));
+    const offlineStarted = (await startOffline(model, 1)).lease;
+    const offlineQueued = (await startOffline(model, 1)).lease;
+    await db.execute(queueCleanup(offlineQueued.intentId, 0));
+
+    // From each status the guard names: the one revision it admits, and every
+    // kind it refuses.
+    expect(await rejected(db.execute(withdraw(started.intentId)))).toBe(
+      "no rejection",
+    );
+    expect(await rejected(db.execute(withdraw(unclaimed.intentId)))).toBe(
+      "no rejection",
+    );
+    for (const refused of [claimed, accepted, offlineStarted, offlineQueued]) {
+      expect(await rejected(db.execute(withdraw(refused.intentId)))).toContain(
+        refusal,
+      );
+    }
   });
 
   test("what a committed offline revision's failure is charged to never changes", async () => {

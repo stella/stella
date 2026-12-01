@@ -15,7 +15,9 @@ import {
 } from "@stll/api-contract";
 import {
   BILLING_CODE_MAX_LENGTH,
+  BILLING_CODE_SCOPES,
   BILLING_CODE_TYPES,
+  RATE_TABLE_SCOPES,
 } from "@stll/api-contract/billing";
 import {
   DESKTOP_TIME_ENTRY_BATCH_STATUSES,
@@ -34,6 +36,8 @@ import {
   invoicePaymentOwnerBackfillPolicies,
   invoicePolicies,
   organizationCheck,
+  organizationOwnedRowPolicies,
+  rateTableOwnedEntryPolicies,
   timeEntryPolicies,
   timeTimerOwnerReadPolicy,
 } from "@/api/db/rls";
@@ -629,6 +633,11 @@ export const timeEntrySuggestions = p.pgTable(
   ],
 );
 
+// Rows written before owner scopes existed are matter rows; the default also
+// keeps inserts from the previous release, which omit the scope, valid while a
+// rollout runs both builds.
+const LEGACY_OWNER_SCOPE = "matter";
+
 export const billingCodes = p.pgTable(
   "billing_codes",
   {
@@ -636,9 +645,16 @@ export const billingCodes = p.pgTable(
     organizationId: safeOrganizationId("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    workspaceId: safeWorkspaceId("workspace_id")
+    // Who owns the code: the firm (usable in every matter) or one matter.
+    scope: p
+      .text("scope", { enum: BILLING_CODE_SCOPES })
       .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
+      .default(LEGACY_OWNER_SCOPE),
+    // The owning matter; set exactly when scope is matter.
+    workspaceId: safeWorkspaceId("workspace_id").references(
+      () => workspaces.id,
+      { onDelete: "cascade" },
+    ),
     type: p.text("type", { enum: BILLING_CODE_TYPES }).notNull(),
     code: p.varchar({ length: BILLING_CODE_MAX_LENGTH }).notNull(),
     label: p.varchar({ length: 256 }).notNull(),
@@ -660,7 +676,16 @@ export const billingCodes = p.pgTable(
     p
       .uniqueIndex("billing_codes_ws_type_code_uidx")
       .on(table.workspaceId, table.type, table.code),
+    p
+      .uniqueIndex("billing_codes_org_type_code_uidx")
+      .on(table.organizationId, table.type, table.code)
+      .where(sql`${table.workspaceId} IS NULL`),
+    p.check(
+      "billing_codes_scope_owner_check",
+      sql`(${table.scope} = 'organization' AND ${table.workspaceId} IS NULL) OR (${table.scope} = 'matter' AND ${table.workspaceId} IS NOT NULL)`,
+    ),
     ...wsOrganizationPolicies("billing_codes", { columns: table }),
+    ...organizationOwnedRowPolicies("billing_codes"),
   ],
 );
 
@@ -858,13 +883,23 @@ export const rateTables = p.pgTable(
     organizationId: safeOrganizationId("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    workspaceId: safeWorkspaceId("workspace_id")
+    // Who owns the table: the firm, one client, or one matter.
+    scope: p
+      .text("scope", { enum: RATE_TABLE_SCOPES })
       .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
+      .default(LEGACY_OWNER_SCOPE),
+    // The owning matter; set exactly when scope is matter.
+    workspaceId: safeWorkspaceId("workspace_id").references(
+      () => workspaces.id,
+      { onDelete: "cascade" },
+    ),
     name: p.varchar({ length: 256 }).notNull(),
     currency: p.varchar({ length: 3 }).notNull(),
     isDefault: p.boolean("is_default").notNull().default(false),
-    clientId: safeUuid<"contact">("client_id"),
+    // The owning client contact; set exactly when scope is client.
+    clientId: safeUuid<"contact">("client_id").references(() => contacts.id, {
+      onDelete: "cascade",
+    }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
@@ -879,8 +914,25 @@ export const rateTables = p.pgTable(
     p
       .index("rate_tables_ws_default_idx")
       .on(table.workspaceId, table.isDefault),
+    // A client card names a contact of its own organization.
+    p
+      .foreignKey({
+        columns: [table.organizationId, table.clientId],
+        foreignColumns: [contacts.organizationId, contacts.id],
+        name: "rate_tables_client_organization_fk",
+      })
+      .onDelete("cascade"),
     p.index("rate_tables_ws_client_idx").on(table.workspaceId, table.clientId),
+    p
+      .index("rate_tables_org_client_default_idx")
+      .on(table.organizationId, table.clientId, table.isDefault)
+      .where(sql`${table.workspaceId} IS NULL`),
+    p.check(
+      "rate_tables_scope_owner_check",
+      sql`(${table.scope} = 'organization' AND ${table.workspaceId} IS NULL AND ${table.clientId} IS NULL) OR (${table.scope} = 'client' AND ${table.workspaceId} IS NULL AND ${table.clientId} IS NOT NULL) OR (${table.scope} = 'matter' AND ${table.workspaceId} IS NOT NULL AND ${table.clientId} IS NULL)`,
+    ),
     ...wsOrganizationPolicies("rate_tables", { columns: table }),
+    ...organizationOwnedRowPolicies("rate_tables"),
   ],
 );
 
@@ -888,9 +940,12 @@ export const rateEntries = p.pgTable(
   "rate_entries",
   {
     id: pUuid<"rateEntry">().primaryKey(),
-    workspaceId: safeWorkspaceId("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
+    // The matter of a matter table's line; null on firm and client tables,
+    // whose lines are reached through their table.
+    workspaceId: safeWorkspaceId("workspace_id").references(
+      () => workspaces.id,
+      { onDelete: "cascade" },
+    ),
     rateTableId: safeUuid<"rateTable">("rate_table_id")
       .notNull()
       .references(() => rateTables.id, { onDelete: "cascade" }),
@@ -928,6 +983,7 @@ export const rateEntries = p.pgTable(
     ),
     p.index("rate_entries_workspace_id_idx").on(table.workspaceId),
     ...wsPolicies({ columns: table }),
+    ...rateTableOwnedEntryPolicies(),
   ],
 );
 
@@ -1192,7 +1248,9 @@ const INVOICE_LINE_SOURCE_SQL_VALUES = INVOICE_LINE_SOURCES.map((source) =>
  * A time entry or expense is billed by at most one line whose invoice is not
  * void. Voiding an invoice stamps `releasedAt` on its lines, which keeps them
  * on the voided document and takes them out of the partial unique indexes,
- * so the entry can be billed again. A released line may lose its source
+ * so the entry can be billed again. Issuing a credit note stamps it the same
+ * way on each original line one of its `credited_line` lines names, and on
+ * the flat-fee line the covered entries ride on. A released line may lose its source
  * reference when that entry is later deleted; a line that still bills its
  * entry must keep it, so deleting a billed entry is refused.
  *
@@ -1257,11 +1315,27 @@ export const invoiceLines = p.pgTable(
       onDelete: "set null",
     }),
     releasedAt: timestamptz("released_at"),
+    // The original invoice line a credit-note line credits in full.
+    creditedLineId: safeUuid<"invoiceLine">("credited_line_id"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
     completeInvoiceVisibilityPolicy("invoice_lines", table),
+    // An issued credit note that released work can be neither voided nor
+    // reverted, and a draft takes its lines with it, so a line is credited in
+    // full at most once for good.
+    p
+      .foreignKey({
+        columns: [table.creditedLineId],
+        foreignColumns: [table.id],
+        name: "invoice_lines_credited_line_fk",
+      })
+      .onDelete("no action"),
+    p
+      .uniqueIndex("invoice_lines_credited_line_uidx")
+      .on(table.creditedLineId)
+      .where(sql`${table.creditedLineId} IS NOT NULL`),
     invoiceLineOwnerReadPolicy(),
     p.check(
       "invoice_lines_recorded_snapshot_check",
@@ -1307,7 +1381,7 @@ export const invoiceLines = p.pgTable(
     ),
     p.check(
       "invoice_lines_source_reference_check",
-      sql`(${table.source} = 'manual' AND ${table.timeEntryId} IS NULL AND ${table.expenseId} IS NULL) OR (${table.source} = 'time_entry' AND (${table.timeEntryId} IS NOT NULL OR ${table.releasedAt} IS NOT NULL) AND ${table.expenseId} IS NULL) OR (${table.source} = 'expense' AND (${table.expenseId} IS NOT NULL OR ${table.releasedAt} IS NOT NULL) AND ${table.timeEntryId} IS NULL)`,
+      sql`((${table.source} = 'manual' AND ${table.timeEntryId} IS NULL AND ${table.expenseId} IS NULL) OR (${table.source} = 'time_entry' AND (${table.timeEntryId} IS NOT NULL OR ${table.releasedAt} IS NOT NULL) AND ${table.expenseId} IS NULL) OR (${table.source} = 'expense' AND (${table.expenseId} IS NOT NULL OR ${table.releasedAt} IS NOT NULL) AND ${table.timeEntryId} IS NULL) OR (${table.source} = 'credited_line' AND ${table.timeEntryId} IS NULL AND ${table.expenseId} IS NULL)) AND ((${table.source} = 'credited_line') = (${table.creditedLineId} IS NOT NULL))`,
     ),
     p.check(
       "invoice_lines_vat_treatment_check",
@@ -1585,6 +1659,90 @@ export const invoicePayments = p.pgTable(
       sql.raw(`'${INVOICE_PAYMENT_ORIGIN.LEGACY}'`),
     ),
     ...reviewResetOwnerPolicies("invoice_payments"),
+    ...orgPolicies(),
+  ],
+);
+
+/**
+ * One VAT bucket of a paid advance that a final invoice deducts: the share of
+ * the advance's own net, VAT and gross in that treatment and rate, from
+ * `allocateAdvanceDeduction` (`@stll/invoicing`). The final invoice's stored
+ * totals are its lines minus these rows, so what is due never counts the
+ * advance twice.
+ *
+ * `stella_invoice_advance_deduction_guard` (migration
+ * 20261201031500_invoice_advance_deductions) enforces the links for every
+ * writer: a draft final invoice and an issued advance of the same
+ * organization, seller, client, matter and currency, no live credit note on
+ * the advance, and the gross deducted by all non-void invoices never above
+ * the advance's non-voided payments. Voiding the final invoice frees its
+ * rows; voiding or crediting the advance, voiding one of its payments, or
+ * moving either invoice to another seller, client, matter or currency is
+ * refused while a live deduction depends on it. Rows are written only by
+ * `lib/billing/invoice-advance-deductions` and are content: they change only
+ * on a draft that was never issued.
+ */
+export const invoiceAdvanceDeductions = p.pgTable(
+  "invoice_advance_deductions",
+  {
+    id: pUuid<"invoiceAdvanceDeduction">().primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    // The final invoice; deleting its draft takes the deduction with it.
+    invoiceId: safeUuid<"invoice">("invoice_id")
+      .notNull()
+      .references(() => invoices.id, { onDelete: "cascade" }),
+    // The deducted advance. An issued advance is never deleted.
+    advanceInvoiceId: safeUuid<"invoice">("advance_invoice_id")
+      .notNull()
+      .references(() => invoices.id, { onDelete: "no action" }),
+    // The advance's issued number and date, copied so the final invoice reads
+    // whole through its own row security; the guard checks they match.
+    advanceNumber: p.varchar("advance_number", { length: 64 }).notNull(),
+    advanceIssueDate: p.date("advance_issue_date").notNull(),
+    vatRateBps: p.integer("vat_rate_bps").notNull(),
+    vatTreatment: p.text("vat_treatment", { enum: VAT_TREATMENTS }).notNull(),
+    netAmount: centsColumn("net_amount").notNull(),
+    vatAmount: centsColumn("vat_amount").notNull(),
+    grossAmount: centsColumn("gross_amount").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p
+      .uniqueIndex("invoice_advance_deductions_bucket_uidx")
+      .on(
+        table.invoiceId,
+        table.advanceInvoiceId,
+        table.vatTreatment,
+        table.vatRateBps,
+      ),
+    p
+      .index("invoice_advance_deductions_advance_idx")
+      .on(table.advanceInvoiceId),
+    p
+      .index("invoice_advance_deductions_organization_idx")
+      .on(table.organizationId),
+    p.check(
+      "invoice_advance_deductions_amounts_check",
+      sql`${table.netAmount} >= 0 AND ${table.vatAmount} >= 0 AND ${table.grossAmount} > 0 AND ${table.grossAmount} = ${table.netAmount} + ${table.vatAmount}`,
+    ),
+    p.check(
+      "invoice_advance_deductions_rate_check",
+      sql`${table.vatRateBps} >= 0`,
+    ),
+    p.check(
+      "invoice_advance_deductions_vat_treatment_check",
+      sql`${table.vatTreatment} in (${sql.join(VAT_TREATMENT_SQL_VALUES, sql`, `)})`,
+    ),
+    p.check(
+      "invoice_advance_deductions_distinct_check",
+      sql`${table.invoiceId} <> ${table.advanceInvoiceId}`,
+    ),
+    // Part of the final invoice's content: visible with that invoice, as its
+    // lines are. Writers lock the advance through the caller's own access.
+    completeInvoiceVisibilityPolicy("invoice_advance_deductions", table),
+    ...reviewResetOwnerPolicies("invoice_advance_deductions"),
     ...orgPolicies(),
   ],
 );

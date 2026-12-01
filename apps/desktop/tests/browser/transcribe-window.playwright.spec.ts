@@ -116,7 +116,7 @@ const open = async (
           return {
             available: true,
             localReady: true,
-            cloudAvailable: true,
+            cloudAccess: "available",
             destination: "cloud",
             file: null,
             running: null,
@@ -499,14 +499,22 @@ const saveCleanedAs = async (page: Page, entry: string) => {
   await page.getByRole("menuitem", { name: entry }).click();
 };
 
+/** How long a Word save may take. The first save in a window loads the Word
+ *  writer, which the dev server transforms on first request: 1.1–2.8 s on one
+ *  idle local worker, past the default 5 s with four workers on a CI runner.
+ *  Later saves take under 0.2 s. */
+const DOCX_SAVE_TIMEOUT_MS = 15_000;
+
 /** The body text of the Word document saved last, which it then forgets. */
 const savedDocxText = async (page: Page) => {
   await expect
-    .poll(async () =>
-      page.evaluate(
-        (global) => Array.isArray(Reflect.get(window, global)),
-        SAVED_DOCX,
-      ),
+    .poll(
+      async () =>
+        page.evaluate(
+          (global) => Array.isArray(Reflect.get(window, global)),
+          SAVED_DOCX,
+        ),
+      { timeout: DOCX_SAVE_TIMEOUT_MS },
     )
     .toBe(true);
   const bytes = await page.evaluate((global): unknown => {

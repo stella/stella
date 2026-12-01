@@ -160,20 +160,14 @@ impl Destination {
   }
 
   /// The destination a dictation actually uses: stella AI only while the
-  /// server enables it, whatever the stored preference says.
+  /// server enables it and managed policy allows it, whatever the stored
+  /// preference says.
   pub const fn effective(self, cloud_enabled: bool) -> Self {
     match self {
       Self::Cloud if cloud_enabled => Self::Cloud,
       Self::Cloud | Self::Local => Self::Local,
     }
   }
-}
-
-/// Whether the server enables stella AI transcription for this account.
-pub fn enabled(app: &AppHandle) -> bool {
-  app
-    .try_state::<FeatureGates>()
-    .is_some_and(|gates| gates.is_enabled(DesktopFeature::DictationCloud))
 }
 
 /// One attempt at turning the audio into text.

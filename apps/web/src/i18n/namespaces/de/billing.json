@@ -75,7 +75,10 @@
       "manageCodes": "Codes verwalten",
       "noCodesYet": "Noch keine Abrechnungscodes",
       "task": "Aufgabe",
-      "taskCode": "Aufgabencode"
+      "taskCode": "Aufgabencode",
+      "teamCodeHint": "Ein Code des Teams. Ändern Sie ihn in den Abrechnungseinstellungen.",
+      "teamCodes": "Abrechnungscodes des Teams",
+      "teamCodesDescription": "In jeder Akte neben deren eigenen Codes verfügbar."
     },
     "decimalHours": "({hours} Std.)",
     "deleteSelected": "Auswahl löschen",
@@ -192,9 +195,45 @@
     "invoiceNarrativePlaceholder": "Beschreibung für den Mandanten (optional)",
     "invoices": {
       "addEntries": "Einträge hinzufügen",
+      "advance": {
+        "create": "Anzahlungsrechnung erstellen",
+        "description": "Der Entwurf enthält eine Position zum Umsatzsteuersatz der Akte. Prüfen Sie ihn vor dem Abschließen.",
+        "fillIn": "Geben Sie eine Beschreibung und einen Betrag ein"
+      },
+      "allDocuments": "Alle Belegarten",
       "confirmDelete": "Dieser Rechnungsentwurf wird endgültig gelöscht und alle verknüpften Einträge werden getrennt. Diese Aktion kann nicht rückgängig gemacht werden.",
       "confirmVoid": "Das Stornieren dieser Rechnung trennt alle Zeiteinträge und Ausgaben und setzt sie auf ihren vorherigen Status zurück.",
       "createInvoice": "Rechnung erstellen",
+      "credit": {
+        "amount": "Teilbetrag",
+        "amountTooHigh": "Höchstens {amount}",
+        "chooseLine": "Wählen Sie mindestens eine Position für die Gutschrift",
+        "create": "Gutschrift erstellen",
+        "description": "Eine vollständig gutgeschriebene Position ist nach Ausstellung der Gutschrift wieder abrechenbar. Bei einem Teilbetrag bleibt die Leistung abgerechnet.",
+        "full": "Vollständig",
+        "none": "Nicht gutschreiben"
+      },
+      "creditFor": "Gutschrift zu {invoiceNumber}",
+      "creditNotes": "Gutschriften",
+      "creditedInFull": "Vollständig gutgeschrieben",
+      "deduction": {
+        "advanceDeducted": "Eine Rechnung zieht diese Anzahlung ab. Stornieren Sie zuerst diese Rechnung oder entfernen Sie den Abzug aus ihrem Entwurf.",
+        "advanceMeta": "Ausgestellt am {date} · bezahlt {paid} · anderweitig abgezogen {deducted}",
+        "amountDue": "Fällig nach Anzahlungen: {amount}",
+        "amountTooHigh": "Höchstens {amount} können abgezogen werden",
+        "deduct": "Abziehen",
+        "deductAdvance": "Anzahlung abziehen",
+        "deductedAdvances": "Abgezogene Anzahlungen",
+        "deductedBy": "Abgezogen auf Rechnungen",
+        "description": "Bezahlte Anzahlungen, die derselbe Verkäufer diesem Mandanten in {currency} gestellt hat. Jeder Abzug zieht die Umsatzsteuer ab, die die Anzahlung ausgewiesen hat.",
+        "exportUnsupported": "Dieses Format kann Anzahlungsabzüge nicht abbilden. Exportieren Sie die Rechnung als ISDOC oder UBL oder laden Sie das PDF herunter.",
+        "none": "Keine bezahlte Anzahlung ist mehr abzuziehen.",
+        "refused": "Der Abzug der Anzahlung wurde abgelehnt. Prüfen Sie die Beträge sowie Verkäufer und Währung der Rechnung.",
+        "save": "Abzüge speichern",
+        "skip": "Nicht abziehen",
+        "title": "Bezahlte Anzahlungen abziehen",
+        "tooMany": "Es gibt mehr bezahlte Anzahlungen, als dieser Dialog anzeigt."
+      },
       "dueDate": "Fälligkeitsdatum",
       "editInvoice": "Rechnung bearbeiten",
       "export": {
@@ -204,6 +243,7 @@
         "exporting": "Export wird vorbereitet…",
         "isdoc": "ISDOC-E-Rechnung (ABRA Gen u. a.)",
         "ksefFa3": "KSeF-E-Rechnung FA(3) (XML)",
+        "peppolSk": "Peppol (Slowakei)",
         "spreadsheets": "Tabellen",
         "xlsx": "Rechnungen (XLSX)",
         "xlsxLines": "Rechnungspositionen (XLSX)"
@@ -212,6 +252,7 @@
       "invoiceDate": "Rechnungsdatum",
       "invoiceDetail": "Rechnungsdetails",
       "invoiceNumber": "Rechnungsnummer",
+      "issueCreditNote": "Gutschrift ausstellen",
       "lineOverrides": {
         "editedRecorded": "Bearbeitet · erfasst: {description}, {quantity} × {rate}",
         "quantity": "Menge",
@@ -220,6 +261,7 @@
       "linkedExpenses": "Verknüpfte Ausgaben",
       "linkedTimeEntries": "Verknüpfte Zeiteinträge",
       "markSent": "Als gesendet markieren",
+      "newAdvance": "Neue Anzahlungsrechnung",
       "noEntries": "Keine Einträge mit dieser Rechnung verknüpft",
       "noInvoices": "Noch keine Rechnungen",
       "paidAt": "Bezahlt am",
@@ -351,6 +393,7 @@
     },
     "rates": {
       "addRate": "Tarif hinzufügen",
+      "createRateCard": "Tarifliste erstellen",
       "createRateTable": "Tariftabelle erstellen",
       "defaultRate": "Standardtarif",
       "deleteRateTable": "Tariftabelle löschen",
@@ -358,16 +401,30 @@
       "effectiveFrom": "Gültig ab",
       "effectiveRateRequired": "Für diese Akte, diese Person und dieses Datum ist kein gültiger Stundensatz hinterlegt. Fügen Sie einen Stundensatz hinzu oder erfassen Sie die Zeit als nicht abrechenbar.",
       "effectiveTo": "Gültig bis",
+      "fallback": {
+        "client": "Diese Akte hat keine eigene Tariftabelle. Ihre Zeit wird nach der Tarifliste des Klienten ({clientCard}) bewertet.",
+        "clientAndTeam": "Diese Akte hat keine eigene Tariftabelle. Ihre Zeit wird nach der Tarifliste des Klienten ({clientCard}) bewertet, danach nach der Tarifliste des Teams ({teamCard}).",
+        "none": "Diese Akte hat keine Tariftabelle, und weder ihr Klient noch das Team hat eine Tarifliste. Erstellen Sie eine Tariftabelle, um ihre Zeit zu bewerten.",
+        "team": "Diese Akte hat keine eigene Tariftabelle. Ihre Zeit wird nach der Tarifliste des Teams ({teamCard}) bewertet."
+      },
+      "firstCardIsDefault": "Die erste Tarifliste ist die Standardliste.",
       "firstTableIsDefault": "Die erste Tariftabelle der Akte ist ihre Standardtabelle.",
       "hourlyRate": "Stundensatz",
       "logNonBillable": "Als nicht abrechenbar erfassen",
+      "manageRateCards": "Tariflisten verwalten",
+      "noRateCards": "Noch keine Tariflisten",
       "noRateEntries": "Noch keine Tarifeinträge",
       "noRateFound": "Kein Tarif konfiguriert",
       "noRateTables": "Noch keine Tariftabellen",
       "ongoing": "Laufend",
       "onlyDefaultApplies": "Tarife gelten nur aus der Standardtabelle der Akte.",
+      "onlyDefaultCardApplies": "Tarife gelten nur aus der Standard-Tarifliste.",
       "override": "Überschreiben",
       "perHour": "/Std.",
+      "rateCard": "Tarifliste",
+      "rateCardNoLongerAvailable": "Diese Tarifliste ist nicht mehr verfügbar. Gehen Sie zurück und wählen Sie eine andere Liste.",
+      "rateCardSectionDescription": "Tarife für Akten ohne eigene Tariftabelle und Abrechnungscodes, die jede Akte verwenden kann.",
+      "rateCards": "Tariflisten",
       "rateCount": "{count, plural, one {# Tarif} other {# Tarife}}",
       "rateEntries": "Tarifeinträge",
       "rateResolved": "Tarif ermittelt",
@@ -375,6 +432,11 @@
       "rateTables": "Tariftabellen",
       "rates": "Tarife",
       "setAsDefault": "Als Standard festlegen",
+      "source": {
+        "client": "Aus der Tarifliste des Klienten",
+        "matter": "Aus der Tariftabelle der Akte",
+        "organization": "Aus der Tarifliste des Teams"
+      },
       "tableNamePlaceholder": "z.B. Standard 2025"
     },
     "revertToDraft": "In Entwurf zurückversetzen",

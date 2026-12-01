@@ -24,6 +24,7 @@ import type {
   DocxBlockManifest,
   TemplateEngineRefusal,
   TemplatePlanEngine,
+  TrackedChanges,
 } from "@/api/lib/templates/house-style/folio-contract";
 import {
   formatOntoTemplate,
@@ -37,8 +38,10 @@ import {
   HOUSE_STYLE_TEMPLATE_TAG,
   type REFORMAT_NOTE_ITEM_KINDS,
   type REFORMAT_NUMBERING_MODES,
+  type REFORMAT_PARAGRAPH_ROLES,
   type REFORMAT_REFUSAL_CODES,
   type REFORMAT_TEMPLATE_HEALTH_KINDS,
+  type REFORMAT_TRACKED_CHANGES,
 } from "@/api/lib/templates/reformat-into-template-contract";
 
 type ReformatNumberingMode = (typeof REFORMAT_NUMBERING_MODES)[number];
@@ -66,9 +69,16 @@ export class ReformatRefusedError extends TaggedError("ReformatRefusedError")<{
   }
 }
 
+/** The refusal of a document whose tracked changes cannot all be kept as
+ *  tracked changes; it shares its code with the one that asks for a choice. */
+const CHANGES_NOT_KEEPABLE =
+  "The document tracks changes that cannot be kept as tracked changes (a moved passage, a changed table cell). Reformat it with the changes accepted or rejected.";
+/** The detail that tells the two refusals of that code apart. */
+export const CHANGES_NOT_KEEPABLE_REASON = "cannot_keep";
+
 const REFUSAL_MESSAGES = {
   tracked_changes:
-    "The document has tracked changes. Accept or reject them, then reformat it.",
+    "The document has tracked changes. Choose whether to keep them as tracked changes, accept them or reject them, then reformat it.",
   unsupported_content:
     "The document holds content that cannot be carried onto the template unchanged.",
   label_not_writable:
@@ -171,6 +181,9 @@ export type ReformatNote = {
   items: ReformatNoteItem[];
   itemsOmitted: number;
   templateHealth: ReformatTemplateHealth[];
+  /** Only when the caller asked for them. */
+  roleQuestions?: ReformatRoleQuestion[];
+  roleQuestionsOmitted?: number;
 };
 
 type NoteSource = FormattingNoteItem;
@@ -180,9 +193,11 @@ type NoteSource = FormattingNoteItem;
 const KNOWN_NOTE_KINDS = [
   "referenceUnlinked",
   "referenceSuspected",
+  "referenceStale",
   "labelKeptAsText",
   "labelConvertedToText",
   "roleWithoutStyle",
+  "roleUncertain",
   "articlesSetAsText",
   "pageStartNotKept",
   "pageStartMoved",
@@ -190,6 +205,12 @@ const KNOWN_NOTE_KINDS = [
   "lineBreakSpacingKept",
   "invisibleEffectsRemoved",
   "templateBlocksKept",
+  "pageMarksDropped",
+  "pageMarksKept",
+  "trackedChangesKept",
+  "trackedChangesResolved",
+  "fieldsAsText",
+  "internalLinksAsText",
 ] as const satisfies readonly NoteSource["kind"][];
 
 type KnownNoteSource = Extract<
@@ -206,8 +227,44 @@ const unreadNoteItem = (item: { kind: string }): ReformatNoteItem =>
     ? { kind: "other", reason: item.kind, blockId: item.blockId }
     : { kind: "other", reason: item.kind };
 
+/** The changes a document tracks in its text: what a view resolves and
+ *  what a kept redline carries. */
+const changesOf = ({
+  insertions,
+  deletions,
+  moves,
+  paragraphMarks,
+  tableRows,
+}: TrackedChanges): number =>
+  insertions + deletions + moves + paragraphMarks + tableRows;
+
+/**
+ * What became of the document's tracked changes when they were kept: how
+ * many are in the output, how many sat in paragraphs it does not have, and
+ * that recorded changes of formatting are not among them.
+ */
+const keptChangesItems = (
+  item: Extract<NoteSource, { kind: "trackedChangesKept" }>,
+): ReformatNoteItem[] => [
+  {
+    kind: "tracked_changes_kept",
+    count: Math.max(0, changesOf(item) - item.notCarried),
+  },
+  ...(item.notCarried > 0
+    ? [{ kind: "tracked_changes_not_carried" as const, count: item.notCarried }]
+    : []),
+  ...(item.formattingChanges > 0
+    ? [
+        {
+          kind: "formatting_changes_not_kept" as const,
+          count: item.formattingChanges,
+        },
+      ]
+    : []),
+];
+
 const noteItemOf = (
-  item: NoteSource,
+  item: Exclude<NoteSource, { kind: "trackedChangesKept" }>,
   blocks: ReadonlyMap<string, DocxBlock>,
 ): ReformatNoteItem => {
   if (!isKnownNoteSource(item)) {
@@ -238,6 +295,14 @@ const noteItemOf = (
         targetBlockId: item.suggestedBlockId,
         ...textOf(item.blockId, item.start, item.end),
       };
+    case "referenceStale":
+      return {
+        kind: "reference_stale",
+        blockId: item.blockId,
+        targetBlockId: item.targetBlockId,
+        text: item.shown,
+        reason: item.current,
+      };
     case "labelKeptAsText":
       return {
         kind: "label_kept_as_text",
@@ -264,6 +329,14 @@ const noteItemOf = (
         kind: "role_without_style",
         reason: item.role,
         count: item.blocks,
+      };
+    case "roleUncertain":
+      return {
+        kind: "role_uncertain",
+        blockId: item.blockId,
+        reason: item.alternative,
+        count: item.blocks,
+        ...textOf(item.blockId),
       };
     case "articlesSetAsText":
       return { kind: "articles_set_as_text", count: item.blocks };
@@ -302,11 +375,112 @@ const noteItemOf = (
         reason: item.region,
         count: item.blockIds.length,
       };
+    // The place is named by the first words of the paragraph that held the
+    // marks, or of the next one when that paragraph has no words.
+    case "pageMarksDropped":
+      return {
+        kind: "page_marks_dropped",
+        blockId: item.blockId,
+        count: item.marks,
+        ...(item.paragraphOmitted === true
+          ? { reason: "paragraph_omitted" }
+          : {}),
+        ...textOf(item.nearBlockId ?? item.blockId, 0, LABEL_EXCERPT_MAX),
+      };
+    case "pageMarksKept":
+      return {
+        kind: "page_marks_kept",
+        blockId: item.blockId,
+        count: item.marks,
+        reason: "signature",
+        ...textOf(item.blockId, 0, LABEL_EXCERPT_MAX),
+      };
+    case "internalLinksAsText":
+      return { kind: "internal_links_as_text", count: item.links };
+    case "trackedChangesResolved":
+      return {
+        kind: "tracked_changes_resolved",
+        reason: item.view,
+        // Accepted or rejected, a change of formatting is resolved too.
+        count: changesOf(item) + item.formattingChanges,
+      };
+    case "fieldsAsText":
+      return {
+        kind: "fields_as_text",
+        reason: item.fields
+          .map(({ kind, count }) => `${kind}:${String(count)}`)
+          .join(","),
+        count: item.fields.reduce((total, { count }) => total + count, 0),
+      };
     default: {
       item satisfies never;
       return panic("Unhandled formatting note item");
     }
   }
+};
+
+/** The note items one finding of the formatter is worded as. */
+const noteItemsOf = (
+  item: NoteSource,
+  blocks: ReadonlyMap<string, DocxBlock>,
+): ReformatNoteItem[] => {
+  if (item.kind === "trackedChangesKept") {
+    return keptChangesItems(item);
+  }
+  // One item per header or footer that kept the document's, one per kind
+  // of thing that had no place.
+  if (item.kind === "sourceHeaders") {
+    return [
+      ...item.kept.map(
+        ({ family, kind, paragraphs, section }): ReformatNoteItem => ({
+          kind: "source_header_kept",
+          reason: `${family}:${kind}${section === undefined ? "" : `:section${String(section + 1)}`}`,
+          count: paragraphs,
+        }),
+      ),
+      ...Object.entries(item.leftOut).flatMap(
+        ([reason, count]): ReformatNoteItem[] =>
+          count === 0
+            ? []
+            : [{ kind: "source_header_left_out", reason, count }],
+      ),
+      ...(item.pageNumbersTwice === undefined || item.pageNumbersTwice === 0
+        ? []
+        : [
+            {
+              kind: "source_header_page_number_twice" as const,
+              count: item.pageNumbersTwice,
+            },
+          ]),
+      ...(item.pictureOverlaps === undefined || item.pictureOverlaps === 0
+        ? []
+        : [
+            {
+              kind: "source_header_picture_overlap" as const,
+              count: item.pictureOverlaps,
+            },
+          ]),
+    ];
+  }
+  // The comments kept, and those that had no place.
+  if (item.kind === "sourceComments") {
+    return [
+      ...(item.kept === 0
+        ? []
+        : [{ kind: "comments_kept" as const, count: item.kept }]),
+      ...(item.leftOut === 0
+        ? []
+        : [{ kind: "comments_left_out" as const, count: item.leftOut }]),
+    ];
+  }
+  // One item per cell of the letterhead that still shows the sample.
+  if (item.kind === "letterheadFilled") {
+    return item.left.map((cell): ReformatNoteItem => ({
+      kind: "letterhead_sample_left",
+      reason: cell,
+    }));
+  }
+  return [noteItemOf(item, blocks)];
 };
 
 /** The template findings this layer words; a newer one passes as `other`
@@ -324,6 +498,17 @@ const templateHealthOf = (finding: {
       ? { kind: "text_drawn_as_picture", styleId: finding.styleId }
       : { kind: "text_drawn_as_picture" };
   }
+  if (finding.kind === "rolesNotRead") {
+    return { kind: "template_roles_not_read" };
+  }
+  if (finding.kind === "lastSectionNotBody") {
+    return { kind: "template_last_section_not_body" };
+  }
+  if (finding.kind === "headingStartsPage") {
+    return "styleId" in finding && typeof finding.styleId === "string"
+      ? { kind: "template_heading_starts_page", styleId: finding.styleId }
+      : { kind: "template_heading_starts_page" };
+  }
   return { kind: "other", reason: finding.kind };
 };
 
@@ -335,7 +520,54 @@ type ReformatOptions = {
   /** Take the rules' own answer where one candidate clearly leads; otherwise
    *  every open decision stays open and the plan takes the safe path. */
   acceptSuggestedDecisions: boolean;
+  /** What to do with the document's tracked changes. Left out, a document
+   *  that has any is refused by name: the choice is the caller's. */
+  trackedChanges?: (typeof REFORMAT_TRACKED_CHANGES)[number];
+  /** The caller's answers to role questions of an earlier call: a block and
+   *  one of the roles it was offered. Any other answer is ignored. */
+  roleDecisions?: readonly ReformatRoleDecision[];
+  /** Return the role questions left open, for the caller to answer in a
+   *  second call. Off by default. */
+  askRoleQuestions?: boolean;
 };
+
+type ReformatRoleDecision = {
+  blockId: string;
+  role: (typeof REFORMAT_PARAGRAPH_ROLES)[number];
+};
+
+/** A paragraph the formatter was unsure of: the roles it may take, the one
+ *  it was placed as first. */
+type ReformatRoleQuestion = {
+  blockId: string;
+  text?: string;
+  options: (typeof REFORMAT_PARAGRAPH_ROLES)[number][];
+};
+
+/** Role questions returned; the rest are counted. */
+const ROLE_QUESTIONS_MAX = 100;
+
+/**
+ * Answers the role questions the caller has decided and leaves every other
+ * item to `fallback`. An answer is still checked against the options the
+ * question offered.
+ */
+const withRoleDecisions =
+  (
+    fallback: AmbiguityResolver,
+    roleDecisions: readonly ReformatRoleDecision[],
+  ): AmbiguityResolver =>
+  async (items) => {
+    const decided = new Map(
+      roleDecisions.map(({ blockId, role }) => [blockId, role]),
+    );
+    return (await fallback(items)).map((decision) => {
+      const item = items.find(({ id }) => id === decision.id);
+      const role =
+        item?.kind === "blockRole" ? decided.get(item.blockId) : undefined;
+      return role === undefined ? decision : { id: decision.id, choice: role };
+    });
+  };
 
 /** Every open decision left open: a reference stays text, a role as read. */
 const leaveDecisionsOpen: AmbiguityResolver = async (items) =>
@@ -352,6 +584,9 @@ export const reformatDocxOntoTemplate = async ({
   template,
   numbering,
   acceptSuggestedDecisions,
+  trackedChanges,
+  roleDecisions = [],
+  askRoleQuestions = false,
 }: ReformatOptions): Promise<
   Result<{ docx: Uint8Array; note: ReformatNote }, ReformatRefusedError>
 > => {
@@ -362,10 +597,13 @@ export const reformatDocxOntoTemplate = async ({
   const recording: TemplatePlanEngine = {
     ...engine,
     analyze: async (docx, options) => {
-      // The formatter reads a document that tracks changes again in one
-      // view. Nobody chose a view here, so it is refused by name instead of
+      // The formatter reads a document that tracks changes again as the
+      // caller chose. With no choice it is refused by name instead of
       // being formatted with every change accepted.
-      if (options?.trackedChanges !== undefined) {
+      if (
+        trackedChanges === undefined &&
+        options?.trackedChanges !== undefined
+      ) {
         return Result.err(
           new TemplateEngineError({
             message: "The document has tracked changes and no view was chosen.",
@@ -385,9 +623,11 @@ export const reformatDocxOntoTemplate = async ({
     source,
     template,
     mode: NUMBERING_MODE[numbering],
-    resolveAmbiguities: acceptSuggestedDecisions
-      ? resolveAmbiguitiesByRule
-      : leaveDecisionsOpen,
+    resolveAmbiguities: withRoleDecisions(
+      acceptSuggestedDecisions ? resolveAmbiguitiesByRule : leaveDecisionsOpen,
+      roleDecisions,
+    ),
+    ...(trackedChanges === undefined ? {} : { trackedChanges }),
   });
   const read = formatted.isOk() ? formatted.value.manifest : lastRead;
   const blocks = new Map(
@@ -430,6 +670,17 @@ export const reformatDocxOntoTemplate = async ({
         })),
       );
     }
+    // Asked to keep the changes, the engine named some it cannot carry:
+    // the choice left is one of the two views.
+    if (error.reason === "tracked-changes" && trackedChanges === "keep") {
+      return Result.err(
+        new ReformatRefusedError({
+          message: CHANGES_NOT_KEEPABLE,
+          reason: "tracked_changes",
+          details: [{ reason: CHANGES_NOT_KEEPABLE_REASON }],
+        }),
+      );
+    }
     // What is left is the engine's own refusal, by its reason.
     return refuse(
       refusalCodeOf(error.reason),
@@ -440,8 +691,14 @@ export const reformatDocxOntoTemplate = async ({
   }
 
   const done: Formatted = formatted.value;
-  const { docx, note, outcome, profile } = done;
-  const items = note.items.map((item) => noteItemOf(item, blocks));
+  const { docx, note, outcome, profile, roleQuestions } = done;
+  const items = note.items.flatMap((item) => noteItemsOf(item, blocks));
+  const questions = roleQuestions.map(
+    ({ blockId, options }): ReformatRoleQuestion => {
+      const text = excerptOf(blocks.get(blockId)?.text ?? "");
+      return { blockId, ...(text === "" ? {} : { text }), options };
+    },
+  );
   return Result.ok({
     docx,
     note: {
@@ -469,6 +726,15 @@ export const reformatDocxOntoTemplate = async ({
       items: items.slice(0, NOTE_ITEMS_MAX),
       itemsOmitted: Math.max(0, items.length - NOTE_ITEMS_MAX),
       templateHealth: arrayOrEmpty(profile.health).map(templateHealthOf),
+      ...(askRoleQuestions
+        ? {
+            roleQuestions: questions.slice(0, ROLE_QUESTIONS_MAX),
+            roleQuestionsOmitted: Math.max(
+              0,
+              questions.length - ROLE_QUESTIONS_MAX,
+            ),
+          }
+        : {}),
     },
   });
 };

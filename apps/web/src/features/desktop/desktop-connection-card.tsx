@@ -185,15 +185,29 @@ export const DesktopConnectionCard = () => {
           ) : null}
         </>
       }
-      detail={t.rich(copy.detailKey, {
-        bdi: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
-        host,
-        identity,
-        version:
-          card.type === "connected" || card.type === "outdated"
-            ? card.version
-            : "",
-      })}
+      detail={
+        <>
+          {(card.type === "connected" || card.type === "outdated") &&
+          card.deviceName !== null ? (
+            <span className="block">
+              {t.rich("settings.account.desktopCardDevice", {
+                // A name the user gave the computer, in any script.
+                bdi: (chunks) => <bdi>{chunks}</bdi>,
+                device: card.deviceName,
+              })}
+            </span>
+          ) : null}
+          {t.rich(copy.detailKey, {
+            bdi: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+            host,
+            identity,
+            version:
+              card.type === "connected" || card.type === "outdated"
+                ? card.version
+                : "",
+          })}
+        </>
+      }
       tile={
         <span
           className={cn(

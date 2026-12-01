@@ -1,0 +1,245 @@
+{
+  "forms": ["written", "as-dictated"],
+  "defaultForm": "written",
+  "languages": {
+    "cs": {
+      "units": [
+        {
+          "rank": 0,
+          "written": "§",
+          "leading": "written",
+          "designator": "number",
+          "spoken": ["paragraf", "paragrafu", "paragrafe", "paragrafem"]
+        },
+        {
+          "rank": 0,
+          "written": "čl.",
+          "leading": "written",
+          "designator": "number",
+          "spoken": ["článek", "článku", "článkem"]
+        },
+        {
+          "rank": 1,
+          "written": "odst.",
+          "leading": "spoken",
+          "designator": "number",
+          "spoken": ["odstavec", "odstavce", "odstavci", "odstavcem"]
+        },
+        {
+          "rank": 2,
+          "written": "písm.",
+          "leading": "never",
+          "designator": "letter",
+          "spoken": [
+            "písmeno",
+            "písmena",
+            "písmene",
+            "písmenu",
+            "písmeně",
+            "písmenem"
+          ]
+        },
+        {
+          "rank": 3,
+          "written": null,
+          "leading": "spoken",
+          "designator": "number",
+          "spoken": ["bod", "bodu", "bodě", "bodem"]
+        }
+      ],
+      "joiners": ["a", "až", "nebo"],
+      "act": {
+        "written": "č.",
+        "spoken": ["číslo"],
+        "slash": ["lomeno"],
+        "acts": [
+          "zákon",
+          "zákona",
+          "zákonu",
+          "zákoně",
+          "zákonem",
+          "vyhláška",
+          "vyhlášky",
+          "vyhlášce",
+          "vyhlášku",
+          "vyhláškou",
+          "nařízení",
+          "nařízením",
+          "sdělení",
+          "sdělením"
+        ]
+      },
+      "collections": [
+        {
+          "written": "Sb. m. s.",
+          "spoken": [["sbírky", "mezinárodních", "smluv"]],
+          "fromYear": null,
+          "untilYear": null
+        },
+        {
+          "written": "Sb.",
+          "spoken": [
+            ["sbírky", "zákonů", "a", "mezinárodních", "smluv"],
+            ["sbírky", "zákonů"],
+            ["sbírky"]
+          ],
+          "fromYear": null,
+          "untilYear": null
+        }
+      ],
+      "numbers": {
+        "units": {
+          "jedna": 1,
+          "jeden": 1,
+          "jedno": 1,
+          "dva": 2,
+          "dvě": 2,
+          "tři": 3,
+          "čtyři": 4,
+          "pět": 5,
+          "šest": 6,
+          "sedm": 7,
+          "osm": 8,
+          "devět": 9
+        },
+        "teens": {
+          "deset": 10,
+          "jedenáct": 11,
+          "dvanáct": 12,
+          "třináct": 13,
+          "čtrnáct": 14,
+          "patnáct": 15,
+          "šestnáct": 16,
+          "sedmnáct": 17,
+          "osmnáct": 18,
+          "devatenáct": 19
+        },
+        "tens": {
+          "dvacet": 20,
+          "třicet": 30,
+          "čtyřicet": 40,
+          "padesát": 50,
+          "šedesát": 60,
+          "sedmdesát": 70,
+          "osmdesát": 80,
+          "devadesát": 90
+        },
+        "hundreds": ["sto", "stě", "sta", "set"],
+        "thousands": ["tisíc", "tisíce"],
+        "inverter": "a"
+      }
+    },
+    "sk": {
+      "units": [
+        {
+          "rank": 0,
+          "written": "§",
+          "leading": "written",
+          "designator": "number",
+          "spoken": ["paragraf", "paragrafu", "paragrafe", "paragrafom"]
+        },
+        {
+          "rank": 0,
+          "written": "čl.",
+          "leading": "written",
+          "designator": "number",
+          "spoken": ["článok", "článku", "článkom"]
+        },
+        {
+          "rank": 1,
+          "written": "ods.",
+          "leading": "spoken",
+          "designator": "number",
+          "spoken": ["odsek", "odseku", "odsekom"]
+        },
+        {
+          "rank": 2,
+          "written": "písm.",
+          "leading": "never",
+          "designator": "letter",
+          "spoken": ["písmeno", "písmena", "písmene", "písmenu", "písmenom"]
+        }
+      ],
+      "joiners": ["a", "až", "alebo"],
+      "act": {
+        "written": "č.",
+        "spoken": ["číslo"],
+        "slash": ["lomeno", "lomené"],
+        "acts": [
+          "zákon",
+          "zákona",
+          "zákonu",
+          "zákone",
+          "zákonom",
+          "vyhláška",
+          "vyhlášky",
+          "vyhláške",
+          "vyhlášku",
+          "vyhláškou",
+          "nariadenie",
+          "nariadenia",
+          "nariadení",
+          "nariadením",
+          "oznámenie",
+          "oznámenia",
+          "oznámením"
+        ]
+      },
+      "collections": [
+        {
+          "written": "Zb.",
+          "spoken": [["zbierky", "zákonov"], ["zbierky"]],
+          "fromYear": null,
+          "untilYear": 1992
+        },
+        {
+          "written": "Z. z.",
+          "spoken": [["zbierky", "zákonov"], ["zbierky"]],
+          "fromYear": 1993,
+          "untilYear": null
+        }
+      ],
+      "numbers": {
+        "units": {
+          "jeden": 1,
+          "jedna": 1,
+          "jedno": 1,
+          "dva": 2,
+          "dve": 2,
+          "tri": 3,
+          "štyri": 4,
+          "päť": 5,
+          "šesť": 6,
+          "sedem": 7,
+          "osem": 8,
+          "deväť": 9
+        },
+        "teens": {
+          "desať": 10,
+          "jedenásť": 11,
+          "dvanásť": 12,
+          "trinásť": 13,
+          "štrnásť": 14,
+          "pätnásť": 15,
+          "šestnásť": 16,
+          "sedemnásť": 17,
+          "osemnásť": 18,
+          "devätnásť": 19
+        },
+        "tens": {
+          "dvadsať": 20,
+          "tridsať": 30,
+          "štyridsať": 40,
+          "päťdesiat": 50,
+          "šesťdesiat": 60,
+          "sedemdesiat": 70,
+          "osemdesiat": 80,
+          "deväťdesiat": 90
+        },
+        "hundreds": ["sto"],
+        "thousands": ["tisíc"],
+        "inverter": null
+      }
+    }
+  }
+}

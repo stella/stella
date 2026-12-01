@@ -249,7 +249,7 @@ describe("a stopping process with hand-over off", () => {
       { type: "interrupted", reason: "owner-lost" },
     ]);
     // The ended turn's run is cancelled from its row by the gateway's sweep
-    // (`cancelRunsOfEndedChatTurns`), not by the reader.
+    // (`cancelRunsNoOneReads`), not by the reader.
     expect(turn.computer.queued.interrupts).toBe(0);
   });
 });

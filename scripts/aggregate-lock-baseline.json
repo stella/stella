@@ -1874,7 +1874,7 @@
   },
   {
     "file": "apps/api/src/lib/auth.ts",
-    "fingerprint": "af292a4848b1eee87119c9cf70e1cb6110bb553c917485b12bb3f3c0af9ed6f2",
+    "fingerprint": "357dc67c217ed8c2107bf3fbb7f6643abf7833ad43431ce9f828054c2386a9a8",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/auth.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
   },
@@ -3396,12 +3396,6 @@
     "fingerprint": "bafef3180a607f1e28266adf36a58a23fd8466b1f77c8cfeb2cafbd77dc31815",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/search/process-extraction.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/lib/sharepoint-disable-purge.ts",
-    "fingerprint": "8f251f5c50d8856c2cda79c689c28c5fc197e9bbdb2b59690e8125eb57ac9f36",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/sharepoint-disable-purge.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
   },
   {
     "file": "apps/api/src/lib/skills/install.ts",

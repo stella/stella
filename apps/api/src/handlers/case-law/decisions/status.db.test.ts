@@ -7,7 +7,10 @@ import { drizzle } from "drizzle-orm/pglite";
 import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
-import { readCaseLawCorpusStatusQuery } from "@/api/handlers/case-law/decisions/status";
+import {
+  readCaseLawCorpusStatusQuery,
+  readCaseLawSourceHealthQuery,
+} from "@/api/handlers/case-law/decisions/status";
 import { readCaseLawCourtActivityQuery } from "@/api/handlers/case-law/decisions/status-courts";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type {
@@ -313,6 +316,43 @@ test(
       addedLastDay: 0,
       addedLastWeek: 0,
       updatedAt: null,
+    });
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+/** Each source's weight in the country headline, as the status read states it. */
+const readSourceDecisions = async (
+  excludedSourceIds: readonly SafeId<"caseLawSource">[],
+) => {
+  const read = await caseLawDb(
+    async (tx) => await readCaseLawSourceHealthQuery(tx, excludedSourceIds),
+  );
+  if (read.type !== "complete") {
+    return panic("The two-source registry fits the read bound");
+  }
+  return Object.fromEntries(
+    read.rows.map(({ adapterKey, publishedDecisions }) => [
+      adapterKey,
+      publishedDecisions,
+    ]),
+  );
+};
+
+// timeout: an embedded Postgres is not fast; the file's shared budget.
+test(
+  "weighs each source by the published decisions it serves",
+  async () => {
+    // Open: five published decisions across two countries; its listing-only
+    // row is not published, so it carries no weight. Restricted: two.
+    expect(await readSourceDecisions([])).toEqual({
+      open: 5,
+      restricted: 2,
+    });
+    // A withheld source still has its row, and contributes no weight.
+    expect(await readSourceDecisions([restrictedSourceId])).toEqual({
+      open: 5,
+      restricted: 0,
     });
   },
   DB_TEST_TIMEOUT_MS,

@@ -52,12 +52,12 @@ for (const text of [
     });
     const now = 1_800_000_000_000;
     const expiresAt = now + FEEDBACK_APPROVAL_TTL_MS;
-    const secret = "sha256-parity-fixture-secret";
+    const key = new TextEncoder().encode("sha256-parity-fixture-key");
     // oxlint-disable-next-line no-raw-sha256/no-raw-sha256 -- an independent Node HMAC checks the Bun one the approval signs with
-    const signature = createHmac("sha256", secret)
+    const signature = createHmac("sha256", key)
       .update(
         [
-          "fb1",
+          "fb2",
           "user_1",
           "org_1",
           String(expiresAt),
@@ -69,11 +69,11 @@ for (const text of [
       createFeedbackApproval({
         organizationId: "org_1",
         userId: "user_1",
-        secret,
+        key,
         report,
         now,
       }),
-    ).toBe(`fb1.${String(expiresAt)}.${signature}`);
+    ).toBe(`fb2.${String(expiresAt)}.${signature}`);
   });
 
   test(`reader mark request identities retain tenant tuple order and UUID bits: ${JSON.stringify(text)}`, () => {

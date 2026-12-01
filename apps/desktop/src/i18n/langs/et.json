@@ -68,6 +68,7 @@
     "browserQuestionLater": "Otsusta hiljem",
     "browserQuestionRecordTitles": "Salvesta pealkirjad",
     "browserQuestionTitle": "Kas salvestada ka vahekaartide pealkirjad brauseris <bdi>{browser}</bdi>?",
+    "browserTitlesManaged": "Teie organisatsioon on selles arvutis brauseri vahekaartide pealkirjade salvestamise välja lülitanud. Brauseritest salvestatakse ainult rakenduse nimi.",
     "browserTitlesRecordedFromNow": "Brauseri {browser} akende pealkirju salvestatakse nüüdsest.",
     "browserTitlesWithheld": "Brauseri {browser} akende pealkirju ei salvestata.",
     "byApp": "Rakenduste kaupa",
@@ -242,6 +243,7 @@
     "newEntry": "Uus kanne",
     "nextDay": "Järgmine päev",
     "noMatters": "Toimikuid ei leitud. Proovige teist otsingut.",
+    "notAvailableHint": "Salvestamiseks lülita Tegevus sisse rakenduses stella: Seaded › Konto › Beetafunktsioonid. Selleks on vaja funktsiooni Aeg ja arveldus.",
     "openAccessibilitySettings": "Ava ligipääsetavuse seaded",
     "otherAccountHistory": "Selles seadmes on alles teiste kontode {days, plural, one {# päeva} other {# päeva}} ajalugu.",
     "outagesUnreadable": "Aegu, mil Tegevus ei saanud salvestada, ei saa kuvada.",
@@ -294,10 +296,13 @@
     "sliversNote": "Samas vahemikus ka: {apps}, ilma toimikuta",
     "stopReason": {
       "blockedByPolicy": "Teie organisatsioon lülitas välja",
+      "keychainNotAnswering": "Võtmehoidja ei vasta",
       "notAvailable": "Selle konto jaoks pole saadaval",
       "notConfirmed": "Rakendusega stella pole veel ühendust",
       "reconnectNeeded": "Vaja uuesti ühendada",
-      "signedOut": "Välja logitud"
+      "signedOut": "Välja logitud",
+      "storeKeyUnavailable": "Salvestatud tegevuse võti pole saadaval",
+      "storeUnreadable": "Salvestatud tegevust ei saa lugeda"
     },
     "stoppedNotice": "Tegevus ei saa salvestada: {reason}. Salvestatu jääb siin loetavaks; muudatused on välja lülitatud, kuni salvestamine jätkub.",
     "suggestionPieceLabel": "Soovitatud kanne: {matter}, {range}, {duration}, kokku {total}",
@@ -698,6 +703,10 @@
     "webOrigin": "Veebi päritolu"
   },
   "dictation": {
+    "citations": {
+      "description": "Tšehhi või slovaki keeles dikteeritud viited kirjutatakse nagu õigusaktides: „paragraf dva odstavec jedna písmeno a“ asemel tuleb „§ 2 odst. 1 písm. a)“.",
+      "title": "Õigusviidete vormindamine"
+    },
     "cleanup": {
       "description": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga. stella kaudu saadetakse teie organisatsiooni tehisintellekti teenusepakkujale ainult tekst, mitte heli; stella seda ei salvesta.",
       "descriptionCloud": "stella AI parandab ka tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
@@ -754,8 +763,44 @@
       "full": "Loendisse mahub kuni {limit, number} sõna. Uue lisamiseks eemaldage mõni.",
       "group": "Omad sõnad",
       "input": "Lisa sõna või nimi",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# valesti kirjutatud kuju} other {# valesti kirjutatud kuju}}",
+        "description": "Mida dikteerimine kirjutab sõna {word} asemel, näiteks sarnaselt kõlav sõna. stella asendab need pärast iga dikteerimist sõnaga {word}, ka siis, kui tehisintellektiga parandamine on sisse lülitatud. Need jäävad sellesse arvutisse.",
+        "duplicate": "See on loendis juba olemas, sõna või valesti kirjutatud kujuna.",
+        "full": "Ühel sõnal võib olla kuni {limit, number} valesti kirjutatud kuju. Uue lisamiseks eemaldage mõni.",
+        "input": "Lisa sõna {word} valesti kirjutatud kuju",
+        "invalid": "Valesti kirjutatud kujus peab olema täht või number, see ei tohi sisaldada märki | ega olla pikem kui {limit, number} märki.",
+        "title": "Sõna {word} valesti kirjutatud kujud"
+      },
       "remove": "Eemalda {word}",
-      "title": "Sõnad ja nimed, mida stella peab õigesti kirjutama"
+      "title": "Sõnad ja nimed, mida stella peab õigesti kirjutama",
+      "transfer": {
+        "added": "Uusi sõnu: {count, number}",
+        "applyFailed": "Imporditud sõnu ei õnnestunud salvestada. Proovige uuesti.",
+        "confirm": "Impordi",
+        "empty": "Failis pole ühtegi sõna.",
+        "export": "Ekspordi",
+        "exportCsv": "CSV-fail",
+        "exportText": "Tekstifail, üks sõna real",
+        "fileName": "Dikteerimise sõnad",
+        "import": "Impordi…",
+        "invalid": "Märkidega, mida sõnas olla ei saa, välja jäetud: {count, number}",
+        "listed": "Juba loendis: {count, number}",
+        "merge": "Lisa loendisse",
+        "misheardLeftOut": "Välja jäetud valesti kirjutatud kujud: {count, number}",
+        "mode": "Importimise viis",
+        "notText": "Fail ei ole tekstifail ega CSV-fail.",
+        "overLimit": "Üle {limit, number} sõna piiri, välja jäetud: {count, number}",
+        "removed": "Loendist eemaldub: {count, number}",
+        "repeated": "Failis korduvaid: {count, number}",
+        "replace": "Asenda loend",
+        "reviewTitle": "Faili {name} importimine",
+        "tooLarge": "Fail on sõnaloendi jaoks liiga suur.",
+        "tooLong": "Pikemad kui {limit, number} märki, välja jäetud: {count, number}",
+        "unavailable": "Dikteerimine pole selles arvutis saadaval.",
+        "unreadable": "Faili ei õnnestunud lugeda.",
+        "unwritable": "Loendit ei õnnestunud sellesse faili salvestada."
+      }
     },
     "description": "Hoidke all klahve {shortcut} ja rääkige. Tekst ilmub rakendusse, mida kasutate. Kõne muudetakse tekstiks selles arvutis ja seda ei salvestata.",
     "descriptionCloud": "Hoidke all klahvi {shortcut} ja rääkige. Tekst ilmub rakendusse, mida kasutate. Kõne teisendab stella AI ja stella seda ei salvesta.",
@@ -765,6 +810,7 @@
       "cloudDescription": "Heli lahkub sellest arvutist: see saadetakse teisendamiseks rakendusele stella ja stella tehisintellekti teenusepakkuja kaudu valitud mudeli pakkujale. stella seda ei salvesta.",
       "local": "Seda arvutit",
       "localDescription": "Kõne muudetakse tekstiks selles arvutis ja seda ei salvestata.",
+      "managed": "Teie organisatsioon lubab kõnet tekstiks muuta ainult selles arvutis. Heli ei lahku sellest kunagi.",
       "model": "Teisendusmudel",
       "modelWithdrawn": "Valitud mudelit enam ei pakuta. Valige mõni muu; seni transkribeeritakse dikteering selles arvutis.",
       "outsideRegion": "Väljaspool teie piirkonda",
@@ -830,13 +876,32 @@
       "unavailable": "stella ei saa selles arvutis klahvi {shortcut} jälgida. Valige teine klahv.",
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."
     },
+    "instructionPhrases": {
+      "description": "Öelge dikteerimise lõpus üks neist fraasidest ja seejärel, kuidas tekst kirjutada, näiteks „ametlikumalt“. Parandus järgib seda ainult selle dikteerimise puhul. Juhist ei kirjutata kunagi ja kui parandus on välja lülitatud, jäetakse see välja.",
+      "phrases": "Fraasid, millega juhis algab",
+      "title": "Juhis häälega"
+    },
     "keptInHistory": "Iga dikteeritud tekst salvestatakse ka selle arvuti lõikelaua ajalukku.",
+    "keyMode": {
+      "choices": {
+        "hold": "Väljas",
+        "holdOrLock": "Kaks korda vajutades"
+      },
+      "description": "Vajutage kiiresti kaks korda {shortcut}, et dikteerida ilma klahvi all hoidmata. Lõpetamiseks vajutage uuesti {shortcut}, tühistamiseks Esc.",
+      "descriptionSpace": "Vajutage kiiresti kaks korda {shortcut} või hoidke seda all ja vajutage tühikut, et dikteerida ilma klahvi all hoidmata. Lõpetamiseks vajutage uuesti {shortcut}, tühistamiseks Esc.",
+      "title": "Käed vabad"
+    },
     "language": {
       "automatic": "Automaatne",
       "automaticWith": "Automaatne ({languages})",
       "description": "Automaatne kasutab selle arvuti kuva- ja klaviatuurikeeli. Kui neid on mitu, tuntakse iga sõna ära selles keeles, milles te selle ütlete.",
       "noResults": "Keeli ei leitud",
       "title": "Dikteerimise keel"
+    },
+    "learnFromEdits": {
+      "description": "Välja lülitatud, kuni selle sisse lülitate. Kuni {seconds, number} sekundit pärast dikteerimist loeb stella dikteerimise välja uuesti, kui see on endiselt fookuses, et näha, kuidas te dikteeritud sõnu parandate. Paroolivälju ja stella aknaid ei loeta kunagi. Loetu jääb sellesse arvutisse ja unustatakse seejärel; alles jäävad ainult parandatud sõnad koos teie teiste parandustega.",
+      "managed": "Teie organisatsioon on teie muudatustest õppimise välja lülitanud.",
+      "title": "Õppimine teie muudatustest"
     },
     "learned": {
       "delete": "Kustuta, mida stella õppis",
@@ -850,6 +915,7 @@
       "working": "Muudatuse salvestamine…"
     },
     "lede": "Hoidke all klahve <key>{shortcut}</key> ja rääkige. Tekst ilmub sinna, kuhu kirjutate.",
+    "managed": "Teie organisatsioon on selles arvutis dikteerimise ja salvestiste transkribeerimise välja lülitanud.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Kontrolli mikrofoni juurdepääsu",
@@ -876,6 +942,10 @@
       "chooseModel": "Vali mudel…",
       "dismiss": "Sulge",
       "inputDevice": "Sisend: {device}",
+      "instructionBody": "Tekst sisestati ilma selleta: tehisintellekti parandus oli välja lülitatud, polnud saadaval või ei võtnud juhist vastu.",
+      "instructionTitle": "Teie suulist juhist ei rakendatud",
+      "limitBody": "Kõik, mida seni ütlesite, transkribeeriti. Jätkamiseks alustage uut dikteerimist.",
+      "limitTitle": "Dikteerimine jõudis maksimaalse pikkuseni",
       "missingBody": "Dikteerimine kasutab selle asemel seadet {device}.",
       "missingTitle": "{missing} pole ühendatud",
       "modelBody": "Valige üks jaotises Seaded → Dikteerimine. See dikteering transkribeeriti selles arvutis.",
@@ -918,9 +988,12 @@
       "title": "Rakenduse seaded"
     },
     "preview": {
+      "cancelAgain": "Sellest dikteeringust loobumiseks vajutage uuesti Esc.",
       "finishing": "Lõpetan…",
       "label": "Seni dikteeritud tekst",
-      "listening": "Kuulan…"
+      "listening": "Kuulan…",
+      "locked": "Kuulan, käed vabad…",
+      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc."
     },
     "removeFailed": "Kõnemudelit ei õnnestunud eemaldada. Proovige uuesti.",
     "removeModel": "Eemalda",
@@ -934,7 +1007,19 @@
       "description": "Esita lühike vaikne heli, kui salvestamine algab ja kui see lõpeb.",
       "title": "Helid"
     },
+    "speechBackend": {
+      "cpu": "Protsessoril",
+      "cpuAfterGpuCrash": "Protsessoril: graafikakaardil ebaõnnestus kõnemudeli käivitamine kaks korda. stella proovib seda pärast järgmist uuendust uuesti.",
+      "cpuForThisSession": "Protsessoril kuni stella taaskäivitumiseni: graafikakaardil ebaõnnestus kõnemudeli käivitamine.",
+      "gpu": "Graafikakaardil",
+      "title": "Kus kõnemudel töötab"
+    },
     "speechModel": "Kõnemudel",
+    "stopPhrases": {
+      "description": "Käed-vabad dikteerimisel öelge lõpetamiseks üks neist fraasidest ja tehke paus. Fraasi ei kirjutata.",
+      "phrases": "Dikteerimise lõpetavad fraasid",
+      "title": "Lõpetamine häälega"
+    },
     "title": "Dikteerimine",
     "transcribeRecording": {
       "description": "Muudab kuni 4 tunni pikkuse diktofonifaili, häälmärkme või koosoleku salvestise tekstiks.",
@@ -947,11 +1032,16 @@
       "off": "Räägitav keel",
       "title": "Kirjuta keeles"
     },
+    "voicePhrases": {
+      "hint": "Üks fraas rea kohta. Kui jätate välja tühjaks, kehtivad kuvatud fraasid.",
+      "saveFailed": "Fraase ei õnnestunud salvestada. Igas fraasis peab olema vähemalt 2 sõna ja 6 tähte ning kuni 60 märki ning loendis võib olla kuni 8 fraasi."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Vaigista muid helisid",
         "nothing": "Ära tee midagi",
-        "pause": "Peata Muusika ja Spotify"
+        "pause": "Peata Muusika ja Spotify",
+        "pauseMedia": "Peata, mis mängib"
       },
       "description": "Mis juhtub muude helidega, kui stella salvestab, et need teksti ei satuks. Salvestuse lõppedes taastub kõik.",
       "speakersOnly": {
@@ -1016,11 +1106,14 @@
     "unusable": "Pole kasutatav"
   },
   "notification": {
-    "activityStoppedNotAvailableBody": "Tegevus pole selle konto jaoks enam saadaval. Salvestatu jääb sellesse arvutisse.",
+    "activityStoppedKeychainBody": "Võtmehoidja ei vastanud õigel ajal. Tegevus jätkab salvestamist, kui see vastab.",
+    "activityStoppedNotAvailableBody": "Tegevus pole selle konto jaoks sisse lülitatud. Lülita see sisse rakenduses stella: Seaded › Konto › Beetafunktsioonid; selleks on vaja funktsiooni Aeg ja arveldus. Salvestatu jääb sellesse arvutisse.",
     "activityStoppedNotConfirmedBody": "Rakenduse käivitamisest saati pole rakendusega stella ühendust saadud. Tegevus jätkab salvestamist, kui ühendus tekib.",
     "activityStoppedPolicyBody": "Teie organisatsioon lülitas Tegevuse selles arvutis välja. Salvestatu jääb sellesse arvutisse.",
     "activityStoppedReconnectBody": "Salvestamise jätkamiseks ühendage uuesti oma stella konto.",
     "activityStoppedSignedOutBody": "Salvestamise jätkamiseks logige uuesti oma stella kontole sisse.",
+    "activityStoppedStoreKeyBody": "Võtmehoidja ei andnud rakendusele stella salvestatud tegevuse võtit. Avage Tegevus, et näha, mida saate teha.",
+    "activityStoppedStoreUnreadableBody": "Selles arvutis salvestatud tegevust ei saa lugeda. Avage Tegevus, et näha, mida saate teha.",
     "activityStoppedTitle": "Tegevus lõpetas salvestamise",
     "checkpointDelayedBody": "{fileName}: muudatused jäävad kohalikuks ja proovitakse automaatselt uuesti",
     "checkpointDelayedTitle": "Mustandi sünkroonimine viibib",
@@ -1099,6 +1192,7 @@
     "dictationSetup": {
       "app": {
         "body": "Tehisintellekti parandus oskab kirjutada rakenduse jaoks, kuhu dikteerite: e-kiri kõlab nagu e-kiri ja vestlussõnum nagu vestlussõnum.",
+        "instruction": "Et muuta, kuidas üks dikteerimine kirjutatakse, öelge selle lõpus „{phrase}“ ja seejärel kuidas, näiteks „ametlikumalt“.",
         "notStored": "stella ei salvesta sellest midagi.",
         "off": "Ilma paranduseta sisestatakse tekst nii, nagu see transkribeeriti, ja midagi ei lähe tehisintellekti parandusse.",
         "sentAppKind": "Talle öeldakse rakenduse liik, näiteks e-post, vestlus või dokument, mitte rakenduse nimi.",
@@ -1108,15 +1202,22 @@
         "body": "Valikuline ja välja lülitatud, kuni selle sisse lülitate. Loetakse ainult dikteerimise alustamisel ja läheb ainult tehisintellekti parandusse. stella ei salvesta sellest midagi.",
         "title": "Rohkem konteksti parandusele"
       },
+      "learning": {
+        "body": "Kui parandate dikteeritud sõna kaks korda ühtmoodi, saab stella seda edaspidi kirjutada nii, nagu teie soovite. See jääb välja lülitatuks, kuni selle siin sisse lülitate, ja saate selle igal ajal seadetes välja lülitada.",
+        "title": "Õppimine sellest, kuidas parandate"
+      },
       "microphone": {
         "body": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks.",
         "bodyMac": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks, ja Juurdepääsetavus, et ta saaks teksti sisestada.",
         "choose": "Dikteerimise mikrofon",
+        "handsFree": "Pika dikteerimise jaoks vajutage kiiresti kaks korda {shortcut} ja rääkige ilma klahvi all hoidmata. Lõpetamiseks vajutage seda uuesti.",
+        "stopPhrase": "Või öelge „{phrase}“ ja tehke paus.",
         "title": "Laske rakendusel stella end kuulda"
       },
       "screens": {
         "app": "Parandus",
         "context": "Kontekst",
+        "learning": "Muudatused",
         "microphone": "Mikrofon",
         "transcription": "Transkribeerimine",
         "words": "Sõnad"
@@ -1518,17 +1619,24 @@
     "activityPaused": "Tegevus: Peatatud · täna {hours} h",
     "activityRecording": "Tegevus: Salvestamine · täna {hours} h",
     "activityResume": "Jätka salvestamist",
-    "activityStoppedNotAvailable": "Tegevus: Seiskunud · Selle konto jaoks pole saadaval",
+    "activityStoppedKeychain": "Tegevus: Seiskunud · Võtmehoidja ei vasta",
+    "activityStoppedNotAvailable": "Tegevus: Seiskunud · Lülita sisse rakenduse stella beetafunktsioonides",
     "activityStoppedNotConfirmed": "Tegevus: Seiskunud · Rakendusega stella pole veel ühendust",
     "activityStoppedPolicy": "Tegevus: Seiskunud · Teie organisatsioon lülitas välja",
     "activityStoppedReconnect": "Tegevus: Seiskunud · Vaja uuesti ühendada",
     "activityStoppedSignedOut": "Tegevus: Seiskunud · Välja logitud",
+    "activityStoppedStoreKey": "Tegevus: Seiskunud · Salvestatud tegevuse võti pole saadaval",
+    "activityStoppedStoreUnreadable": "Tegevus: Seiskunud · Salvestatud tegevust ei saa lugeda",
     "checkForUpdates": "Kontrolli värskendusi",
     "dictation": "Dikteerimine",
+    "dictationCancel": "Tühista dikteerimine",
     "dictationFix": "Paranda viimane dikteerimine…",
     "dictationHint": "Dikteerimiseks hoidke all {key}",
+    "dictationManaged": "Dikteerimine: Teie organisatsioon lülitas välja",
     "dictationRetype": "Sisesta viimane dikteering uuesti",
     "dictationSettings": "Dikteerimise seaded…",
+    "dictationStart": "Alusta dikteerimist",
+    "dictationStop": "Lõpeta dikteerimine",
     "dictationTurnOn": "Lülita dikteerimine sisse…",
     "documentsSyncing": "{count, plural, one {1 dokument sünkroniseerub} other {{count} dokumenti sünkroniseerub}}",
     "finishEditing": "Lõpeta muutmine",

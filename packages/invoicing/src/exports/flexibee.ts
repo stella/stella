@@ -1,6 +1,10 @@
 import { Result } from "better-result";
 
-import { invalidInput, type InvoicingResult } from "../errors";
+import {
+  invalidInput,
+  type InvoiceExportResult,
+  refuseAdvanceDeductions,
+} from "../errors";
 import type { InvoiceDocumentType, InvoiceParty } from "../types";
 import {
   amountText,
@@ -129,9 +133,17 @@ const invoice = (record: InvoiceExportRecord): string => {
 /** Issued invoices, with their buyers, as one ABRA Flexi import file. */
 export const buildFlexibeeXml = (
   records: readonly InvoiceExportRecord[],
-): InvoicingResult<string> => {
+): InvoiceExportResult<string> => {
   if (records.length === 0) {
     return invalidInput("There are no issued invoices to export");
+  }
+  const deducting = refuseAdvanceDeductions({
+    records,
+    format: "flexibee",
+    formatName: "ABRA Flexi",
+  });
+  if (deducting !== null) {
+    return deducting;
   }
   const companies = new Map<string, string>();
   for (const record of records) {

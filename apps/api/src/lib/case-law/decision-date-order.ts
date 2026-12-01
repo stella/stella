@@ -47,6 +47,25 @@ export type DecisionDatePosition =
     };
 
 /** The position of a listed row. */
+/**
+ * A `decision_date` read from a raw row: the date-only text that responses and
+ * date cursors carry. Raw queries select it as `decision_date::text`, because
+ * a driver decodes a bare `date` column into a `Date` at UTC midnight (Bun SQL,
+ * and PGlite outside codec-decoded queries), which would encode a cursor no
+ * request can decode. Any other shape fails here rather than in a later page.
+ */
+export const rawDecisionDate = (value: unknown): string | null => {
+  if (value === null) {
+    return null;
+  }
+  if (isDateOnlyPaginationCursorPart(value)) {
+    return value;
+  }
+  return panic(
+    `A raw decision_date must be selected as date-only text, not ${value instanceof Date ? "a Date" : typeof value}`,
+  );
+};
+
 export const decisionDatePositionOf = ({
   decisionDate,
   id,

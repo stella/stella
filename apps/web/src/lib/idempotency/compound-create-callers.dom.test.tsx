@@ -186,7 +186,7 @@ const ComposerSubmitButton = ({
 };
 
 for (const finalizationLost of [false, true]) {
-  test(`the real invoice composer sends no replay key with lost finalization response ${finalizationLost}`, async () => {
+  test(`the real invoice composer keys only its create with lost finalization response ${finalizationLost}`, async () => {
     const requests: Request[] = [];
     globalThis.fetch = Object.assign(
       async (input: string | URL | Request, init?: RequestInit) => {
@@ -244,9 +244,10 @@ for (const finalizationLost of [false, true]) {
             `/v1/invoices/${workspaceId}/${invoiceId}/transition`,
           ],
     );
-    for (const request of requests) {
-      expect(request.headers.get("Idempotency-Key")).toBeNull();
-    }
+    // The draft create replays on a retry; finalize and read do not.
+    expect(
+      requests.map((request) => request.headers.has("Idempotency-Key")),
+    ).toEqual(!finalizationLost ? [true, false, false] : [true, false]);
     expect(await requests.at(1)?.json()).toEqual({ action: "finalize" });
   });
 }

@@ -8,6 +8,7 @@ import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 import { isRecord } from "@/api/lib/type-guards";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import { apiApp } from "@/api/server";
+import { MEASURED_REQUEST_SURFACES } from "@/api/tests/query-perf/request-surface-definition";
 
 import {
   ledgerGitEnv,
@@ -89,6 +90,7 @@ import { organizationCreateScalingScenario } from "./organization-create";
 import { organizationSlugScalingScenario } from "./organization-slug";
 import { outboundActionScalingScenarios } from "./outbound-actions";
 import { outlookClientMetadataScalingScenario } from "./outlook-client-metadata";
+import { rateCardScalingScenarios } from "./rate-cards";
 import { recordingTranscriptionsScalingScenarios } from "./recording-transcriptions";
 import { savedSearchReadScalingScenario } from "./saved-searches";
 import {
@@ -211,12 +213,20 @@ const measuredApiScenarios = [
   softLawReadScalingScenario,
   ...sharepointBrowseScalingScenarios,
   desktopDayEntriesScalingScenario,
+  ...rateCardScalingScenarios,
 ];
-const measuredApiReads = apiApp.routes
-  .filter(({ definition }) =>
-    measuredApiScenarios.some((scenario) => scenario.definition === definition),
-  )
-  .map(({ method, path: routePath }) => `${method} ${routePath}`);
+const measuredApiReads = [
+  ...apiApp.routes
+    .filter(({ definition }) =>
+      measuredApiScenarios.some(
+        (scenario) => scenario.definition === definition,
+      ),
+    )
+    .map(({ method, path: routePath }) => `${method} ${routePath}`),
+  // The request work gate measures these per request, every statement summed,
+  // at two corpus sizes (`tests/query-perf/request-work.test.ts`).
+  ...MEASURED_REQUEST_SURFACES.routes,
+];
 
 const handlerKey = ({ file, exportName }: HandlerOwner) =>
   JSON.stringify([file, exportName]);
@@ -369,7 +379,10 @@ for (const { kind, surface, ledger, measured } of [
     kind: "mcp",
     surface: mcpScalingSurface(DEFAULT_MCP_TOOL_DEFINITIONS),
     ledger: mcpLedger,
-    measured: mcpScalingScenarios.map(({ name }) => name),
+    measured: [
+      ...mcpScalingScenarios.map(({ name }) => name),
+      ...MEASURED_REQUEST_SURFACES.mcpTools,
+    ],
   },
 ]) {
   describe(`${kind} scaling census`, () => {

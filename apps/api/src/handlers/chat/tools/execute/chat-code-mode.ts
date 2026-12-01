@@ -25,6 +25,7 @@ import {
 import { listSkillMetadata } from "@stll/skills";
 import { readDocumentedChatReads } from "@stll/skills/frontmatter";
 
+import type { MentionedEntity } from "@/api/handlers/chat/mentioned-entities";
 import { corpusResourceCountries } from "@/api/handlers/chat/tools/corpus-resource-countries";
 import { scopeCorpusRead } from "@/api/handlers/chat/tools/corpus-scope";
 import { isChatScriptRead } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
@@ -51,6 +52,10 @@ import {
   buildScriptCallGuide,
   type ScriptCallCatalog,
 } from "@/api/handlers/chat/tools/execute/script-call-guide";
+import {
+  entityNameLookupOf,
+  holdReadToMentionedEntities,
+} from "@/api/handlers/chat/tools/mentioned-entity-reads";
 import {
   type ResolveCurrentChatExecutionContext,
   resolveCurrentChatRegistryContext,
@@ -481,6 +486,11 @@ type BuildChatCodeModeProps = Omit<
   scriptCallTools: () => ChatScriptCallTools;
   /** The turn's source chips; every script read is held to them. */
   sourceScopes?: readonly ChatSourceScope[] | undefined;
+  /**
+   * What the latest user message links; a script read of a same-named other
+   * item is refused (`holdReadToMentionedEntities`).
+   */
+  mentionedEntities?: readonly MentionedEntity[] | undefined;
   /** Rebuild live authority before each registry read in a delayed script. */
   resolveCurrentExecutionContext?: ResolveCurrentChatExecutionContext;
   /** Keeps the reads a chat app presents for the turn's `show_app`. */
@@ -492,6 +502,7 @@ export const buildChatCodeMode = (
 ): CreateCodeModeResult => {
   const {
     sourceScopes = [],
+    mentionedEntities = [],
     documentedReads,
     recordAppRead,
     refRegistry,
@@ -538,13 +549,24 @@ export const buildChatCodeMode = (
             refRegistry,
             recordAppRead,
             onAnswered: step.answered,
-            scopeArgs: async (args) =>
-              await scopeCorpusRead({
+            scopeArgs: async (args) => {
+              const corpusScoped = await scopeCorpusRead({
                 scopes: sourceScopes,
                 toolName,
                 args,
                 resolveCountries: corpusResourceCountries,
-              }),
+              });
+              if (Result.isError(corpusScoped)) {
+                return corpusScoped;
+              }
+              return await holdReadToMentionedEntities({
+                toolName,
+                args: corpusScoped.value,
+                mentionedEntities,
+                refRegistry,
+                entityNameOf: entityNameLookupOf(currentContext.value),
+              });
+            },
           });
         },
       }),

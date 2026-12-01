@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 
+import type { RateTableScope } from "@stll/api-contract/billing";
 import { CURRENCY_CODE_LENGTH } from "@stll/api-contract/currency-code";
 import {
   formatLocaleMinorUnitsInput,
@@ -14,10 +15,19 @@ import { Label } from "@stll/ui/label";
 import { majorUnitInput } from "@/components/billing/amount-input.logic";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { useFormattingLocale } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
+
+const RATE_SOURCE_LABEL_KEYS = {
+  matter: "billing.rates.source.matter",
+  client: "billing.rates.source.client",
+  organization: "billing.rates.source.organization",
+} as const satisfies Record<RateTableScope, TranslationKey>;
 
 type TimeEntryRateFieldsProps = {
   currency: string;
   rate: number;
+  /** Whose table priced the automatic rate; null for none or a manual rate. */
+  source: RateTableScope | null;
   override: boolean;
   draft: LocaleInputText;
   /** The manual rate cannot be read in the selected currency. */
@@ -30,6 +40,7 @@ type TimeEntryRateFieldsProps = {
 export const TimeEntryRateFields = ({
   currency,
   rate,
+  source,
   override,
   draft,
   invalid,
@@ -100,10 +111,17 @@ export const TimeEntryRateFields = ({
           )}
         </div>
       ) : (
-        <div className="text-muted-foreground text-sm">
-          {rate > 0
-            ? `${formatCurrencyAmount(rate, currency)}${t("billing.rates.perHour")}`
-            : t("billing.rates.noRateFound")}
+        <div className="flex flex-col gap-0.5">
+          <div className="text-muted-foreground text-sm tabular-nums">
+            {rate > 0
+              ? `${formatCurrencyAmount(rate, currency)}${t("billing.rates.perHour")}`
+              : t("billing.rates.noRateFound")}
+          </div>
+          {rate > 0 && source !== null && (
+            <p className="text-muted-foreground text-xs">
+              {t(RATE_SOURCE_LABEL_KEYS[source])}
+            </p>
+          )}
         </div>
       )}
     </div>
