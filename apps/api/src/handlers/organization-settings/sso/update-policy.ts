@@ -27,7 +27,9 @@ const updateOrganizationSsoPolicyHandler = createSafeRootHandler(
   async function* ({ session, body, safeDb, recordAuditEvent }) {
     const updated = await updateOrgSsoRequirement({
       organizationId: session.activeOrganizationId,
-      requirement: body.requirement,
+      ...(body.requirement !== undefined
+        ? { requirement: body.requirement }
+        : {}),
       ...(body.provisioningMode !== undefined
         ? { provisioningMode: body.provisioningMode }
         : {}),

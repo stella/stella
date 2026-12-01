@@ -198,7 +198,6 @@ describe("seat limit input", () => {
         }
         expect(
           v.safeParse(updateOrganizationSsoPolicyBodySchema, {
-            requirement: "optional",
             seatLimit: parsed.seatLimit,
           }).success,
         ).toBe(true);
@@ -213,7 +212,6 @@ describe("seat limit input", () => {
         fc.integer({ min: -10, max: ORGANIZATION_SSO_SEAT_LIMIT_MAX + 10 }),
         (seatLimit) => {
           const accepted = v.safeParse(updateOrganizationSsoPolicyBodySchema, {
-            requirement: "optional",
             seatLimit,
           }).success;
           expect(

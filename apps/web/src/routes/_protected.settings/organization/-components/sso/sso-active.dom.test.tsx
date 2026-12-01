@@ -148,7 +148,7 @@ const chooseMode = async (label: string) => {
   });
 };
 
-test("choosing how new people join saves that mode with the current requirement", async () => {
+test("choosing how new people join saves only that mode", async () => {
   const requests = serve(() =>
     Response.json({
       requirement: "optional",
@@ -166,7 +166,7 @@ test("choosing how new people join saves that mode with the current requirement"
       {
         method: "PUT",
         path: "/v1/organization-settings/sso/policy",
-        body: { requirement: "optional", provisioningMode: "jit_active" },
+        body: { provisioningMode: "jit_active" },
       },
     ]);
     expect(toast).toHaveBeenCalledWith(
