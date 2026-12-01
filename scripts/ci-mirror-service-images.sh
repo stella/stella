@@ -10,20 +10,44 @@ mkdir -p "$output"
 # An explicit inventory is a branch's pin list, mirrored before it merges.
 bun "$repo/scripts/ci-service-images.ts" --list ${inventory:+"$inventory"} > "$output/sources.tsv"
 
-# Compressed bytes of every platform image, attestations included.
+# Compressed bytes of every platform image, attestations included. Only a
+# single image or an index of images is measured: a nested index or any
+# other manifest type is refused, since its content would not be counted.
+image_types='["application/vnd.oci.image.manifest.v1+json","application/vnd.docker.distribution.manifest.v2+json"]'
+index_types='["application/vnd.oci.image.index.v1+json","application/vnd.docker.distribution.manifest.list.v2+json"]'
+# Sizes are whole numbers below 10^15 each, so no sum here can overflow.
+image_size='
+  def count: type == "number" and . >= 0 and . == floor and . < 1e15;
+  if (.mediaType as $type | $images | index($type)) == null then
+    error("unsupported manifest type: \(.mediaType)")
+  elif ((.config.size | count) and ((.layers // []) | type == "array" and length <= 512 and all(.[]; .size | count))) | not then
+    error("invalid layer sizes")
+  else
+    [.config.size, (.layers // [])[].size] | add
+  end'
+index_children='
+  if (.manifests | type) != "array" or (.manifests | length) == 0 or (.manifests | length) > 64 then
+    error("an index must list 1 to 64 images")
+  elif any(.manifests[]; (.mediaType as $type | $images | index($type)) == null or ((.digest | type) != "string") or (.digest | test("^sha256:[a-f0-9]{64}$") | not)) then
+    error("an index may list only images by digest")
+  else
+    .manifests[].digest
+  end'
 image_bytes() {
-  local reference=$1 manifest repository child total=0 size
-  manifest=$(crane manifest "$reference")
-  if jq -e 'has("manifests")' >/dev/null <<< "$manifest"; then
+  local reference=$1 manifest repository children child total=0 size
+  manifest=$(crane manifest "$reference") || return 1
+  if jq -e --argjson indexes "$index_types" '.mediaType as $type | $indexes | index($type) != null' >/dev/null <<< "$manifest"; then
     repository=${reference%@*}
     repository=${repository%:*}
-    for child in $(jq -r '.manifests[].digest' <<< "$manifest"); do
-      size=$(crane manifest "$repository@$child" | jq '[.config.size // 0, (.layers // [])[].size] | add')
-      [[ "$size" =~ ^[0-9]+$ ]] || return 1
+    children=$(jq -er --argjson images "$image_types" "$index_children" <<< "$manifest") || return 1
+    for child in $children; do
+      size=$(crane manifest "$repository@$child" | jq -er --argjson images "$image_types" "$image_size") || return 1
+      [[ "$size" =~ ^[0-9]{1,15}$ ]] || return 1
       total=$((total + size))
     done
   else
-    total=$(jq '[.config.size // 0, (.layers // [])[].size] | add' <<< "$manifest")
+    total=$(jq -er --argjson images "$image_types" "$image_size" <<< "$manifest") || return 1
+    [[ "$total" =~ ^[0-9]{1,15}$ ]] || return 1
   fi
   printf '%s\n' "$total"
 }
@@ -31,19 +55,22 @@ image_bytes() {
 if [[ -n "$inventory" ]]; then
   # An unreviewed pin list is bounded in size before anything is copied.
   max_bytes=${CI_MIRROR_MAX_NEW_BYTES:-17179869184}
+  if [[ ! "$max_bytes" =~ ^[0-9]{1,15}$ ]]; then
+    printf 'CI_MIRROR_MAX_NEW_BYTES must be a whole number of bytes\n' >&2
+    exit 1
+  fi
   total=0
   while IFS=$'\t' read -r source _; do
-    size=$(image_bytes "$source")
-    if [[ ! "$size" =~ ^[0-9]+$ ]]; then
-      printf 'Cannot measure %s\n' "$source" >&2
+    if ! size=$(image_bytes "$source"); then
+      printf '::error title=ci-mirror-refused::Cannot measure %s: only an image or an index of images with valid sizes is mirrored before review\n' "$source" >&2
       exit 1
     fi
     total=$((total + size))
+    if ((total > max_bytes)); then
+      printf '::error title=ci-mirror-refused::The new images total at least %s bytes; at most %s are mirrored before review\n' "$total" "$max_bytes" >&2
+      exit 1
+    fi
   done < "$output/sources.tsv"
-  if ((total > max_bytes)); then
-    printf '::error title=ci-mirror-refused::The new images total %s bytes; at most %s are mirrored before review\n' "$total" "$max_bytes" >&2
-    exit 1
-  fi
 fi
 
 printf 'source\treference\n' > "$output/digests.tsv"

@@ -149,7 +149,8 @@ ${condition}    steps:
       expect(
         checkWorkflowPrivilegeSource(
           file,
-          source.replace(from, () => to),
+          // The writer is the last job; admission repeats its condition.
+          `${source.slice(0, source.lastIndexOf(from))}${to}${source.slice(source.lastIndexOf(from) + from.length)}`,
         ),
         from,
       ).not.toHaveLength(0);

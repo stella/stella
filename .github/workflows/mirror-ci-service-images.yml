@@ -24,17 +24,24 @@ on:
   # CI and its merge group need it. The marker workflow runs unprivileged on
   # the pull request; this run uses main's code and reads the pull request's
   # pin list as data. Fork pull requests are skipped below.
+  #
+  # Growth: a completed pull request run publishes at most 4 new digests and
+  # 16 GiB (measured compressed, all platforms), under digest-derived tags
+  # that nothing else uses. A newer head of the same pull request cancels the
+  # older run. Until a cleanup removes digest-tagged copies main no longer
+  # pins, these copies stay: at most 4 and 16 GiB per completed run.
   workflow_run: # zizmor: ignore[dangerous-triggers] main's code runs; the pull request's pin list is read as data and each digest is checked at its source
     workflows: [Service image pin change]
     types: [requested]
 
 permissions: {}
 
+# Runs on main share one group. A pull request run gets a group of its own
+# here, so no run, a fork's included, can replace or cancel it at this level;
+# the writer job below coalesces runs per pull request after admission.
 concurrency:
-  # One group per pull request branch (from GitHub's run record):
-  # a newer head cancels the run for an older one. Runs on main never cancel.
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_run' && format('pull-request-{0}', github.event.workflow_run.head_branch) || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'workflow_run' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_run' && format('run-{0}', github.run_id) || github.ref }}
+  cancel-in-progress: false
 
 env:
   GIT_CONFIG_COUNT: "3"
@@ -46,7 +53,10 @@ env:
   GIT_CONFIG_VALUE_2: "false"
 
 jobs:
-  mirror:
+  # Admission runs without permissions or a checkout. A run it rejects (a
+  # fork's, or any event below not listed) ends here, before the writer joins
+  # a concurrency group, so it can never cancel another pull request's run.
+  admit:
     if: >-
       github.repository == 'stella/stella'
       && (github.event_name == 'schedule'
@@ -56,6 +66,59 @@ jobs:
       || (github.event_name == 'workflow_run'
       && github.event.workflow_run.event == 'pull_request'
       && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - name: Name the writer's concurrency key
+        id: key
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REPOSITORY_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::The repository id must be numeric" >&2
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" != workflow_run ]]; then
+            echo "key=$REPOSITORY_ID-main" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # GitHub's run record, not a branch name: ids cannot collide across
+          # repositories or differ only in case.
+          head=$(jq -r '.workflow_run.head_repository.id' "$GITHUB_EVENT_PATH")
+          sha=$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")
+          if [[ "$head" != "$REPOSITORY_ID" || ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Only a pull request from this repository is mirrored" >&2
+            exit 1
+          fi
+          numbers=$(jq -r --argjson id "$REPOSITORY_ID" '[.workflow_run.pull_requests[] | select(.head.repo.id == $id and .base.repo.id == $id) | .number] | unique | map(tostring) | join(" ")' "$GITHUB_EVENT_PATH")
+          if [[ "$numbers" =~ ^[0-9]+$ ]]; then
+            echo "key=$REPOSITORY_ID-pull-request-$numbers" >> "$GITHUB_OUTPUT"
+          else
+            # No single pull request: a key no other run shares.
+            echo "key=$REPOSITORY_ID-head-$sha" >> "$GITHUB_OUTPUT"
+          fi
+
+  mirror:
+    needs: admit
+    if: >-
+      github.repository == 'stella/stella'
+      && (github.event_name == 'schedule'
+      || github.event_name == 'push'
+      || (github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/main')
+      || (github.event_name == 'workflow_run'
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.head_repository.full_name == github.repository))
+    # A newer head of the same pull request cancels the older writer; runs
+    # on main share one group and never cancel.
+    concurrency:
+      group: mirror-ci-service-images-${{ needs.admit.outputs.key }}
+      cancel-in-progress: ${{ github.event_name == 'workflow_run' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -108,7 +171,13 @@ jobs:
             source_ref=refs/heads/$PINS_REF
           fi
           bash scripts/retry.sh git fetch --no-tags --depth 1 origin "$source_ref"
-          git show FETCH_HEAD:scripts/ci-service-images.json > "$RUNNER_TEMP/ci-service-images.json"
+          pins=FETCH_HEAD:scripts/ci-service-images.json
+          # A plain file within the pin list limit, checked before it is read.
+          if [[ "$(git cat-file -t "$pins")" != blob ]] || (($(git cat-file -s "$pins") > 65536)); then
+            echo "::error::scripts/ci-service-images.json must be a file of at most 64 KiB" >&2
+            exit 1
+          fi
+          git cat-file blob "$pins" > "$RUNNER_TEMP/ci-service-images.json"
           echo "inventory=$RUNNER_TEMP/ci-service-images.json" >> "$GITHUB_OUTPUT"
       - name: Authenticate to GHCR
         env:

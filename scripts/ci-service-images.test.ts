@@ -416,12 +416,25 @@ describe("CI image publishing boundary", () => {
         }),
       }),
     );
-    // A newer head of the same pull request cancels the older run; runs on
-    // main never cancel each other.
+    // No run shares a workflow-level group with a pull request run, so a
+    // fork's run cannot replace or cancel it before admission rejects it.
     expect(workflow).toHaveProperty("concurrency", {
-      group: `\${{ github.workflow }}-\${{ github.event_name == 'workflow_run' && format('pull-request-{0}', github.event.workflow_run.head_branch) || github.ref }}`,
+      group: `\${{ github.workflow }}-\${{ github.event_name == 'workflow_run' && format('run-{0}', github.run_id) || github.ref }}`,
+      "cancel-in-progress": false,
+    });
+    // Only the admitted writer coalesces, on the key admission names.
+    expect(workflow).toHaveProperty("jobs.mirror.needs", "admit");
+    expect(workflow).toHaveProperty("jobs.mirror.concurrency", {
+      group: `mirror-ci-service-images-\${{ needs.admit.outputs.key }}`,
       "cancel-in-progress": `\${{ github.event_name == 'workflow_run' }}`,
     });
+    expect(workflow).toHaveProperty("jobs.admit.permissions", {});
+    expect(JSON.stringify(record(workflow, "jobs", "admit"))).not.toContain(
+      "actions/checkout",
+    );
+    expect(record(workflow, "jobs", "admit")["if"]).toBe(
+      record(workflow, "jobs", "mirror")["if"],
+    );
     // A branch's or pull request's pins are data for main's code: dispatch
     // stays main-only, fork pull requests never run the job, and the branch
     // name or head SHA reaches the shell only through the environment.
@@ -464,6 +477,189 @@ describe("CI image publishing boundary", () => {
         run: expect.not.stringContaining("${{"),
       }),
     );
+  });
+});
+
+const record = (value: unknown, ...keys: string[]) => {
+  let current = value;
+  for (const key of keys) {
+    if (typeof current !== "object" || current === null || !(key in current)) {
+      throw new TypeError(`missing ${keys.join(".")}`);
+    }
+    current = (current as Record<string, unknown>)[key];
+  }
+  if (typeof current !== "object" || current === null) {
+    throw new TypeError(`${keys.join(".")} is not an object`);
+  }
+  return current as Record<string, unknown>;
+};
+
+describe("mirror admission", () => {
+  const workflow: unknown = Bun.YAML.parse(
+    readFileSync(
+      path.join(
+        import.meta.dir,
+        "../.github/workflows/mirror-ci-service-images.yml",
+      ),
+      "utf-8",
+    ),
+  );
+  const steps = record(workflow, "jobs", "admit")["steps"];
+  const script = Array.isArray(steps)
+    ? (steps as { id?: string; run?: string }[]).find(
+        (step) => step.id === "key",
+      )?.run
+    : undefined;
+  const sha = "a".repeat(40);
+  const pullRequest = (number: number, head = 1, base = 1) => ({
+    number,
+    head: { repo: { id: head } },
+    base: { repo: { id: base } },
+  });
+  const admit = (eventName: string, event: unknown) => {
+    if (script === undefined) {
+      throw new TypeError("admission step required");
+    }
+    const root = fixture({
+      "event.json": JSON.stringify(event),
+      output: "",
+    });
+    const result = Bun.spawnSync({
+      cmd: ["bash", "-c", script],
+      env: {
+        PATH: process.env["PATH"] ?? "",
+        EVENT_NAME: eventName,
+        REPOSITORY_ID: "1",
+        GITHUB_EVENT_PATH: path.join(root, "event.json"),
+        GITHUB_OUTPUT: path.join(root, "output"),
+      },
+    });
+    return {
+      exitCode: result.exitCode,
+      output: readFileSync(path.join(root, "output"), "utf-8"),
+    };
+  };
+  const run = (overrides: Record<string, unknown>) => ({
+    workflow_run: {
+      head_repository: { id: 1 },
+      head_sha: sha,
+      head_branch: "deps/postgres",
+      pull_requests: [pullRequest(42)],
+      ...overrides,
+    },
+  });
+
+  test("keys a pull request run on the repository id and pull request number", () => {
+    expect(admit("workflow_run", run({}))).toEqual({
+      exitCode: 0,
+      output: "key=1-pull-request-42\n",
+    });
+    // The branch name never enters the key, in any case.
+    expect(
+      admit("workflow_run", run({ head_branch: "DEPS/Postgres" })),
+    ).toEqual({ exitCode: 0, output: "key=1-pull-request-42\n" });
+  });
+
+  test("rejects a run whose head is another repository", () => {
+    const result = admit(
+      "workflow_run",
+      run({ head_repository: { id: 2 }, pull_requests: [] }),
+    );
+    expect(result.exitCode).not.toBe(0);
+    expect(result.output).toBe("");
+  });
+
+  test("gives a run without exactly one pull request a key of its own", () => {
+    for (const pullRequests of [
+      [],
+      [pullRequest(42), pullRequest(43)],
+      [pullRequest(42, 2, 1)],
+    ]) {
+      expect(
+        admit("workflow_run", run({ pull_requests: pullRequests })),
+      ).toEqual({ exitCode: 0, output: `key=1-head-${sha}\n` });
+    }
+  });
+
+  test("rejects a malformed head commit", () => {
+    expect(admit("workflow_run", run({ head_sha: "main" })).exitCode).not.toBe(
+      0,
+    );
+  });
+
+  test("puts every run on main in one group", () => {
+    expect(admit("push", {})).toEqual({ exitCode: 0, output: "key=1-main\n" });
+  });
+});
+
+describe("reading an unreviewed pin list", () => {
+  const steps = record(
+    Bun.YAML.parse(
+      readFileSync(
+        path.join(
+          import.meta.dir,
+          "../.github/workflows/mirror-ci-service-images.yml",
+        ),
+        "utf-8",
+      ),
+    ),
+    "jobs",
+    "mirror",
+  )["steps"];
+  const script = Array.isArray(steps)
+    ? (steps as { id?: string; run?: string }[]).find(
+        (step) => step.id === "pins",
+      )?.run
+    : undefined;
+  const read = (type: string, size: string) => {
+    if (script === undefined) {
+      throw new TypeError("pin list step required");
+    }
+    const root = fixture({
+      "bin/git": `#!/bin/bash
+case "$1 $2" in
+  "fetch "*) exit 0 ;;
+  "cat-file -t") printf '%s\\n' "$PIN_TYPE" ;;
+  "cat-file -s") printf '%s\\n' "$PIN_SIZE" ;;
+  "cat-file blob") printf '[]' ;;
+  *) exit 50 ;;
+esac
+`,
+      output: "",
+    });
+    chmodSync(path.join(root, "bin/git"), 0o755);
+    const result = Bun.spawnSync({
+      cmd: ["bash", "-c", script],
+      cwd: path.join(import.meta.dir, ".."),
+      env: {
+        PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+        PINS_SHA: "a".repeat(40),
+        PINS_REF: "",
+        PIN_TYPE: type,
+        PIN_SIZE: size,
+        RUNNER_TEMP: root,
+        GITHUB_OUTPUT: path.join(root, "output"),
+      },
+    });
+    return {
+      exitCode: result.exitCode,
+      written: existsSync(path.join(root, "ci-service-images.json")),
+    };
+  };
+
+  test("reads a file of at most 64 KiB", () => {
+    expect(read("blob", "65536")).toEqual({ exitCode: 0, written: true });
+  });
+
+  test("refuses another object type or a larger file before reading it", () => {
+    for (const [type, size] of [
+      ["tree", "10"],
+      ["blob", "65537"],
+    ]) {
+      const result = read(type ?? "", size ?? "");
+      expect(result.exitCode, type).not.toBe(0);
+      expect(result.written, type).toBe(false);
+    }
   });
 });
 
@@ -835,9 +1031,18 @@ esac
   };
 };
 
-const runUnreviewedMirror = (maxBytes: string, childSize = "700") => {
+const OCI_INDEX = "application/vnd.oci.image.index.v1+json";
+const OCI_IMAGE = "application/vnd.oci.image.manifest.v1+json";
+
+type RegistryShape = {
+  maxBytes: string;
+  top?: unknown;
+  child?: unknown;
+};
+
+const runUnreviewedMirror = ({ maxBytes, top, child }: RegistryShape) => {
   const digest = `sha256:${"d".repeat(64)}`;
-  const child = `sha256:${"e".repeat(64)}`;
+  const childDigest = `sha256:${"e".repeat(64)}`;
   const source = `docker.io/library/postgres:19@${digest}`;
   const root = fixture({
     "bin/bun": `#!/bin/bash
@@ -850,8 +1055,8 @@ printf '\\n' >> "$MIRROR_COMMAND_LOG"
 case "$1" in
   manifest)
     case "$2" in
-      ${source}) printf '{"manifests":[{"digest":"${child}"},{"digest":"${child}"}]}' ;;
-      docker.io/library/postgres@${child}) printf '{"config":{"size":100},"layers":[{"size":${childSize}}]}' ;;
+      ${source}) cat "$MIRROR_ROOT/top.json" ;;
+      docker.io/library/postgres@${childDigest}) cat "$MIRROR_ROOT/child.json" ;;
       *) exit 40 ;;
     esac
     ;;
@@ -860,6 +1065,22 @@ case "$1" in
   *) exit 41 ;;
 esac
 `,
+    "top.json": JSON.stringify(
+      top ?? {
+        mediaType: OCI_INDEX,
+        manifests: [
+          { mediaType: OCI_IMAGE, digest: childDigest },
+          { mediaType: OCI_IMAGE, digest: childDigest },
+        ],
+      },
+    ),
+    "child.json": JSON.stringify(
+      child ?? {
+        mediaType: OCI_IMAGE,
+        config: { size: 100 },
+        layers: [{ size: 700 }],
+      },
+    ),
     "inventory.json": "[]",
     "summary.md": "",
   });
@@ -878,6 +1099,7 @@ esac
       ...process.env,
       PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
       MIRROR_COMMAND_LOG: log,
+      MIRROR_ROOT: root,
       CI_MIRROR_MAX_NEW_BYTES: maxBytes,
       GITHUB_STEP_SUMMARY: path.join(root, "summary.md"),
     },
@@ -889,15 +1111,19 @@ esac
   return {
     exitCode: result.exitCode,
     stderr: result.stderr.toString(),
+    copied: commands.some((command) => command.at(0) === "copy"),
     commands,
     digest,
+    childDigest,
     root,
   };
 };
 
 describe("unreviewed registry copies", () => {
   test("publish under a tag derived from the digest, never the shared tag", () => {
-    const { exitCode, commands, digest, root } = runUnreviewedMirror("1600");
+    const { exitCode, commands, digest, root } = runUnreviewedMirror({
+      maxBytes: "1600",
+    });
     expect(exitCode).toBe(0);
     expect(commands.at(0)?.join("\t")).toEndWith(
       ` --list ${path.join(root, "inventory.json")}`,
@@ -909,18 +1135,109 @@ describe("unreviewed registry copies", () => {
     expect(JSON.stringify(commands)).not.toContain("ci-mirror/postgres:19");
   });
 
-  test("refuse images above the size limit before copying anything", () => {
-    const { exitCode, stderr, commands } = runUnreviewedMirror("1599");
-    expect(exitCode).not.toBe(0);
-    expect(stderr).toContain("::error title=ci-mirror-refused::");
-    expect(stderr).toContain("1600 bytes");
-    expect(commands.some((command) => command.at(0) === "copy")).toBe(false);
+  test("measure a single image as well as an index", () => {
+    const single = runUnreviewedMirror({
+      maxBytes: "800",
+      top: {
+        mediaType: OCI_IMAGE,
+        config: { size: 100 },
+        layers: [{ size: 700 }],
+      },
+    });
+    expect(single.exitCode).toBe(0);
+    expect(single.copied).toBe(true);
   });
 
-  test("refuse an image whose size cannot be read", () => {
-    const { exitCode, commands } = runUnreviewedMirror("999999", '"x"');
+  test("refuse images above the size limit before copying anything", () => {
+    const { exitCode, stderr, copied } = runUnreviewedMirror({
+      maxBytes: "1599",
+    });
     expect(exitCode).not.toBe(0);
-    expect(commands.some((command) => command.at(0) === "copy")).toBe(false);
+    expect(stderr).toContain("::error title=ci-mirror-refused::");
+    expect(stderr).toContain("at most 1599");
+    expect(copied).toBe(false);
+  });
+
+  test("refuse a manifest whose content could escape the measurement", () => {
+    const image = (layers: unknown, config?: unknown) => ({
+      mediaType: OCI_IMAGE,
+      config: config === undefined ? { size: 1 } : config,
+      layers,
+    });
+    const index = (manifests: unknown, mediaType: unknown = OCI_INDEX) => ({
+      mediaType,
+      manifests,
+    });
+    const childDigest = `sha256:${"e".repeat(64)}`;
+    const cases: [string, RegistryShape][] = [
+      // A child index has no layers of its own and would count as zero.
+      [
+        "nested index",
+        {
+          maxBytes: "999999",
+          top: index([{ mediaType: OCI_INDEX, digest: childDigest }]),
+        },
+      ],
+      [
+        "child that is an index",
+        { maxBytes: "999999", child: index([], OCI_INDEX) },
+      ],
+      [
+        "unknown top type",
+        { maxBytes: "999999", top: { mediaType: "application/x-unknown" } },
+      ],
+      ["missing top type", { maxBytes: "999999", top: { manifests: [] } }],
+      [
+        "unknown child type",
+        {
+          maxBytes: "999999",
+          top: index([
+            { mediaType: "application/x-unknown", digest: childDigest },
+          ]),
+        },
+      ],
+      ["empty index", { maxBytes: "999999", top: index([]) }],
+      [
+        "too many images",
+        {
+          maxBytes: "999999",
+          top: index(
+            Array.from({ length: 65 }, () => ({
+              mediaType: OCI_IMAGE,
+              digest: childDigest,
+            })),
+          ),
+        },
+      ],
+      [
+        "malformed child digest",
+        {
+          maxBytes: "999999",
+          top: index([{ mediaType: OCI_IMAGE, digest: "sha256:../x" }]),
+        },
+      ],
+      ["text size", { maxBytes: "999999", child: image([{ size: "700" }]) }],
+      ["negative size", { maxBytes: "999999", child: image([{ size: -700 }]) }],
+      [
+        "fractional size",
+        { maxBytes: "999999", child: image([{ size: 0.5 }]) },
+      ],
+      ["huge size", { maxBytes: "999999", child: image([{ size: 1e16 }]) }],
+      ["missing config", { maxBytes: "999999", child: image([], null) }],
+      [
+        "too many layers",
+        {
+          maxBytes: "999999",
+          child: image(Array.from({ length: 513 }, () => ({ size: 1 }))),
+        },
+      ],
+      ["invalid limit", { maxBytes: "lots" }],
+    ];
+    for (const [label, shape] of cases) {
+      const { exitCode, copied } = runUnreviewedMirror(shape);
+      expect(exitCode, label).not.toBe(0);
+      expect(copied, label).toBe(false);
+    }
   });
 });
 
