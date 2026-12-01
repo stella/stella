@@ -122,8 +122,12 @@ const fieldValue = (evidence: SegmentEvidence, field: MatterRuleField) => {
 
 /** A site rule takes a bare host. URL canonicalization handles IDNs and IPs. */
 export const normalizeRuleHost = (value: string): string | null => {
-  const host = value.trim().replace(/\.+$/u, "");
-  if (!/^(?:[\p{L}\p{M}\p{N}._-]+|\[[\da-f:.]+\])$/iu.test(host)) {
+  const input = value.trim();
+  const host = input.endsWith(".") ? input.slice(0, -1) : input;
+  if (
+    host.endsWith(".") ||
+    !/^(?:[\p{L}\p{M}\p{N}._-]+|\[[\da-f:.]+\])$/iu.test(host)
+  ) {
     return null;
   }
   return URL.parse(`https://${host}/`)?.hostname ?? null;
@@ -135,8 +139,12 @@ const ruleValue = ({ field, value }: Pick<MatterRule, "field" | "value">) => {
       return normalizeRuleHost(value);
     case "documentPath":
       return normalizedPath(value);
-    default:
+    case "app":
+    case "title":
       return normalized(value);
+    default:
+      field satisfies never;
+      return panic("Unknown matter rule field");
   }
 };
 
