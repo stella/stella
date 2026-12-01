@@ -51,20 +51,11 @@ describe("KanbanVirtualCell", () => {
     expect(cell).not.toContain("--kanban-cell-accent");
   });
 
-  test("layers a faint accent tint on the resting surface", () => {
-    const cell = renderCell({ accent: "blue" });
-
-    expect(cell).toContain('data-kanban-cell-accent="true"');
-    expect(cell).toContain("--kanban-cell-accent:var(--option-blue)");
-    expect(cell).toContain(
-      "background-color:color-mix(in srgb, var(--kanban-cell-accent) 12%, var(--background))",
-    );
-    // The resting tint never reaches for a ring or the generic highlight.
-    expect(cell).not.toContain("box-shadow");
-    expect(cell).not.toContain("ring-primary/50");
+  test("renders an accented cell on the neutral surface at rest", () => {
+    expect(renderCell({ accent: "blue" })).toBe(renderCell());
   });
 
-  test("strengthens the accent into an active wash and ring while a card is over the cell", () => {
+  test("uses the accent for the active wash and ring while a card is over the cell", () => {
     const cell = renderCell({ accent: "blue", active: true });
 
     expect(cell).toContain('data-kanban-cell-accent="true"');
@@ -124,15 +115,16 @@ describe("KanbanVirtualCell footer placement", () => {
     expect(markup.indexOf("Add card")).toBeLessThan(rowsAt(markup));
   });
 
-  test("repaints an accented cell's own surface behind the pinned action", () => {
+  test("repaints the active wash behind the pinned action", () => {
     const markup = renderMarkup({
       accent: "blue",
+      active: true,
       footer: action,
       footerPlacement: "sticky-start",
     });
 
     expect(readCell(markup)).toContain(
-      "--kanban-cell-surface:color-mix(in srgb, var(--kanban-cell-accent) 12%, var(--background))",
+      "--kanban-cell-surface:color-mix(in srgb, var(--kanban-cell-accent) 22%, var(--background))",
     );
     // The accent wash replaces the neutral surface over the opaque base.
     const { surface } = readPinned(markup);

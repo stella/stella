@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import type { Edge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/types";
 import { useTranslations } from "use-intl";
 
+import { isClosedTaskStatus } from "@stll/api-contract/entity-options";
 import { Button } from "@stll/ui/button";
 import { GripVerticalIcon, Rows3Icon } from "@stll/ui/icons";
 import {
@@ -117,6 +118,7 @@ export const KanbanSubgroupBoard = ({
           canCreateTask={
             cell.coordinate.column.type === "group" &&
             cell.coordinate.column.group.value !== null &&
+            !isClosedTaskStatus(cell.coordinate.column.group.value) &&
             canCreateTaskInLane(laneValue)
           }
           canMoveCards={canMoveCards}
@@ -339,18 +341,10 @@ const WorkspaceKanbanColumnHeading = ({
   return (
     <div
       className={cn(
-        "group/column relative w-full rounded-lg transition-opacity",
-        !column.colorBg && "bg-muted/50",
+        "group/column bg-muted/20 relative w-full rounded-lg transition-opacity",
         isDragging && "opacity-40",
       )}
       ref={headingRef}
-      style={
-        column.colorBg
-          ? {
-              backgroundColor: `color-mix(in srgb, ${column.colorBg} 50%, transparent)`,
-            }
-          : undefined
-      }
     >
       {closestEdge && !isDragging && (
         <div
