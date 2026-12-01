@@ -19,9 +19,10 @@ describe("no-public-site-literal", () => {
       `export const d = \`see https://stll.app) for \${topic}\`;`,
       'export const e = "http://stll.app?x=1";',
       'export const F = () => <a href="https://stll.app#top">stella</a>;',
+      "export const g = `https://\\u0073tll.app/terms/`;",
     ].join("\n");
     expect(await lint(source, "apps/web/src/a.tsx")).toEqual([
-      1, 2, 3, 4, 5, 6,
+      1, 2, 3, 4, 5, 6, 7,
     ]);
   });
 
@@ -62,8 +63,9 @@ describe("no-raw-in-app-href", () => {
       'export const B = () => <a href={"/workspaces"}>x</a>;',
       `export const C = () => <a href={\`/workspaces/\${id}\`}>x</a>;`,
       'export const D = () => <a href="https://example.org" href="/x">x</a>;',
+      "export const E = () => <a href={`\\u002fsettings`}>x</a>;",
     ].join("\n");
-    expect(await lint(source)).toEqual([1, 2, 3, 4]);
+    expect(await lint(source)).toEqual([1, 2, 3, 4, 5]);
   });
 
   test("accepts typed links, other origins, fragments and dynamic values", async () => {
@@ -76,6 +78,7 @@ describe("no-raw-in-app-href", () => {
       "export const F = () => <a href={href}>x</a>;",
       `export const G = () => <a href={\`\${origin}/x\`}>x</a>;`,
       'export const H = () => <a href="mailto:a@example.org">x</a>;',
+      'export const I = () => <Navigation.a href="/settings">x</Navigation.a>;',
     ].join("\n");
     expect(await lint(source)).toEqual([]);
   });

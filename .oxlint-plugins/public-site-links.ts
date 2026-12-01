@@ -1,6 +1,6 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
-import { filenameForContext, jsxName } from "./utils.ts";
+import { filenameForContext } from "./utils.ts";
 
 // The one module that may spell a public-site address; a test proves each of
 // its paths against the pages the landing build emits.
@@ -12,6 +12,12 @@ const PUBLIC_SITE_URL = /https?:\/\/(?:www\.)?stll\.app(?![\w-]|\.\w)/iu;
 // One leading slash: `//host` is protocol-relative and `/\host` reaches
 // another host in browsers, so neither is an in-app path.
 const IN_APP_PATH = /^\/(?![/\\])/u;
+
+// A template's decoded text, so `\u0073tll.app` reads as `stll.app`; an
+// invalid escape has no cooked value and is checked as written.
+const templateText = (quasi: {
+  value: { raw: string; cooked?: string | null };
+}): string => quasi.value.cooked ?? quasi.value.raw;
 
 export default eslintCompatPlugin({
   meta: { name: "public-site-links" },
@@ -39,7 +45,9 @@ export default eslintCompatPlugin({
           },
           TemplateLiteral(node) {
             if (
-              node.quasis.some((quasi) => PUBLIC_SITE_URL.test(quasi.value.raw))
+              node.quasis.some((quasi) =>
+                PUBLIC_SITE_URL.test(templateText(quasi)),
+              )
             ) {
               context.report({ node, messageId: "literal" });
             }
@@ -58,7 +66,9 @@ export default eslintCompatPlugin({
       createOnce(context) {
         return {
           JSXOpeningElement(node) {
-            if (jsxName(node.name) !== "a") {
+            // Only the native anchor: `<Navigation.a>` is a component that
+            // may type its own navigation.
+            if (node.name.type !== "JSXIdentifier" || node.name.name !== "a") {
               return;
             }
             const href = node.attributes.findLast(
@@ -74,13 +84,17 @@ export default eslintCompatPlugin({
               href.value?.type === "JSXExpressionContainer"
                 ? href.value.expression
                 : href.value;
+            const head =
+              expression?.type === "TemplateLiteral"
+                ? expression.quasis.at(0)
+                : undefined;
             const text =
               expression?.type === "Literal" &&
               typeof expression.value === "string"
                 ? expression.value
-                : expression?.type === "TemplateLiteral"
-                  ? expression.quasis.at(0)?.value.raw
-                  : undefined;
+                : head === undefined
+                  ? undefined
+                  : templateText(head);
             if (text !== undefined && IN_APP_PATH.test(text)) {
               context.report({ node: href, messageId: "inAppHref" });
             }
