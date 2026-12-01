@@ -90,6 +90,8 @@ type PageAnswer = {
   setsCookie?: boolean;
   /** The body fails after its first chunk. */
   cutsBody?: boolean;
+  /** The answer has no body at all, as a bare redirect. */
+  noBody?: boolean;
 };
 const PAGE_HTML = "<html><body><main>Statute</main></body></html>";
 // How the current test's pages answer; each test starts with a private page.
@@ -97,13 +99,19 @@ let pageAnswer: PageAnswer = { status: 200, headers: {} };
 
 const renderPage = async (request: Request): Promise<Response> => {
   const done = Promise.withResolvers<Response>();
-  const { status, headers, setsCookie = false, cutsBody = false } = pageAnswer;
+  const {
+    status,
+    headers,
+    setsCookie = false,
+    cutsBody = false,
+    noBody = false,
+  } = pageAnswer;
   const renderIndex = pages.length;
   pages.push({
     request,
     finish: () =>
       done.resolve(
-        new Response(cutsBody ? cutBody() : PAGE_HTML, {
+        new Response(pageBody({ cutsBody, noBody }), {
           status,
           headers: {
             "Content-Type": "text/html; charset=utf-8",
@@ -127,6 +135,19 @@ const cutBody = () =>
       controller.error(new Error("render broke mid-document"));
     },
   });
+
+const pageBody = ({
+  cutsBody,
+  noBody,
+}: {
+  cutsBody: boolean;
+  noBody: boolean;
+}): BodyInit | null => {
+  if (noBody) {
+    return null;
+  }
+  return cutsBody ? cutBody() : PAGE_HTML;
+};
 
 type RenderCallback = typeof defaultStreamHandler;
 let renderThroughCallback:
@@ -773,15 +794,23 @@ describe("one render for a burst of identical anonymous documents", () => {
     await settleEverything(burst);
   });
 
-  test("a 404 or a redirect reaches every waiter as it is, but never answers a later request", async () => {
-    for (const answer of [
-      { ...sharedPage, status: 404 },
+  test("rule: an allowlisted redirect or client error reaches concurrent waiters as it is and is never kept, though marked private", async () => {
+    const moved = "/law/svk/statutes/fixture-moved";
+    const answers: PageAnswer[] = [
       {
         ...sharedPage,
-        status: 302,
-        headers: { Location: "/law/svk/statutes/fixture-moved" },
+        status: 301,
+        headers: { Location: moved },
+        noBody: true,
       },
-    ]) {
+      ...[302, 303, 307, 308].map((status) => ({
+        ...sharedPage,
+        status,
+        headers: { Location: moved },
+      })),
+      ...[400, 404, 410].map((status) => ({ ...sharedPage, status })),
+    ];
+    for (const answer of answers) {
       const { clock, serverFetch, settleEverything, singleFlight } = setup({
         flights: sharing(),
         page: answer,
@@ -794,15 +823,23 @@ describe("one render for a burst of identical anonymous documents", () => {
       pages[0]?.finish();
       const answered = await Promise.all(burst);
       expect(pages).toHaveLength(1);
+      const bodies = await Promise.all(
+        answered.map(async (response) => await response.text()),
+      );
       for (const response of answered) {
         expect(response.status).toBe(answer.status);
+        // The server's policy marks it private; it still reaches the waiters.
+        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
         expect(response.headers.get("Location")).toBe(
           answer.headers["Location"] ?? null,
         );
         expect(response.headers.get("Set-Cookie")).toBeNull();
       }
+      expect(new Set(bodies)).toEqual(
+        new Set([answer.noBody === true ? "" : PAGE_HTML]),
+      );
       expect(singleFlight.state().tailDocuments).toBe(0);
-      // A later request renders again: only a complete 200 is kept.
+      // Never kept: a later request renders again.
       clock.advance(1);
       const later = serverFetch(anonymousDocument(STATUTE));
       await flush();
@@ -811,7 +848,62 @@ describe("one render for a burst of identical anonymous documents", () => {
     }
   });
 
-  test("a status that is not a 200, redirect or 404 is not shared: its waiters are refused", async () => {
+  test("rule: a 2xx is shared only when a shared cache may store it, so a private, no-store 200 and a 206 refuse their waiters", async () => {
+    const answers: PageAnswer[] = [
+      {
+        status: 200,
+        headers: { [SSR_CACHE_CLASS_HEADER]: "private-no-store" },
+      },
+      {
+        status: 206,
+        headers: { [SSR_CACHE_CLASS_HEADER]: "public-indexable" },
+      },
+    ];
+    for (const answer of answers) {
+      const { serverFetch, settleEverything, singleFlight } = setup({
+        flights: sharing(),
+        page: answer,
+      });
+      const burst = Array.from(
+        { length: 3 },
+        async () => await serverFetch(anonymousDocument(STATUTE)),
+      );
+      await flush();
+      pages[0]?.finish();
+      const [leader, ...waiters] = await Promise.all(burst);
+      expect(pages).toHaveLength(1);
+      expect(leader?.status).toBe(answer.status);
+      for (const response of waiters) {
+        expectRefused(response);
+      }
+      expect(singleFlight.state().tailDocuments).toBe(0);
+      await settleEverything(burst);
+    }
+  });
+
+  test("rule: a status outside the allowlist refuses its waiters (304, 412, 416 answer the request's own headers; 429 is a refusal; 499 is about the leader's connection)", async () => {
+    for (const status of [304, 412, 416, 429, 499]) {
+      const { serverFetch, settleEverything } = setup({
+        flights: sharing(),
+        page: { ...sharedPage, status, noBody: status === 304 },
+      });
+      const burst = Array.from(
+        { length: 3 },
+        async () => await serverFetch(anonymousDocument(STATUTE)),
+      );
+      await flush();
+      pages[0]?.finish();
+      const [leader, ...waiters] = await Promise.all(burst);
+      expect(pages).toHaveLength(1);
+      expect(leader?.status).toBe(status);
+      for (const response of waiters) {
+        expectRefused(response);
+      }
+      await settleEverything(burst);
+    }
+  });
+
+  test("rule: a failure status refuses its waiters", async () => {
     const { serverFetch, settleEverything } = setup({
       flights: sharing(),
       page: { ...sharedPage, status: 500 },

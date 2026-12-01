@@ -49,6 +49,32 @@ export const isSsoCallbackErrorCode = (
 ): value is SsoCallbackErrorCode => SSO_CALLBACK_ERROR_CODE_SET.has(value);
 
 /** Whether an organization requires SSO for member access. */
+/**
+ * Where the web's SSO sign-in asks the identity provider's callback to send
+ * the browser: the sign-in's destination on success; on failure, back to
+ * this provider's sign-in with that destination kept, the callback appending
+ * its error code. A destination that is not a same-origin path lands on the
+ * home page.
+ */
+export const ssoSignInReturnUrls = ({
+  origin,
+  providerId,
+  redirectTo,
+}: {
+  origin: string;
+  providerId: string;
+  redirectTo: string;
+}): { callbackURL: string; errorCallbackURL: string } => {
+  const target = redirectTo.startsWith("/") ? redirectTo : "/";
+  const errorUrl = new URL("/auth", origin);
+  errorUrl.searchParams.set("sso", providerId);
+  errorUrl.searchParams.set("redirectTo", target);
+  return {
+    callbackURL: `${origin}${target}`,
+    errorCallbackURL: errorUrl.toString(),
+  };
+};
+
 export const ORGANIZATION_SSO_POLICY_REQUIREMENTS = [
   "optional",
   "required",

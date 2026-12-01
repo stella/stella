@@ -55,12 +55,10 @@ const timeWith = (
     resolve: 0,
     scanAndFacets: scanAndFacetsMs,
     pageRows: 0,
-    alternates: 0,
-    pageWords: 0,
+    pageDetails: 0,
     postScan: 0,
   },
-  countsMs: 0,
-  topUpMs: 0,
+  arms: { alternatesMs: 0, pageWordsMs: 0, countsMs: 0, topUpMs: 0 },
   admissionWaitMs: 0,
   unattributedMs,
 });
@@ -110,6 +108,7 @@ describe("the completed-search record", () => {
   const searchEvent = {
     candidatesHydrated: 42,
     candidatesShared: 5,
+    termCountsShared: 0,
     country: "cz" as string | undefined,
     db: {
       reads: 6,
@@ -199,7 +198,7 @@ describe("the completed-search record", () => {
             nowMs += 20;
             return await Promise.resolve("resolved");
           });
-          const end = trace.stages.begin(CASE_LAW_SEARCH_STAGE.pageWords);
+          const end = trace.stages.begin(CASE_LAW_SEARCH_STAGE.pageDetails);
           seen.push(caseLawSearchStageInContext());
           nowMs += 15;
           end();
@@ -215,7 +214,7 @@ describe("the completed-search record", () => {
         undefined,
         "unstaged",
         CASE_LAW_SEARCH_STAGE.resolve,
-        CASE_LAW_SEARCH_STAGE.pageWords,
+        CASE_LAW_SEARCH_STAGE.pageDetails,
         "unstaged",
       ]);
       expect(recording.records.at(0)?.attributes).toMatchObject({
@@ -228,8 +227,9 @@ describe("the completed-search record", () => {
         resolveMs: 20,
         scanAndFacetsMs: 0,
         pageRowsMs: 0,
+        pageDetailsMs: 15,
         alternatesMs: 0,
-        pageWordsMs: 15,
+        pageWordsMs: 0,
         postScanMs: 0,
         unattributedMs: 30,
         totalMs: 65,
@@ -341,6 +341,7 @@ describe("the completed-search record", () => {
       passagesScanned: 300,
       candidatesHydrated: 42,
       candidatesShared: 5,
+      termCountsShared: 0,
       pageRowsRead: 20,
       hitsReturned: 20,
       indexMs: 89,
@@ -355,6 +356,7 @@ describe("the completed-search record", () => {
       identityMs: 0,
       resolveMs: 0,
       pageRowsMs: 0,
+      pageDetailsMs: 0,
       alternatesMs: 0,
       pageWordsMs: 0,
       postScanMs: 0,
@@ -687,6 +689,7 @@ describe("the search-call record", () => {
     reportCaseLawSearchCompleted({
       candidatesHydrated: 1,
       candidatesShared: 0,
+      termCountsShared: 0,
       country: "CZE",
       db: {
         reads: 0,

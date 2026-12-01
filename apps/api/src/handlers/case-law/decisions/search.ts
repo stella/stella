@@ -76,6 +76,7 @@ import {
 } from "@/api/handlers/case-law/decisions/search-interpretation";
 import type { searchDecisionsBodySchema } from "@/api/handlers/case-law/decisions/search-schema";
 import {
+  beginPageDetails,
   CASE_LAW_SEARCH_DB_READ,
   CASE_LAW_SEARCH_STAGE,
   caseLawSearchTimeAccount,
@@ -3747,6 +3748,14 @@ export const searchCorpusIndexDecisions = async (
   const servable: ServableCaseLawCopies = new Map();
   // Candidates whose copy a sibling phrasing's read answered.
   let candidatesShared = 0;
+  // Term decision counts a sibling phrasing's read answered.
+  let termCountsShared = 0;
+  const sharedTermCounts = {
+    shared: callScope.termDecisionCounts,
+    onShared: (counts: number) => {
+      termCountsShared += counts;
+    },
+  };
   const namedHydrated: HydratedDecisionRows = new Map();
   let pageRowsRead = 0;
   // The concurrent phase's two numbers, zero until it runs: a request answered
@@ -3770,6 +3779,7 @@ export const searchCorpusIndexDecisions = async (
     reportCaseLawSearchCompleted({
       candidatesHydrated: hydrated.size + namedHydrated.size,
       candidatesShared,
+      termCountsShared,
       hitDispositions: hitDispositions.snapshot(),
       country: body.country,
       db: dbTimer.timing(),
@@ -3948,7 +3958,7 @@ export const searchCorpusIndexDecisions = async (
         // lint rule enforces so no search path can drop it.
         const identityAlternatesStartedAt = performance.now();
         const endIdentityAlternates = stages.begin(
-          CASE_LAW_SEARCH_STAGE.alternates,
+          CASE_LAW_SEARCH_STAGE.pageDetails,
         );
         const identityAlternates =
           await readPublicDecisionLanguageAlternatesByGroup({
@@ -3956,9 +3966,11 @@ export const searchCorpusIndexDecisions = async (
             languageGroupKeys: languageGroupKeysOf(identityPage, byId),
           });
         endIdentityAlternates();
+        trace.arms.alternatesMs =
+          performance.now() - identityAlternatesStartedAt;
         dbTimer.record(
           CASE_LAW_SEARCH_DB_READ.alternates,
-          performance.now() - identityAlternatesStartedAt,
+          trace.arms.alternatesMs,
         );
         // An entry that names decisions outright is a lookup, not a ranking:
         // it returns what it names, so there is no result set to narrow and
@@ -4305,22 +4317,6 @@ export const searchCorpusIndexDecisions = async (
       ]),
   );
 
-  // Timed around the call for the same reason as on the identity path.
-  trace.phase = "alternates";
-  const alternatesStartedAt = performance.now();
-  const endAlternates = stages.begin(CASE_LAW_SEARCH_STAGE.alternates);
-  const alternatesByGroupKey =
-    await readPublicDecisionLanguageAlternatesByGroup({
-      caseLawDb,
-      languageGroupKeys: languageGroupKeysOf(pageRanked, byId),
-    });
-  endAlternates();
-  dbTimer.record(
-    CASE_LAW_SEARCH_DB_READ.alternates,
-    performance.now() - alternatesStartedAt,
-  );
-
-  trace.phase = "partial_top_up";
   const requiredTerms = partitionCorpusFunctionWords(
     tokenizeCorpusFreeText(body.query),
     interpretation.functionWords,
@@ -4331,77 +4327,90 @@ export const searchCorpusIndexDecisions = async (
   // decisions; a passage page from the scan, reading again only a decision
   // refreshed since. Not optional and not on a sub-budget: the page states
   // every hit's words, so it is answered with them or fails as a whole.
-  const pageWordsRead = await stages.time(
-    CASE_LAW_SEARCH_STAGE.pageWords,
-    async () => {
-      const rankedPlan = reads.plan;
-      const revisionField = requireCorpusIndexManifest("case_law", generation)
-        .projection.projectionRevisionField;
-      const shownRevisionOf = (id: string) =>
-        byId.get(id)?.appliedRevision ?? null;
-      const wordHits = pageRanked.filter((hit) => !pinnedIds.has(hit.id));
-      if (rankedPlan === null) {
-        // A strict hit holds every word in the copy its passage was scanned
-        // from; a decision shown from a newer copy has its words read again
-        // off that one, which may not hold them all.
-        const scanned: WordsRead = new Map(
-          wordHits.flatMap((hit) => {
-            const revision = revisionById.get(hit.id);
-            return revision === undefined
-              ? []
-              : [
-                  [
-                    hit.id,
-                    { revision, held: new Set(checkedTerms.keys()) },
-                  ] as const,
-                ];
-          }),
-        );
-        const reread = await readWordsAtCopies({
-          aggregate: getCorpusIndexClient(serving.cluster).aggregate,
-          observer,
-          signal,
-          indexId,
-          revisionField,
-          wordQueries: termQueries(checkedTerms),
-          copies: copiesShownSinceRead(scanned, shownRevisionOf),
-        });
-        return reread.map((rereadWords) => {
-          const words = mergeWordsRead(scanned, rereadWords);
-          return {
-            termsOf: (id: string, shown: CorpusProjectionRevision | null) =>
-              pinnedIds.has(id)
-                ? NO_HIT_TERMS
-                : hitTermsFromCoverage(
-                    requiredTerms,
-                    wordsHeldAt(words, id, shown),
-                  ),
-            matchOf: rankedMatch,
-            // The partial pass appends after the full matches.
-            hitOrder: PASSAGE_HIT_ORDER,
-          };
-        });
-      }
-      const read = await readRankedPageWords({
+  const readPageWords = async (wordsSignal: AbortSignal) => {
+    const rankedPlan = reads.plan;
+    const revisionField = requireCorpusIndexManifest("case_law", generation)
+      .projection.projectionRevisionField;
+    const shownRevisionOf = (id: string) =>
+      byId.get(id)?.appliedRevision ?? null;
+    const wordHits = pageRanked.filter((hit) => !pinnedIds.has(hit.id));
+    if (rankedPlan === null) {
+      // A strict hit holds every word in the copy its passage was scanned
+      // from; a decision shown from a newer copy has its words read again
+      // off that one, which may not hold them all.
+      const scanned: WordsRead = new Map(
+        wordHits.flatMap((hit) => {
+          const revision = revisionById.get(hit.id);
+          return revision === undefined
+            ? []
+            : [
+                [
+                  hit.id,
+                  { revision, held: new Set(checkedTerms.keys()) },
+                ] as const,
+              ];
+        }),
+      );
+      const reread = await readWordsAtCopies({
         aggregate: getCorpusIndexClient(serving.cluster).aggregate,
         observer,
-        signal,
+        signal: wordsSignal,
         indexId,
-        plan: rankedPlan,
         revisionField,
-        // Read off the copy each decision is shown from.
-        copies: wordHits.flatMap((hit) => {
-          const revision = shownRevisionOf(hit.id);
-          return revision === null ? [] : [{ id: hit.id, revision }];
-        }),
+        wordQueries: termQueries(checkedTerms),
+        copies: copiesShownSinceRead(scanned, shownRevisionOf),
       });
-      return read.map((words) => ({
-        termsOf: rankedHitTerms({ plan: rankedPlan, words, pinnedIds }),
-        matchOf: rankedMatch,
-        hitOrder: CASE_LAW_RANKED_HIT_ORDER,
-      }));
-    },
+      return reread.map((rereadWords) => {
+        const words = mergeWordsRead(scanned, rereadWords);
+        return {
+          termsOf: (id: string, shown: CorpusProjectionRevision | null) =>
+            pinnedIds.has(id)
+              ? NO_HIT_TERMS
+              : hitTermsFromCoverage(
+                  requiredTerms,
+                  wordsHeldAt(words, id, shown),
+                ),
+          matchOf: rankedMatch,
+          // The partial pass appends after the full matches.
+          hitOrder: PASSAGE_HIT_ORDER,
+        };
+      });
+    }
+    const read = await readRankedPageWords({
+      aggregate: getCorpusIndexClient(serving.cluster).aggregate,
+      observer,
+      signal: wordsSignal,
+      indexId,
+      plan: rankedPlan,
+      revisionField,
+      // Read off the copy each decision is shown from.
+      copies: wordHits.flatMap((hit) => {
+        const revision = shownRevisionOf(hit.id);
+        return revision === null ? [] : [{ id: hit.id, revision }];
+      }),
+    });
+    return read.map((words) => ({
+      termsOf: rankedHitTerms({ plan: rankedPlan, words, pinnedIds }),
+      matchOf: rankedMatch,
+      hitOrder: CASE_LAW_RANKED_HIT_ORDER,
+    }));
+  };
+  // The language alternates (Postgres) and the page's words (the engine) need
+  // only the page's rows, so they are read beside each other. The alternates
+  // read stays a direct call here, for the same reason as on the identity
+  // path.
+  const pageDetails = beginPageDetails(trace);
+  const [alternatesByGroupKey, pageWordsRead] = await pageDetails.read(
+    readPublicDecisionLanguageAlternatesByGroup({
+      caseLawDb,
+      languageGroupKeys: languageGroupKeysOf(pageRanked, byId),
+    }),
+    async (stopped) =>
+      await readPageWords(
+        signal === undefined ? stopped : AbortSignal.any([signal, stopped]),
+      ),
   );
+  trace.phase = "partial_top_up";
   if (Result.isError(pageWordsRead)) {
     return pageWordsRefusal(pageWordsRead.error);
   }
@@ -4569,6 +4578,8 @@ export const searchCorpusIndexDecisions = async (
       filter: route.aggregationFilter,
       decisionCountField,
       queries: termQueries(checkedTerms),
+      ...sharedTermCounts,
+      cluster: serving.cluster,
     });
     return counts.map((values) => ({
       allTerms: page.hits.length,
@@ -4605,6 +4616,8 @@ export const searchCorpusIndexDecisions = async (
                     decisionCountField,
                     plan: rankedPlan,
                     limit,
+                    ...sharedTermCounts,
+                    cluster: serving.cluster,
                   }),
                 {
                   label: "case-law-term-decision-counts",
@@ -4654,7 +4667,7 @@ export const searchCorpusIndexDecisions = async (
   ): Promise<TArm> => {
     const armStartedAt = performance.now();
     const value = await run();
-    trace.postScanArms[arm] = performance.now() - armStartedAt;
+    trace.arms[arm] = performance.now() - armStartedAt;
     return value;
   };
   const [relaxedOutcome, countsOutcome] = await stages.time(
