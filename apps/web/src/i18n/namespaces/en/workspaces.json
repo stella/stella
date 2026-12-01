@@ -438,6 +438,7 @@
     "notFound": "Task not found",
     "openWorkflowRun": "Open workflow run",
     "overdue": "Overdue",
+    "overdueDueDate": "<status>Overdue</status> · {date}",
     "owner": "Handled by",
     "priority": "Priority",
     "priorityValues": {

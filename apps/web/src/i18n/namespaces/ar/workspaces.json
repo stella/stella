@@ -438,6 +438,7 @@
     "notFound": "لم يُعثر على المهمة",
     "openWorkflowRun": "فتح تشغيل سير العمل",
     "overdue": "متأخرة",
+    "overdueDueDate": "<status>فات الموعد</status> · {date}",
     "owner": "يتولى المهمة",
     "priority": "الأولوية",
     "priorityValues": {

@@ -1,6 +1,5 @@
 import { useTranslations } from "use-intl";
 
-import { Temporal } from "@stll/time";
 import {
   AlertCircleIcon,
   ArrowDownIcon,
@@ -10,16 +9,14 @@ import {
 } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
+import { DueDateDisplay } from "@/components/workspaces/tasks/due-date-display";
 import {
   isListItemType,
   ITEM_TYPE_TRANSLATION_KEYS,
   type TaskPriority,
 } from "@/components/workspaces/tasks/task-detail-constants";
-import { isTaskOverdue } from "@/components/workspaces/tasks/task-overdue";
-import { useFormatter } from "@/i18n/formatting-context";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
-import { UTC_CALENDAR_DATE_FORMAT } from "@/lib/relative-time";
 import type { WorkspaceEntity } from "@/lib/types";
 
 const PRIORITY_CONFIG: Record<
@@ -47,7 +44,6 @@ type TaskBadgesProps = {
 };
 
 export const TaskBadges = ({ entity, className }: TaskBadgesProps) => {
-  const format = useFormatter();
   const t = useTranslations();
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
 
@@ -59,9 +55,6 @@ export const TaskBadges = ({ entity, className }: TaskBadgesProps) => {
     entity.priority && entity.priority !== "none"
       ? PRIORITY_CONFIG[entity.priority]
       : null;
-  const overdue = entity.dueDate
-    ? isTaskOverdue(entity.dueDate, entity.status)
-    : false;
   const listItemType = isListItemType(entity.listItemType)
     ? entity.listItemType
     : "task";
@@ -87,22 +80,9 @@ export const TaskBadges = ({ entity, className }: TaskBadgesProps) => {
         <priorityCfg.icon className={cn("size-3", priorityCfg.className)} />
       )}
       {entity.dueDate && (
-        <span
-          className={cn(
-            "flex items-center gap-0.5",
-            overdue && "text-destructive",
-          )}
-        >
-          <CalendarIcon className="size-3" />
-          <span>
-            {format.dateTime(
-              Temporal.PlainDate.from(entity.dueDate).toZonedDateTime({
-                plainTime: Temporal.PlainTime.from("00:00"),
-                timeZone: "UTC",
-              }).epochMilliseconds,
-              UTC_CALENDAR_DATE_FORMAT,
-            )}
-          </span>
+        <span className="flex items-center gap-0.5">
+          <CalendarIcon aria-hidden="true" className="size-3 shrink-0" />
+          <DueDateDisplay date={entity.dueDate} taskStatus={entity.status} />
         </span>
       )}
     </div>
