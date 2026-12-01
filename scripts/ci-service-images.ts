@@ -266,7 +266,7 @@ export const MIRROR_LOOKUP_DEADLINE_MS = 45_000;
 /** Removes anything credential-like from registry output before it is logged. */
 export const redactDiagnostic = (text: string) =>
   text
-    .replaceAll(/([a-z][\w+.-]*:\/\/)[^\s/@]+@/giu, "$1***@")
+    .replaceAll(/:\/\/[^\s/@]+@/gu, "://***@")
     .replaceAll(/\b(bearer|basic)\s+\S+/giu, "$1 ***")
     .replaceAll(
       /\b(token|password|passwd|secret|authorization|auth)(["']?\s*[:=]\s*)\S+/giu,

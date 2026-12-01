@@ -1113,8 +1113,7 @@ esac
   });
   chmodSync(path.join(root, "bin/bun"), 0o755);
   chmodSync(path.join(root, "bin/crane"), 0o755);
-  const log = path.join(root, "commands.tsv");
-  writeFileSync(log, "");
+  writeFileSync(path.join(root, "commands.tsv"), "");
   const result = Bun.spawnSync({
     cmd: [
       "bash",
@@ -1125,14 +1124,14 @@ esac
     env: {
       ...process.env,
       PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
-      MIRROR_COMMAND_LOG: log,
+      MIRROR_COMMAND_LOG: path.join(root, "commands.tsv"),
       MIRROR_ROOT: root,
       MIRROR_TAG_MOVED: tagMoved ? "1" : "",
       CI_MIRROR_MAX_NEW_BYTES: maxBytes,
       GITHUB_STEP_SUMMARY: path.join(root, "summary.md"),
     },
   });
-  const commands = readFileSync(log, "utf-8")
+  const commands = readFileSync(path.join(root, "commands.tsv"), "utf-8")
     .trim()
     .split("\n")
     .map((line) => line.trim().split("\t"));
@@ -1744,7 +1743,7 @@ describe("lookups at run time", () => {
       decision: Parameters<typeof lookupLine>[0]["decision"],
     ) => lookupLine({ workflow: "ci.yml", job, image, decision });
     // Lines as `gh run view --log` prints them: job, step, timestamp, text.
-    const log = [
+    const runLog = [
       `e2e\tStart stack\t2026-12-01T00:00:00Z ${line("e2e", "postgres", "mirror")}`,
       `e2e\tStart stack\t2026-12-01T00:00:01Z ${line("e2e", "redis", "fallback")}`,
       // A line claiming another job counts for the job the log names.
@@ -1756,7 +1755,7 @@ describe("lookups at run time", () => {
       "ci-mirror-lookup {not json",
       'x ci-mirror-lookup {"job":"e2e","image":"postgres","decision":"unknown"}',
     ].join("\n");
-    const summary = summarizeLookups(log);
+    const summary = summarizeLookups(runLog);
     expect(Object.fromEntries(summary.jobs)).toEqual({
       e2e: { mirror: 1, fallback: 2, disabled: 0, "not-in-inventory": 0 },
       plan: { mirror: 0, fallback: 0, disabled: 0, "not-in-inventory": 1 },
@@ -1790,13 +1789,13 @@ describe("lookups at run time", () => {
       expect(rendered.includes("\n"), hostile).toBe(false);
       expect(rendered.includes("\u001b"), hostile).toBe(false);
     }
-    const log = lookupLine({
+    const injected = lookupLine({
       workflow: "ci.yml",
       job: "x\n| injected | 9 | 9 | 9 | 9 |",
       image: "img",
       decision: "fallback",
     });
-    const rendered = formatSummary(summarizeLookups(log));
+    const rendered = formatSummary(summarizeLookups(injected));
     expect(
       rendered.split("\n").filter((row) => row.startsWith("|")),
     ).toHaveLength(3);
