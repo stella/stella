@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import { isAbsentPlaceholder } from "@stll/agent-input";
 import { courtAbbreviation } from "@stll/api-contract/case-law-court-abbreviations";
@@ -12,7 +12,7 @@ import {
 import { createTtlFlightCache } from "@stll/concurrency/ttl-flight-cache";
 import { Temporal } from "@stll/time";
 
-import { readAdmittedCourtNames } from "@/api/handlers/case-law/decisions/shelf-courts";
+import { readCountedCourtVocabulary } from "@/api/handlers/case-law/decisions/shelf-courts";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import type { AgentCaseLawSearchWarning } from "@/api/lib/case-law/search-warnings";
@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/case-law/search-warnings";
 import { runBoundedRequestStep } from "@/api/lib/load/request-latency-budget";
 import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { McpRequestContext } from "@/api/mcp/context";
 
@@ -498,9 +499,23 @@ const courtNamesCache = createTtlFlightCache<readonly string[]>({
 });
 
 /**
+ * The counts could not say which courts the country holds (the population
+ * seed is pending, or the pending backlog is beyond the live window): a court
+ * they miss may exist, so the filter is kept as sent, as the filter scope
+ * keeps it then. An expected state, never a cached answer.
+ */
+class CourtVocabularyNotCurrent extends TaggedError(
+  "CourtVocabularyNotCurrent",
+)<{
+  message: string;
+  status: "stale" | "building";
+}> {}
+
+/**
  * The courts a filter may name: those `list_case_law_courts` lists, under the
- * same source policy the search reads. A court only a withheld source holds is
- * not one, so a filter naming it is dropped like any unknown court.
+ * same source policy the search reads, from counts current to the read. A
+ * court only a withheld source holds is not one, so a filter naming it is
+ * dropped like any court the country does not hold.
  */
 const readAdmittedCourtVocabulary = async (
   country: string,
@@ -509,11 +524,26 @@ const readAdmittedCourtVocabulary = async (
   if (Result.isError(excluded)) {
     return await Promise.reject(excluded.error);
   }
-  return await readAdmittedCourtNames({
+  const vocabulary = await readCountedCourtVocabulary({
     caseLawDb: caseLawPublicReadDb,
     country,
     excludedSourceIds: excluded.value,
   });
+  switch (vocabulary.status) {
+    case "current":
+      return vocabulary.courts;
+    case "stale":
+    case "building":
+      return await Promise.reject(
+        new CourtVocabularyNotCurrent({
+          message: `The court counts are ${vocabulary.status}`,
+          status: vocabulary.status,
+        }),
+      );
+    default:
+      vocabulary satisfies never;
+      return panic("Unhandled court vocabulary status");
+  }
 };
 
 const readCachedCourtNames = async (
@@ -541,6 +571,11 @@ const loadCaseLawCourtNames = async (
   });
   if (courts.status === "complete") {
     return courts.value;
+  }
+  // Expected while the counts catch up; the filter scope logs which state.
+  if (CourtVocabularyNotCurrent.is(courts.error)) {
+    logger.info("mcp.case_law.court_filter_vocabulary_not_current");
+    return null;
   }
   // A spent budget is graded `timeout_budgeted`; any other failure keeps its
   // own grade.
