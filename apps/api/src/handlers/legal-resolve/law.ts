@@ -85,21 +85,16 @@ const LAW_PROFILE_ENTRIES = {
   },
 } as const satisfies Record<AdmittedProvisionJurisdiction, LawProfile>;
 
+for (const profile of Object.values(LAW_PROFILE_ENTRIES)) {
+  Object.freeze(profile);
+}
+
 /**
- * The law resolvers' profiles, frozen: each entry reads with the admitted
- * registry's own profile object, checked once here, and nothing can swap one
- * afterwards.
+ * The law resolvers' profiles, frozen with each entry: each reads with the
+ * admitted registry's own profile object, checked once below, and nothing
+ * can swap one afterwards.
  */
-export const LAW_PROFILES: Readonly<
-  Record<AdmittedProvisionJurisdiction, Readonly<LawProfile>>
-> = Object.freeze(
-  Object.fromEntries(
-    Object.entries(LAW_PROFILE_ENTRIES).map(([jurisdiction, profile]) => [
-      jurisdiction,
-      Object.freeze({ ...profile }),
-    ]),
-  ) as Record<AdmittedProvisionJurisdiction, Readonly<LawProfile>>,
-);
+export const LAW_PROFILES = Object.freeze(LAW_PROFILE_ENTRIES);
 
 // The law resolvers read with the admitted registry's own profile objects.
 for (const { citation } of Object.values(LAW_PROFILES)) {

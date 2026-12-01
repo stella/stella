@@ -44,10 +44,37 @@ export type AdmittedProfile = ReadableProfile & { readonly [ADMITTED]: true };
 
 const ADMITTED_OBJECTS = new WeakSet<object>();
 
+/** Whether `profile` is one of the admitted registry's own objects. */
+const isRegistered = (profile: object): profile is AdmittedProfile =>
+  ADMITTED_OBJECTS.has(profile);
+
+/** Registers a profile of the admitted list; the one place the brand is earned. */
 const admitted = (profile: ReadableProfile): AdmittedProfile => {
   ADMITTED_OBJECTS.add(profile);
-  // The one place the brand is given: to the objects registered above.
-  return profile as AdmittedProfile;
+  return isRegistered(profile)
+    ? profile
+    : panic(`provision profile ${profile.jurisdiction} did not register`);
+};
+
+type AdmittedRecord = Record<AdmittedProvisionJurisdiction, AdmittedProfile>;
+
+const isComplete = (
+  record: Partial<AdmittedRecord>,
+): record is AdmittedRecord =>
+  ADMITTED_PROVISION_JURISDICTIONS.every(
+    (jurisdiction) => record[jurisdiction] !== undefined,
+  );
+
+const buildAdmittedProfiles = (): Readonly<AdmittedRecord> => {
+  const record: Partial<AdmittedRecord> = Object.fromEntries(
+    ADMITTED_PROVISION_JURISDICTIONS.map((jurisdiction) => [
+      jurisdiction,
+      admitted(PROFILED_PROVISION_PROFILES[jurisdiction]),
+    ]),
+  );
+  return isComplete(record)
+    ? Object.freeze(record)
+    : panic("an admitted jurisdiction has no profile");
 };
 
 /**
@@ -57,16 +84,8 @@ const admitted = (profile: ReadableProfile): AdmittedProfile => {
  * scope by `ADMITTED_PROVISION_JURISDICTIONS` and read profiles from here,
  * never from `PROFILED_PROVISION_PROFILES`.
  */
-export const ADMITTED_PROVISION_PROFILES: Readonly<
-  Record<AdmittedProvisionJurisdiction, AdmittedProfile>
-> = Object.freeze(
-  Object.fromEntries(
-    ADMITTED_PROVISION_JURISDICTIONS.map((jurisdiction) => [
-      jurisdiction,
-      admitted(PROFILED_PROVISION_PROFILES[jurisdiction]),
-    ]),
-  ) as Record<AdmittedProvisionJurisdiction, AdmittedProfile>,
-);
+export const ADMITTED_PROVISION_PROFILES: Readonly<AdmittedRecord> =
+  buildAdmittedProfiles();
 
 /** Whether `profile` is one of the admitted registry's own objects. */
 export const isAdmittedProfile = (

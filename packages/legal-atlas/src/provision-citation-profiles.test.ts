@@ -97,10 +97,8 @@ describe("the types keep a profile that only parses away from live readers and w
 
   test("a writer or request-path consumer cannot take an extraction profile", () => {
     const writer = (profile: AdmittedProfile): string => profile.jurisdiction;
-    const extracted: ReadableProfile | null = extractionProfileFor("CZE");
-    if (extracted === null) {
-      return panic("CZE has a profile");
-    }
+    const extracted: ReadableProfile =
+      extractionProfileFor("CZE") ?? panic("CZE has a profile");
     // @ts-expect-error an extraction profile is not an admitted one
     expect(writer(extracted)).toBe("CZE");
     expect(writer(ADMITTED_PROVISION_PROFILES.CZE)).toBe("CZE");
