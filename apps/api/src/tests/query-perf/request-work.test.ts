@@ -8,11 +8,13 @@ import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import { resetCaseLawSearchAnswersForTesting } from "@/api/handlers/case-law/decisions/search";
+import { caseLawSearchStageInContext } from "@/api/handlers/case-law/decisions/search-telemetry";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { readBudgetPages } from "@/api/lib/db/read-budgets";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 import {
   parseReasonedLedger,
@@ -438,6 +440,23 @@ const judge = (
   });
 };
 
+/**
+ * Every engine call takes this long in the timing test, so the stages that
+ * wait on the engine carry real time.
+ */
+const SEARCH_ENGINE_DELAY_MS = 20;
+/**
+ * A backstop on wall time, which a loaded runner stretches: the computation
+ * between stages (ranking, folding, projecting a fixture page) stays well
+ * under it. The gate is the deterministic check beside it: no read and no
+ * engine call a search makes is outside a stage.
+ */
+const SEARCH_UNATTRIBUTED_BOUND_MS = 250;
+const SEARCH_PHRASING_RECORDS: ReadonlySet<string> = new Set([
+  "case_law.search.completed",
+  "case_law.search.incomplete",
+]);
+
 describe.skipIf(!enabled)("request work on PostgreSQL", () => {
   test(
     "public read surfaces stay in budget and read the same pages at N and 2N",
@@ -548,5 +567,89 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
       });
     },
     REQUEST_WORK_TIMEOUT_MS + 60_000, // timeout: seeds two corpus sizes and measures 96 requests twice at each, inside the fixture's own deadline.
+  );
+
+  test(
+    "every stage a search waits on is timed",
+    async () => {
+      const databaseUrl =
+        process.env["DATABASE_URL"] ??
+        panic("DATABASE_URL required for query perf");
+      const processDatabase = decodeURIComponent(
+        new URL(databaseUrl).pathname.slice(1),
+      );
+      await withQueryPerfFixture({
+        databaseUrl,
+        profileId: "request",
+        timeoutMs: REQUEST_WORK_TIMEOUT_MS,
+        run: async (db, deadline, openClient) => {
+          const { db: measuring } = openClient({
+            max: 1,
+            connection: QUERY_PERF_CONNECTION_SETTINGS,
+          });
+          await deadline.run(
+            "seed",
+            async () => await seedRequestWorkCorpus(db),
+          );
+          // Each read and engine call a search makes outside a stage, by the
+          // request that made it.
+          const unstaged: string[] = [];
+          let measuringKey = "";
+          const noteUnstaged = (operation: string) => () => {
+            if (caseLawSearchStageInContext() === "unstaged") {
+              unstaged.push(`${measuringKey}: ${operation}`);
+            }
+          };
+          const restoreEngine = installRequestWorkEngine({
+            delayMs: SEARCH_ENGINE_DELAY_MS,
+            onCall: noteUnstaged("engine call"),
+          });
+          const recording = installRecordingLogger();
+          try {
+            await deadline.run("measure", async () => {
+              for (const request of measuredRequests()) {
+                measuringKey = requestKey(request);
+                resetCaseLawSearchAnswersForTesting();
+                // db-await-in-loop: requests run one at a time, so each read is the request's own.
+                await measureRequestWork({
+                  database: measuring,
+                  processDatabase,
+                  onRead: noteUnstaged("read"),
+                  run: async (caseLawDb) => {
+                    resetPublicCaseLawConfigForTesting(caseLawDb);
+                    return await request.run(caseLawDb);
+                  },
+                });
+              }
+              resetPublicCaseLawConfigForTesting();
+            });
+          } finally {
+            recording.restore();
+            restoreEngine();
+          }
+          const phrasings = recording.records.filter(({ message }) =>
+            SEARCH_PHRASING_RECORDS.has(message),
+          );
+          log({
+            event: "search_time_account",
+            phrasings: phrasings.length,
+            unattributedMs: phrasings.map(({ attributes }) =>
+              Number(attributes?.["unattributedMs"]),
+            ),
+          });
+          expect(phrasings.length).toBeGreaterThan(0);
+          expect(unstaged).toEqual([]);
+          expect(
+            phrasings.flatMap(({ message, attributes = {} }) =>
+              Number(attributes["unattributedMs"]) <=
+              SEARCH_UNATTRIBUTED_BOUND_MS
+                ? []
+                : [`${message} ${JSON.stringify(attributes)}`],
+            ),
+          ).toEqual([]);
+        },
+      });
+    },
+    REQUEST_WORK_TIMEOUT_MS + 60_000, // timeout: seeds one corpus size and runs every measured request once with a delayed engine.
   );
 });
