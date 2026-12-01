@@ -353,24 +353,6 @@ const levelStatement = (
       );
 };
 
-/**
- * What a request reads: the folded counts while the country is ready, the
- * walk otherwise, decided and read in one statement. The readiness gate is
- * evaluated once; the branch it rules out is never executed.
- */
-const requestLevelStatement = (country: string, level: CalendarLevel) => sql`
-  WITH gate AS MATERIALIZED (
-    SELECT public.case_law_calendar_ready(${country}) AS ready
-  )
-  SELECT counted.value, counted.count
-  FROM (${levelStatement(country, level, "counts")}) counted
-  WHERE (SELECT ready FROM gate)
-  UNION ALL
-  SELECT walked.value, walked.count
-  FROM (${levelStatement(country, level, "walk")}) walked
-  WHERE NOT (SELECT ready FROM gate)
-`;
-
 const calendarOf = (
   level: CalendarLevel,
   rows: BrowseCalendarPeriod[],
@@ -419,8 +401,10 @@ export const readBrowseCalendarHandler = async (
   return calendarOf(
     level,
     readPeriods(
+      // The reader is granted the calendar counts only in a later release,
+      // so a request walks the decisions until then.
       await caseLawDb(
-        async (tx) => await tx.execute(requestLevelStatement(country, level)),
+        async (tx) => await tx.execute(levelStatement(country, level, "walk")),
       ),
     ),
   );

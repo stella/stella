@@ -4022,11 +4022,6 @@ export const caseLawCalendarCounts = p.pgTable(
       using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_counts'::regclass)`,
       withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_counts'::regclass)`,
     }),
-    p.pgPolicy("public_law_reader_access", {
-      for: "select",
-      to: stellaPublicLawReader,
-      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS population_source WHERE population_source.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`population_source.descriptor`)})`,
-    }),
   ],
 );
 
@@ -4053,11 +4048,6 @@ export const caseLawCalendarDeltas = p.pgTable(
       to: "public",
       using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_deltas'::regclass)`,
       withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_deltas'::regclass)`,
-    }),
-    p.pgPolicy("public_law_reader_access", {
-      for: "select",
-      to: stellaPublicLawReader,
-      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS population_source WHERE population_source.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`population_source.descriptor`)})`,
     }),
   ],
 );

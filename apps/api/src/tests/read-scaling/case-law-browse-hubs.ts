@@ -38,7 +38,7 @@ const OPEN_DESCRIPTOR = {
 
 const temporaryTables = async (db: GatedTestDb, tables: readonly string[]) => {
   for (const table of tables) {
-    // db-await-in-loop: a fixed list of at most three temp tables per call, created in order
+    // db-await-in-loop: a fixed list of at most three temp tables, created in order
     await db.execute(sql`CREATE TEMP TABLE ${sql.identifier(table)} (
       LIKE public.${sql.identifier(table)} INCLUDING DEFAULTS
     )`);
@@ -97,23 +97,6 @@ export const browseCalendarScalingScenario = {
           decision("Nejvyšší soud", index),
         ),
       ]);
-    // Temp decisions fire no projection triggers: their calendar counts are
-    // written beside them as the fold leaves them, so the route answers the
-    // same rows whichever path the shared readiness gate picks.
-    await temporaryTables(db, ["case_law_calendar_counts"]);
-    await db.execute(sql`
-      INSERT INTO case_law_calendar_counts (country, court, granularity, period, source_id, total)
-      SELECT decision.country, decision.court, bucket.granularity, bucket.period,
-        decision.source_id, count(*)::integer
-      FROM case_law_decisions decision
-      CROSS JOIN LATERAL (VALUES
-        ('year', date_trunc('year', decision.decision_date)::date),
-        ('month', date_trunc('month', decision.decision_date)::date),
-        ('day', decision.decision_date)
-      ) AS bucket(granularity, period)
-      WHERE decision.decision_date IS NOT NULL
-      GROUP BY 1, 2, 3, 4, 5
-    `);
     const route = createHandler(readDbOver(db));
     return await runWithMeasuredQueryCounter(async (counter) => {
       const response = await route.handler(

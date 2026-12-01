@@ -1,7 +1,8 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import * as v from "valibot";
 
+import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -40,15 +41,23 @@ type CalendarReason = "calendar-mismatch";
 
 type CaseLawCalendarCountsOptions = {
   db: CalendarCensusDb;
-  countries: readonly string[];
+  /** The countries whose calendar the pages serve; tests name their own. */
+  countries?: readonly string[];
 };
 
 const rowsOf = <T>(schema: v.GenericSchema<unknown, T>, result: unknown) =>
   v.parse(v.array(schema), executedRows(result));
 
 /** One of `values`, a different one each rotation, the same within it. */
+const HEX_DIGITS = "0123456789abcdef";
+
 const rotated = <T>(values: readonly T[], key: string): T | undefined =>
-  values.at(Number.parseInt(sha256Hex(key).slice(0, 8), 16) % values.length);
+  values.at(
+    [...sha256Hex(key).slice(0, 8)].reduce(
+      (index, digit) => index * 16 + HEX_DIGITS.indexOf(digit),
+      0,
+    ) % values.length,
+  );
 
 const countRow = v.object({
   source: v.string(),
@@ -83,90 +92,143 @@ const granularityList = (granularities: readonly Granularity[]) =>
     sql`, `,
   );
 
+const datesWithin = (column: SQL, dates: { from: string; until: string }) =>
+  sql`${column} >= ${dates.from}::date AND ${column} < ${dates.until}::date`;
+
+const rangeRow = v.object({ range: v.number(), ...countRow.entries });
+
 /**
- * A range of a court's calendar, per source: the counts with their whole
- * pending queue on one side, the published decisions bucketed the way the
- * counts bucket them on the other.
+ * How many of a court's ranges differ, per source: the counts with their
+ * whole pending queue on one side, the published decisions bucketed the way
+ * the counts bucket them on the other. Each side is one statement with one
+ * bounded branch per range, tagged with the range's place.
  */
-const rangeMatches = async (
+const mismatchedRangeCount = async (
   tx: CensusTransaction,
   { country, court }: CourtScope,
-  { granularities, dates }: CensusRange,
-): Promise<boolean> => {
+  ranges: readonly CensusRange[],
+): Promise<number> => {
   const counts = rowsOf(
-    countRow,
-    await tx.execute(sql`
-      SELECT source_id::text AS source, granularity, period::text AS period, total
-      FROM case_law_calendar_counts_live
-      WHERE country = ${country} AND court = ${court}
-        AND granularity IN (${granularityList(granularities)})
-        AND ${dates === null ? sql`true` : sql`period >= ${dates.from}::date AND period < ${dates.until}::date`}
-    `),
+    rangeRow,
+    await tx.execute(
+      sql.join(
+        ranges.map(
+          ({ granularities, dates }, range) => sql`
+            SELECT ${range}::integer AS range, source_id::text AS source,
+              granularity, period::text AS period, total
+            FROM case_law_calendar_counts_live
+            WHERE country = ${country} AND court = ${court}
+              AND granularity IN (${granularityList(granularities)})
+              AND ${dates === null ? sql`true` : datesWithin(sql`period`, dates)}
+          `,
+        ),
+        sql` UNION ALL `,
+      ),
+    ),
   );
   const date = sql`nullif(decision.decision_date, '-infinity'::date)`;
-  // The court-date indexes key on this expression: the range is read from
+  // The court-date indexes key on this expression: each range is read from
   // them, never from the whole court.
   const indexedDate = sql`coalesce(decision.decision_date, '-infinity'::date)`;
   const walk = rowsOf(
-    countRow,
-    await tx.execute(sql`
-      SELECT bucket.source, bucket.granularity, bucket.period::text AS period,
-        count(*)::integer AS total
-      FROM case_law_published_decisions decision
-      CROSS JOIN LATERAL (
-        SELECT decision.source_id::text AS source, 'year' AS granularity,
-          date_trunc('year', ${date})::date AS period
-        WHERE ${date} IS NOT NULL
-        UNION ALL SELECT decision.source_id::text, 'month', date_trunc('month', ${date})::date
-        WHERE ${date} IS NOT NULL
-        UNION ALL SELECT decision.source_id::text, 'day', ${date}
-        WHERE ${date} IS NOT NULL
-        UNION ALL SELECT decision.source_id::text, 'undated', '-infinity'::date
-        WHERE ${date} IS NULL
-      ) bucket
-      WHERE decision.country = ${country} AND decision.court = ${court}
-        AND ${dates === null ? sql`${indexedDate} = '-infinity'::date` : sql`${indexedDate} >= ${dates.from}::date AND ${indexedDate} < ${dates.until}::date`}
-        AND bucket.granularity IN (${granularityList(granularities)})
-      GROUP BY bucket.source, bucket.granularity, bucket.period
-    `),
+    rangeRow,
+    await tx.execute(
+      sql.join(
+        ranges.map(
+          ({ granularities, dates }, range) => sql`
+            SELECT ${range}::integer AS range, bucket.source, bucket.granularity,
+              bucket.period::text AS period, count(*)::integer AS total
+            FROM case_law_published_decisions decision
+            CROSS JOIN LATERAL (
+              SELECT decision.source_id::text AS source, 'year' AS granularity,
+                date_trunc('year', ${date})::date AS period
+              WHERE ${date} IS NOT NULL
+              UNION ALL SELECT decision.source_id::text, 'month', date_trunc('month', ${date})::date
+              WHERE ${date} IS NOT NULL
+              UNION ALL SELECT decision.source_id::text, 'day', ${date}
+              WHERE ${date} IS NOT NULL
+              UNION ALL SELECT decision.source_id::text, 'undated', '-infinity'::date
+              WHERE ${date} IS NULL
+            ) bucket
+            WHERE decision.country = ${country} AND decision.court = ${court}
+              AND ${dates === null ? sql`${indexedDate} = '-infinity'::date` : datesWithin(indexedDate, dates)}
+              AND bucket.granularity IN (${granularityList(granularities)})
+            GROUP BY bucket.source, bucket.granularity, bucket.period
+          `,
+        ),
+        sql` UNION ALL `,
+      ),
+    ),
   );
-  return isDeepStrictEqual(sortedRows(counts), sortedRows(walk));
+  const inRange = (
+    rows: readonly v.InferOutput<typeof rangeRow>[],
+    range: number,
+  ) =>
+    sortedRows(
+      rows
+        .filter((row) => row.range === range)
+        .map(({ source, granularity, period, total }) => ({
+          source,
+          granularity,
+          period,
+          total,
+        })),
+    );
+  return ranges.filter(
+    (_, range) =>
+      !isDeepStrictEqual(inRange(counts, range), inRange(walk, range)),
+  ).length;
 };
 
-/** The year or month periods the counts hold for a court, oldest first. */
-const periodsOf = async (
+type Period = { from: string; until: string };
+
+const periodRow = v.object({ from: v.string(), until: v.string() });
+
+/** The years the counts hold for a court, oldest first, each with its end. */
+const yearsOf = async (
   tx: CensusTransaction,
   { country, court }: CourtScope,
-  granularity: "year" | "month",
-  within: { from: string; until: string } | null,
-) =>
+): Promise<Period[]> =>
   rowsOf(
-    v.object({ period: v.string() }),
+    periodRow,
     await tx.execute(sql`
-      SELECT DISTINCT period::text AS period FROM case_law_calendar_counts_live
-      WHERE country = ${country} AND court = ${court} AND granularity = ${granularity}
-        AND ${within === null ? sql`true` : sql`period >= ${within.from}::date AND period < ${within.until}::date`}
+      SELECT DISTINCT period::text AS "from",
+        (period + interval '1 year')::date::text AS until
+      FROM case_law_calendar_counts_live
+      WHERE country = ${country} AND court = ${court} AND granularity = 'year'
       ORDER BY 1
     `),
-  ).map(({ period }) => period);
+  );
 
-const isoYear = (year: number) => String(year).padStart(4, "0");
-
-const yearDates = (yearStart: string) => ({
-  from: yearStart,
-  until: `${isoYear(Number(yearStart.slice(0, 4)) + 1)}-01-01`,
-});
-
-const monthDates = (monthStart: string) => {
-  const year = Number(monthStart.slice(0, 4));
-  const month = Number(monthStart.slice(5, 7));
-  return {
-    from: monthStart,
-    until:
-      month === 12
-        ? `${isoYear(year + 1)}-01-01`
-        : `${isoYear(year)}-${String(month + 1).padStart(2, "0")}-01`,
-  };
+/** The months the counts hold within each of `years`, oldest first, in one read. */
+const monthsOf = async (
+  tx: CensusTransaction,
+  { country, court }: CourtScope,
+  years: readonly Period[],
+): Promise<Map<string, Period[]>> => {
+  const months = new Map<string, Period[]>(years.map(({ from }) => [from, []]));
+  if (years.length === 0) {
+    return months;
+  }
+  const rows = rowsOf(
+    v.object({ year: v.string(), ...periodRow.entries }),
+    await tx.execute(sql`
+      SELECT DISTINCT date_trunc('year', period)::date::text AS year,
+        period::text AS "from",
+        (period + interval '1 month')::date::text AS until
+      FROM case_law_calendar_counts_live
+      WHERE country = ${country} AND court = ${court} AND granularity = 'month'
+        AND (${sql.join(
+          years.map((year) => datesWithin(sql`period`, year)),
+          sql` OR `,
+        )})
+      ORDER BY 2
+    `),
+  );
+  for (const { year, from, until } of rows) {
+    months.get(year)?.push({ from, until });
+  }
+  return months;
 };
 
 /**
@@ -180,36 +242,30 @@ const mismatchedRanges = async (
   scope: CourtScope,
   rotation: string,
 ): Promise<number> => {
-  const years = await periodsOf(tx, scope, "year", null);
+  const years = await yearsOf(tx, scope);
   const picks = [
-    { year: years.at(-1), month: (months: string[]) => months.at(-1) },
+    { year: years.at(-1), month: (months: Period[]) => months.at(-1) },
     {
       year: rotated(years, `${scope.court}|${rotation}|year`),
-      month: (months: string[]) =>
+      month: (months: Period[]) =>
         rotated(months, `${scope.court}|${rotation}|month`),
     },
-  ];
+  ].flatMap(({ year, month }) => (year === undefined ? [] : [{ year, month }]));
+  const months = await monthsOf(
+    tx,
+    scope,
+    picks.map(({ year }) => year),
+  );
   const ranges: CensusRange[] = [{ granularities: ["undated"], dates: null }];
   for (const pick of picks) {
-    if (pick.year === undefined) {
-      continue;
-    }
-    const dates = yearDates(pick.year);
-    ranges.push({ granularities: ["year", "month"], dates });
-    // db-await-in-loop: at most two years per court, each one bounded read.
-    const month = pick.month(await periodsOf(tx, scope, "month", dates));
+    ranges.push({ granularities: ["year", "month"], dates: pick.year });
+    const yearMonths = months.get(pick.year.from);
+    const month = yearMonths === undefined ? undefined : pick.month(yearMonths);
     if (month !== undefined) {
-      ranges.push({ granularities: ["day"], dates: monthDates(month) });
+      ranges.push({ granularities: ["day"], dates: month });
     }
   }
-  let mismatches = 0;
-  for (const range of ranges) {
-    // db-await-in-loop: the ranges of one court are compared one at a time.
-    if (!(await rangeMatches(tx, scope, range))) {
-      mismatches += 1;
-    }
-  }
-  return mismatches;
+  return await mismatchedRangeCount(tx, scope, ranges);
 };
 
 type CountryComparison = {
@@ -281,7 +337,7 @@ const compareCountry = async ({
  */
 export const caseLawCalendarCountsInvariant = ({
   db,
-  countries,
+  countries = PUBLIC_CASE_LAW_PAGE_COUNTRIES,
 }: CaseLawCalendarCountsOptions): DataInvariant<
   CalendarReason,
   typeof DATA_INVARIANT_ID.caseLawCalendarCounts

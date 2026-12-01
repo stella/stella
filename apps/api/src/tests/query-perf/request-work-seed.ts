@@ -217,16 +217,11 @@ const drainPopulation = async (
   panic("The case-law population did not settle");
 };
 
-/**
- * Fold the pending population and calendar deltas: a request reads the
- * folded counts in steady state.
- */
+/** Fold the pending deltas: a request reads the folded counts in steady state. */
 const foldPopulation = async (database: GatedTestDb) => {
   await drainPopulation(
     database,
-    sql`SELECT population.done AND calendar.done AS done
-      FROM public.fold_case_law_population_counts(2048) population,
-        public.fold_case_law_calendar_counts(2048) calendar`,
+    sql`SELECT done FROM public.fold_case_law_population_counts(2048)`,
   );
 };
 
@@ -247,10 +242,6 @@ const settle = async (database: GatedTestDb) => {
     sql`CLUSTER case_law_population_counts USING case_law_population_counts_pkey`,
   );
   await database.execute(sql`VACUUM (FULL) case_law_population_deltas`);
-  await database.execute(
-    sql`CLUSTER case_law_calendar_counts USING case_law_calendar_counts_pkey`,
-  );
-  await database.execute(sql`VACUUM (FULL) case_law_calendar_deltas`);
   await database.execute(sql`VACUUM (ANALYZE)`);
   await scaleTableToProfile(database, "case_law_decisions", {
     tables: SYNTHETIC_SCALE_PROFILE.tables,
@@ -263,12 +254,6 @@ export const seedRequestWorkCorpus = async (database: GatedTestDb) => {
   await drainPopulation(
     database,
     sql`SELECT done FROM public.seed_case_law_population_counts(2048)`,
-  );
-  // Nothing predates the calendar here, so its seed completes at once and
-  // every request reads the calendar counts, as a ready country does.
-  await drainPopulation(
-    database,
-    sql`SELECT done FROM public.seed_case_law_calendar_counts(2048)`,
   );
   await database.insert(caseLawSources).values([
     caseLawSourceRow({

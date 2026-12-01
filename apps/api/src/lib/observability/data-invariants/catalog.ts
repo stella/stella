@@ -1,7 +1,4 @@
-import {
-  PUBLIC_CASE_LAW_PAGE_COUNTRIES,
-  publicCaseLawCountry,
-} from "@stll/api-contract/case-law-launch-readiness";
+import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
@@ -79,9 +76,7 @@ export const productionDataInvariants = (
         await readSanctionsFreshness({ db: getCaseLawIngestionDb(), now }),
     }),
     [DATA_INVARIANT_ID.sanctionsScreeningCompleteness]:
-      sanctionsScreeningCompletenessInvariant({
-        db,
-      }),
+      sanctionsScreeningCompletenessInvariant({ db }),
     [DATA_INVARIANT_ID.caseLawIngestionDailyBand]:
       caseLawIngestionDailyBandInvariant({
         db,
@@ -94,7 +89,6 @@ export const productionDataInvariants = (
     // The owner's connection: the census compares withheld sources too.
     [DATA_INVARIANT_ID.caseLawCalendarCounts]: caseLawCalendarCountsInvariant({
       db: schedulerDb,
-      countries: PUBLIC_CASE_LAW_PAGE_COUNTRIES,
     }),
     [DATA_INVARIANT_ID.queryExpansionDictionaries]:
       queryExpansionDictionariesInvariant({

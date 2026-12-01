@@ -6,15 +6,13 @@ import * as v from "valibot";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
-import {
-  readBrowseCalendarHandler,
-  readBrowseCalendarQuerySchema,
-} from "@/api/handlers/case-law/decisions/browse-hubs";
+import { readCalendarLevel } from "@/api/handlers/case-law/decisions/browse-hubs";
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBudgetPages } from "@/api/lib/db/read-budgets";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { grantCalendarToReader } from "@/api/tests/helpers/calendar-reader-grants";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 
 import { withQueryPerfFixture } from "./fixture";
@@ -370,34 +368,35 @@ describe.skipIf(!enabled)("calendar counts on PostgreSQL", () => {
             await db.execute(sql`VACUUM (ANALYZE) case_law_calendar_deltas`);
             await db.execute(sql`VACUUM (ANALYZE) case_law_calendar_counts`);
           });
+          // The reader's access to the counts ships in a later release; the
+          // read is measured as that release will serve it.
+          await grantCalendarToReader(db);
           const { db: measuring } = openClient({
             max: 1,
             connection: QUERY_PERF_CONNECTION_SETTINGS,
           });
-          const level = async (query: { year?: string; month?: string }) => {
+          const level = async (query: { year?: number; month?: number }) => {
             const read = async () =>
               await measureRequestWork({
                 label: `calendar ${JSON.stringify(query)}`,
                 database: measuring,
                 processDatabase,
                 run: async (caseLawDb) =>
-                  await readBrowseCalendarHandler(
-                    v.parse(readBrowseCalendarQuerySchema, {
-                      country: COUNTRY,
-                      court: DENSE_COURT,
-                      ...query,
-                    }),
-                    caseLawDb,
+                  await caseLawDb(
+                    async (tx) =>
+                      await readCalendarLevel(
+                        tx,
+                        COUNTRY,
+                        { court: DENSE_COURT, ...query },
+                        "counts",
+                      ),
                   ),
               });
             await read();
             return await read();
           };
-          const months = await level({ year: String(DENSE_YEAR) });
-          const daysOfMonth = await level({
-            year: String(DENSE_YEAR),
-            month: "6",
-          });
+          const months = await level({ year: DENSE_YEAR });
+          const daysOfMonth = await level({ year: DENSE_YEAR, month: 6 });
           const years = await level({});
           const budget = readBudgetPages("request.caseLaw.browseCalendar");
           log({

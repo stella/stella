@@ -74,14 +74,6 @@ CREATE POLICY case_law_calendar_projection_owner_access ON public.case_law_calen
 CREATE POLICY case_law_calendar_seed_owner_access ON public.case_law_calendar_seed_state FOR ALL TO public
   USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_seed_state'::regclass))
   WITH CHECK (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_seed_state'::regclass));--> statement-breakpoint
-CREATE POLICY public_law_reader_access ON public.case_law_calendar_counts FOR SELECT TO stella_public_law_reader
-  USING (EXISTS (SELECT 1 FROM public.case_law_sources s WHERE s.id = source_id
-    AND (s.descriptor IS NULL OR s.descriptor->>'allowsRedistribution' = 'true')));--> statement-breakpoint
-GRANT SELECT (country, court, granularity, period, source_id, total) ON public.case_law_calendar_counts TO stella_public_law_reader;--> statement-breakpoint
-CREATE POLICY public_law_reader_access ON public.case_law_calendar_deltas FOR SELECT TO stella_public_law_reader
-  USING (EXISTS (SELECT 1 FROM public.case_law_sources s WHERE s.id = source_id
-    AND (s.descriptor IS NULL OR s.descriptor->>'allowsRedistribution' = 'true')));--> statement-breakpoint
-GRANT SELECT (id, country, court, granularity, period, source_id, delta) ON public.case_law_calendar_deltas TO stella_public_law_reader;--> statement-breakpoint
 
 -- Whether the pending queue is inside the window the population counts use
 -- (16,384 deltas), read without touching the queue: identities handed out
@@ -97,7 +89,6 @@ AS $function$
   FROM public.case_law_calendar_seed_state seed WHERE seed.slot = 0
 $function$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.case_law_calendar_fold_within_window() FROM PUBLIC;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.case_law_calendar_fold_within_window() TO stella_public_law_reader;--> statement-breakpoint
 
 -- Folded counts plus the whole pending queue: what the census compares with
 -- the walk. Requests read the folded counts alone and never the queue.
@@ -110,7 +101,6 @@ FROM (
 ) calendar
 GROUP BY country, court, granularity, period, source_id
 HAVING sum(total) <> 0;--> statement-breakpoint
-GRANT SELECT (country, court, granularity, period, source_id, total) ON public.case_law_calendar_counts_live TO stella_public_law_reader;--> statement-breakpoint
 
 -- Projection rows become grouped signed deltas: a year, a month and a day row
 -- for a dated decision, an undated row otherwise. Writers never lock a counter.
@@ -445,5 +435,4 @@ AS $function$
   SELECT public.case_law_calendar_fold_within_window()
     AND public.case_law_calendar_seeded(case_law_calendar_ready.country)
 $function$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION public.case_law_calendar_ready(text) FROM PUBLIC;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.case_law_calendar_ready(text) TO stella_public_law_reader;
+REVOKE ALL ON FUNCTION public.case_law_calendar_ready(text) FROM PUBLIC;

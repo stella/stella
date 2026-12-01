@@ -19,6 +19,7 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import {
+  type BrowseCalendar,
   readBrowseCalendarHandler,
   readCalendarLevel,
 } from "@/api/handlers/case-law/decisions/browse-hubs";
@@ -34,6 +35,7 @@ import { logger } from "@/api/lib/observability/logger";
 import { createCaseLawCalendarSeedTask } from "@/api/lib/scheduler/tasks/case-law-calendar-seed";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import { isRecord } from "@/api/lib/type-guards";
+import { grantCalendarToReader } from "@/api/tests/helpers/calendar-reader-grants";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -131,22 +133,28 @@ const calendarAt = async (level: Level) => {
     : answer;
 };
 
+/** One level as the reader reads it from the folded counts. */
+const countsAt = async (level: Level) =>
+  await readerDb(
+    async (tx) => await readCalendarLevel(tx, COUNTRY, level, "counts"),
+  );
+
 /** Every level a reader can reach for the courts, walked from the years down. */
-const everyLevel = async () => {
+const everyLevel = async (read: (level: Level) => Promise<BrowseCalendar>) => {
   const levels: { level: Level; answer: unknown }[] = [];
   for (const court of COURTS) {
     // db-await-in-loop: one court's levels at a time, each read on its own transaction.
-    const years = await calendarAt({ court });
+    const years = await read({ court });
     levels.push({ level: { court }, answer: years });
     for (const { value: year } of years.periods) {
       // db-await-in-loop: the months of each year the years level names.
-      const months = await calendarAt({ court, year });
+      const months = await read({ court, year });
       levels.push({ level: { court, year }, answer: months });
       for (const { value: month } of months.periods) {
         // db-await-in-loop: the days of each month the months level names.
         levels.push({
           level: { court, year, month },
-          answer: await calendarAt({ court, year, month }),
+          answer: await read({ court, year, month }),
         });
       }
     }
@@ -156,16 +164,16 @@ const everyLevel = async () => {
 
 const expectCalendarEqualsWalk = async () => {
   await answerByWalk();
-  const walked = await everyLevel();
+  const walked = await everyLevel(calendarAt);
   await answerByCalendar();
-  const counted = await everyLevel();
+  const counted = await everyLevel(countsAt);
   expect(counted).toEqual(walked);
 };
 
 /** Every level the walk names, read from the counts with their pending queue. */
 const expectPendingEqualsWalk = async () => {
   await answerByWalk();
-  const walked = await everyLevel();
+  const walked = await everyLevel(calendarAt);
   const pending = await readerDb(async (tx) => {
     const levels: { level: Level; answer: unknown }[] = [];
     for (const { level } of walked) {
@@ -256,6 +264,9 @@ beforeAll(
   async () => {
     client = await createTestPglite();
     db = drizzle({ client });
+    // The reader's access to the counts ships in a later release; the
+    // counts are read here as that release will serve them.
+    await grantCalendarToReader(db);
     // SAFETY: brand-only wrapper; the read never inspects the marker.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
     caseLawDb = readerDb as unknown as CaseLawPublicReadDb;
@@ -512,7 +523,7 @@ test(
       },
     });
     await answerByCalendar();
-    const answer = await calendarAt({ court: COURTS[0] });
+    const answer = await countsAt({ court: COURTS[0] });
     expect(answer.periods).toEqual([]);
   },
   DB_TEST_TIMEOUT_MS,
@@ -828,12 +839,21 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
-type PlanNode = { [key: string]: unknown; Plans?: PlanNode[] };
+type PlanNode = Record<string, unknown>;
 
-const planNodes = (node: PlanNode): PlanNode[] => [
-  node,
-  ...(node.Plans ?? []).flatMap(planNodes),
-];
+/** A plan node and every node below it, each checked to be a record. */
+const planNodes = (node: unknown): PlanNode[] => {
+  if (!isRecord(node)) {
+    return [];
+  }
+  const children = node["Plans"];
+  return [
+    node,
+    ...(Array.isArray(children) ? children.flatMap(planNodes) : []),
+  ];
+};
+
+const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 
 // timeout: every census statement explained on an embedded Postgres.
 test(
@@ -880,15 +900,14 @@ test(
         const [row] = executedRows(
           await tx.execute(sql`EXPLAIN (FORMAT JSON) ${statement}`),
         );
-        const plan = (isRecord(row) ? row["QUERY PLAN"] : undefined) as
-          { Plan: PlanNode }[] | undefined;
+        const plan = isRecord(row) ? row["QUERY PLAN"] : undefined;
+        const first: unknown = Array.isArray(plan) ? plan.at(0) : undefined;
+        const root = isRecord(first) ? first["Plan"] : undefined;
         scans.push(
-          ...planNodes(plan?.[0]?.Plan ?? panic("No plan")).filter(
+          ...planNodes(root ?? panic("No plan")).filter(
             (node) =>
               node["Relation Name"] === "case_law_decisions" ||
-              String(node["Index Name"] ?? "").startsWith(
-                "case_law_decisions_",
-              ),
+              textOf(node["Index Name"]).startsWith("case_law_decisions_"),
           ),
         );
       }
@@ -897,7 +916,7 @@ test(
     });
     expect(await rejectionOf(explained)).toBe(rolledBack);
     const dateConditions = decisionScans.filter((node) =>
-      String(node["Index Cond"] ?? "").includes("decision_date"),
+      textOf(node["Index Cond"]).includes("decision_date"),
     );
     expect(decisionScans.length).toBeGreaterThan(0);
     // Every walk of the census bounds its index read by the date range.
