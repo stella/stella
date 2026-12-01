@@ -15,6 +15,7 @@ import {
   type CorpusSearchAdmission,
   type CorpusSearchAdmissionGate,
   createCorpusSearchAdmission,
+  reportCorpusAdmissionWait,
 } from "@/api/lib/legal-search/corpus-index-admission";
 import {
   CORPUS_FINAL_INDEX_INDEXING_DEFAULT,
@@ -1098,6 +1099,7 @@ const withSearchAdmission = async <T>(
     maxWaitMs: waiting.timeoutMs,
     signal,
   });
+  reportCorpusAdmissionWait(admitted.waitedMs);
   if (admitted.type === "refused") {
     return Result.err(
       admissionRefusal(

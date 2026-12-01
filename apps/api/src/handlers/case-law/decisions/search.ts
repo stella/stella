@@ -77,12 +77,16 @@ import {
 import type { searchDecisionsBodySchema } from "@/api/handlers/case-law/decisions/search-schema";
 import {
   CASE_LAW_SEARCH_DB_READ,
+  CASE_LAW_SEARCH_STAGE,
+  caseLawSearchTimeAccount,
   type CaseLawSearchTrace,
   createCaseLawSearchTrace,
   decisionQueryClass,
   reportCaseLawFunctionWordsExcluded,
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
+  searchCoalescedCaseLawPhrasing,
+  timeCaseLawSearchRead,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { status } from "@/api/http/status";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -556,6 +560,10 @@ export const searchDecisionsHandler = async ({
   if (country === null) {
     return status(404, { message: "Not Found" });
   }
+  // Opened here rather than with the search, so a phrasing's record counts
+  // the reads before the search: the filter scope, the serving generation,
+  // the provision's citing set.
+  const trace = createCaseLawSearchTrace(country);
   // Refused before either provider reads anything: a page past the depth
   // bound would be a slow scan rather than a page.
   const pageRefusal = decisionPageRequestRefusal({
@@ -568,17 +576,22 @@ export const searchDecisionsHandler = async ({
   if (pageRefusal !== null) {
     return status(400, { message: pageRefusal });
   }
-  const filterScope = await readFilterScope({
-    country,
-    courts: body.courts,
-    filters: {
-      court: body.court,
-      lang: body.language,
-      type: body.decisionType,
-      sourceId: body.sourceId,
-    },
-    caseLawDb,
-  });
+  const filterScope = await timeCaseLawSearchRead(
+    trace,
+    { stage: CASE_LAW_SEARCH_STAGE.filterScope, phase: "filter_scope" },
+    async () =>
+      await readFilterScope({
+        country,
+        courts: body.courts,
+        filters: {
+          court: body.court,
+          lang: body.language,
+          type: body.decisionType,
+          sourceId: body.sourceId,
+        },
+        caseLawDb,
+      }),
+  );
   // Counts not known fresh keep every court and source: only a language can
   // be refused there.
   switch (filterScope.basis) {
@@ -608,7 +621,11 @@ export const searchDecisionsHandler = async ({
       caseLawDb,
       dependencies: {},
     }).readServingTarget;
-    const servingTarget = await readServingTarget();
+    const servingTarget = await timeCaseLawSearchRead(
+      trace,
+      { stage: CASE_LAW_SEARCH_STAGE.servingTarget, phase: "serving_target" },
+      readServingTarget,
+    );
     const dependencies = {
       readServingTarget: async () => await Promise.resolve(servingTarget),
     };
@@ -618,33 +635,51 @@ export const searchDecisionsHandler = async ({
         scopedBody.provisionScope ??
         (provision === undefined
           ? null
-          : await readCaseLawProvisionScopeWithinBudget(caseLawDb, {
-              jurisdiction: country,
-              provision,
-            }));
-      return await tracedCorpusIndexSearch({
-        body:
-          provisionScope?.type === "decisions"
-            ? {
-                ...scopedBody,
-                provisionDecisionIds: provisionScope.decisionIds,
-              }
-            : scopedBody,
-        caseLawDb,
-        observer,
-        signal: searchSignal,
-        dependencies,
-      });
+          : await timeCaseLawSearchRead(
+              trace,
+              {
+                stage: CASE_LAW_SEARCH_STAGE.provisionScope,
+                phase: "provision_scope",
+              },
+              async () =>
+                await readCaseLawProvisionScopeWithinBudget(caseLawDb, {
+                  jurisdiction: country,
+                  provision,
+                }),
+            ));
+      return await tracedCorpusIndexSearch(
+        {
+          body:
+            provisionScope?.type === "decisions"
+              ? {
+                  ...scopedBody,
+                  provisionDecisionIds: provisionScope.decisionIds,
+                }
+              : scopedBody,
+          caseLawDb,
+          observer,
+          signal: searchSignal,
+          dependencies,
+        },
+        trace,
+      );
     };
     if (Result.isError(servingTarget)) {
       return await run(signal);
     }
-    return await caseLawSearchCoalescer.search({
-      key: caseLawSearchCoalescingKey(scopedBody, servingTarget.value.serving),
-      signal,
-      cacheable: isCacheableCaseLawSearch,
+    return await searchCoalescedCaseLawPhrasing(
+      async (ownRun) =>
+        await caseLawSearchCoalescer.search({
+          key: caseLawSearchCoalescingKey(
+            scopedBody,
+            servingTarget.value.serving,
+          ),
+          signal,
+          cacheable: isCacheableCaseLawSearch,
+          run: ownRun,
+        }),
       run,
-    });
+    );
   }
 
   const {
@@ -3604,7 +3639,7 @@ export const searchCorpusIndexDecisions = async (
   // the numbers are wait, not work: the candidate read hands the timer down to
   // where it opens its transaction, because the ranking, folding and
   // collapsing around it are not database time.
-  const { dbTimer } = trace;
+  const { dbTimer, stages } = trace;
   const hitDispositions = createCorpusHitDispositionCounter();
   // The scan's record of rows read. The identity path keeps its own: it
   // admits every published row, which must never stand in for a search hit
@@ -3622,7 +3657,6 @@ export const searchCorpusIndexDecisions = async (
     misses: 0,
     sharedFlights: 0,
   };
-  let scanAndFacetsMs = 0;
   const interpretation = interpretDecisionQuery({
     body,
     intent,
@@ -3632,6 +3666,7 @@ export const searchCorpusIndexDecisions = async (
   trace.queryClass = queryClass;
   const report = (hitsReturned: number, scan: CorpusIndexScanReport): void => {
     trace.reported = true;
+    const totalMs = performance.now() - startedAt;
     reportCaseLawSearchCompleted({
       candidatesHydrated: hydrated.size + namedHydrated.size,
       hitDispositions: hitDispositions.snapshot(),
@@ -3643,15 +3678,19 @@ export const searchCorpusIndexDecisions = async (
       hitsReturned,
       pageRowsRead,
       queryClass,
-      scanAndFacetsMs,
-      totalMs: performance.now() - startedAt,
+      time: caseLawSearchTimeAccount(trace, totalMs),
+      totalMs,
       ...scan,
     });
   };
 
-  const target = await dbTimer.time(
-    CASE_LAW_SEARCH_DB_READ.servingGeneration,
-    readServingTarget,
+  const target = await stages.time(
+    CASE_LAW_SEARCH_STAGE.servingTarget,
+    async () =>
+      await dbTimer.time(
+        CASE_LAW_SEARCH_DB_READ.servingGeneration,
+        readServingTarget,
+      ),
   );
   if (Result.isError(target)) {
     return servingTargetRefusal(target.error);
@@ -3697,10 +3736,14 @@ export const searchCorpusIndexDecisions = async (
   // loader caches for a minute, but the ranking must see one registry across a
   // whole page. The timer brackets the query rather than the call, so a
   // request served from the cache reports no read instead of a phantom one.
-  const courtWeights = await loadCourtWeights({
-    onRead: async (run) =>
-      await dbTimer.time(CASE_LAW_SEARCH_DB_READ.courtWeights, run),
-  });
+  const courtWeights = await stages.time(
+    CASE_LAW_SEARCH_STAGE.courtWeights,
+    async () =>
+      await loadCourtWeights({
+        onRead: async (run) =>
+          await dbTimer.time(CASE_LAW_SEARCH_DB_READ.courtWeights, run),
+      }),
+  );
 
   /**
    * The wide read, for the ids a page emits and no others: search hits through
@@ -3737,34 +3780,42 @@ export const searchCorpusIndexDecisions = async (
   let pinnedIds: ReadonlySet<string> = new Set();
   if (intent.type === "identifier" && identityRole !== "none") {
     trace.phase = "identity";
-    const ids = await findDecisionIdsByIdentity({
-      caseLawDb,
-      country: body.country,
-      identity: intent,
-      timeDbRead: async (run) =>
-        await dbTimer.time(CASE_LAW_SEARCH_DB_READ.identity, run),
-    });
+    const ids = await stages.time(
+      CASE_LAW_SEARCH_STAGE.identity,
+      async () =>
+        await findDecisionIdsByIdentity({
+          caseLawDb,
+          country: body.country,
+          identity: intent,
+          timeDbRead: async (run) =>
+            await dbTimer.time(CASE_LAW_SEARCH_DB_READ.identity, run),
+        }),
+    );
     if (identityRole === "pin") {
       // Every page drops them from the text ranking, so a pinned decision
       // never shows twice.
       pinnedIds = new Set(ids.map(String));
     }
     if (ids.length > 0 && (identityRole === "answer" || isFirstPage)) {
-      const identityRanking = await rehydrateNamedCaseLawDecisions({
-        hitDispositions,
-        // Always the blended order here, whatever the request asked for: the
-        // identity read has no order of its own to preserve, so the unblended
-        // branch would hand back whatever order Postgres returned the ids in.
-        body: { ...body, sort: DEFAULT_SEARCH_SORT },
-        candidates: ids.map((id) => ({ id, score: 1 })),
-        caseLawDb,
-        courtWeights,
-        generation,
-        hydrated: namedHydrated,
-        excludedGroups: new Set(parsedCursor?.excludedGroups),
-        timeDbRead: async (run) =>
-          await dbTimer.time(CASE_LAW_SEARCH_DB_READ.candidates, run),
-      });
+      const identityRanking = await stages.time(
+        CASE_LAW_SEARCH_STAGE.identity,
+        async () =>
+          await rehydrateNamedCaseLawDecisions({
+            hitDispositions,
+            // Always the blended order here, whatever the request asked for: the
+            // identity read has no order of its own to preserve, so the unblended
+            // branch would hand back whatever order Postgres returned the ids in.
+            body: { ...body, sort: DEFAULT_SEARCH_SORT },
+            candidates: ids.map((id) => ({ id, score: 1 })),
+            caseLawDb,
+            courtWeights,
+            generation,
+            hydrated: namedHydrated,
+            excludedGroups: new Set(parsedCursor?.excludedGroups),
+            timeDbRead: async (run) =>
+              await dbTimer.time(CASE_LAW_SEARCH_DB_READ.candidates, run),
+          }),
+      );
       // A docket can name decisions at several courts; the page still honours
       // the requested size and offset, and identity never pages past it.
       const identityAnswer = identityAnswerPage({
@@ -3786,19 +3837,24 @@ export const searchCorpusIndexDecisions = async (
         pinned = identityRanking.ranked.slice(0, limit);
       } else if (identityAnswer.type === "answer") {
         const identityPage = identityAnswer.page;
-        const byId = await readPageRows(
-          readNamedCaseLawPageDecisionRows,
-          identityPage,
+        const byId = await stages.time(
+          CASE_LAW_SEARCH_STAGE.pageRows,
+          async () =>
+            await readPageRows(readNamedCaseLawPageDecisionRows, identityPage),
         );
         // Timed around the call rather than through the timer's thunk: the
         // alternates read must stay a direct call in this function, which a
         // lint rule enforces so no search path can drop it.
         const identityAlternatesStartedAt = performance.now();
+        const endIdentityAlternates = stages.begin(
+          CASE_LAW_SEARCH_STAGE.alternates,
+        );
         const identityAlternates =
           await readPublicDecisionLanguageAlternatesByGroup({
             caseLawDb,
             languageGroupKeys: languageGroupKeysOf(identityPage, byId),
           });
+        endIdentityAlternates();
         dbTimer.record(
           CASE_LAW_SEARCH_DB_READ.alternates,
           performance.now() - identityAlternatesStartedAt,
@@ -3863,16 +3919,18 @@ export const searchCorpusIndexDecisions = async (
   const { indexId, jurisdictionClause } = route;
 
   trace.phase = "query_resolve";
-  const { facetQueries, resolved, termQueries } = await resolveCorpusIndexQuery(
-    {
-      body,
-      generation,
-      jurisdictionClause,
-      contract,
-      functionWords: interpretation.functionWords,
-      legalAlternatives: interpretation.legalAlternatives,
-      queryVariant: interpretation.queryVariant,
-    },
+  const { facetQueries, resolved, termQueries } = await stages.time(
+    CASE_LAW_SEARCH_STAGE.resolve,
+    async () =>
+      await resolveCorpusIndexQuery({
+        body,
+        generation,
+        jurisdictionClause,
+        contract,
+        functionWords: interpretation.functionWords,
+        legalAlternatives: interpretation.legalAlternatives,
+        queryVariant: interpretation.queryVariant,
+      }),
   );
   if (resolved.type === "empty") {
     report(0, emptyCorpusIndexScan());
@@ -3934,7 +3992,7 @@ export const searchCorpusIndexDecisions = async (
   // The decision-level search's requests, built in one place so the
   // passage path reads every branch below as "no ranking". Its own function:
   // each choice here is the ranked path's alone.
-  const reads = await (async () => {
+  const reads = await stages.time(CASE_LAW_SEARCH_STAGE.resolve, async () => {
     if (rankedShape.type !== "ranked") {
       return {
         plan: null,
@@ -3979,7 +4037,7 @@ export const searchCorpusIndexDecisions = async (
         plan.allWordsQuery(scopeOf(bodyWithoutFacetFilter(body, facet))),
       totalQuery: plan.allWordsQuery(plan.scope),
     };
-  })();
+  });
 
   // The strict page and the relaxed top-up are the same scan over different
   // queries; `omit` names decisions the relaxed one must leave out, and its
@@ -4060,42 +4118,47 @@ export const searchCorpusIndexDecisions = async (
             };
       },
     });
-  const concurrentStartedAt = performance.now();
+  // Both reads start inside the stage, so every call they make is in it.
   trace.phase = "scan_and_facets";
-  const pageRead = readTextPage(reads.excerptQuery, limit, null).then(
-    (read) => {
-      trace.scanSettled = true;
-      return read;
+  const [searchPage, facetsAndTotal] = await stages.time(
+    CASE_LAW_SEARCH_STAGE.scanAndFacets,
+    async () => {
+      const concurrentStartedAt = performance.now();
+      const pageRead = readTextPage(reads.excerptQuery, limit, null).then(
+        (read) => {
+          trace.scanSettled = true;
+          return read;
+        },
+      );
+      // Stamped where it resolves rather than after the phase: the reader waits on
+      // the slower arm, and which arm that was is the whole point of the pair.
+      const facetRead = readsResultSetDescription(body, isFirstPage)
+        ? readCaseLawSearchFacets({
+            signal,
+            observer,
+            body,
+            serving,
+            courtWeights,
+            decisionCountField,
+            indexId,
+            aggregationFilter: route.aggregationFilter,
+            queryFor: reads.facetQueryFor,
+            readSourceRegistry,
+            recordCacheOutcome: (outcome) => {
+              facetCache = outcome;
+            },
+            timeDbRead: async (run) =>
+              await dbTimer.time(CASE_LAW_SEARCH_DB_READ.sourceRegistry, run),
+            totalQuery: reads.totalQuery,
+          }).then((outcome) => {
+            facetMs = performance.now() - concurrentStartedAt;
+            trace.facetMs = facetMs;
+            return outcome.status === "available" ? outcome.read : null;
+          })
+        : null;
+      return await Promise.all([pageRead, facetRead]);
     },
   );
-  // Stamped where it resolves rather than after the phase: the reader waits on
-  // the slower arm, and which arm that was is the whole point of the pair.
-  const facetRead = readsResultSetDescription(body, isFirstPage)
-    ? readCaseLawSearchFacets({
-        signal,
-        observer,
-        body,
-        serving,
-        courtWeights,
-        decisionCountField,
-        indexId,
-        aggregationFilter: route.aggregationFilter,
-        queryFor: reads.facetQueryFor,
-        readSourceRegistry,
-        recordCacheOutcome: (outcome) => {
-          facetCache = outcome;
-        },
-        timeDbRead: async (run) =>
-          await dbTimer.time(CASE_LAW_SEARCH_DB_READ.sourceRegistry, run),
-        totalQuery: reads.totalQuery,
-      }).then((outcome) => {
-        facetMs = performance.now() - concurrentStartedAt;
-        trace.facetMs = facetMs;
-        return outcome.status === "available" ? outcome.read : null;
-      })
-    : null;
-  const [searchPage, facetsAndTotal] = await Promise.all([pageRead, facetRead]);
-  scanAndFacetsMs = performance.now() - concurrentStartedAt;
 
   const { anchorIdById, passageCountById, revisionById, scan, snippetById } =
     searchPage;
@@ -4119,25 +4182,31 @@ export const searchCorpusIndexDecisions = async (
   // from a stale copy, and the cursor keeps pointing past it.
   // The pinned decisions were named by an identifier, the rest are hits.
   trace.phase = "page_rows";
-  const byId = new Map([
-    ...(await readPageRows(
-      readCaseLawPageDecisionRows,
-      pageRanked.filter((hit) => !pinnedIds.has(hit.id)),
-    )),
-    ...(await readPageRows(
-      readNamedCaseLawPageDecisionRows,
-      pageRanked.filter((hit) => pinnedIds.has(hit.id)),
-    )),
-  ]);
+  const byId = await stages.time(
+    CASE_LAW_SEARCH_STAGE.pageRows,
+    async () =>
+      new Map([
+        ...(await readPageRows(
+          readCaseLawPageDecisionRows,
+          pageRanked.filter((hit) => !pinnedIds.has(hit.id)),
+        )),
+        ...(await readPageRows(
+          readNamedCaseLawPageDecisionRows,
+          pageRanked.filter((hit) => pinnedIds.has(hit.id)),
+        )),
+      ]),
+  );
 
   // Timed around the call for the same reason as on the identity path.
   trace.phase = "alternates";
   const alternatesStartedAt = performance.now();
+  const endAlternates = stages.begin(CASE_LAW_SEARCH_STAGE.alternates);
   const alternatesByGroupKey =
     await readPublicDecisionLanguageAlternatesByGroup({
       caseLawDb,
       languageGroupKeys: languageGroupKeysOf(pageRanked, byId),
     });
+  endAlternates();
   dbTimer.record(
     CASE_LAW_SEARCH_DB_READ.alternates,
     performance.now() - alternatesStartedAt,
@@ -4154,74 +4223,77 @@ export const searchCorpusIndexDecisions = async (
   // decisions; a passage page from the scan, reading again only a decision
   // refreshed since. Not optional and not on a sub-budget: the page states
   // every hit's words, so it is answered with them or fails as a whole.
-  const pageWordsRead = await (async () => {
-    const rankedPlan = reads.plan;
-    const revisionField = requireCorpusIndexManifest("case_law", generation)
-      .projection.projectionRevisionField;
-    const shownRevisionOf = (id: string) =>
-      byId.get(id)?.appliedRevision ?? null;
-    const wordHits = pageRanked.filter((hit) => !pinnedIds.has(hit.id));
-    if (rankedPlan === null) {
-      // A strict hit holds every word in the copy its passage was scanned
-      // from; a decision shown from a newer copy has its words read again
-      // off that one, which may not hold them all.
-      const scanned: WordsRead = new Map(
-        wordHits.flatMap((hit) => {
-          const revision = revisionById.get(hit.id);
-          return revision === undefined
-            ? []
-            : [
-                [
-                  hit.id,
-                  { revision, held: new Set(checkedTerms.keys()) },
-                ] as const,
-              ];
-        }),
-      );
-      const reread = await readWordsAtCopies({
+  const pageWordsRead = await stages.time(
+    CASE_LAW_SEARCH_STAGE.pageWords,
+    async () => {
+      const rankedPlan = reads.plan;
+      const revisionField = requireCorpusIndexManifest("case_law", generation)
+        .projection.projectionRevisionField;
+      const shownRevisionOf = (id: string) =>
+        byId.get(id)?.appliedRevision ?? null;
+      const wordHits = pageRanked.filter((hit) => !pinnedIds.has(hit.id));
+      if (rankedPlan === null) {
+        // A strict hit holds every word in the copy its passage was scanned
+        // from; a decision shown from a newer copy has its words read again
+        // off that one, which may not hold them all.
+        const scanned: WordsRead = new Map(
+          wordHits.flatMap((hit) => {
+            const revision = revisionById.get(hit.id);
+            return revision === undefined
+              ? []
+              : [
+                  [
+                    hit.id,
+                    { revision, held: new Set(checkedTerms.keys()) },
+                  ] as const,
+                ];
+          }),
+        );
+        const reread = await readWordsAtCopies({
+          aggregate: getCorpusIndexClient(serving.cluster).aggregate,
+          observer,
+          signal,
+          indexId,
+          revisionField,
+          wordQueries: termQueries(checkedTerms),
+          copies: copiesShownSinceRead(scanned, shownRevisionOf),
+        });
+        return reread.map((rereadWords) => {
+          const words = mergeWordsRead(scanned, rereadWords);
+          return {
+            termsOf: (id: string, shown: CorpusProjectionRevision | null) =>
+              pinnedIds.has(id)
+                ? NO_HIT_TERMS
+                : hitTermsFromCoverage(
+                    requiredTerms,
+                    wordsHeldAt(words, id, shown),
+                  ),
+            matchOf: rankedMatch,
+            // The partial pass appends after the full matches.
+            hitOrder: PASSAGE_HIT_ORDER,
+          };
+        });
+      }
+      const read = await readRankedPageWords({
         aggregate: getCorpusIndexClient(serving.cluster).aggregate,
         observer,
         signal,
         indexId,
+        plan: rankedPlan,
         revisionField,
-        wordQueries: termQueries(checkedTerms),
-        copies: copiesShownSinceRead(scanned, shownRevisionOf),
+        // Read off the copy each decision is shown from.
+        copies: wordHits.flatMap((hit) => {
+          const revision = shownRevisionOf(hit.id);
+          return revision === null ? [] : [{ id: hit.id, revision }];
+        }),
       });
-      return reread.map((rereadWords) => {
-        const words = mergeWordsRead(scanned, rereadWords);
-        return {
-          termsOf: (id: string, shown: CorpusProjectionRevision | null) =>
-            pinnedIds.has(id)
-              ? NO_HIT_TERMS
-              : hitTermsFromCoverage(
-                  requiredTerms,
-                  wordsHeldAt(words, id, shown),
-                ),
-          matchOf: rankedMatch,
-          // The partial pass appends after the full matches.
-          hitOrder: PASSAGE_HIT_ORDER,
-        };
-      });
-    }
-    const read = await readRankedPageWords({
-      aggregate: getCorpusIndexClient(serving.cluster).aggregate,
-      observer,
-      signal,
-      indexId,
-      plan: rankedPlan,
-      revisionField,
-      // Read off the copy each decision is shown from.
-      copies: wordHits.flatMap((hit) => {
-        const revision = shownRevisionOf(hit.id);
-        return revision === null ? [] : [{ id: hit.id, revision }];
-      }),
-    });
-    return read.map((words) => ({
-      termsOf: rankedHitTerms({ plan: rankedPlan, words, pinnedIds }),
-      matchOf: rankedMatch,
-      hitOrder: CASE_LAW_RANKED_HIT_ORDER,
-    }));
-  })();
+      return read.map((words) => ({
+        termsOf: rankedHitTerms({ plan: rankedPlan, words, pinnedIds }),
+        matchOf: rankedMatch,
+        hitOrder: CASE_LAW_RANKED_HIT_ORDER,
+      }));
+    },
+  );
   if (Result.isError(pageWordsRead)) {
     return pageWordsRefusal(pageWordsRead.error);
   }
@@ -4466,15 +4538,34 @@ export const searchCorpusIndexDecisions = async (
       limit,
       strictEnd,
     });
-  const [relaxedOutcome, countsOutcome] = await Promise.all([
-    partialPassDue()
-      ? runBoundedRequestStep(readRelaxedHits, {
-          label: "case-law-relaxed-top-up",
-          budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
-        }).then(relaxedTopUpOutcome)
-      : null,
-    readCountsIfDue(),
-  ]);
+  // Each arm's own time is reported beside the stage's, which is the slower
+  // of the two.
+  const timedArm = async <TArm>(
+    arm: "countsMs" | "topUpMs",
+    run: () => Promise<TArm>,
+  ): Promise<TArm> => {
+    const armStartedAt = performance.now();
+    const value = await run();
+    trace.postScanArms[arm] = performance.now() - armStartedAt;
+    return value;
+  };
+  const [relaxedOutcome, countsOutcome] = await stages.time(
+    CASE_LAW_SEARCH_STAGE.postScan,
+    async () =>
+      await Promise.all([
+        partialPassDue()
+          ? timedArm(
+              "topUpMs",
+              async () =>
+                await runBoundedRequestStep(readRelaxedHits, {
+                  label: "case-law-relaxed-top-up",
+                  budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
+                }).then(relaxedTopUpOutcome),
+            )
+          : null,
+        timedArm("countsMs", readCountsIfDue),
+      ]),
+  );
   const { value: relaxed, completion: partialMatches } = settledRelaxedTopUp(
     relaxedOutcome,
     {
@@ -4551,15 +4642,20 @@ export const searchCorpusIndexDecisions = async (
   );
 };
 
-/** The corpus search, leaving a record of itself when it does not complete. */
+/**
+ * The corpus search, leaving a record of itself when it does not complete. It
+ * continues the trace the handler opened, so the reads before it count.
+ */
 const tracedCorpusIndexSearch = async (
   options: SearchCorpusIndexDecisionsOptions,
+  trace: CaseLawSearchTrace,
 ) =>
   await runTracedCaseLawSearch({
     country: options.body.country,
     observer: options.observer,
-    run: async (trace, observer) =>
-      await searchCorpusIndexDecisions({ ...options, observer }, trace),
+    trace,
+    run: async (tracing, observer) =>
+      await searchCorpusIndexDecisions({ ...options, observer }, tracing),
   });
 
 type ListCaseLawProvisionDecisionsOptions = {

@@ -30,8 +30,8 @@ import { envBase } from "@/api/env-base";
 import {
   SEARCH_INPUT_ROLE,
   searchCallCountry,
-  type SearchCallShape,
-  searchCallShapeOf,
+  type SearchCallProfile,
+  searchCallProfileOf,
   type SearchInputRoles,
   searchPhrasingClass,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
@@ -1002,10 +1002,11 @@ type ListSearchCaseLawProvisionOptions = {
 export const listSearchCaseLawProvision = async (
   options: ListSearchCaseLawProvisionOptions,
 ): Promise<InternalToolResult<FinishedSearchCaseLawData>> =>
-  await timeCaseLawSearchPhrasing(
-    async () => await listCaseLawProvisionPage(options),
-    (response) => response.status === "success",
-  );
+  await timeCaseLawSearchPhrasing({
+    index: 0,
+    run: async () => await listCaseLawProvisionPage(options),
+    answered: (response) => response.status === "success",
+  });
 
 const listCaseLawProvisionPage = async ({
   args,
@@ -1251,8 +1252,9 @@ export const runCaseLawPhrasing = async (
   if (subCursor === null) {
     return { type: "exhausted" };
   }
-  const run = timeCaseLawSearchPhrasing(
-    async () =>
+  const run = timeCaseLawSearchPhrasing({
+    index: lane,
+    run: async () =>
       await runInCorpusSearchLane(
         lane,
         async () =>
@@ -1264,8 +1266,8 @@ export const runCaseLawPhrasing = async (
             start,
           ),
       ),
-    isSearchCaseLawSuccess,
-  );
+    answered: isSearchCaseLawSuccess,
+  });
   const answered = await Result.tryPromise({
     try: async () => await run,
     catch: (cause) => cause,
@@ -1366,12 +1368,12 @@ const SEARCH_CASE_LAW_INPUT_ROLES = {
   strict: SEARCH_INPUT_ROLE.unshaped,
 } as const satisfies SearchInputRoles<SearchCaseLawArgs>;
 
-/** The shape of a validated `search_case_law` call. */
-export const searchCaseLawCallShape = (
+/** The profile of a validated `search_case_law` call. */
+export const searchCaseLawCallProfile = (
   args: SearchCaseLawArgs,
-): SearchCallShape => {
+): SearchCallProfile => {
   const country = searchCallCountry(args.country);
-  return searchCallShapeOf({
+  return searchCallProfileOf({
     input: args,
     roles: SEARCH_CASE_LAW_INPUT_ROLES,
     phrasingClasses:

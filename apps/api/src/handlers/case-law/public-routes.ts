@@ -37,7 +37,7 @@ import { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search
 import {
   SEARCH_DECISIONS_INPUT_ROLES,
   searchCallCountry,
-  searchCallShapeOf,
+  searchCallProfileOf,
   searchPhrasingClass,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
 import {
@@ -474,7 +474,7 @@ const searchDecisions = createSafeBoundedPublicHandler(
         async () =>
           await recordCaseLawSearchCall({
             surface: SEARCH_CALL_SURFACE.http,
-            shape: searchCallShapeOf({
+            profile: searchCallProfileOf({
               input: body,
               roles: SEARCH_DECISIONS_INPUT_ROLES,
               phrasingClasses: [searchPhrasingClass(body.query, country)],
@@ -482,16 +482,17 @@ const searchDecisions = createSafeBoundedPublicHandler(
             country,
             outcomeOf: searchDecisionsCallOutcome,
             run: async () =>
-              await timeCaseLawSearchPhrasing(
-                async () =>
+              await timeCaseLawSearchPhrasing({
+                index: 0,
+                run: async () =>
                   await searchDecisionsHandler({
                     body,
                     caseLawDb: caseLawPublicReadDb,
                     observer: "unobserved",
                     signal: request.signal,
                   }),
-                (answer) => searchDecisionsPage(answer) !== null,
-              ),
+                answered: (answer) => searchDecisionsPage(answer) !== null,
+              }),
           }),
       ),
     );
