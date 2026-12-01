@@ -346,6 +346,7 @@
       "desktopCardConnectedDetail": "Összekapcsolva: <bdi>{identity}</bdi> · {host} · {version} verzió",
       "desktopCardConnectedDetailNoVersion": "Összekapcsolva: <bdi>{identity}</bdi> · {host}",
       "desktopCardConnectedTitle": "A stella desktop összekapcsolva",
+      "desktopCardDevice": "Számítógép: <bdi>{device}</bdi>",
       "desktopCardMissingDetail": "Telepítse, vagy kapcsolja össze, ha már telepítve van ezen a számítógépen.",
       "desktopCardMissingTitle": "A stella desktop még nincs összekapcsolva",
       "desktopCardOpeningDetail": "Ez a számítógép összekapcsolódik ezzel: <bdi>{identity}</bdi> · {host}. Ha a böngésző rákérdez, engedélyezze a stella desktop megnyitását.",

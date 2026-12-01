@@ -346,6 +346,7 @@
       "desktopCardConnectedDetail": "Propojeno s účtem <bdi>{identity}</bdi> na {host} · verze {version}",
       "desktopCardConnectedDetailNoVersion": "Propojeno s účtem <bdi>{identity}</bdi> na {host}",
       "desktopCardConnectedTitle": "stella desktop je propojen",
+      "desktopCardDevice": "Počítač: <bdi>{device}</bdi>",
       "desktopCardMissingDetail": "Nainstalujte ho, nebo ho připojte, pokud už na tomto počítači nainstalovaný je.",
       "desktopCardMissingTitle": "stella desktop zatím není propojen",
       "desktopCardOpeningDetail": "Propojujeme tento počítač s účtem <bdi>{identity}</bdi> na {host}. Pokud se prohlížeč zeptá, povolte otevření stella desktop.",

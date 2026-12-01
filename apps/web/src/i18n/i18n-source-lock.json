@@ -5241,6 +5241,7 @@
   "settings.account.desktopCardConnectedDetail": "Linked to <bdi>{identity}</bdi> on {host} · version {version}",
   "settings.account.desktopCardConnectedDetailNoVersion": "Linked to <bdi>{identity}</bdi> on {host}",
   "settings.account.desktopCardConnectedTitle": "stella desktop is linked",
+  "settings.account.desktopCardDevice": "Computer: <bdi>{device}</bdi>",
   "settings.account.desktopCardMissingDetail": "Install it, or connect it if it's already installed on this computer.",
   "settings.account.desktopCardMissingTitle": "stella desktop isn't linked yet",
   "settings.account.desktopCardOpeningDetail": "Linking this computer to <bdi>{identity}</bdi> on {host}. If your browser asks, allow it to open stella desktop.",

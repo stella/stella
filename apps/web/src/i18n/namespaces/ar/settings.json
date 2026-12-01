@@ -346,6 +346,7 @@
       "desktopCardConnectedDetail": "مرتبط بـ <bdi>{identity}</bdi> على {host} · الإصدار {version}",
       "desktopCardConnectedDetailNoVersion": "مرتبط بـ <bdi>{identity}</bdi> على {host}",
       "desktopCardConnectedTitle": "تم ربط stella desktop",
+      "desktopCardDevice": "الكمبيوتر: <bdi>{device}</bdi>",
       "desktopCardMissingDetail": "ثبّته، أو اربطه إذا كان مثبتًا بالفعل على هذا الكمبيوتر.",
       "desktopCardMissingTitle": "لم يُربط stella desktop بعد",
       "desktopCardOpeningDetail": "جارٍ ربط هذا الكمبيوتر بـ <bdi>{identity}</bdi> على {host}. إذا طلب المتصفح ذلك، فاسمح له بفتح stella desktop.",

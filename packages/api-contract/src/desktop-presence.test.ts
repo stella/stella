@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import * as v from "valibot";
 
 import {
+  DESKTOP_DEVICE_NAME_MAX_LENGTH,
   desktopPresenceReportResponseSchema,
   desktopPresenceReportSchema,
   desktopPresenceSchema,
@@ -17,6 +18,12 @@ test("observation timestamps have an explicit text bound", () => {
         properties: {
           version: { maxLength: 64 },
           lastSeenAt: { maxLength: 32 },
+          deviceName: {
+            anyOf: [
+              { maxLength: DESKTOP_DEVICE_NAME_MAX_LENGTH },
+              { type: "null" },
+            ],
+          },
         },
       },
     },
@@ -63,10 +70,43 @@ test("presence reports accept only bounded installation metadata", () => {
   }
 });
 
+test("a device name is optional, trimmed, bounded and free of control characters", () => {
+  const { deviceName: _omitted, ...withoutName } = fixture;
+  expect(v.parse(desktopPresenceReportSchema, withoutName)).toEqual(
+    withoutName,
+  );
+  expect(
+    v.parse(desktopPresenceReportSchema, {
+      ...fixture,
+      deviceName: "  Example Laptop ",
+    }).deviceName,
+  ).toBe("Example Laptop");
+  for (const deviceName of [
+    "",
+    "   ",
+    "x".repeat(DESKTOP_DEVICE_NAME_MAX_LENGTH + 1),
+    "Example\nLaptop",
+    "Example\u0000",
+  ]) {
+    expect(
+      v.safeParse(desktopPresenceReportSchema, { ...fixture, deviceName })
+        .success,
+      JSON.stringify(deviceName),
+    ).toBe(false);
+  }
+  expect(
+    v.safeParse(desktopPresenceReportSchema, {
+      ...fixture,
+      deviceName: "x".repeat(DESKTOP_DEVICE_NAME_MAX_LENGTH),
+    }).success,
+  ).toBe(true);
+});
+
 test("each known observation carries its version, protocol and last server observation", () => {
   const desktop = {
     version: fixture.version,
     protocol: fixture.protocol,
+    deviceName: fixture.deviceName,
     lastSeenAt: "2026-10-05T08:00:00.000Z",
   };
   expect(v.parse(desktopPresenceSchema, { type: "none" })).toEqual({

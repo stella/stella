@@ -346,6 +346,7 @@
       "desktopCardConnectedDetail": "Susieta su <bdi>{identity}</bdi> serveryje {host} · versija {version}",
       "desktopCardConnectedDetailNoVersion": "Susieta su <bdi>{identity}</bdi> serveryje {host}",
       "desktopCardConnectedTitle": "stella desktop susieta",
+      "desktopCardDevice": "Kompiuteris: <bdi>{device}</bdi>",
       "desktopCardMissingDetail": "Įdiekite ją arba prijunkite, jei ji jau įdiegta šiame kompiuteryje.",
       "desktopCardMissingTitle": "stella desktop dar nesusieta",
       "desktopCardOpeningDetail": "Šis kompiuteris susiejamas su <bdi>{identity}</bdi> serveryje {host}. Jei naršyklė paklaus, leiskite jai atidaryti stella desktop.",

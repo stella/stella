@@ -346,6 +346,7 @@
       "desktopCardConnectedDetail": "Seotud kontoga <bdi>{identity}</bdi> serveris {host} · versioon {version}",
       "desktopCardConnectedDetailNoVersion": "Seotud kontoga <bdi>{identity}</bdi> serveris {host}",
       "desktopCardConnectedTitle": "stella desktop on seotud",
+      "desktopCardDevice": "Arvuti: <bdi>{device}</bdi>",
       "desktopCardMissingDetail": "Paigaldage see või ühendage, kui see on selles arvutis juba paigaldatud.",
       "desktopCardMissingTitle": "stella desktop pole veel ühendatud",
       "desktopCardOpeningDetail": "Seome selle arvuti kontoga <bdi>{identity}</bdi> serveris {host}. Kui brauser küsib, lubage tal stella desktop avada.",

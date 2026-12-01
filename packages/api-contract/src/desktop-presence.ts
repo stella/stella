@@ -17,10 +17,28 @@ export const desktopProtocolSchema = v.pipe(
   v.maxValue(2_147_483_647),
 );
 
+/** The longest device name a presence report carries, in characters. */
+export const DESKTOP_DEVICE_NAME_MAX_LENGTH = 64;
+
+/**
+ * The name the operating system shows for the computer (macOS Computer Name,
+ * Windows computer name), so its owner can tell linked computers apart. Only
+ * that user reads it back.
+ */
+export const desktopDeviceNameSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(1),
+  v.maxLength(DESKTOP_DEVICE_NAME_MAX_LENGTH),
+  v.regex(/^\P{Cc}+$/u),
+);
+
 export const desktopPresenceReportSchema = v.strictObject({
   desktopId: v.pipe(v.string(), v.uuid()),
   version: desktopVersionSchema,
   protocol: desktopProtocolSchema,
+  // Optional: desktops released before it report none.
+  deviceName: v.optional(desktopDeviceNameSchema),
 });
 export type DesktopPresenceReport = v.InferOutput<
   typeof desktopPresenceReportSchema
@@ -43,6 +61,7 @@ export type DesktopPresenceReportResponse = v.InferOutput<
 const desktopSchema = v.strictObject({
   version: desktopVersionSchema,
   protocol: desktopProtocolSchema,
+  deviceName: v.nullable(desktopDeviceNameSchema),
   lastSeenAt: v.pipe(
     v.string(),
     v.maxLength(32),
