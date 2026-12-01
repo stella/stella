@@ -6,8 +6,8 @@ import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { professionalUseOptions, sessionOptions } from "@/lib/auth-queries";
-import { interruptedPathOf } from "@/lib/oauth-provider";
 import { ensureRouteQueryData } from "@/lib/react-query";
+import { interruptedPathOf } from "@/lib/redirect";
 
 export const loadAuthContext = async (queryClient: QueryClient) => {
   // An unauthenticated visitor is not an error here: `getSession` resolves

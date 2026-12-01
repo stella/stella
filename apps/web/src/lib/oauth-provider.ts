@@ -6,8 +6,6 @@ import {
 } from "@stll/api-contract";
 import { authorizationRequestOf } from "@stll/api-contract/oauth-signed-request";
 
-import { returnPathOf } from "@/lib/redirect";
-
 const OAUTH_SIGNATURE_PARAM = "sig";
 const OAUTH_QUERY_HASH_PARAM = "oauth_query";
 
@@ -144,24 +142,6 @@ export const getOauthHashFragment = (query: string): string => {
   const fragment = new URLSearchParams();
   fragment.set(OAUTH_QUERY_HASH_PARAM, query);
   return fragment.toString();
-};
-
-/**
- * The page a signed-in step interrupts, as its `redirectTo`: path and query
- * and, when the page holds a signed OAuth request in its fragment, that
- * request, so the authorization resumes once the step is done. Any other
- * fragment stays behind.
- */
-export const interruptedPathOf = (location: {
-  hash: string;
-  pathname: string;
-  searchStr: string;
-}): string => {
-  const returnPath = returnPathOf(location);
-  const bridgedQuery = getSignedOauthQueryFromHash(location.hash);
-  return bridgedQuery === null
-    ? returnPath
-    : `${returnPath}#${getOauthHashFragment(bridgedQuery)}`;
 };
 
 /**
