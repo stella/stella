@@ -74,28 +74,65 @@ if [[ -n "$inventory" ]]; then
   done < "$output/sources.tsv"
 fi
 
+# The digest a reference names at its registry, or "absent" when the registry
+# answers that it has no such manifest. Any other failure stops the run, so a
+# lookup error is never taken for a free tag.
+lookup_digest() {
+  local reference=$1 errors digest
+  errors=$(mktemp)
+  if digest=$(crane digest "$reference" 2> "$errors"); then
+    rm -f "$errors"
+    if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+      printf 'Invalid digest for %s: %s\n' "$reference" "$digest" >&2
+      return 1
+    fi
+    printf '%s\n' "$digest"
+  elif grep -Eq 'MANIFEST_UNKNOWN|NAME_UNKNOWN|404 Not Found' "$errors"; then
+    rm -f "$errors"
+    printf 'absent\n'
+  else
+    printf 'Cannot resolve %s: %s\n' "$reference" "$(tail -n 1 "$errors")" >&2
+    rm -f "$errors"
+    return 1
+  fi
+}
+
+# A mirror tag never moves. A digest the mirror already holds is left as it
+# is (an old pin whose upstream tag has since moved is therefore fine once it
+# is mirrored); any other digest is copied only if its upstream tag still
+# names it, and is tagged only if its tag is free.
 printf 'source\treference\n' > "$output/digests.tsv"
 while IFS=$'\t' read -r source name; do
   tagged=${source%@*}
   tag=${tagged##*:}
-  target="ghcr.io/stella/ci-mirror/$name:$tag"
-  source_digest=$(crane digest "$source")
-  if [[ ! "$source_digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-    printf 'Invalid source digest for %s: %s\n' "$source" "$source_digest" >&2
+  pinned=${source##*@}
+  repository="ghcr.io/stella/ci-mirror/$name"
+  held=$(lookup_digest "$repository@$pinned")
+  if [[ "$held" == "$pinned" ]]; then
+    echo "$repository@$pinned is already mirrored"
+    printf '%s\t%s\n' "$source" "$repository@$pinned" >> "$output/digests.tsv"
+    continue
+  fi
+  upstream=$(lookup_digest "$tagged")
+  if [[ "$upstream" != "$pinned" ]]; then
+    printf '::error title=ci-mirror-refused::%s names %s upstream, not the pinned %s. Only what an upstream tag currently names is mirrored; a pin whose tag has moved must already be in the mirror.\n' "$tagged" "$upstream" "$pinned" >&2
     exit 1
   fi
-  if [[ "$source_digest" != "${source##*@}" ]]; then
-    printf 'Source digest differs from inventory for %s\n' "$source" >&2
+  current=$(lookup_digest "$repository:$tag")
+  if [[ "$current" == absent ]]; then
+    destination="$repository:$tag"
+  else
+    # The tag names another digest: the pinned digest is copied untagged
+    # and consumers pull it by digest.
+    destination="$repository@$pinned"
+  fi
+  crane copy --jobs 2 "$source" "$destination"
+  digest=$(lookup_digest "$repository@$pinned")
+  if [[ "$digest" != "$pinned" ]]; then
+    printf 'Target digest differs from source for %s\n' "$destination" >&2
     exit 1
   fi
-  # Resolve the pinned human tag once, then copy that immutable manifest.
-  crane copy --jobs 2 "$source" "$target"
-  digest=$(crane digest "$target")
-  if [[ "$digest" != "$source_digest" ]]; then
-    printf 'Target digest differs from source for %s\n' "$target" >&2
-    exit 1
-  fi
-  printf '%s\t%s\n' "$source" "${target%:*}@$digest" >> "$output/digests.tsv"
+  printf '%s\t%s\n' "$source" "$repository@$digest" >> "$output/digests.tsv"
 done < "$output/sources.tsv"
 {
   printf '### CI service image digests\n\n'

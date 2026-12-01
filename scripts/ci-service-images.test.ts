@@ -944,12 +944,43 @@ type MirrorScenario =
   | "copy-failure"
   | "digest-mismatch"
   | "inventory-failure"
-  | "source-digest-failure"
-  | "invalid-source-digest";
+  | "upstream-lookup-failure"
+  | "invalid-upstream-digest"
+  | "upstream-tag-moved"
+  | "already-held"
+  | "tag-taken"
+  | "mirror-lookup-failure";
 
 const runMirror = (scenario: MirrorScenario) => {
   const upstreamDigest = `sha256:${"a".repeat(64)}`;
   const cacheDigest = `sha256:${"b".repeat(64)}`;
+  const otherDigest = `sha256:${"c".repeat(64)}`;
+  const postgres = "ghcr.io/stella/ci-mirror/postgres-17";
+  // What the registries answer: a digest, "absent" (manifest unknown),
+  // "error" (any other failure) or an invalid answer. A ref not listed is
+  // absent. The last line for a ref wins, so copies add to it.
+  const answers: [string, string][] = [
+    ["docker.io/library/postgres:17", upstreamDigest],
+    ["docker.io/library/redis:7", cacheDigest],
+  ];
+  if (scenario === "upstream-lookup-failure") {
+    answers.push(["docker.io/library/postgres:17", "error"]);
+  }
+  if (scenario === "invalid-upstream-digest") {
+    answers.push(["docker.io/library/postgres:17", "not-a-digest"]);
+  }
+  if (scenario === "upstream-tag-moved") {
+    answers.push(["docker.io/library/postgres:17", otherDigest]);
+  }
+  if (scenario === "already-held") {
+    answers.push([`${postgres}@${upstreamDigest}`, upstreamDigest]);
+  }
+  if (scenario === "tag-taken") {
+    answers.push([`${postgres}:17`, otherDigest]);
+  }
+  if (scenario === "mirror-lookup-failure") {
+    answers.push([`${postgres}:17`, "error"]);
+  }
   const root = fixture({
     "bin/bun": `#!/bin/bash
 if [[ "$MIRROR_SCENARIO" == inventory-failure ]]; then exit 30; fi
@@ -961,31 +992,30 @@ printf '\\n' >> "$MIRROR_COMMAND_LOG"
 case "$1" in
   copy)
     if [[ "$MIRROR_SCENARIO" == copy-failure ]]; then exit 31; fi
+    source="$4" destination="$5" digest="\${4##*@}"
+    repository="\${destination%%@*}"
+    if [[ "$destination" != *@* ]]; then
+      repository="\${destination%:*}"
+      printf '%s\\t%s\\n' "$destination" "$digest" >> "$MIRROR_ANSWERS"
+    fi
+    if [[ "$MIRROR_SCENARIO" == digest-mismatch ]]; then
+      printf '%s\\t%s\\n' "$repository@$digest" '${cacheDigest}' >> "$MIRROR_ANSWERS"
+    else
+      printf '%s\\t%s\\n' "$repository@$digest" "$digest" >> "$MIRROR_ANSWERS"
+    fi
     ;;
   digest)
-    case "$2" in
-      docker.io/library/postgres:17@${upstreamDigest})
-        if [[ "$MIRROR_SCENARIO" == source-digest-failure ]]; then exit 34; fi
-        if [[ "$MIRROR_SCENARIO" == invalid-source-digest ]]; then
-          printf 'not-a-digest\\n'
-        else
-          printf '%s\\n' '${upstreamDigest}'
-        fi
-        ;;
-      docker.io/library/redis:7@${cacheDigest}|ghcr.io/stella/ci-mirror/redis-7:7) printf '%s\\n' '${cacheDigest}' ;;
-      ghcr.io/stella/ci-mirror/postgres-17:17)
-        if [[ "$MIRROR_SCENARIO" == digest-mismatch ]]; then
-          printf '%s\\n' '${cacheDigest}'
-        else
-          printf '%s\\n' '${upstreamDigest}'
-        fi
-        ;;
-      *) exit 32 ;;
+    answer=$(awk -F'\\t' -v ref="$2" '$1 == ref { value = $2 } END { print value }' "$MIRROR_ANSWERS")
+    case "$answer" in
+      ""|absent) echo "GET https://example: MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1 ;;
+      error) echo "Get https://example: connection reset by peer" >&2; exit 1 ;;
+      *) printf '%s\\n' "$answer" ;;
     esac
     ;;
   *) exit 33 ;;
 esac
 `,
+    answers: answers.map((line) => `${line.join("\t")}\n`).join(""),
     "commands.tsv": "",
     "summary.md": "",
   });
@@ -1001,6 +1031,7 @@ esac
       ...process.env,
       PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
       MIRROR_COMMAND_LOG: path.join(root, "commands.tsv"),
+      MIRROR_ANSWERS: path.join(root, "answers"),
       MIRROR_SCENARIO: scenario,
       GITHUB_STEP_SUMMARY: path.join(root, "summary.md"),
     },
@@ -1013,14 +1044,19 @@ esac
 
   return {
     exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
     commands,
+    copies: commands
+      .filter((command) => command.at(0) === "copy")
+      .map((command) => command.slice(-2)),
     digests: existsSync(path.join(root, "output/digests.tsv"))
       ? readFileSync(path.join(root, "output/digests.tsv"), "utf-8")
       : "",
     summary: readFileSync(path.join(root, "summary.md"), "utf-8"),
     upstreamDigest,
     cacheDigest,
+    otherDigest,
   };
 };
 
@@ -1053,8 +1089,15 @@ case "$1" in
       *) exit 40 ;;
     esac
     ;;
-  digest) printf '%s\\n' '${digest}' ;;
-  copy) ;;
+  digest)
+    # The mirror holds nothing until a copy; the upstream tag names the pin.
+    if [[ "$2" == ghcr.io/* && ! -f "$MIRROR_ROOT/copied" ]]; then
+      echo "MANIFEST_UNKNOWN: manifest unknown" >&2
+      exit 1
+    fi
+    printf '%s\\n' '${digest}'
+    ;;
+  copy) touch "$MIRROR_ROOT/copied" ;;
   *) exit 41 ;;
 esac
 `,
@@ -1150,6 +1193,7 @@ describe("branch registry copies", () => {
     expect(copied).toBe(false);
   });
 
+  // timeout: fifteen runs of the publisher script, each in its own shell.
   test("refuse a manifest whose content could escape the measurement", () => {
     const image = (layers: unknown, config?: unknown) => ({
       mediaType: OCI_IMAGE,
@@ -1230,7 +1274,7 @@ describe("branch registry copies", () => {
       expect(exitCode, label).not.toBe(0);
       expect(copied, label).toBe(false);
     }
-  });
+  }, 30_000);
 });
 
 describe("registry copies and digest artifacts", () => {
@@ -1296,18 +1340,11 @@ describe("registry copies and digest artifacts", () => {
   });
 
   test("copies immutable platform indexes and records the verified target references", () => {
-    const {
-      exitCode,
-      commands,
-      digests,
-      summary,
-      upstreamDigest,
-      cacheDigest,
-    } = runMirror("success");
+    const { exitCode, copies, digests, summary, upstreamDigest, cacheDigest } =
+      runMirror("success");
 
     expect(exitCode).toBe(0);
-    const copies = commands.filter((command) => command.at(0) === "copy");
-    expect(copies.map((command) => command.slice(-2))).toEqual([
+    expect(copies).toEqual([
       [
         `docker.io/library/postgres:17@${upstreamDigest}`,
         "ghcr.io/stella/ci-mirror/postgres-17:17",
@@ -1333,60 +1370,102 @@ describe("registry copies and digest artifacts", () => {
     );
   });
 
-  test("stops at a failed copy without publishing the next image or recording an unverified digest", () => {
-    const { exitCode, commands, digests, summary } = runMirror("copy-failure");
+  test("leaves a digest the mirror already holds as it is, without re-tagging it", () => {
+    const { exitCode, copies, stdout, digests, upstreamDigest, cacheDigest } =
+      runMirror("already-held");
+
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain(
+      `ghcr.io/stella/ci-mirror/postgres-17@${upstreamDigest} is already mirrored`,
+    );
+    expect(copies).toEqual([
+      [
+        `docker.io/library/redis:7@${cacheDigest}`,
+        "ghcr.io/stella/ci-mirror/redis-7:7",
+      ],
+    ]);
+    expect(digests).toContain(
+      `ghcr.io/stella/ci-mirror/postgres-17@${upstreamDigest}`,
+    );
+  });
+
+  test("refuses a pin whose upstream tag now names another digest", () => {
+    const { exitCode, copies, stderr, otherDigest } =
+      runMirror("upstream-tag-moved");
 
     expect(exitCode).not.toBe(0);
-    expect(commands.filter((command) => command.at(0) === "copy")).toHaveLength(
-      1,
+    expect(copies).toEqual([]);
+    expect(stderr).toContain("::error title=ci-mirror-refused::");
+    expect(stderr).toContain(
+      `docker.io/library/postgres:17 names ${otherDigest} upstream`,
     );
-    expect(commands.flat()).not.toContain("docker.io/library/redis:7");
+    expect(stderr).toContain("must already be in the mirror");
+  });
+
+  test("never moves a mirror tag: a taken tag gets the digest copied untagged", () => {
+    const { exitCode, copies, digests, upstreamDigest } =
+      runMirror("tag-taken");
+
+    expect(exitCode).toBe(0);
+    expect(copies.at(0)).toEqual([
+      `docker.io/library/postgres:17@${upstreamDigest}`,
+      `ghcr.io/stella/ci-mirror/postgres-17@${upstreamDigest}`,
+    ]);
+    expect(digests).toContain(
+      `ghcr.io/stella/ci-mirror/postgres-17@${upstreamDigest}`,
+    );
+  });
+
+  test("stops at a failed copy without publishing the next image or recording an unverified digest", () => {
+    const { exitCode, copies, commands, digests, summary } =
+      runMirror("copy-failure");
+
+    expect(exitCode).not.toBe(0);
+    expect(copies).toHaveLength(1);
+    expect(commands.flat().some((argument) => argument.includes("redis"))).toBe(
+      false,
+    );
     expect(digests).toBe("source\treference\n");
     expect(summary).toBe("");
   });
 
   test("rejects a changed target manifest before recording its digest or copying the next image", () => {
-    const { exitCode, commands, digests, summary, stderr } =
+    const { exitCode, copies, digests, summary, stderr } =
       runMirror("digest-mismatch");
 
     expect(stderr).toContain("Target digest differs from source");
     expect(exitCode).not.toBe(0);
-    expect(commands).toContainEqual([
-      "digest",
-      "ghcr.io/stella/ci-mirror/postgres-17:17",
-    ]);
-    expect(commands.flat()).not.toContain("docker.io/library/redis:7");
+    expect(copies).toHaveLength(1);
     expect(digests).toBe("source\treference\n");
     expect(summary).toBe("");
   });
 
   test.each([
     "inventory-failure",
-    "source-digest-failure",
-    "invalid-source-digest",
+    "upstream-lookup-failure",
+    "invalid-upstream-digest",
+    "mirror-lookup-failure",
   ] as const)("stops before copying when %s occurs", (scenario) => {
-    const { exitCode, commands, digests, summary, stderr } =
+    const { exitCode, copies, commands, digests, summary, stderr } =
       runMirror(scenario);
 
     expect(exitCode).not.toBe(0);
-    expect(commands.filter((command) => command.at(0) === "copy")).toEqual([]);
-    expect(commands.flat()).not.toContain("docker.io/library/redis:7");
+    expect(copies).toEqual([]);
+    expect(commands.flat().some((argument) => argument.includes("redis"))).toBe(
+      false,
+    );
     expect(digests).toBe(
       scenario === "inventory-failure" ? "" : "source\treference\n",
     );
     expect(summary).toBe("");
-    expect(commands).toEqual(
-      scenario === "inventory-failure"
-        ? []
-        : [
-            [
-              "digest",
-              `docker.io/library/postgres:17@sha256:${"a".repeat(64)}`,
-            ],
-          ],
-    );
-    if (scenario === "invalid-source-digest") {
-      expect(stderr).toContain("Invalid source digest");
+    if (scenario === "invalid-upstream-digest") {
+      expect(stderr).toContain("Invalid digest");
+    }
+    if (
+      scenario !== "inventory-failure" &&
+      scenario !== "invalid-upstream-digest"
+    ) {
+      expect(stderr).toContain("Cannot resolve");
     }
   });
 });
