@@ -81,6 +81,13 @@ test("a device name is optional, trimmed, bounded and free of control characters
       deviceName: "  Example Laptop ",
     }).deviceName,
   ).toBe("Example Laptop");
+  // A name the UI shows cannot reorder it with directional controls.
+  expect(
+    v.parse(desktopPresenceReportSchema, {
+      ...fixture,
+      deviceName: "Laptop\u202Efdp\u202C",
+    }).deviceName,
+  ).toBe("Laptopfdp");
   for (const deviceName of [
     "",
     "   ",

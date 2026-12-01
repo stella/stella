@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import { API_STORABLE_INSTANT_CHECK } from "./api-date";
 import policy from "./desktop-presence-policy.json";
+import { displayNameSchema } from "./display-name";
 
 export const DESKTOP_PRESENCE_POLICY = policy;
 
@@ -26,10 +27,9 @@ export const DESKTOP_DEVICE_NAME_MAX_LENGTH = 64;
  * that user reads it back.
  */
 export const desktopDeviceNameSchema = v.pipe(
-  v.string(),
+  displayNameSchema({ maxLength: DESKTOP_DEVICE_NAME_MAX_LENGTH }),
   v.trim(),
   v.minLength(1),
-  v.maxLength(DESKTOP_DEVICE_NAME_MAX_LENGTH),
   v.regex(/^\P{Cc}+$/u),
 );
 
