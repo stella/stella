@@ -796,6 +796,7 @@ pub(crate) fn monotonic_now() -> Duration {
 }
 
 pub(crate) struct SampleInput {
+  generation: Option<u64>,
   pub(crate) now: DateTime<Utc>,
   pub(crate) monotonic: Duration,
   pub(crate) idle: Result<Duration, crate::idle_time::IdleUnknown>,
@@ -3743,7 +3744,13 @@ fn sample(
       calls.reset();
       return false;
     }
-    (manager.observation_generation, manager.settings.clone())
+    let Some(generation) = input
+      .generation
+      .filter(|&generation| generation == manager.observation_generation)
+    else {
+      return true;
+    };
+    (generation, manager.settings.clone())
   };
   // The foreground lookup hops to the main thread, so it runs without the
   // lock and commands never wait on it.
@@ -3751,6 +3758,7 @@ fn sample(
     now,
     monotonic,
     idle,
+    ..
   } = input;
   let call = if settings.ignore_calls {
     calls.reset();
@@ -3901,9 +3909,16 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
         let Some(trigger) = schedule.take_due(monotonic_now()) else {
           continue;
         };
+        // A command can change the recording generation during the capture
+        // check. Bind the input and foreground lookup to the same generation.
+        let generation = state
+          .lock()
+          .ok()
+          .map(|manager| manager.observation_generation);
         let now = Utc::now();
         let monotonic = monotonic_now();
         let input = SampleInput {
+          generation,
           now,
           monotonic,
           idle: idle.read(monotonic),
@@ -6753,19 +6768,24 @@ mod tests {
       let sampler_manager = Arc::clone(&manager);
       let sampler_enabled = Arc::clone(&enabled);
       let sampler = std::thread::spawn(move || {
-        let generation = sampler_manager.lock().unwrap().observation_generation;
-        // The OS lookup holds no manager lock and can finish after a command.
+        let input = SampleInput {
+          generation: Some(sampler_manager.lock().unwrap().observation_generation),
+          now: at(5),
+          monotonic: Duration::ZERO,
+          idle: Ok(Duration::ZERO),
+        };
+        // Input sampling and the foreground lookup can straddle a command.
         started.send(()).unwrap();
         lookup_resumed.recv().unwrap();
         sampler_manager
           .lock()
           .unwrap()
           .commit_observation(ObservationCommit {
-            generation,
+            generation: input.generation.unwrap(),
             enabled: sampler_enabled.load(Ordering::SeqCst),
-            now: at(5),
-            monotonic: Duration::ZERO,
-            idle: Some(Duration::ZERO),
+            now: input.now,
+            monotonic: input.monotonic,
+            idle: input.idle.ok(),
             observation: active_details(if transition == "browser-titles-off" {
               "com.google.chrome"
             } else {
