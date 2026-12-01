@@ -94,8 +94,6 @@ type InvoiceTemplateData = {
     breakdown: { label: string; net: string; vat: string }[];
     /** Paid advances taken off the lines, before the breakdown that remains. */
     deductions: { label: string; net: string; vat: string }[];
-    /** "Total", or the amount still due once advances are deducted. */
-    grossLabel: string;
     homeVat: {
       total: string;
       breakdown: { label: string; vat: string }[];
@@ -341,7 +339,6 @@ const templateTotals = ({
     net: money(row.netAmountMinor),
     vat: money(row.vatAmountMinor),
   })),
-  grossLabel: advanceDeductions.length > 0 ? labels.amountDue : labels.total,
   deductions: advanceDeductions.map((row) => ({
     label: `${labels.advanceDeducted} ${row.advanceNumber} (${treatment(row.vatTreatment)} ${vatRate(row.vatRateBps)})`,
     // `|| 0` keeps a zero deduction from printing as minus zero.
