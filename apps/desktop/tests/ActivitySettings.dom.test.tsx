@@ -55,10 +55,56 @@ const renderPane = async (native: {
   detailsAccess?: "disabled" | "managed" | "ready";
   draftPolicy?: "account" | "managedOff";
   browserTitlesManaged?: boolean;
+  rulePreviewDates?: string[];
   apps?: { identifier: string; name: string }[];
 }) => {
   mockIPC(
     (command, args) => {
+      if (native.rulePreviewDates !== undefined) {
+        const matterId = "2d0b882a-911b-404b-98b2-ff61c8dcec96";
+        if (command === "activity_get_matter_rules") {
+          return {
+            type: "stored",
+            revision: 1,
+            rules: [
+              {
+                id: "lease",
+                field: "title",
+                op: "contains",
+                value: "Renewal notes",
+                matterId,
+              },
+            ],
+          };
+        }
+        if (command === "time_entry_resolve_rule_matters") {
+          return [
+            {
+              type: "accessible",
+              matter: { id: matterId, name: "Hartwell lease renewal" },
+            },
+          ];
+        }
+        if (
+          command === "activity_get_matter_rule_preview_day" &&
+          args &&
+          "date" in args &&
+          typeof args["date"] === "string"
+        ) {
+          native.rulePreviewDates.push(args["date"]);
+          return {
+            protectedMs: 120_000,
+            evidence: [
+              {
+                app: "Microsoft Word",
+                title: "Hartwell lease renewal",
+                documentPath: null,
+                durationMs: 600_000,
+              },
+            ],
+          };
+        }
+      }
       if (command === "activity_get_settings") {
         if (!native.readable) {
           throw new Error("activity account unavailable");
@@ -118,6 +164,26 @@ const renderPane = async (native: {
   });
   return view;
 };
+
+test("editing a rule previews the selected day before a save", async () => {
+  const rulePreviewDates: string[] = [];
+  const { findAllByText, findByRole, findByText, queryByText } =
+    await renderPane({
+      readable: true,
+      rulePreviewDates,
+    });
+  const input = await findByRole("textbox", { name: messages.matterRuleValue });
+  expect(rulePreviewDates).toEqual([]);
+  fireEvent.change(input, { target: { value: "Hartwell" } });
+  await findByText(messages.matterRulePreviewNew);
+  await findByText(messages.matterRulePreviewProtected);
+  expect(await findAllByText("10 min")).toHaveLength(2);
+  expect(rulePreviewDates).toEqual([SETTINGS.date]);
+  fireEvent.change(input, { target: { value: "Corrigan" } });
+  await findByText(messages.matterRulePreviewEmpty);
+  expect(queryByText(messages.matterRulePreviewNew)).toBeNull();
+  expect(rulePreviewDates).toEqual([SETTINGS.date]);
+});
 
 test("a read that succeeds clears the error an earlier read left", async () => {
   const native = { readable: false };
