@@ -45,6 +45,8 @@ export const PUBLIC_CORPUS_ROUTE_POLICY = {
   "GET /case/provisions/citing-decisions": "aggregate",
   "GET /case/provisions/citation-counts": "aggregate",
   "POST /case/decisions/search": "search",
+  // A search's facets and total without its page: aggregations only.
+  "POST /case/decisions/search/facets": "aggregate",
   // One decision, then a token comparison over its whole text on this process.
   "POST /case/decisions/quotes/verify": "search",
   "GET /case/sitemap/shards": "sitemap",

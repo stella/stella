@@ -922,7 +922,7 @@
           "createAppRail": "Alkalmazás létrehozása az Entrában",
           "createAppTitle": "Hozzon létre alkalmazást a stella számára az Entrában",
           "entityIdNote": "Írja felül az esetleges alapértelmezett értéket",
-          "signOnNote": "A Microsoft My Apps csempéjéhez",
+          "signOnNote": "Üresen hagyható: a Microsoft My Apps csempéje így is működik",
           "spValuesIntro": "Az Entrában kattintson a <b>Basic SAML Configuration</b> alatti <b>Edit</b> gombra, és adja meg ezeket az értékeket. A többi mezőt hagyja üresen.",
           "spValuesRail": "Értékek másolása az Entrába",
           "spValuesTitle": "Másolja át a stella értékeit az Entrába"

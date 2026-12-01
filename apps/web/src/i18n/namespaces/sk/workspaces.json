@@ -437,6 +437,7 @@
     "notFound": "Úloha sa nenašla",
     "openWorkflowRun": "Otvoriť spustenie pracovného postupu",
     "overdue": "Po termíne",
+    "overdueDueDate": "<status>Po termíne</status> · {date}",
     "owner": "Rieši",
     "priority": "Priorita",
     "priorityValues": {

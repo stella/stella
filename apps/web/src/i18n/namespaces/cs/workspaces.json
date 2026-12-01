@@ -437,6 +437,7 @@
     "notFound": "Úkol nenalezen",
     "openWorkflowRun": "Otevřít běh pracovního postupu",
     "overdue": "Po termínu",
+    "overdueDueDate": "<status>Po termínu</status> · {date}",
     "owner": "Řeší",
     "priority": "Priorita",
     "priorityValues": {

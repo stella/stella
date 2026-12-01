@@ -1040,6 +1040,7 @@
     "./control-face": [
       "ButtonFace",
       "CheckboxFace",
+      "ChoiceFace",
       "FaceLabelPending",
       "FieldDescriptionFace",
       "FieldFace",

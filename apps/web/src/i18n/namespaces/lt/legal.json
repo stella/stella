@@ -177,6 +177,7 @@
       "remove": "Pašalinti filtrą {filter}",
       "showInCountry": "Rodyti {filter} šalyje {country}"
     },
+    "filtersUnavailable": "Filtrų nepavyko įkelti.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Teismų praktikos atnaujinimas išjungtas",

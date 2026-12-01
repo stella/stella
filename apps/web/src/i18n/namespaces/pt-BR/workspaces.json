@@ -437,6 +437,7 @@
     "notFound": "Tarefa não encontrada",
     "openWorkflowRun": "Abrir a execução do fluxo de trabalho",
     "overdue": "Atrasado",
+    "overdueDueDate": "<status>Prazo vencido</status> · {date}",
     "owner": "A cargo de",
     "priority": "Prioridade",
     "priorityValues": {

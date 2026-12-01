@@ -79,6 +79,7 @@ import {
   captureModeCommands,
   effectiveCaptureMode,
   isBrowserApp,
+  isPasswordManagerApp,
   titlesAvailable,
 } from "./capture-modes";
 import type { CaptureMode, CaptureModeCommand } from "./capture-modes";
@@ -264,6 +265,8 @@ const CAPTURE_DETAILS_ROW_ID = "activity-capture-details";
 const BROWSER_TITLES_MANAGED_ID =
   "activity-capture-modes-browser-titles-managed";
 
+const PASSWORD_MANAGER_NOTE_ID = "activity-capture-modes-password-managers";
+
 /** Why one app's titles cannot be chosen, when the list says so. */
 const titlesUnavailableNoteId = (
   settings: ActivitySettingsSnapshot,
@@ -271,6 +274,9 @@ const titlesUnavailableNoteId = (
 ): string | undefined => {
   if (!settings.captureDetails) {
     return "activity-capture-modes-details-off";
+  }
+  if (isPasswordManagerApp(identifier)) {
+    return PASSWORD_MANAGER_NOTE_ID;
   }
   return titlesAvailable(settings, identifier)
     ? undefined
@@ -567,6 +573,15 @@ const CaptureModeList = ({
           </p>
         </>
       ) : null}
+      {settings.captureDetails &&
+      apps.some((app) => isPasswordManagerApp(app.identifier)) ? (
+        <p
+          className="text-muted-foreground px-1 text-xs text-pretty"
+          id={PASSWORD_MANAGER_NOTE_ID}
+        >
+          {t("passwordManagerNote")}
+        </p>
+      ) : null}
       <div>
         <Button
           disabled={deletionDisabled}
@@ -617,6 +632,11 @@ const CaptureModeRow = ({
             {browser ? (
               <ListItemDescription>
                 {t("captureModeBrowser")}
+              </ListItemDescription>
+            ) : null}
+            {isPasswordManagerApp(app.identifier) ? (
+              <ListItemDescription>
+                {t("captureModePasswordManager")}
               </ListItemDescription>
             ) : null}
           </ListItemContent>

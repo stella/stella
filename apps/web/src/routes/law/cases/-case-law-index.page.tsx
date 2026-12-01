@@ -16,6 +16,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import {
   type DecisionSort,
   SEARCH_TOTAL_NOT_COUNTED,
+  type SearchTotal,
 } from "@stll/api-contract/search";
 import { Temporal } from "@stll/time";
 
@@ -78,12 +79,16 @@ import {
 import { SearchWidenedLine } from "@/features/case-law/components/search-widened-line";
 import { useDecisionColumnPreferences } from "@/features/case-law/decision-column-preferences";
 import { decisionReferenceColumnKind } from "@/features/case-law/decision-columns.logic";
+import { useDecisionBrowseFacets } from "@/features/case-law/decision-filter-facets";
 import {
   decisionFilterFacets,
-  useDecisionBrowseFacets,
-} from "@/features/case-law/decision-filter-facets";
-import { decisionTypeKindLabel } from "@/features/case-law/decision-filter-facets.logic";
-import type { DecisionFilterFacets } from "@/features/case-law/decision-filter-facets.logic";
+  decisionFilterRail,
+  decisionTypeKindLabel,
+} from "@/features/case-law/decision-filter-facets.logic";
+import type {
+  DecisionFilterFacets,
+  DecisionFilterRail,
+} from "@/features/case-law/decision-filter-facets.logic";
 import {
   decisionDateOrder,
   decisionOrder,
@@ -101,6 +106,7 @@ import {
 } from "@/features/case-law/public-law-results-state.logic";
 import {
   decisionsPageOptions,
+  searchDescriptionOptions,
   usePrefetchedDecisionPage,
 } from "@/features/case-law/queries/decisions";
 import type { CaseLawBrowseFacets } from "@/features/case-law/queries/decisions";
@@ -110,6 +116,10 @@ import {
   useQuestionColumns,
 } from "@/features/case-law/research/question-columns-controller";
 import { isSearchBusy } from "@/features/case-law/search-busy.logic";
+import {
+  type SearchDescriptionState,
+  searchDescriptionState,
+} from "@/features/case-law/search-description-state.logic";
 import { caseLawWarningSurfaces } from "@/features/case-law/search-warnings.logic";
 import { useCaseLawRefine } from "@/features/case-law/use-case-law-refine";
 import { useDecisionFind } from "@/features/case-law/use-decision-find";
@@ -164,6 +174,40 @@ const NO_BROWSE_FACETS: CaseLawBrowseFacets = {
   court: [],
   year: [],
 };
+
+/**
+ * The count the summary and the pager draw: the description's once it is
+ * read, and the previous search's while this one's is read, so the pager
+ * keeps its shape; otherwise what the page knows without counting (an
+ * identifier's own answers, an empty query's none).
+ */
+const describedTotal = (
+  description: SearchDescriptionState,
+  firstPage: {
+    data: { total: SearchTotal } | undefined;
+    isPlaceholderData: boolean;
+  },
+): SearchTotal => {
+  if (description.type === "answered" || description.type === "refreshing") {
+    return description.description.total;
+  }
+  // A first page kept from an earlier search counts that search.
+  return firstPage.isPlaceholderData
+    ? SEARCH_TOTAL_NOT_COUNTED
+    : (firstPage.data?.total ?? SEARCH_TOTAL_NOT_COUNTED);
+};
+
+/**
+ * The facets a chip names its value from: the ones the rail draws, or the
+ * corpus's while the search's are not drawn.
+ */
+const chipFacets = (
+  rail: DecisionFilterRail,
+  browse: CaseLawBrowseFacets,
+): DecisionFilterFacets =>
+  rail.type === "ready" || rail.type === "refreshing"
+    ? rail.facets
+    : decisionFilterFacets({ browse, search: null });
 
 /** Which facet a chip belongs to, for the label the chip carries. */
 const FILTER_KIND_LABEL_KEYS = {
@@ -360,12 +404,21 @@ export function PublicCaseLawIndex() {
 
   const pageSize = publicLawPageSize(search.pageSize);
   const wantedPage = caseLawPageNumber(search.page, pageSize);
-  // The first page describes the result set: its count, its facets, what the
-  // search required. On the first page it is the page on screen as well, and
-  // the two reads are one query.
+  // The first page says what the search required. On the first page it is
+  // the page on screen as well, and the two reads are one query.
   const firstPageQuery = useQuery({
     ...decisionsPageOptions({ filters, page: 1, pageSize, readingLanguages }),
-    // The count and the facets stay drawn while a new search is in flight.
+    // What the search required stays drawn while a new search is in flight.
+    placeholderData: keepPreviousData,
+  });
+  // The result set's count and facets, asked beside the page rather than
+  // inside it: the rows draw the moment they arrive, and the rail and the
+  // count fill in when these do. Mounted with the page's queries, so the two
+  // requests leave together.
+  const descriptionQuery = useQuery({
+    ...searchDescriptionOptions(filters),
+    // The previous search's description stays, dimmed, while this one's is
+    // read, so an open filter rail and the pager keep their shape.
     placeholderData: keepPreviousData,
   });
   const pageQuery = useQuery({
@@ -433,8 +486,17 @@ export function PublicCaseLawIndex() {
   }
 
   const firstPage = firstPageQuery.data;
-  const searchTotal = firstPage?.total ?? SEARCH_TOTAL_NOT_COUNTED;
+  const description = searchDescriptionState({
+    searching: filters.search !== undefined,
+    read: descriptionQuery,
+    onRetry: () => {
+      detached(descriptionQuery.refetch(), "cases.search-description-retry");
+    },
+  });
+  const searchTotal = describedTotal(description, firstPageQuery);
   const pager = publicLawNumberedPagerModel({
+    countPending: description.type === "pending",
+    countStale: description.type === "refreshing",
     deepestPage: caseLawDeepestPage(pageSize),
     page: wantedPage,
     pageSize,
@@ -472,12 +534,11 @@ export function PublicCaseLawIndex() {
   // The wire's own English sentences are never drawn; the code picks the keys
   // and the reader's language renders them.
   const warnings = caseLawWarningSurfaces(firstPage?.answered ?? null);
-  const facets: DecisionFilterFacets = decisionFilterFacets({
+  const rail = decisionFilterRail({
     browse: browseFacets ?? NO_BROWSE_FACETS,
-    search: firstPageQuery.isPlaceholderData
-      ? null
-      : (firstPage?.facets ?? null),
+    description,
   });
+  const facets = chipFacets(rail, browseFacets ?? NO_BROWSE_FACETS);
 
   // A pending debounced query write holds text the URL has not seen yet.
   // Letting it land after this navigation would re-apply the old field value
@@ -886,8 +947,8 @@ export function PublicCaseLawIndex() {
             <DecisionFilterPopover
               activeFilterCount={activeCaseLawFilterCount(search)}
               dateRange={dateRange}
-              facets={facets}
               onDateRangeChange={setDateRange}
+              rail={rail}
               onSelect={selectFacet}
               selection={{
                 court: search.court,
@@ -912,11 +973,12 @@ export function PublicCaseLawIndex() {
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
               <CaseLawResultsSummary
                 exactCount={exact.length}
-                isRefreshing={isRefreshing}
+                isRefreshing={isRefreshing || description.type === "refreshing"}
                 order={order}
                 page={pager.currentPage}
                 relaxedHitCount={pageData?.relaxedHitCount}
                 total={searchTotal}
+                totalPending={description.type === "pending"}
               />
               {rewriteState.rewrittenFrom === undefined ||
               isSearchUnavailable ? null : (

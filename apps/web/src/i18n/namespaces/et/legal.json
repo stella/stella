@@ -177,6 +177,7 @@
       "remove": "Eemalda filter {filter}",
       "showInCountry": "Kuva {filter} riigis {country}"
     },
+    "filtersUnavailable": "Filtreid ei saanud laadida.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Kohtupraktika uuendamine välja lülitatud",

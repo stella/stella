@@ -4,9 +4,9 @@ import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { randomBytes } from "node:crypto";
 
 import {
+  domainTxtInstruction,
   identifySsoBrand,
   normalizeSsoDomain,
-  SSO_DOMAIN_TXT_HOST_PREFIX,
   SSO_DOMAIN_TXT_VALUE_PREFIX,
 } from "@stll/api-contract/sso";
 import type {
@@ -52,13 +52,6 @@ import {
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
-
-const domainTxtInstruction = (domain: string, token: string) => ({
-  txtHost: `${SSO_DOMAIN_TXT_HOST_PREFIX}.${domain}`,
-  txtValue: token.startsWith(SSO_DOMAIN_TXT_VALUE_PREFIX)
-    ? token
-    : `${SSO_DOMAIN_TXT_VALUE_PREFIX}${token}`,
-});
 
 const DEFAULT_OIDC_SCOPES = ["openid", "email", "profile"] as const;
 

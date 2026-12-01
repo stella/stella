@@ -2290,6 +2290,38 @@ export const installPgliteSharepointPolicyFence = async (
   }
 };
 
+/** Install the chat thread share inviter guard that schema push omits. */
+export const installPgliteChatThreadShareInviter = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261201130000_chat_thread_shares",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith(
+        "CREATE FUNCTION public.enforce_chat_thread_share_inviter",
+      ) ||
+      source.startsWith(
+        "REVOKE ALL ON FUNCTION public.enforce_chat_thread_share_inviter",
+      ) ||
+      source.startsWith(
+        'CREATE TRIGGER "chat_thread_shares_inviter_owns_thread"',
+      )
+    );
+  });
+  if (statements.length !== 3) {
+    panic("Expected the chat thread share inviter function, grant and trigger");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** Install the production population projection triggers omitted by schema push. */
 export const installPgliteCaseLawPopulationCounts = async (
   db: PgliteSchemaDb,

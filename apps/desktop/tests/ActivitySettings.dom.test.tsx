@@ -55,6 +55,7 @@ const renderPane = async (native: {
   detailsAccess?: "disabled" | "managed" | "ready";
   draftPolicy?: "account" | "managedOff";
   browserTitlesManaged?: boolean;
+  apps?: { identifier: string; name: string }[];
 }) => {
   mockIPC(
     (command, args) => {
@@ -66,6 +67,7 @@ const renderPane = async (native: {
           ...SETTINGS,
           captureDetails: native.captureDetails ?? SETTINGS.captureDetails,
           detailsAccess: native.detailsAccess ?? SETTINGS.detailsAccess,
+          apps: native.apps ?? SETTINGS.apps,
           ...(native.browserTitlesManaged === undefined
             ? {}
             : {
@@ -220,6 +222,34 @@ test("without the browser policy, a browser can still be chosen for titles", asy
     (button) => button.textContent === messages.captureModeTitles,
   );
   expect(titles?.disabled).toBe(false);
+});
+
+test("a password manager offers no titles and its row says why, beside an app that keeps them", async () => {
+  const vault = { identifier: "1password.exe", name: "1Password" };
+  const word = { identifier: "winword.exe", name: "Microsoft Word" };
+  const { findByRole, findByText, getAllByText } = await renderPane({
+    readable: true,
+    captureDetails: true,
+    detailsAccess: "ready",
+    apps: [vault, word],
+  });
+  const note = await findByText(messages.passwordManagerNote);
+  expect(getAllByText(messages.captureModePasswordManager)).toHaveLength(1);
+  const titlesIn = async (name: string) => {
+    const group = await findByRole("group", {
+      name: messages.captureModeLabel.replace("{name}", () => name),
+    });
+    const titles = [...group.querySelectorAll("button")].find(
+      (button) => button.textContent === messages.captureModeTitles,
+    );
+    return { group, titles };
+  };
+  const manager = await titlesIn(vault.name);
+  expect(manager.group.getAttribute("aria-describedby")).toBe(note.id);
+  expect(manager.titles?.disabled).toBe(true);
+  const other = await titlesIn(word.name);
+  expect(other.group.getAttribute("aria-describedby")).toBeNull();
+  expect(other.titles?.disabled).toBe(false);
 });
 
 test("where policy turns drafts off, the drafts row says so and asks for no consent", async () => {

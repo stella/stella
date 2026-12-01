@@ -437,6 +437,7 @@
     "notFound": "Ülesannet ei leitud",
     "openWorkflowRun": "Ava töövoo käivitus",
     "overdue": "Tähtaeg ületatud",
+    "overdueDueDate": "<status>Tähtaeg ületatud</status> · {date}",
     "owner": "Tegeleb",
     "priority": "Prioriteet",
     "priorityValues": {

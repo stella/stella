@@ -437,6 +437,7 @@
     "notFound": "Nie znaleziono zadania",
     "openWorkflowRun": "Otwórz uruchomienie przepływu pracy",
     "overdue": "Po terminie",
+    "overdueDueDate": "<status>Po terminie</status> · {date}",
     "owner": "Zajmuje się",
     "priority": "Priorytet",
     "priorityValues": {

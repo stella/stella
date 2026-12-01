@@ -437,6 +437,7 @@
     "notFound": "Aufgabe nicht gefunden",
     "openWorkflowRun": "Arbeitsablauf-Ausführung öffnen",
     "overdue": "Überfällig",
+    "overdueDueDate": "<status>Überfällig</status> · {date}",
     "owner": "Bearbeitet von",
     "priority": "Priorität",
     "priorityValues": {

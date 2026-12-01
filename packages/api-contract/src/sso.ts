@@ -19,7 +19,18 @@ export type SsoProtocol = (typeof SSO_PROTOCOLS)[number];
 export const SSO_DOMAIN_TXT_VALUE_PREFIX = "stella-sso-verify=";
 
 /** DNS TXT verification subdomain host prefix. */
-export const SSO_DOMAIN_TXT_HOST_PREFIX = "_stella-verification.";
+const SSO_DOMAIN_TXT_HOST_PREFIX = "_stella-verification.";
+
+/** Builds the DNS TXT host and value an administrator must publish. */
+export const domainTxtInstruction = (
+  domain: string,
+  verificationToken: string,
+) => ({
+  txtHost: `${SSO_DOMAIN_TXT_HOST_PREFIX}${domain}`,
+  txtValue: verificationToken.startsWith(SSO_DOMAIN_TXT_VALUE_PREFIX)
+    ? verificationToken
+    : `${SSO_DOMAIN_TXT_VALUE_PREFIX}${verificationToken}`,
+});
 
 /** Domain verification states exposed to organization administrators. */
 export const SSO_DOMAIN_STATUSES = ["pending", "verified"] as const;
@@ -47,6 +58,49 @@ const SSO_CALLBACK_ERROR_CODE_SET: ReadonlySet<string> = new Set(
 export const isSsoCallbackErrorCode = (
   value: string,
 ): value is SsoCallbackErrorCode => SSO_CALLBACK_ERROR_CODE_SET.has(value);
+
+/**
+ * A provider's direct sign-in link: the web's `/auth` page offering that
+ * provider's sign-in button.
+ */
+export const ssoLaunchUrl = ({
+  origin,
+  providerId,
+}: {
+  origin: string;
+  providerId: string;
+}): URL => {
+  const url = new URL("/auth", origin);
+  url.searchParams.set("sso", providerId);
+  return url;
+};
+
+/**
+ * The `/auth` search parameter, and its one value, with which the API's
+ * assertion consumer sends the browser back when the identity provider
+ * started the sign-in: the page then starts that provider's sign-in at once.
+ */
+export const SSO_PROVIDER_START_PARAM = "ssoStart";
+export const SSO_PROVIDER_START_VALUE = "provider";
+
+/** Where the assertion consumer sends a provider-started sign-in. */
+export const ssoProviderStartUrl = (launch: {
+  origin: string;
+  providerId: string;
+}): URL => {
+  const url = ssoLaunchUrl(launch);
+  url.searchParams.set(SSO_PROVIDER_START_PARAM, SSO_PROVIDER_START_VALUE);
+  return url;
+};
+
+/**
+ * The sign-in request field the page sends when it starts a sign-in on its
+ * own. The API admits it only in the browser the assertion consumer just
+ * sent back, for the same provider, and otherwise refuses it with
+ * {@link SSO_PROVIDER_START_REFUSED_CODE}.
+ */
+export const SSO_PROVIDER_START_FIELD = "providerStart";
+export const SSO_PROVIDER_START_REFUSED_CODE = "sso_provider_start_refused";
 
 /** Whether an organization requires SSO for member access. */
 /**

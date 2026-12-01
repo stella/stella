@@ -437,6 +437,7 @@
     "notFound": "A feladat nem található",
     "openWorkflowRun": "Munkafolyamat futtatásának megnyitása",
     "overdue": "Lejárt",
+    "overdueDueDate": "<status>Lejárt</status> · {date}",
     "owner": "Kezeli",
     "priority": "Prioritás",
     "priorityValues": {
