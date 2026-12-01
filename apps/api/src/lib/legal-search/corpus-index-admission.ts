@@ -358,7 +358,17 @@ export const createCorpusSearchAdmission = ({
         };
   };
 
-  return { acquire, estimatedWaitMs, stats: budget.stats };
+  /**
+   * Whether `reads` more reads would each be admitted at once, queueing
+   * behind no one: that many slots are free and nothing is waiting. Read from
+   * the queue's state, never by entering it.
+   */
+  const hasRoomFor = (reads: number): boolean => {
+    const { inFlight, queued } = budget.stats();
+    return queued === 0 && slots - inFlight >= reads;
+  };
+
+  return { acquire, estimatedWaitMs, hasRoomFor, stats: budget.stats };
 };
 
 export type CorpusSearchAdmissionGate = ReturnType<

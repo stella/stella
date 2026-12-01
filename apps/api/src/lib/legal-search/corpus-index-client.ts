@@ -711,6 +711,11 @@ export type CorpusIndexClient = {
   aggregate: (
     input: CorpusIndexAggregateInput,
   ) => Promise<Result<CorpusIndexAggregations, CorpusIndexError>>;
+  /**
+   * Whether `reads` more search reads would each start at once, behind no
+   * one in this process's engine queue (`hasRoomFor` of its admission).
+   */
+  searchHasRoomFor: (reads: number) => boolean;
   deleteByQuery: (
     indexId: string,
     query: string,
@@ -2347,6 +2352,8 @@ const buildClient = (
         }),
     );
   },
+
+  searchHasRoomFor: (reads) => searchAdmission.hasRoomFor(reads),
 
   aggregate: async ({
     indexId,

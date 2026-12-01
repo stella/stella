@@ -84,6 +84,8 @@ import {
   type CaseLawSearchTrace,
   createCaseLawSearchTrace,
   decisionQueryClass,
+  RANKED_COUNTS_START,
+  type RankedCountsStart,
   reportCaseLawFunctionWordsExcluded,
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
@@ -3579,13 +3581,18 @@ const rankedCountsPlanOf = (
     ? plan
     : null;
 
+/** The reads that start at the plan: the scan's first and the counts' first. */
+const EARLY_COUNTS_READS = 2;
+
 /**
- * A call of one phrasing leaves engine slots free beside its scan, so its
- * ranked counts start with the scan instead of after the page. They are
- * bounded from where they would have started (`startBoundedRequestStep`), so
- * they are abandoned no sooner than there. A call of several phrasings fills
- * the engine queue with their scans, where counts started early only wait in
- * it; it reads them after the page, as before.
+ * The ranked counts of a call of one phrasing start with the scan instead of
+ * after the page, when the engine queue has room for the scan's first read
+ * and the counts' at once, behind no one (`hasRoom`, read from the queue's
+ * state, never by entering it). Otherwise they wait in the queue and press on
+ * other callers' reads, so they are read after the page, as before, and so
+ * are those of a call of several phrasings, whose scans fill the queue. They
+ * are bounded from where they would have started (`startBoundedRequestStep`),
+ * so they are abandoned no sooner than there.
  *
  * Started at the plan, they still enter the engine queue only once the
  * scan's first read has (`scanEntered`): within one caller the queue admits
@@ -3596,8 +3603,11 @@ export const startCountsBesideScan = <T>(
   plan: RankedSearchPlan | null,
   read: (plan: RankedSearchPlan) => (signal: AbortSignal) => Promise<T>,
   scanEntered: Promise<undefined>,
+  hasRoom: (reads: number) => boolean,
 ) =>
-  plan !== null && caseLawSearchCallPhrasings() === 1
+  plan !== null &&
+  caseLawSearchCallPhrasings() === 1 &&
+  hasRoom(EARLY_COUNTS_READS)
     ? startBoundedRequestStep(
         async (signal) => {
           await settledOrStopped(scanEntered, signal);
@@ -3606,6 +3616,19 @@ export const startCountsBesideScan = <T>(
         { label: "case-law-term-decision-counts" },
       )
     : null;
+
+/** Where the ranked counts started, for the stage record. */
+export const rankedCountsStartOf = (
+  plan: RankedSearchPlan | null,
+  early: unknown,
+): RankedCountsStart => {
+  if (plan === null) {
+    return RANKED_COUNTS_START.none;
+  }
+  return early === null
+    ? RANKED_COUNTS_START.afterPage
+    : RANKED_COUNTS_START.plan;
+};
 
 /** Waits for `ahead`, or until `signal` stops the wait, failing then. */
 const settledOrStopped = async (
@@ -3977,6 +4000,7 @@ export const searchCorpusIndexDecisions = async (
       hitsReturned,
       pageRowsRead,
       queryClass,
+      rankedCountsStart: trace.rankedCountsStart,
       time: caseLawSearchTimeAccount(trace, totalMs),
       totalMs,
       ...scan,
@@ -4367,7 +4391,9 @@ export const searchCorpusIndexDecisions = async (
     countsPlan,
     readRankedCounts,
     scanEntered.promise,
+    (count) => getCorpusIndexClient(serving.cluster).searchHasRoomFor(count),
   );
+  trace.rankedCountsStart = rankedCountsStartOf(countsPlan, earlyCounts);
 
   // The strict page and the relaxed top-up are the same scan over different
   // queries; `omit` names decisions the relaxed one must leave out, and its

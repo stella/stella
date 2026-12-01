@@ -1,6 +1,10 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import * as v from "valibot";
+
+import { FACET_COUNT_TYPE } from "@stll/api-contract/search";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   createCorpusSearchAdmission,
@@ -12,15 +16,21 @@ import {
   corpusIndexDecisionTerms,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { caseLawCorpusQueryFields } from "@/api/lib/legal-search/corpus-index-read-contract";
+import { runBoundedRequestStep } from "@/api/lib/load/request-latency-budget";
 import {
   searchCaseLawArgs,
   searchCaseLawCallProfile,
 } from "@/api/mcp/stella-tools-case-law-helpers";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
-import { startCountsBesideScan } from "./search";
-import { planRankedSearch, rankedSearchShape } from "./search-ranked";
+import { rankedCountsStartOf, startCountsBesideScan } from "./search";
 import {
+  planRankedSearch,
+  rankedCountsOutcome,
+  rankedSearchShape,
+} from "./search-ranked";
+import {
+  RANKED_COUNTS_START,
   recordCaseLawSearchCall,
   SEARCH_CALL_OUTCOME,
   SEARCH_CALL_SURFACE,
@@ -49,14 +59,22 @@ const PLAN = planRankedSearch(
 );
 
 /** Whether the counts started beside the scan, inside a call of these phrasings. */
-const startedIn = async (queries: string[] | null) => {
+const startedIn = async (
+  queries: string[] | null,
+  hasRoom: (reads: number) => boolean = () => true,
+) => {
   let started = 0;
   const read = () => async () => {
     started += 1;
     return await Promise.resolve(0);
   };
   const start = async () => {
-    using step = startCountsBesideScan(PLAN, read, Promise.resolve(undefined));
+    using step = startCountsBesideScan(
+      PLAN,
+      read,
+      Promise.resolve(undefined),
+      hasRoom,
+    );
     await (step?.settle({ budgetMs: 1000 }) ?? Promise.resolve(null));
     return step !== null;
   };
@@ -121,6 +139,7 @@ describe("which searches start their counts beside the scan", () => {
               null,
               () => async () => await Promise.resolve(0),
               Promise.resolve(undefined),
+              () => true,
             ),
           ),
       });
@@ -186,11 +205,13 @@ describe("the counts' place in the engine queue", () => {
     const queue = await fullQueue();
     await inOneCall(async () => {
       const scanEntered = Promise.withResolvers<undefined>();
-      // Started at the plan, before the scan, as the search does.
+      // Started at the plan, before the scan, as the search does, with room
+      // then; the queue fills before the counts' first read.
       using counts = startCountsBesideScan(
         PLAN,
         () => queue.read("counts"),
         scanEntered.promise,
+        () => true,
       );
       const scan = runWithCorpusAdmissionEntrySink(() => {
         scanEntered.resolve(undefined);
@@ -209,6 +230,7 @@ describe("the counts' place in the engine queue", () => {
         PLAN,
         () => queue.read("counts"),
         Promise.withResolvers<undefined>().promise,
+        () => true,
       );
       expect(counts).not.toBeNull();
       await Promise.resolve();
@@ -216,5 +238,144 @@ describe("the counts' place in the engine queue", () => {
     queue.free();
     await Promise.resolve();
     expect(queue.admitted).toEqual([]);
+  });
+});
+
+describe("the room the early counts need in the engine queue", () => {
+  /** A queue of three slots, `held` of them taken by another caller. */
+  const queueWith = async (held: number) => {
+    const gate = createCorpusSearchAdmission({ slots: 3 });
+    const never = new AbortController().signal;
+    await Promise.all(
+      Array.from(
+        { length: held },
+        async () => await gate.acquire({ waitLimit: never }),
+      ),
+    );
+    return gate;
+  };
+
+  test.each([
+    ["an empty queue", 0, true],
+    ["two free slots", 1, true],
+    ["one free slot", 2, false],
+    ["no free slot", 3, false],
+  ] as const)(
+    "%s (%i held): the counts start early: %p",
+    async (_name, held, early) => {
+      const gate = await queueWith(held);
+      expect(gate.hasRoomFor(2)).toBe(early);
+      expect(await startedIn(["zástava hypotéka"], gate.hasRoomFor)).toEqual({
+        early,
+        started: early ? 1 : 0,
+      });
+    },
+  );
+
+  test("any read waiting in the queue keeps the counts after the page", async () => {
+    const gate = await queueWith(3);
+    const waiting = gate.acquire({ waitLimit: new AbortController().signal });
+    expect(gate.stats().queued).toBe(1);
+    expect(gate.hasRoomFor(0)).toBe(false);
+    expect(await startedIn(["zástava hypotéka"], gate.hasRoomFor)).toEqual({
+      early: false,
+      started: 0,
+    });
+    expect(waiting).toBeInstanceOf(Promise);
+  });
+
+  test("both paths answer the same counts and completeness for the same reads", async () => {
+    await assertProperty(
+      "both paths answer the same counts and completeness for the same reads",
+      fc.asyncProperty(
+        fc.oneof(
+          fc.record({
+            ok: fc.constant(true as const),
+            counts: fc.option(
+              fc.record({
+                allTerms: fc.nat(),
+                terms: fc.array(
+                  fc.record({ term: fc.string(), count: fc.nat() }),
+                  { maxLength: 4 },
+                ),
+                countType: fc.constant(FACET_COUNT_TYPE.ESTIMATE),
+              }),
+            ),
+          }),
+          fc.record({
+            ok: fc.constant(false as const),
+            how: fc.constantFrom("refused" as const, "thrown" as const),
+          }),
+        ),
+        async (answer) => {
+          const read = () => async () => {
+            if (answer.ok) {
+              return await Promise.resolve(Result.ok(answer.counts));
+            }
+            if (answer.how === "thrown") {
+              throw new Error("engine failed");
+            }
+            return Result.err(new Error("engine refused"));
+          };
+          const recording = installRecordingLogger();
+          try {
+            const settleIn = async (hasRoom: boolean) =>
+              await recordCaseLawSearchCall({
+                surface: SEARCH_CALL_SURFACE.mcp,
+                profile: searchCaseLawCallProfile(
+                  v.parse(searchCaseLawArgs, {
+                    queries: ["zástava hypotéka"],
+                    country: "CZE",
+                  }),
+                ),
+                country: "CZE",
+                outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
+                run: async () => {
+                  using early = startCountsBesideScan(
+                    PLAN,
+                    read,
+                    Promise.resolve(undefined),
+                    () => hasRoom,
+                  );
+                  const step =
+                    early === null
+                      ? await runBoundedRequestStep(read(), {
+                          label: "case-law-term-decision-counts",
+                          budgetMs: 1000,
+                        })
+                      : await early.settle({ budgetMs: 1000 });
+                  return {
+                    path: early === null ? "after_page" : "plan",
+                    outcome: rankedCountsOutcome(step),
+                  };
+                },
+              });
+            const atPlan = await settleIn(true);
+            const afterPage = await settleIn(false);
+            expect(atPlan.path).toBe("plan");
+            expect(afterPage.path).toBe("after_page");
+            expect(
+              JSON.stringify(atPlan.outcome, (_key, value: unknown) =>
+                value instanceof Error ? value.message : value,
+              ),
+            ).toBe(
+              JSON.stringify(afterPage.outcome, (_key, value: unknown) =>
+                value instanceof Error ? value.message : value,
+              ),
+            );
+          } finally {
+            recording.restore();
+          }
+        },
+      ),
+    );
+  });
+});
+
+describe("the path the stage record names", () => {
+  test("plan when the counts started early, after_page when due but late, none when not due", () => {
+    expect(rankedCountsStartOf(PLAN, {})).toBe(RANKED_COUNTS_START.plan);
+    expect(rankedCountsStartOf(PLAN, null)).toBe(RANKED_COUNTS_START.afterPage);
+    expect(rankedCountsStartOf(null, null)).toBe(RANKED_COUNTS_START.none);
   });
 });
