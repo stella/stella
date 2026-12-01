@@ -204,6 +204,8 @@ fn local_document_path(value: &str) -> Option<String> {
   Some(path.to_string())
 }
 
+type BrowserPagePermission = fn(Option<&str>, Option<&str>) -> bool;
+
 /// Reads one focused window without prompting or logging captured values.
 /// `None` when the app did not answer in time, a read failed or focus moved
 /// during the bounded reads. An app that answered without a window, this
@@ -212,7 +214,7 @@ fn local_document_path(value: &str) -> Option<String> {
 /// before requesting the document. A failed identifier read aborts capture.
 pub fn focused_window_details(
   pid: i32,
-  browser_allows_page: Option<fn(Option<&str>, Option<&str>) -> bool>,
+  browser_allows_page: Option<BrowserPagePermission>,
 ) -> Option<FocusedWindowDetails> {
   let nothing = FocusedWindowDetails {
     window_title: None,

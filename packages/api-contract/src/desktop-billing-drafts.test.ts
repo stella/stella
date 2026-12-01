@@ -113,7 +113,7 @@ test("billing draft request keys remain limited to selected evidence and steerin
   ]);
   expect(
     Object.keys(desktopBillingDraftEvidenceSchema.entries).toSorted(),
-  ).toEqual(["documentNames", "windowTitles"]);
+  ).toEqual(["browserHosts", "documentNames", "windowTitles"]);
   expect(
     toJsonSchema(desktopBillingDraftRequestSchema, { errorMode: "ignore" }),
   ).toMatchObject({ additionalProperties: false });

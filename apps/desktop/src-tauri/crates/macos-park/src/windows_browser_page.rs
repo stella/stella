@@ -121,9 +121,12 @@ fn run_in_apartment(receiver: mpsc::Receiver<Request>) {
     return;
   };
   // SAFETY: These calls configure our own live client with millisecond budgets.
-  if unsafe { automation.SetConnectionTimeout(READ_BUDGET_MS) }.is_err()
-    || unsafe { automation.SetTransactionTimeout(READ_BUDGET_MS) }.is_err()
-  {
+  let configured = unsafe {
+    automation
+      .SetConnectionTimeout(READ_BUDGET_MS)
+      .and_then(|()| automation.SetTransactionTimeout(READ_BUDGET_MS))
+  };
+  if configured.is_err() {
     return;
   }
 
