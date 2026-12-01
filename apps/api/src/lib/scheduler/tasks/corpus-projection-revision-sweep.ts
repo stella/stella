@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import { sql } from "drizzle-orm";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
@@ -22,6 +23,7 @@ import {
 } from "@/api/lib/scheduler/backfill-config";
 import {
   type SchedulerTask,
+  type SchedulerTaskContext,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
@@ -35,6 +37,7 @@ const RUN_BUDGET_MS = 45_000;
 const BATCH_START_RESERVE_MS = 10_000;
 const BATCH_STATEMENT_TIMEOUT_MS = 5000;
 const BATCH_LOCK_TIMEOUT_MS = 1000;
+const INITIAL_BATCH_SIZE = 8;
 
 /**
  * What one batch did. `contended`: a row it chose was locked past the lock
@@ -58,7 +61,8 @@ type SweepBatchOptions = {
  * Delete one batch of superseded revision rows as the ingestion role, the only
  * role granted DELETE on them, under its own statement and lock timeouts. The
  * batch's audit record commits in the same transaction, so no deletion is
- * visible without it.
+ * visible without it. A canceled statement throws so the backfill runtime can
+ * shrink the next batch and defer the run.
  */
 export const sweepSupersededCorpusProjectionRevisions = async ({
   ingestionDb,
@@ -77,6 +81,12 @@ export const sweepSupersededCorpusProjectionRevisions = async ({
             statementTimeoutMs: BATCH_STATEMENT_TIMEOUT_MS,
             lockTimeoutMs: BATCH_LOCK_TIMEOUT_MS,
           });
+          // Prefer the ordered primary-key range to paths that read the heap
+          // or build a bitmap for the whole range before applying the limit.
+          await tx.execute(sql`
+            SELECT set_config('enable_seqscan', 'off', true),
+                   set_config('enable_bitmapscan', 'off', true)
+          `);
           const deleted = executedRows(
             await tx.execute(
               supersededCorpusIndexProjectionRevisionsDeleteSql(limit),
@@ -102,6 +112,9 @@ export const sweepSupersededCorpusProjectionRevisions = async ({
     catch: (cause: unknown) => cause,
   });
   if (swept.isErr()) {
+    if (isPgError(swept.error, PG_ERROR.QUERY_CANCELED)) {
+      throw swept.error;
+    }
     return isPgError(swept.error, PG_ERROR.LOCK_NOT_AVAILABLE)
       ? Result.ok({ type: "contended" } as const)
       : Result.err(
@@ -114,21 +127,30 @@ export const sweepSupersededCorpusProjectionRevisions = async ({
   return Result.ok({ type: "deleted", deleted: swept.value } as const);
 };
 
+type SweepTaskOptions = {
+  createRuntime?: typeof createScriptBackfillRuntime;
+  getIngestionDb?: typeof getCaseLawIngestionDb;
+};
+
 /**
  * Keep `corpus_index_projection_revisions` at about one row per generation.
- * Every projection transaction appends a row and readers only ever take the
- * latest, so without this sweep the table grows with every write. Batches run
- * under the database-load governor; a run stops when nothing is left, when a
- * batch is contended, or at its budget, which schedules a continuation.
+ * Each projection transaction appends a row and readers take the latest.
+ * A run stops when drained, when a batch defers or contends, or at its budget.
  */
-export const sweepCorpusProjectionRevisionsTask: SchedulerTask = async ({
-  db,
-  logger,
-  runId,
-  signal,
-  scheduleContinuation,
-  dueAt,
-}): Promise<Result<void, SchedulerTaskFailure>> => {
+const runSweepCorpusProjectionRevisions = async (
+  {
+    db,
+    logger,
+    runId,
+    signal,
+    scheduleContinuation,
+    dueAt,
+  }: SchedulerTaskContext,
+  {
+    createRuntime = createScriptBackfillRuntime,
+    getIngestionDb = getCaseLawIngestionDb,
+  }: SweepTaskOptions,
+): Promise<Result<void, SchedulerTaskFailure>> => {
   const clock = () => performance.now();
   const deadline = clock() + RUN_BUDGET_MS;
   signal.throwIfAborted();
@@ -138,21 +160,20 @@ export const sweepCorpusProjectionRevisionsTask: SchedulerTask = async ({
   ]);
   const healthConfig = schedulerBackfillConfig();
   const maxBatchesPerRun = RUN_BUDGET_MS / healthConfig.minSleepMs;
-  const runtime = createScriptBackfillRuntime({
+  const runtime = createRuntime({
     db,
     name: SCHEDULER_BACKFILL_IDS.projectionRevisions,
     tableName: "corpus_index_projection_revisions",
-    initialSize: CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH,
+    initialSize: INITIAL_BATCH_SIZE,
     config: {
       ...healthConfig,
-      minSize: 500,
+      minSize: 1,
       maxSize: CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH,
       batchStatementTimeoutMs: BATCH_STATEMENT_TIMEOUT_MS,
       batchLockTimeoutMs: BATCH_LOCK_TIMEOUT_MS,
     },
     observeStatus: logSchedulerBackfillStatus,
     reporting: "changes",
-    statementTimeoutPolicy: "fail",
   });
   const outcome = await Result.tryPromise({
     try: async (): Promise<Result<void, SchedulerTaskFailure>> => {
@@ -166,7 +187,7 @@ export const sweepCorpusProjectionRevisionsTask: SchedulerTask = async ({
           const result = await runtime.step(async ({ size }) => {
             boundedSignal.throwIfAborted();
             const swept = await sweepSupersededCorpusProjectionRevisions({
-              ingestionDb: getCaseLawIngestionDb(),
+              ingestionDb: getIngestionDb(),
               limit: size,
               subject: runId,
               signal: boundedSignal,
@@ -221,3 +242,11 @@ export const sweepCorpusProjectionRevisionsTask: SchedulerTask = async ({
     }),
   );
 };
+
+export const createSweepCorpusProjectionRevisionsTask =
+  (options: SweepTaskOptions = {}): SchedulerTask =>
+  async (context) =>
+    await runSweepCorpusProjectionRevisions(context, options);
+
+export const sweepCorpusProjectionRevisionsTask =
+  createSweepCorpusProjectionRevisionsTask();
