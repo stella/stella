@@ -632,6 +632,13 @@ type CaseLawSearchCall = {
 const searchCallStore = new AsyncLocalStorage<CaseLawSearchCall>();
 const searchPhrasingStore = new AsyncLocalStorage<number>();
 
+/**
+ * The index of the phrasing the current code runs in, if any: which of a
+ * call's concurrent searches a read belongs to.
+ */
+export const caseLawSearchPhrasingInContext = (): number | undefined =>
+  searchPhrasingStore.getStore();
+
 /** Which call and phrasing a phrasing record belongs to, when it has one. */
 const phrasingIdentity = (): LoggerAttributes => {
   const call = searchCallStore.getStore();

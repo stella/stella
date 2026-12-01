@@ -19,6 +19,7 @@ const workSchema = v.strictObject({
   engineRequestedHits: count,
   engineMaxStartOffset: count,
   engineOrLeaves: count,
+  engineDepth: count,
 });
 
 /**
