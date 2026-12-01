@@ -44,7 +44,7 @@ export const MobileTableOrientationGateFace = ({
   /** The area the prompt fills: see `OrientationGateFace`. */
   fit?: OrientationGateFit | undefined;
   children: ReactNode;
-}) =>
+}): ReactNode =>
   usePortraitRevealed(view) ? (
     children
   ) : (
