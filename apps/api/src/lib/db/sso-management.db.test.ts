@@ -486,7 +486,7 @@ describe("sso-management", () => {
       providerId: provider.value.providerId,
       displayName: "Brand Entra",
       protocol: "oidc",
-      providerKind: "microsoft",
+      brand: "microsoft",
       organizationName: "Brand Org",
       organizationLogo: logo,
     };

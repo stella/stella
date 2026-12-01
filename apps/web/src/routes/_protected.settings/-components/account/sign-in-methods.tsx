@@ -36,6 +36,7 @@ import {
   GoogleIcon,
   MicrosoftIcon,
 } from "@/components/auth/sign-in-brand-marks";
+import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
 import {
@@ -57,7 +58,6 @@ import {
   SignInMethodsGroup,
   SignInMethodsRowsPending,
 } from "@/routes/_protected.settings/-components/account/sign-in-methods.pending";
-import { SsoBrandMark } from "@/routes/_protected.settings/organization/-components/sso/sso-shared";
 
 type SelectedAccount = { id: string; provider: string };
 const CONFIRMATION_CODE_LENGTH = 6;

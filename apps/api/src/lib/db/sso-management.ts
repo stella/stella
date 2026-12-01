@@ -43,7 +43,6 @@ import {
   admitNewSsoOidcConfig,
   admitSsoSamlConfig,
 } from "@/api/lib/db/sso-provider-config";
-import { ssoProviderKindOfIssuer } from "@/api/lib/db/sso-provider-kind";
 import {
   countOrganizationActiveSeats,
   listOrganizationPendingSsoMembers,
@@ -1031,7 +1030,7 @@ const toPublicSsoProviderOption = (
   providerId: provider.providerId,
   displayName: provider.displayName,
   protocol: protocolOfProvider(provider),
-  providerKind: ssoProviderKindOfIssuer(provider.issuer),
+  brand: identifySsoBrand(provider.issuer),
   organizationName: identity.organizationName,
   organizationLogo: identity.organizationLogo,
 });

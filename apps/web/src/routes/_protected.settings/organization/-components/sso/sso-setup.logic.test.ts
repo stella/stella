@@ -150,7 +150,11 @@ describe("provider logos", () => {
     ["https://firm.oktapreview.com", "okta"],
     ["https://idp.example.test/saml", null],
     ["https://notokta.com", null],
+    ["https://LOGIN.microsoftonline.com/tenant/v2.0", "microsoft"],
     ["https://accounts.google.com.example.test", null],
+    ["https://okta.com.example.test", null],
+    ["https://sts.windows.net.example.test", null],
+    ["urn:example:idp", null],
     ["not a url", null],
   ] as const)("%s is drawn as %p", (issuer, brand) => {
     expect(identifySsoBrand(issuer)).toBe(brand);

@@ -40,7 +40,7 @@ const provider = (
   providerId: "sso_firm_1a2b3c4d",
   displayName: "Firm Entra",
   protocol: "saml",
-  providerKind: "microsoft",
+  brand: "microsoft",
   organizationName: "Harbrook & Partners",
   organizationLogo: null,
   ...overrides,
@@ -178,7 +178,7 @@ test.each([
 test("a generic provider is named in words, without a mark", async () => {
   const { ui } = await mount(
     <OrganizationSignIn redirectTo="/" source={linkSource} />,
-    [provider({ providerKind: "generic" })],
+    [provider({ brand: null })],
   );
 
   const button = await ui.findByRole("button", {
