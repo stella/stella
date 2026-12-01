@@ -1,5 +1,12 @@
 # @stll/chat
 
+## 0.6.21
+
+### Patch Changes
+
+- Updated dependencies [[`83ddfa0`](https://github.com/stella/stella/commit/83ddfa02f137a1851f0180821ae0a9d112a4ec6c)]:
+  - @stll/ui@0.95.0
+
 ## 0.6.20
 
 ### Patch Changes

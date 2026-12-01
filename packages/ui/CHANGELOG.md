@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.95.0
+
+### Minor Changes
+
+- [#9939](https://github.com/stella/stella/pull/9939) [`83ddfa0`](https://github.com/stella/stella/commit/83ddfa02f137a1851f0180821ae0a9d112a4ec6c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ChoiceFace` draws one row of a list of choices as `Label`'s `choice` variant does, for a pending list whose options wait on data.
+
 ## 0.94.0
 
 ### Minor Changes
