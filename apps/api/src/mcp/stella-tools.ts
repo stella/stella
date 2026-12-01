@@ -232,6 +232,7 @@ import { searchNotesForCall } from "./search-notes";
 import {
   answeredPhrasingWarnings,
   caseLawContinuationFor,
+  caseLawReaderFor,
   caseLawSearchRequestFilters,
   caseLawSearchResults,
   facetValuesForFilters,
@@ -1891,7 +1892,7 @@ const searchCaseLawWork = async ({
         async () =>
           await search({
             body,
-            caseLawDb: caseLawPublicReadDb,
+            caseLawDb: caseLawReaderFor(context),
             observer,
             signal,
             readFilterScope,

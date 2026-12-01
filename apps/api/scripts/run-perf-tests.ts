@@ -1,7 +1,19 @@
-import { runGatedTests } from "./run-gated-tests";
+import path from "node:path";
+
+import { isolateSharedTableDdlTests } from "./postgres-test-plan";
+import { runGatedTests, runTestBatches } from "./run-gated-tests";
+
+/**
+ * Measures the public read surfaces on the search production serves, the
+ * corpus index, which the shared test preload switches off; it runs in a
+ * process of its own with the preload that switches it back on.
+ */
+const REQUEST_WORK_FILE = "src/tests/query-perf/request-work.test.ts";
+const REQUEST_WORK_PRELOAD = "./src/tests/query-perf/request-work-env.ts";
 
 const SHARD_1_ONLY_FILES = new Set([
   "src/tests/query-perf/redaction-tombstones.test.ts",
+  REQUEST_WORK_FILE,
 ]);
 const SHARED_SHARDED_FILE = "src/tests/query-perf/query-perf.test.ts";
 
@@ -19,6 +31,39 @@ if (
   process.exitCode = await runGatedTests({
     requiredEnv: ["DATABASE_URL"],
     script: "test:perf",
+    runTestFiles: async ({ bunArguments, files, gate, gateValue }) => {
+      let firstFailure = 0;
+      for (const { batches, preload } of [
+        {
+          batches: isolateSharedTableDdlTests(
+            files.filter((file) => file !== REQUEST_WORK_FILE),
+          ),
+          preload: undefined,
+        },
+        {
+          batches: files.includes(REQUEST_WORK_FILE)
+            ? [[REQUEST_WORK_FILE]]
+            : [],
+          preload: REQUEST_WORK_PRELOAD,
+        },
+      ]) {
+        if (batches.every((batch) => batch.length === 0)) {
+          continue;
+        }
+        const status = await runTestBatches({
+          batches: batches.filter((batch) => batch.length > 0),
+          bunArguments,
+          cwd: path.resolve(import.meta.dir, ".."),
+          gate,
+          gateValue,
+          preload,
+        });
+        if (firstFailure === 0) {
+          firstFailure = status;
+        }
+      }
+      return firstFailure;
+    },
     ...(shard === undefined
       ? {}
       : {

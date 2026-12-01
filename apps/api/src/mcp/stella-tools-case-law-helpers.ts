@@ -911,6 +911,10 @@ export type SearchProvisionArgRead =
       warnings: AgentCaseLawSearchWarning[];
     };
 
+/** The public case-law reader of a call: production's, or the one a test measures. */
+export const caseLawReaderFor = (context: AuthorizedMcpRequestContext) =>
+  context.testDependencies?.caseLawPublicReadDb ?? caseLawPublicReadDb;
+
 /**
  * The provision argument, resolved and, for a search with queries, its
  * citing set read once for every phrasing. A set too wide for one search to
@@ -940,7 +944,7 @@ export const readSearchProvision = async ({
   const readWorkLinked =
     context.testDependencies?.readProvisionWorkLinked ??
     (async (scope) =>
-      await caseLawPublicReadDb(
+      await caseLawReaderFor(context)(
         async (tx) => await readProvisionWorkLinked(tx, scope),
       ));
   if (!(await readWorkLinked({ jurisdiction: country, provision }))) {
@@ -959,7 +963,10 @@ export const readSearchProvision = async ({
   const readScope =
     context.testDependencies?.readCaseLawProvisionScope ??
     (async (scope) =>
-      await readCaseLawProvisionScopeWithinBudget(caseLawPublicReadDb, scope));
+      await readCaseLawProvisionScopeWithinBudget(
+        caseLawReaderFor(context),
+        scope,
+      ));
   const provisionScope = await readScope({ jurisdiction: country, provision });
   return {
     type: "read",
@@ -1056,7 +1063,7 @@ const listCaseLawProvisionPage = async ({
         provision,
         country,
       },
-      caseLawDb: caseLawPublicReadDb,
+      caseLawDb: caseLawReaderFor(context),
     }),
     args.cursor,
   );
