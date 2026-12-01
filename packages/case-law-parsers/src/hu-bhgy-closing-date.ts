@@ -27,6 +27,12 @@ const CLOSING = new RegExp(
   "iu",
 );
 const BARE = new RegExp(String.raw`^${DATE}$`, "iu");
+const FINALITY = new RegExp(
+  String.raw`^Az ítélet a kihirdetés napján azaz\s+${DATE}\s+joger[őõ]s\.?$`,
+  "iu",
+);
+const FINALITY_CONTINUATION =
+  /^és a szabadságvesztés kivételével végrehajtható\.?$/iu;
 const DATE_PARTS = new RegExp(DATE, "iu");
 const OTHER_EVENT =
   /első\s*fok|másod\s*fok|tárgyalás|közigazgatási|támadott|szület|határid|idézet|határozat|ítélet|végzés|kelte|ideje|dátuma|szerződés|időközben/iu;
@@ -45,7 +51,10 @@ const isEventLabelLine = (text: string): boolean =>
     FOREIGN_SECTION.test(text) ||
     (OTHER_EVENT.test(text) && !/[.!?]$/u.test(text)));
 
+const REPRODUCED_DOCUMENT_LABEL = /dokumentum|okirat|irat|szöveg/iu;
+
 const REASONS = [
+  "reproduced-decision-scope",
   "quoted",
   "indented-quotation",
   "judicial-signature-absent",
@@ -79,6 +88,7 @@ export type HuDecisionDateCandidate = {
   readonly qualification: "qualified" | Rejection;
   readonly quoted: boolean;
   readonly eventLabel: string | null;
+  readonly reproducedDecisionLabel: string | null;
   readonly judicialSignature: readonly {
     readonly blockId: string;
     readonly visualLine: number;
@@ -90,6 +100,7 @@ type Evidence = {
   readonly reasonCounts: ReasonCounts;
 };
 type FallbackEvidence = Evidence & {
+  readonly reproducedDecisionLabel: string | null;
   readonly proposedDate: string | null;
   readonly listedDecisionYear: number | null;
   readonly docketYear: number | null;
@@ -110,7 +121,8 @@ export type HuDecisionDateResolution =
       readonly reason:
         | "no-supported-closing"
         | "no-qualified-closing"
-        | "unbalanced-quotation";
+        | "unbalanced-quotation"
+        | "reproduced-decision-scope";
     })
   | (FallbackEvidence & {
       readonly type: "ambiguous";
@@ -131,6 +143,7 @@ type Line = {
   readonly quoted: boolean;
   readonly afterAnnex: boolean;
   readonly eventLabel: string | null;
+  readonly reproducedDecisionLabel: string | null;
 };
 const QUOTE_OPENERS = new Map<string, readonly string[]>([
   ["'", ["'"]],
@@ -176,13 +189,18 @@ const advanceQuoteScope = (
 const linesOf = (
   ast: DecisionDocumentAst,
   indentedLines: ReadonlySet<string>,
-): { lines: readonly Line[]; unclosed: boolean } => {
+): {
+  lines: readonly Line[];
+  unclosed: boolean;
+  reproducedDecisionLabel: string | null;
+} => {
   const lines: Line[] = [];
   const quotes: (readonly string[])[] = [];
   const noteQuotes = new Map<string, (readonly string[])[]>();
   let unmatchedQuote = false;
   let afterAnnex = false;
   let eventLabel: string | null = null;
+  let reproducedDecisionLabel: string | null = null;
   const append = (
     blockId: string,
     text: string,
@@ -206,6 +224,16 @@ const linesOf = (
       const quoted = quotes.length > 0 || QUOTE_MARK.test(line);
       if (!quoted && !table && ANNEX.test(line)) {
         afterAnnex = true;
+      }
+      // Reproduced-document ownership survives every nested section heading.
+      if (
+        !quoted &&
+        !SUBSTITUTION_NOTE.test(collapseSpacedLetters(line)) &&
+        (line.endsWith(":") || isEventLabelLine(line)) &&
+        !FINALITY.test(line) &&
+        (OTHER_EVENT.test(line) || REPRODUCED_DOCUMENT_LABEL.test(line))
+      ) {
+        reproducedDecisionLabel ??= line;
       }
       if (
         !quoted &&
@@ -231,6 +259,7 @@ const linesOf = (
         quoted,
         afterAnnex,
         eventLabel,
+        reproducedDecisionLabel,
       });
       unmatchedQuote = advanceQuoteScope(line, quotes) || unmatchedQuote;
     }
@@ -262,6 +291,7 @@ const linesOf = (
   }
   return {
     lines,
+    reproducedDecisionLabel,
     unclosed:
       unmatchedQuote ||
       quotes.length > 0 ||
@@ -367,12 +397,6 @@ const matterMarker = (
 };
 const COPY_STAFF =
   /^[.…\s-]*(?:kiadó|tisztviselő|írnok|bírósági ügyintéző)\.?$|^[.…]+$/iu;
-const FINALITY = new RegExp(
-  String.raw`^Az ítélet a kihirdetés napján azaz\s+${DATE}\s+joger[őõ]s\.?$`,
-  "iu",
-);
-const FINALITY_CONTINUATION =
-  /^és a szabadságvesztés kivételével végrehajtható\.?$/iu;
 
 /** A boundary does not hide later substantive reasoning. Check through EOF. */
 const judicialTailToEnd = (
@@ -443,7 +467,9 @@ const candidatesOf = (
     // Distinct dates are adjudicated before any whole-tail preference.
     const signature = signatureAfter(lines, index);
     let qualification: HuDecisionDateCandidate["qualification"];
-    if (line.table) {
+    if (line.reproducedDecisionLabel !== null) {
+      qualification = "reproduced-decision-scope";
+    } else if (line.table) {
       qualification = "table-context";
     } else if (line.afterAnnex) {
       qualification = "after-annex";
@@ -475,6 +501,7 @@ const candidatesOf = (
       qualification,
       quoted: line.quoted,
       eventLabel: line.eventLabel,
+      reproducedDecisionLabel: line.reproducedDecisionLabel,
       judicialSignature:
         signature?.evidence.map((value) => ({
           blockId: value.blockId,
@@ -525,12 +552,29 @@ export const readHuClosingDateFallback = ({
           /\/(\d{4})(?:\/|\.?$)/u.exec(docket.formatted)?.[1],
         ).unwrapOr(null);
   const evidence: FallbackEvidence = {
+    reproducedDecisionLabel: source.reproducedDecisionLabel,
     candidates,
     reasonCounts,
     proposedDate: dates.length === 1 ? (dates.at(0) ?? null) : null,
     listedDecisionYear: listedDecisionYear ?? null,
     docketYear,
   };
+  if (source.reproducedDecisionLabel !== null) {
+    return {
+      ...evidence,
+      type: "not-resolved",
+      reason: "reproduced-decision-scope",
+      reasonCounts: {
+        ...reasonCounts,
+        "reproduced-decision-scope": Math.max(
+          1,
+          reasonCounts["reproduced-decision-scope"] ?? 0,
+        ),
+        ...(source.unclosed ? { "unbalanced-quotation": 1 } : {}),
+        ...(dates.length > 1 ? { ambiguous: 1 } : {}),
+      },
+    };
+  }
   if (source.unclosed) {
     return {
       ...evidence,

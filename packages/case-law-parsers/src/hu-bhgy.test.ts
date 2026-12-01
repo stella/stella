@@ -843,6 +843,48 @@ describe("closing-date ownership", () => {
     }
   });
 
+  test.each([
+    "Az elsőfokú ítélet szövege:",
+    "A másodfokú ítélet szövege:",
+    "A támadott határozat szövege:",
+    "A mellékelt ítélet:",
+    "A csatolt dokumentum szövege:",
+    "Az idézett okirat szövege:",
+    "Az elsőfokú ítélet keltezése:",
+  ])("reproduced-source scope survives every later heading: %s", (label) => {
+    for (const headings of [
+      ["Indokolás"],
+      ["Indokolás", "Záró rész", "Indokolás"],
+    ]) {
+      const parsed = parseDocument(
+        documentOf([
+          { text: "Indokolás" },
+          { text: label },
+          ...headings.map((text) => ({ text })),
+          { text: "A kereset alaptalan." },
+          { text: "..., 2019. március hónap 12.," },
+          { text: "Dr. Példa Anna s.k. bíró" },
+        ]),
+        { listedCaseNumber: "Kfv.1/2018/2", listedDecisionYear: 2019 },
+      );
+      expect(parsed.decisionDate).toBeUndefined();
+      expect(parsed.documentAst.metadata.decisionDate).toBeNull();
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "not-resolved",
+        reason: "reproduced-decision-scope",
+        reproducedDecisionLabel: label,
+        reasonCounts: { "reproduced-decision-scope": 1 },
+        candidates: [
+          {
+            date: "2019-03-12",
+            qualification: "reproduced-decision-scope",
+            reproducedDecisionLabel: label,
+          },
+        ],
+      });
+    }
+  });
+
   test.each(
     [
       ["A szerződéskötés helye és ideje:"],
@@ -865,12 +907,16 @@ describe("closing-date ownership", () => {
       expect(parsed.decisionDate).toBeUndefined();
       expect(parsed.decisionDateResolution).toMatchObject({
         type: "not-resolved",
-        reason: "no-qualified-closing",
+        reason: labels.some((label) => label.includes("szerződés"))
+          ? "reproduced-decision-scope"
+          : "no-qualified-closing",
       });
       const qualification =
         parsed.decisionDateResolution.candidates.at(0)?.qualification;
       expect(
-        qualification === "other-event" || qualification === "unresolved-label",
+        qualification === "reproduced-decision-scope" ||
+          qualification === "other-event" ||
+          qualification === "unresolved-label",
       ).toBe(true);
       expect(
         parsed.documentAst.blocks.some(
@@ -1028,7 +1074,7 @@ describe("closing-date ownership", () => {
         "..., 2019. március hónap 12.,",
         "Dr. Példa Anna s.k. bíró",
       ],
-      rejection: "other-event",
+      rejection: "reproduced-decision-scope",
     },
     {
       lines: [
@@ -1036,7 +1082,7 @@ describe("closing-date ownership", () => {
         "..., 2019. március hónap 12.,",
         "Dr. Példa Anna s.k. bíró",
       ],
-      rejection: "other-event",
+      rejection: "reproduced-decision-scope",
     },
     {
       lines: [
@@ -1045,7 +1091,7 @@ describe("closing-date ownership", () => {
         "..., 2019. március hónap 12.,",
         "Dr. Példa Anna s.k. bíró",
       ],
-      rejection: "other-event",
+      rejection: "reproduced-decision-scope",
     },
     {
       lines: ["..., 2019. március hónap 12.,", "Dr. Példa Anna előadó"],
