@@ -72,23 +72,18 @@ const releaseSlugs = getChangelogReleaseEntries()
 type RouteParams = Readonly<Record<string, string>>;
 
 // Each dynamic route file and the parameters its getStaticPaths emits.
-const DYNAMIC_ROUTE_PARAMS: ReadonlyMap<string, () => RouteParams[]> = new Map([
-  [
-    "[locale]/index.astro",
-    () => nonDefaultLocalePaths.map((locale) => ({ locale })),
-  ],
-  [
-    "[locale]/product/[slug].astro",
-    () =>
-      nonDefaultLocalePaths.flatMap((locale) =>
-        products.map(({ slug }) => ({ locale, slug })),
-      ),
-  ],
-  ["product/[slug].astro", () => products.map(({ slug }) => ({ slug }))],
-  ["blog/[...slug].astro", () => collectionIds(BLOG).map((slug) => ({ slug }))],
-  ["changelog/[release].astro", () => releaseSlugs],
-  ["images/changelog/[release].png.ts", () => releaseSlugs],
-]);
+const DYNAMIC_ROUTE_PARAMS: Readonly<Record<string, () => RouteParams[]>> = {
+  "[locale]/index.astro": () =>
+    nonDefaultLocalePaths.map((locale) => ({ locale })),
+  "[locale]/product/[slug].astro": () =>
+    nonDefaultLocalePaths.flatMap((locale) =>
+      products.map(({ slug }) => ({ locale, slug })),
+    ),
+  "product/[slug].astro": () => products.map(({ slug }) => ({ slug })),
+  "blog/[...slug].astro": () => collectionIds(BLOG).map((slug) => ({ slug })),
+  "changelog/[release].astro": () => releaseSlugs,
+  "images/changelog/[release].png.ts": () => releaseSlugs,
+};
 
 const outputFile = (route: string): string => {
   const extension = path.extname(route);
@@ -111,7 +106,7 @@ const routeFiles = (route: string): string[] => {
   if (!isDynamic(route)) {
     return [outputFile(route)];
   }
-  const params = DYNAMIC_ROUTE_PARAMS.get(route);
+  const params = DYNAMIC_ROUTE_PARAMS[route];
   if (params === undefined) {
     return panic(
       `dynamic route src/pages/${route} has no parameter source in this test`,
@@ -141,7 +136,7 @@ const builtFiles: ReadonlySet<string> = new Set([
 describe("public-site links", () => {
   test("every dynamic route has a parameter source and every source a route", () => {
     expect(pageRoutes.filter(isDynamic).toSorted()).toEqual(
-      [...DYNAMIC_ROUTE_PARAMS.keys()].toSorted(),
+      Object.keys(DYNAMIC_ROUTE_PARAMS).toSorted(),
     );
   });
 
