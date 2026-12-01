@@ -133,6 +133,7 @@ export type SafeIdType =
   | "documentReviewParty"
   | "documentReviewReferencePassage"
   | "documentReviewRun"
+  | "documentUnderstandingRecord"
   | "documentTranslationRun"
   | "recordingTranscriptionRun"
   | "documentTranslationUnit"

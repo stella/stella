@@ -3,6 +3,7 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
   gte,
   inArray,
@@ -11,6 +12,7 @@ import {
   lt,
   lte,
   ne,
+  not,
   notExists,
   or,
   sql,
@@ -35,6 +37,7 @@ import type { rootDb } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   documentProcessingRuns,
+  documentUnderstandingRecords,
   entities,
   entityVersions,
   extractedContent,
@@ -117,6 +120,9 @@ import {
   failDocumentProcessingAttempt,
   failExhaustedQueuedRun,
 } from "@/api/lib/document-processing-retry";
+import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
+import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
+import { DocumentStructureMissingError } from "@/api/lib/document-understanding/record-structure";
 import { errorSystemFields, errorTag } from "@/api/lib/errors/utils";
 import { createFileKey, createOcrSearchablePdfKey } from "@/api/lib/file-key";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
@@ -918,6 +924,81 @@ export const persistOcrProjection = async ({
     return "persisted";
   });
 
+/**
+ * Every processed file has its structure recorded at the current builder
+ * version: a run that did not record it cannot complete. Correlated with the
+ * `document_processing_runs` row of the statement it guards.
+ */
+const structureRecordedForRun = (database: typeof rootDb) =>
+  exists(
+    database
+      .select({ id: documentUnderstandingRecords.id })
+      .from(documentUnderstandingRecords)
+      .where(
+        and(
+          eq(
+            documentUnderstandingRecords.organizationId,
+            documentProcessingRuns.organizationId,
+          ),
+          eq(
+            documentUnderstandingRecords.entityVersionId,
+            documentProcessingRuns.entityVersionId,
+          ),
+          eq(
+            documentUnderstandingRecords.fieldId,
+            documentProcessingRuns.fieldId,
+          ),
+          eq(
+            documentUnderstandingRecords.structureVersion,
+            DOCUMENT_STRUCTURE_VERSION,
+          ),
+        ),
+      ),
+  );
+
+/**
+ * A run whose index failed is replayed by indexing again only once its
+ * structure is recorded; one without it (it failed before the record
+ * existed) goes back through processing like any failed attempt.
+ */
+const awaitsSearchIndexReplay = (database: typeof rootDb) =>
+  and(
+    eq(documentProcessingRuns.errorCode, SEARCH_INDEX_FAILURE_CODE),
+    structureRecordedForRun(database),
+  );
+
+/**
+ * A completion that found its claim still held was refused by the structure
+ * guard, not lost to another worker: fail the attempt so the run retries.
+ */
+const refuseCompletionWithoutStructure = async ({
+  claimToken,
+  database,
+  run,
+}: {
+  claimToken: string;
+  database: typeof rootDb;
+  run: typeof documentProcessingRuns.$inferSelect;
+}): Promise<void> => {
+  const claimHeld = await database
+    .select({ id: documentProcessingRuns.id })
+    .from(documentProcessingRuns)
+    .where(
+      and(
+        eq(documentProcessingRuns.id, run.id),
+        eq(documentProcessingRuns.status, "running"),
+        eq(documentProcessingRuns.claimedBy, claimToken),
+      ),
+    )
+    .limit(1);
+  if (claimHeld.at(0)) {
+    throw new DocumentStructureMissingError({
+      message: "A processing run completed without its file's structure",
+      runId: run.id,
+    });
+  }
+};
+
 const completeDocumentProcessingRun = async ({
   claimToken,
   database,
@@ -955,10 +1036,12 @@ const completeDocumentProcessingRun = async ({
         eq(documentProcessingRuns.id, run.id),
         eq(documentProcessingRuns.status, "running"),
         eq(documentProcessingRuns.claimedBy, claimToken),
+        structureRecordedForRun(database),
       ),
     )
     .returning({ id: documentProcessingRuns.id });
   if (!completed.at(0)) {
+    await refuseCompletionWithoutStructure({ claimToken, database, run });
     return false;
   }
   if (shouldDispatchDeadlineScout) {
@@ -1403,6 +1486,11 @@ export const processDocumentProcessingRun = async (
           persistenceOutcome satisfies never;
           panic(`Unhandled persistence outcome: ${String(persistenceOutcome)}`);
       }
+      attemptSignal.throwIfAborted();
+
+      // Recorded on both outcomes: the reading describes this run's file
+      // whichever projection search keeps.
+      await recordOcrDocumentStructure(database, run, result.value);
       attemptSignal.throwIfAborted();
 
       if (persistenceOutcome === "persisted") {
@@ -2663,13 +2751,23 @@ const recoverRetryableOcrFailures = async (
       .where(
         and(
           eq(documentProcessingRuns.status, "failed"),
-          sql`${documentProcessingRuns.errorCode} IS DISTINCT FROM ${SEARCH_INDEX_FAILURE_CODE}`,
+          not(awaitsSearchIndexReplay(dependencies.database)),
           lt(
             documentProcessingRuns.attemptCount,
             DOCUMENT_PROCESSING_MAX_ATTEMPTS,
           ),
-          isNotNull(documentProcessingRuns.nextAttemptAt),
-          sql`${documentProcessingRuns.nextAttemptAt} <= ${now}::timestamptz`,
+          or(
+            and(
+              isNotNull(documentProcessingRuns.nextAttemptAt),
+              sql`${documentProcessingRuns.nextAttemptAt} <= ${now}::timestamptz`,
+            ),
+            // An index failure from before its run's structure was recorded
+            // may carry no schedule, as its replay would have accepted.
+            and(
+              eq(documentProcessingRuns.errorCode, SEARCH_INDEX_FAILURE_CODE),
+              isNull(documentProcessingRuns.nextAttemptAt),
+            ),
+          ),
         ),
       )
       .orderBy(
@@ -2717,7 +2815,7 @@ const recoverRetryableOcrFailures = async (
     .where(
       and(
         eq(documentProcessingRuns.status, "failed"),
-        sql`${documentProcessingRuns.errorCode} IS DISTINCT FROM ${SEARCH_INDEX_FAILURE_CODE}`,
+        not(awaitsSearchIndexReplay(dependencies.database)),
         capturedSchedules,
       ),
     )
@@ -2928,7 +3026,7 @@ const recoverFailedOcrSearchIndexes = async (
     .where(
       and(
         eq(documentProcessingRuns.status, "failed"),
-        eq(documentProcessingRuns.errorCode, SEARCH_INDEX_FAILURE_CODE),
+        awaitsSearchIndexReplay(dependencies.database),
         lt(
           documentProcessingRuns.attemptCount,
           DOCUMENT_PROCESSING_MAX_ATTEMPTS,
@@ -3006,7 +3104,7 @@ const recoverFailedOcrSearchIndexes = async (
     .where(
       and(
         eq(documentProcessingRuns.status, "failed"),
-        eq(documentProcessingRuns.errorCode, SEARCH_INDEX_FAILURE_CODE),
+        awaitsSearchIndexReplay(dependencies.database),
         capturedSchedules,
       ),
     )
@@ -3223,6 +3321,7 @@ export const DOCUMENT_PROCESSING_RECONCILIATION_PHASE_FEEDS = {
   [RECONCILIATION_PHASE.DOCUMENT_NAMING]: [],
   [RECONCILIATION_PHASE.REINDEX]: [],
   [RECONCILIATION_PHASE.REPAIR]: [
+    RECONCILIATION_PHASE.RETRY,
     RECONCILIATION_PHASE.REINDEX,
     RECONCILIATION_PHASE.DELIVERY,
   ],
@@ -3237,7 +3336,8 @@ export const DOCUMENT_PROCESSING_RECONCILIATION_PHASE_FEEDS = {
  * The phases the worker actually runs, in the order those edges force:
  * every producer ahead of every phase it feeds, so work a tick creates is
  * taken by the same tick rather than waiting for the next one. Repair feeds
- * reindex and delivery; retry feeds delivery. Assembled from the runner map
+ * retry (an index failure whose file has no structure), reindex and
+ * delivery; retry feeds delivery. Assembled from the runner map
  * rather than written out again, so the only way to leave a declared phase
  * unrun is to leave it out of this order, which the reconciliation tests
  * check against both the declared names and the edges above.
