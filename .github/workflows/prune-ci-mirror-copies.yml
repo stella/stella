@@ -1,0 +1,54 @@
+name: Prune CI mirror copies
+
+# Pull request mirror runs publish new pins under digest tags before review.
+# This removes such a copy once it is older than 14 days and main's pin list
+# no longer pins its digest. Reviewed tags and untagged platform images are
+# never touched (scripts/prune-ci-mirror-copies.sh). A manual run is a dry
+# run unless apply is set.
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  schedule:
+    - cron: "43 5 * * 2"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Delete the copies instead of listing them
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    if: github.repository == 'stella/stella' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci-service-images.json
+            scripts/gh-retry.sh
+            scripts/prune-ci-mirror-copies.sh
+          sparse-checkout-cone-mode: false
+      - name: Delete unpinned digest-tagged copies
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          MODE: ${{ (github.event_name == 'schedule' || inputs.apply) && 'apply' || 'dry-run' }}
+        run: bash scripts/prune-ci-mirror-copies.sh "$OWNER" scripts/ci-service-images.json 14 "$MODE"

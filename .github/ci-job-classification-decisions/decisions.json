@@ -707,6 +707,10 @@
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
   },
+  "candidate:.github/workflows/prune-ci-mirror-copies.yml/prune": {
+    "kind": "priority",
+    "qualifier": "Deletes unpinned digest-tagged CI mirror versions on main with a packages-write token."
+  },
   "candidate:.github/workflows/quarantine-prune.yml/prune": {
     "kind": "priority",
     "qualifier": "Publishes pruned quarantine exclusions as a signed-commit pull request."
