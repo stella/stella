@@ -170,6 +170,22 @@ type CreateSsrAdmissionOptions = {
   onRefused?:
     ((reason: SsrRefusalReason, state: SsrAdmissionState) => void) | undefined;
   onOverdue?: ((state: SsrAdmissionState) => void) | undefined;
+  /** Told once per admitted render, when its slot returns. */
+  onRendered?: ((render: SsrRenderReport) => void) | undefined;
+  /** Milliseconds on a monotonic clock, for render durations. */
+  now?: (() => number) | undefined;
+};
+
+/** What one admitted render cost, reported when its slot returns. */
+export type SsrRenderReport = {
+  request: Request;
+  /** The status the render answered with; 0 when it failed outright. */
+  status: number;
+  /** Body bytes sent before the render ended. */
+  bytes: number;
+  ms: number;
+  /** Whether the slot was returned by the overdue limit. */
+  overdue: boolean;
 };
 
 type Waiter = { anonymous: boolean; grant: () => void };
@@ -183,6 +199,8 @@ export const createSsrAdmission = ({
   overdueMs = SSR_SLOT_OVERDUE_MS,
   onRefused,
   onOverdue,
+  onRendered,
+  now = () => performance.now(),
 }: CreateSsrAdmissionOptions): SsrAdmission => {
   let running = 0;
   let anonymousRunning = 0;
@@ -267,16 +285,25 @@ export const createSsrAdmission = ({
     return await outcome.promise;
   };
 
-  const openSlot = (anonymous: boolean) => {
+  const openSlot = (request: Request, anonymous: boolean) => {
     let refs = 1;
     let released = false;
-    const release = () => {
+    const startedAt = now();
+    const served = { status: 0, bytes: 0 };
+    const release = (overdue = false) => {
       if (released) {
         return;
       }
       released = true;
       cancelOverdue();
       give(anonymous);
+      onRendered?.({
+        request,
+        status: served.status,
+        bytes: served.bytes,
+        ms: now() - startedAt,
+        overdue,
+      });
     };
     const drop = () => {
       refs -= 1;
@@ -298,10 +325,10 @@ export const createSsrAdmission = ({
       if (released) {
         return;
       }
-      release();
+      release(true);
       onOverdue?.(state());
     }, overdueMs);
-    return { drop, hold };
+    return { drop, hold, served };
   };
 
   return {
@@ -316,14 +343,18 @@ export const createSsrAdmission = ({
         }
         return refusedResponse();
       }
-      const slot = openSlot(anonymous);
+      const slot = openSlot(request, anonymous);
       const rendering = render(slot.hold);
       // A render that rejects has no body to hold its slot; awaiting it below
       // still hands the rejection to the server, which answers 500.
       rendering.catch((_renderError: unknown) => {
         slot.drop();
       });
-      return releaseWithBody(await rendering, request.signal, slot.drop);
+      const response = await rendering;
+      slot.served.status = response.status;
+      return releaseWithBody(response, request.signal, slot.drop, (size) => {
+        slot.served.bytes += size;
+      });
     },
   };
 };
@@ -351,6 +382,7 @@ const releaseWithBody = (
   response: Response,
   signal: AbortSignal,
   done: () => void,
+  sent: (bytes: number) => void,
 ): Response => {
   if (response.body === null) {
     done();
@@ -412,6 +444,7 @@ const releaseWithBody = (
         streamController.close();
         return;
       }
+      sent(read.value.value.byteLength);
       streamController.enqueue(read.value.value);
     },
     cancel(reason) {
@@ -489,3 +522,57 @@ export const createSsrRefusalLog = ({
     }
   };
 };
+
+/**
+ * The family a path belongs to, for logs: the first three segments of a
+ * public law path (`/law/svk/statutes`), the first segment of any other. An
+ * address can name a workspace or a document, so a log never carries more.
+ */
+export const renderFamily = (pathname: string): string => {
+  const segments = pathname.split("/").filter((segment) => segment !== "");
+  const kept =
+    segments[0] === "law" ? segments.slice(0, 3) : segments.slice(0, 1);
+  return `/${kept.join("/")}`;
+};
+
+/** A render at least this slow or this large is logged when it ends. */
+export const SLOW_RENDER_MS = 500;
+export const LARGE_RENDER_BYTES = 1024 * 1024;
+
+type RenderReportLogOptions = {
+  writeDiagnostic: (line: string) => void;
+  /** The process's memory when the line is written. */
+  memory: () => { rss: number; heapUsed: number };
+};
+
+/**
+ * Writes one structured line for each slow, large or overdue render as its
+ * slot returns, with the process's memory at that moment, so a memory peak
+ * can be matched to the renders that ended around it. No request data
+ * beyond the path's family.
+ */
+export const createRenderReportLog =
+  ({ writeDiagnostic, memory }: RenderReportLogOptions) =>
+  (report: SsrRenderReport) => {
+    if (
+      !report.overdue &&
+      report.ms < SLOW_RENDER_MS &&
+      report.bytes < LARGE_RENDER_BYTES
+    ) {
+      return;
+    }
+    const { rss, heapUsed } = memory();
+    writeDiagnostic(
+      `${JSON.stringify({
+        severity: "INFO",
+        message: "ssr.render_done",
+        route: renderFamily(new URL(report.request.url).pathname),
+        status: report.status,
+        bytes: report.bytes,
+        ms: Math.round(report.ms),
+        overdue: report.overdue,
+        rss,
+        heapUsed,
+      })}\n`,
+    );
+  };

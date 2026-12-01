@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  createRenderReportLog,
   createSsrAdmission,
   createSsrRefusalLog,
   DEFAULT_SSR_MAX_IN_FLIGHT,
@@ -14,7 +15,11 @@ import {
   SSR_SLOT_OVERDUE_MS,
   ssrAdmissionLimitsFor,
 } from "./ssr-admission";
-import type { HoldRenderWork, ScheduleTimeout } from "./ssr-admission";
+import type {
+  HoldRenderWork,
+  ScheduleTimeout,
+  SsrRenderReport,
+} from "./ssr-admission";
 
 // A clock the test advances; nothing here waits on real time.
 const createManualClock = () => {
@@ -198,6 +203,84 @@ describe("SSR admission", () => {
     started[0]?.loader.resolve(undefined);
     await flush();
     expect(admission.state().running).toBe(0);
+  });
+
+  test("each render is reported once when its slot returns, with its status, bytes and duration", async () => {
+    const clock = createManualClock();
+    const reports: SsrRenderReport[] = [];
+    const admission = createSsrAdmission({
+      limits: ssrAdmissionLimitsFor(2),
+      schedule: clock.schedule,
+      now: clock.now,
+      onRendered: (report) => {
+        reports.push(report);
+      },
+    });
+    const { started, render } = createRenders();
+    const answered = admission.admit(signedInRequest(), render);
+    await flush();
+    clock.advance(1200);
+    started[0]?.loader.resolve(undefined);
+    started[0]?.response.resolve(
+      new Response(new Blob(["<p>", "statute", "</p>"]).stream()),
+    );
+    expect(await (await answered).text()).toBe("<p>statute</p>");
+    await flush();
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({
+      status: 200,
+      bytes: "<p>statute</p>".length,
+      ms: 1200,
+      overdue: false,
+    });
+
+    const failing = admission.admit(signedInRequest(), render);
+    await flush();
+    started[1]?.loader.resolve(undefined);
+    started[1]?.response.reject(new Error("render failed"));
+    // swallow-ok: the render's own failure is what this step causes
+    await failing.catch((_error: unknown) => undefined);
+    await flush();
+    expect(reports).toHaveLength(2);
+    expect(reports[1]).toMatchObject({ status: 0, bytes: 0, overdue: false });
+  });
+
+  test("the render log names only the path's family, and only for slow, large or overdue renders", () => {
+    const lines: string[] = [];
+    const log = createRenderReportLog({
+      writeDiagnostic: (line) => {
+        lines.push(line);
+      },
+      memory: () => ({ rss: 600_000_000, heapUsed: 300_000_000 }),
+    });
+    const report = (pathname: string, ms: number, bytes: number) => ({
+      request: new Request(`https://stella.test${pathname}?search=private`),
+      status: 200,
+      bytes,
+      ms,
+      overdue: false,
+    });
+    log(report("/law/svk/statutes/fixture-act", 100, 2000));
+    expect(lines).toHaveLength(0);
+    log(report("/law/svk/statutes/fixture-act", 4000, 2_800_000));
+    log(report("/workspaces/0f8a2c4e/documents/7b1d", 900, 10));
+    const parsed = lines.map((line) => JSON.parse(line) as unknown);
+    expect(parsed).toEqual([
+      {
+        severity: "INFO",
+        message: "ssr.render_done",
+        route: "/law/svk/statutes",
+        status: 200,
+        bytes: 2_800_000,
+        ms: 4000,
+        overdue: false,
+        rss: 600_000_000,
+        heapUsed: 300_000_000,
+      },
+      expect.objectContaining({ route: "/workspaces" }),
+    ]);
+    expect(lines.join("")).not.toContain("private");
+    expect(lines.join("")).not.toContain("fixture-act");
   });
 
   test("refusal lines come at most once per interval and their counts add up to every refusal", () => {

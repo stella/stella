@@ -36,6 +36,8 @@ import {
   SSR_STATUS_HEADER,
 } from "@/ssr-response-status";
 import { fetchBoundedSsrResponse } from "@/ssr-response-stream";
+import { createSingleFlight } from "@/ssr-single-flight";
+import type { SingleFlight } from "@/ssr-single-flight";
 
 // @stll/anonymize-wasm's native pipeline (2.0+) runs on a
 // wasm32-wasip1-threads binding (shared memory), which browsers only
@@ -76,16 +78,28 @@ const holdNothing: HoldRenderWork = async (work) => await work;
  * reaches it, so the gate sits before both branches of `serveRequest`.
  */
 export const createServerFetch =
-  (admission: SsrAdmission) =>
-  async (request: Request): Promise<Response> =>
-    isServerRenderRequest(request)
-      ? await admission.admit(
-          request,
-          async (hold) => await serveRequest(request, hold),
-        )
-      : await serveRequest(request, holdNothing);
+  (admission: SsrAdmission, flights: SingleFlight) =>
+  async (request: Request): Promise<Response> => {
+    if (!isServerRenderRequest(request)) {
+      return await serveRequest(request, holdNothing);
+    }
+    // Identical anonymous public documents share one admitted render.
+    return await flights.serve(
+      request,
+      async (admitted) =>
+        await admission.admit(
+          admitted,
+          async (hold) => await serveRequest(admitted, hold),
+        ),
+    );
+  };
 
-export default createServerEntry({ fetch: createServerFetch(ssrAdmission) });
+export default createServerEntry({
+  fetch: createServerFetch(
+    ssrAdmission,
+    createSingleFlight({ now: () => performance.now() }),
+  ),
+});
 
 const serveRequest = async (request: Request, hold: HoldRenderWork) =>
   await withRequestI18n(
