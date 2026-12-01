@@ -161,18 +161,18 @@
   },
   {
     "id": "GET /v1/case/browse/calendar country value 0",
-    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. Its 2N ceiling is the higher of two CI runs on identical code (4503 in run 46578217315, 4480 in run 46580114690); the entry leaves with the calendar counts (#9889).",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. Its ceilings are the values CI run 46592924812 measured on the base with the wider decision rows; on identical code two earlier runs read 4503 (run 46578217315) and 4480 (run 46580114690) at 2N, so the 2N figure can move by a few pages. The entry leaves with the calendar counts (#9889).",
     "ceiling": {
-      "pagesAtN": 1535,
-      "pagesAt2N": 4503
+      "pagesAtN": 1548,
+      "pagesAt2N": 4519
     }
   },
   {
     "id": "GET /v1/case/browse/calendar court hit",
     "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it.",
     "ceiling": {
-      "pagesAtN": 1535,
-      "pagesAt2N": 4526
+      "pagesAtN": 1548,
+      "pagesAt2N": 4542
     }
   },
   {
