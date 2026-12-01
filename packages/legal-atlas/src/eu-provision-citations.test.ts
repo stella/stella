@@ -9,6 +9,8 @@ import {
   EU_PRIMARY_WORKS,
   euProvisionAnchor,
   euProvisionSourceUrl,
+  inspectEuInstrumentReferences,
+  inspectEuProvisionCitations,
   locateEuInstrumentReferences,
   locateEuProvisionCitations,
   parseEuWorkIdentifier,
@@ -19,7 +21,7 @@ const fixtures = [
   "Article 6(1)(a) of Regulation (EU) 2016/679",
   "čl. 6 odst. 1 písm. a) nařízení (EU) 2016/679",
   "čl. 6 ods. 1 písm. a) nariadenia (EÚ) 2016/679",
-  "art. 6 ust. 1 lit. a) rozporządzenia 2016/679",
+  "art. 6 ust. 1 lit. a) rozporządzenia (UE) 2016/679",
   "6. cikk (1) bekezdés a) pont 2016/679/EU rendelet",
   "Artikel 6 Abs. 1 Buchst. a) der Verordnung (EU) 2016/679",
   "Article 6 paragraphe 1 lettre a) du règlement (UE) 2016/679",
@@ -285,8 +287,12 @@ describe("EU act numbering with a citing date", () => {
             if (year > citingYear) {
               expect(citations).toEqual([]);
             }
-            if (year <= citingYear) {
-              expect(citations).toHaveLength(1);
+            if (year <= citingYear && citations.length === 0) {
+              expect(
+                inspectEuProvisionCitations(printed, {
+                  citedOn: `${citingYear}-12-31`,
+                }).some((item) => item.status === "unbound"),
+              ).toBe(true);
             }
           }
         },
@@ -322,7 +328,7 @@ describe("EU act numbering with a citing date", () => {
     const cases = [
       ["Article 5 of Regulation (EC) 44/01", "32001R0044"],
       ["Article 5 of Directive 95/46/EC", "31995L0046"],
-      ["Article 5 of Directive No 46/95/EC", "31995L0046"],
+      ["Article 5 of Directive No 95/46/EC", "31995L0046"],
     ] as const;
     for (const [printed, celex] of cases) {
       expect(
@@ -346,20 +352,33 @@ describe("EU act numbering with a citing date", () => {
   });
 });
 
-test("eu-explicit-number-marker-preserves-legacy-two-digit-years", () => {
+test("eu-number-labels-preserve-the-unlabelled-interpretation", () => {
   assertProperty(
-    "eu-explicit-number-marker-preserves-legacy-two-digit-years",
+    "eu-number-labels-preserve-the-unlabelled-interpretation",
     fc.property(
       fc.integer({ min: 1, max: 9999 }),
-      fc.integer({ min: 1950, max: 2014 }),
-      fc.constantFrom("No", "Nr.", "č."),
-      (number, year, marker) => {
-        const printed = `Article 5 of Regulation (EC) ${marker} ${number}/${String(year % 100).padStart(2, "0")}`;
-        const citations = locateEuProvisionCitations(printed, {
-          citedOn: "2020-01-01",
-        });
-        expect(citations).toHaveLength(1);
-        expect(citations.at(0)?.act).toMatchObject({ number, year });
+      fc.integer({ min: 1950, max: 2020 }),
+      fc.constantFrom("No", "Nr.", "č.", "n."),
+      (number, year, label) => {
+        for (const kind of ["Directive", "Regulation"]) {
+          const identifier =
+            kind === "Regulation" && year < 2015
+              ? `${number}/${year}`
+              : `${year}/${number}`;
+          const plain = `Article 5 of ${kind} (EU) ${identifier}`;
+          const labelled = `Article 5 of ${kind} (EU) ${label} ${identifier}`;
+          expect(
+            locateEuProvisionCitations(labelled).map(({ act, reference }) => ({
+              act,
+              reference,
+            })),
+          ).toEqual(
+            locateEuProvisionCitations(plain).map(({ act, reference }) => ({
+              act,
+              reference,
+            })),
+          );
+        }
       },
     ),
   );
@@ -392,10 +411,10 @@ describe("shared numbered EU instrument grammar", () => {
       "Dyrektywy Rady 93/13/EWG",
     ],
     [
-      "art 6 ust. 1 dyrektywy 93/13",
+      "art 6 ust. 1 dyrektywy 93/13/UE",
       "31993L0013",
       "art 6 ust. 1",
-      "dyrektywy 93/13",
+      "dyrektywy 93/13/UE",
     ],
     [
       "art. 2 rozporządzenia Rady (EWG) nr 1408/71",
@@ -434,10 +453,10 @@ describe("shared numbered EU instrument grammar", () => {
       "règlement (UE) 2016/679",
     ],
     [
-      "l’art. 9 del regolamento n. 659/1999",
+      "l’art. 9 del regolamento (CE) n. 659/1999",
       "31999R0659",
       "art. 9",
-      "regolamento n. 659/1999",
+      "regolamento (CE) n. 659/1999",
     ],
   ] as const;
 
@@ -564,4 +583,198 @@ describe("shared numbered EU instrument grammar", () => {
       ),
     );
   });
+});
+
+describe("EU evidence and complete provision paths", () => {
+  test.each([
+    ["Article 6 of Directive No 93/13/EEC", "31993L0013"],
+    ["Artikel 6 der Richtlinie Nr. 93/13/EWG", "31993L0013"],
+    ["art. 5 del regolamento (UE) n. 2016/67", "32016R0067"],
+    ["Art. 5 Verordnung (EU) Nr. 2020/14", "32020R0014"],
+    ["Article 5 of Regulation (EU) No 2016/679", "32016R0679"],
+    ["Article 5 of Regulation (EEC) No 1408/71", "31971R1408"],
+  ])(
+    "number labels leave type and era evidence intact in %s",
+    (text, celex) => {
+      expect(
+        locateEuProvisionCitations(text, { citedOn: "2025-01-08" }).map(
+          ({ act }) => act.celex,
+        ),
+      ).toEqual([celex]);
+    },
+  );
+
+  test.each([
+    "Article 5 of Regulation (EU) No 2016/1999",
+    "Article 5 of Regulation (EU) 2016/2014",
+  ])("two plausible numbering eras remain unbound in %s", (text) => {
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(inspectEuProvisionCitations(text)).toContainEqual(
+      expect.objectContaining({
+        status: "unbound",
+        reason: "ambiguous-numbering",
+      }),
+    );
+  });
+
+  test.each([
+    "čl. 2 nařízení č. 12/2019",
+    "čl. 2 nariadenia č. 12/2019",
+    "art. 2 rozporządzenia nr 12/2019",
+    "Article 2 of Regulation No 12/2019 of the municipality",
+    "Artikel 2 der Verordnung Nr. 12/2019 der Gemeinde",
+    "Verordnung Nr. 12/2019 der Gemeinde",
+    "article 2 du règlement No 12/2019 de la commune",
+    "art. 2 del regolamento n. 12/2019 comunale",
+    "čl. 2 nařízení 361/2007",
+    "art. 5 del regolamento n. 12/2019 della Provincia di Trento",
+    "art. 5 del regolamento n. 12/2019 del Ministero dell'Interno",
+    "Art. 5 Abs. 1 Verordnung Nr. 12/2019 des Bundesministers",
+    "art. 5 rozporządzenia nr 6/2002 z dnia 14 lutego 2002 r.",
+    "čl. 5 nařízení č. 361/2007 ze dne 12. prosince 2007",
+    "article 5 du règlement n. 12/2019 du ministre de l'intérieur",
+    "art. 5 del regolamento n. 12/2019 del\u00a0Comune di Milano",
+    "art 6 ust. 1 dyrektywy 93/13",
+    "l’art. 9 del regolamento n. 659/1999",
+  ])("a shared instrument noun needs positive EU evidence in %s", (text) => {
+    expect(locateEuInstrumentReferences(text)).toEqual([]);
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(inspectEuInstrumentReferences(text)).toContainEqual(
+      expect.objectContaining({
+        status: "unbound",
+        reason: "missing-eu-evidence",
+      }),
+    );
+  });
+
+  test("EU court provenance is an explicit opt-in", () => {
+    const text = "l’art. 9 del regolamento n. 659/1999";
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(
+      locateEuProvisionCitations(text, { context: "eu-court-decision" }).map(
+        ({ act }) => act.celex,
+      ),
+    ).toEqual(["31999R0659"]);
+    expect(
+      locateEuInstrumentReferences(text, { context: "eu-court-decision" }).at(0)
+        ?.evidence,
+    ).toBe("eu-court-decision");
+  });
+
+  test.each([
+    "as defined in Article 6, Regulation (EU) 2016/679 does not apply",
+    "Article 6, Regulation (EU) 2016/679",
+  ])(
+    "a comma separates independent provision and instrument clauses in %s",
+    (text) => {
+      expect(locateEuProvisionCitations(text)).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["Article 6(1), point a, of Regulation (EU) 2016/679", "a", null],
+    ["Art. 6 Abs. 1 Buchst. a der Verordnung (EU) 2016/679", "a", null],
+    ["art. 6 ust. 1 lit. a rozporządzenia (UE) 2016/679", "a", null],
+    ["Article 3 point 1 of Regulation (EU) 2016/679", null, "1"],
+    ["art. 3 pkt 1 rozporządzenia (UE) 2016/679", null, "1"],
+    ["článku 3 bodu 3 nariadenia (EÚ) 2018/1725", null, "3"],
+    ["(EU) 2016/679 rendelet 6. cikk (1) bekezdésének a) pontja", "a", null],
+  ])(
+    "every printed supported sub-unit is represented in %s",
+    (text, letter, point) => {
+      const citations = locateEuProvisionCitations(text);
+      expect(citations).toHaveLength(1);
+      expect(citations.at(0)?.reference).toMatchObject({ letter, point });
+      expect(citations.at(0)?.provisionSpan.end).toBeDefined();
+    },
+  );
+
+  test.each([
+    "(EU) 2016/679 rendelet 6. cikk (1) bekezdésének a) pontjaival",
+    "(EU) 2016/679 rendelet 6. cikk (1) bekezdésének 2. pontja",
+    "(EU) 2016/679 rendelet 6. cikk (1) bekezdésének második albekezdése",
+    "(EU) 2016/679 rendelet 6. cikk (1) bekezdés első mondata",
+    "(EU) 2016/679 rendelet 6. cikk (1) bekezdés a) pontja első mondata",
+    "(EU) 2016/679 rendelet 6. cikk (1) bekezdés első és második albekezdése",
+    "(EU) 2016/679 rendelet 6. cikk I. melléklete",
+    "(EU) 2016/679 rendelet 6. cikk melléklet 1",
+    "(EU) 2016/679 rendelet 6. cikk recital 2",
+    "(EU) 2016/679 rendelet 6. cikk (1) bekezdésének a) pontja subparagraph 2",
+  ])("an unparsed sub-unit stays typed and unbound in %s", (text) => {
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(inspectEuProvisionCitations(text)).toContainEqual(
+      expect.objectContaining({
+        status: "unbound",
+        reason: "unsupported-path",
+      }),
+    );
+  });
+
+  test.each([
+    "Commission Regulation (EEC) No 176/72",
+    "Regulation (EEC) No 176/72 of the Commission",
+    "nariadenia Európskeho parlamentu a Rady (EÚ) 2015/848",
+    "rozporządzenia Rady (WE) nr 6/2002",
+  ])("the instrument span includes every issuer word in %s", (text) => {
+    for (const printed of [
+      text,
+      text.replaceAll(" ", "\u00a0"),
+      text.replaceAll(" ", "\t"),
+    ]) {
+      const references = locateEuInstrumentReferences(printed);
+      expect(references).toHaveLength(1);
+      const reference = references.at(0);
+      expect(reference?.start).toBe(0);
+      expect(reference?.end).toBe(printed.length);
+    }
+  });
+
+  test("ASCII and typographic apostrophes identify the same treaty", () => {
+    for (const quote of ["’", "'"]) {
+      expect(
+        locateEuProvisionCitations(
+          `article 267 du traité sur le fonctionnement de l${quote}Union européenne`,
+        ).at(0)?.act.celex,
+      ).toBe("12016E/TXT");
+    }
+  });
+});
+
+test.each([
+  "čl. 2 nařízení Rady č. 21/2003 Sb.",
+  "art. 2 rozporządzenia Rady 2016/679 Dz. U. 2016 poz. 679",
+])(
+  "explicit collection evidence remains distinct from EU issuer evidence in %s",
+  (text) => {
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(inspectEuInstrumentReferences(text)).toContainEqual(
+      expect.objectContaining({
+        status: "unbound",
+        reason: "contradictory-collection",
+      }),
+    );
+  },
+);
+
+test.each([
+  "C-415/11",
+  "ECLI:EU:C:2016:679",
+  "2 As 16/2019",
+  "12/2019 Sb.",
+  "nařízení vlády č. 361/2007 Sb.",
+  "rozporządzenie Ministra Finansów nr 6/2002",
+  "32/2003. (VIII. 22.) IM rendelet",
+])("non-EU forms remain outside the EU instrument grammar in %s", (text) => {
+  expect(locateEuInstrumentReferences(text)).toEqual([]);
+  expect(locateEuProvisionCitations(text)).toEqual([]);
+});
+
+test("unit labels end before the designator starts", () => {
+  expect(
+    locateEuProvisionCitations("Article 6 pointa of Regulation (EU) 2016/679"),
+  ).toEqual([]);
+  expect(
+    locateEuProvisionCitations("čl. 6 písm.a) nařízení (EU) 2016/679").at(0)
+      ?.reference.letter,
+  ).toBe("a");
 });
