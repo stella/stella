@@ -13,7 +13,7 @@ export const ssrApiHeaders = createIsomorphicFn()
 
 // The signal of the request the server is answering: it aborts when the
 // viewer disconnects and when the render passes its startup deadline. None in
-// the browser, and none outside a request. `lib/server-read-lifetime.ts` ends
+// the browser, and none outside a request. `ssr-read-lifetime.ts` ends
 // the request's reads with it.
 export const ssrRequestSignal = createIsomorphicFn()
   .server((): AbortSignal | undefined => {

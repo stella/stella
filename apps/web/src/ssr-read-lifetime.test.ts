@@ -20,7 +20,7 @@ import { toSafeId } from "@/lib/safe-id";
 import { fetchBoundedSsrResponse } from "@/ssr-response-stream";
 import { withTestServerIsomorphicHalf } from "@/testing/isomorphic-half";
 
-import { endRouterReadsWith } from "./server-read-lifetime";
+import { endRouterReadsWith } from "./ssr-read-lifetime";
 
 // A real server entry reads a public statute from an in-process API that is
 // slow or busy; the viewer leaving, or the render deadline, must stop the

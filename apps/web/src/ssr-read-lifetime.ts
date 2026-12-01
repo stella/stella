@@ -78,7 +78,7 @@ export const endReadsWithRequest = (
   const end = () => {
     detached(
       queryClient.cancelQueries(undefined, { revert: false }),
-      "server-read-lifetime.cancel-queries",
+      "ssr-read-lifetime.cancel-queries",
     );
     // A query dispatches `fetch` just before it creates the attempt that
     // calls its function; cancelling on the next microtask reaches that
@@ -91,7 +91,7 @@ export const endReadsWithRequest = (
       queueMicrotask(() => {
         detached(
           query.cancel({ revert: false }),
-          "server-read-lifetime.cancel-late-query",
+          "ssr-read-lifetime.cancel-late-query",
         );
       });
     });

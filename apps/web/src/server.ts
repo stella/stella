@@ -16,7 +16,6 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { browserApiBaseUrl, externalApiOrigin } from "@/lib/api-origins";
 import { frameSandboxUrls } from "@/lib/api-url";
 import { isSearchUnavailableError } from "@/lib/public-law-api";
-import { endRouterReadsWith } from "@/lib/server-read-lifetime";
 import {
   responseCachePolicy,
   SSR_CACHE_CLASS_HEADER,
@@ -28,6 +27,7 @@ import {
   createSsrErrorReporter,
   createSsrRouteFailureReporter,
 } from "@/ssr-error-reporter";
+import { endRouterReadsWith } from "@/ssr-read-lifetime";
 import { renderSsrResponse } from "@/ssr-renderer";
 import { isServerRenderRequest, isSsrDocumentRequest } from "@/ssr-request";
 import {

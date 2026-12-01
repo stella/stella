@@ -25,7 +25,7 @@ import {
 } from "@/lib/errors/user-toast";
 import { REPLAY_CAPABLE_ROUTES } from "@/lib/idempotency/replay-routes.gen";
 import type { SafeId } from "@/lib/safe-id";
-import { readSignalFor } from "@/lib/server-read-lifetime";
+import { readSignalFor } from "@/ssr-read-lifetime";
 
 export type { WebApiRoutes } from "@/lib/api-contract";
 

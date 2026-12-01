@@ -21,7 +21,7 @@ import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { apiRetryDelayMs, shouldRetryAPIRequest } from "@/lib/errors/api";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
-import { endReadsWithRequest } from "@/lib/server-read-lifetime";
+import { endReadsWithRequest } from "@/ssr-read-lifetime";
 
 /**
  * Typed input shape for query option factories.
