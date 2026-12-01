@@ -28,6 +28,7 @@ import {
 } from "@/components/chat/chat-matter-picker.pending";
 import { COMPOSER_LIST_VIEWPORT_CLASS_NAME } from "@/components/chat/composer-submenu-search";
 import { filterMatterPickerItems } from "@/components/matter-picker-search.logic";
+import { MatterRefLink } from "@/components/matter-ref-link";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -232,10 +233,10 @@ const MatterCheckboxItem = ({
             e.stopPropagation();
           }}
           render={
-            <a
-              href={`/workspaces/${matter.id}`}
+            <MatterRefLink
               rel="noreferrer"
               target="_blank"
+              workspaceId={matter.id}
             />
           }
           size="icon-xs"

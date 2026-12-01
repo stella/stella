@@ -13,6 +13,7 @@ import type {
   ChatStepLedger,
   ChatStepRef,
 } from "@stll/api-contract/chat-step-ledger";
+import { PUBLIC_SITE_ORIGIN } from "@stll/api-contract/public-site";
 import { parseStatutePath } from "@stll/api-contract/statute-route";
 import { unwrapUntrustedContentFence } from "@stll/api-contract/untrusted-content-fence";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
@@ -819,16 +820,15 @@ const PROVISION_PREFIX =
   /^(?:§{1,2}|čl\.|Art\.)\s?\d[\p{L}\d]*\)?(?:\s+(?:odst\.|písm\.|věta|bod|ods\.|Abs\.|lit\.)\s?[\p{L}\d]+\)?)*\s+/u;
 const MARKDOWN_LINK = /\[([^[\]\n]{1,160})\]\(([^()\s]{1,2048})\)/gu;
 const ACT_NAME_MAX_LENGTH = 24;
-const URL_BASE = "https://stll.app";
 
 const statuteAct = (
   source: ExternalSourceEntry,
 ): { key: string; citation: string } | null => {
   for (const url of [source.url, source.sourceUrl]) {
-    if (url === undefined || !URL.canParse(url, URL_BASE)) {
+    if (url === undefined || !URL.canParse(url, PUBLIC_SITE_ORIGIN)) {
       continue;
     }
-    const { pathname } = new URL(url, URL_BASE);
+    const { pathname } = new URL(url, PUBLIC_SITE_ORIGIN);
     const slug = parseStatutePath(pathname)?.slug;
     const fromSlug =
       slug === undefined ? null : STATUTE_SLUG_CITATION.exec(slug);

@@ -7,6 +7,7 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 
+import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 import {
@@ -19,7 +20,6 @@ import {
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
 
-import { TERMS_URL } from "@/components/auth-backdrop";
 import { AuthBackdrop } from "@/components/auth-backdrop-view";
 import { useSession } from "@/connection/session-provider";
 import type { SignInError } from "@/connection/sign-in";
@@ -116,7 +116,7 @@ const SignInScreen = () => {
                 <Text
                   accessibilityRole="link"
                   onPress={() => {
-                    void WebBrowser.openBrowserAsync(TERMS_URL);
+                    void WebBrowser.openBrowserAsync(publicSiteUrl("terms"));
                   }}
                   variant="link"
                 >

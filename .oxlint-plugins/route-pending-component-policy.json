@@ -3,6 +3,8 @@
   "pendingSafeModules": [
     "react",
     "@stll/api-contract/feature-enrolments",
+    "@stll/api-contract/public-site",
+    "@stll/decision-reader/sanitize-href",
     "@stll/ui/bidi-text",
     "@stll/ui/calendar-primitives",
     "@stll/ui/composer-frame",
