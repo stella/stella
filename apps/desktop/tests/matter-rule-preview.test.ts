@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { MINUTE_MS } from "./activity-logic";
-import type { MatterRule } from "./matter-learning";
-import { previewMatterRule } from "./matter-rule-preview.logic";
+import { MINUTE_MS } from "../src/activity/activity-logic";
+import type { MatterRule } from "../src/activity/matter-learning";
+import { previewMatterRule } from "../src/activity/matter-rule-preview.logic";
 
 const LEASE = {
   id: "lease",

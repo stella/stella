@@ -142,7 +142,7 @@ impl MatterRulePreviewDay {
 fn preview_instant(value: &str) -> Result<i64, String> {
   DateTime::parse_from_rfc3339(value)
     .map(|instant| instant.timestamp_millis())
-    .map_err(|_| "activity preview range is invalid".into())
+    .map_err(|error| format!("activity preview range is invalid: {error}"))
 }
 
 fn merge_protected_ranges(mut ranges: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
