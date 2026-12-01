@@ -643,14 +643,16 @@ describe("closing-date ownership", () => {
     }
   });
 
-  test.each([
-    ["A szerződéskötés helye és ideje:"],
-    ["Egyéb esemény:"],
-    ["Kelt:"],
-    ["A szerződéskötés helye és ideje:", "Kelt:"],
-  ])(
-    "an unresolved explicit label defeats terminal signature evidence: %s",
-    (...labels) => {
+  test.each(
+    [
+      ["A szerződéskötés helye és ideje:"],
+      ["Egyéb esemény:"],
+      ["Kelt:"],
+      ["A szerződéskötés helye és ideje:", "Kelt:"],
+    ].map((labels) => ({ labels })),
+  )(
+    "an unresolved explicit label defeats terminal signature evidence: $labels",
+    ({ labels }) => {
       const parsed = parseDocument(
         documentOf([
           { text: "Indokolás" },
@@ -665,9 +667,12 @@ describe("closing-date ownership", () => {
         type: "not-resolved",
         reason: "ownership-unproven",
       });
-      expect(["other-event", "unqualified-label"]).toContain(
-        parsed.decisionDateResolution.candidates.at(0)?.qualification,
-      );
+      const qualification =
+        parsed.decisionDateResolution.candidates.at(0)?.qualification;
+      expect(
+        qualification === "other-event" ||
+          qualification === "unqualified-label",
+      ).toBe(true);
       expect(
         parsed.documentAst.blocks.some(
           (block) => block.type === "paragraph" && block.role === "signature",
@@ -676,21 +681,23 @@ describe("closing-date ownership", () => {
     },
   );
 
-  test.each([
+  test.each(
     [
-      "..., 2019. március 12.,",
-      "napján kelt elsőfokú ítéletet a Kúria vizsgálta.",
-    ],
-    [
-      "Az elsőfokú ítélet kelte, 2019. március 12.,",
-      "amely ellen fellebbezést nyújtottak be.",
-    ],
-    [
-      "Az elsőfokú bíróság",
-      "Budapest, 2019. március 12.,",
-      "mint a tárgyalás napja szerepel az iratokban.",
-    ],
-  ])("continued prose stays in the body: %s", (...lines) => {
+      [
+        "..., 2019. március 12.,",
+        "napján kelt elsőfokú ítéletet a Kúria vizsgálta.",
+      ],
+      [
+        "Az elsőfokú ítélet kelte, 2019. március 12.,",
+        "amely ellen fellebbezést nyújtottak be.",
+      ],
+      [
+        "Az elsőfokú bíróság",
+        "Budapest, 2019. március 12.,",
+        "mint a tárgyalás napja szerepel az iratokban.",
+      ],
+    ].map((lines) => ({ lines })),
+  )("continued prose stays in the body: $lines", ({ lines }) => {
     const parsed = parseDocument(
       bodyOf([
         paragraphOf({ text: "Indokolás" }),
