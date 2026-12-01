@@ -2172,6 +2172,8 @@ export const AMBIENT_ENV_KEYS = new Set([
   "CARGO_MANIFEST_DIR",
   "CARGO_PKG_VERSION",
   "CI",
+  // Windows sets it; the desktop reports it as the computer's name.
+  "COMPUTERNAME",
   // Captured by the Docker transport owner and consumed by the Docker CLI.
   "DOCKER_CONFIG",
   "DOCKER_HOST",

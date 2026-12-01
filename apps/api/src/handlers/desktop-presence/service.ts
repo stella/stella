@@ -58,6 +58,7 @@ export const reportDesktopPresence = async ({
         desktopId: report.desktopId,
         version: report.version,
         protocol: report.protocol,
+        deviceName: report.deviceName ?? null,
         lastSeenAt: sql`clock_timestamp()`,
       })
       .onConflictDoUpdate({
@@ -69,6 +70,7 @@ export const reportDesktopPresence = async ({
         set: {
           version: report.version,
           protocol: report.protocol,
+          deviceName: report.deviceName ?? null,
           lastSeenAt: sql`clock_timestamp()`,
         },
       });
@@ -141,6 +143,7 @@ export const classifyDesktopPresence = (
   const desktop = {
     version: row.version,
     protocol: row.protocol,
+    deviceName: row.deviceName,
     lastSeenAt: row.lastSeenAt.toISOString(),
   };
   if (
@@ -176,6 +179,7 @@ export const readDesktopPresence = async ({
       .select({
         version: desktopPresence.version,
         protocol: desktopPresence.protocol,
+        deviceName: desktopPresence.deviceName,
         lastSeenAt: desktopPresence.lastSeenAt,
       })
       .from(desktopPresence)

@@ -346,6 +346,7 @@
       "desktopCardConnectedDetail": "Vinculado a <bdi>{identity}</bdi> en {host} · versión {version}",
       "desktopCardConnectedDetailNoVersion": "Vinculado a <bdi>{identity}</bdi> en {host}",
       "desktopCardConnectedTitle": "stella desktop está vinculado",
+      "desktopCardDevice": "Equipo: <bdi>{device}</bdi>",
       "desktopCardMissingDetail": "Instálalo, o conéctalo si ya está instalado en este equipo.",
       "desktopCardMissingTitle": "stella desktop aún no está vinculado",
       "desktopCardOpeningDetail": "Vinculando este equipo a <bdi>{identity}</bdi> en {host}. Si el navegador lo pide, permite que abra stella desktop.",

@@ -346,6 +346,7 @@
       "desktopCardConnectedDetail": "Saistīts ar <bdi>{identity}</bdi> serverī {host} · versija {version}",
       "desktopCardConnectedDetailNoVersion": "Saistīts ar <bdi>{identity}</bdi> serverī {host}",
       "desktopCardConnectedTitle": "stella desktop ir sasaistīts",
+      "desktopCardDevice": "Dators: <bdi>{device}</bdi>",
       "desktopCardMissingDetail": "Instalējiet to vai savienojiet, ja tas jau ir instalēts šajā datorā.",
       "desktopCardMissingTitle": "stella desktop vēl nav sasaistīts",
       "desktopCardOpeningDetail": "Šis dators tiek saistīts ar <bdi>{identity}</bdi> serverī {host}. Ja pārlūks jautā, atļaujiet tam atvērt stella desktop.",
