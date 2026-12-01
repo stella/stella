@@ -33,14 +33,16 @@ import {
   PROVISION_CITATION_GRAMMARS,
 } from "@stll/legal-atlas/provision-citation-grammars";
 import {
-  type JurisdictionProfile,
-  type ReadableProfile,
+  type AdmittedProvisionJurisdiction,
   SECTION_UNITS,
   type SectionTermSpec,
   type SectionUnit,
   type WorkIdentifier,
 } from "@stll/legal-atlas/provision-citation-profile";
-import { PROVISION_CITATION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
+import {
+  ADMITTED_PROVISION_PROFILES,
+  type AdmittedProfile,
+} from "@stll/legal-atlas/provision-citation-profiles";
 import {
   nominativeTitle,
   readSectionSubdivisions,
@@ -63,23 +65,24 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 type LawProfile = {
-  citation: ReadableProfile;
+  /** Only an admitted profile: this resolver serves request paths. */
+  citation: AdmittedProfile;
   queryCountry: StatuteGazetteCountry;
-  gazette: (typeof PROVISION_CITATION_GRAMMARS)[JurisdictionProfile["jurisdiction"]]["gazette"];
+  gazette: (typeof PROVISION_CITATION_GRAMMARS)[AdmittedProvisionJurisdiction]["gazette"];
 };
 
-const LAW_PROFILES = {
+export const LAW_PROFILES = {
   CZE: {
-    citation: PROVISION_CITATION_PROFILES.CZE,
+    citation: ADMITTED_PROVISION_PROFILES.CZE,
     queryCountry: "cze",
     gazette: PROVISION_CITATION_GRAMMARS.CZE.gazette,
   },
   SVK: {
-    citation: PROVISION_CITATION_PROFILES.SVK,
+    citation: ADMITTED_PROVISION_PROFILES.SVK,
     queryCountry: "svk",
     gazette: PROVISION_CITATION_GRAMMARS.SVK.gazette,
   },
-} as const satisfies Record<JurisdictionProfile["jurisdiction"], LawProfile>;
+} as const satisfies Record<AdmittedProvisionJurisdiction, LawProfile>;
 
 type LawResolveInput = {
   citation?: string | undefined;
@@ -257,7 +260,7 @@ type CitedProvision = {
  */
 const citedProvisions = (
   section: string,
-  profile: ReadableProfile,
+  profile: AdmittedProfile,
 ): readonly CitedProvision[] => {
   const written = section.trim();
   const folded = written.toLocaleLowerCase(profile.language);
@@ -638,7 +641,7 @@ export const resolveHungarianLaw = createLawResolver(HUNGARIAN_LAW_GRAMMAR);
 const unavailable: LawResolver = async () =>
   await Promise.resolve({ status: "country_unavailable" });
 
-const LAW_RESOLVERS = {
+export const LAW_RESOLVERS = {
   AUT: unavailable,
   BRA: unavailable,
   CZE: resolveCzechLaw,

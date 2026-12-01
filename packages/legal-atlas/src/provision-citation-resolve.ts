@@ -21,7 +21,10 @@ import {
   subdivisionOrderOf,
   type WorkIdentifier,
 } from "./provision-citation-profile";
-import { provisionCitationProfileFor } from "./provision-citation-profiles";
+import {
+  type AdmittedProfile,
+  provisionCitationProfileFor,
+} from "./provision-citation-profiles";
 
 /**
  * The provision a caller asks about, read from how a lawyer types it:
@@ -64,7 +67,12 @@ export type ProvisionCitationResolution =
     }
   | { status: "unit_mismatch"; work: WorkIdentifier; workIdentifier: string };
 
-type ResolveOptions = {
+type ResolveOptions = ResolveWithProfileOptions & {
+  /** Only an admitted profile: this resolver serves request paths. */
+  profile: AdmittedProfile;
+};
+
+type ResolveWithProfileOptions = {
   text: string;
   profile: JurisdictionProfile;
   /**
@@ -856,11 +864,26 @@ const resolveAct = (
  * corpus extraction reads, so a provision a caller names resolves to the
  * identity the corpus links decisions to.
  */
-export const resolveProvisionCitation = ({
+/**
+ * Read one provision citation for a request: the case-law provision filter,
+ * the law resolver, anything a user's input reaches. It takes only an
+ * admitted profile, so a jurisdiction whose profile only parses cannot be
+ * resolved on a request path.
+ */
+export const resolveProvisionCitation = (
+  options: ResolveOptions,
+): ProvisionCitationResolution => resolveProvisionCitationWithProfile(options);
+
+/**
+ * The same reader over any profile, admitted or not: for tools, tests and
+ * offline measurement only. No request path or writer may call it; a test in
+ * apps/api scans for that.
+ */
+export const resolveProvisionCitationWithProfile = ({
   text,
   profile,
   citedOn,
-}: ResolveOptions): ProvisionCitationResolution => {
+}: ResolveWithProfileOptions): ProvisionCitationResolution => {
   const resolver = compiledFor(profile);
   const normalized = normalize(text);
   const section = resolver.section.exec(normalized);

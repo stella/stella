@@ -89,60 +89,101 @@ export const formatWorkIdentifier = ({
  * Moving a jurisdiction to `admitted` is the launch decision for its
  * provision citations, taken here and nowhere else.
  */
-export type ProvisionCitationAdmission =
+export type ProvisionCitationAdmission = {
+  /** The ISO day this jurisdiction's state was decided and written here. */
+  statedOn: string;
+} & (
   | { state: "no-profile"; reason: string }
   | { state: "parses"; reason: string }
-  | { state: "admitted" };
-
-const NO_PROFILE = {
-  state: "no-profile",
-  reason: "No provision citation profile for this jurisdiction yet.",
-} as const satisfies ProvisionCitationAdmission;
+  | { state: "admitted" }
+);
 
 /**
  * Every case-law jurisdiction's admission: the one place that says which
  * jurisdictions have a profile and which of those the live readers and the
  * writers consult. The jurisdiction lists and types below are derived from
- * it, so no second list can disagree.
+ * it, so no second list can disagree. Each entry is its own decision, with
+ * its own reason and day; no entry is shared between jurisdictions, so a
+ * new case-law jurisdiction does not compile until someone writes its state.
  */
 export const PROVISION_CITATION_ADMISSION = {
-  AUT: NO_PROFILE,
-  BRA: NO_PROFILE,
-  CZE: { state: "admitted" },
+  AUT: {
+    state: "no-profile",
+    reason: "AUT: no provision citation profile has been written.",
+    statedOn: "2026-12-01",
+  },
+  BRA: {
+    state: "no-profile",
+    reason: "BRA: no provision citation profile has been written.",
+    statedOn: "2026-12-01",
+  },
+  CZE: { state: "admitted", statedOn: "2026-12-01" },
   EU: {
     state: "no-profile",
     reason:
-      "EU instruments are read by their own grammar (eu-provision-citations), not a national profile.",
+      "EU: EU instruments are read by their own grammar (eu-provision-citations), not a national profile.",
+    statedOn: "2026-12-01",
   },
-  GBR: NO_PROFILE,
-  HUN: NO_PROFILE,
-  POL: NO_PROFILE,
-  SVK: { state: "admitted" },
-  USA: NO_PROFILE,
+  GBR: {
+    state: "no-profile",
+    reason: "GBR: no provision citation profile has been written.",
+    statedOn: "2026-12-01",
+  },
+  HUN: {
+    state: "no-profile",
+    reason:
+      "HUN: the profile is being written; it enters as parses with its own change.",
+    statedOn: "2026-12-01",
+  },
+  POL: {
+    state: "no-profile",
+    reason:
+      "POL: the profile is being written; it enters as parses with its own change.",
+    statedOn: "2026-12-01",
+  },
+  SVK: { state: "admitted", statedOn: "2026-12-01" },
+  USA: {
+    state: "no-profile",
+    reason:
+      "USA: statutes are cited through the read-time US Code grammar; no national profile.",
+    statedOn: "2026-12-01",
+  },
 } as const satisfies Record<CaseLawJurisdiction, ProvisionCitationAdmission>;
+
+type AdmissionMap = Readonly<
+  Record<string, { readonly state: ProvisionCitationAdmission["state"] }>
+>;
+
+/** The jurisdictions of an admission map that have a profile: `parses` or `admitted`. */
+export type ProfiledIn<Map extends AdmissionMap> = {
+  [Jurisdiction in keyof Map]: Map[Jurisdiction]["state"] extends "no-profile"
+    ? never
+    : Jurisdiction;
+}[keyof Map];
+
+/** The jurisdictions of an admission map that are `admitted`. */
+export type AdmittedIn<Map extends AdmissionMap> = {
+  [Jurisdiction in keyof Map]: Map[Jurisdiction]["state"] extends "admitted"
+    ? Jurisdiction
+    : never;
+}[keyof Map];
 
 type Admission = typeof PROVISION_CITATION_ADMISSION;
 
-/** The jurisdictions with a profile: `parses` or `admitted`. */
-export type ProvisionCitationJurisdiction = {
-  [
-    Jurisdiction in keyof Admission
-  ]: Admission[Jurisdiction]["state"] extends "no-profile"
-    ? never
-    : Jurisdiction;
-}[keyof Admission];
+/**
+ * The jurisdictions with a profile, admitted or not: for tools, tests and
+ * offline measurement. No live reader and no writer may key by this; they
+ * take `AdmittedProvisionJurisdiction`.
+ */
+export type ProfiledProvisionJurisdiction = ProfiledIn<Admission>;
 
-/** The jurisdictions the live readers and the writers consult. */
-export type AdmittedProvisionJurisdiction = {
-  [
-    Jurisdiction in keyof Admission
-  ]: Admission[Jurisdiction]["state"] extends "admitted" ? Jurisdiction : never;
-}[keyof Admission];
+/** The jurisdictions every live reader and every writer consults. */
+export type AdmittedProvisionJurisdiction = AdmittedIn<Admission>;
 
-/** The jurisdictions this build has a profile for, in corpus order. */
-export const PROVISION_CITATION_JURISDICTIONS: readonly ProvisionCitationJurisdiction[] =
+/** The jurisdictions this build has a profile for, admitted or not, in corpus order. */
+export const PROFILED_PROVISION_JURISDICTIONS: readonly ProfiledProvisionJurisdiction[] =
   CASE_LAW_JURISDICTIONS.filter(
-    (jurisdiction): jurisdiction is ProvisionCitationJurisdiction =>
+    (jurisdiction): jurisdiction is ProfiledProvisionJurisdiction =>
       PROVISION_CITATION_ADMISSION[jurisdiction].state !== "no-profile",
   );
 
@@ -320,7 +361,7 @@ export type AmendingClauseSpec = {
 
 export type JurisdictionProfile = {
   versionGrammar: VersionGrammar;
-  jurisdiction: ProvisionCitationJurisdiction;
+  jurisdiction: ProfiledProvisionJurisdiction;
   /** BCP-47 primary subtag of the language the profile's vocabulary is in. */
   language: string;
   citationTerms: CitationTerms;

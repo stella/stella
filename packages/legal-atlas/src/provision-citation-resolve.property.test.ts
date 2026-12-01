@@ -14,6 +14,7 @@ import {
   type ActTitleSpec,
   formatWorkIdentifier,
 } from "./provision-citation-profile";
+import { ADMITTED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import {
   nominativeTitle,
   resolveActCitation,
@@ -97,7 +98,7 @@ describe("reading the act a citation names", () => {
           const name = `${form}${space}${words}`;
           const read = resolveActCitation({
             text: `${open}${path}${space}${name}${close}`,
-            profile: CZ_PROFILE,
+            profile: ADMITTED_PROVISION_PROFILES.CZE,
             citedOn: CITED_ON,
           });
           expect(read).toEqual({
@@ -128,7 +129,7 @@ describe("reading the act a citation names", () => {
         (path, { open, close }, { subject: words, entry }, form, space) => {
           const read = resolveActCitation({
             text: `${open}${path}${space}${form} ${words}${close}`,
-            profile: CZ_PROFILE,
+            profile: ADMITTED_PROVISION_PROFILES.CZE,
             citedOn: CITED_ON,
           });
           const expected = formatWorkIdentifier(entry.identifier);

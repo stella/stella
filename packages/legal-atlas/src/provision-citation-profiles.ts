@@ -1,8 +1,9 @@
 import { CZ_PROFILE } from "./cz-provision-citation-profile";
 import {
   ADMITTED_PROVISION_JURISDICTIONS,
-  PROVISION_CITATION_JURISDICTIONS,
-  type ProvisionCitationJurisdiction,
+  type AdmittedProvisionJurisdiction,
+  PROFILED_PROVISION_JURISDICTIONS,
+  type ProfiledProvisionJurisdiction,
   type ReadableProfile,
   readableProfile,
 } from "./provision-citation-profile";
@@ -15,54 +16,66 @@ import { SK_PROFILE } from "./sk-provision-citation-profile";
  * gives a profile: one stated `parses` or `admitted` without a profile here,
  * or a profile for one stated `no-profile`, does not compile.
  */
-export const PROVISION_CITATION_PROFILES = {
+export const PROFILED_PROVISION_PROFILES = {
   CZE: readableProfile(CZ_PROFILE),
   SVK: readableProfile(SK_PROFILE),
-} as const satisfies Record<ProvisionCitationJurisdiction, ReadableProfile>;
+} as const satisfies Record<ProfiledProvisionJurisdiction, ReadableProfile>;
 
-type ProfileLookup = {
-  profiled: readonly string[];
-  admitted: readonly string[];
-  profiles: Readonly<Record<string, ReadableProfile>>;
-};
-
-const REGISTRY = {
-  profiled: PROVISION_CITATION_JURISDICTIONS,
-  admitted: ADMITTED_PROVISION_JURISDICTIONS,
-  profiles: PROVISION_CITATION_PROFILES,
-} as const satisfies ProfileLookup;
+declare const ADMITTED: unique symbol;
 
 /**
- * The profile of an admitted jurisdiction, or null. Exported for tests,
- * which pass a registry with states the shipped one does not have yet.
+ * A profile the admission map admits. Only this module makes one, from
+ * `PROVISION_CITATION_ADMISSION`; every request-path entry point (the
+ * provision citation resolver, the law resolver, the case-law provision
+ * filter) and every writer takes this type, so a profile that only parses
+ * cannot reach them, whatever list a caller picks it from.
  */
-export const admittedProfileIn = (
-  { admitted, profiles }: ProfileLookup,
-  jurisdiction: string,
-): ReadableProfile | null =>
-  admitted.includes(jurisdiction) ? (profiles[jurisdiction] ?? null) : null;
+export type AdmittedProfile = ReadableProfile & { readonly [ADMITTED]: true };
 
-/** The profile of a jurisdiction that parses or is admitted, or null. */
-export const extractionProfileIn = (
-  { profiled, profiles }: ProfileLookup,
+const admitted = (profile: ReadableProfile): AdmittedProfile =>
+  // The one place the brand is given: from the admitted list below.
+  profile as AdmittedProfile;
+
+/**
+ * The profiles every live reader and every writer may use: exactly the
+ * admitted jurisdictions. A profile that only parses is not in it.
+ */
+export const ADMITTED_PROVISION_PROFILES: Readonly<
+  Record<AdmittedProvisionJurisdiction, AdmittedProfile>
+> = Object.fromEntries(
+  ADMITTED_PROVISION_JURISDICTIONS.map((jurisdiction) => [
+    jurisdiction,
+    admitted(PROFILED_PROVISION_PROFILES[jurisdiction]),
+  ]),
+) as Record<AdmittedProvisionJurisdiction, AdmittedProfile>;
+
+const isAdmitted = (
   jurisdiction: string,
-): ReadableProfile | null =>
-  profiled.includes(jurisdiction) ? (profiles[jurisdiction] ?? null) : null;
+): jurisdiction is AdmittedProvisionJurisdiction =>
+  ADMITTED_PROVISION_JURISDICTIONS.some((known) => known === jurisdiction);
+
+const isProfiled = (
+  jurisdiction: string,
+): jurisdiction is ProfiledProvisionJurisdiction =>
+  PROFILED_PROVISION_JURISDICTIONS.some((known) => known === jurisdiction);
 
 /**
  * The profile the live readers use for a jurisdiction (the case-law
  * provision filter, corpus query mentions, legislation names): only an
- * admitted one. A jurisdiction whose profile only parses is not consulted,
- * so it changes no filter, query or name until it is admitted.
+ * admitted one. A jurisdiction whose profile only parses gets null, so it
+ * changes no filter, query or name until it is admitted.
  */
 export const provisionCitationProfileFor = (
   jurisdiction: string,
-): ReadableProfile | null => admittedProfileIn(REGISTRY, jurisdiction);
+): AdmittedProfile | null =>
+  isAdmitted(jurisdiction) ? ADMITTED_PROVISION_PROFILES[jurisdiction] : null;
 
 /**
- * The profile the extractor reads chains with: any shipped profile, admitted
- * or not, so a jurisdiction can be measured before it is admitted.
+ * The profile the extractor reads chains with in tools, tests and offline
+ * measurement: any shipped profile, admitted or not. It is not an
+ * `AdmittedProfile`, so no request path or writer accepts it.
  */
 export const extractionProfileFor = (
   jurisdiction: string,
-): ReadableProfile | null => extractionProfileIn(REGISTRY, jurisdiction);
+): ReadableProfile | null =>
+  isProfiled(jurisdiction) ? PROFILED_PROVISION_PROFILES[jurisdiction] : null;

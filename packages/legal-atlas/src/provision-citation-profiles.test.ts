@@ -1,19 +1,25 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 
 import {
   ADMITTED_PROVISION_JURISDICTIONS,
+  type AdmittedIn,
+  PROFILED_PROVISION_JURISDICTIONS,
+  type ProfiledIn,
   PROVISION_CITATION_ADMISSION,
-  PROVISION_CITATION_JURISDICTIONS,
+  type ReadableProfile,
 } from "./provision-citation-profile";
 import {
-  admittedProfileIn,
+  ADMITTED_PROVISION_PROFILES,
+  type AdmittedProfile,
   extractionProfileFor,
-  extractionProfileIn,
-  PROVISION_CITATION_PROFILES,
+  PROFILED_PROVISION_PROFILES,
   provisionCitationProfileFor,
 } from "./provision-citation-profiles";
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
 describe("provision citation admission", () => {
   test("states every case-law jurisdiction, and only those", () => {
@@ -22,20 +28,41 @@ describe("provision citation admission", () => {
     );
   });
 
-  test("derives the profiled and admitted lists from the map", () => {
-    expect(PROVISION_CITATION_JURISDICTIONS).toEqual(["CZE", "SVK"]);
+  test("records each jurisdiction's own decision: its own entry, day and reason", () => {
+    const entries = Object.entries(PROVISION_CITATION_ADMISSION);
+    // No entry is shared between jurisdictions.
+    expect(new Set(entries.map(([, admission]) => admission)).size).toBe(
+      entries.length,
+    );
+    for (const [jurisdiction, admission] of entries) {
+      expect(admission.statedOn).toMatch(ISO_DAY);
+      if (admission.state !== "admitted") {
+        // A reason names the jurisdiction it was written for.
+        expect(admission.reason.startsWith(`${jurisdiction}: `)).toBe(true);
+        expect(admission.reason.length).toBeGreaterThan(
+          jurisdiction.length + 10,
+        );
+      }
+    }
+  });
+
+  test("derives the profiled and admitted lists, and both registries, from the map", () => {
+    expect(PROFILED_PROVISION_JURISDICTIONS).toEqual(["CZE", "SVK"]);
     expect(ADMITTED_PROVISION_JURISDICTIONS).toEqual(["CZE", "SVK"]);
-    expect(Object.keys(PROVISION_CITATION_PROFILES).toSorted()).toEqual(
-      [...PROVISION_CITATION_JURISDICTIONS].toSorted(),
+    expect(Object.keys(PROFILED_PROVISION_PROFILES).toSorted()).toEqual(
+      [...PROFILED_PROVISION_JURISDICTIONS].toSorted(),
+    );
+    expect(Object.keys(ADMITTED_PROVISION_PROFILES).toSorted()).toEqual(
+      [...ADMITTED_PROVISION_JURISDICTIONS].toSorted(),
     );
   });
 
   test("serves Czech and Slovak to the live readers", () => {
     expect(provisionCitationProfileFor("CZE")).toBe(
-      PROVISION_CITATION_PROFILES.CZE,
+      ADMITTED_PROVISION_PROFILES.CZE,
     );
     expect(provisionCitationProfileFor("SVK")).toBe(
-      PROVISION_CITATION_PROFILES.SVK,
+      ADMITTED_PROVISION_PROFILES.SVK,
     );
   });
 
@@ -45,19 +72,33 @@ describe("provision citation admission", () => {
       expect(extractionProfileFor(jurisdiction)).toBeNull();
     }
   });
+});
 
-  test("keeps a profile that only parses away from the live readers, not from the extractor", () => {
-    const registry = {
-      profiled: ["CZE", "SVK"],
-      admitted: ["CZE"],
-      profiles: PROVISION_CITATION_PROFILES,
-    };
-    expect(admittedProfileIn(registry, "SVK")).toBeNull();
-    expect(extractionProfileIn(registry, "SVK")).toBe(
-      PROVISION_CITATION_PROFILES.SVK,
-    );
-    expect(admittedProfileIn(registry, "CZE")).toBe(
-      PROVISION_CITATION_PROFILES.CZE,
-    );
+describe("the types keep a profile that only parses away from live readers and writers", () => {
+  type Synthetic = {
+    readonly AAA: { readonly state: "admitted" };
+    readonly PPP: { readonly state: "parses" };
+    readonly NNN: { readonly state: "no-profile" };
+  };
+
+  test("a parses jurisdiction is profiled, never admitted", () => {
+    const profiled: ProfiledIn<Synthetic>[] = ["AAA", "PPP"];
+    const admittedOnly: AdmittedIn<Synthetic>[] = ["AAA"];
+    // @ts-expect-error a jurisdiction that only parses is not admitted
+    const parses: AdmittedIn<Synthetic> = "PPP";
+    // @ts-expect-error a jurisdiction without a profile is not profiled
+    const none: ProfiledIn<Synthetic> = "NNN";
+    expect([profiled, admittedOnly, parses, none]).toHaveLength(4);
+  });
+
+  test("a writer or request-path consumer cannot take an extraction profile", () => {
+    const writer = (profile: AdmittedProfile): string => profile.jurisdiction;
+    const extracted: ReadableProfile | null = extractionProfileFor("CZE");
+    if (extracted === null) {
+      return panic("CZE has a profile");
+    }
+    // @ts-expect-error an extraction profile is not an admitted one
+    expect(writer(extracted)).toBe("CZE");
+    expect(writer(ADMITTED_PROVISION_PROFILES.CZE)).toBe("CZE");
   });
 });
