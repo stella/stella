@@ -22,6 +22,29 @@ const fontSizeClassesBySlot = (markup: string, slot: string) =>
       classes.split(" ").filter((name) => FONT_SIZE_CLASS.test(name)),
     );
 
+/** Each tab's end-padding classes, keyed by the name of the view the tab
+ *  draws, one entry per tab (a tab and its measuring copy are two). */
+const endPaddingByViewName = (markup: string, names: readonly string[]) => {
+  const tabs = [...markup.matchAll(/<[^>]*data-slot="tabs-tab"[^>]*>/gu)].map(
+    (match) => ({
+      classes: /class="([^"]*)"/u.exec(match[0])?.[1] ?? "",
+      start: match.index,
+    }),
+  );
+  const byName = new Map<string, string[][]>(names.map((name) => [name, []]));
+  for (const [index, { classes, start }] of tabs.entries()) {
+    const content = markup.slice(start, tabs[index + 1]?.start);
+    const name = names.find((candidate) => content.includes(candidate));
+    if (name === undefined) {
+      throw new Error(`tab at ${start} names no view`);
+    }
+    byName
+      .get(name)
+      ?.push(classes.split(" ").filter((cls) => /(?:^|:)pe-/u.test(cls)));
+  }
+  return Object.fromEntries(byName);
+};
+
 const VIEWS = [
   { id: "table", name: "All matters", kind: "table" },
   { id: "calendar", name: "Deadlines", kind: "calendar" },
@@ -77,8 +100,15 @@ describe("WorkspaceViewSwitcher", () => {
     expect(markup).toContain('data-slot="tabs-list"');
     // The tab with the menu, and its measuring copy, keep its room at every
     // width; the other tab keeps it only from `sm` up, not on a phone.
-    expect(markup.match(/(?<![\w:])pe-6\.5/gu)).toHaveLength(2);
-    expect(markup.match(/\bsm:pe-6\.5/gu)).toHaveLength(2);
+    expect(
+      endPaddingByViewName(
+        markup,
+        VIEWS.map((view) => view.name),
+      ),
+    ).toEqual({
+      "All matters": [["pe-6.5"], ["pe-6.5"]],
+      Deadlines: [["sm:pe-6.5"], ["sm:pe-6.5"]],
+    });
     expect(markup).toContain('class="relative flex h-full items-center"');
     // The tab actions and the add action sit on the row's centre line, with
     // the toolbar controls beside the strip: nothing is nudged off it
@@ -142,6 +172,8 @@ describe("WorkspaceViewSwitcher", () => {
     );
     const breadcrumb = renderToStaticMarkup(<BreadcrumbList />);
 
+    // The size itself is the requirement: the matter name's 14px.
+    expect(TOOLBAR_ROW_TEXT).toBe("text-sm");
     expect(fontSizeClassesBySlot(breadcrumb, "breadcrumb-list")).toEqual([
       [TOOLBAR_ROW_TEXT],
     ]);
@@ -170,8 +202,15 @@ describe("WorkspaceViewSwitcher", () => {
       />,
     );
 
-    expect(markup.match(/(?<![\w:])pe-6\.5/gu)).toHaveLength(1);
-    expect(markup.match(/\bsm:pe-6\.5/gu)).toHaveLength(1);
+    expect(
+      endPaddingByViewName(
+        markup,
+        VIEWS.map((view) => view.name),
+      ),
+    ).toEqual({
+      "All matters": [["pe-6.5"]],
+      Deadlines: [["sm:pe-6.5"]],
+    });
   });
 
   test("applies the drop direction to the rendered switcher", () => {
