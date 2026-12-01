@@ -82,7 +82,7 @@ export const PublicCaseLawIndexError = (props: ErrorComponentProps) => {
       <DecisionFilterPopover
         activeFilterCount={activeCaseLawFilterCount(search)}
         dateRange={decisionDateRange(search)}
-        facets={facets}
+        rail={{ type: "ready", facets }}
         onDateRangeChange={(range) =>
           recoverSearch({
             ...dropCaseLawFilters(withQuery(search, query), [

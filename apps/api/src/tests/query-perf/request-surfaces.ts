@@ -369,6 +369,7 @@ const searchDecisionsSurface: RequestSurface<
       one: ["court"],
       max: [...CASE_LAW_SEARCH_FACET_NAMES],
     },
+    termDecisionCounts: { type: "values", values: [true] },
     limit: { type: "values", values: [20, LIMITS.caseLawSearchPageSizeMax] },
     cursor: { type: "values", values: ["not-a-cursor"] },
     offset: { type: "values", values: [20] },

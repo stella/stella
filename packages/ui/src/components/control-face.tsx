@@ -343,6 +343,26 @@ export const LabelFace = ({
 );
 
 /**
+ * One row of a list of choices, as `Label` draws it (its `choice` variant),
+ * for a pending list whose options wait on data: the same row box, holding
+ * the faces the view draws in place of the control and its caption.
+ */
+export const ChoiceFace = ({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string | undefined;
+}) => (
+  <span
+    className={cn(LABEL_VARIANT_CLASS_NAME.choice, className)}
+    data-slot="choice-face"
+  >
+    {children}
+  </span>
+);
+
+/**
  * How a field's face lays out its parts, in `Form`'s names: `stack` puts the
  * caption over the control over its lines (the field's column), `inline` a
  * checkbox or switch beside its caption.

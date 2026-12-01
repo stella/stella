@@ -71,18 +71,28 @@ const caseLawSearchPaginationOutcomeSchema = v.union([
   }),
 ]);
 
+const searchFacetNamesSchema = v.pipe(
+  v.array(v.picklist(CASE_LAW_SEARCH_FACET_NAMES)),
+  v.maxLength(CASE_LAW_SEARCH_FACET_NAMES.length),
+);
+
 export const searchDecisionsBodySchema = v.object({
   query: v.pipe(
     v.string(),
     v.minLength(1),
     v.maxLength(LIMITS.searchQueryMaxLength),
   ),
-  facets: v.optional(
-    v.pipe(
-      v.array(v.picklist(CASE_LAW_SEARCH_FACET_NAMES)),
-      v.maxLength(CASE_LAW_SEARCH_FACET_NAMES.length),
-    ),
-  ),
+  // The result set's description, read on the first page only and only when
+  // asked: the named facets and the total. Absent, nothing is counted
+  // (`facets` null, `total` not counted); `[]` counts the total alone. Every
+  // facet scans the whole result set, so a caller that draws none asks none.
+  // `POST /case/decisions/search/facets` answers the same description on its
+  // own, so a reader can draw the hits without waiting for it.
+  facets: v.optional(searchFacetNamesSchema),
+  // How many decisions hold each word, when fewer than the page holds hold
+  // them all (`termDecisionCounts`). Off unless asked: each word is one more
+  // count over the index.
+  termDecisionCounts: v.optional(v.boolean()),
   limit: v.optional(paginationLimitSchema(LIMITS.caseLawSearchPageSizeMax)),
   cursor: v.optional(
     paginationCursorSchema({
@@ -248,6 +258,19 @@ const searchCourtTiersSchema = v.pipe(
   v.maxLength(COURT_TIER_LABELS.length),
 );
 
+/** What the result set holds, facet by facet; null when no facet was asked. */
+const searchResultSetFacetsSchema = v.union([
+  v.object({
+    court: searchCourtTiersSchema,
+    courtYear: caseLawCourtYearSchema,
+    year: searchFacetBucketsSchema,
+    decisionType: decisionTypeFacetBucketsSchema,
+    source: sourceFacetBucketsSchema,
+    language: searchFacetBucketsSchema,
+  }),
+  v.null(),
+]);
+
 export const searchDecisionsSuccessResponseSchema = v.object({
   hits: v.pipe(
     v.array(
@@ -313,19 +336,10 @@ export const searchDecisionsSuccessResponseSchema = v.object({
     ),
     v.maxLength(LIMITS.caseLawSearchPageSizeMax),
   ),
-  // Page one only. The counts describe the whole result set, not the page,
-  // so they do not change as a reader pages and are not recomputed.
-  facets: v.union([
-    v.object({
-      court: searchCourtTiersSchema,
-      courtYear: caseLawCourtYearSchema,
-      year: searchFacetBucketsSchema,
-      decisionType: decisionTypeFacetBucketsSchema,
-      source: sourceFacetBucketsSchema,
-      language: searchFacetBucketsSchema,
-    }),
-    v.null(),
-  ]),
+  // Page one only, and only when the request names `facets`. The counts
+  // describe the whole result set, not the page, so they do not change as a
+  // reader pages and are not recomputed.
+  facets: searchResultSetFacetsSchema,
   total: searchTotalSchema,
   /** The order `hits` are in, which a reader merging pages keeps. */
   hitOrder: v.picklist([...CASE_LAW_HIT_ORDERS]),
@@ -393,6 +407,41 @@ export const searchDecisionsSuccessResponseSchema = v.object({
 export const searchDecisionsResponseSchema = withPublicCountryUnavailable({
   ...safePublicHandlerResponseSchemasWithStatusText(
     searchDecisionsSuccessResponseSchema,
+  ),
+  503: safePublicHandlerErrorOrStatusTextResponseSchema,
+  404: v.union([
+    safePublicHandlerErrorOrStatusTextResponseSchema,
+    v.object({ error: v.literal("Not Found") }),
+  ]),
+});
+
+/**
+ * A search's description without its page: the request of
+ * `POST /case/decisions/search` without what places or draws a page, and
+ * with the facets it asks for named (`[]` for the total alone). Answers what
+ * that search's first page answers when it names the same facets, from the
+ * same reads.
+ */
+export const searchDecisionFacetsBodySchema = v.object({
+  ...v.omit(searchDecisionsBodySchema, [
+    "facets",
+    "termDecisionCounts",
+    "limit",
+    "cursor",
+    "offset",
+    "excerpt",
+  ]).entries,
+  facets: searchFacetNamesSchema,
+});
+
+export const searchDecisionFacetsSuccessResponseSchema = v.object({
+  facets: searchResultSetFacetsSchema,
+  total: searchTotalSchema,
+});
+
+export const searchDecisionFacetsResponseSchema = withPublicCountryUnavailable({
+  ...safePublicHandlerResponseSchemasWithStatusText(
+    searchDecisionFacetsSuccessResponseSchema,
   ),
   503: safePublicHandlerErrorOrStatusTextResponseSchema,
   404: v.union([

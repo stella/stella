@@ -177,6 +177,7 @@
       "remove": "Odstrániť filter {filter}",
       "showInCountry": "Zobraziť {filter} pre krajinu {country}"
     },
+    "filtersUnavailable": "Filtre sa nepodarilo načítať.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Aktualizácie judikatúry sú vypnuté",

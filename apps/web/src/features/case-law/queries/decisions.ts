@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import type { Query, QueryKey } from "@tanstack/react-query";
 import { Result } from "better-result";
 
@@ -6,6 +6,7 @@ import type { CaseLawScopedFilters } from "@stll/api-contract/case-law-filter-sc
 import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import {
   type DecisionListSort,
+  DEFAULT_CASE_LAW_SEARCH_FACETS,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_NOT_COUNTED,
@@ -137,6 +138,25 @@ export const caseLawDecisionKeys = {
       strict: key.strict,
     } satisfies Record<keyof DecisionListKey, unknown>,
   ],
+  // The description of a search's result set: every filter that reaches its
+  // request, and nothing that places or draws a page.
+  searchDescription: (key: SearchDescriptionKey) => [
+    ...caseLawDecisionKeys.all,
+    "search-description",
+    {
+      alternatives: key.alternatives,
+      court: key.court,
+      country: key.country,
+      dateFrom: key.dateFrom,
+      dateTo: key.dateTo,
+      decisionType: key.decisionType,
+      language: key.language,
+      search: key.search,
+      sort: key.sort,
+      sourceId: key.sourceId,
+      strict: key.strict,
+    } satisfies Record<keyof SearchDescriptionKey, unknown>,
+  ],
   byId: (decisionId: string, caseFileCursor?: string) =>
     caseFileCursor === undefined
       ? [...caseLawDecisionKeys.all, decisionId]
@@ -181,16 +201,103 @@ type DecisionBySlugKey = {
   slug: string;
 };
 
-/**
- * The facets of one result set, as the search endpoint reports them on the
- * first page. Null on every later page: counting again per page would cost a
- * second pass over the same hits for an answer the rail already has.
- */
-export type SearchFacets = NonNullable<
-  Awaited<
-    ReturnType<NonNullable<ReturnType<typeof decisionsPageOptions>["queryFn"]>>
-  >["facets"]
+/** A search's result set: its words, filters and order, without a page. */
+export type SearchDescriptionKey = Omit<
+  Extract<DecisionListFilters, { search: string }>,
+  "excerpt"
 >;
+
+/** What a search's result set holds and how many decisions it counts. */
+export type SearchDescription = PublicLawData<
+  typeof api.case.decisions.search.facets.post
+>;
+
+/** The facets of one result set, as the search's description reports them. */
+export type SearchFacets = NonNullable<SearchDescription["facets"]>;
+
+/**
+ * The filters a search's request carries, shared by the page and the
+ * description so the two describe one result set.
+ */
+const searchRequestFilters = (filters: SearchDescriptionKey) => ({
+  ...(filters.court !== undefined && { court: filters.court }),
+  country: filters.country,
+  ...(filters.sourceId !== undefined && { sourceId: filters.sourceId }),
+  ...(filters.dateFrom !== undefined && { dateFrom: filters.dateFrom }),
+  ...(filters.dateTo !== undefined && { dateTo: filters.dateTo }),
+  ...(filters.decisionType !== undefined && {
+    decisionType: filters.decisionType,
+  }),
+  ...(filters.language !== undefined && { language: filters.language }),
+  ...(filters.sort !== undefined && { sort: filters.sort }),
+  ...(filters.strict !== undefined && { strict: filters.strict }),
+  ...(filters.alternatives !== undefined && {
+    alternatives: filters.alternatives,
+  }),
+});
+
+/**
+ * The description of a search's result set: the facets the rail draws and
+ * the total. Its own request, asked beside the first page rather than inside
+ * it, so the hits are drawn without waiting for counts over the whole result
+ * set. The values are the ones the page would have carried.
+ */
+export const searchDescriptionOptions = (listFilters: DecisionListFilters) => {
+  const filters = searchDescriptionKey(listFilters);
+  return queryOptions({
+    queryKey: caseLawDecisionKeys.searchDescription(
+      filters ?? { country: listFilters.country, search: "" },
+    ),
+    // A browse listing describes nothing: the rail draws the corpus's facets.
+    queryFn:
+      filters === null
+        ? skipToken
+        : async ({ signal }) => {
+            const response = await api.case.decisions.search.facets.post(
+              {
+                query: filters.search,
+                // The facets the filter rail draws: every one but the court/year
+                // matrix.
+                facets: [...DEFAULT_CASE_LAW_SEARCH_FACETS],
+                ...searchRequestFilters(filters),
+              },
+              {
+                fetch: {
+                  signal: AbortSignal.any([
+                    signal,
+                    AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
+                  ]),
+                },
+              },
+            );
+            return unwrapPublicLawResponse(
+              response.error === null
+                ? response
+                : {
+                    ...response,
+                    error: withRetryAfterDetail(
+                      response.error,
+                      response.headers,
+                    ),
+                  },
+              "describePublicCaseLawSearch",
+            );
+          },
+    staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    retry: shouldRetrySearch,
+  });
+};
+
+/** A search's description key, or null for a browse listing. */
+const searchDescriptionKey = (
+  filters: DecisionListFilters,
+): SearchDescriptionKey | null => {
+  if (filters.search === undefined) {
+    return null;
+  }
+  const { excerpt: _excerpt, ...key } = filters;
+  return key;
+};
 
 export type CaseLawBrowseFacets = PublicLawData<
   typeof api.case.decisions.facets.get
@@ -330,43 +437,16 @@ export const decisionsPageOptions = ({
       const offset = (page - 1) * pageSize;
 
       if (filters.search !== undefined) {
-        const { search, ...listFilters } = filters;
+        const { excerpt, ...searchFilters } = filters;
+        // The hits alone: the facets and the total are the description's,
+        // asked beside this page (`searchDescriptionOptions`).
         const response = await api.case.decisions.search.post(
           {
-            query: search,
-            facets:
-              page === 1
-                ? ["court", "year", "decisionType", "language", "source"]
-                : [],
+            query: searchFilters.search,
             limit: pageSize,
             ...(offset > 0 && { offset }),
-            ...(listFilters.court !== undefined && {
-              court: listFilters.court,
-            }),
-            country: listFilters.country,
-            ...(listFilters.sourceId !== undefined && {
-              sourceId: listFilters.sourceId,
-            }),
-            ...(listFilters.dateFrom !== undefined && {
-              dateFrom: listFilters.dateFrom,
-            }),
-            ...(listFilters.dateTo !== undefined && {
-              dateTo: listFilters.dateTo,
-            }),
-            ...(listFilters.decisionType !== undefined && {
-              decisionType: listFilters.decisionType,
-            }),
-            ...(listFilters.language !== undefined && {
-              language: listFilters.language,
-            }),
-            excerpt: listFilters.excerpt,
-            ...(listFilters.sort !== undefined && { sort: listFilters.sort }),
-            ...(listFilters.strict !== undefined && {
-              strict: listFilters.strict,
-            }),
-            ...(listFilters.alternatives !== undefined && {
-              alternatives: listFilters.alternatives,
-            }),
+            excerpt,
+            ...searchRequestFilters(searchFilters),
           },
           {
             fetch: {
@@ -415,7 +495,6 @@ export const decisionsPageOptions = ({
             citationCount: h.citationCount,
             createdAt: h.createdAt,
           })),
-          facets: data.facets,
           // What follows the page, from everything the search answered: a
           // missing cursor alone never proves the results ended.
           end: searchPageEnd({
@@ -472,7 +551,6 @@ export const decisionsPageOptions = ({
 
       return {
         decisions: data.items,
-        facets: null,
         // The listing reads a keyset in one statement: no budget can stop it.
         end: searchPageEnd({
           nextCursor: data.nextCursor,

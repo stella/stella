@@ -1,7 +1,9 @@
 import { useState } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
 import { SingleCourtFilter } from "@stll/ui/court-filter";
 
 import { DateRangeFilter } from "@/components/date-range-filter";
@@ -13,6 +15,7 @@ import {
 import type { FacetSourceBucket } from "@/components/public-law-table/public-law-facets.logic";
 import {
   FacetOptions,
+  FacetOptionsPending,
   FacetSection,
   FilterSectionHeading,
   PublicLawFilterPopover,
@@ -26,6 +29,7 @@ import {
   dateRangeYear,
   yearDateRange,
 } from "@/features/case-law/case-law-index-search.logic";
+import type { DecisionFilterRail } from "@/features/case-law/decision-filter-facets";
 import {
   COLLAPSED_COURT_TIERS,
   COURT_TIER_LABEL_KEYS,
@@ -47,7 +51,8 @@ type DecisionFilterPopoverProps = {
   activeFilterCount: number;
   /** The decision-date span the URL asks for; either end may be open. */
   dateRange: DecisionDateRange;
-  facets: DecisionFilterFacets;
+  /** The facets, or why they are not drawn yet. */
+  rail: DecisionFilterRail;
   onDateRangeChange: (range: DecisionDateRange) => void;
   onSelect: (key: CaseLawFilterKey, value: string | undefined) => void;
   selection: DecisionFacetSelection;
@@ -85,25 +90,117 @@ export const DecisionTypeFacetSection = ({
   );
 };
 
+/** Option rows a pending section draws: the visible rows of a full one. */
+const PENDING_SECTION_ROWS = 3;
+
 /**
  * The decision facets in the shared public-law filter popover: courts by
  * tier, the decision date, the type and the language. Every section shows
  * what the current result set actually holds, so a filter can never lead to
- * an empty page.
+ * an empty page. The date range is the reader's own and stays usable while
+ * the counts are pending or could not be read.
  */
 export const DecisionFilterPopover = ({
   activeFilterCount,
+  dateRange,
+  rail,
+  onDateRangeChange,
+  onSelect,
+  selection,
+}: DecisionFilterPopoverProps) => (
+  <PublicLawFilterPopover activeFilterCount={activeFilterCount}>
+    <DecisionFilterSections
+      dateRange={dateRange}
+      onDateRangeChange={onDateRangeChange}
+      onSelect={onSelect}
+      rail={rail}
+      selection={selection}
+    />
+  </PublicLawFilterPopover>
+);
+
+const DecisionFilterSections = ({
+  dateRange,
+  rail,
+  onDateRangeChange,
+  onSelect,
+  selection,
+}: Omit<DecisionFilterPopoverProps, "activeFilterCount">) => {
+  const t = useTranslations();
+  switch (rail.type) {
+    case "ready":
+      return (
+        <ReadyDecisionFilterSections
+          dateRange={dateRange}
+          facets={rail.facets}
+          onDateRangeChange={onDateRangeChange}
+          onSelect={onSelect}
+          selection={selection}
+        />
+      );
+    case "pending":
+      return (
+        <>
+          <section>
+            <FilterSectionHeading>{t("common.court")}</FilterSectionHeading>
+            <FacetOptionsPending
+              groupLabel={t("common.court")}
+              rows={PENDING_SECTION_ROWS}
+            />
+          </section>
+          <DateSection
+            buckets={[]}
+            dateRange={dateRange}
+            onDateRangeChange={onDateRangeChange}
+            pending
+          />
+          <section>
+            <FilterSectionHeading>{t("common.type")}</FilterSectionHeading>
+            <FacetOptionsPending
+              groupLabel={t("common.type")}
+              rows={PENDING_SECTION_ROWS}
+            />
+          </section>
+        </>
+      );
+    case "unavailable":
+      return (
+        <>
+          <section className="flex items-baseline justify-between gap-3">
+            <p className="text-muted-foreground text-xs" role="status">
+              {t("caseLaw.filtersUnavailable")}
+            </p>
+            <Button onClick={rail.onRetry} size="sm" variant="ghost">
+              {t("common.retry")}
+            </Button>
+          </section>
+          <DateSection
+            buckets={[]}
+            dateRange={dateRange}
+            onDateRangeChange={onDateRangeChange}
+          />
+        </>
+      );
+    default:
+      rail satisfies never;
+      return panic("Unhandled filter rail state");
+  }
+};
+
+const ReadyDecisionFilterSections = ({
   dateRange,
   facets,
   onDateRangeChange,
   onSelect,
   selection,
-}: DecisionFilterPopoverProps) => {
+}: Omit<DecisionFilterPopoverProps, "activeFilterCount" | "rail"> & {
+  facets: DecisionFilterFacets;
+}) => {
   const t = useTranslations();
   const format = useFormatter();
 
   return (
-    <PublicLawFilterPopover activeFilterCount={activeFilterCount}>
+    <>
       {facets.courtTiers.length > 0 && (
         <section>
           <FilterSectionHeading>{t("common.court")}</FilterSectionHeading>
@@ -162,7 +259,7 @@ export const DecisionFilterPopover = ({
           selectedValue={selection.lang}
         />
       )}
-    </PublicLawFilterPopover>
+    </>
   );
 };
 
@@ -177,10 +274,13 @@ const DateSection = ({
   buckets,
   dateRange,
   onDateRangeChange,
+  pending = false,
 }: {
   buckets: readonly FacetSourceBucket[];
   dateRange: DecisionDateRange;
   onDateRangeChange: (range: DecisionDateRange) => void;
+  /** The years are on their way: their rows shimmer above the range. */
+  pending?: boolean;
 }) => {
   const t = useTranslations();
   const [expanded, setExpanded] = useState(false);
@@ -195,6 +295,12 @@ const DateSection = ({
   return (
     <section>
       <FilterSectionHeading>{t("common.date")}</FilterSectionHeading>
+      {pending && (
+        <FacetOptionsPending
+          groupLabel={t("workspaces.views.calendar.year")}
+          rows={PENDING_SECTION_ROWS}
+        />
+      )}
       {items.length > 0 && (
         <FacetOptions
           groupLabel={t("workspaces.views.calendar.year")}

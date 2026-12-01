@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { FetchStatus, QueryClient } from "@tanstack/react-query";
+import { panic } from "better-result";
 
 import {
   decisionFilterFacetsFromBrowse,
@@ -7,9 +8,13 @@ import {
   yearsNewestFirst,
 } from "@/features/case-law/decision-filter-facets.logic";
 import type { DecisionFilterFacets } from "@/features/case-law/decision-filter-facets.logic";
-import { decisionFacetsOptions } from "@/features/case-law/queries/decisions";
+import {
+  decisionFacetsOptions,
+  searchDescriptionOptions,
+} from "@/features/case-law/queries/decisions";
 import type {
   CaseLawBrowseFacets,
+  DecisionListFilters,
   SearchFacets,
 } from "@/features/case-law/queries/decisions";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -47,6 +52,39 @@ export const prefetchDecisionFacetsAfterSearch = async <T>({
     );
   });
 
+/**
+ * Starts a search's description beside its pages, never after them: the
+ * route awaits the rows alone, and the rail and the count fill in when this
+ * answers. A browse listing describes nothing and asks nothing.
+ */
+export const prefetchSearchDescription = ({
+  filters,
+  queryClient,
+}: {
+  filters: DecisionListFilters;
+  queryClient: QueryClient;
+}): void => {
+  if (filters.search === undefined) {
+    return;
+  }
+  detached(
+    prefetchRouteQuery(
+      queryClient,
+      searchDescriptionOptions(filters),
+      (error) => {
+        getAnalytics().captureError(error, {
+          fingerprintKey: "prefetchSearchDescription:failure",
+          scope: {
+            type: "handler",
+            handlerId: "prefetchSearchDescription:failure",
+          },
+        });
+      },
+    ),
+    "cases.search-description-prefetch",
+  );
+};
+
 type UseDecisionBrowseFacetsOptions = {
   country: string;
   searchFetched: boolean;
@@ -76,7 +114,7 @@ export const decisionFilterFacets = ({
   search,
 }: {
   browse: CaseLawBrowseFacets;
-  /** Null while browsing, and on a cursor page, which recounts nothing. */
+  /** Null while browsing, and for a search that describes nothing. */
   search: SearchFacets | null;
 }): DecisionFilterFacets =>
   search === null
@@ -88,3 +126,52 @@ export const decisionFilterFacets = ({
         language: search.language,
         source: search.source,
       };
+
+/**
+ * What the filter rail can draw. A search's facets come from its own request
+ * beside the page, so the rail has states the results do not: the counts are
+ * still on their way, or they could not be read. Neither empties the rail: a
+ * pending rail draws its sections with the values shimmering in, and an
+ * unavailable one says so and offers to read them again.
+ */
+export type DecisionFilterRail =
+  | { type: "ready"; facets: DecisionFilterFacets }
+  | { type: "pending" }
+  | { type: "unavailable"; onRetry: () => void };
+
+/** How far a search's description has come, as the rail reads it. */
+export type SearchDescriptionState =
+  /** No search: the rail draws what the jurisdiction holds. */
+  | { type: "browsing" }
+  | { type: "pending" }
+  /** Null when the search describes nothing (a filter the counts cannot take). */
+  | { type: "answered"; facets: SearchFacets | null }
+  | { type: "failed"; onRetry: () => void };
+
+export const decisionFilterRail = ({
+  browse,
+  description,
+}: {
+  browse: CaseLawBrowseFacets;
+  description: SearchDescriptionState;
+}): DecisionFilterRail => {
+  switch (description.type) {
+    case "browsing":
+      return {
+        type: "ready",
+        facets: decisionFilterFacets({ browse, search: null }),
+      };
+    case "answered":
+      return {
+        type: "ready",
+        facets: decisionFilterFacets({ browse, search: description.facets }),
+      };
+    case "pending":
+      return { type: "pending" };
+    case "failed":
+      return { type: "unavailable", onRetry: description.onRetry };
+    default:
+      description satisfies never;
+      return panic("Unhandled search description state");
+  }
+};

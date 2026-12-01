@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useDebouncedCallback } from "use-debounce";
@@ -80,6 +81,8 @@ import { useDecisionColumnPreferences } from "@/features/case-law/decision-colum
 import { decisionReferenceColumnKind } from "@/features/case-law/decision-columns.logic";
 import {
   decisionFilterFacets,
+  decisionFilterRail,
+  type SearchDescriptionState,
   useDecisionBrowseFacets,
 } from "@/features/case-law/decision-filter-facets";
 import { decisionTypeKindLabel } from "@/features/case-law/decision-filter-facets.logic";
@@ -101,9 +104,13 @@ import {
 } from "@/features/case-law/public-law-results-state.logic";
 import {
   decisionsPageOptions,
+  searchDescriptionOptions,
   usePrefetchedDecisionPage,
 } from "@/features/case-law/queries/decisions";
-import type { CaseLawBrowseFacets } from "@/features/case-law/queries/decisions";
+import type {
+  CaseLawBrowseFacets,
+  SearchDescription,
+} from "@/features/case-law/queries/decisions";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import {
   QuestionColumnControls,
@@ -163,6 +170,38 @@ const NO_BROWSE_FACETS: CaseLawBrowseFacets = {
   country: [],
   court: [],
   year: [],
+};
+
+/**
+ * How far the search's description has come. A description that answers an
+ * earlier search (kept while this one's is read) is pending: its counts do
+ * not describe the rows on screen.
+ */
+const searchDescriptionState = ({
+  filters,
+  query,
+}: {
+  filters: { search?: string | undefined };
+  query: Pick<
+    UseQueryResult<SearchDescription, unknown>,
+    "data" | "isError" | "isPlaceholderData" | "refetch"
+  >;
+}): SearchDescriptionState => {
+  if (filters.search === undefined) {
+    return { type: "browsing" };
+  }
+  if (query.data !== undefined && !query.isPlaceholderData) {
+    return { type: "answered", facets: query.data.facets };
+  }
+  if (query.isError) {
+    return {
+      type: "failed",
+      onRetry: () => {
+        detached(query.refetch(), "cases.search-description-retry");
+      },
+    };
+  }
+  return { type: "pending" };
 };
 
 /** Which facet a chip belongs to, for the label the chip carries. */
@@ -360,14 +399,18 @@ export function PublicCaseLawIndex() {
 
   const pageSize = publicLawPageSize(search.pageSize);
   const wantedPage = caseLawPageNumber(search.page, pageSize);
-  // The first page describes the result set: its count, its facets, what the
-  // search required. On the first page it is the page on screen as well, and
-  // the two reads are one query.
+  // The first page says what the search required. On the first page it is
+  // the page on screen as well, and the two reads are one query.
   const firstPageQuery = useQuery({
     ...decisionsPageOptions({ filters, page: 1, pageSize, readingLanguages }),
-    // The count and the facets stay drawn while a new search is in flight.
+    // What the search required stays drawn while a new search is in flight.
     placeholderData: keepPreviousData,
   });
+  // The result set's count and facets, asked beside the page rather than
+  // inside it: the rows draw the moment they arrive, and the rail and the
+  // count fill in when these do. Mounted with the page's queries, so the two
+  // requests leave together.
+  const descriptionQuery = useQuery(searchDescriptionOptions(filters));
   const pageQuery = useQuery({
     ...decisionsPageOptions({
       filters,
@@ -433,7 +476,16 @@ export function PublicCaseLawIndex() {
   }
 
   const firstPage = firstPageQuery.data;
-  const searchTotal = firstPage?.total ?? SEARCH_TOTAL_NOT_COUNTED;
+  const description = searchDescriptionState({
+    filters,
+    query: descriptionQuery,
+  });
+  // The description's count once it is read; until then what the page knows
+  // without counting (an identifier's own answers, an empty query's none).
+  const searchTotal =
+    description.type === "answered"
+      ? (descriptionQuery.data?.total ?? SEARCH_TOTAL_NOT_COUNTED)
+      : (firstPage?.total ?? SEARCH_TOTAL_NOT_COUNTED);
   const pager = publicLawNumberedPagerModel({
     deepestPage: caseLawDeepestPage(pageSize),
     page: wantedPage,
@@ -472,12 +524,19 @@ export function PublicCaseLawIndex() {
   // The wire's own English sentences are never drawn; the code picks the keys
   // and the reader's language renders them.
   const warnings = caseLawWarningSurfaces(firstPage?.answered ?? null);
-  const facets: DecisionFilterFacets = decisionFilterFacets({
+  const rail = decisionFilterRail({
     browse: browseFacets ?? NO_BROWSE_FACETS,
-    search: firstPageQuery.isPlaceholderData
-      ? null
-      : (firstPage?.facets ?? null),
+    description,
   });
+  // A chip names its value from the facets drawn, or from the corpus's while
+  // the search's are not.
+  const facets: DecisionFilterFacets =
+    rail.type === "ready"
+      ? rail.facets
+      : decisionFilterFacets({
+          browse: browseFacets ?? NO_BROWSE_FACETS,
+          search: null,
+        });
 
   // A pending debounced query write holds text the URL has not seen yet.
   // Letting it land after this navigation would re-apply the old field value
@@ -886,8 +945,8 @@ export function PublicCaseLawIndex() {
             <DecisionFilterPopover
               activeFilterCount={activeCaseLawFilterCount(search)}
               dateRange={dateRange}
-              facets={facets}
               onDateRangeChange={setDateRange}
+              rail={rail}
               onSelect={selectFacet}
               selection={{
                 court: search.court,
@@ -917,6 +976,7 @@ export function PublicCaseLawIndex() {
                 page={pager.currentPage}
                 relaxedHitCount={pageData?.relaxedHitCount}
                 total={searchTotal}
+                totalPending={description.type === "pending"}
               />
               {rewriteState.rewrittenFrom === undefined ||
               isSearchUnavailable ? null : (

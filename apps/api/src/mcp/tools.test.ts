@@ -2821,9 +2821,9 @@ describe("OpenAI-compatible MCP tools", () => {
       const requests: { query: string; aggs: Record<string, unknown> }[] = [];
       searchDecisionsHandlerMock.mockImplementation(
         async ({ body }: Parameters<typeof searchCorpusIndexDecisions>[0]) => {
-          // The handler reads no aggregation for a body that opts out
-          // (`search-describe-result-set.test.ts` pins that side).
-          if (body.describeResultSet === false) {
+          // The handler reads no aggregation for a body that names no
+          // facets (`search.test.ts` pins that side).
+          if (body.facets === undefined) {
             return {
               facets: null,
               hits: [],
@@ -3037,12 +3037,11 @@ describe("OpenAI-compatible MCP tools", () => {
           court: "Nejvyšší soud",
           dateFrom: "2024-01-01",
           decisionType: "judgment",
-          describeResultSet: false,
           limit: 5,
           sentenceAlignedExcerpt: true,
           headnotePresentation: "expanded",
           query: "shareholder dispute",
-          facets: [],
+          termDecisionCounts: true,
           sort: "newest",
           sourceId: "11111111-1111-4111-8111-111111111111",
         },
