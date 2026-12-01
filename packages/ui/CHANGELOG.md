@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.93.2
+
+### Patch Changes
+
+- [#9934](https://github.com/stella/stella/pull/9934) [`e443f07`](https://github.com/stella/stella/commit/e443f07f19341a79c9bc1a472498657ccae886b2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Textarea` with `maxRows` now also keeps the lines its placeholder is written on as its minimum height (never more than `maxRows`), so a placeholder with more lines than `rows` stays inside the field.
+
 ## 0.93.1
 
 ### Patch Changes
