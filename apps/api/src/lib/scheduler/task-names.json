@@ -13,6 +13,7 @@
     "caseLaw.censusRawObjects",
     "caseLaw.foldPopulationCounts",
     "caseLaw.foldSitemapTouches",
+    "caseLaw.mirrorSourceRedistribution",
     "caseLaw.reconcileClaimedErasures",
     "caseLaw.reconcileCorpusUploadIntents",
     "caseLaw.reconcileDecisionIdentifiers",

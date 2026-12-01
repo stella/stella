@@ -114,6 +114,11 @@ const CHAT_TURN_ORDINALS_MIGRATION_PATH = nodePath.join(
   "20261114200000_chat_turn_ordinals",
   "migration.sql",
 );
+const CASE_LAW_DECISION_SOURCE_REDISTRIBUTION_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261201031600_case_law_decision_source_redistribution",
+  "migration.sql",
+);
 const SEARCH_HISTORY_COUNTRY_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261111230200_search_history_country_expand",
@@ -250,6 +255,37 @@ export const installPgliteChatTurnOrdinal = async (db: PgliteSchemaDb) => {
     ) {
       await db.execute(sql.raw(statement));
     }
+  }
+};
+
+const CASE_LAW_SOURCE_REDISTRIBUTION_STATEMENT_PREFIXES = [
+  "CREATE FUNCTION public.derive_case_law_decision_source_redistribution",
+  "REVOKE ALL ON FUNCTION public.derive_case_law_decision_source_redistribution",
+  "CREATE TRIGGER case_law_decisions_source_redistribution",
+  "CREATE FUNCTION public.advance_case_law_source_redistribution_epoch",
+  "REVOKE ALL ON FUNCTION public.advance_case_law_source_redistribution_epoch",
+  "CREATE TRIGGER case_law_sources_redistribution_epoch",
+] as const;
+
+/** Install the triggers that keep a decision's mirrored source policy and its source's epochs. */
+export const installPgliteCaseLawSourceRedistribution = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    CASE_LAW_DECISION_SOURCE_REDISTRIBUTION_MIGRATION_PATH,
+  ).filter((statement) =>
+    CASE_LAW_SOURCE_REDISTRIBUTION_STATEMENT_PREFIXES.some((prefix) =>
+      executableSql(statement).startsWith(prefix),
+    ),
+  );
+  if (
+    statements.length !==
+    CASE_LAW_SOURCE_REDISTRIBUTION_STATEMENT_PREFIXES.length
+  ) {
+    panic("Expected the source redistribution functions and triggers");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
   }
 };
 

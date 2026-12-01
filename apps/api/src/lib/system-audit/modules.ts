@@ -32,6 +32,8 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:corpus-projection-revision-sweep",
   "apps/api/src/lib/scheduler/tasks/case-law-population-seed.ts":
     "system:case-law-population-seed",
+  "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-mirror.ts":
+    "system:case-law-source-redistribution-mirror",
   "apps/api/src/lib/legal-search/legislation-facet-refresh.ts":
     "system:legislation-facet-refresh",
   "apps/api/src/lib/case-law/source-arrivals-refresh.ts":

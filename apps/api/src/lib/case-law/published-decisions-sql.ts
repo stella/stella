@@ -7,7 +7,7 @@ import {
   storedObservationHasDetailSqlFor,
 } from "@/api/lib/legal-search/partial-observation-sql";
 
-type DecisionPublicationColumns = {
+export type DecisionPublicationColumns = {
   metadata: Column;
   redactedAt: Column;
 };
