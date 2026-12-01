@@ -8,8 +8,8 @@ import type {
 import { assertProperty } from "@stll/property-testing";
 
 import { timedSegments } from "../src/activity/activity-logic";
-import activityScrub from "../src/activity/activity-scrub.json" with { type: "json" };
 import { matchDay } from "../src/activity/day-review-logic";
+import detailScrub from "../src/activity/detail-scrub.json" with { type: "json" };
 import {
   acceptProposal,
   CORRECTION_FACTOR,
@@ -258,12 +258,12 @@ describe("learned weights", () => {
   });
 
   test("what stands for a scrubbed account number is never learned as a word", () => {
-    const [placeholderWord] = matchTokens(activityScrub.placeholder);
+    const [placeholderWord] = matchTokens(detailScrub.placeholder);
     // The placeholder is long enough to be learned but for the stopword.
     expect(placeholderWord?.length).toBeGreaterThanOrEqual(3);
     const evidence = [
-      windowTitle(`Platba ${activityScrub.placeholder} Dvořáková`),
-      document(`/Spisy/Dvořáková/Výpis ${activityScrub.placeholder}.pdf`),
+      windowTitle(`Platba ${detailScrub.placeholder} Dvořáková`),
+      document(`/Spisy/Dvořáková/Výpis ${detailScrub.placeholder}.pdf`),
     ];
     expect(evidenceTokens(evidence)).toEqual([
       "platba",

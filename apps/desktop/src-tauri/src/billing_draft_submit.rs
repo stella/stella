@@ -57,7 +57,7 @@ fn scrubbed_names<'de, D: serde::Deserializer<'de>>(
   Ok(
     Vec::<String>::deserialize(deserializer)?
       .iter()
-      .map(|name| crate::activity_scrub::title(name).into_owned())
+      .map(|name| crate::detail_scrub::title(name).into_owned())
       .collect(),
   )
 }

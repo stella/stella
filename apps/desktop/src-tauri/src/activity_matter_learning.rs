@@ -5,7 +5,7 @@
 //! save names the revision it read, so the activity window and Settings
 //! (`activity_matter_rules`) never overwrite each other.
 //!
-//! Nothing is learned from what `activity_scrub` replaces. A rule the
+//! Nothing is learned from what `detail_scrub` replaces. A rule the
 //! member wrote is never changed for it: Settings asks them to review it.
 
 use serde::{Deserialize, Serialize};
@@ -14,8 +14,8 @@ use tauri::{AppHandle, State};
 use crate::{
   activity::{self, ActivityAppState},
   activity_commands::lock_error,
-  activity_scrub::{self, SCRUB_VERSION},
   activity_store::ActivityStore,
+  detail_scrub::{self, SCRUB_VERSION},
   local_window::{ActivityAccountFeature, ActivityCaller, LocalCaller},
 };
 
@@ -179,8 +179,8 @@ pub(crate) fn validate_rules(rules: &[MatterRule]) -> Result<(), String> {
 /// never scrubbed.
 fn names_a_hit(field: MatterRuleField, value: &str) -> bool {
   match field {
-    MatterRuleField::Title => activity_scrub::title_has_hit(value),
-    MatterRuleField::DocumentPath => activity_scrub::document_has_hit(value),
+    MatterRuleField::Title => detail_scrub::title_has_hit(value),
+    MatterRuleField::DocumentPath => detail_scrub::document_has_hit(value),
     MatterRuleField::App => false,
   }
 }
@@ -192,7 +192,7 @@ impl MatterLearning {
   fn drop_scrubbed(&mut self) {
     self
       .learned
-      .retain(|association| !activity_scrub::is_scrubbed_word(&association.token));
+      .retain(|association| !detail_scrub::is_scrubbed_word(&association.token));
     self
       .tallies
       .retain(|tally| !names_a_hit(tally.field, &tally.value));

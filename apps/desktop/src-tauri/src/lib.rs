@@ -54,6 +54,7 @@ mod desktop_crash_native;
 mod desktop_features;
 mod desktop_runner;
 mod desktop_telemetry;
+mod detail_scrub;
 mod device_preference;
 mod device_proof;
 mod diagnostics;

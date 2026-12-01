@@ -29,7 +29,7 @@ use crate::activity::{
 };
 use crate::activity_capture::CaptureOutage;
 use crate::activity_matter_learning::StoredMatterLearning;
-use crate::activity_scrub::SCRUB_VERSION;
+use crate::detail_scrub::SCRUB_VERSION;
 use crate::keychain::{self, LocalDataKey, LocalDataKeyLookup};
 use crate::local_store::{EncryptedJsonFile, EncryptedReadError, create_private_dir};
 
