@@ -38,6 +38,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { memberReachableMatterIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -531,6 +532,63 @@ if (!databaseUrl || !runPostgresTests) {
           }),
         ]);
         expect(await listOf("bystander")).toEqual([]);
+      });
+    });
+
+    test("leaving the organization deletes the shares naming the person, so rejoining restores none of them", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await share(fixture, thread, "colleague", "view");
+        const membership = async () =>
+          (
+            await fixture.db
+              .select({ id: member.id })
+              .from(member)
+              .where(
+                and(
+                  eq(member.organizationId, fixture.organizationId),
+                  eq(member.userId, fixture.people.colleague),
+                ),
+              )
+          ).at(0) ?? panic("The colleague's membership was not seeded");
+        const { id: memberId } = await membership();
+
+        await fixture.db.transaction(async (tx) => {
+          await removeOrganizationMemberInTransaction(tx, {
+            organizationId: fixture.organizationId,
+            userId: fixture.people.colleague,
+            memberId,
+            actor: { type: "user", userId: fixture.people.owner },
+          });
+        });
+        expect(await sharesOf(fixture, thread)).toEqual([]);
+
+        // Rejoining, even onto the thread's matter, grants nothing by itself.
+        await fixture.db.insert(member).values({
+          id: mintAuthProviderIdValue(),
+          organizationId: fixture.organizationId,
+          userId: fixture.people.colleague,
+          role: "member",
+          createdAt,
+        });
+        await assign(fixture, "colleague", fixture.matter);
+        expect(await visibleRows(fixture, "colleague", thread)).toMatchObject({
+          threads: [],
+          messages: [],
+          revisions: [],
+        });
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          code: 404,
+        });
+        expect(
+          await listChatThreadShares.handler(
+            asTestRaw<Parameters<typeof listChatThreadShares.handler>[0]>(
+              contextOf(fixture, "owner", "/v1/chat/threads/:threadId/shares", {
+                params: { threadId: thread.threadId },
+              }),
+            ),
+          ),
+        ).toEqual({ participants: [], matterShare: null });
       });
     });
 
