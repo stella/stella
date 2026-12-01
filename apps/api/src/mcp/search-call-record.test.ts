@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
@@ -10,8 +11,11 @@ import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
 import {
+  recordCaseLawSearchCall,
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
+  SEARCH_CALL_OUTCOME,
+  SEARCH_CALL_SURFACE,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { HttpStatusResponse } from "@/api/http/status";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -20,6 +24,7 @@ import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-tim
 import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
 import type { LogRecord } from "@/api/lib/observability/logger";
 import { createCaseLawContinuation } from "@/api/mcp/stella-tools";
+import { runCaseLawPhrasing } from "@/api/mcp/stella-tools-case-law-helpers";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
@@ -357,9 +362,10 @@ describe("one search_case_law call writes one call record", () => {
       expect(phrasing["callId"]).toBe(callId);
     }
     expect(
-      new Set(phrasingAttributes.map((phrasing) => phrasing["phrasingIndex"]))
-        .size,
-    ).toBe(phrasingAttributes.length);
+      phrasingAttributes
+        .map((phrasing) => Number(phrasing["phrasingIndex"]))
+        .toSorted((left, right) => left - right),
+    ).toEqual(phrasingAttributes.map((_phrasing, index) => index));
     // The call's own time: before, during and after its phrasings.
     const spans =
       Number(attributes["beforePhrasingsMs"]) +
@@ -380,6 +386,40 @@ describe("one search_case_law call writes one call record", () => {
       expect(String(value)).not.toContain("Nejvyšší");
     }
     expect(attributes).not.toHaveProperty("log.attributes_dropped");
+  });
+
+  test("a phrasing keeps its query's place when an earlier query has no next page", async () => {
+    await recordCaseLawSearchCall({
+      surface: SEARCH_CALL_SURFACE.mcp,
+      profile: {
+        shape: {
+          intent: "term",
+          filter: "none",
+          phrasings: "2-3",
+          page: "deep",
+        },
+        phrasingCount: 2,
+        filterCount: 0,
+        courtFilter: "none",
+      },
+      country: "CZE",
+      outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
+      run: async () => [
+        await runCaseLawPhrasing(null, 0, async () =>
+          panic("An exhausted query searches nothing"),
+        ),
+        await runCaseLawPhrasing(undefined, 1, async () => {
+          reportAnsweredPhrasing("second", 1);
+          return await Promise.resolve(
+            asTestRaw(pageOf("second", [hitFor("second")])),
+          );
+        }),
+      ],
+    });
+
+    expect(
+      phrasingRecords().map(({ attributes }) => attributes?.["phrasingIndex"]),
+    ).toEqual([1]);
   });
 
   test("a call the tool refuses before searching is still one record", async () => {

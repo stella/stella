@@ -82,10 +82,11 @@ import {
   type CaseLawSearchTrace,
   createCaseLawSearchTrace,
   decisionQueryClass,
-  noteCoalescedCaseLawSearchPhrasing,
   reportCaseLawFunctionWordsExcluded,
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
+  searchCoalescedCaseLawPhrasing,
+  timeCaseLawSearchRead,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { status } from "@/api/http/status";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -574,8 +575,9 @@ export const searchDecisionsHandler = async ({
   if (pageRefusal !== null) {
     return status(400, { message: pageRefusal });
   }
-  const filterScope = await trace.stages.time(
-    CASE_LAW_SEARCH_STAGE.filterScope,
+  const filterScope = await timeCaseLawSearchRead(
+    trace,
+    { stage: CASE_LAW_SEARCH_STAGE.filterScope, phase: "filter_scope" },
     async () =>
       await readFilterScope({
         country,
@@ -618,24 +620,26 @@ export const searchDecisionsHandler = async ({
       caseLawDb,
       dependencies: {},
     }).readServingTarget;
-    const servingTarget = await trace.stages.time(
-      CASE_LAW_SEARCH_STAGE.servingTarget,
+    const servingTarget = await timeCaseLawSearchRead(
+      trace,
+      { stage: CASE_LAW_SEARCH_STAGE.servingTarget, phase: "serving_target" },
       readServingTarget,
     );
     const dependencies = {
       readServingTarget: async () => await Promise.resolve(servingTarget),
     };
-    // Set by this request's own run; the coalescer may answer without it.
-    const flight = { ran: false };
     const run = async (searchSignal?: AbortSignal) => {
-      flight.ran = true;
       const { provision } = scopedBody;
       const provisionScope =
         scopedBody.provisionScope ??
         (provision === undefined
           ? null
-          : await trace.stages.time(
-              CASE_LAW_SEARCH_STAGE.provisionScope,
+          : await timeCaseLawSearchRead(
+              trace,
+              {
+                stage: CASE_LAW_SEARCH_STAGE.provisionScope,
+                phase: "provision_scope",
+              },
               async () =>
                 await readCaseLawProvisionScopeWithinBudget(caseLawDb, {
                   jurisdiction: country,
@@ -662,18 +666,19 @@ export const searchDecisionsHandler = async ({
     if (Result.isError(servingTarget)) {
       return await run(signal);
     }
-    const answer = await caseLawSearchCoalescer.search({
-      key: caseLawSearchCoalescingKey(scopedBody, servingTarget.value.serving),
-      signal,
-      cacheable: isCacheableCaseLawSearch,
+    return await searchCoalescedCaseLawPhrasing(
+      async (ownRun) =>
+        await caseLawSearchCoalescer.search({
+          key: caseLawSearchCoalescingKey(
+            scopedBody,
+            servingTarget.value.serving,
+          ),
+          signal,
+          cacheable: isCacheableCaseLawSearch,
+          run: ownRun,
+        }),
       run,
-    });
-    // Another search's answer, kept or still in flight: this one ran nothing
-    // and writes no record of its own.
-    if (!flight.ran) {
-      noteCoalescedCaseLawSearchPhrasing();
-    }
-    return answer;
+    );
   }
 
   const {

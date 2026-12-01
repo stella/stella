@@ -1002,10 +1002,11 @@ type ListSearchCaseLawProvisionOptions = {
 export const listSearchCaseLawProvision = async (
   options: ListSearchCaseLawProvisionOptions,
 ): Promise<InternalToolResult<FinishedSearchCaseLawData>> =>
-  await timeCaseLawSearchPhrasing(
-    async () => await listCaseLawProvisionPage(options),
-    (response) => response.status === "success",
-  );
+  await timeCaseLawSearchPhrasing({
+    index: 0,
+    run: async () => await listCaseLawProvisionPage(options),
+    answered: (response) => response.status === "success",
+  });
 
 const listCaseLawProvisionPage = async ({
   args,
@@ -1251,8 +1252,9 @@ export const runCaseLawPhrasing = async (
   if (subCursor === null) {
     return { type: "exhausted" };
   }
-  const run = timeCaseLawSearchPhrasing(
-    async () =>
+  const run = timeCaseLawSearchPhrasing({
+    index: lane,
+    run: async () =>
       await runInCorpusSearchLane(
         lane,
         async () =>
@@ -1264,8 +1266,8 @@ export const runCaseLawPhrasing = async (
             start,
           ),
       ),
-    isSearchCaseLawSuccess,
-  );
+    answered: isSearchCaseLawSuccess,
+  });
   const answered = await Result.tryPromise({
     try: async () => await run,
     catch: (cause) => cause,

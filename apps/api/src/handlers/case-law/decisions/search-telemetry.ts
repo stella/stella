@@ -499,9 +499,11 @@ type CaseLawSearchCall = {
   readonly startedAt: number;
   /** Phrasing records written inside the call, completed or not. */
   phrasingRecords: number;
-  /** Phrasings started, the next one's index. */
-  phrasingsStarted: number;
-  /** Phrasings answered from another search's answer, which write no record. */
+  /**
+   * Phrasings whose own search never ran, so they write no record: another
+   * search's answer served them, that search failed them, or they left
+   * while waiting on it.
+   */
   coalescedPhrasings: number;
   firstPhrasingStartedAt: number | null;
   lastPhrasingSettledAt: number | null;
@@ -558,15 +560,34 @@ const addPhrasingWorkToCall = (work: CaseLawSearchPhrasingWork): void => {
   sum.time.unattributedMs += work.time.unattributedMs;
 };
 
-/**
- * A phrasing a search answered from another search's answer (the coalescer)
- * ran nothing and writes no record; the call counts it.
- */
-export const noteCoalescedCaseLawSearchPhrasing = (): void => {
+const noteCoalescedCaseLawSearchPhrasing = (): void => {
   const call = searchCallStore.getStore();
   if (call !== undefined) {
     call.coalescedPhrasings += 1;
   }
+};
+
+/**
+ * Runs a phrasing's search through a coalescer: `search` hands the coalescer
+ * the phrasing's own `run`. A phrasing whose own run never started ran
+ * nothing and writes no record, whether another search's answer served it,
+ * that search failed it, or it left while waiting; the call counts it.
+ */
+export const searchCoalescedCaseLawPhrasing = async <TAnswer>(
+  search: (run: (signal: AbortSignal) => Promise<TAnswer>) => Promise<TAnswer>,
+  run: (signal: AbortSignal) => Promise<TAnswer>,
+): Promise<TAnswer> => {
+  let ran = false;
+  const running = search(async (signal) => {
+    ran = true;
+    return await run(signal);
+  });
+  await settle(running);
+  if (!ran) {
+    noteCoalescedCaseLawSearchPhrasing();
+  }
+  // Rejects with the original failure.
+  return await running;
 };
 
 /**
@@ -576,7 +597,9 @@ export const noteCoalescedCaseLawSearchPhrasing = (): void => {
  * known about one at any moment, written if it never completes.
  */
 type CaseLawSearchPhase =
+  | "filter_scope"
   | "serving_target"
+  | "provision_scope"
   | "identity"
   | "query_resolve"
   | "scan_and_facets"
@@ -651,6 +674,32 @@ const reportCaseLawSearchIncomplete = (
       ? {}
       : { remainingBudgetMs: Math.round(remainingBudgetMs) }),
   });
+};
+
+/**
+ * Times a read the handler makes before its search, under `phase` while it
+ * runs. One that throws writes the phrasing's incomplete record, as a search
+ * that throws does; nothing else would.
+ */
+export const timeCaseLawSearchRead = async <TResult>(
+  trace: CaseLawSearchTrace,
+  { stage, phase }: { stage: CaseLawSearchStage; phase: CaseLawSearchPhase },
+  read: () => Promise<TResult>,
+): Promise<TResult> => {
+  const before = trace.phase;
+  trace.phase = phase;
+  const running = trace.stages.time(stage, read);
+  const settled = await settle(running);
+  if (settled.type === "thrown") {
+    if (!trace.reported) {
+      reportCaseLawSearchIncomplete(trace, "failed");
+      trace.reported = true;
+    }
+  } else {
+    trace.phase = before;
+  }
+  // Rejects with the original failure.
+  return await running;
 };
 
 type RunTracedCaseLawSearchOptions<TAnswer> = {
@@ -872,20 +921,25 @@ export type SearchCallSettlement<TAnswer> =
 
 /**
  * Times one phrasing of the current call and gives its records the call's id
- * and the phrasing's index. `answered` says whether its answer is a page; the
- * first one is the call's first result.
+ * and the phrasing's index: its query's position in the call, which is also
+ * its admission lane, so a phrasing an exhausted one precedes keeps its own.
+ * `answered` says whether its answer is a page; the first one is the call's
+ * first result.
  */
-export const timeCaseLawSearchPhrasing = async <TAnswer>(
-  run: () => Promise<TAnswer>,
-  answered: (answer: TAnswer) => boolean,
-): Promise<TAnswer> => {
+export const timeCaseLawSearchPhrasing = async <TAnswer>({
+  index,
+  run,
+  answered,
+}: {
+  index: number;
+  run: () => Promise<TAnswer>;
+  answered: (answer: TAnswer) => boolean;
+}): Promise<TAnswer> => {
   const call =
     searchCallStore.getStore() ??
     panic("A search phrasing was timed outside its call");
   const startedAt = performance.now();
   call.firstPhrasingStartedAt ??= startedAt;
-  const index = call.phrasingsStarted;
-  call.phrasingsStarted += 1;
   const running = searchPhrasingStore.run(index, run);
   const settled = await settle(running);
   const settledAt = performance.now();
@@ -1005,7 +1059,6 @@ export const recordCaseLawSearchCall = async <TAnswer>({
     callId: Bun.randomUUIDv7(),
     startedAt: performance.now(),
     phrasingRecords: 0,
-    phrasingsStarted: 0,
     coalescedPhrasings: 0,
     firstPhrasingStartedAt: null,
     lastPhrasingSettledAt: null,

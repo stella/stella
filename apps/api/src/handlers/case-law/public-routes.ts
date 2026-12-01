@@ -482,16 +482,17 @@ const searchDecisions = createSafeBoundedPublicHandler(
             country,
             outcomeOf: searchDecisionsCallOutcome,
             run: async () =>
-              await timeCaseLawSearchPhrasing(
-                async () =>
+              await timeCaseLawSearchPhrasing({
+                index: 0,
+                run: async () =>
                   await searchDecisionsHandler({
                     body,
                     caseLawDb: caseLawPublicReadDb,
                     observer: "unobserved",
                     signal: request.signal,
                   }),
-                (answer) => searchDecisionsPage(answer) !== null,
-              ),
+                answered: (answer) => searchDecisionsPage(answer) !== null,
+              }),
           }),
       ),
     );

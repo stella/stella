@@ -19,18 +19,21 @@ import {
 import {
   CASE_LAW_SEARCH_STAGE,
   caseLawSearchStageInContext,
+  createCaseLawSearchTrace,
   DECISION_QUERY_CLASS,
   decisionQueryClass,
-  noteCoalescedCaseLawSearchPhrasing,
   recordCaseLawSearchCall,
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
   SEARCH_CALL_OUTCOME,
   SEARCH_CALL_SURFACE,
+  searchCoalescedCaseLawPhrasing,
   timeCaseLawSearchPhrasing,
+  timeCaseLawSearchRead,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { HttpStatusResponse } from "@/api/http/status";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
+import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
@@ -229,6 +232,45 @@ describe("the completed-search record", () => {
         postScanMs: 0,
         unattributedMs: 30,
         totalMs: 65,
+      });
+    });
+
+    test("a read before the search that throws writes the phrasing's record once, naming the read", async () => {
+      const trace = createCaseLawSearchTrace("CZE");
+      await timeCaseLawSearchRead(
+        trace,
+        {
+          stage: CASE_LAW_SEARCH_STAGE.provisionScope,
+          phase: "provision_scope",
+        },
+        async () => await Promise.resolve("read"),
+      );
+      expect(trace.phase).toBe("serving_target");
+      expect(recording.records).toEqual([]);
+
+      const cause = new Error("read failed");
+      const failing = async (phase: "filter_scope" | "provision_scope") =>
+        await Result.tryPromise({
+          try: async () =>
+            await timeCaseLawSearchRead(
+              trace,
+              { stage: CASE_LAW_SEARCH_STAGE.filterScope, phase },
+              async () => await Promise.reject(cause),
+            ),
+          catch: (error) => error,
+        });
+      const outcome = await failing("filter_scope");
+      await failing("provision_scope");
+
+      expect(Result.isError(outcome) && outcome.error).toBe(cause);
+      expect(recording.records).toHaveLength(1);
+      expect(recording.records.at(0)).toMatchObject({
+        message: "case_law.search.incomplete",
+        attributes: {
+          outcome: "failed",
+          phase: "filter_scope",
+          country: "CZE",
+        },
       });
     });
 
@@ -448,12 +490,13 @@ describe("the search-call record", () => {
               ? SEARCH_CALL_OUTCOME.timeout
               : SEARCH_CALL_OUTCOME.failed,
           run: async () =>
-            await timeCaseLawSearchPhrasing(
-              async () => {
+            await timeCaseLawSearchPhrasing({
+              index: 0,
+              run: async () => {
                 throw cause;
               },
-              () => true,
-            ),
+              answered: () => true,
+            }),
         }),
       catch: (error) => error,
     });
@@ -474,30 +517,168 @@ describe("the search-call record", () => {
     expect(attributes).toHaveProperty("slowestPhrasingMs");
   });
 
-  test("a phrasing answered from another search is counted on the call", async () => {
+  describe("a phrasing another search's flight serves", () => {
+    const coalescer = () =>
+      createPublicSearchCoalescer<string>({
+        limits: { maxEntries: 8, maxBytes: 1_048_576, ttlMs: 60_000 },
+        now: () => 0,
+      });
+
+    /**
+     * One call of one phrasing through `search`; its record's outcome names
+     * which caller it was, so the records can be told apart.
+     */
+    const callThrough = async ({
+      search,
+      outcome,
+      signal,
+      run,
+    }: {
+      search: ReturnType<typeof coalescer>["search"];
+      outcome: (typeof SEARCH_CALL_OUTCOME)[keyof typeof SEARCH_CALL_OUTCOME];
+      signal?: AbortSignal;
+      run: () => Promise<string>;
+    }) =>
+      await Result.tryPromise({
+        try: async () =>
+          await recordCaseLawSearchCall({
+            surface: SEARCH_CALL_SURFACE.http,
+            profile,
+            country: "CZE",
+            outcomeOf: () => outcome,
+            run: async () =>
+              await timeCaseLawSearchPhrasing({
+                index: 0,
+                run: async () =>
+                  await searchCoalescedCaseLawPhrasing(
+                    async (ownRun) =>
+                      await search({
+                        key: "same entry",
+                        signal,
+                        cacheable: () => true,
+                        run: ownRun,
+                      }),
+                    run,
+                  ),
+                answered: () => true,
+              }),
+          }),
+        catch: (cause) => cause,
+      });
+
+    const coalescedBy = () =>
+      new Map(
+        callRecords().map(({ attributes }) => [
+          attributes?.["outcome"],
+          attributes?.["coalescedPhrasings"],
+        ]),
+      );
+
+    test("is counted on its call whether the flight answers, fails or it leaves, and the phrasing that ran is not", async () => {
+      for (const ending of ["answers", "fails", "leaves"] as const) {
+        recording.restore();
+        recording = installRecordingLogger();
+        const { search } = coalescer();
+        const started = Promise.withResolvers<undefined>();
+        const engine = Promise.withResolvers<string>();
+        const owner = callThrough({
+          search,
+          outcome: SEARCH_CALL_OUTCOME.hit,
+          run: async () => {
+            started.resolve(undefined);
+            return await engine.promise;
+          },
+        });
+        // db-await-in-loop: the joiner must find the owner's flight open.
+        await started.promise;
+        const leaving = new AbortController();
+        const joiner = callThrough({
+          search,
+          outcome: SEARCH_CALL_OUTCOME.partial,
+          signal: leaving.signal,
+          run: async () => await Promise.reject(new Error("never runs")),
+        });
+        if (ending === "leaves") {
+          leaving.abort(new Error("the caller left"));
+          // db-await-in-loop: the joiner settles before the flight does.
+          await joiner;
+        }
+        if (ending === "fails") {
+          engine.reject(new Error("engine down"));
+        } else {
+          engine.resolve("page");
+        }
+        // db-await-in-loop: each ending is its own pair of calls.
+        await Promise.all([owner, joiner]);
+
+        expect({ ending, coalesced: coalescedBy() }).toEqual({
+          ending,
+          coalesced: new Map([
+            ["hit", 0],
+            ["partial", 1],
+          ]),
+        });
+      }
+    });
+
+    test("is counted when a kept answer serves it", async () => {
+      const { search } = coalescer();
+      await callThrough({
+        search,
+        outcome: SEARCH_CALL_OUTCOME.hit,
+        run: async () => await Promise.resolve("page"),
+      });
+      await callThrough({
+        search,
+        outcome: SEARCH_CALL_OUTCOME.partial,
+        run: async () => await Promise.reject(new Error("never runs")),
+      });
+
+      expect(coalescedBy()).toEqual(
+        new Map([
+          ["hit", 0],
+          ["partial", 1],
+        ]),
+      );
+      expect(callRecords().at(1)?.attributes).toMatchObject({
+        phrasingRecords: 0,
+        phrasingCount: 1,
+      });
+    });
+  });
+
+  test("a phrasing's records carry the index it was given, not its start order", async () => {
     await recordCaseLawSearchCall({
-      surface: SEARCH_CALL_SURFACE.http,
+      surface: SEARCH_CALL_SURFACE.mcp,
       profile,
       country: "CZE",
       outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
       run: async () =>
-        await timeCaseLawSearchPhrasing(
-          async () => {
-            noteCoalescedCaseLawSearchPhrasing();
-            return await Promise.resolve("page");
+        await timeCaseLawSearchPhrasing({
+          index: 3,
+          run: async () => {
+            await Result.tryPromise({
+              try: async () =>
+                await runTracedCaseLawSearch({
+                  country: "CZE",
+                  observer: "unobserved",
+                  run: async () => {
+                    throw new Error("stopped");
+                  },
+                }),
+              catch: (cause) => cause,
+            });
+            return "page";
           },
-          () => true,
-        ),
+          answered: () => true,
+        }),
     });
 
-    expect(callRecords().at(0)?.attributes).toMatchObject({
-      phrasingRecords: 0,
-      coalescedPhrasings: 1,
-      phrasingCount: 1,
-      filterCount: 0,
-      courtFilter: "none",
-      callId: expect.any(String),
-    });
+    expect(
+      recording.records
+        .filter(({ message }) => message === "case_law.search.incomplete")
+        .map(({ attributes }) => attributes?.["phrasingIndex"]),
+    ).toEqual([3]);
   });
 
   test("a phrasing record outside any call is left alone", () => {
@@ -541,10 +722,11 @@ describe("the search-call record", () => {
   test("timing a phrasing outside a call is a programming error", async () => {
     const outcome = await Result.tryPromise({
       try: async () =>
-        await timeCaseLawSearchPhrasing(
-          async () => await Promise.resolve("page"),
-          () => true,
-        ),
+        await timeCaseLawSearchPhrasing({
+          index: 0,
+          run: async () => await Promise.resolve("page"),
+          answered: () => true,
+        }),
       catch: (error) => error,
     });
 
