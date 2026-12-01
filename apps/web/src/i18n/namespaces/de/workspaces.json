@@ -1312,7 +1312,8 @@
         "locked": "Gesperrt",
         "unlock": "Zelle entsperren"
       },
-      "portraitDescription": "Tabellen benötigen auf Mobilgeräten mehr Breite. Drehen Sie das Gerät ins Querformat, um fortzufahren.",
+      "portraitDescription": "Drehen Sie das Gerät ins Querformat, um die ganze Tabelle zu sehen, oder zeigen Sie sie trotzdem hier an.",
+      "portraitReveal": "Trotzdem anzeigen",
       "portraitTitle": "Ins Querformat drehen",
       "tightContent": "Kompakt",
       "wrapContent": "Text umbrechen"

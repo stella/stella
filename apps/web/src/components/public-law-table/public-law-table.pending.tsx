@@ -15,6 +15,10 @@ import { tableSkeletonRowCount } from "@/components/workspaces/table/workspace-t
 // the face, the grid with its headers and waiting rows; the page's table sits
 // in the same frame, so the box the rows arrive in is the box that waited.
 
+// Every results table is one table to the phone gate: a reader who chose to
+// see results upright sees the next search's results upright too.
+const PUBLIC_LAW_TABLE_VIEW_KEY = "public-law-results";
+
 /**
  * The bounded box the results table owns its scroll in, and fades in while a
  * new search is in flight.
@@ -26,7 +30,7 @@ export const PublicLawTableFrame = ({
   children: ReactNode;
   isRefreshing?: boolean | undefined;
 }) => (
-  <MobileTableOrientationGate>
+  <MobileTableOrientationGate viewKey={PUBLIC_LAW_TABLE_VIEW_KEY}>
     <div
       aria-busy={isRefreshing}
       className={cn(

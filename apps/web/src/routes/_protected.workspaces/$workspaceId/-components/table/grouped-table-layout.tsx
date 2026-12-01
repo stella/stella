@@ -366,7 +366,7 @@ export const GroupedTableLayout = ({
     // `w-max min-w-full` sizes the column to the widest group's table content
     // so every section — populated, empty, and the add-row — stretches to the
     // full table width (their bands then run the whole scroll width).
-    <MobileTableOrientationGate>
+    <MobileTableOrientationGate fit="container" viewKey={view.id}>
       <FindHighlightScope highlight={find.highlight}>
         {groupCountsView.type !== "pending" && (
           <QueryViewFeedback view={groupCountsView} />

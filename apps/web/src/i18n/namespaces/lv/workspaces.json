@@ -1312,7 +1312,8 @@
         "locked": "Bloķēta",
         "unlock": "Atbloķēt šūnu"
       },
-      "portraitDescription": "Tabulām mobilajā ierīcē vajag platāku skatu. Pagrieziet ierīci sāniski, lai turpinātu.",
+      "portraitDescription": "Pagrieziet ierīci sāniski, lai redzētu visu tabulu, vai tomēr rādiet to šeit.",
+      "portraitReveal": "Tomēr rādīt",
       "portraitTitle": "Pagrieziet ainavas režīmā",
       "tightContent": "Kompakti",
       "wrapContent": "Aplauzt tekstu"

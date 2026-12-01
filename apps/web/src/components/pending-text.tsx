@@ -602,6 +602,7 @@ type PendingTextMessageKey =
   | "workspaces.parties.client"
   | "workspaces.properties.newColumn"
   | "workspaces.table.portraitDescription"
+  | "workspaces.table.portraitReveal"
   | "workspaces.table.portraitTitle"
   | "workspaces.team"
   | "workspaces.views.calendar.addDates"

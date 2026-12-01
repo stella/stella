@@ -140,7 +140,7 @@ const EntityViewTablePending = ({
   const groupBy = layout.groupByPropertyId ?? "";
   if (groupBy === "") {
     return (
-      <MobileTableOrientationGate>
+      <MobileTableOrientationGate viewKey={viewId}>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div
             aria-hidden="true"
@@ -171,7 +171,7 @@ const EntityViewTablePending = ({
     );
   }
   return (
-    <MobileTableOrientationGate>
+    <MobileTableOrientationGate viewKey={viewId}>
       <div
         aria-hidden="true"
         className="min-h-0 flex-1 overflow-auto"

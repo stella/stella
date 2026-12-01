@@ -1312,7 +1312,8 @@
         "locked": "Zamčeno",
         "unlock": "Odemknout buňku"
       },
-      "portraitDescription": "Tabulky na mobilu potřebují širší zobrazení. Otočte zařízení na šířku a pokračujte.",
+      "portraitDescription": "Pro celou tabulku otočte zařízení na šířku, nebo si ji zobrazte i takto.",
+      "portraitReveal": "Přesto zobrazit",
       "portraitTitle": "Otočte zařízení na šířku",
       "tightContent": "Těsně",
       "wrapContent": "Obtékat text"

@@ -1312,7 +1312,8 @@
         "locked": "Lukus",
         "unlock": "Vabasta lahter"
       },
-      "portraitDescription": "Tabelid vajavad mobiilis laiemat vaadet. Jätkamiseks pööra seade külili.",
+      "portraitDescription": "Kogu tabeli nägemiseks pööra seade külili või näita seda siiski siin.",
+      "portraitReveal": "Näita siiski",
       "portraitTitle": "Pööra rõhtpaigutusse",
       "tightContent": "Kompaktne",
       "wrapContent": "Murra tekst"
