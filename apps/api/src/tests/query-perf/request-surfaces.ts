@@ -69,7 +69,7 @@ type RequestSurface<Input> = {
    * Inputs a case of one input needs beside it, e.g. the year a month is
    * read in: without it the case measures only the refusal.
    */
-  companions?: { [Key in keyof Input]?: Partial<Input> };
+  companions?: (key: keyof Input) => Partial<Input>;
   dimensions: DimensionCases<Input>;
   run: (
     input: Input,
@@ -108,7 +108,11 @@ const withInput = <Input, Key extends keyof Input>(
   surface: Pick<RequestSurface<Input>, "base" | "companions">,
   key: Key,
   value: Input[Key],
-): Input => ({ ...surface.base, ...surface.companions?.[key], [key]: value });
+): Input => ({
+  ...surface.base,
+  ...surface.companions?.(key),
+  [key]: value,
+});
 
 /** Every request a surface's dimension cases make, one input varied at a time. */
 const surfaceRequests = <Input>(
@@ -419,7 +423,7 @@ const browseCalendarSurface: RequestSurface<
   schema: readBrowseCalendarQuerySchema,
   base: { country: REQUEST_WORK_HOME, court: court.hit },
   // A month is read within its year; alone it is refused.
-  companions: { month: { year: "2020" } },
+  companions: (key) => (key === "month" ? { year: "2020" } : {}),
   dimensions: {
     country: { type: "values", values: [REQUEST_WORK_HOME] },
     court: membership(court),

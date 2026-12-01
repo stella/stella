@@ -140,6 +140,38 @@ test("every list is measured at length one and at its schema's maximum", () => {
   }
 });
 
+const SURFACE_DEFINITION =
+  "apps/api/src/tests/query-perf/request-surface-definition.ts";
+
+/**
+ * The surfaces a base commit measured, read from its definition: a surface
+ * this change starts measuring may enter the ledger with its reasons, while
+ * every surface the base measured keeps a ledger that only shrinks.
+ */
+const surfacesMeasuredAt = (commit: string): Set<string> => {
+  const shown = Bun.spawnSync(
+    ["git", "show", `${commit}:${SURFACE_DEFINITION}`],
+    {
+      cwd: repoRoot,
+      stderr: "pipe",
+    },
+  );
+  if (!shown.success) {
+    return new Set();
+  }
+  const source = shown.stdout.toString();
+  const listed = (field: string) =>
+    [
+      ...(
+        new RegExp(`${field}:\\s*\\[([^\\]]*)\\]`, "u").exec(source)?.[1] ?? ""
+      ).matchAll(/"([^"]+)"/gu),
+    ].map(([, value]) => value ?? "");
+  return new Set([
+    ...listed("routes"),
+    ...listed("mcpTools").map((name) => `mcp:${name}`),
+  ]);
+};
+
 test("allowances name measured cases and only shrink", () => {
   const keys = new Set(measuredRequests().map(requestKey));
   expect(
@@ -152,6 +184,16 @@ test("allowances name measured cases and only shrink", () => {
       ledgerRel: ALLOWANCE_LEDGER,
       repoRoot,
       parseLedger: parseReasonedLedger,
+      normalizeBaseEntries: ({ entries, baseCommit, current }) => {
+        const measured = surfacesMeasuredAt(baseCommit);
+        const added = requestSurfaceIds().filter((id) => !measured.has(id));
+        return [
+          ...entries,
+          ...current.filter((entry) =>
+            added.some((surface) => entry.startsWith(`${surface} `)),
+          ),
+        ];
+      },
       label: "request-work-allowances",
       remediation: "bound the read instead of allowing it",
       args: ["--base", treeBaseRevision({ repoRoot })],
