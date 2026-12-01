@@ -37,6 +37,7 @@ use crate::{
   dictation_focus::{self, FocusTarget, Insertion},
   dictation_format::{AppClass, Segment, Stroke},
   dictation_gesture::DictationId,
+  dictation_gpu::{self, Backend as GpuBackend, Settled},
   dictation_hold_key::{Action, HoldChoice},
   dictation_input,
   dictation_live::{Ended, Live, Transcribe, Transcription},
@@ -1177,41 +1178,76 @@ fn focused_on_password(app: &AppHandle, pressed: Option<&FocusTarget>) -> bool {
   dictation_focus::in_password_field(now.as_ref().or(pressed))
 }
 
+/// Transcribes on the worker, starting one as needed. A worker whose first
+/// request on the graphics card died or brought no text failed to start
+/// there (`dictation_gpu`): the same audio goes to a new worker on the
+/// processor.
 fn transcribe(
   worker: &mut Option<Worker>,
   model: &Path,
   samples: &[f32],
   run: dictation_worker::Run<'_>,
 ) -> Option<String> {
-  if worker.is_none() {
-    *worker = match Worker::start() {
-      Ok(started) => Some(started),
-      Err(error) => {
-        tracing::warn!(%error, "dictation worker failed to start");
-        None
+  loop {
+    if worker.is_none() {
+      *worker = match Worker::start(dictation_gpu::backend()) {
+        Ok(started) => Some(started),
+        Err(error) => {
+          tracing::warn!(%error, "dictation worker failed to start");
+          None
+        }
+      };
+    }
+    let current = worker.as_mut()?;
+    let first_on_gpu =
+      current.backend == GpuBackend::Gpu && current.answered == Answered::Nothing;
+    if first_on_gpu {
+      dictation_gpu::before_start();
+    }
+    let reply = current
+      .transcribe(model, samples, run)
+      .inspect_err(|error| tracing::warn!(%error, "dictation worker stopped"))
+      .map(|response| match response {
+        Response::Text(text) => Some(text),
+        Response::Failed => None,
+      });
+    match dictation_gpu::settle(first_on_gpu, reply) {
+      Settled::Answer(text) => {
+        if first_on_gpu {
+          dictation_gpu::started();
+        }
+        return text;
       }
-    };
-  }
-  match worker.as_mut()?.transcribe(model, samples, run) {
-    Ok(Response::Text(text)) => Some(text),
-    Ok(Response::Failed) => None,
-    Err(error) => {
-      tracing::warn!(%error, "dictation worker stopped");
-      *worker = None;
-      None
+      Settled::RetryOnProcessor => {
+        *worker = None;
+        dictation_gpu::failed_start();
+      }
+      Settled::Stopped => {
+        *worker = None;
+        return None;
+      }
     }
   }
+}
+
+/// Whether a worker answered a request yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answered {
+  Nothing,
+  Once,
 }
 
 struct Worker {
   child: Child,
   stdin: ChildStdin,
   stdout: BufReader<ChildStdout>,
+  backend: GpuBackend,
+  answered: Answered,
   backend_logged: bool,
 }
 
 impl Worker {
-  fn start() -> io::Result<Self> {
+  fn start(backend: GpuBackend) -> io::Result<Self> {
     let mut process = Process::new(std::env::current_exe()?);
     process
       .arg(dictation_worker::WORKER_ARG)
@@ -1224,6 +1260,8 @@ impl Worker {
       &mut process,
       CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS,
     );
+    #[cfg(target_os = "windows")]
+    dictation_gpu::configure_worker(&mut process, backend);
     let mut child = process.spawn()?;
     let stdin = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
     let stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
@@ -1231,6 +1269,8 @@ impl Worker {
       child,
       stdin,
       stdout: BufReader::new(stdout),
+      backend,
+      answered: Answered::Nothing,
       backend_logged: false,
     })
   }
@@ -1243,6 +1283,7 @@ impl Worker {
   ) -> io::Result<Response> {
     dictation_worker::write_request(&mut self.stdin, model, samples, run)?;
     let reply = dictation_worker::read_response(&mut self.stdout)?;
+    self.answered = Answered::Once;
     // Once per worker: which compute backend the model resolved to.
     if !self.backend_logged
       && let Some(backend) = reply.backend.as_deref()

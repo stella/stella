@@ -1007,6 +1007,13 @@
       "description": "Odtwarzaj krótki, cichy dźwięk, gdy nagrywanie się zaczyna i gdy się kończy.",
       "title": "Dźwięki"
     },
+    "speechBackend": {
+      "cpu": "Na procesorze",
+      "cpuAfterGpuCrash": "Na procesorze: karta graficzna dwukrotnie nie zdołała uruchomić modelu mowy. stella spróbuje ponownie po następnej aktualizacji.",
+      "cpuForThisSession": "Na procesorze do ponownego uruchomienia aplikacji stella: karta graficzna nie zdołała uruchomić modelu mowy.",
+      "gpu": "Na karcie graficznej",
+      "title": "Gdzie działa model mowy"
+    },
     "speechModel": "Model mowy",
     "stopPhrases": {
       "description": "Podczas dyktowania bez trzymania klawisza powiedz jedną z tych fraz i zrób pauzę, aby zakończyć. Fraza nie zostanie wpisana.",

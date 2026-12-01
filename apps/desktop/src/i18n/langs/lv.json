@@ -1007,6 +1007,13 @@
       "description": "Atskaņot īsu, klusu skaņu, kad ieraksts sākas un kad tas beidzas.",
       "title": "Skaņas"
     },
+    "speechBackend": {
+      "cpu": "Procesorā",
+      "cpuAfterGpuCrash": "Procesorā: grafiskajai kartei divreiz neizdevās startēt runas modeli. stella mēģinās vēlreiz pēc nākamā atjauninājuma.",
+      "cpuForThisSession": "Procesorā, līdz stella tiks restartēta: grafiskajai kartei neizdevās startēt runas modeli.",
+      "gpu": "Grafiskajā kartē",
+      "title": "Kur darbojas runas modelis"
+    },
     "speechModel": "Runas modelis",
     "stopPhrases": {
       "description": "Diktējot bez taustiņa turēšanas, sakiet vienu no šīm frāzēm un ieturiet pauzi, lai pabeigtu. Frāze netiek ierakstīta.",

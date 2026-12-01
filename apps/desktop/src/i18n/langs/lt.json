@@ -1007,6 +1007,13 @@
       "description": "Groti trumpą tylų garsą, kai įrašymas prasideda ir kai baigiasi.",
       "title": "Garsai"
     },
+    "speechBackend": {
+      "cpu": "Procesoriuje",
+      "cpuAfterGpuCrash": "Procesoriuje: vaizdo plokštei du kartus nepavyko paleisti kalbos modelio. stella bandys dar kartą po kito atnaujinimo.",
+      "cpuForThisSession": "Procesoriuje, kol stella bus paleista iš naujo: vaizdo plokštei nepavyko paleisti kalbos modelio.",
+      "gpu": "Vaizdo plokštėje",
+      "title": "Kur veikia kalbos modelis"
+    },
     "speechModel": "Kalbos modelis",
     "stopPhrases": {
       "description": "Diktuodami nelaikydami klavišo, norėdami baigti pasakykite vieną iš šių frazių ir padarykite pauzę. Frazė neįrašoma.",

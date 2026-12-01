@@ -62,6 +62,11 @@ mod idle_sleep;
 pub use idle_sleep::{IdleSleepAssertion, on_battery_power, prevent_idle_sleep};
 
 #[cfg(target_os = "windows")]
+mod windows_vulkan;
+#[cfg(target_os = "windows")]
+pub use windows_vulkan::{VulkanVersion, vulkan_loader_version};
+
+#[cfg(target_os = "windows")]
 mod windows_idle_sleep;
 #[cfg(target_os = "windows")]
 pub use windows_idle_sleep::{

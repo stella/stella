@@ -322,6 +322,9 @@ pub struct DictationSnapshot {
   cloud_model_unreadable: bool,
   model: ModelState,
   model_bytes: u64,
+  /// Where this computer runs the speech model, on Windows; `None` where
+  /// there is no choice.
+  speech_backend: Option<crate::dictation_gpu::Backend>,
   phase: Phase,
   failure: Option<Failure>,
   /// Whether the failed dictation's text is in clipboard history.
@@ -615,6 +618,7 @@ impl DictationState {
       cloud_model_unreadable: inner.cloud_model_unreadable,
       model: inner.model,
       model_bytes: MODEL_BYTES,
+      speech_backend: crate::dictation_gpu::shown_backend(),
       phase: inner.phase,
       failure: inner.failure.map(|failed| failed.failure),
       failure_kept_in_history: inner
