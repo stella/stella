@@ -164,6 +164,7 @@ export const FAILURE_TAGS = [
   "CorpusStatusError",
   "CourtListenerRawDecodeError",
   "CourtListenerRecordRejectedError",
+  "CourtVocabularyNotCurrent",
   "CoverageError",
   "CredentialNotFoundError",
   "CurrentWorkspaceMemberPermissionError",
