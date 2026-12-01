@@ -32,16 +32,32 @@ fn without_leading_count(title: &str) -> &str {
       return or_whole(title, &rest[end + close.len_utf8()..]);
     }
   }
-  if let Some(separator) = title.find(" - ") {
-    let prefix = &title[..separator];
-    if prefix.chars().count() <= 5
-      && !prefix.is_ascii()
-      && prefix.chars().any(|character| character.is_ascii_digit())
-    {
-      return or_whole(title, &title[separator + 3..]);
-    }
+  if let Some(separator) = title.find(" - ")
+    && is_emoji_count(&title[..separator])
+  {
+    return or_whole(title, &title[separator + 3..]);
   }
   title
+}
+
+/// Pictographs a chat app puts before a count ("💬1"), with the variation
+/// selector that can follow one. Letters and signs such as "§" or "Č" are
+/// none, so "§ 1 - Občanský zákoník" keeps its reference.
+fn is_badge_pictograph(character: char) -> bool {
+  matches!(
+    character,
+    '\u{2600}'..='\u{27BF}' | '\u{1F300}'..='\u{1FAFF}' | '\u{FE0F}'
+  )
+}
+
+/// A badge made of pictographs right before a count, nothing else.
+fn is_emoji_count(prefix: &str) -> bool {
+  let count_start = prefix
+    .char_indices()
+    .find(|(_, character)| character.is_ascii_digit())
+    .map_or(prefix.len(), |(index, _)| index);
+  let (badge, count) = prefix.split_at(count_start);
+  !badge.is_empty() && badge.chars().all(is_badge_pictograph) && is_count(count)
 }
 
 /// A leading unsaved marker: "● notes.md" (code editors), "*Untitled" (Notepad).
@@ -85,24 +101,26 @@ fn without_inner_count(title: &str) -> Cow<'_, str> {
 /// `title` in its comparable form, for a window `owner` owns. Applying it
 /// again changes nothing.
 pub fn normalized_title(owner: WindowOwner, title: &str) -> String {
-  let mut current = title.trim();
+  // Every rule runs until none changes anything, so decorations stacked in
+  // any order all leave and the result is a fixed point.
+  let mut current = title.trim().to_string();
   loop {
-    let mut next = without_unsaved_marker(current);
+    let mut next = without_unsaved_marker(&current);
     next = without_leading_count(next);
     next = without_suffixes(next, &[EDITED_SUFFIX]);
     if owner == WindowOwner::Word {
       next = without_suffixes(next, WORD_SUFFIXES);
     }
-    if next == current {
-      break;
+    let next = match owner {
+      WindowOwner::Browser => without_inner_count(next),
+      WindowOwner::Word | WindowOwner::PasswordManager | WindowOwner::Other => {
+        Cow::Borrowed(next)
+      }
+    };
+    if next == current.as_str() {
+      return current;
     }
-    current = next;
-  }
-  match owner {
-    WindowOwner::Browser => without_inner_count(current).into_owned(),
-    WindowOwner::Word | WindowOwner::PasswordManager | WindowOwner::Other => {
-      current.to_string()
-    }
+    current = next.into_owned();
   }
 }
 
@@ -145,11 +163,45 @@ mod tests {
       "(1234) Spis",
       "Smlouva (2).docx",
       "Pozvánka [koncept]",
+      // References a lawyer's pages start with are no badges.
+      "§ 1 - Občanský zákoník",
+      "§ 2 - Civil Code - Google Chrome",
+      "Čj.1 - Spis",
+      "Č. 12 - Rozsudek",
+      "№5 - Protokol",
     ] {
       for owner in OWNERS {
         assert_eq!(normalized_title(owner, title), title, "{title}");
       }
     }
+  }
+
+  #[test]
+  fn decorations_stacked_in_any_order_leave_in_one_pass() {
+    let prefixes = ["", "(3) ", "[2] ", "💬1 - ", "● ", "*"];
+    let inner = ["", " (4)", " (2) (5)"];
+    let suffixes = ["", " — Edited", " [Compatibility Mode]", " - Word"];
+    for owner in OWNERS {
+      for first in prefixes {
+        for second in prefixes {
+          for count in inner {
+            for suffix in suffixes {
+              for last in suffixes {
+                let title =
+                  format!("{first}{second}Inbox{count} - Smlouva{suffix}{last}");
+                let once = normalized_title(owner, &title);
+                assert_eq!(normalized_title(owner, &once), once, "{title}");
+                assert!(once.contains("Smlouva"), "{title}");
+              }
+            }
+          }
+        }
+      }
+    }
+    assert_eq!(
+      normalized_title(WindowOwner::Browser, "Inbox (2) (3) - Gmail"),
+      "Inbox - Gmail"
+    );
   }
 
   #[test]
