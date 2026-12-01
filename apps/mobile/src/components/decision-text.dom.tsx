@@ -92,23 +92,20 @@ const DecisionText = ({
             </section>
           )}
         </header>
-        {page.blocks.length === 0 ? (
+        {page.blocks.map((block) => (
+          <Block block={block} key={block.id} />
+        ))}
+        {page.bodyUnavailable ? (
           <div className="unavailable">
             <p className="caption">{page.unavailable}</p>
             {page.source === null ? null : <SourceLink {...page.source} />}
           </div>
-        ) : (
-          <>
-            {page.blocks.map((block) => (
-              <Block block={block} key={block.id} />
-            ))}
-            {page.source === null ? null : (
-              <footer className="source">
-                <SourceLink {...page.source} />
-              </footer>
-            )}
-          </>
-        )}
+        ) : null}
+        {!page.bodyUnavailable && page.source !== null ? (
+          <footer className="source">
+            <SourceLink {...page.source} />
+          </footer>
+        ) : null}
       </article>
     </>
   );

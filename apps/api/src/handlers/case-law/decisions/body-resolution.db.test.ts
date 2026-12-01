@@ -19,6 +19,8 @@ const testState = createTestState({ file: import.meta.path, config: {} });
 testState.setEnv("CORPUS_STORAGE_MODE", "dual-write");
 const { databaseRelations } = await import("@/api/db/database-relations");
 const { caseLawDecisions, caseLawSources } = await import("@/api/db/schema");
+const { resolvedDecisionBodyOf } =
+  await import("@/api/handlers/case-law/decisions/body-payload");
 const { readDecisionHandler } =
   await import("@/api/handlers/case-law/decisions/get");
 const {
@@ -217,6 +219,7 @@ test.each(cases)(
     });
     const before = store.requests.length;
     const response = await read(id);
+    expect(resolvedDecisionBodyOf(response)).toBeDefined();
     expect(response.bodyUnavailableReason).toBe(scenario.reason);
     // Pointer-based legacy presence is deliberately independent of rendered truth.
     expect(response.hasDocument).toBe(scenario.shape !== "neither");
@@ -227,6 +230,18 @@ test.each(cases)(
     expect(pieces.some(({ text }) => text === judgment)).toBe(
       scenario.reason === null,
     );
+    if (
+      scenario.shape === "plaintext" ||
+      scenario.shape === "structured body and plaintext"
+    ) {
+      expect(pieces).toEqual(
+        decisionReaderTextPieces({
+          ...response,
+          documentAst: scenario.ast,
+          fulltext: scenario.shape === "plaintext" ? scenario.text : null,
+        }),
+      );
+    }
     expect(pieces.some(({ text }) => text === headnote)).toBe(
       scenario.ast !== null && "blocks" in scenario.ast,
     );
@@ -262,12 +277,17 @@ test.each(cases)(
         testDependencies: {
           readGatedDecisionWithDocument: async (
             options: Parameters<typeof readGatedDecisionWithDocument>[0],
-          ) =>
-            await readGatedDecisionWithDocument({
+          ) => {
+            const selected = await readGatedDecisionWithDocument({
               ...options,
               caseLawDb,
               documentHydration: STORED_ONLY_DOCUMENT_HYDRATION,
-            }),
+            });
+            if (selected !== null && "caseNumber" in selected) {
+              expect(resolvedDecisionBodyOf(selected)).toBeDefined();
+            }
+            return selected;
+          },
           readsSharedPublicLawCorpus: () => false,
         },
       }),
@@ -321,6 +341,18 @@ test.each(
   expect(hydrated.bodyUnavailableReason).toBe(
     scenario.reason === null ? null : "emptyPayload",
   );
+  if (
+    scenario.shape === "plaintext" ||
+    scenario.shape === "structured body and plaintext"
+  ) {
+    expect(decisionReaderTextPieces(hydrated)).toEqual(
+      decisionReaderTextPieces({
+        ...hydrated,
+        documentAst: scenario.ast,
+        fulltext: scenario.shape === "plaintext" ? scenario.text : null,
+      }),
+    );
+  }
   expect(hydrated.hasDocument).toBe(true);
   expect(hydrated.documentPending).toBe(false);
   expect(hydrated.documentReadFailed).toBe(stored.documentReadFailed);
@@ -373,4 +405,39 @@ test("hydration retains plaintext and a saved host headnote selector", async () 
   expect(piece?.text.slice(selector.startOffset, selector.endOffset)).toBe(
     "§ 1",
   );
+});
+
+test("hydration never replaces an already selected nonempty document's publisher paragraphs", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber: "1 Cdo 1/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language: "cs",
+    documentAst: ast(false),
+  });
+  const stored = await read(id);
+  const selected = ast(true);
+  selected.blocks[0] = {
+    type: "paragraph",
+    role: "headnotes",
+    id: "selected-note",
+    anchorId: "publisher-note",
+    plainText: "Previously selected publisher note.",
+    inlines: [{ type: "text", text: "Previously selected publisher note." }],
+  };
+  const hydrated = await hydrateDecisionPayload(stored, {
+    documentAst: selected,
+    fulltext: "An unused plaintext copy.",
+  });
+  expect(decisionReaderTextPieces(hydrated)).toEqual(
+    decisionReaderTextPieces({
+      ...hydrated,
+      documentAst: selected,
+      fulltext: null,
+    }),
+  );
+  expect(hydrated.fulltext).toBeNull();
 });

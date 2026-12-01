@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import {
+  TEXT_ABSENCE_REASON,
+  TEXT_FIELD_TYPE,
+} from "@stll/api-contract/case-law-text-field";
+import { parseDocumentAst } from "@stll/legal-ast/document-ast";
+
 import type { Decision } from "./case-law";
 import { decisionPage } from "./decision-page";
 
@@ -9,20 +15,57 @@ const LABELS = {
   textUnavailable: "No text",
 };
 
-const decision = (overrides: Partial<Decision> = {}): Decision => ({
-  id: "d1",
-  caseNumber: "I. ÚS 1/20",
-  court: "Ústavní soud",
-  ecli: "ECLI:CZ:US:2020:1.US.1.20.1",
-  decisionDate: "2020-05-04",
-  decisionType: "Nález",
-  headnote: "The court annuls.",
-  blocks: null,
-  fulltext: "First\n\nSecond",
-  sourceUrl: "https://nalus.usoud.cz/Search/ResultDetail.aspx?id=1",
-  webPath: "/law/cz/us/i-us-1-20",
-  ...overrides,
-});
+const decision = (
+  overrides: Partial<Decision> & { blocks?: readonly unknown[] } = {},
+): Decision => {
+  const { blocks, ...rest } = overrides;
+  const absent = {
+    type: TEXT_FIELD_TYPE.ABSENT,
+    reason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+  } as const;
+  return {
+    id: "d1",
+    caseNumber: "I. ÚS 1/20",
+    court: "Ústavní soud",
+    ecli: "ECLI:CZ:US:2020:1.US.1.20.1",
+    decisionDate: "2020-05-04",
+    decisionType: "Nález",
+    headnote: "The court annuls.",
+    documentAst:
+      blocks === undefined
+        ? null
+        : parseDocumentAst({
+            version: 1,
+            source: {
+              system: "fixture",
+              documentId: "d1",
+              webUrl: "",
+              printUrl: "",
+            },
+            metadata: {
+              caseNumber: "I. ÚS 1/20",
+              court: "Ústavní soud",
+              ecli: null,
+              decisionDate: null,
+              decisionType: null,
+              keywords: [],
+              statutes: [],
+            },
+            blocks,
+          }),
+    caseNumberType: "case-number",
+    textFields: {
+      abstract: absent,
+      headnote: absent,
+      legalSentence: absent,
+      summary: absent,
+    },
+    fulltext: "First\n\nSecond",
+    sourceUrl: "https://nalus.usoud.cz/Search/ResultDetail.aspx?id=1",
+    webPath: "/law/cz/us/i-us-1-20",
+    ...rest,
+  };
+};
 
 describe("decisionPage", () => {
   test("names the decision, its headnote, text and source as plain data", () => {
@@ -70,6 +113,7 @@ describe("decisionPage", () => {
           ],
         },
       ],
+      bodyUnavailable: false,
       unavailable: "No text",
       source: {
         label: "Open the source",
@@ -108,6 +152,7 @@ describe("decisionPage", () => {
         blocks: [
           {
             id: "p",
+            anchorId: "p",
             type: "paragraph",
             inlines: [
               link("https://nalus.usoud.cz/x", "nález"),

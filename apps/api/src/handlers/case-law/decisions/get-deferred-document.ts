@@ -29,8 +29,8 @@ import { isDocumentAst } from "@stll/legal-ast/document-ast";
 
 import { envBase } from "@/api/env-base";
 import {
-  preserveHostTopMatter,
   resolveDecisionBodyPayload,
+  withResolvedDecisionBody,
 } from "@/api/handlers/case-law/decisions/body-payload";
 import {
   devReparseEnabled,
@@ -51,7 +51,6 @@ import {
 } from "@/api/handlers/case-law/decisions/text-completion";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
 import type {
   DecisionSubjectLocator,
   RedistributableDecisionSubject,
@@ -130,7 +129,7 @@ const reparsedForDev = async (
   );
 };
 
-/** Project resolved payloads after body selection, preserving host publisher anchors. */
+/** Project the selected fetched document; only its empty body gains plaintext. */
 export const hydrateDecisionPayload = async (
   decision: ReadableDecision,
   document: { documentAst: unknown; fulltext: string | null },
@@ -140,14 +139,6 @@ export const hydrateDecisionPayload = async (
     caseNumberType: decision.caseNumberType,
     textFields: decision.textFields,
   };
-  const host = await resolveDecisionBodyPayload({
-    ...options,
-    ast: parseCachedDecisionAst(decision.documentAst),
-    readFulltext: () => ({
-      payload: decision.fulltext,
-      unavailable: false,
-    }),
-  });
   const fetched = await resolveDecisionBodyPayload({
     ...options,
     ast: isDocumentAst(document.documentAst) ? document.documentAst : null,
@@ -156,7 +147,9 @@ export const hydrateDecisionPayload = async (
       unavailable: false,
     }),
   });
-  const selected = preserveHostTopMatter(host, fetched);
+  // Hydration already selected this document before body resolution. Retain
+  // that document's paragraphs and anchors; only its empty body gains text.
+  const selected = fetched;
   const projection =
     selected.ast === null
       ? { documentAst: null, projectionDigest: null, documentAstSource: null }
@@ -164,19 +157,22 @@ export const hydrateDecisionPayload = async (
           resolvedAst: selected.ast,
           plainText,
         });
-  return {
-    ...decision,
-    ...projection,
-    // These are the existing successful hydration flags; the other legacy
-    // flags intentionally retain the original response's values.
-    documentPending: false,
-    hasDocument: true,
-    bodyUnavailableReason:
-      selected.projection.content.type === "absent"
-        ? DECISION_BODY_UNAVAILABLE_REASON.emptyPayload
-        : null,
-    fulltext: selected.fulltext,
-  };
+  return withResolvedDecisionBody(
+    {
+      ...decision,
+      ...projection,
+      // These are the existing successful hydration flags; the other legacy
+      // flags intentionally retain the original response's values.
+      documentPending: false,
+      hasDocument: true,
+      bodyUnavailableReason:
+        selected.projection.content.type === "absent"
+          ? DECISION_BODY_UNAVAILABLE_REASON.emptyPayload
+          : null,
+      fulltext: selected.fulltext,
+    },
+    selected,
+  );
 };
 
 /**
@@ -601,7 +597,10 @@ export const decisionDocumentState = (
    */
   readsSharedCorpus: boolean,
 ): DecisionDocumentState => {
-  if ("bodyUnavailableReason" in read) {
+  if (
+    "bodyUnavailableReason" in read &&
+    read.bodyUnavailableReason !== undefined
+  ) {
     const reason = read.bodyUnavailableReason;
     switch (reason) {
       case null:

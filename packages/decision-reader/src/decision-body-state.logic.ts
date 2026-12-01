@@ -48,7 +48,7 @@ export type DecisionDocumentState = {
   documentPending: boolean;
   documentReadFailed: boolean;
   documentUnavailable: boolean;
-  bodyUnavailableReason?: DecisionBodyUnavailableReason | null;
+  bodyUnavailableReason?: DecisionBodyUnavailableReason | null | undefined;
 };
 
 export const missingBodyReason = ({

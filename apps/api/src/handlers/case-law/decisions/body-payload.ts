@@ -50,17 +50,54 @@ export const resolveDecisionBodyPayload = async ({
 
 type ResolvedBody = Awaited<ReturnType<typeof resolveDecisionBodyPayload>>;
 
-/** Keep the host's displayed publisher text and its original annotation anchors. */
+const resolvedBodies = new WeakMap<object, ResolvedBody>();
+
+/** Reuse the response's exact selected projection without adding wire fields. */
+export const withResolvedDecisionBody = <T extends object>(
+  read: T,
+  body: ResolvedBody,
+): T => {
+  resolvedBodies.set(read, body);
+  return read;
+};
+
+export const resolvedDecisionBodyOf = (
+  read: object,
+): ResolvedBody | undefined => resolvedBodies.get(read);
+
+/** Clear a deselected payload without retaining its old reader projection. */
+export const selectedDecisionBodyPayload = async ({
+  selected,
+  cleared,
+  unavailable,
+  caseNumberType,
+  textFields,
+}: {
+  selected: ResolvedBody;
+  cleared: boolean;
+  unavailable: boolean;
+  caseNumberType: DecisionPrimaryReferenceType;
+  textFields: ReadDecisionTextFields;
+}): Promise<ResolvedBody> => {
+  if (!cleared) {
+    return selected;
+  }
+  if (selected.ast === null && !selected.fulltext) {
+    return { ...selected, fulltext: null, unavailable };
+  }
+  return await resolveDecisionBodyPayload({
+    ast: null,
+    caseNumberType,
+    textFields,
+    readFulltext: () => ({ payload: null, unavailable }),
+  });
+};
+
+/** Keep every previously displayed host paragraph and annotation identity. */
 export const preserveHostTopMatter = (
   host: ResolvedBody,
   fallback: ResolvedBody,
 ): ResolvedBody => {
-  if (
-    host.projection.topMatter.legalSentence === null &&
-    host.projection.topMatter.abstract === null
-  ) {
-    return fallback;
-  }
   const selected = {
     legalSentence:
       host.projection.topMatter.legalSentence ??
@@ -70,17 +107,25 @@ export const preserveHostTopMatter = (
       fallback.projection.topMatter.abstract,
     liftedBlockIds: new Set<string>(),
   };
-  const leading = topMatterBlocks(selected);
-  // Host blocks claim their identities first. The existing identity owner
-  // rekeys only colliding fallback blocks, leaving saved host marks intact.
-  const originals = [...leading, ...fallback.projection.bodyBlocks];
-  const blocks = withUniqueBlockIdentities(originals);
+  const hostBlocks = host.ast?.blocks ?? [];
+  const extraTopMatter = topMatterBlocks(selected).filter(
+    (block) => !hostBlocks.includes(block),
+  );
+  // Old host blocks claim identities before any newly supplied paragraphs.
+  const originals = [
+    ...hostBlocks,
+    ...extraTopMatter,
+    ...fallback.projection.bodyBlocks,
+  ];
+  const unique = withUniqueBlockIdentities(originals);
   const replacements = new Map<Block, Block>(
     originals.map((block, index) => [
       block,
-      blocks[index] ?? panic("Lost a selected reader block"),
+      unique[index] ?? panic("Lost a selected reader block"),
     ]),
   );
+  const replace = (block: Block): Block =>
+    replacements.get(block) ?? panic("Lost a selected reader block");
   const remap = (source: TopMatterSource | null): TopMatterSource | null => {
     if (source?.type !== "blocks") {
       return source;
@@ -88,8 +133,8 @@ export const preserveHostTopMatter = (
     return {
       type: "blocks",
       blocks: source.blocks.map((block) => {
-        const selectedBlock = replacements.get(block);
-        if (selectedBlock?.type !== "paragraph") {
+        const selectedBlock = replace(block);
+        if (selectedBlock.type !== "paragraph") {
           return panic("Lost selected publisher top matter");
         }
         return selectedBlock;
@@ -99,18 +144,28 @@ export const preserveHostTopMatter = (
   const topMatter = {
     legalSentence: remap(selected.legalSentence),
     abstract: remap(selected.abstract),
-    liftedBlockIds: new Set(
-      blocks.slice(0, leading.length).map(({ id }) => id),
-    ),
+    liftedBlockIds: new Set<string>(),
   };
+  topMatter.liftedBlockIds = new Set(
+    topMatterBlocks(topMatter).map(({ id }) => id),
+  );
   const template = fallback.ast ?? host.ast;
+  const blocks = [
+    ...extraTopMatter,
+    ...hostBlocks,
+    ...fallback.projection.bodyBlocks,
+  ].map(replace);
   return {
     ...fallback,
     ast: template === null ? null : { ...template, blocks },
     projection: {
-      visibleBlocks: blocks,
+      visibleBlocks: [
+        ...extraTopMatter,
+        ...host.projection.visibleBlocks,
+        ...fallback.projection.bodyBlocks,
+      ].map(replace),
       topMatter,
-      bodyBlocks: blocks.slice(leading.length),
+      bodyBlocks: fallback.projection.bodyBlocks.map(replace),
       content: fallback.projection.content,
     },
   };

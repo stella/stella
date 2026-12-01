@@ -35,6 +35,8 @@ import { corpusStorageMode } from "@/api/env-base";
 import {
   preserveHostTopMatter,
   resolveDecisionBodyPayload,
+  selectedDecisionBodyPayload,
+  withResolvedDecisionBody,
 } from "@/api/handlers/case-law/decisions/body-payload";
 import {
   isCaseFileCursor,
@@ -93,6 +95,7 @@ import {
 } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { LIMITS } from "@/api/lib/limits";
+import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   decodePaginationCursor,
@@ -567,7 +570,9 @@ const readHostDecisionBody = async ({
         decisionId,
         tx,
         readTombstones,
-        ...(hostAstIsUsable ? { timeoutMs: 2000 } : {}),
+        ...(hostAstIsUsable
+          ? { timeoutMs: requestBoundedTimeoutMs(2000) }
+          : {}),
       }),
   });
   const fulltext = body.fulltext;
@@ -643,6 +648,10 @@ const resolveDecisionBody = async ({
     collectionContext.status === "unavailable" ||
     (collectionContext.status === "collection" &&
       collectionContext.preferredBody === "collection");
+  // Only the newly admitted empty-host-body path gains host supplements.
+  // Existing collection selection keeps every previously rendered block/id.
+  const supplementsPreviouslyEmptyHost =
+    !needsComposition && !canonicalHasBody && hasUsableAst(host.readerAst);
   const canReadCollection =
     !corpusPayloadUnavailable && decision.redactedAt === null;
   if (canReadCollection && (needsComposition || !canonicalHasBody)) {
@@ -681,18 +690,18 @@ const resolveDecisionBody = async ({
         const usableAst = hasUsableAst(collection.documentAst)
           ? collection.documentAst
           : null;
-        selectedBody = preserveHostTopMatter(
-          host.body,
-          await resolveDecisionBodyPayload({
-            ast: usableAst,
-            caseNumberType: decision.caseNumberType,
-            textFields,
-            readFulltext: () => ({
-              payload: collection.fulltext,
-              unavailable: false,
-            }),
+        const collectionBody = await resolveDecisionBodyPayload({
+          ast: usableAst,
+          caseNumberType: decision.caseNumberType,
+          textFields,
+          readFulltext: () => ({
+            payload: collection.fulltext,
+            unavailable: false,
           }),
-        );
+        });
+        selectedBody = supplementsPreviouslyEmptyHost
+          ? preserveHostTopMatter(host.body, collectionBody)
+          : collectionBody;
         readerAst = selectedBody.ast;
         documentAst = readerAst ?? collection.documentAst;
         sections = null;
@@ -718,7 +727,15 @@ const resolveDecisionBody = async ({
     corpusPayloadUnavailable = true;
   }
 
+  const bodyPayload = await selectedDecisionBodyPayload({
+    selected: selectedBody,
+    cleared: readerAst === null && documentAst === null && fulltext === null,
+    unavailable: corpusPayloadUnavailable,
+    caseNumberType: decision.caseNumberType,
+    textFields,
+  });
   return {
+    bodyPayload,
     documentAst:
       readerAst !== null && astProjection === "wire"
         ? omitDerivablePlainText(readerAst)
@@ -726,10 +743,7 @@ const resolveDecisionBody = async ({
     sections,
     fulltext,
     bodySource,
-    hasReadableDocument:
-      readerAst === null && documentAst === null && fulltext === null
-        ? false
-        : selectedBody.projection.content.type !== "absent",
+    hasReadableDocument: bodyPayload.projection.content.type !== "absent",
     hasLegacyReadableDocument: hasUsableAst(readerAst) || Boolean(fulltext),
     corpusPayloadUnavailable,
     projectionDigest: collectionDigest ?? host.projectionDigest,
@@ -844,6 +858,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       corpusPayloadUnavailable,
       projectionDigest,
       documentAstSource,
+      bodyPayload,
     } = await resolveDecisionBody({
       tx,
       decision,
@@ -862,7 +877,10 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     // never succeed. Kept as derived booleans rather than a call so this
     // module stays a read.
     let textColumnWritten: Promise<boolean | null> | undefined;
-    const stateInput = {
+    const documentState = await resolveReadDocumentStates({
+      redacted: decision.redactedAt !== null,
+      hasReadableDocument,
+      hasLegacyReadableDocument,
       corpusPayloadUnavailable,
       documentUrl: decision.documentUrl,
       corpusServed:
@@ -877,29 +895,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
           tx,
           decisionId,
         )),
-    };
-    // These flags remain the legacy contract, including pointer-based
-    // hasDocument and all-false redaction flags. New readers use the typed state.
-    const { documentPending, documentReadFailed, documentUnavailable } =
-      decision.redactedAt === null
-        ? await resolveDocumentState({
-            ...stateInput,
-            hasReadableDocument: hasLegacyReadableDocument,
-          })
-        : {
-            documentPending: false,
-            documentReadFailed: false,
-            documentUnavailable: false,
-          };
-    const readerBodyState =
-      decision.redactedAt === null
-        ? await resolveReaderDocumentState({
-            ...stateInput,
-            hasReadableDocument,
-          })
-        : decisionBodyAvailability(
-            DECISION_BODY_UNAVAILABLE_REASON.unavailable,
-          );
+    });
 
     const presentation = courtPresentation(courtWeights, {
       country: decision.country,
@@ -908,82 +904,89 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       ecli: decision.ecli,
     });
 
-    return {
-      ...decisionTextCompletionReasons({ type: "eligible" }),
-      documentPending,
-      hasDocument: decision.hasDocument || hasLegacyReadableDocument,
-      ...readerBodyState,
-      documentReadFailed,
-      documentUnavailable,
-      id: decision.id,
-      // An address that named an absorbed supplement reads its judgment; the
-      // resolution says so, so a client can move to the judgment's address.
-      resolution,
-      caseNumber: decision.caseNumber,
-      caseNumberType: decision.caseNumberType,
-      slug: decision.slug,
-      ecli: decision.ecli,
-      identifiers: decisionIdentifierProjection(decision.identifiers, decision),
-      court: decision.court,
-      courtId: decision.courtId,
-      courtAbbreviation: presentation.courtAbbreviation,
-      courtTier: presentation.courtTier,
-      country: decision.country,
-      language: decision.language,
-      languageGroupKey: decision.languageGroupKey,
-      decisionDate: decision.decisionDate,
-      decisionType: decision.decisionType,
-      citationCount: decision.citationCount,
-      appealReviews: reviews,
-      documentAst,
-      bodySource,
-      extractionWarnings: decision.extractionWarnings,
-      sections,
-      projectionDigest: decision.redactedAt === null ? projectionDigest : null,
-      documentAstSource:
-        decision.redactedAt === null ? documentAstSource : null,
-      sourceUrl: decision.sourceUrl,
-      // Where this decision's data is freely available, resolved once here:
-      // the reader ends every decision with it, and some courts require the
-      // line, so no surface may be left to work it out for itself.
-      sourceAttributionUrl: decisionSourceAttributionUrl({
-        adapterKey: source.adapterKey,
+    return withResolvedDecisionBody(
+      {
+        ...decisionTextCompletionReasons({ type: "eligible" }),
+        ...documentState,
+        hasDocument: decision.hasDocument || hasLegacyReadableDocument,
+        id: decision.id,
+        // An address that named an absorbed supplement reads its judgment; the
+        // resolution says so, so a client can move to the judgment's address.
+        resolution,
+        caseNumber: decision.caseNumber,
+        caseNumberType: decision.caseNumberType,
+        slug: decision.slug,
+        ecli: decision.ecli,
+        identifiers: decisionIdentifierProjection(
+          decision.identifiers,
+          decision,
+        ),
+        court: decision.court,
+        courtId: decision.courtId,
+        courtAbbreviation: presentation.courtAbbreviation,
+        courtTier: presentation.courtTier,
+        country: decision.country,
+        language: decision.language,
+        languageGroupKey: decision.languageGroupKey,
+        decisionDate: decision.decisionDate,
+        decisionType: decision.decisionType,
+        citationCount: decision.citationCount,
+        appealReviews: reviews,
+        documentAst,
+        bodySource,
+        extractionWarnings: decision.extractionWarnings,
+        sections,
+        projectionDigest:
+          decision.redactedAt === null ? projectionDigest : null,
+        documentAstSource:
+          decision.redactedAt === null ? documentAstSource : null,
         sourceUrl: decision.sourceUrl,
-      }),
-      documentUrl: decision.documentUrl,
-      metadata,
-      // The publisher's list of the work's languages, served as its own field:
-      // the metadata projection is node-budgeted, and a multilingual record's
-      // manifest is exactly what that budget would cut.
-      sourceLanguages: caseLawSourceLanguagesOf(decision.metadata),
-      // The whole publisher sentence the list and search cut a preview from.
-      // Metadata only, deliberately: the rows read the same sources in SQL
-      // and nothing else, so a reader asking for the rest of a cut line gets
-      // the rest of that line rather than a better text from the document.
-      // The classification never comes back from here — a row draws it as
-      // terms, and terms are not cut.
-      headnote: readWholeDecisionHeadnote(
-        publisherHeadnoteOf({ documentAst: null, metadata: decision.metadata }),
-      ),
-      textFields,
-      createdAt: decision.createdAt,
-      updatedAt: decision.updatedAt,
-      source: {
-        id: source.id,
-        name: source.name,
-        adapterKey: source.adapterKey,
-        // Derived licence bit (never the raw descriptor): AI consumers
-        // must not feed the full text to a model when this is false.
-        allowsDerivedAi: allowsDerivedAi(source.descriptor),
+        // Where this decision's data is freely available, resolved once here:
+        // the reader ends every decision with it, and some courts require the
+        // line, so no surface may be left to work it out for itself.
+        sourceAttributionUrl: decisionSourceAttributionUrl({
+          adapterKey: source.adapterKey,
+          sourceUrl: decision.sourceUrl,
+        }),
+        documentUrl: decision.documentUrl,
+        metadata,
+        // The publisher's list of the work's languages, served as its own field:
+        // the metadata projection is node-budgeted, and a multilingual record's
+        // manifest is exactly what that budget would cut.
+        sourceLanguages: caseLawSourceLanguagesOf(decision.metadata),
+        // The whole publisher sentence the list and search cut a preview from.
+        // Metadata only, deliberately: the rows read the same sources in SQL
+        // and nothing else, so a reader asking for the rest of a cut line gets
+        // the rest of that line rather than a better text from the document.
+        // The classification never comes back from here — a row draws it as
+        // terms, and terms are not cut.
+        headnote: readWholeDecisionHeadnote(
+          publisherHeadnoteOf({
+            documentAst: null,
+            metadata: decision.metadata,
+          }),
+        ),
+        textFields,
+        createdAt: decision.createdAt,
+        updatedAt: decision.updatedAt,
+        source: {
+          id: source.id,
+          name: source.name,
+          adapterKey: source.adapterKey,
+          // Derived licence bit (never the raw descriptor): AI consumers
+          // must not feed the full text to a model when this is false.
+          allowsDerivedAi: allowsDerivedAi(source.descriptor),
+        },
+        judges,
+        citationsFrom: citationsFromPage.items,
+        citationsTo: citationsToPage.items,
+        citationsNextCursor,
+        languageAlternates,
+        caseFile,
+        fulltext,
       },
-      judges,
-      citationsFrom: citationsFromPage.items,
-      citationsTo: citationsToPage.items,
-      citationsNextCursor,
-      languageAlternates,
-      caseFile,
-      fulltext,
-    };
+      bodyPayload,
+    );
   },
 );
 
@@ -1224,6 +1227,32 @@ const resolveReaderDocumentState = async ({
       written satisfies never;
       return panic(`Unhandled text-column presence: ${String(written)}`);
   }
+};
+
+/** Preserve legacy flags while deriving the additive reader-body state. */
+const resolveReadDocumentStates = async ({
+  redacted,
+  hasLegacyReadableDocument,
+  ...input
+}: ResolveDocumentStateInput & {
+  redacted: boolean;
+  hasLegacyReadableDocument: boolean;
+}) => {
+  if (redacted) {
+    return {
+      documentPending: false,
+      documentReadFailed: false,
+      documentUnavailable: false,
+      ...decisionBodyAvailability(DECISION_BODY_UNAVAILABLE_REASON.unavailable),
+    };
+  }
+  return {
+    ...(await resolveDocumentState({
+      ...input,
+      hasReadableDocument: hasLegacyReadableDocument,
+    })),
+    ...(await resolveReaderDocumentState(input)),
+  };
 };
 
 type DocumentState = {

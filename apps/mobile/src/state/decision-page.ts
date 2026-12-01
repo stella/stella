@@ -1,3 +1,6 @@
+import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
+import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
+
 import type { Decision } from "@/state/case-law";
 import { plainTextBlocks, readerBlocks } from "@/state/decision-document";
 import type { ReaderBlock } from "@/state/decision-document";
@@ -16,6 +19,7 @@ export type DecisionPage = {
   readonly ecli: string | null;
   readonly headnote: { readonly label: string; readonly text: string } | null;
   readonly blocks: readonly ReaderBlock[];
+  readonly bodyUnavailable: boolean;
   /** What the reader says when it has no text to show. */
   readonly unavailable: string;
   /** The publisher's own page for the decision, when it is a web address. */
@@ -38,23 +42,48 @@ export const decisionPage = ({
   /** The decision's date as the person's locale writes it, or null. */
   decided: string | null;
   labels: DecisionPageLabels;
-}): DecisionPage => ({
-  caseNumber: decision.caseNumber,
-  details: [decision.court, decision.decisionType, decided].filter(
-    (detail): detail is string => detail !== null && detail !== "",
-  ),
-  ecli: decision.ecli,
-  headnote:
-    decision.headnote === null
-      ? null
-      : { label: labels.headnote, text: decision.headnote },
-  blocks:
-    decision.blocks === null
-      ? plainTextBlocks(decision.fulltext ?? "")
-      : readerBlocks(decision.blocks, decision.sourceUrl),
-  unavailable: labels.textUnavailable,
-  source:
-    decision.sourceUrl === null || !isWebUrl(decision.sourceUrl)
-      ? null
-      : { label: labels.openSource, href: decision.sourceUrl.trim() },
-});
+}): DecisionPage => {
+  const body = decisionBodyContent({
+    ast: decision.documentAst,
+    caseNumberType: decision.caseNumberType,
+    textFields: decision.textFields,
+    fulltext: decision.fulltext,
+  });
+  const existing = readerBlocks(
+    decision.documentAst?.blocks ?? [],
+    decision.sourceUrl,
+  );
+  // Preserve structured paragraphs already rendered on the phone; only an
+  // empty judgment body gains the shared plaintext fallback.
+  let blocks = existing;
+  if (body.content.type === "fulltext") {
+    blocks =
+      decision.documentAst === null
+        ? plainTextBlocks(body.content.text)
+        : [
+            ...existing,
+            ...readerBlocks(
+              buildFulltextParagraphBlocks(body.content.text),
+              decision.sourceUrl,
+            ),
+          ];
+  }
+  return {
+    caseNumber: decision.caseNumber,
+    details: [decision.court, decision.decisionType, decided].filter(
+      (detail): detail is string => detail !== null && detail !== "",
+    ),
+    ecli: decision.ecli,
+    headnote:
+      decision.headnote === null
+        ? null
+        : { label: labels.headnote, text: decision.headnote },
+    blocks,
+    bodyUnavailable: body.content.type === "absent",
+    unavailable: labels.textUnavailable,
+    source:
+      decision.sourceUrl === null || !isWebUrl(decision.sourceUrl)
+        ? null
+        : { label: labels.openSource, href: decision.sourceUrl.trim() },
+  };
+};

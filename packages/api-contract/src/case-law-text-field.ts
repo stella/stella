@@ -28,7 +28,9 @@ export type DecisionBodyUnavailableReason =
 /** Corrected body truth is additive; legacy response flags keep their contract. */
 export const decisionBodyAvailability = (
   bodyUnavailableReason: DecisionBodyUnavailableReason | null,
-): { bodyUnavailableReason?: DecisionBodyUnavailableReason | null } => ({
+): {
+  bodyUnavailableReason?: DecisionBodyUnavailableReason | null | undefined;
+} => ({
   bodyUnavailableReason,
 });
 

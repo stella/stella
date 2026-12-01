@@ -25,7 +25,7 @@ export type ReaderDecision = {
   documentReadFailed: boolean;
   documentUnavailable: boolean;
   /** Older API tasks and cached responses omit this during rollout. */
-  bodyUnavailableReason?: DecisionBodyUnavailableReason | null;
+  bodyUnavailableReason?: DecisionBodyUnavailableReason | null | undefined;
   fulltext: string | null;
   id: string;
   judges: readonly {

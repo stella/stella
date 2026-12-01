@@ -10,6 +10,8 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
+import { locateCitationSpans } from "@stll/legal-ast/citation-passage";
+import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -162,6 +164,14 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
     blocks: [
       {
         type: "paragraph",
+        role: "case-number",
+        id: "host-identity",
+        anchorId: "host-identity",
+        plainText: "1 Cdo 1/2026",
+        inlines: [{ type: "text", text: "1 Cdo 1/2026" }],
+      },
+      {
+        type: "paragraph",
         role: "headnotes",
         id: "host-note",
         anchorId: "p-1",
@@ -202,6 +212,10 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
     observationOrder: 1n,
   });
   const collected = await readApi();
+  const preservedAst = parseDocumentAst(collected.documentAst);
+  expect(preservedAst?.blocks.slice(0, hostAst.blocks.length)).toEqual(
+    hostAst.blocks,
+  );
   const afterFallback = decisionReaderTextPieces(collected);
   expect(placeReaderMarks([saved], afterFallback)).toEqual({
     placed: [saved],
@@ -773,4 +787,225 @@ test("an empty retained snapshot does not attest an empty publisher page", async
   );
   expect(parked).toEqual({ status: "absent" });
   expect(store.requests.length).toBe(beforeParkedRead);
+});
+
+test("already preferred collection keeps every paragraph, anchor and citation offset", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  await fixture.db
+    .insert(caseLawSources)
+    .values(
+      caseLawSourceRow({
+        id: createSafeId<"caseLawSource">(),
+        adapterKey: ADAPTER_KEYS.PL_COURTS,
+      }),
+    )
+    .onConflictDoNothing();
+  const [publisher] = await fixture.db
+    .select({ id: caseLawSources.id })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.PL_COURTS));
+  const source = publisher?.id ?? panic("Missing collection publisher");
+  const identity = {
+    caseNumber: "III CZP 2/2026",
+    court: "Sąd Najwyższy",
+    ecli: null,
+    decisionDate: "2026-01-02",
+    decisionType: "decision",
+  };
+  const note = "Collection 📖 headnote: § 1 applies.";
+  const bodyText = "Judgment 📖 cites 2 Cdo 2/2020.";
+  const collectionAst: DocumentAst = {
+    version: 1,
+    source: {
+      system: "fixture",
+      documentId: "edition",
+      webUrl: "https://example.test/edition",
+      printUrl: "",
+    },
+    metadata: { ...identity, keywords: [], statutes: [] },
+    blocks: [
+      {
+        type: "paragraph",
+        role: "headnotes",
+        id: "collection-note",
+        anchorId: "collection-note",
+        plainText: note,
+        inlines: [{ type: "text", text: note }],
+      },
+      {
+        type: "paragraph",
+        role: "summary",
+        id: "collection-abstract",
+        anchorId: "collection-abstract",
+        plainText: "Collection abstract.",
+        inlines: [{ type: "text", text: "Collection abstract." }],
+      },
+      {
+        type: "paragraph",
+        id: "collection-body",
+        anchorId: "collection-body",
+        plainText: bodyText,
+        inlines: [{ type: "text", text: bodyText }],
+      },
+    ],
+  };
+  await fixture.db.insert(caseLawDecisions).values({
+    id,
+    sourceId: source,
+    sourceDocumentId: "excerpt",
+    ...identity,
+    country: "POL",
+    language: "pl",
+    sourceUrl: "https://example.test/excerpt",
+  });
+  const retain = async (
+    postId: string,
+    documentPart: CollectionDocumentPart,
+  ) => {
+    const encoded = encodeCollectionDocumentBody({
+      text: collectionAst.blocks.map(({ plainText }) => plainText).join("\n\n"),
+      sections: [],
+      ast: collectionAst,
+    });
+    if (Result.isError(encoded)) {
+      panic("Expected a collection snapshot");
+    }
+    const hash = sha256Hex(encoded.value);
+    const bodyKey = rawDocumentPayloadKey(
+      { family: RAW_SOURCE_FAMILY.CASE_LAW, sourceId: source, documentId: id },
+      hash,
+    );
+    store.put(
+      envBase.S3_BUCKET,
+      bodyKey,
+      encoded.value,
+      COLLECTION_DOCUMENT_BODY_CONTENT_TYPE,
+    );
+    await fixture.db.insert(caseLawHeldDecisionAttachments).values({
+      sourceId: source,
+      sourceDocumentId: postId,
+      hostDecisionId: id,
+      matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+      matchEvidence: {
+        status: "matched",
+        basis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+        ecliDiscrepancy: null,
+      },
+      documentPart,
+      documentBodyS3Key: bodyKey,
+      documentBodySha256: hash,
+      sourceHash: hash,
+      sourceUrl: `https://example.test/${postId}`,
+      observedAt: new Date(observedAt),
+      observationOrder: 1n,
+    });
+  };
+  await retain("excerpt", {
+    extent: "unclassified",
+    legalSentence: null,
+    keywords: [],
+  });
+  await retain("edition", {
+    extent: "complete",
+    legalSentence: null,
+    keywords: [],
+  });
+  const baseline = await readPublic(
+    async (tx) =>
+      await readCollectionBody({
+        tx,
+        decisionId: id,
+        identity: { ...identity, ecli: undefined },
+      }),
+  );
+  if (baseline.status !== "present") {
+    panic("Expected the pre-existing preferred collection");
+  }
+  const baselineAst = parseDocumentAst(baseline.documentAst);
+  if (baselineAst === null) {
+    panic("Expected structured collection paragraphs");
+  }
+  const bodyBlock =
+    baselineAst.blocks.find(({ plainText }) => plainText === bodyText) ??
+    panic("Missing collection body");
+  const hostNote = {
+    type: "paragraph" as const,
+    role: "headnotes" as const,
+    id: bodyBlock.id,
+    anchorId: bodyBlock.anchorId,
+    plainText: "Different host headnote.",
+    inlines: [{ type: "text" as const, text: "Different host headnote." }],
+  };
+  for (const hostAst of [
+    null,
+    { ...collectionAst, blocks: [hostNote] },
+    {
+      ...collectionAst,
+      blocks: [
+        hostNote,
+        {
+          ...bodyBlock,
+          id: "host-body",
+          anchorId: "host-body",
+          plainText: "Existing host body.",
+          inlines: [{ type: "text" as const, text: "Existing host body." }],
+        },
+      ],
+    },
+  ]) {
+    await fixture.db
+      .update(caseLawDecisions)
+      .set({
+        documentAst: hostAst,
+        metadata: {
+          legalSentence: "Host field headnote.",
+          abstract: "Host field abstract.",
+        },
+      })
+      .where(eq(caseLawDecisions.id, id));
+    const actual = await readApi(id);
+    expect(actual.bodySource).toMatchObject({
+      textSource: "collection",
+      extent: "complete",
+    });
+    const expectedPieces = decisionReaderTextPieces({
+      ...actual,
+      documentAst: baseline.documentAst,
+      fulltext: baseline.fulltext,
+    });
+    const actualPieces = decisionReaderTextPieces(actual);
+    expect(actualPieces).toEqual(expectedPieces);
+    const notePiece =
+      expectedPieces.find(({ text }) => text === note) ??
+      panic("Missing collection headnote");
+    const saved = Object.freeze({
+      blockAnchorId: notePiece.anchorId,
+      startOffset: note.indexOf("§ 1"),
+      endOffset: note.indexOf("§ 1") + 3,
+      quote: "§ 1",
+      quotePrefix: note.slice(0, note.indexOf("§ 1")),
+      quoteSuffix: note.slice(note.indexOf("§ 1") + 3),
+    });
+    expect(placeReaderMarks([saved], actualPieces)).toEqual({
+      placed: [saved],
+      orphaned: [],
+    });
+    const actualAst =
+      parseDocumentAst(actual.documentAst) ??
+      panic("Missing returned collection");
+    const citationText = "2 Cdo 2/2020";
+    const citations = [{ citationText }];
+    const expectedSpans = locateCitationSpans({
+      blocks: baselineAst.blocks,
+      citations,
+    });
+    const actualSpans = locateCitationSpans({
+      blocks: actualAst.blocks,
+      citations,
+    });
+    expect(actualSpans).toEqual(expectedSpans);
+    const span =
+      actualSpans[bodyBlock.id]?.[0] ?? panic("Missing citation occurrence");
+    expect(bodyText.slice(span.start, span.end)).toBe(citationText);
+  }
 });

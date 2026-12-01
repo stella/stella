@@ -7,15 +7,14 @@ import {
   APP_READER_TEXT,
   type AppReaderText,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
-import {
-  decisionBodyContent,
-  decisionDrawnBlocks,
-} from "@stll/decision-reader/reader-text-pieces.logic";
+import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
+import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
 import { locateCitationSpans } from "@stll/legal-ast/citation-passage";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { projectionPieces } from "@stll/legal-ast/projection-digest";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 
+import { resolvedDecisionBodyOf } from "@/api/handlers/case-law/decisions/body-payload";
 import { listDecisionProvisionsHandler } from "@/api/handlers/case-law/provisions/list-for-decision";
 import { attachDecisionProvisionPreviews } from "@/api/handlers/case-law/provisions/previews-for-decision";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -210,13 +209,16 @@ export const readDecisionReaderSource = defineWindowedRead(
         if (!("caseNumber" in decision)) {
           return null;
         }
-        let ast = parseCachedDecisionAst(decision.documentAst);
-        const body = decisionBodyContent({
-          ast,
-          caseNumberType: decision.caseNumberType,
-          textFields: decision.textFields,
-          fulltext: decision.fulltext,
-        });
+        const resolved = resolvedDecisionBodyOf(decision);
+        let ast = resolved?.ast ?? parseCachedDecisionAst(decision.documentAst);
+        const body =
+          resolved?.projection ??
+          decisionBodyContent({
+            ast,
+            caseNumberType: decision.caseNumberType,
+            textFields: decision.textFields,
+            fulltext: decision.fulltext,
+          });
         // Keep publisher anchors and the same fulltext:N body anchors as the
         // human reader when structured content contains only top matter.
         if (body.content.type === "fulltext") {
@@ -239,7 +241,13 @@ export const readDecisionReaderSource = defineWindowedRead(
             },
             blocks: [],
           };
-          ast = { ...template, blocks: decisionDrawnBlocks(body) };
+          ast = {
+            ...template,
+            blocks: [
+              ...(ast?.blocks ?? []),
+              ...buildFulltextParagraphBlocks(body.content.text),
+            ],
+          };
         }
         const hostTextAccess = readerTextAccess({
           allowsDerivedAi: decisionBodyAllowsDerivedAi(decision),
