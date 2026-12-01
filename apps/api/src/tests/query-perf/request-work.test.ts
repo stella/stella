@@ -739,6 +739,7 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
                 resetCaseLawSearchAnswersForTesting();
                 // db-await-in-loop: requests run one at a time, so each read is the request's own.
                 await measureRequestWork({
+                  label: measuringKey,
                   database: measuring,
                   processDatabase,
                   onRead: noteUnstaged("read"),

@@ -155,7 +155,7 @@ type ScoreRunOptions = {
 /** One case: its first page when it is a deep one, then the measured call. */
 const scoreCase = async (
   { database, processDatabase, engine }: ScoreRunOptions,
-  { args, firstPageLimit, answers, top1 }: SearchScoreCase,
+  { key, args, firstPageLimit, answers, top1 }: SearchScoreCase,
 ): Promise<SearchScoreMeasurement> => {
   const seen: string[] = [];
   let measuredArgs = args;
@@ -163,6 +163,7 @@ const scoreCase = async (
   if (firstPageLimit !== null) {
     resetCaseLawSearchAnswersForTesting();
     const first = await measureRequestWork({
+      label: `${key} first page`,
       database,
       processDatabase,
       run: async (caseLawDb) => await readPage(args, caseLawDb),
@@ -181,6 +182,7 @@ const scoreCase = async (
     const work = unreachable
       ? null
       : await measureRequestWork({
+          label: key,
           database,
           processDatabase,
           run: async (caseLawDb) => await readPage(measuredArgs, caseLawDb),
