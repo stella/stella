@@ -2357,7 +2357,7 @@ const installPgliteCaseLawCalendarCounts = async (
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261201090000_case_law_calendar_counts",
+      "20261201195600_case_law_calendar_counts",
       "migration.sql",
     ),
   ).filter((statement) => {
