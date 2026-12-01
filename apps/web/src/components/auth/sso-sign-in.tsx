@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { SSO_PROVIDER_START_REFUSED_CODE } from "@stll/api-contract/sso";
 import type { PublicSsoProviderOption } from "@stll/api-contract/sso";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -35,6 +36,12 @@ import {
 type SsoLaunchOptions = {
   provider: PublicSsoProviderOption;
   loginHint?: string | undefined;
+  /**
+   * The page starts the sign-in on its own because the identity provider
+   * started it. The API admits that only in the browser its assertion
+   * consumer sent here; anywhere else the provider's button stays, silently.
+   */
+  providerStart?: boolean | undefined;
 };
 
 /**
@@ -47,12 +54,26 @@ export const useSsoLaunch = (redirectTo: string) => {
   const [pendingProviderId, setPendingProviderId] = useState<string | null>(
     null,
   );
-  const launch = async ({ provider, loginHint }: SsoLaunchOptions) => {
+  const launch = async ({
+    provider,
+    loginHint,
+    providerStart,
+  }: SsoLaunchOptions) => {
     setPendingProviderId(provider.providerId);
-    const url = await startSsoSignIn({ provider, redirectTo, loginHint });
+    const url = await startSsoSignIn({
+      provider,
+      redirectTo,
+      loginHint,
+      providerStart,
+    });
     if (url.isErr()) {
       setPendingProviderId(null);
-      notifyUserError(url.error, t("auth.sso.launchFailed"));
+      if (
+        providerStart !== true ||
+        url.error.code !== SSO_PROVIDER_START_REFUSED_CODE
+      ) {
+        notifyUserError(url.error, t("auth.sso.launchFailed"));
+      }
       return;
     }
     window.location.assign(url.value);

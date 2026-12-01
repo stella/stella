@@ -922,7 +922,7 @@
           "createAppRail": "Create the app in Entra",
           "createAppTitle": "Create an app for stella in Entra",
           "entityIdNote": "Replace any default value",
-          "signOnNote": "For the tile in Microsoft My Apps",
+          "signOnNote": "Can be left empty: the tile in Microsoft My Apps works either way",
           "spValuesIntro": "In Entra, click <b>Edit</b> under <b>Basic SAML Configuration</b> and enter these values. Leave the other fields empty.",
           "spValuesRail": "Copy values into Entra",
           "spValuesTitle": "Copy the stella values into Entra"
