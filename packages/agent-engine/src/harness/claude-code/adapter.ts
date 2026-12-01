@@ -134,6 +134,8 @@ const CLAUDE_CODE_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   // No tools and no server, answering through `--json-schema`'s structured
   // output tool (`startCompletion`).
   completion: true,
+  // A completion's images and PDFs open its user message as content blocks.
+  completion_attachments: true,
 };
 
 /** Claude reads images and PDFs as model input. */
@@ -1470,7 +1472,10 @@ const startCompletion = async (
   session.promptWritten(uuid);
   client.send({
     type: "user",
-    message: { role: "user", content: prompt.value },
+    message: {
+      role: "user",
+      content: userContent(input.inputFiles, prompt.value),
+    },
     parent_tool_use_id: null,
     session_id: sessionId,
     uuid,
