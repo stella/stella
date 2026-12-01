@@ -161,18 +161,18 @@
   },
   {
     "id": "GET /v1/case/browse/calendar country value 0",
-    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. On identical code its 2N reading takes one of two values, 23 pages apart (4519 in run 46592924812, 4542 in run 46611892710; the court hit case read them the other way round), so the ceiling is the higher one. The entry leaves with the calendar counts (#9889).",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. On identical code its 2N reading moves in steps of 23 pages (4519 and 4542 in runs 46592924812 and 46611892710, 4565 in run 46626427393), so the ceiling is the highest reading plus one step. The calendar counts (#9889) delete this entry.",
     "ceiling": {
       "pagesAtN": 1548,
-      "pagesAt2N": 4542
+      "pagesAt2N": 4588
     }
   },
   {
     "id": "GET /v1/case/browse/calendar court hit",
-    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it.",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. On identical code its 2N reading moves in steps of 23 pages (4519 and 4542 in runs 46592924812 and 46611892710, 4565 in run 46626427393), so the ceiling is the highest reading plus one step. The calendar counts (#9889) delete this entry.",
     "ceiling": {
       "pagesAtN": 1548,
-      "pagesAt2N": 4542
+      "pagesAt2N": 4588
     }
   },
   {
