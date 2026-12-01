@@ -27,6 +27,7 @@ const measurement = (
     engineRequestedHits: 300,
     engineMaxStartOffset: 0,
     engineOrLeaves: 20,
+    engineDepth: 3,
     ...overrides.work,
   },
   quality: {

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { spyOn } from "bun:test";
 
+import { caseLawSearchPhrasingInContext } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 
 import {
@@ -51,9 +52,47 @@ type SearchScoreEngineCall = {
   /** Disjunctions in the query: its `OR` operators, each one leaf more. */
   orLeaves: number;
   aggregations: number;
+  /**
+   * How many engine round trips the call waited through before this one
+   * started, plus one: one more than the deepest call it could have waited
+   * on (see `engineChains`).
+   */
+  depth: number;
 };
 
 const orLeavesOf = (text: string) => (text.match(/\bOR\b/gu) ?? []).length;
+
+/**
+ * The waits between engine calls, per phrasing. A call can only have waited
+ * on one that settled before it started, in its own phrasing or outside any
+ * (the call's own reads before and after its phrasings); a call's phrasings
+ * run beside each other, so one never waits on another's calls. The fake
+ * answers within microtasks, so a call started before a database read has
+ * settled before the read answers, and the depth is the same on every run.
+ */
+const createEngineChains = () => {
+  const settled = new Map<number | "call", number[]>();
+  return {
+    start: () => {
+      const phrasing = caseLawSearchPhrasingInContext();
+      const waitedOn =
+        phrasing === undefined
+          ? [...settled.values()].flat()
+          : [...(settled.get("call") ?? []), ...(settled.get(phrasing) ?? [])];
+      const depth = 1 + Math.max(0, ...waitedOn);
+      const key = phrasing ?? "call";
+      return {
+        depth,
+        settle: () => {
+          settled.set(key, [...(settled.get(key) ?? []), depth]);
+        },
+      };
+    },
+    clear: () => {
+      settled.clear();
+    },
+  };
+};
 
 /**
  * The engine for the scorecard: answers each query with the decisions whose
@@ -63,19 +102,22 @@ const orLeavesOf = (text: string) => (text.match(/\bOR\b/gu) ?? []).length;
 export const installSearchScoreEngine = () => {
   const engine = getCorpusIndexClient(REQUEST_WORK_MANIFEST.cluster);
   const calls: SearchScoreEngineCall[] = [];
+  const chains = createEngineChains();
   const spies = [
     spyOn(engine, "scoredSearch").mockImplementation(
       async ({ query, from, size }) => {
         const text = textOf(query);
         const answers = answersTo(text);
+        const chain = chains.start();
         calls.push({
           method: "scoredSearch",
           requestedHits: size,
           startOffset: from,
           orLeaves: orLeavesOf(text),
           aggregations: 0,
+          depth: chain.depth,
         });
-        return await Promise.resolve(
+        const answer = await Promise.resolve(
           Result.ok({
             numHits: answers.length,
             hits: answers.slice(from, from + size).map((hit, rank) => ({
@@ -84,21 +126,25 @@ export const installSearchScoreEngine = () => {
             })),
           }),
         );
+        chain.settle();
+        return answer;
       },
     ),
     spyOn(engine, "search").mockImplementation(
       async ({ query, maxHits, startOffset, snippetFields }) => {
         const answers = answersTo(query);
         const from = startOffset ?? 0;
+        const chain = chains.start();
         calls.push({
           method: "search",
           requestedHits: maxHits,
           startOffset: from,
           orLeaves: orLeavesOf(query),
           aggregations: 0,
+          depth: chain.depth,
         });
         const hits = answers.slice(from, from + maxHits);
-        return await Promise.resolve(
+        const answer = await Promise.resolve(
           Result.ok({
             numHits: answers.length,
             hits: hits.map(requestWorkHitFields),
@@ -108,24 +154,33 @@ export const installSearchScoreEngine = () => {
                 : hits.map(() => ({ text: ["<b>planted</b> answer"] })),
           }),
         );
+        chain.settle();
+        return answer;
       },
     ),
     spyOn(engine, "aggregate").mockImplementation(async ({ query, aggs }) => {
+      const chain = chains.start();
       calls.push({
         method: "aggregate",
         requestedHits: 0,
         startOffset: 0,
         orLeaves: orLeavesOf(query),
         aggregations: Object.keys(aggs).length,
+        depth: chain.depth,
       });
-      return await Promise.resolve(
+      const answer = await Promise.resolve(
         Result.ok(requestWorkAggregations(Object.keys(aggs))),
       );
+      chain.settle();
+      return answer;
     }),
   ];
   return {
     /** The calls made since the last take, which it clears. */
-    take: (): SearchScoreEngineCall[] => calls.splice(0),
+    take: (): SearchScoreEngineCall[] => {
+      chains.clear();
+      return calls.splice(0);
+    },
     restore: () => {
       for (const spy of spies) {
         spy.mockRestore();
@@ -141,6 +196,8 @@ export type SearchScoreEngineWork = {
   engineRequestedHits: number;
   engineMaxStartOffset: number;
   engineOrLeaves: number;
+  /** The longest chain of engine round trips one waited on the next. */
+  engineDepth: number;
 };
 
 /** One call's engine work, as the scorecard compares it. */
@@ -163,4 +220,5 @@ export const searchScoreEngineWork = (
     ...calls.map(({ startOffset }) => startOffset),
   ),
   engineOrLeaves: calls.reduce((total, { orLeaves }) => total + orLeaves, 0),
+  engineDepth: Math.max(0, ...calls.map(({ depth }) => depth)),
 });
