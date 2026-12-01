@@ -11,6 +11,7 @@ import {
   COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION,
   COLLECTION_OBSERVATION_COLUMN_GRANTS_BY_RELATION,
   COLLECTION_PART_COLUMN_GRANTS_BY_RELATION,
+  PROVISION_BINDING_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
   publicLawColumnPairs,
 } from "@/api/lib/public-law-relations";
@@ -30,6 +31,18 @@ const VALID_PERMISSIONS = {
 } as const satisfies PublicLawDatabaseRolePermissions;
 
 describe("external public-law database boundary", () => {
+  test("permits binding evidence grants without requiring them before rollout", () => {
+    const future = publicLawColumnPairs(
+      PROVISION_BINDING_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
+    );
+    const allowed = publicLawColumnPairs(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION);
+    expect(future.length).toBeGreaterThan(0);
+    for (const pair of future) {
+      expect(pair.grant).toBe("permitted");
+      expect(allowed).toContainEqual(pair);
+    }
+  });
+
   test("permits every typed collection-part column without exposing attachment metadata", () => {
     const future = publicLawColumnPairs(
       COLLECTION_PART_COLUMN_GRANTS_BY_RELATION,

@@ -178,6 +178,19 @@ export const CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION = {
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
+/**
+ * Permit binding evidence grants before the follow-up migration and reader.
+ * Deploy this expansion release before granting these columns.
+ */
+export const PROVISION_BINDING_EVIDENCE_COLUMN_GRANTS_BY_RELATION = {
+  case_law_provision_citations: {
+    binding_evidence_piece_id: "permitted",
+    binding_evidence_start: "permitted",
+    binding_evidence_end: "permitted",
+    binding_evidence_text: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
 const PROVISION_LINK_STATUS_GRANT = "permitted";
 
 /** Columns the provision link status capability requires after its grants land. */
@@ -554,6 +567,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     work_source: "required",
     confidence: "required",
     ...PROVISION_LINK_STATUS_COLUMN_GRANTS_BY_RELATION.case_law_provision_citations,
+    ...PROVISION_BINDING_EVIDENCE_COLUMN_GRANTS_BY_RELATION.case_law_provision_citations,
   },
   case_law_provision_extraction_revisions: {
     ...PROVISION_LINK_STATUS_COLUMN_GRANTS_BY_RELATION.case_law_provision_extraction_revisions,
