@@ -791,12 +791,12 @@ const MONTH_NUMBERS = new Map<string, number>(
   HUNGARIAN_MONTHS.map((name, index) => [name, index + 1]),
 );
 
-// The words év/évi (year) and hó (month) are optional parts of the
+// The words év/évi (year) and hó/hónap (month) are optional parts of the
 // publisher's date formula, in both document eras.
-const DATE_SOURCE = String.raw`(?<year>\d{4})\.\s*(?:évi?\s+)?(?:(?<monthName>${MONTH_NAMES})\s*(?:hó\s+)?|(?<monthNumber>\d{1,2})\.\s*)(?<day>\d{1,2})(?:\.|-(?:án|én))`;
+const DATE_SOURCE = String.raw`(?<year>\d{4})\.\s*(?:évi?\s+)?(?:(?<monthName>${MONTH_NAMES})\s*(?:hó(?:nap)?\s+)?|(?<monthNumber>\d{1,2})\.\s*)(?<day>\d{1,2})(?:\.|-(?:án|én))`;
 const HU_DATE = new RegExp(String.raw`(?<!\d)${DATE_SOURCE}`, "iu");
 const DATE_ONLY = new RegExp(
-  String.raw`^${DATE_SOURCE}(?:\s*napján\.?)?$`,
+  String.raw`^${DATE_SOURCE}(?:\s*napján\.?)?,?$`,
   "iu",
 );
 
@@ -832,7 +832,7 @@ export const huDecisionDateFrom = (line: string): string | undefined => {
  * Requiring the visual line to end here excludes dates inside running text.
  */
 const CLOSING_LINE = new RegExp(
-  String.raw`^(?:[\p{L}\d()\-\s]{0,40},|helység neve)\s*${DATE_SOURCE}(?:\s*napján\.?)?$`,
+  String.raw`^(?:[\p{L}\d()\-\s]{0,40},|[.…]{2,40},|helység neve)\s*${DATE_SOURCE}(?:\s*napján\.?)?,?$`,
   "iu",
 );
 

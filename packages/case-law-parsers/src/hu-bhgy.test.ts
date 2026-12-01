@@ -406,6 +406,42 @@ const HUNGARIAN_CLOSING_SHAPES = [
       `${"\u00a0".repeat(7)} Budapest, ${year}. ${monthName} ${day}. `,
   },
   {
+    name: "redacted place",
+    render: ({
+      year,
+      monthName,
+      day,
+    }: ReturnType<typeof spelledHungarianDate>) =>
+      `..., ${year}. ${monthName} ${day}.`,
+  },
+  {
+    name: "ellipsis-redacted place",
+    render: ({
+      year,
+      monthName,
+      day,
+    }: ReturnType<typeof spelledHungarianDate>) =>
+      `………., ${year}. ${monthName} ${day}.`,
+  },
+  {
+    name: "long month marker",
+    render: ({
+      year,
+      monthName,
+      day,
+    }: ReturnType<typeof spelledHungarianDate>) =>
+      `Budapest, ${year}. évi ${monthName} hónap ${day}. napján.`,
+  },
+  {
+    name: "trailing comma",
+    render: ({
+      year,
+      monthName,
+      day,
+    }: ReturnType<typeof spelledHungarianDate>) =>
+      `Budapest, ${year}. ${monthName} hó ${day}. napján,`,
+  },
+  {
     name: "bare date with an inflected day",
     render: ({
       year,
@@ -468,6 +504,12 @@ describe("Hungarian closing date shapes", () => {
       "Budapest, elektronikus dátumbélyegző szerint",
     ],
     ["empty date placeholder", "Dátum"],
+    ["redacted place without a date", "..., dátum"],
+    [
+      "running reference after a redacted place",
+      "..., 2024. június 13. napján kelt ítélet",
+    ],
+
     ["case summary citation", "(Kúria Kfv.IV.38.001/2020.)"],
     ["administrative attachment date", "helység1. 2024. 03.25."],
   ])("%s states no court decision date", (_name, line) => {
