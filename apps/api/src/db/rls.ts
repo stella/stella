@@ -257,13 +257,23 @@ const chatThreadShareCheck = (
     )
 )`;
 
+// The matters the owner pinned to the thread. A reader the thread is shared
+// with must be able to open every one of them too: the thread names them in
+// its settings, so a pin to a matter the reader cannot open would hand them
+// that matter's id.
+const chatThreadPinnedScopeCheck = sql`(
+  cardinality(context_matter_ids) = 0
+  OR ${workspaceArrayCheck(sql`context_matter_ids`)}
+)`;
+
 // Reading a thread: its owner, a named participant, or anyone who can open
 // its matter when it is shared with the matter. Each reader is held to the
 // same organization, matter and embedded-data scope under their own access,
-// so a participant who cannot open a contributing matter does not see the
-// thread. Every write stays owner-only (`chatThreadScopeCheck`).
+// and a reader through a share also to every pinned matter, so a participant
+// who cannot open a matter the thread names does not see the thread. Every
+// write stays owner-only (`chatThreadScopeCheck`).
 const chatThreadReadCheck = sql`(
-  (${userCheck} OR ${chatThreadShareCheck(sql`chat_threads.id`, sql`chat_threads.workspace_id`)}) AND
+  (${userCheck} OR (${chatThreadShareCheck(sql`chat_threads.id`, sql`chat_threads.workspace_id`)} AND ${chatThreadPinnedScopeCheck})) AND
   ${organizationCheck} AND
   (workspace_id IS NULL OR ${workspaceCheck}) AND
   ${chatThreadDataScopeCheck}

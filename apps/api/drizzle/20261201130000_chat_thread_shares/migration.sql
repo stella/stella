@@ -112,17 +112,41 @@ BEFORE INSERT OR UPDATE OF "thread_id", "organization_id", "target_kind", "user_
 ON "chat_thread_shares"
 FOR EACH ROW EXECUTE FUNCTION public.enforce_chat_thread_share_inviter();--> statement-breakpoint
 
--- stella-migration-safety: reviewed alter-policy - a thread becomes readable to a member named by one of its shares, or, when it is shared with its matter, to whoever passes the workspace check for that matter; the organization, matter and embedded-data checks still apply under each reader's own access, and chat_thread_insert, chat_thread_update and chat_thread_delete stay owner-only.
+-- stella-migration-safety: reviewed alter-policy - a thread becomes readable to a member named by one of its shares, or, when it is shared with its matter, to whoever passes the workspace check for that matter; such a reader must also reach every pinned matter; the organization, matter and embedded-data checks still apply under each reader's own access, and chat_thread_insert, chat_thread_update and chat_thread_delete stay owner-only.
 ALTER POLICY "chat_thread_select" ON "chat_threads" USING ((
   (user_id = (SELECT current_setting('app.user_id', true))
-    OR EXISTS (
-      SELECT 1 FROM chat_thread_shares cts
-      WHERE cts.thread_id = chat_threads.id
-        AND cts.organization_id = (SELECT current_setting('app.organization_id', true))
-        AND (
-          (cts.target_kind = 'member' AND cts.user_id = (SELECT current_setting('app.user_id', true)))
-          OR (cts.target_kind = 'matter' AND cts.workspace_id = chat_threads.workspace_id)
+    OR (
+      EXISTS (
+        SELECT 1 FROM chat_thread_shares cts
+        WHERE cts.thread_id = chat_threads.id
+          AND cts.organization_id = (SELECT current_setting('app.organization_id', true))
+          AND (
+            (cts.target_kind = 'member' AND cts.user_id = (SELECT current_setting('app.user_id', true)))
+            OR (cts.target_kind = 'matter' AND cts.workspace_id = chat_threads.workspace_id)
+          )
+      )
+      AND (
+        cardinality(context_matter_ids) = 0
+        OR NOT EXISTS (
+          SELECT 1
+          FROM pg_catalog.unnest(context_matter_ids) AS scoped_workspace(workspace_id)
+          WHERE scoped_workspace.workspace_id IS NULL
+            OR NOT (
+              scoped_workspace.workspace_id = ANY(
+                COALESCE(
+                  NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[],
+                  ARRAY[]::uuid[]
+                )
+              )
+              OR EXISTS (
+                SELECT 1
+                FROM public.stella_authorized_workspaces aw
+                WHERE aw.authorized_workspace_id = scoped_workspace.workspace_id
+                  AND aw.workspace_status <> 'deleting'
+              )
+            )
         )
+      )
     ))
   AND organization_id = (SELECT current_setting('app.organization_id', true))
   AND (

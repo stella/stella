@@ -49,6 +49,8 @@ type ChatThreadShareEvent =
 type OwnedThread = {
   workspaceId: SafeId<"workspace"> | null;
   dataWorkspaceIds: SafeId<"workspace">[];
+  /** Matters the owner pinned; a reader through a share must reach them. */
+  contextMatterIds: SafeId<"workspace">[];
 };
 
 type ThreadOwnerScope = {
@@ -83,6 +85,7 @@ export const readOwnedThreadOnTx = async ({
       .select({
         workspaceId: chatThreads.workspaceId,
         dataWorkspaceIds: chatThreads.dataWorkspaceIds,
+        contextMatterIds: chatThreads.contextMatterIds,
         ...chatThreadAccessColumns(reader),
       })
       .from(chatThreads)
@@ -100,6 +103,7 @@ export const readOwnedThreadOnTx = async ({
   return {
     workspaceId: thread.workspaceId,
     dataWorkspaceIds: thread.dataWorkspaceIds,
+    contextMatterIds: thread.contextMatterIds,
   };
 };
 

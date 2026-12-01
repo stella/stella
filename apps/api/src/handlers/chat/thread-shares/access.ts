@@ -58,13 +58,26 @@ const effectiveShareRole = (reader: ChatThreadReader) =>
     .where(coveringShares(reader))
     .limit(1);
 
+/**
+ * A reader through a share reaches every matter the owner pinned, so the
+ * thread's settings name no matter that reader cannot open.
+ */
+const readerReachesPinnedMatters = sql`NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.unnest(${chatThreads.contextMatterIds}) AS pinned(workspace_id)
+  WHERE pinned.workspace_id NOT IN (${authorizedWorkspaceIdSubquery()})
+)`;
+
 const coveredByShare = (reader: ChatThreadReader) =>
-  exists(
-    new QueryBuilder()
-      .select({ one: sql`1` })
-      .from(chatThreadShares)
-      .where(coveringShares(reader)),
-  );
+  and(
+    exists(
+      new QueryBuilder()
+        .select({ one: sql`1` })
+        .from(chatThreadShares)
+        .where(coveringShares(reader)),
+    ),
+    readerReachesPinnedMatters,
+  ) ?? sql`false`;
 
 /**
  * Threads of the organization the reader owns or a share covers them for.
@@ -122,6 +135,5 @@ export const ownerOnlyChatThreadError = () =>
   new HandlerError({
     status: 403,
     code: CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly,
-    message:
-      "Only the person who owns this chat can do this. Ask them, or leave the chat.",
+    message: "Only the person who owns this chat can do this.",
   });
