@@ -130,6 +130,8 @@ const CLAUDE_CODE_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   // `--fork-session --resume-session-at` copies the session through one
   // transcript entry into a new session.
   fork: true,
+  // Completion runs are not wired to this harness yet.
+  completion: false,
 };
 
 /** Claude reads images and PDFs as model input. */

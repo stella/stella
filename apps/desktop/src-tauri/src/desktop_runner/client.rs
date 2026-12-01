@@ -43,8 +43,8 @@ use crate::device_proof::DeviceKey;
 use crate::runner_protocol::{
   ActiveRun, CloseCode, DESKTOP_ID_HEADER, DesktopMessage, HELLO_TIMEOUT,
   HarnessReport, HarnessStatus, Hello, LinkedFolderReport, LinkedFoldersStatus,
-  MAX_FRAME_BYTES, PATH, PING_INTERVAL, POLICY_VIOLATION_CODE, PROTOCOL, RunRef,
-  RunRejected, ServerMessage, SiteGrantsRevision, Welcome,
+  MAX_FRAME_BYTES, PATH, PING_INTERVAL, POLICY_VIOLATION_CODE, PROTOCOL, RejectReason,
+  RunRef, RunRejected, RunStartCommand, ServerMessage, SiteGrantsRevision, Welcome,
 };
 
 /// How long a connection waits for the first probes before its hello.
@@ -770,7 +770,16 @@ impl Runner {
     message: ServerMessage,
   ) -> Result<(), ()> {
     match message {
-      ServerMessage::RunStart(start) => {
+      // This desktop reports no harness able to answer a completion run, so
+      // the API sends none; one that arrives anyway is refused.
+      ServerMessage::RunStart(RunStartCommand::Completion(start)) => {
+        let answer = DesktopMessage::RunRejected(RunRejected {
+          run_id: start.run_id,
+          reason: RejectReason::HarnessUnsupported,
+        });
+        send(socket, &answer).await
+      }
+      ServerMessage::RunStart(RunStartCommand::Chat(start)) => {
         let run_id = start.run_id.clone();
         let decision = match self.journal.get(&run_id) {
           // Answered before (maybe before a restart): answer the same again.

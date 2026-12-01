@@ -135,6 +135,8 @@ const CODEX_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   steer: true,
   // `thread/fork` with `lastTurnId` copies the thread through one turn.
   fork: true,
+  // Completion runs are not wired to this harness yet.
+  completion: false,
 };
 
 /** Codex takes images as input; a PDF stays a path the agent opens. */
