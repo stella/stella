@@ -2046,7 +2046,7 @@ test("detail capture is unchecked in welcome and recording starts without enabli
     page,
     snapshot: { ...SNAPSHOT, recordingStatus: "off" },
   });
-  const details = page.getByRole("switch", {
+  const details = page.getByRole("checkbox", {
     name: enMessages.activity.captureDetails,
   });
   await expect(details).not.toBeChecked();
@@ -2071,7 +2071,7 @@ test("detail capture changes only on explicit choice in the welcome", async ({
     page,
     snapshot: { ...SNAPSHOT, recordingStatus: "off" },
   });
-  const details = page.getByRole("switch", {
+  const details = page.getByRole("checkbox", {
     name: enMessages.activity.captureDetails,
   });
   await details.check();
