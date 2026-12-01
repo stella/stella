@@ -2,6 +2,10 @@ import { toolDefinition } from "@tanstack/ai";
 import * as v from "valibot";
 
 import { createDocumentInputSchema } from "@stll/api-contract/chat-create-document";
+import {
+  DRAFT_VERIFICATION_OUTPUT_KEY,
+  draftVerificationSchema,
+} from "@stll/api-contract/chat-draft-verification";
 
 import { CREATE_DOCUMENT_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
@@ -71,6 +75,9 @@ const createDocumentToolOutputSchema = v.union([
     destination: v.literal("draft"),
     fileName: v.string(),
     ...compilerReportProperties,
+    // Set by the server's check of the draft against the turn's reads
+    // (`draft-verification.ts`); absent on drafts stored before it ran.
+    [DRAFT_VERIFICATION_OUTPUT_KEY]: v.optional(draftVerificationSchema),
   }),
   v.strictObject({
     success: v.literal(true),
@@ -147,8 +154,15 @@ export const createCreateDocumentTool = () =>
       "the parties clause does. A ready draft is a checkpoint: fix what the " +
       "check finds by calling again with the complete revised source, which " +
       "replaces the draft.\n\n" +
+      "VERIFICATION: stella checks a draft against what this turn read and " +
+      "adds `verification` to the result. `revised`: before answering, call " +
+      "this tool once more with the complete source, fixing every `fixable` " +
+      "finding. `needs_user` findings are the only problems your answer " +
+      "reports, briefly. `failed`: present the draft and say in one sentence " +
+      "that the automatic check did not run. `passed` and `not_applicable` " +
+      "need nothing.\n\n" +
       "PLACEHOLDERS: wrap unknown values in `[[ ]]` — the compiler highlights them in yellow so the user can spot and fill them. Example: `Buyer shall pay [[purchase price]] on or before [[closing date]].` Briefly tell the user in your reply which placeholders you left.\n\n" +
-      "@signatures: one block at the end, key:value lines per party. Keys: `party` (legal name), `by` (signing person, alias `name`), `title` (role). Use the document-language alias for the keys — e.g. `party / strana / partei / partie / parte / fél`. Each `party:` line opens a new party block; omit `by` and `title` to leave a blank line for hand-fill. The compiler renders one column per party (party name bolded, signing space, rule, then your `by:` / `title:` values raw) — no compiler-added captions. If you want labels like 'Datum:' or 'Podpis', write them inline in the source above the @signatures block (with @paragraph), in the document's language.",
+      "@signatures: one block at the end, key:value lines per party. Keys: `party` (legal name), `by` (a person signing, alias `name`), `title` (that person's role). Use the document-language alias for the keys — e.g. `party / strana / partei / partie / parte / fél`. Each `party:` line opens a party; name each party once. When several people sign for one party (two board members, two attorneys), write a `by:` line for each, each followed by its `title:`, under that one `party:`. Omit `by` and `title` to leave a blank line for hand-fill. The compiler renders one column per party (party name bolded, then per signatory a signing space, the rule and your `by:` / `title:` values raw) and merges a party written twice into one column — no compiler-added captions. If you want labels like 'Datum:' or 'Podpis', write them inline in the source above the @signatures block (with @paragraph), in the document's language.",
     inputSchema: toTanStackToolSchema(createDocumentInputSchema),
     outputSchema: toTanStackToolSchema(createDocumentToolOutputSchema),
   });

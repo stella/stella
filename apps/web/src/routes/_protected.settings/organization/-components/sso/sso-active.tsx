@@ -242,7 +242,14 @@ const SsoConnections = ({
                 </ListItemMedia>
               )
             }
-            title={`${provider.displayName ?? provider.providerId} · ${SSO_PROTOCOL_NAMES[provider.protocol]}`}
+            title={
+              <>
+                {provider.displayName ?? provider.providerId}{" "}
+                <span className="text-muted-foreground font-normal">
+                  {SSO_PROTOCOL_NAMES[provider.protocol]}
+                </span>
+              </>
+            }
           >
             <Button
               render={

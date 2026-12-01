@@ -302,6 +302,8 @@
   "settings": {
     "account": {
       "beta": "Beta funkcijos",
+      "betaActivity": "Veikla",
+      "betaActivityDescription": "Įrašyti programas ir dokumentus, su kuriais dirbate, per stella desktop ir paversti dieną laiko įrašų juodraščiais",
       "betaAvt": "AVT dokumentų tikrinimas",
       "betaAvtDescription": "Tikrinti bylos dokumentus teiginys po teiginio pagal sąrašo faktus",
       "betaDescription": "Išbandykite funkcijas, kurios dar kuriamos",
@@ -309,7 +311,9 @@
       "betaInboxDescription": "Rodyti gautuosius ir pranešimų varpelį",
       "betaLocalAgents": "Agentai jūsų kompiuteryje",
       "betaLocalAgentsDescription": "Vykdyti pokalbius su Codex arba Claude Code jūsų kompiuteryje per stella desktop",
+      "betaRequiresFeatures": "Pirmiausia įjunkite: {features}",
       "betaTimeBillingDescription": "Rodyti laiko stebėjimą, sąskaitas ir išlaidas",
+      "betaTurnsOffFeatures": "Tai išjungus, išjungiama ir: {features}",
       "chatNotifications": "Pokalbių pranešimai",
       "chatNotificationsBlocked": "Programos stella pranešimai šioje naršyklėje užblokuoti. Leiskite juos naršyklės svetainės nustatymuose.",
       "chatNotificationsDescription": "Gaukite pranešimą iš šios naršyklės, kai pokalbio atsakymas baigiamas, kol stella veikia fone.",
@@ -954,6 +958,7 @@
           "createApp2": "Leiskite <b>Authorization Code</b> srautą ir aprėptis <b>openid</b>, <b>email</b> bei <b>profile</b>.",
           "createApp3": "Priskirkite programą naudotojams arba grupėms, kurie turi prisijungti prie programos stella.",
           "createApp4": "stella parodys peradresavimo URI, kai kitame veiksme išsaugosite ryšį.",
+          "createApp5": "Naudodami Microsoft Entra ID, užregistruokite programą pasirinkę <b>Accounts in this organizational directory only</b>, o skiltyje <b>Token configuration</b> prie ID atpažinimo ženklo pridėkite pasirenkamus teiginius <b>email</b> ir <b>xms_edov</b>. Kiekvieno naudotojo ypatybėje <b>Email</b> (atribute mail) turi būti adresas iš šiame kataloge patvirtinto domeno. Kitų adresų, pavyzdžiui, svečių, prisijungiančių per SAML arba WS-Fed, Entra ID nepatvirtina, todėl šie naudotojai negali prisijungti. Išdavėjo URL yra https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Programos registravimas",
           "createAppTitle": "Užregistruokite OpenID Connect programą stella",
           "redirectIntro": "Pridėkite šį peradresavimo URI prie programos savo tapatybės teikėjo sistemoje.",

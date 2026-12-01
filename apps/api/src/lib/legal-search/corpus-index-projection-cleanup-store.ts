@@ -56,7 +56,10 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { corpusProjectionErasureIsExcluded } from "@/api/lib/legal-search/corpus-index-projection-erasure-evidence";
 import { CORPUS_INDEX_PROJECTION_INTENT_LIFECYCLE } from "@/api/lib/legal-search/corpus-index-projection-intent-transition-spec";
-import { corpusProjectionAppendPublishBarrier } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
+import {
+  corpusProjectionAppendPublishBarrier,
+  corpusProjectionUnknownAppendCleanupNotBefore,
+} from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
   lockCorpusIndexProjectionIntentMutationsTx,
   lockCorpusIndexProjectionMutationsTx,
@@ -2487,8 +2490,11 @@ type RetireExpiredUnknownAppendsOptions = {
 
 /**
  * An expired append whose outcome is unknown may have written anything up to
- * its request's end, so it goes to exact cleanup behind the barrier counted
- * from its start, and its entity is charged as the request decides.
+ * its request's end, so it goes to cleanup behind the barrier counted from
+ * its start, and its entity is charged as the request decides. Its cleanup
+ * waits past its proof deadline, as an unknown request's does
+ * (`corpusProjectionUnknownAppendCleanupNotBefore`), so the proof cycle's
+ * census can withdraw it first when nothing of it was published.
  */
 const retireExpiredUnknownAppendsTx = async (
   tx: Transaction,
@@ -2523,6 +2529,14 @@ const retireExpiredUnknownAppendsTx = async (
     ),
     fallback: sql`${corpusIndexProjectionIntents.appendPublishBarrierAt}`,
   });
+  const cleanupNotBeforeSql = sqlCaseFragment({
+    operand: sql`${corpusIndexProjectionIntents.id}`,
+    branches: barriers.map(
+      ({ id, barrier }) =>
+        sql`WHEN ${id} THEN ${corpusProjectionUnknownAppendCleanupNotBefore(barrier, manifest)}::timestamptz`,
+    ),
+    fallback: sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
+  });
   await tx
     .update(corpusIndexProjectionIntents)
     .set({
@@ -2530,7 +2544,7 @@ const retireExpiredUnknownAppendsTx = async (
       leaseToken: null,
       leaseExpiresAt: null,
       appendPublishBarrierAt: barrierSql,
-      cleanupNotBefore: barrierSql,
+      cleanupNotBefore: cleanupNotBeforeSql,
       lastError: "projection append lease expired with unknown outcome",
       updatedAt: transitionAt,
     })

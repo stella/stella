@@ -247,6 +247,49 @@ const document = (
     current.vat += item.vatAmountMinor;
     subtotals.set(key, current);
   }
+  // A paid advance a final invoice deducts is a document-level allowance in
+  // the advance's own VAT category, so the breakdown taxes the lines less
+  // what the advance already taxed (EN 16931 BR-CO-13, BR-S-08) and the
+  // amount due is the remainder (BR-CO-15). The calculation refuses a
+  // deduction outside the lines' own buckets, so every category exists here.
+  const allowances = record.advanceDeductions.map((deduction) => {
+    const vatRateBps = effectiveVatRateBps(deduction);
+    const category = vatCategoryOf(deduction.vatTreatment, vatRateBps);
+    const subtotal = subtotals.get(`${category}:${vatRateBps}`);
+    if (subtotal === undefined) {
+      return panic("An advance deduction has no VAT breakdown of its own");
+    }
+    subtotal.base -= deduction.netAmountMinor;
+    subtotal.vat -= deduction.vatAmountMinor;
+    return el("cac:AllowanceCharge", [
+      text("cbc:ChargeIndicator", "false"),
+      text(
+        "cbc:AllowanceChargeReason",
+        `Paid advance invoice ${deduction.advanceNumber}`,
+      ),
+      money("cbc:Amount", deduction.netAmountMinor),
+      taxCategory({
+        name: "cac:TaxCategory",
+        category,
+        vatRateBps,
+        withReason: false,
+      }),
+    ]);
+  });
+  const advances = new Map(
+    record.advanceDeductions.map((deduction) => [
+      deduction.advanceNumber,
+      deduction.advanceIssueDate,
+    ]),
+  );
+  const allowanceTotal = record.advanceDeductions.reduce(
+    (sum, deduction) => sum + deduction.netAmountMinor,
+    0,
+  );
+  const lineExtension = record.lines.reduce(
+    (sum, item) => sum + item.netAmountMinor,
+    0,
+  );
   const variableSymbol = variableSymbolOf(record);
   const payment =
     mode === "creditNote" ||
@@ -310,9 +353,20 @@ const document = (
           ]),
         )
       : "",
+    // BG-3: each deducted advance is a preceding invoice the final one names.
+    ...[...advances].map(([number, issueDate]) =>
+      el(
+        "cac:BillingReference",
+        el("cac:InvoiceDocumentReference", [
+          text("cbc:ID", number),
+          text("cbc:IssueDate", issueDate),
+        ]),
+      ),
+    ),
     el("cac:AccountingSupplierParty", party(record.seller, options)),
     el("cac:AccountingCustomerParty", party(record.buyer, options)),
     payment,
+    ...allowances,
     el("cac:TaxTotal", [
       money("cbc:TaxAmount", totals.vatAmountMinor),
       ...[...subtotals.values()].map((subtotal) =>
@@ -339,9 +393,12 @@ const document = (
       ),
     ]),
     el("cac:LegalMonetaryTotal", [
-      money("cbc:LineExtensionAmount", totals.netAmountMinor),
+      money("cbc:LineExtensionAmount", lineExtension),
       money("cbc:TaxExclusiveAmount", totals.netAmountMinor),
       money("cbc:TaxInclusiveAmount", totals.grossAmountMinor),
+      allowances.length === 0
+        ? ""
+        : money("cbc:AllowanceTotalAmount", allowanceTotal),
       money("cbc:PayableAmount", totals.grossAmountMinor),
     ]),
     ...record.lines.map((item, index) =>

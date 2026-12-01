@@ -88,6 +88,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 38003
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 38194
       }
     ],
     "anthropic/extended": [
@@ -264,6 +268,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 38268
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 38460
       }
     ],
     "bedrock/extended": [
@@ -432,6 +440,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 36984
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 37176
       }
     ],
     "google/extended": [
@@ -510,6 +522,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 37462
+      },
+      {
+        "reason": "create-document states what the draft check asks of the answer",
+        "tokens": 37653
       }
     ],
     "mistral/default": [

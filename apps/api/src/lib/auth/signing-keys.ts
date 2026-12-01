@@ -12,6 +12,7 @@ import { createSignedSessionCookieValue } from "@/api/lib/auth/signed-session-co
  * names the purpose and its key id (the version suffix); a new id is a new key.
  */
 export const SIGNING_KEY_PURPOSE = {
+  continuationCorrelation: "stella/mcp/public-read-continuation-correlation/v1",
   feedbackApproval: "stella/mcp-feedback-approval/v1",
   fileContentGrant: "stella/file-content-grant/v1",
   idJagServiceAssertion: "stella/agent-auth/id-jag-service-assertion/v1",

@@ -65,7 +65,10 @@ export const desktopScalingAccount = async ({
       organizationId,
       userId,
       identity: { email: `${userId}@example.test`, emailVerified: true },
-      enrolments: [{ featureId: "time-billing", organizationId, userId }],
+      enrolments: [
+        { featureId: "time-billing", organizationId, userId },
+        { featureId: "activity-timeline", organizationId, userId },
+      ],
     }),
   };
   return {

@@ -112,6 +112,10 @@ import {
   backfillCorpusIndexJobDetail,
 } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
 import {
+  SWEEP_CORPUS_PROJECTION_REVISIONS_TASK,
+  sweepCorpusProjectionRevisionsTask,
+} from "@/api/lib/scheduler/tasks/corpus-projection-revision-sweep";
+import {
   createMaintainDataExportsTask,
   type DataExportMaintenanceDependencies,
   MAINTAIN_DATA_EXPORTS_TASK,
@@ -322,6 +326,7 @@ const SCHEDULER_TASKS = {
   [REFRESH_CASE_LAW_SITEMAP_SHARDS_TASK]: refreshCaseLawSitemapShardsTask,
   [FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK]: foldCaseLawSitemapTouchesTask,
   [FOLD_CASE_LAW_POPULATION_COUNTS_TASK]: foldCaseLawPopulationCountsTask,
+  [SWEEP_CORPUS_PROJECTION_REVISIONS_TASK]: sweepCorpusProjectionRevisionsTask,
   [SEED_CASE_LAW_POPULATION_COUNTS_TASK]: seedCaseLawPopulationCountsTask,
   [REPORT_CASE_LAW_FRESHNESS_TASK]: reportCaseLawFreshnessTask,
   [RECONCILE_CASE_LAW_DECISION_IDENTIFIERS_TASK]:

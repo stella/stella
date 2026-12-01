@@ -5,6 +5,11 @@ import { withBillingRead } from "@stll/permissions";
 
 import { invoiceLines, invoices } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
+import {
+  advanceDeductionViews,
+  readAdvanceDeductionUses,
+  readDeductibleAdvances,
+} from "@/api/lib/billing/invoice-advance-deductions";
 import { INVOICE_DETAIL_RELATIONS } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
 import {
@@ -38,7 +43,15 @@ const readInvoiceById = createSafeHandler(
       "originalInvoice, and for an original its creditNotes; each line's " +
       "creditedLineId (the original line a credited_line credits in full) and " +
       "creditedById (the credit note crediting this line in full); and every " +
-      "attached time entry and expense with its work item. An invoice from " +
+      "attached time entry and expense with its work item. advanceDeductions " +
+      "lists the paid advances a final invoice deducts (gross amount and VAT " +
+      "buckets; totals already subtract them); on a draft final invoice that " +
+      "was never finalized deductibleAdvances lists the paid, not fully " +
+      "deducted advances it can deduct with each deductibleAmount, what the " +
+      "advance has paid and no other live invoice deducts (the draft's own " +
+      "lines at the advance's VAT rates bound the deduction too); on an " +
+      "advance deductedBy lists the invoices " +
+      "deducting it. An invoice from " +
       "before invoice lines lists no lines for its attached entries until " +
       "its first line edit; its totals still count them. Use " +
       "invoices.list for a paginated summary without lines.",
@@ -135,7 +148,19 @@ const readInvoiceById = createSafeHandler(
             .orderBy(asc(invoices.createdAt), asc(invoices.id)),
           CREDIT_NOTES_LISTED,
         );
-        return { creditLinks, ownCredits, original, creditNotes };
+        const deductibleAdvances = await readDeductibleAdvances(tx, invoice);
+        const deductedBy =
+          invoice.documentType === "advance"
+            ? await readAdvanceDeductionUses(tx, params.invoiceId)
+            : { type: "complete" as const, rows: [] };
+        return {
+          creditLinks,
+          ownCredits,
+          original,
+          creditNotes,
+          deductibleAdvances,
+          deductedBy,
+        };
       }),
     );
     const creditedLine = new Map(
@@ -161,6 +186,9 @@ const readInvoiceById = createSafeHandler(
       })),
       originalInvoice: links.original ?? null,
       creditNotes: links.creditNotes,
+      advanceDeductions: advanceDeductionViews(invoice.advanceDeductions),
+      deductibleAdvances: links.deductibleAdvances,
+      deductedBy: links.deductedBy,
       totals,
       payments: invoice.payments.map(invoicePaymentView),
       ...invoicePaymentAmounts({

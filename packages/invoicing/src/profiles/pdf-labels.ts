@@ -35,6 +35,7 @@ const EN_LABELS = {
   outsideScope: "Outside the scope of VAT",
   exempt: "Exempt",
   nonPayer: "Not a VAT payer",
+  advanceDeducted: "Advance deducted",
 } as const;
 export const INVOICE_PDF_LABELS = {
   en: EN_LABELS,
@@ -73,6 +74,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "Plnění není předmětem daně v tuzemsku",
     exempt: "Osvobozeno",
     nonPayer: "Neplátce DPH",
+    advanceDeducted: "Odpočet zálohy",
   },
   sk: {
     invoice: "Faktúra",
@@ -109,6 +111,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "Plnenie nie je predmetom dane v tuzemsku",
     exempt: "Oslobodené",
     nonPayer: "Neplatiteľ DPH",
+    advanceDeducted: "Odpočet zálohy",
   },
   de: {
     invoice: "Rechnung",
@@ -145,6 +148,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "Im Inland nicht steuerbar",
     exempt: "Steuerbefreit",
     nonPayer: "Nicht umsatzsteuerpflichtig",
+    advanceDeducted: "Abzüglich Anzahlung",
   },
   fr: {
     invoice: "Facture",
@@ -181,6 +185,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "Hors du champ d'application de la TVA",
     exempt: "Exonéré",
     nonPayer: "Non assujetti à la TVA",
+    advanceDeducted: "Acompte déduit",
   },
   es: {
     invoice: "Factura",
@@ -217,6 +222,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "Fuera del ámbito de aplicación del IVA",
     exempt: "Exento",
     nonPayer: "No sujeto al IVA",
+    advanceDeducted: "Anticipo deducido",
   },
   "pt-BR": {
     invoice: "Fatura",
@@ -253,6 +259,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "Fora do âmbito de aplicação do IVA",
     exempt: "Isento",
     nonPayer: "Não contribuinte do IVA",
+    advanceDeducted: "Adiantamento deduzido",
   },
   pl: {
     invoice: "Faktura",
@@ -289,6 +296,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "Niepodlegające opodatkowaniu VAT w kraju",
     exempt: "Zwolnione",
     nonPayer: "Nie jest podatnikiem VAT",
+    advanceDeducted: "Rozliczona zaliczka",
   },
   hu: {
     invoice: "Számla",
@@ -325,6 +333,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "Az ÁFA hatályán kívül",
     exempt: "Adómentes",
     nonPayer: "Nem ÁFA-alany",
+    advanceDeducted: "Levont előleg",
   },
   et: {
     invoice: "Arve",
@@ -361,6 +370,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "Ei kuulu käibemaksu kohaldamisalasse",
     exempt: "Maksuvaba",
     nonPayer: "Ei ole käibemaksukohustuslane",
+    advanceDeducted: "Mahaarvatud ettemaks",
   },
   lv: {
     invoice: "Rēķins",
@@ -397,6 +407,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "Neietilpst PVN piemērošanas jomā",
     exempt: "Atbrīvots",
     nonPayer: "Nav PVN maksātājs",
+    advanceDeducted: "Ieskaitītais avanss",
   },
   lt: {
     invoice: "Sąskaita",
@@ -433,6 +444,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "Nepatenka į PVM taikymo sritį",
     exempt: "Neapmokestinama",
     nonPayer: "Ne PVM mokėtojas",
+    advanceDeducted: "Įskaitytas avansas",
   },
   ar: {
     invoice: "فاتورة",
@@ -469,6 +481,7 @@ export const INVOICE_PDF_LABELS = {
     outsideScope: "خارج نطاق ضريبة القيمة المضافة",
     exempt: "معفى",
     nonPayer: "غير مسجل في ضريبة القيمة المضافة",
+    advanceDeducted: "الدفعة المقدمة المخصومة",
   },
 } as const satisfies Record<
   InvoiceLanguage,

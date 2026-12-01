@@ -103,7 +103,11 @@ describe("money and invoice line calculation properties", () => {
           "credit_note",
         ),
         (lines, documentType) => {
-          const result = calculateDocumentTotals({ documentType, lines });
+          const result = calculateDocumentTotals({
+            documentType,
+            lines,
+            advanceDeductions: [],
+          });
           expect(result.isOk()).toBe(true);
           if (result.isErr()) {
             return;

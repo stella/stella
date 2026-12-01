@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { panic } from "better-result";
 import { StyleSheet, useColorScheme, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
@@ -11,8 +12,14 @@ import { Text } from "@stll/ui/text";
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
 import DocumentView from "@/components/document-viewer/document-view.dom";
 import { FIT_ZOOM } from "@/components/document-viewer/zoom";
+import {
+  type DraftCheckNote,
+  draftCheckNoteOf,
+} from "@/components/draft-check-note.logic";
+import { AlertTriangleIcon, CheckIcon, InfoIcon } from "@/icons.gen";
 import type { ChatDraftDocument } from "@/state/chat-documents";
 import { draftTitleFallback } from "@/state/chat-documents";
+import { useUiColors } from "@/theme";
 
 const DOCX_MIME_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -41,20 +48,22 @@ export const ChatDraftDocuments = ({
   return (
     <View className="flex-row flex-wrap gap-2">
       {drafts.map((draft) => (
-        <Button
-          accessibilityHint={t("documentOpen")}
-          key={draft.toolCallId}
-          onPress={() => {
-            setOpen(draft);
-          }}
-          variant="plain"
-        >
-          <ChatAttachmentChip
-            detail={t("documentReady")}
-            mimeType={DOCX_MIME_TYPE}
-            name={draft.fileName}
-          />
-        </Button>
+        <View className="gap-1" key={draft.toolCallId}>
+          <Button
+            accessibilityHint={t("documentOpen")}
+            onPress={() => {
+              setOpen(draft);
+            }}
+            variant="plain"
+          >
+            <ChatAttachmentChip
+              detail={t("documentReady")}
+              mimeType={DOCX_MIME_TYPE}
+              name={draft.fileName}
+            />
+          </Button>
+          <DraftCheckLine note={draftCheckNoteOf(draft.verification)} />
+        </View>
       ))}
       <Sheet
         onOpenChange={(next) => {
@@ -75,6 +84,55 @@ export const ChatDraftDocuments = ({
       </Sheet>
     </View>
   );
+};
+
+/** The draft's check result under its chip; nothing when there is none. */
+const DraftCheckLine = ({ note }: { note: DraftCheckNote | null }) => {
+  const t = useTranslations("chat");
+  const ui = useUiColors();
+  if (note === null) {
+    return null;
+  }
+  const text =
+    note.message === "needsUser"
+      ? t("draftCheck.needsUser", { count: note.count })
+      : t(`draftCheck.${note.message}`);
+  switch (note.tone) {
+    case "warning":
+      return (
+        <View
+          accessibilityRole="alert"
+          className="max-w-60 flex-row items-center gap-1"
+          testID="draft-check-failed"
+        >
+          <AlertTriangleIcon color={ui.warningForeground} size={14} />
+          <Text className="text-warning-foreground shrink" variant="caption">
+            {text}
+          </Text>
+        </View>
+      );
+    case "quiet":
+      return (
+        <View className="max-w-60 flex-row items-center gap-1">
+          <InfoIcon color={ui.mutedForeground} size={14} />
+          <Text className="shrink" variant="caption">
+            {text}
+          </Text>
+        </View>
+      );
+    case "mark":
+      return (
+        <View className="max-w-60 flex-row items-center gap-1">
+          <CheckIcon color={ui.mutedForeground} size={14} />
+          <Text className="shrink" variant="caption">
+            {text}
+          </Text>
+        </View>
+      );
+    default:
+      note satisfies never;
+      return panic(`Unhandled draft check note: ${String(note)}`);
+  }
 };
 
 const DraftPages = ({

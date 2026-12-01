@@ -1,5 +1,6 @@
 import type * as v from "valibot";
 
+import { draftVerifierOutputSchema } from "@stll/api-contract/chat-draft-verification";
 import {
   desktopBillingDraftModelResponseSchema,
   desktopBillingPlainDraftModelResponseSchema,
@@ -202,6 +203,13 @@ export const STRUCTURED_OUTPUT_ROLE_FIXTURES: readonly StructuredOutputRoleFixtu
       outputSchema: "caseLawRefineOutputSchema",
       schema: caseLawRefineOutputSchema,
       answer: '{"query":"vrácení jistoty pronajímatel"}',
+    },
+    {
+      file: "handlers/chat/draft-verification-model.ts",
+      outputSchema: "draftVerifierOutputSchema",
+      schema: draftVerifierOutputSchema,
+      answer:
+        '{"findings":[{"kind":"date","fixability":"fixable","problem":"Datum uzavření v preambuli neodpovídá zdrojové smlouvě.","sourceQuote":"Smlouva se uzavírá dne 3. 3. 2026.","draftQuote":"Smlouva se uzavírá dne 3. 4. 2026."}]}',
     },
     {
       file: "handlers/chat/messages/revisions/span-edit.ts",

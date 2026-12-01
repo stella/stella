@@ -1754,6 +1754,16 @@ jobs:
             exit 0
           fi
           bash "$GH_RETRY_SCRIPT" release edit "$RELEASE_REF" --draft=false --latest=false
+      # Earlier RCs of this version and earlier releases whose promotion
+      # failed stay drafts forever otherwise. Housekeeping only: a failed
+      # deletion warns and the next stable release retries it, so it never
+      # holds back what waits on this job.
+      - name: Delete drafts this release supersedes
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REF: ${{ needs.resolve.outputs.release_ref }}
+        run: bash scripts/prune-superseded-release-drafts.sh "$GITHUB_REPOSITORY" "$RELEASE_REF"
 
   publish-latest:
     runs-on: ubuntu-24.04
