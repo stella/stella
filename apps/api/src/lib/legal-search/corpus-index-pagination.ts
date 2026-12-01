@@ -337,6 +337,18 @@ type CorpusIndexSearchPageInput<TContext> = {
    * a couple of hundred passages to answer with ten.
    */
   snippetFields: string[];
+  /**
+   * Told once the page's hits and the copies they were scanned from are
+   * settled, just before its highlight request: a caller can start reading
+   * what it needs of the page beside the highlight instead of after it. Not
+   * told for the windows an offset page chains through, only for its page.
+   */
+  onPageSettled?:
+    | ((page: {
+        pageRanked: readonly RankedHit[];
+        revisionById: ReadonlyMap<string, CorpusProjectionRevision>;
+      }) => void)
+    | undefined;
   /** The manifest's indexed revision field, including on legacy mappings. */
   projectionRevisionField: CorpusProjectionRevisionField;
   extractId: (hit: CorpusIndexHit) => string | null;
@@ -1411,6 +1423,7 @@ const readWindowPage = async <TContext>({
   scanFields,
   rankedScan,
   admitLazily = true,
+  onPageSettled,
 }: WindowPageInput<TContext>): Promise<ScanPage<TContext>> => {
   const passages = appliedPassages();
   const { candidates, passageClauseById, bestScoreById } = passages;
@@ -1423,10 +1436,8 @@ const readWindowPage = async <TContext>({
   // Absolute rank in the engine's order, so a hit keeps the score its cursor
   // encodes whichever window reached it; `scanned` is this request's own work,
   // which is what the budget and the telemetry are about.
-  const windowStart = parsedCursor?.windowStart ?? 0;
-  let startOffset = windowStart;
+  let startOffset = parsedCursor?.windowStart ?? 0;
   let scanned = 0;
-  let malformed = 0;
   /** Document owning the last passage the scan read; the next window's edge. */
   let lastScannedId: string | null = null;
   let totalHits = Number.POSITIVE_INFINITY;
@@ -1486,6 +1497,7 @@ const readWindowPage = async <TContext>({
     indexMs += performance.now() - roundStartedAt;
 
     const hits = round.hits;
+    let malformed = 0;
     if (hits.length === 0) {
       totalHits = round.numHits;
       break;
@@ -1524,7 +1536,6 @@ const readWindowPage = async <TContext>({
     }
 
     hitDispositions.record({ malformed });
-    malformed = 0;
     startOffset += hits.length;
     scanned += hits.length;
     ranking = passages.admit(await rankCandidates(candidates, rankingScope));
@@ -1574,6 +1585,7 @@ const readWindowPage = async <TContext>({
     unseenScoreUpperBound,
   });
 
+  onPageSettled?.({ pageRanked, revisionById: ranking.revisionById });
   const snippets = await readPageSnippets({
     hitDispositions,
     observer,
@@ -1685,6 +1697,7 @@ const readOffsetChainPage = async <TContext>(
       // The chain merges every step's revisions, passage counts and clauses,
       // not only its page's, so each step reads its whole ranking.
       admitLazily: false,
+      onPageSettled: undefined,
     });
     chain.push(...step.pageRanked);
     for (const [id, revision] of step.revisionById) {
@@ -1713,6 +1726,7 @@ const readOffsetChainPage = async <TContext>(
       ? { type: "budget", budget: "window" }
       : step.stop;
   const pageRanked = chain.slice(skip, reach);
+  options.onPageSettled?.({ pageRanked, revisionById });
   const snippets = await readPageSnippets({
     hitDispositions: options.hitDispositions,
     observer: options.observer,

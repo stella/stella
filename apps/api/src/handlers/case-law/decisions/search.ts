@@ -3676,6 +3676,18 @@ export const startCountsBesideScan = <T>({
       )
     : null;
 
+/** Told once the scan settles the page (`readCorpusIndexSearchPage`). */
+type PageSettledHook = NonNullable<
+  Parameters<typeof readCorpusIndexSearchPage>[0]["onPageSettled"]
+>;
+
+/** The page's rows, read once its hits are settled, beside its highlight. */
+type SettledPageRows = {
+  rows: Promise<Map<string, PageDecisionRow>>;
+  /** The rows read, observed as soon as it starts. */
+  rowsSettled: Promise<unknown>;
+};
+
 /** Where the ranked counts started, for the stage record. */
 export const rankedCountsStartOf = (
   plan: RankedSearchPlan | null,
@@ -4474,9 +4486,13 @@ export const searchCorpusIndexDecisions = async (
     query: string,
     pageLimit: number,
     relaxed: { omit: RelaxedExclusions; signal: AbortSignal } | null,
+    onPageSettled?: Parameters<
+      typeof readCorpusIndexSearchPage
+    >[0]["onPageSettled"],
   ) =>
     readCorpusIndexSearchPage({
       signal: relaxed === null ? signal : topUpSignal(signal, relaxed.signal),
+      onPageSettled,
       hitDispositions,
       observer,
       cluster: serving.cluster,
@@ -4640,6 +4656,36 @@ export const searchCorpusIndexDecisions = async (
     return await answerDescriptionOnly();
   }
 
+  // The pinned decisions were named by an identifier, the rest are hits.
+  const readShownPageRows = async (shownRanked: readonly RankedHit[]) =>
+    new Map([
+      ...(await readPageRows(
+        readCaseLawPageDecisionRows,
+        shownRanked.filter((hit) => !pinnedIds.has(hit.id)),
+      )),
+      ...(await readPageRows(
+        readNamedCaseLawPageDecisionRows,
+        shownRanked.filter((hit) => pinnedIds.has(hit.id)),
+      )),
+    ]);
+  // The page's rows need only its ids: started once the scan settles its
+  // hits, beside its highlight (`onPageSettled`).
+  const pageSettled: { rows: SettledPageRows | null } = { rows: null };
+  const startPageRows: PageSettledHook = (settled) => {
+    const rows = readShownPageRows(
+      withPinnedDecisions({
+        pinned,
+        pinnedIds,
+        ranked: [...settled.pageRanked],
+      }),
+    );
+    pageSettled.rows = {
+      rows,
+      // Observed at once: a failure is this search's to meet when it reads
+      // the rows, not an unhandled one if the highlight fails first.
+      rowsSettled: Promise.allSettled([rows]),
+    };
+  };
   // Both reads start inside the stage, so every call they make is in it.
   trace.phase = "scan_and_facets";
   const [searchPage, facetsAndTotal] = await stages.time(
@@ -4650,7 +4696,8 @@ export const searchCorpusIndexDecisions = async (
         () => {
           scanEntered.resolve(undefined);
         },
-        async () => await readTextPage(reads.excerptQuery, limit, null),
+        async () =>
+          await readTextPage(reads.excerptQuery, limit, null, startPageRows),
       ).then((read) => {
         scanEntered.resolve(undefined);
         trace.scanSettled = true;
@@ -4685,22 +4732,17 @@ export const searchCorpusIndexDecisions = async (
   // A row the candidate read saw and this one no longer answers for was
   // scrubbed mid-request; it drops out of the page rather than being served
   // from a stale copy, and the cursor keeps pointing past it.
-  // The pinned decisions were named by an identifier, the rest are hits.
+  // Read beside the highlight once the scan settled the page; this stage is
+  // what is left to wait for them.
   trace.phase = "page_rows";
-  const byId = await stages.time(
-    CASE_LAW_SEARCH_STAGE.pageRows,
-    async () =>
-      new Map([
-        ...(await readPageRows(
-          readCaseLawPageDecisionRows,
-          pageRanked.filter((hit) => !pinnedIds.has(hit.id)),
-        )),
-        ...(await readPageRows(
-          readNamedCaseLawPageDecisionRows,
-          pageRanked.filter((hit) => pinnedIds.has(hit.id)),
-        )),
-      ]),
-  );
+  const byId = await stages.time(CASE_LAW_SEARCH_STAGE.pageRows, async () => {
+    const started = pageSettled.rows;
+    if (started === null) {
+      return await readShownPageRows(pageRanked);
+    }
+    await started.rowsSettled;
+    return await started.rows;
+  });
 
   const requiredTerms = partitionCorpusFunctionWords(
     tokenizeCorpusFreeText(body.query),

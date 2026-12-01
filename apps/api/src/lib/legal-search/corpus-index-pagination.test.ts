@@ -237,8 +237,10 @@ const readPage = async (
   limit = 10,
   parsedCursor: SearchCursor | null = null,
   order: CorpusSearchOrder = RELEVANCE_ORDER,
+  extra: Partial<Parameters<typeof readCorpusIndexSearchPage>[0]> = {},
 ) =>
   await readCorpusIndexSearchPage({
+    ...extra,
     scanTransport: NATIVE_SCAN_TRANSPORT,
     observer: "unobserved",
     cluster: "q09",
@@ -2884,5 +2886,62 @@ describe("copies Postgres does not record as applied never surface", () => {
     expect(pages[0]?.reach).toBe(SEARCH_PAGE_REACH.REACHED);
     expect(pages.flatMap(({ ids }) => ids)).toEqual(oracle(applied));
     expect(oracle(applied)).toHaveLength(30);
+  });
+});
+
+describe("the caller is told when the page is settled", () => {
+  const highlightRequests = () =>
+    requestBodies.filter((body) => body["snippet_fields"] !== undefined).length;
+  const settledOnce = () => {
+    const told: {
+      ids: string[];
+      revisions: number;
+      highlightsBefore: number;
+    }[] = [];
+    return {
+      told,
+      onPageSettled: ({
+        pageRanked,
+        revisionById,
+      }: {
+        pageRanked: readonly { id: string }[];
+        revisionById: ReadonlyMap<string, unknown>;
+      }) => {
+        told.push({
+          ids: pageRanked.map(({ id }) => id),
+          revisions: revisionById.size,
+          highlightsBefore: highlightRequests(),
+        });
+      },
+    };
+  };
+
+  beforeEach(() => {
+    engineHits = Array.from({ length: 40 }, (_, index) => ({
+      document_id: `doc-${String(index).padStart(5, "0")}`,
+    }));
+  });
+
+  test("once, with the page it returns, before the page's highlight request", async () => {
+    const { told, onPageSettled } = settledOnce();
+    const page = await readPage(10, null, RELEVANCE_ORDER, { onPageSettled });
+
+    expect(told).toHaveLength(1);
+    expect(told[0]?.ids).toEqual(page.pageRanked.map(({ id }) => id));
+    expect(told[0]?.revisions).toBe(page.revisionById.size);
+    expect(told[0]?.highlightsBefore).toBe(0);
+    expect(highlightRequests()).toBe(1);
+  });
+
+  test("an offset page is told once, for its own page, not for the windows it chains", async () => {
+    const { told, onPageSettled } = settledOnce();
+    const page = await readPage(10, null, RELEVANCE_ORDER, {
+      onPageSettled,
+      skip: 20,
+    });
+
+    expect(told).toHaveLength(1);
+    expect(told[0]?.ids).toEqual(page.pageRanked.map(({ id }) => id));
+    expect(told[0]?.highlightsBefore).toBe(0);
   });
 });
