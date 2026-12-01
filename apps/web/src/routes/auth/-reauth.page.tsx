@@ -13,7 +13,14 @@ export function ReauthenticatePage() {
   const redirectTo = route.useSearch({ select: (search) => search.redirectTo });
   return (
     <ReauthenticateShell message={t("auth.reauthenticationRequired")}>
-      <SignInPanel mode={SIGN_IN_MODE.reauthenticate} redirectTo={redirectTo} />
+      {/* A member who signs in through their organization's provider
+          reauthenticates there too: the provider's sign-in is the fresh
+          proof of identity this page asks for. */}
+      <SignInPanel
+        mode={SIGN_IN_MODE.reauthenticate}
+        redirectTo={redirectTo}
+        singleSignOn="offered"
+      />
     </ReauthenticateShell>
   );
 }

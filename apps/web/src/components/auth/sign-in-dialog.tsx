@@ -84,6 +84,7 @@ export const SignInDialog = ({
             <SignInPanel
               redirectTo={redirectTo}
               showHeading={false}
+              singleSignOn="offered"
               onOtpSent={({ email, signInAttempt }) => {
                 detached(
                   showOtpStep(email, signInAttempt),

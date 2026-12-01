@@ -170,7 +170,7 @@ export const SignInPanelPending = ({
   redirectTo = "/",
   reserveInvitationHint = false,
   showHeading = true,
-  singleSignOn = "none",
+  singleSignOn,
   professionalUse = "panel",
 }: {
   className?: string | undefined;
@@ -178,7 +178,7 @@ export const SignInPanelPending = ({
   redirectTo?: string;
   reserveInvitationHint?: boolean | undefined;
   showHeading?: boolean;
-  singleSignOn?: "offered" | "none";
+  singleSignOn: "offered" | "none";
   professionalUse?: "panel" | "frame";
 }) => {
   const password = entryMethod === SIGN_IN_ENTRY_METHOD.password;

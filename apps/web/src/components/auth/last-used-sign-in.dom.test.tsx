@@ -72,7 +72,7 @@ const mount = async () => {
   const route = router.createRoute({
     getParentRoute: () => root,
     path: "/auth/sign-in",
-    component: () => <SignInPanel redirectTo="/" />,
+    component: () => <SignInPanel redirectTo="/" singleSignOn="none" />,
   });
   const appRouter = router.createRouter({
     history: router.createMemoryHistory({ initialEntries: ["/auth/sign-in"] }),

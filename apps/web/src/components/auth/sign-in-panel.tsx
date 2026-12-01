@@ -90,10 +90,12 @@ type SignInPanelProps = {
   reserveInvitationHint?: boolean;
   showHeading?: boolean;
   /**
-   * `offered`: the page leads with the single sign-on entry and sends a work
+   * `offered`: the panel leads with the single sign-on entry and sends a work
    * email whose domain signs in through its organization to that provider.
+   * Required: every surface that signs someone in states whether it offers
+   * single sign-on, so none drops it by omission.
    */
-  singleSignOn?: "offered" | "none";
+  singleSignOn: "offered" | "none";
   /**
    * Where the professional-use statement shows: in the panel, or in the
    * surrounding page frame (the full sign-in page).
@@ -846,7 +848,7 @@ export const SignInPanel = (props: SignInPanelProps) => {
           redirectTo={props.redirectTo}
           reserveInvitationHint={props.reserveInvitationHint}
           showHeading={props.showHeading ?? true}
-          singleSignOn={props.singleSignOn ?? "none"}
+          singleSignOn={props.singleSignOn}
           professionalUse={props.professionalUse ?? "panel"}
         />
       </>
@@ -877,7 +879,6 @@ export const SignInPanel = (props: SignInPanelProps) => {
       authCapabilities={capabilitiesView.items}
       heading={heading}
       feedback={<QueryViewFeedback view={capabilitiesView} />}
-      singleSignOn={props.singleSignOn ?? "none"}
     />
   );
 };

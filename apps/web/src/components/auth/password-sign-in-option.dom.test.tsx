@@ -79,6 +79,7 @@ const mount = async (
         entryMethod={entryMethod}
         mode={mode}
         redirectTo="/account"
+        singleSignOn="none"
       />
     ),
   });

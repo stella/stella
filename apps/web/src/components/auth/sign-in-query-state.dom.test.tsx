@@ -56,7 +56,9 @@ const mount = async (mode: SignInMode = SIGN_IN_MODE.signIn) => {
   const route = router.createRoute({
     getParentRoute: () => root,
     path: "/auth/sign-in",
-    component: () => <SignInPanel mode={mode} redirectTo="/account" />,
+    component: () => (
+      <SignInPanel mode={mode} redirectTo="/account" singleSignOn="none" />
+    ),
   });
   const otpRoute = router.createRoute({
     getParentRoute: () => root,
