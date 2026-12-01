@@ -3,6 +3,11 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import {
+  createCorpusSearchAdmission,
+  runAsCorpusSearchCaller,
+  runWithCorpusAdmissionEntrySink,
+} from "@/api/lib/legal-search/corpus-index-admission";
+import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexDecisionTerms,
 } from "@/api/lib/legal-search/corpus-index-manifest";
@@ -51,7 +56,7 @@ const startedIn = async (queries: string[] | null) => {
     return await Promise.resolve(0);
   };
   const start = async () => {
-    using step = startCountsBesideScan(PLAN, read);
+    using step = startCountsBesideScan(PLAN, read, Promise.resolve(undefined));
     await (step?.settle({ budgetMs: 1000 }) ?? Promise.resolve(null));
     return step !== null;
   };
@@ -115,6 +120,7 @@ describe("which searches start their counts beside the scan", () => {
             startCountsBesideScan(
               null,
               () => async () => await Promise.resolve(0),
+              Promise.resolve(undefined),
             ),
           ),
       });
@@ -122,5 +128,93 @@ describe("which searches start their counts beside the scan", () => {
     } finally {
       recording.restore();
     }
+  });
+});
+
+describe("the counts' place in the engine queue", () => {
+  /** A queue whose one slot another caller holds, and the order reads get it. */
+  const fullQueue = async () => {
+    const gate = createCorpusSearchAdmission({ slots: 1 });
+    const never = new AbortController().signal;
+    const held = await gate.acquire({ waitLimit: never });
+    const admitted: string[] = [];
+    const read = (name: string) => async () => {
+      const slot = await gate.acquire({ waitLimit: never });
+      admitted.push(name);
+      if (slot.type === "admitted") {
+        slot.release();
+      }
+      return 0;
+    };
+    return {
+      read,
+      admitted,
+      free: () => {
+        if (held.type === "admitted") {
+          held.release();
+        }
+      },
+    };
+  };
+
+  /** Inside a call of one phrasing, as one MCP caller. */
+  const inOneCall = async <T>(run: () => Promise<T>) => {
+    const recording = installRecordingLogger();
+    try {
+      return await runAsCorpusSearchCaller(
+        "one caller",
+        async () =>
+          await recordCaseLawSearchCall({
+            surface: SEARCH_CALL_SURFACE.mcp,
+            profile: searchCaseLawCallProfile(
+              v.parse(searchCaseLawArgs, {
+                queries: ["zástava hypotéka"],
+                country: "CZE",
+              }),
+            ),
+            country: "CZE",
+            outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
+            run,
+          }),
+      );
+    } finally {
+      recording.restore();
+    }
+  };
+
+  test("with every slot held, the scan's first read is admitted before any count read of the same call", async () => {
+    const queue = await fullQueue();
+    await inOneCall(async () => {
+      const scanEntered = Promise.withResolvers<undefined>();
+      // Started at the plan, before the scan, as the search does.
+      using counts = startCountsBesideScan(
+        PLAN,
+        () => queue.read("counts"),
+        scanEntered.promise,
+      );
+      const scan = runWithCorpusAdmissionEntrySink(() => {
+        scanEntered.resolve(undefined);
+      }, queue.read("scan"));
+      queue.free();
+      await scan;
+      await counts?.settle({ budgetMs: 1000 });
+    });
+    expect(queue.admitted).toEqual(["scan", "counts"]);
+  });
+
+  test("counts still waiting for the scan are stopped without a read when the search ends", async () => {
+    const queue = await fullQueue();
+    await inOneCall(async () => {
+      using counts = startCountsBesideScan(
+        PLAN,
+        () => queue.read("counts"),
+        Promise.withResolvers<undefined>().promise,
+      );
+      expect(counts).not.toBeNull();
+      await Promise.resolve();
+    });
+    queue.free();
+    await Promise.resolve();
+    expect(queue.admitted).toEqual([]);
   });
 });

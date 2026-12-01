@@ -133,6 +133,19 @@ export const reportCorpusAdmissionWait = (waitedMs: number): void => {
   admissionWaitSink.getStore()?.(waitedMs);
 };
 
+const admissionEntrySink = new AsyncLocalStorage<() => void>();
+
+/**
+ * Run `fn` with `entered` called each time a corpus read it makes takes its
+ * place in the engine queue (before it waits for a slot), so a caller can
+ * submit a later read of its own behind it: within one caller, reads are
+ * admitted in the order they entered.
+ */
+export const runWithCorpusAdmissionEntrySink = <T>(
+  entered: () => void,
+  fn: () => T,
+): T => admissionEntrySink.run(entered, fn);
+
 /**
  * Run `fn` with the corpus reads it makes attributed to `caller`, so one
  * caller's backlog cannot starve another's next read. Absent, a read queues by
@@ -281,6 +294,7 @@ export const createCorpusSearchAdmission = ({
     const waitSignal =
       signal === undefined ? waitLimit : AbortSignal.any([signal, waitLimit]);
     const request = { signal: waitSignal, rank: admissionRank(virtualStart) };
+    admissionEntrySink.getStore()?.();
     if (patientCounts !== undefined) {
       startWaiting(patientCounts, startedAt);
     }

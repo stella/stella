@@ -224,6 +224,7 @@ import {
   type CorpusHitDispositionCounter,
   createCorpusHitDispositionCounter,
 } from "@/api/lib/legal-search/corpus-hit-telemetry";
+import { runWithCorpusAdmissionEntrySink } from "@/api/lib/legal-search/corpus-index-admission";
 import type { CorpusIndexHit } from "@/api/lib/legal-search/corpus-index-client";
 import { DECISION_TIMESTAMP_FIELD } from "@/api/lib/legal-search/corpus-index-config";
 import type { ServingCorpusIndexGeneration } from "@/api/lib/legal-search/corpus-index-generation-store";
@@ -3585,16 +3586,47 @@ const rankedCountsPlanOf = (
  * they are abandoned no sooner than there. A call of several phrasings fills
  * the engine queue with their scans, where counts started early only wait in
  * it; it reads them after the page, as before.
+ *
+ * Started at the plan, they still enter the engine queue only once the
+ * scan's first read has (`scanEntered`): within one caller the queue admits
+ * reads in the order they entered, so the scan is never behind its own
+ * counts when the queue is full of other callers' reads.
  */
 export const startCountsBesideScan = <T>(
   plan: RankedSearchPlan | null,
   read: (plan: RankedSearchPlan) => (signal: AbortSignal) => Promise<T>,
+  scanEntered: Promise<undefined>,
 ) =>
   plan !== null && caseLawSearchCallPhrasings() === 1
-    ? startBoundedRequestStep(read(plan), {
-        label: "case-law-term-decision-counts",
-      })
+    ? startBoundedRequestStep(
+        async (signal) => {
+          await settledOrStopped(scanEntered, signal);
+          return await read(plan)(signal);
+        },
+        { label: "case-law-term-decision-counts" },
+      )
     : null;
+
+/** Waits for `ahead`, or until `signal` stops the wait, failing then. */
+const settledOrStopped = async (
+  ahead: Promise<undefined>,
+  signal: AbortSignal,
+): Promise<void> => {
+  signal.throwIfAborted();
+  await Promise.race([
+    ahead,
+    new Promise<void>((resolve) => {
+      signal.addEventListener(
+        "abort",
+        () => {
+          resolve();
+        },
+        { once: true },
+      );
+    }),
+  ]);
+  signal.throwIfAborted();
+};
 
 const readsResultSetDescription = (
   body: SearchDecisionsBody,
@@ -4328,7 +4360,14 @@ export const searchCorpusIndexDecisions = async (
         cluster: serving.cluster,
       });
   // Abandoned on every way out of this search.
-  using earlyCounts = startCountsBesideScan(countsPlan, readRankedCounts);
+  // Resolved when the scan's first read has entered the engine queue, or the
+  // scan has settled without one.
+  const scanEntered = Promise.withResolvers<undefined>();
+  using earlyCounts = startCountsBesideScan(
+    countsPlan,
+    readRankedCounts,
+    scanEntered.promise,
+  );
 
   // The strict page and the relaxed top-up are the same scan over different
   // queries; `omit` names decisions the relaxed one must leave out, and its
@@ -4442,12 +4481,16 @@ export const searchCorpusIndexDecisions = async (
     CASE_LAW_SEARCH_STAGE.scanAndFacets,
     async () => {
       const concurrentStartedAt = performance.now();
-      const pageRead = readTextPage(reads.excerptQuery, limit, null).then(
-        (read) => {
-          trace.scanSettled = true;
-          return read;
+      const pageRead = runWithCorpusAdmissionEntrySink(
+        () => {
+          scanEntered.resolve(undefined);
         },
-      );
+        async () => await readTextPage(reads.excerptQuery, limit, null),
+      ).then((read) => {
+        scanEntered.resolve(undefined);
+        trace.scanSettled = true;
+        return read;
+      });
       // Stamped where it resolves rather than after the phase: the reader waits on
       // the slower arm, and which arm that was is the whole point of the pair.
       const facetRead = readsResultSetDescription(body, isFirstPage)
