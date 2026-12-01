@@ -126,6 +126,10 @@ const bindingKey = (binding: ShortcutBinding): string => {
       return `hotkey:${binding.hotkey}`;
     case "char":
       return `char:${binding.char}`;
+    // stella desktop takes its chord system-wide, so a web shortcut on the
+    // same chord would never fire while the app runs: they collide.
+    case "desktop":
+      return `hotkey:${binding.hotkey}`;
     default: {
       binding satisfies never;
       return panic(`Unhandled binding: ${String(binding)}`);

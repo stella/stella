@@ -33,7 +33,7 @@ const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
-const { DesktopConnectionCard } =
+const { DesktopConnectionGroup } =
   await import("@/features/desktop/desktop-connection-card");
 const { desktopPresenceOptions } = await import("./desktop-presence");
 const desktopBridge = await import("@/lib/desktop-bridge");
@@ -103,12 +103,59 @@ const mountCard = (presence: DesktopPresence) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <AuthenticatedUserProvider user={user}>
-          <DesktopConnectionCard />
+          <DesktopConnectionGroup />
         </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );
 };
+
+const desktopRow = (view: ReturnType<typeof mountCard>) => {
+  const group = view.getByRole("region", {
+    name: messages.settings.account.security.desktopApp,
+  });
+  const rows = [...group.querySelectorAll('[data-slot="list-item"]')];
+  expect(rows.length).toBe(1);
+  const [row] = rows;
+  if (!(row instanceof HTMLElement)) {
+    throw new TypeError("The stella desktop group has no row");
+  }
+  return row;
+};
+
+test("not linked: one row says so, with connect, the download and the privacy line", () => {
+  spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
+  const view = mountCard(PRESENCE_FIXTURES.none);
+  const account = messages.settings.account;
+  const row = desktopRow(view);
+  expect(row.querySelector('[data-slot="list-item-title"]')?.textContent).toBe(
+    account.desktopCardMissingTitle,
+  );
+  const descriptions = [
+    ...row.querySelectorAll('[data-slot="list-item-description"]'),
+  ].map((line) => line.textContent);
+  expect(descriptions).toEqual([
+    account.desktopCardMissingDetail,
+    account.desktopPrivacyDescription,
+  ]);
+  const actions = row.querySelector('[data-slot="list-item-actions"]');
+  expect(actions?.textContent.includes(account.desktopConnectInstalled)).toBe(
+    true,
+  );
+  expect((actions?.querySelectorAll("a[href]").length ?? 0) > 0).toBe(true);
+});
+
+test("linked from another computer: the row says linked and this computer still gets the download", () => {
+  spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
+  const view = mountCard(PRESENCE_FIXTURES.current);
+  const row = desktopRow(view);
+  expect(row.querySelector('[data-slot="list-item-title"]')?.textContent).toBe(
+    messages.settings.account.desktopCardConnectedTitle,
+  );
+  expect(
+    row.querySelectorAll('[data-slot="list-item-actions"] a[href]').length > 0,
+  ).toBe(true);
+});
 
 // Presence is recorded per account, not per computer: no account-level state
 // may hide this computer's connect while it holds no link of its own.

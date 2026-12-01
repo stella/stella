@@ -6,9 +6,11 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   admitNewSsoOidcConfig,
+  admitNewSsoSamlConfig,
   admitSsoOidcConfig,
   admitSsoSamlConfig,
   lacksStoredOidcEndpoints,
+  SAML_NAME_ID_FORMAT,
 } from "@/api/lib/db/sso-provider-config";
 
 describe("admitSsoSamlConfig", () => {
@@ -56,6 +58,32 @@ describe("admitSsoSamlConfig", () => {
         }),
       ).isErr(),
     ).toBe(true);
+  });
+
+  test("a new configuration must name a Name ID format it asks for; reads admit one without", () => {
+    const hardened = {
+      entryPoint: "https://idp.example.com/sso/saml",
+      cert: "CERT",
+      wantAssertionsSigned: true,
+    };
+    const withFormat = (identifierFormat?: string) =>
+      JSON.stringify(
+        identifierFormat === undefined
+          ? hardened
+          : { ...hardened, identifierFormat },
+      );
+    for (const format of Object.values(SAML_NAME_ID_FORMAT)) {
+      expect(admitNewSsoSamlConfig(withFormat(format)).isOk()).toBe(true);
+    }
+    for (const refused of [
+      undefined,
+      "",
+      "urn:oasis:names:tc:SAML:2.0:nameid-format:transient",
+      "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified",
+    ]) {
+      expect(admitNewSsoSamlConfig(withFormat(refused)).isErr()).toBe(true);
+    }
+    expect(admitSsoSamlConfig(withFormat()).isOk()).toBe(true);
   });
 
   test("admitSsoOidcConfig still enforces PKCE and no IdP-initiated sign-in", () => {

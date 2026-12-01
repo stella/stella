@@ -2,6 +2,7 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: sections-from-ast moved verbatim to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
+// parser-output-unchanged: the paragraph-numbering warning names the source by its adapter key; parsed blocks and text are unchanged.
 /**
  * The Supreme Court's official collection (sbirka.nsoud.cz), read from an
  * entry's detail page.
@@ -461,7 +462,7 @@ export const parseCzNsSbirkaText = (
     ...drafts,
   ]);
   const blocks = courtParagraphNumbers(printedBlocks, {
-    parser: SOURCE_SYSTEM,
+    parser: "cz-ns-sbirka",
     caseNumber: identity.caseNumber,
     url: identity.sourceUrl,
   });

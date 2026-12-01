@@ -85,7 +85,6 @@ const authCapabilities = defineEndpoint.public({}, async () => {
     // suppresses): account settings read this to decide whether an emailed
     // confirmation step is part of a flow.
     transactionalEmail: isTransactionalEmailConfigured(),
-    enterpriseSso: true,
   };
 });
 

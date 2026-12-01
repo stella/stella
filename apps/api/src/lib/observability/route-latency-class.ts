@@ -850,6 +850,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/organization-settings/correspondence/data-boxes": "crud",
   "POST /v1/organization-settings/deepl": "crud",
   "POST /v1/organization-settings/local-runs": "crud",
+  "POST /v1/organization-settings/desktop-ai-actions": "crud",
   "POST /v1/organization-settings/practice-jurisdictions": "crud",
   "POST /v1/organization-settings/preview": "crud",
   "POST /v1/organization-settings/sanctions-monitoring": "crud",

@@ -1,6 +1,10 @@
 # @stll/ui
 
-## 0.93.2
+## 0.94.0
+
+### Minor Changes
+
+- [#9870](https://github.com/stella/stella/pull/9870) [`b29734c`](https://github.com/stella/stella/commit/b29734c175cbeb8023585d1899df5ee06184f75d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ListItem` takes `layout="wrap"` for a row with several actions: when the text and the actions do not fit side by side, the actions move under the text and wrap among themselves.
 
 ### Patch Changes
 

@@ -79,10 +79,13 @@ import {
   beginPageDetails,
   CASE_LAW_SEARCH_DB_READ,
   CASE_LAW_SEARCH_STAGE,
+  caseLawSearchCallPhrasings,
   caseLawSearchTimeAccount,
   type CaseLawSearchTrace,
   createCaseLawSearchTrace,
   decisionQueryClass,
+  RANKED_COUNTS_START,
+  type RankedCountsStart,
   reportCaseLawFunctionWordsExcluded,
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
@@ -223,7 +226,11 @@ import {
   type CorpusHitDispositionCounter,
   createCorpusHitDispositionCounter,
 } from "@/api/lib/legal-search/corpus-hit-telemetry";
-import type { CorpusIndexHit } from "@/api/lib/legal-search/corpus-index-client";
+import { runWithCorpusAdmissionEntrySink } from "@/api/lib/legal-search/corpus-index-admission";
+import {
+  type CorpusIndexHit,
+  corpusSearchHasRoomFor,
+} from "@/api/lib/legal-search/corpus-index-client";
 import { DECISION_TIMESTAMP_FIELD } from "@/api/lib/legal-search/corpus-index-config";
 import type { ServingCorpusIndexGeneration } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
@@ -333,7 +340,10 @@ import type {
 } from "@/api/lib/legal-search/rerank";
 import { searchIndexUnavailableResponse } from "@/api/lib/legal-search/search-index-unavailable";
 import { LIMITS } from "@/api/lib/limits";
-import { runBoundedRequestStep } from "@/api/lib/load/request-latency-budget";
+import {
+  runBoundedRequestStep,
+  startBoundedRequestStep,
+} from "@/api/lib/load/request-latency-budget";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -363,6 +373,7 @@ import {
   rankedCursorTarget,
   rankedHitTerms,
   rankedMatch,
+  type RankedSearchPlan,
   rankedSearchShape,
   readRankedPageWords,
   readRankedTermDecisionCounts,
@@ -3557,6 +3568,126 @@ const cursorMatchesCorpusReadTarget = (
  * Whether a page reads the facets and total: only a first page describes its
  * result set, and only for a caller that keeps the description.
  */
+/**
+ * The plan a search reads its ranked counts with: on a ranked first page of
+ * two or more words whose filters the engine applies, none otherwise.
+ */
+const rankedCountsPlanOf = (
+  plan: RankedSearchPlan | null,
+  body: SearchDecisionsBody,
+  isFirstPage: boolean,
+): RankedSearchPlan | null =>
+  plan !== null &&
+  isFirstPage &&
+  plan.words.length >= 2 &&
+  aggregationsApplyEveryFilter(body)
+    ? plan
+    : null;
+
+/**
+ * How a count read enters the engine queue: at once (`enterNow`, today's path),
+ * or, for counts started early, only into an idle slot (`startCountsBesideScan`).
+ */
+type IdleOnlyEntry = <TRead>(enter: () => Promise<TRead>) => Promise<TRead>;
+
+const enterNow: IdleOnlyEntry = async (enter) => await enter();
+
+/** The reads that start at the plan: the scan's first and the counts' first. */
+const EARLY_COUNTS_READS = 2;
+
+/**
+ * The ranked counts of a call of one phrasing start with the scan instead of
+ * after the page, when the engine queue has room for the scan's first read
+ * and the counts' at once, behind no one (`hasRoom`, read from the queue's
+ * state, never by entering it). Otherwise they wait in the queue and press on
+ * other callers' reads, so they are read after the page, as before, and so
+ * are those of a call of several phrasings, whose scans fill the queue. They
+ * are bounded from where they would have started (`startBoundedRequestStep`),
+ * so they are abandoned no sooner than there.
+ *
+ * Started at the plan, they still enter the engine queue only once the
+ * scan's first read has (`scanEntered`): within one caller the queue admits
+ * reads in the order they entered, so the scan is never behind its own
+ * counts when the queue is full of other callers' reads.
+ *
+ * And an early count read never queues: each one enters only when the queue
+ * has a free slot and nobody waiting at that moment (`idleOnly`); otherwise
+ * it waits until the counts are due, where they start today, and goes the
+ * way it goes today. Early counts only ever use capacity nobody waits for.
+ */
+export const startCountsBesideScan = <T>({
+  plan,
+  read,
+  scanEntered,
+  hasRoom,
+  onEarlyRead,
+}: {
+  plan: RankedSearchPlan | null;
+  read: (
+    plan: RankedSearchPlan,
+    idleOnly: IdleOnlyEntry,
+  ) => (signal: AbortSignal) => Promise<T>;
+  scanEntered: Promise<undefined>;
+  hasRoom: (reads: number) => boolean;
+  /** Told of each count read that entered an idle slot before it was due. */
+  onEarlyRead?: (() => void) | undefined;
+}) =>
+  plan !== null &&
+  caseLawSearchCallPhrasings() === 1 &&
+  hasRoom(EARLY_COUNTS_READS)
+    ? startBoundedRequestStep(
+        async (signal, due) => {
+          await settledOrStopped(scanEntered, signal);
+          const idleOnly: IdleOnlyEntry = async (enter) => {
+            // Checked and entered in one turn: nothing can take the slot
+            // between them.
+            if (hasRoom(1)) {
+              onEarlyRead?.();
+            } else {
+              await settledOrStopped(due, signal);
+            }
+            return await enter();
+          };
+          return await read(plan, idleOnly)(signal);
+        },
+        { label: "case-law-term-decision-counts" },
+      )
+    : null;
+
+/** Where the ranked counts started, for the stage record. */
+export const rankedCountsStartOf = (
+  plan: RankedSearchPlan | null,
+  early: unknown,
+): RankedCountsStart => {
+  if (plan === null) {
+    return RANKED_COUNTS_START.none;
+  }
+  return early === null
+    ? RANKED_COUNTS_START.afterPage
+    : RANKED_COUNTS_START.plan;
+};
+
+/** Waits for `ahead`, or until `signal` stops the wait, failing then. */
+const settledOrStopped = async (
+  ahead: Promise<undefined>,
+  signal: AbortSignal,
+): Promise<void> => {
+  signal.throwIfAborted();
+  await Promise.race([
+    ahead,
+    new Promise<void>((resolve) => {
+      signal.addEventListener(
+        "abort",
+        () => {
+          resolve();
+        },
+        { once: true },
+      );
+    }),
+  ]);
+  signal.throwIfAborted();
+};
+
 const readsResultSetDescription = (
   body: SearchDecisionsBody,
   isFirstPage: boolean,
@@ -3906,6 +4037,8 @@ export const searchCorpusIndexDecisions = async (
       hitsReturned,
       pageRowsRead,
       queryClass,
+      rankedCountsEarlyReads: trace.rankedCountsEarlyReads,
+      rankedCountsStart: trace.rankedCountsStart,
       time: caseLawSearchTimeAccount(trace, totalMs),
       totalMs,
       ...scan,
@@ -4269,6 +4402,45 @@ export const searchCorpusIndexDecisions = async (
     };
   });
 
+  const countsPlan = rankedCountsPlanOf(reads.plan, body, isFirstPage);
+  const readRankedCounts =
+    (rankedPlan: RankedSearchPlan, idleOnly: IdleOnlyEntry = enterNow) =>
+    async (stepSignal: AbortSignal) =>
+      await readRankedTermDecisionCounts({
+        aggregate: async (input) =>
+          await idleOnly(
+            async () =>
+              await corpusEngineReads(
+                serving.cluster,
+                CORPUS_ENGINE_REQUEST_KIND.counts,
+              ).aggregate(input),
+          ),
+        observer,
+        signal: stepSignal,
+        indexId,
+        filter: route.aggregationFilter,
+        decisionCountField,
+        plan: rankedPlan,
+        limit,
+        // The call's shared counts, early or after the page alike.
+        ...sharedTermCounts,
+        cluster: serving.cluster,
+      });
+  // Abandoned on every way out of this search.
+  // Resolved when the scan's first read has entered the engine queue, or the
+  // scan has settled without one.
+  const scanEntered = Promise.withResolvers<undefined>();
+  using earlyCounts = startCountsBesideScan({
+    plan: countsPlan,
+    read: readRankedCounts,
+    scanEntered: scanEntered.promise,
+    hasRoom: (count) => corpusSearchHasRoomFor(serving.cluster, count),
+    onEarlyRead: () => {
+      trace.rankedCountsEarlyReads += 1;
+    },
+  });
+  trace.rankedCountsStart = rankedCountsStartOf(countsPlan, earlyCounts);
+
   // The strict page and the relaxed top-up are the same scan over different
   // queries; `omit` names decisions the relaxed one must leave out, and its
   // signal ends the scan when the top-up's own budget runs out.
@@ -4381,12 +4553,16 @@ export const searchCorpusIndexDecisions = async (
     CASE_LAW_SEARCH_STAGE.scanAndFacets,
     async () => {
       const concurrentStartedAt = performance.now();
-      const pageRead = readTextPage(reads.excerptQuery, limit, null).then(
-        (read) => {
-          trace.scanSettled = true;
-          return read;
+      const pageRead = runWithCorpusAdmissionEntrySink(
+        () => {
+          scanEntered.resolve(undefined);
         },
-      );
+        async () => await readTextPage(reads.excerptQuery, limit, null),
+      ).then((read) => {
+        scanEntered.resolve(undefined);
+        trace.scanSettled = true;
+        return read;
+      });
       // Stamped where it resolves rather than after the phase: the reader waits on
       // the slower arm, and which arm that was is the whole point of the pair.
       const facetRead = readsResultSetDescription(body, isFirstPage)
@@ -4752,30 +4928,19 @@ export const searchCorpusIndexDecisions = async (
       if (rankedPlan !== null) {
         // Under the same sub-budget as the passage path's counts: they only
         // explain a short page, so they never hold the page past it.
-        return isFirstPage && rankedPlan.words.length >= 2
+        if (earlyCounts !== null) {
+          return rankedCountsOutcome(
+            await earlyCounts.settle({
+              budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
+            }),
+          );
+        }
+        return countsPlan !== null
           ? rankedCountsOutcome(
-              await runBoundedRequestStep(
-                async (stepSignal) =>
-                  await readRankedTermDecisionCounts({
-                    aggregate: corpusEngineReads(
-                      serving.cluster,
-                      CORPUS_ENGINE_REQUEST_KIND.counts,
-                    ).aggregate,
-                    observer,
-                    signal: stepSignal,
-                    indexId,
-                    filter: route.aggregationFilter,
-                    decisionCountField,
-                    plan: rankedPlan,
-                    limit,
-                    ...sharedTermCounts,
-                    cluster: serving.cluster,
-                  }),
-                {
-                  label: "case-law-term-decision-counts",
-                  budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
-                },
-              ),
+              await runBoundedRequestStep(readRankedCounts(countsPlan), {
+                label: "case-law-term-decision-counts",
+                budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
+              }),
             )
           : null;
       }
@@ -4813,11 +4978,13 @@ export const searchCorpusIndexDecisions = async (
     });
   // Each arm's own time is reported beside the stage's, which is the slower
   // of the two.
+  // An arm started before the stage (the counts beside the scan) is timed
+  // from its own start.
   const timedArm = async <TArm>(
     arm: "countsMs" | "topUpMs",
     run: () => Promise<TArm>,
+    armStartedAt = performance.now(),
   ): Promise<TArm> => {
-    const armStartedAt = performance.now();
     const value = await run();
     trace.arms[arm] = performance.now() - armStartedAt;
     return value;
@@ -4836,7 +5003,7 @@ export const searchCorpusIndexDecisions = async (
                 }).then(relaxedTopUpOutcome),
             )
           : null,
-        timedArm("countsMs", readCountsIfDue),
+        timedArm("countsMs", readCountsIfDue, earlyCounts?.startedAt),
       ]),
   );
   const { value: relaxed, completion: partialMatches } = settledRelaxedTopUp(

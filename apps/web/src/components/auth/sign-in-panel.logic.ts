@@ -101,8 +101,12 @@ const isMethodShown: Record<SignInMethod, (options: SignInOptions) => boolean> =
     [SIGN_IN_METHOD.microsoft]: (options) => options.showMicrosoft,
     [SIGN_IN_METHOD.apple]: (options) => options.showApple,
     [SIGN_IN_METHOD.emailOtp]: (options) => options.showEmailOtp,
+    // With email codes offered, a password is chosen at the code step, so
+    // the first screen has no password form to emphasise.
     [SIGN_IN_METHOD.password]: (options) =>
-      options.showLocalPassword && !options.showBootstrap,
+      options.showLocalPassword &&
+      !options.showEmailOtp &&
+      !options.showBootstrap,
   };
 
 const isSignInMethod = (value: string): value is SignInMethod =>

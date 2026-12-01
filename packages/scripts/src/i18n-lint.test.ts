@@ -1256,3 +1256,75 @@ describe("terminology: sign-in terms in the real glossary", () => {
     ).toEqual([]);
   });
 });
+
+describe("terminology: the organization in the real glossary", () => {
+  const check = (locale: string, key: string, source: string, target: string) =>
+    findForbiddenTerms({ source, target, locale, rules: realRules, key });
+
+  test.each([
+    {
+      locale: "cs",
+      key: "auth.sso.company.eyebrow",
+      source: "Single sign-on",
+      regressed: "Firemní přihlášení",
+      fixed: "Jednotné přihlášení",
+    },
+    {
+      locale: "cs",
+      key: "settings.organization.sso.wizard.savedNext",
+      source: "Now try signing in with your work account.",
+      regressed: "Nyní vyzkoušejte přihlášení svým firemním účtem.",
+      fixed: "Nyní vyzkoušejte přihlášení svým pracovním účtem.",
+    },
+    {
+      locale: "sk",
+      key: "settings.organization.sso.wizard.savedNext",
+      source: "Now try signing in with your work account.",
+      regressed: "Teraz vyskúšajte prihlásenie svojím firemným účtom.",
+      fixed: "Teraz vyskúšajte prihlásenie svojím pracovným účtom.",
+    },
+    {
+      locale: "cs",
+      key: "settings.organization.sso.overview.domainTitle",
+      source: "Verify your organization's domain",
+      regressed: "Ověřte doménu společnosti",
+      fixed: "Ověřte doménu organizace",
+    },
+  ])(
+    "$locale $key: the old wording fails and the glossary term passes",
+    ({ locale, key, source, regressed, fixed }) => {
+      expect(check(locale, key, source, regressed)).not.toEqual([]);
+      expect(check(locale, key, source, fixed)).toEqual([]);
+    },
+  );
+
+  test("a third-party company keeps its own word where the English names no organization", () => {
+    expect(
+      check(
+        "cs",
+        "auth.sso.company.passwordNote.microsoft",
+        "You enter your password only at Microsoft.",
+        "Heslo zadáváte pouze u společnosti Microsoft.",
+      ),
+    ).toEqual([]);
+  });
+
+  test("the legal term for a trade name and a practice area's name are exempt by key", () => {
+    expect(
+      check(
+        "cs",
+        "catalogue.toolDescriptions.denue",
+        "Search by trade name.",
+        "Vyhledávání podle obchodní firmy.",
+      ),
+    ).toEqual([]);
+    expect(
+      check(
+        "cs",
+        "publicTools.practiceAreas.corporate",
+        "Corporate law",
+        "Korporátní právo",
+      ),
+    ).toEqual([]);
+  });
+});

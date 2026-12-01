@@ -13,9 +13,11 @@ import { PDF_MIME_TYPE } from "@/api/mime-types";
  * Pages as the OCR text assembled them: each page's text is its lines joined
  * by line breaks, and the pages are joined by `OCR_PAGE_SEPARATOR`.
  */
-export const ocrResultStructure = (
-  result: Pick<DocumentOcrResult, "payload" | "text" | "truncated">,
-): DocumentStructure =>
+export const ocrResultStructure = (result: {
+  payload: { pages: readonly { lines: readonly { text: string }[] }[] };
+  text: DocumentOcrResult["text"];
+  truncated: DocumentOcrResult["truncated"];
+}): DocumentStructure =>
   ocrDocumentStructure({
     format: PDF_MIME_TYPE,
     maxChars: LIMITS.extractedContentMaxChars,
