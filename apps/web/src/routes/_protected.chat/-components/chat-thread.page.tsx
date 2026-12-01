@@ -96,11 +96,13 @@ import { useMarkChatThreadReadWhileOpen } from "@/features/chat/thread-reader-st
 import {
   ChatThreadReaderFooter,
   ChatThreadReaderHeader,
+  ChatThreadShareEnded,
 } from "@/features/chat/thread-shares/chat-thread-reader";
 import { ChatThreadShareButton } from "@/features/chat/thread-shares/chat-thread-share-button";
 import {
   type ChatThreadReaderAccess,
   readerAccessOf,
+  sharedChatEnded,
 } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import {
   useMakeSkillFromChat,
@@ -743,6 +745,10 @@ export const ChatThreadPage = ({
       await handleSubmit(CHAT_MEMBER_SEND_ACTION.queue, draft),
   );
 
+  if (sharedChatEnded(data)) {
+    return <ChatThreadShareEnded />;
+  }
+
   return (
     <RenderStormRegion name="chat-thread-page">
       <ChatMattersContext value={{ createDocumentMattersView }}>
@@ -855,6 +861,7 @@ export const ChatThreadPage = ({
                         >
                           <ChatThreadMessages
                             activitySession={activitySession}
+                            authorship={data.authorship}
                             onAnswerEdited={ownerOnly(refreshAnswers)}
                             answerRewriteAvailability={
                               data.usedAnonymization
@@ -1013,7 +1020,10 @@ export const ChatThreadPage = ({
                 // to send, stop, queue or attach, only what they can do here.
                 <>
                   {readerOnly((access) => (
-                    <ChatThreadReaderFooter owner={access.owner} />
+                    <ChatThreadReaderFooter
+                      owner={access.owner}
+                      threadRef={threadRef}
+                    />
                   ))}
                   {ownerOnly(
                     <ChatInputSurface

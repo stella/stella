@@ -23,6 +23,7 @@ import {
   CHAT_THREAD_ACCESS_TYPE,
   CHAT_THREAD_SHARING,
   type ChatThreadAccess,
+  type ChatThreadAuthorship,
 } from "@stll/api-contract/chat-thread-shares";
 
 import type { ChatContextUsage } from "@/components/chat/chat-context-meter";
@@ -181,8 +182,12 @@ const OWN_THREAD_ACCESS: ChatThreadAccess = {
   sharing: CHAT_THREAD_SHARING.private,
 };
 
+/** A page that names no one: the thread is shared with nobody. */
+const PRIVATE_AUTHORSHIP: ChatThreadAuthorship = { type: "private" };
+
 type ThreadFetch = {
   access: ChatThreadAccess;
+  authorship: ChatThreadAuthorship;
   activeSkill: ActiveSkillChatContext | null;
   /** The thread's turn not yet settled; null when every turn has settled. */
   activeTurnId: SafeId<"chatTurn"> | null;
@@ -259,6 +264,7 @@ const fetchThreadMessages = async (
   if (response.error && allowMissingThread && response.error.status === 404) {
     return {
       access: OWN_THREAD_ACCESS,
+      authorship: PRIVATE_AUTHORSHIP,
       activeSkill: null,
       activeTurnId: null,
       activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
@@ -282,6 +288,7 @@ const fetchThreadMessages = async (
   const data = unwrapApiResponse(response);
   return {
     access: data.access,
+    authorship: data.authorship,
     activeSkill: data.activeSkill,
     activeTurnId: data.activeTurnId,
     activeTurnSteering: data.activeTurnSteering,
@@ -554,6 +561,11 @@ export const listChatHistoryItems = (
 export type ChatThreadFetched = {
   /** How the reader reaches the thread: as its owner, or through a share. */
   access: ChatThreadAccess;
+  /**
+   * Who wrote the page of a shared thread (its owner and each message's
+   * author); `private` for a thread shared with no one, which names no one.
+   */
+  authorship: ChatThreadAuthorship;
   activeSkill: ActiveSkillChatContext | null;
   /**
    * The thread's turn not yet settled when this page was read, which the
@@ -718,6 +730,7 @@ const seedFileThreadMessageCache = ({
       forkProvenance: { type: "none" } as const,
       // The file-thread endpoint opens the caller's own thread.
       access: OWN_THREAD_ACCESS,
+      authorship: PRIVATE_AUTHORSHIP,
       activeTurnId: fetched.activeTurnId,
       attachedFiles: fetched.attachedFiles,
       messages: sanitizeRunningToolCalls(fetched.messages),
@@ -994,6 +1007,15 @@ export const chatThreadOptions = ({
   queryOptions({
     staleTime: STALE_TIME.FIVETEEN.MINUTES,
     gcTime: STALE_TIME.FIVETEEN.MINUTES,
+    // Nothing tells a reader of someone else's chat that its owner started a
+    // turn, so a reader's page reads the thread again whenever its tab comes
+    // back, however fresh: a turn running by then is rejoined from the read
+    // (`acquireChatRuntime`), and a share that ended lands as a missing
+    // thread. The owner's page keeps the usual staleness.
+    refetchOnWindowFocus: (query) =>
+      query.state.data?.access.type === CHAT_THREAD_ACCESS_TYPE.participant
+        ? "always"
+        : true,
     // This query fetches PURE thread data — messages, cursor, matter ids,
     // web-search flags, context estimate — and nothing else. It never
     // builds a `ChatRuntime`, on purpose: a route loader can call
@@ -1018,13 +1040,24 @@ export const chatThreadOptions = ({
     // costs nothing since nothing here is expensive to diff.
     structuralSharing: false,
     queryKey: chatThreadCacheKey({ activeOrganizationId, context, key }),
-    queryFn: async (): Promise<ChatThreadFetched> => {
+    queryFn: async ({ client, queryKey }): Promise<ChatThreadFetched> => {
       const fetched = await fetchThreadMessages(key, {
         allowMissingThread: context.allowMissingThread,
       });
+      // A chat the reader read through a share and can no longer find was
+      // not an empty draft of theirs: the share ended. The read keeps the
+      // access it was last reached through, so the page can say so.
+      // oxlint-disable-next-line require-query-options-key/require-query-options-key -- this query reads its own entry inside its producer, where the tagged options key cannot be named yet
+      const previous = client.getQueryData<ChatThreadFetched>(queryKey);
+      const sharedAccess =
+        !fetched.threadExists &&
+        previous?.access.type === CHAT_THREAD_ACCESS_TYPE.participant
+          ? { access: previous.access }
+          : {};
 
       return {
         ...fetched,
+        ...sharedAccess,
         // Thread hydration is the one place persisted messages enter a
         // fresh runtime with no live turn; drop any tool-call part left
         // running by a stream that died mid call so the session does not

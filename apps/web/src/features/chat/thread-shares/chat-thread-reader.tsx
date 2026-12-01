@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
@@ -21,34 +21,17 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import { UserIdentityAvatar } from "@/components/user-avatar";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
+import { ChatThreadPersonAvatar } from "@/features/chat/thread-shares/chat-thread-person";
 import {
   canLeaveThread,
   type ChatThreadReaderAccess,
   threadPersonName,
 } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useLeaveChatThread } from "@/features/chat/thread-shares/thread-shares-queries";
+import { useContinueInOwnChat } from "@/features/chat/thread-shares/use-continue-in-own-chat";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
-
-/** A person a shared thread names, as an avatar: their face, or a former member's. */
-const ChatThreadPersonAvatar = ({
-  person,
-  className,
-}: {
-  person: ChatThreadPerson;
-  className?: string | undefined;
-}) =>
-  person.type === "member" ? (
-    <UserIdentityAvatar
-      className={className}
-      image={person.image}
-      name={person.name}
-    />
-  ) : (
-    <UserIdentityAvatar className={className} deleted />
-  );
 
 /** "Shared by …" for a thread someone else shared with the reader. */
 export const ChatThreadSharedBy = ({
@@ -107,20 +90,55 @@ export const ChatThreadReaderHeader = ({
  */
 export const ChatThreadReaderFooter = ({
   owner,
+  threadRef,
 }: {
   owner: ChatThreadPerson;
+  threadRef: ChatThreadRef;
 }) => {
   const t = useTranslations();
   const name = threadPersonName(owner);
+  const continueInOwnChat = useContinueInOwnChat(threadRef);
   return (
-    <p
-      className="text-muted-foreground px-3 py-2.5 text-center text-sm text-pretty"
+    <div
+      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 px-3 py-2.5"
       data-chat-reader-footer=""
     >
-      {name === null
-        ? t("chat.share.readerFooterFormerOwner")
-        : t("chat.share.readerFooter", { name })}
-    </p>
+      <p className="text-muted-foreground text-center text-sm text-pretty">
+        {name === null
+          ? t("chat.share.readerFooterFormerOwner")
+          : t("chat.share.readerFooter", { name })}
+      </p>
+      <Button
+        loading={continueInOwnChat.isPending}
+        onClick={() => {
+          continueInOwnChat.mutate();
+        }}
+        size="sm"
+        variant="outline"
+      >
+        {t("chat.share.continueInOwnChat")}
+      </Button>
+    </div>
+  );
+};
+
+/**
+ * Where a chat stood once its share ended while it was open: the reader can
+ * no longer read it, so the page says so and leads back to their chats.
+ */
+export const ChatThreadShareEnded = () => {
+  const t = useTranslations();
+  return (
+    <div
+      className="m-auto flex max-w-md flex-col items-center gap-3 px-4 py-10 text-center"
+      data-chat-share-ended=""
+      role="status"
+    >
+      <p className="text-sm text-pretty">{t("chat.share.noLongerShared")}</p>
+      <Button render={<Link to="/chat/history" />} size="sm" variant="outline">
+        {t("chat.switcher.allChats")}
+      </Button>
+    </div>
   );
 };
 

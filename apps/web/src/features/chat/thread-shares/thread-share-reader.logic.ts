@@ -24,6 +24,20 @@ export const readerAccessOf = (
 export const canLeaveThread = (access: ChatThreadReaderAccess): boolean =>
   access.via === CHAT_THREAD_SHARE_TARGET.member;
 
+/**
+ * Whether a chat the reader read through a share is gone for them: the share
+ * ended or they lost a matter it draws on. The thread read keeps the access
+ * it was last reached through when it then finds no thread
+ * (`chatThreadOptions`).
+ */
+export const sharedChatEnded = ({
+  access,
+  threadExists,
+}: {
+  access: ChatThreadAccess;
+  threadExists: boolean;
+}): boolean => readerAccessOf(access) !== null && !threadExists;
+
 /** The name a thread shows for a person, or null once they left the organization. */
 export const threadPersonName = (person: ChatThreadPerson): string | null =>
   person.type === "member" ? person.name : null;
