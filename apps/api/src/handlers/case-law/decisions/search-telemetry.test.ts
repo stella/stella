@@ -152,6 +152,8 @@ describe("the completed-search record", () => {
     candidatesHydrated: 42,
     candidatesShared: 5,
     termCountsShared: 0,
+    candidatesRanked: 300,
+    candidatesProbed: 48,
     country: "cz" as string | undefined,
     db: {
       reads: 6,
@@ -457,6 +459,8 @@ describe("the completed-search record", () => {
       candidatesHydrated: 42,
       candidatesShared: 5,
       termCountsShared: 0,
+      candidatesRanked: 300,
+      candidatesProbed: 48,
       pageRowsRead: 20,
       hitsReturned: 20,
       indexMs: 89,
@@ -806,6 +810,8 @@ describe("the search-call record", () => {
       candidatesHydrated: 1,
       candidatesShared: 0,
       termCountsShared: 0,
+      candidatesRanked: 1,
+      candidatesProbed: 1,
       country: "CZE",
       db: {
         reads: 0,
