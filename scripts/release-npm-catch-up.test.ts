@@ -4,6 +4,7 @@ import {
   CLI_PUBLISH_JOB,
   collectCatchUpState,
   decideCatchUp,
+  resolvePublicationTag,
   SOURCE_JOB,
   tagForPublication,
 } from "./release-npm-catch-up.mjs";
@@ -238,6 +239,34 @@ describe("tagForPublication", () => {
   test("names nothing before any final release run completed", () => {
     expect(tagForPublication(releaseRuns, "2026-01-01T09:00:00Z")).toBeNull();
   });
+
+  test("reads completed push release runs for the publication's tag", async () => {
+    const queries: unknown[] = [];
+    const github = {
+      rest: {
+        actions: {
+          listWorkflowRuns: async (options: unknown) => {
+            queries.push(options);
+            return { data: { workflow_runs: releaseRuns } };
+          },
+        },
+      },
+    };
+    expect(
+      await resolvePublicationTag({
+        github,
+        context: { repo: { owner: "owner", repo: "repo" } },
+        createdAt: "2026-01-01T09:41:00Z",
+      }),
+    ).toBe("v1.2.3");
+    expect(queries).toEqual([
+      expect.objectContaining({
+        workflow_id: "release.yml",
+        event: "push",
+        status: "completed",
+      }),
+    ]);
+  });
 });
 
 describe("collectCatchUpState", () => {
@@ -396,7 +425,7 @@ describe("collectCatchUpState", () => {
       event: "workflow_dispatch",
       created_at: "2026-01-01T09:50:00Z",
     });
-    const read = (cliConclusion: string) => {
+    const read = async (cliConclusion: string) => {
       const { github } = client({
         releaseRuns: [releaseDone],
         publishRuns: [own, manual],
