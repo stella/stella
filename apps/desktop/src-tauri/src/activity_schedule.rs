@@ -7,9 +7,12 @@
 //! switches (clicking through several windows) gives one sample once it
 //! settles, and never later than a bound after the first switch.
 //!
+//! Times are readings of one monotonic clock (`activity::monotonic_now`),
+//! so the schedule never reads a clock itself.
+//!
 //! Approach informed by screenpipe (MIT).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long the front must stay put after a switch before it is sampled.
 pub(crate) const SWITCH_SETTLE: Duration = Duration::from_millis(250);
@@ -27,12 +30,12 @@ pub(crate) enum SampleTrigger {
 
 #[derive(Debug, Clone, Copy)]
 struct PendingSwitch {
-  first: Instant,
-  last: Instant,
+  first: Duration,
+  last: Duration,
 }
 
 impl PendingSwitch {
-  fn due(self) -> Instant {
+  fn due(self) -> Duration {
     (self.last + SWITCH_SETTLE).min(self.first + SWITCH_MAX_DELAY)
   }
 }
@@ -40,13 +43,13 @@ impl PendingSwitch {
 #[derive(Debug)]
 pub(crate) struct SampleSchedule {
   interval: Duration,
-  next_poll: Instant,
+  next_poll: Duration,
   switch: Option<PendingSwitch>,
 }
 
 impl SampleSchedule {
   /// The first poll comes one `interval` after `now`.
-  pub(crate) fn new(now: Instant, interval: Duration) -> Self {
+  pub(crate) fn new(now: Duration, interval: Duration) -> Self {
     Self {
       interval,
       next_poll: now + interval,
@@ -55,7 +58,7 @@ impl SampleSchedule {
   }
 
   /// Another app came to the front at `at`.
-  pub(crate) fn app_switched(&mut self, at: Instant) {
+  pub(crate) fn app_switched(&mut self, at: Duration) {
     self.switch = Some(match self.switch {
       Some(pending) => PendingSwitch {
         first: pending.first,
@@ -69,7 +72,7 @@ impl SampleSchedule {
   }
 
   /// When the next sample is due.
-  pub(crate) fn next_due(&self) -> Instant {
+  pub(crate) fn next_due(&self) -> Duration {
     self
       .switch
       .map_or(self.next_poll, |pending| pending.due().min(self.next_poll))
@@ -78,7 +81,7 @@ impl SampleSchedule {
   /// The sample due at `now`, if any. A poll also covers a pending switch.
   /// The cadence counts from the poll, whatever switches came between, so
   /// polls stay `interval` apart.
-  pub(crate) fn take_due(&mut self, now: Instant) -> Option<SampleTrigger> {
+  pub(crate) fn take_due(&mut self, now: Duration) -> Option<SampleTrigger> {
     if now >= self.next_poll {
       self.next_poll = now + self.interval;
       self.switch = None;
@@ -97,28 +100,29 @@ mod tests {
   use super::*;
 
   const INTERVAL: Duration = Duration::from_secs(5);
+  /// Where the monotonic clock stands when a test starts.
+  const BASE: Duration = Duration::from_secs(1_000);
 
-  fn ms(base: Instant, millis: u64) -> Instant {
-    base + Duration::from_millis(millis)
+  fn ms(millis: u64) -> Duration {
+    BASE + Duration::from_millis(millis)
   }
 
-  /// Every sample the schedule takes from `base` to `until` milliseconds,
+  /// Every sample the schedule takes from `BASE` to `until` milliseconds,
   /// with switches at `switches`, as the sampler loop drives it.
   fn run(switches: &[u64], until: u64) -> Vec<(u64, SampleTrigger)> {
-    let base = Instant::now();
-    let mut schedule = SampleSchedule::new(base, INTERVAL);
+    let mut schedule = SampleSchedule::new(BASE, INTERVAL);
     let mut switches = switches.iter().copied().peekable();
     let mut samples = Vec::new();
     loop {
       let due = schedule.next_due();
       if let Some(&switch) = switches.peek()
-        && ms(base, switch) < due
+        && ms(switch) < due
       {
-        schedule.app_switched(ms(base, switch));
+        schedule.app_switched(ms(switch));
         switches.next();
         continue;
       }
-      let at = u64::try_from(due.duration_since(base).as_millis()).unwrap();
+      let at = u64::try_from((due - BASE).as_millis()).unwrap();
       if at > until {
         return samples;
       }
@@ -193,14 +197,10 @@ mod tests {
 
   #[test]
   fn a_late_poll_restarts_the_cadence_from_when_it_ran() {
-    let base = Instant::now();
-    let mut schedule = SampleSchedule::new(base, INTERVAL);
+    let mut schedule = SampleSchedule::new(BASE, INTERVAL);
     // The sampler was held up (or the computer slept) for a minute.
-    assert_eq!(
-      schedule.take_due(ms(base, 60_000)),
-      Some(SampleTrigger::Poll)
-    );
-    assert_eq!(schedule.next_due(), ms(base, 65_000));
-    assert_eq!(schedule.take_due(ms(base, 64_999)), None);
+    assert_eq!(schedule.take_due(ms(60_000)), Some(SampleTrigger::Poll));
+    assert_eq!(schedule.next_due(), ms(65_000));
+    assert_eq!(schedule.take_due(ms(64_999)), None);
   }
 }

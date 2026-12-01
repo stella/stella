@@ -3837,17 +3837,15 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
         crate::activity_capture::CaptureRecords::in_app_data(),
       );
       let (switched, switches) = std::sync::mpsc::sync_channel(1);
-      let mut schedule = SampleSchedule::new(Instant::now(), SAMPLE_INTERVAL);
+      let mut schedule = SampleSchedule::new(monotonic_now(), SAMPLE_INTERVAL);
       let mut switch_watch = None;
       loop {
-        let wait = schedule
-          .next_due()
-          .saturating_duration_since(Instant::now());
+        let wait = schedule.next_due().saturating_sub(monotonic_now());
         // The sampler holds a sender, so the channel never disconnects.
         if switches.recv_timeout(wait).is_ok() {
-          schedule.app_switched(Instant::now());
+          schedule.app_switched(monotonic_now());
         }
-        let Some(trigger) = schedule.take_due(Instant::now()) else {
+        let Some(trigger) = schedule.take_due(monotonic_now()) else {
           continue;
         };
         // The check decides what this sample may do, so it runs first.
@@ -5763,11 +5761,10 @@ mod tests {
   /// each switch as it happens when `switch_events` is set.
   fn misattributed_ms(day: &SwitchDay, switch_events: bool) -> i64 {
     let mut manager = recording_manager();
-    let base = Instant::now();
-    let instant =
-      |at_ms: i64| base + Duration::from_millis(u64::try_from(at_ms).unwrap());
+    // Readings of the sampler's monotonic clock: the stretch starts at zero.
+    let instant = |at_ms: i64| Duration::from_millis(u64::try_from(at_ms).unwrap());
     let wall = |at_ms: i64| at(0) + chrono::Duration::milliseconds(at_ms);
-    let mut schedule = SampleSchedule::new(base, SAMPLE_INTERVAL);
+    let mut schedule = SampleSchedule::new(Duration::ZERO, SAMPLE_INTERVAL);
     let mut events = day
       .switches
       .iter()
@@ -5783,7 +5780,7 @@ mod tests {
         events.next();
         continue;
       }
-      let now = i64::try_from(due.duration_since(base).as_millis()).unwrap();
+      let now = i64::try_from(due.as_millis()).unwrap();
       if now > day.end {
         break;
       }
