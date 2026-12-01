@@ -19,7 +19,10 @@ import {
 import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import { decisionDateSortKeySql } from "@/api/lib/case-law/decision-date-order";
+import {
+  decisionDateSortKeySql,
+  rawDecisionDate,
+} from "@/api/lib/case-law/decision-date-order";
 import { languageVersionRankSql } from "@/api/lib/case-law/decision-language-sql";
 import {
   type PublicDecisionLanguageAlternate,
@@ -163,7 +166,7 @@ export const readLatestDecisionsByCourt = async ({
           d.country,
           d.language,
           d.language_group_key,
-          d.decision_date,
+          d.decision_date::text AS decision_date,
           d.decision_type,
           d.citation_count,
           ${publisherHeadnoteMetadataSql(sql.raw("d.metadata"))} AS headnote,
@@ -248,7 +251,7 @@ export const readLatestDecisionsByCourt = async ({
       languageAlternates: alternatesByGroupKey.alternatesFor(
         toNullableString(row["language_group_key"]),
       ),
-      decisionDate: toNullableString(row["decision_date"]),
+      decisionDate: rawDecisionDate(row["decision_date"]),
       decisionType: toNullableString(row["decision_type"]),
       headnote: readDecisionHeadnote({
         headnote: row["headnote"],

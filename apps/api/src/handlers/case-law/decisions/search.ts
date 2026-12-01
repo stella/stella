@@ -107,6 +107,7 @@ import {
   decisionDateRankSql,
   decodeDecisionDateCursor,
   encodeDecisionDateCursor,
+  rawDecisionDate,
 } from "@/api/lib/case-law/decision-date-order";
 import {
   CORPUS_FRAGMENT_JOIN,
@@ -897,7 +898,7 @@ export const caseLawSearchPlan = ({
       d.country,
       d.language,
       d.language_group_key,
-      d.decision_date,
+      d.decision_date::text AS decision_date,
       d.decision_type,
       d.source_url,
       ${publicRowHoldsDocumentFor(alias(publishedCaseLawDecisions, "d"))} AS has_document,
@@ -1158,7 +1159,7 @@ const searchCursorAfterRow = (
       return {
         sort,
         position: decisionDatePositionOf({
-          decisionDate: toNullableString(row["decision_date"]),
+          decisionDate: rawDecisionDate(row["decision_date"]),
           id,
         }),
       };
@@ -1231,7 +1232,7 @@ const presentPostgresSearchPage = async ({
       country: String(row["country"]),
       language: String(row["language"]),
       languageAlternates: alternatesByGroupKey.alternatesFor(languageGroupKey),
-      decisionDate: toNullableString(row["decision_date"]),
+      decisionDate: rawDecisionDate(row["decision_date"]),
       decisionType: toNullableString(row["decision_type"]),
       decisionTypeKind: classifiedDecisionTypeKind(
         toNullableString(row["decision_type"]),
