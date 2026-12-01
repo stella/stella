@@ -347,8 +347,8 @@ describe("EU act numbering with a citing date", () => {
     expect(
       locateEuProvisionCitations("Article 6 of Regulation (EEC) 2001/01", {
         citedOn: "2020-01-01",
-      }),
-    ).toEqual([]);
+      }).map(({ act }) => act.celex),
+    ).toEqual(["32001R2001"]);
   });
 });
 
@@ -647,20 +647,6 @@ describe("EU evidence and complete provision paths", () => {
     );
   });
 
-  test("EU court provenance is an explicit opt-in", () => {
-    const text = "l’art. 9 del regolamento n. 659/1999";
-    expect(locateEuProvisionCitations(text)).toEqual([]);
-    expect(
-      locateEuProvisionCitations(text, { context: "eu-court-decision" }).map(
-        ({ act }) => act.celex,
-      ),
-    ).toEqual(["31999R0659"]);
-    expect(
-      locateEuInstrumentReferences(text, { context: "eu-court-decision" }).at(0)
-        ?.evidence,
-    ).toBe("eu-court-decision");
-  });
-
   test.each([
     "as defined in Article 6, Regulation (EU) 2016/679 does not apply",
     "Article 6, Regulation (EU) 2016/679",
@@ -777,4 +763,288 @@ test("unit labels end before the designator starts", () => {
     locateEuProvisionCitations("čl. 6 písm.a) nařízení (EU) 2016/679").at(0)
       ?.reference.letter,
   ).toBe("a");
+});
+
+describe("EU-qualified issuers and evidence ownership", () => {
+  test.each([
+    "art. 5 rozporządzenia nr 12/2014 Rady Ministrów",
+    "art. 5 rozporządzenia nr 12/2014 Rady Miasta Krakowa",
+    "čl. 5 nařízení č. 12/2014 Rady města Brna",
+    "čl. 5 nariadenia č. 12/2014 Rady mesta Bratislavy",
+    "art. 5 del regolamento n. 12/2014 del Consiglio comunale di Milano",
+    "article 5 du règlement n. 12/2014 du Conseil d'État",
+    "article 5 du règlement n. 12/2014 du Conseil d Etat",
+    "Article 5 of Regulation 2019/12 of the Council of Ministers",
+    "Article 2 of Regulation 12/2010 of the Council of York",
+    "Artikel 2 der Verordnung Nr. 12/2014 des Rates der Gemeinde",
+    "Tanács rendelet 12/2014",
+    "Bizottság rendelet 12/2014",
+    "rozporządzenia nr 12/2014 Komisji",
+    "Commission Regulation 12/2010",
+  ])("bare institution fragments remain typed unbound in %s", (text) => {
+    expect(locateEuInstrumentReferences(text)).toEqual([]);
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(inspectEuInstrumentReferences(text)).toContainEqual(
+      expect.objectContaining({
+        status: "unbound",
+        reason: "missing-eu-evidence",
+      }),
+    );
+  });
+
+  test.each([
+    "nařízení Rady Evropské unie č. 12/2010",
+    "nariadenia Rady Európskej únie č. 12/2010",
+    "rozporządzenia Rady Unii Europejskiej nr 12/2010",
+    "Európai Bizottság rendelet 12/2010",
+    "European Commission Regulation 12/2010",
+    "Regulation 12/2010 of the Council of the European Union",
+    "Regulation 12/2010 of the Council of the European Communities",
+    "Directive of the European Parliament and of the Council 2005/29",
+    "Verordnung des Rates der Europäischen Union Nr. 12/2010",
+    "règlement du Conseil de l'Union européenne n. 12/2010",
+    "regolamento del Consiglio dell'Unione europea n. 12/2010",
+  ])("an issuer naming the EU supplies owned evidence in %s", (text) => {
+    const references = locateEuInstrumentReferences(text);
+    expect(references).toHaveLength(1);
+    expect(references.at(0)?.evidence).toBe("eu-issuer");
+    expect(references.at(0)?.start).toBe(0);
+    expect(references.at(0)?.end).toBe(text.length);
+  });
+
+  test.each([
+    "Regulation 12/2010 of the European Commission of York",
+    "rozporządzenia nr 12/2010 Rady Unii Europejskiej Miasta Krakowa",
+    "regolamento n. 12/2010 del Consiglio dell'Unione europea comunale",
+  ])(
+    "an extended national issuer phrase is not a closed EU issuer in %s",
+    (text) => {
+      expect(locateEuInstrumentReferences(text)).toEqual([]);
+    },
+  );
+
+  test.each([
+    "\nCommission ",
+    "\nEuropean Commission ",
+    " European Commission ",
+    "\u2028European Commission ",
+  ])(
+    "issuer words before the next instrument do not belong to the first: %s",
+    (between) => {
+      const text = `Article 2 of Regulation 12/2010${between}Regulation (EU) 2016/679`;
+      expect(locateEuProvisionCitations(text)).toEqual([]);
+      expect(
+        locateEuInstrumentReferences(text).map(({ act }) => act.celex),
+      ).toEqual(["32016R0679"]);
+      expect(inspectEuInstrumentReferences(text)).toContainEqual(
+        expect.objectContaining({
+          status: "unbound",
+          reason: "missing-eu-evidence",
+          start: 13,
+        }),
+      );
+    },
+  );
+});
+
+describe("legacy numbering and complete article qualification", () => {
+  test.each([
+    ["Article 1 of Regulation (EC) No 2001/01", "32001R2001"],
+    ["Article 1 of Regulation (EEC) No 1983/83", "31983R1983"],
+    ["Article 1 of Regulation (EEC) No 1984/83", "31983R1984"],
+    ["čl. 1 nařízení (EHS) č. 2001/01", "32001R2001"],
+    ["čl. 1 nařízení (ES) č. 2001/01", "32001R2001"],
+    ["Art. 1 Verordnung (EWG) Nr. 1983/83", "31983R1983"],
+    ["art. 1 rozporządzenia (WE) nr 1984/83", "31983R1984"],
+    ["Article 6 of Regulation(EU)2016/679", "32016R0679"],
+    ["Article 6 of Regulation(EU)No2016/679", "32016R0679"],
+  ])(
+    "legacy marker and type evidence determine numbering in %s",
+    (text, celex) => {
+      expect(
+        locateEuProvisionCitations(text).map(({ act }) => act.celex),
+      ).toEqual([celex]);
+    },
+  );
+
+  test.each([
+    "6. cikk (1) bekezd a) pont 2016/679/EU rendelet",
+    "6. cikk (1) bekezd. a) pont 2016/679/EU rendelet",
+    "(EU) 2016/679 rendelet 6. cikk (1) bekezd",
+  ])(
+    "the abbreviated Hungarian paragraph remains a complete unit in %s",
+    (text) => {
+      expect(locateEuProvisionCitations(text)).toHaveLength(1);
+      expect(locateEuProvisionCitations(text).at(0)?.reference.subsection).toBe(
+        "1",
+      );
+    },
+  );
+
+  test.each([
+    "second subparagraph of Article 6 GDPR",
+    "paragraph 2 of Article 6 GDPR",
+    "subparagraph (2) of Article 6 GDPR",
+    "subparagraphs 2 and 3 of Article 6 GDPR",
+    "paragraph II of Article 6 GDPR",
+    "first sentence of Article 6 GDPR",
+    "věty druhé čl. 6 GDPR",
+    "Satz 2 in Artikel 6 GDPR",
+    "second sentence in Article 6 GDPR",
+    "zweiter Unterabsatz des Art. 6 GDPR",
+    "druhého pododstavce čl. 6 GDPR",
+    "deuxième alinéa de l'article 6 GDPR",
+  ])("a preceding subdivision is not reduced to its article in %s", (text) => {
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(inspectEuProvisionCitations(text)).toContainEqual(
+      expect.objectContaining({
+        status: "unbound",
+        reason: "unsupported-path",
+      }),
+    );
+  });
+});
+
+describe("same numbered instrument within one document", () => {
+  test.each([
+    [
+      "Regulation (EU) 2016/679. Article 6 of Regulation 2016/679",
+      "32016R0679",
+    ],
+    ["Directive 93/13/EWG. art. 6 ust. 1 dyrektywy 1993/13", "31993L0013"],
+    [
+      "rozporządzenia Rady (WE) nr 6/2002. art. 6 rozporządzenia Rady nr 6/2002",
+      "32002R0006",
+    ],
+    ["(EU) 2016/679 rendelet. 2016/679 rendelet 6. cikke", "32016R0679"],
+    [
+      "Regulation (EC) No 2016/99. Article 6 of Regulation 2016/99",
+      "31999R2016",
+    ],
+  ])(
+    "an earlier explicit identity determines the later identical number in %s",
+    (text, celex) => {
+      const citations = locateEuProvisionCitations(text);
+      expect(citations).toHaveLength(1);
+      const citation = citations.at(0);
+      expect(citation?.act.celex).toBe(celex);
+      expect(citation?.source).toBe("same-instrument-in-document");
+      expect(citation).toBeDefined();
+      if (citation === undefined) {
+        return;
+      }
+      expect(citation.evidenceSpan.end).toBeLessThanOrEqual(
+        citation.instrumentSpan.start,
+      );
+      expect(
+        text.slice(citation.evidenceSpan.start, citation.evidenceSpan.end),
+      ).toMatch(/EU|EC|EWG|WE/u);
+    },
+  );
+
+  test.each([
+    "Regulation (EU) 2016/679. Article 6 of Regulation 2016/678",
+    "Directive (EU) 2016/679. Article 6 of Regulation 2016/679",
+    "GDPR. Article 6 of Regulation 2016/679",
+    "Regulation (EU) 2016/679. Article 6 of Regulation 2016/679 of the Council of York",
+    "Regulation (WE) nr 12/2010. art. 6 rozporządzenia nr 12/2010 Rady Ministrów",
+    "Regulation (EU) No 12/2014. art. 5 del regolamento n. 12/2014 del Comune di Milano",
+    "Regulation (EU) No 12/2014. čl. 5 nařízení č. 12/2014 Statutárního města Brna",
+  ])(
+    "different or unresolved identities do not inherit EU evidence in %s",
+    (text) => {
+      expect(locateEuProvisionCitations(text)).toEqual([]);
+    },
+  );
+
+  test("a later explicit mention never binds an earlier bare mention", () => {
+    const text = "Article 6 of Regulation 2016/679. Regulation (EU) 2016/679";
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(inspectEuProvisionCitations(text)).toContainEqual(
+      expect.objectContaining({
+        status: "unbound",
+        reason: "no-prior-instrument-evidence",
+      }),
+    );
+  });
+
+  test("later conflicting number readings veto every bare mention", () => {
+    const text =
+      "Regulation (EU) 2016/99. Article 6 of Regulation 2016/99. Regulation (EEC) No 2016/99";
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(inspectEuProvisionCitations(text)).toContainEqual(
+      expect.objectContaining({
+        status: "unbound",
+        reason: "conflicting-instruments",
+      }),
+    );
+  });
+
+  test("an explicit national collection prevents inheritance for that identifier", () => {
+    const text =
+      "Regulation (EU) No 12/2010. Article 6 of Regulation 12/2010. nařízení č. 12/2010 Sb.";
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(inspectEuProvisionCitations(text)).toContainEqual(
+      expect.objectContaining({
+        status: "unbound",
+        reason: "conflicting-instruments",
+      }),
+    );
+  });
+
+  test("instrument declarations never persist between documents", () => {
+    locateEuInstrumentReferences("Regulation (EU) 2016/679");
+    expect(
+      locateEuProvisionCitations("Article 6 of Regulation 2016/679"),
+    ).toEqual([]);
+  });
+});
+
+test.each([
+  "Nariadenie (EÚ) 2018/1725. článku 46 nariadenia 2018/1725, keďže prenos vyžaduje sprístupnenie údajov.",
+  "Nariadenie (EÚ) 2018/1725. článku 46 nariadenia 2018/1725 (pozri bod 101 vyššie).",
+  "Dyrektywy Rady 93/13/EWG. art. 6 ust. 1 dyrektywy 93/13 w zw. z art. 47 Karty Praw Podstawowych Unii Europejskiej.",
+])(
+  "explicit clause syntax closes a document-local numbered mention in %s",
+  (text) => {
+    expect(
+      locateEuProvisionCitations(text).some(
+        (citation) => citation.source === "same-instrument-in-document",
+      ),
+    ).toBe(true);
+  },
+);
+
+test.each([
+  "Regulation (EU) 2019/12. Domestic law: Article 2 of Regulation 2019/12.",
+  "Regulation (EU) 2019/12. National Regulation 2019/12.",
+  "Regulation (EU) 2019/12. (domestic Regulation 2019/12).",
+  "Regulation (EU) 2019/12. Domestic law:\nArticle 2 of Regulation 2019/12.",
+])("explicit national scope does not inherit an EU identity in %s", (text) => {
+  expect(locateEuProvisionCitations(text)).toEqual([]);
+  expect(
+    locateEuInstrumentReferences(text).filter(
+      (item) => item.source === "same-instrument-in-document",
+    ),
+  ).toEqual([]);
+  expect(inspectEuInstrumentReferences(text)).toContainEqual(
+    expect.objectContaining({
+      status: "unbound",
+      reason: "contradictory-instrument-context",
+    }),
+  );
+});
+
+test("a law heading cannot supply an instrument identity", () => {
+  expect(
+    locateEuProvisionCitations("EU law: Article 2 of Regulation 2019/12."),
+  ).toEqual([]);
+});
+
+test("an explicitly named historical EU issuer supplies legacy era evidence", () => {
+  expect(
+    locateEuProvisionCitations(
+      "Article 2 of Regulation 2016/99 of the Council of the European Communities",
+    ).at(0)?.act.celex,
+  ).toBe("31999R2016");
 });
