@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { chatThreadsChangedRealtimeEvent } from "@stll/api-contract";
@@ -11,7 +11,7 @@ import {
 
 import { member, user as authUser } from "@/api/db/auth-schema";
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
-import { chatThreadShares, workspaces } from "@/api/db/schema";
+import { chatThreads, chatThreadShares, workspaces } from "@/api/db/schema";
 import {
   CHAT_THREAD_SHARE_EVENT,
   lockOwnedThreadOnTx,
@@ -60,17 +60,6 @@ const shareChatThread = createSafeRootHandler(
   }) {
     const organizationId = session.activeOrganizationId;
     const inviteeId = brandPersistedUserId(requestedUserId);
-    if (inviteeId === user.id) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeIsOwner,
-          message:
-            "You own this chat already; choose a colleague to share it with.",
-        }),
-      );
-    }
-
     const shared = yield* Result.await(
       abortableTx(safeDb, async (tx) => {
         const owned = await lockOwnedThreadOnTx({
@@ -79,6 +68,18 @@ const shareChatThread = createSafeRootHandler(
           organizationId,
           userId: user.id,
         });
+        // After the ownership check, so a participant learns nothing more
+        // than that the operation is the owner's.
+        if (inviteeId === user.id) {
+          abortTransaction(
+            new HandlerError({
+              status: 400,
+              code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeIsOwner,
+              message:
+                "You own this chat already; choose a colleague to share it with.",
+            }),
+          );
+        }
 
         // Held until commit, so a concurrent removal from the organization
         // waits for this share or makes it fail.
@@ -101,9 +102,11 @@ const shareChatThread = createSafeRootHandler(
 
         const requiredMatterIds = [
           ...new Set(
-            [owned.workspaceId, ...owned.dataWorkspaceIds].filter(
-              (id) => id !== null,
-            ),
+            [
+              owned.workspaceId,
+              ...owned.dataWorkspaceIds,
+              ...owned.contextMatterIds,
+            ].filter((id) => id !== null),
           ),
         ];
         const reachable = await memberReachableMatterIds(tx, {
@@ -192,6 +195,23 @@ const shareChatThread = createSafeRootHandler(
             }),
           );
         }
+        // A share changes the thread, so it adopts a thread its creating send
+        // has not adopted yet: that send's disconnect compensation then leaves
+        // the thread, and this share, in place.
+        await tx
+          .update(chatThreads)
+          .set({
+            rollbackToken: null,
+            updatedAt: sql`${chatThreads.updatedAt}`,
+          })
+          .where(
+            and(
+              eq(chatThreads.id, threadId),
+              eq(chatThreads.organizationId, organizationId),
+              eq(chatThreads.userId, user.id),
+              isNotNull(chatThreads.rollbackToken),
+            ),
+          );
         await recordAuditEvent(
           tx,
           shareAuditEvent({

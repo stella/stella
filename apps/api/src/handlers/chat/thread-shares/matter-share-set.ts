@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -7,7 +8,7 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
-import { chatThreadShares } from "@/api/db/schema";
+import { chatThreads, chatThreadShares } from "@/api/db/schema";
 import {
   CHAT_THREAD_SHARE_EVENT,
   lockOwnedThreadOnTx,
@@ -89,6 +90,23 @@ const setChatThreadMatterShare = createSafeRootHandler(
             role,
             invitedByUserId: user.id,
           });
+          // A share changes the thread, so it adopts a thread its creating send
+          // has not adopted yet: that send's disconnect compensation then leaves
+          // the thread, and this share, in place.
+          await tx
+            .update(chatThreads)
+            .set({
+              rollbackToken: null,
+              updatedAt: sql`${chatThreads.updatedAt}`,
+            })
+            .where(
+              and(
+                eq(chatThreads.id, threadId),
+                eq(chatThreads.organizationId, organizationId),
+                eq(chatThreads.userId, user.id),
+                isNotNull(chatThreads.rollbackToken),
+              ),
+            );
           await recordAuditEvent(
             tx,
             shareAuditEvent({

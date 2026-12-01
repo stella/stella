@@ -121,10 +121,14 @@ describe("chat-derived rows carry the thread's data scope", () => {
     expect(unscoped).toEqual([]);
   });
 
-  test("a write policy that reads chat threads binds the thread's owner", () => {
+  test("a write policy that reads chat threads names a thread owner comparison", () => {
     // A thread is readable through its shares, so a join to `chat_threads`
     // proves visibility, not ownership: every write check that relies on the
-    // join must also name the owner.
+    // join must also name the owner. This scans the policy SQL for a
+    // `ct.user_id =` comparison anywhere in the clause; it cannot prove the
+    // comparison binds the joined row. thread-shares.postgres.test.ts asserts
+    // the behavior: a participant's thread update, message insert and delete,
+    // and revision insert leave the stored rows unchanged.
     const dialect = new PgDialect();
     const unbound = Object.values(schemaExports)
       .filter(isPgTable)

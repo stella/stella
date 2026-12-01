@@ -79,72 +79,76 @@ const seedFixture = async (db: GatedTestDb) => {
     outsider: "Eva Hornová",
   } as const satisfies Record<keyof typeof people, string>;
   const keys = ["owner", "colleague", "bystander", "outsider"] as const;
-  await db.insert(organization).values([
-    {
-      id: organizationId,
-      name: "Dvořáková Kalina advokáti",
-      slug: organizationId,
-      createdAt,
-    },
-    {
-      id: otherOrganizationId,
-      name: "Hornová a partneři",
-      slug: otherOrganizationId,
-      createdAt,
-    },
-  ]);
-  await db.insert(organizationAccessStates).values(
-    [organizationId, otherOrganizationId].map((id) => ({
-      organizationId: id,
-      state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
-    })),
-  );
-  await db.insert(user).values(
-    keys.map((key) => ({
-      id: people[key],
-      name: names[key],
-      email: `${people[key]}@kancelar-dvorakova.example`,
-    })),
-  );
-  await db.insert(member).values([
-    ...[people.owner, people.colleague, people.bystander].map((userId) => ({
-      id: mintAuthProviderIdValue(),
-      organizationId,
-      userId,
-      role: "member",
-      createdAt,
-    })),
-    {
-      id: mintAuthProviderIdValue(),
-      organizationId: otherOrganizationId,
-      userId: people.outsider,
-      role: "member",
-      createdAt,
-    },
-  ]);
-  // Matters reached only by assignment: no client and no visibility, so
-  // organization members without an assignment do not reach them.
   const matter = createSafeId<"workspace">();
   const otherMatter = createSafeId<"workspace">();
-  await db.insert(workspaces).values([
-    {
-      id: matter,
-      organizationId,
-      name: "Novák v. Stavby Brno",
-      reference: `SP-${matter}`,
-    },
-    {
-      id: otherMatter,
-      organizationId,
-      name: "Kupní smlouva Holešovice",
-      reference: `KS-${otherMatter}`,
-    },
-  ]);
-  await db.insert(workspaceMembers).values([
-    { workspaceId: matter, userId: people.owner },
-    { workspaceId: matter, userId: people.colleague },
-    { workspaceId: otherMatter, userId: people.owner },
-  ]);
+  // One transaction: a seed that fails part way leaves nothing behind for
+  // the cleanup that only a committed fixture reaches.
+  await db.transaction(async (tx) => {
+    await tx.insert(organization).values([
+      {
+        id: organizationId,
+        name: "Dvořáková Kalina advokáti",
+        slug: organizationId,
+        createdAt,
+      },
+      {
+        id: otherOrganizationId,
+        name: "Hornová a partneři",
+        slug: otherOrganizationId,
+        createdAt,
+      },
+    ]);
+    await tx.insert(organizationAccessStates).values(
+      [organizationId, otherOrganizationId].map((id) => ({
+        organizationId: id,
+        state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
+      })),
+    );
+    await tx.insert(user).values(
+      keys.map((key) => ({
+        id: people[key],
+        name: names[key],
+        email: `${people[key]}@kancelar-dvorakova.example`,
+      })),
+    );
+    await tx.insert(member).values([
+      ...[people.owner, people.colleague, people.bystander].map((userId) => ({
+        id: mintAuthProviderIdValue(),
+        organizationId,
+        userId,
+        role: "member",
+        createdAt,
+      })),
+      {
+        id: mintAuthProviderIdValue(),
+        organizationId: otherOrganizationId,
+        userId: people.outsider,
+        role: "member",
+        createdAt,
+      },
+    ]);
+    // Matters reached only by assignment: no client and no visibility, so
+    // organization members without an assignment do not reach them.
+    await tx.insert(workspaces).values([
+      {
+        id: matter,
+        organizationId,
+        name: "Novák v. Stavby Brno",
+        reference: `SP-${matter}`,
+      },
+      {
+        id: otherMatter,
+        organizationId,
+        name: "Kupní smlouva Holešovice",
+        reference: `KS-${otherMatter}`,
+      },
+    ]);
+    await tx.insert(workspaceMembers).values([
+      { workspaceId: matter, userId: people.owner },
+      { workspaceId: matter, userId: people.colleague },
+      { workspaceId: otherMatter, userId: people.owner },
+    ]);
+  });
   return {
     db,
     organizationId,
@@ -653,6 +657,16 @@ if (!databaseUrl || !runPostgresTests) {
           (await visibleRows(fixture, "colleague", thread)).threads,
         ).toHaveLength(1);
 
+        // Losing the thread's own matter hides its messages and revisions
+        // too, not only the thread row.
+        await unassign(fixture, "colleague", fixture.matter);
+        expect(await visibleRows(fixture, "colleague", thread)).toMatchObject({
+          threads: [],
+          messages: [],
+          revisions: [],
+        });
+        await assign(fixture, "colleague", fixture.matter);
+
         expect(
           await removeChatThreadParticipant.handler(
             asTestRaw<
@@ -739,6 +753,17 @@ if (!databaseUrl || !runPostgresTests) {
               .returning({ id: chatThreads.id }),
         );
         expect(Result.isOk(updated) ? updated.value : "failed").toEqual([]);
+        const editedMessages = await colleagueDb(
+          async (tx) =>
+            await tx
+              .update(chatMessages)
+              .set({ revision: 7 })
+              .where(eq(chatMessages.threadId, thread.threadId))
+              .returning({ id: chatMessages.id }),
+        );
+        expect(
+          Result.isOk(editedMessages) ? editedMessages.value : "failed",
+        ).toEqual([]);
         const deletedMessages = await colleagueDb(
           async (tx) =>
             await tx
@@ -925,24 +950,77 @@ if (!databaseUrl || !runPostgresTests) {
           access: { type: "participant", role: "view" },
         });
 
-        await removeChatThreadParticipant.handler(
-          asTestRaw<Parameters<typeof removeChatThreadParticipant.handler>[0]>(
-            contextOf(
-              fixture,
-              "owner",
-              "/v1/chat/threads/:threadId/shares/members/:userId",
-              {
-                params: {
-                  threadId: thread.threadId,
-                  userId: fixture.people.colleague,
+        expect(
+          await removeChatThreadParticipant.handler(
+            asTestRaw<
+              Parameters<typeof removeChatThreadParticipant.handler>[0]
+            >(
+              contextOf(
+                fixture,
+                "owner",
+                "/v1/chat/threads/:threadId/shares/members/:userId",
+                {
+                  params: {
+                    threadId: thread.threadId,
+                    userId: fixture.people.colleague,
+                  },
                 },
-              },
+              ),
             ),
           ),
-        );
+        ).toEqual({ removed: true });
+        // The named share is gone; the matter share alone still covers them.
+        expect(await sharesOf(fixture, thread)).toEqual([
+          { targetKind: "matter", userId: null, role: "view" },
+        ]);
         expect(await readThread(fixture, "colleague", thread)).toMatchObject({
           access: { type: "participant", role: "view" },
         });
+      });
+    });
+
+    test("a reader through a share must reach every matter the owner pinned", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await share(fixture, thread, "colleague", "view");
+        await shareWithMatter(fixture, thread, "view");
+        // The owner pins a matter the colleague cannot open.
+        await fixture.db
+          .update(chatThreads)
+          .set({ contextMatterIds: [fixture.otherMatter] })
+          .where(eq(chatThreads.id, thread.threadId));
+
+        expect(await visibleRows(fixture, "colleague", thread)).toMatchObject({
+          threads: [],
+          messages: [],
+          revisions: [],
+        });
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          code: 404,
+        });
+        expect(await readThread(fixture, "owner", thread)).toMatchObject({
+          contextMatterIds: [fixture.otherMatter],
+        });
+
+        await assign(fixture, "colleague", fixture.otherMatter);
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          access: { type: "participant", role: "view" },
+          contextMatterIds: [fixture.otherMatter],
+        });
+      });
+    });
+
+    test("a new share must name someone who can open the matters the owner pinned", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await fixture.db
+          .update(chatThreads)
+          .set({ contextMatterIds: [fixture.otherMatter] })
+          .where(eq(chatThreads.id, thread.threadId));
+        expect(await share(fixture, thread, "colleague", "view")).toMatchObject(
+          refusal(400, CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess),
+        );
+        expect(await sharesOf(fixture, thread)).toEqual([]);
       });
     });
 

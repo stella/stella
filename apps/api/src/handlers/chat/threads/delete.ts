@@ -11,7 +11,7 @@ import {
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
   ownerOnlyChatThreadError,
-  readableChatThreadPredicate,
+  sharedWithReaderPredicate,
 } from "@/api/handlers/chat/thread-shares/access";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -93,14 +93,15 @@ const deleteThread = createSafeRootHandler(
             const requestIds: SafeId<"entityDeletionCleanupRequest">[] = [];
             if (!thread) {
               // A thread shared with the caller is readable but not theirs to
-              // delete: say so instead of succeeding without deleting it.
+              // delete: say so instead of succeeding without deleting it. The
+              // caller's own thread asked for in another scope stays a no-op.
               const shared = await tx
                 .select({ id: chatThreads.id })
                 .from(chatThreads)
                 .where(
                   and(
                     eq(chatThreads.id, params.threadId),
-                    readableChatThreadPredicate({
+                    sharedWithReaderPredicate({
                       organizationId: session.activeOrganizationId,
                       userId: user.id,
                     }),
