@@ -118,7 +118,7 @@ export default eslintCompatPlugin({
             const button = isAstNode(render) ? render.parent : null;
             if (
               tag === "Link" &&
-              opening.selfClosing === true &&
+              opening.selfClosing &&
               isFileIn(context, [CHAT_MATTER_PICKER]) &&
               isAstNode(render) &&
               render.type === "JSXAttribute" &&
