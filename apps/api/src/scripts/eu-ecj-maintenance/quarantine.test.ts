@@ -198,6 +198,7 @@ describe("EU quarantine resume journal", () => {
     version: 1,
     maxVariants: 1,
     candidates: [],
+    notApplicable: [],
   };
   const scope = { celex, planDigest: quarantinePlanDigest(plan) };
   const withJournals = async (

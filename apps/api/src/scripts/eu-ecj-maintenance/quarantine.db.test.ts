@@ -10,21 +10,34 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import {
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  StoredRawReadError,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { TimeoutError } from "@stll/concurrency/with-timeout";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawCitations,
   caseLawDecisions,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
 import { decisionRecordQuery } from "@/api/handlers/case-law/decisions/get";
+import { FORMEX_ARCHIVE_PREFIX } from "@/api/handlers/case-law/ingestion/parsers/eu-ecj-formex-parts";
 import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import {
+  createStoredRawS3Reader,
+  type readStoredRawFromS3,
+} from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  createS3CredentialGuard,
+  type S3CredentialRefreshOptions,
+} from "@/api/lib/s3/credential-guard";
 import {
   maintenanceExitCode,
   reportMaintenance,
@@ -37,6 +50,7 @@ import {
   journalOwner,
 } from "@/api/scripts/eu-ecj-maintenance/journal-file";
 import {
+  type QuarantineMirrorReport,
   type QuarantinePlan,
   quarantinePlanDigest,
   runQuarantineReplay,
@@ -59,7 +73,10 @@ const corpus = {
   },
 } satisfies CaseLawCorpusDependencies;
 
-const readFixture = async (language: "en" | "fi" | "fr" = "en") => {
+const readFixture = async (
+  language: "en" | "fi" | "fr" = "en",
+  formex?: string,
+) => {
   const filename =
     language === "en" ? "cellar-item.html.gz" : "cellar-item-fr.html.gz";
   const file = Bun.file(new URL(`__fixtures__/${filename}`, import.meta.url));
@@ -80,6 +97,7 @@ const readFixture = async (language: "en" | "fi" | "fr" = "en") => {
   return encodeSourceRawEnvelope({
     listing: JSON.stringify(storedBinding),
     document,
+    ...(formex === undefined ? {} : { formex }),
   });
 };
 
@@ -298,8 +316,12 @@ const createReplayFixture = async (languages: ("en" | "fi" | "fr")[]) => {
       healthy: async () => true,
       journal,
     };
-    const plan = async () => {
-      const report = await runQuarantineReplay({ ...shared, mode: "plan" });
+    const plan = async (readStoredRaw?: typeof readStoredRawFromS3) => {
+      const report = await runQuarantineReplay({
+        ...shared,
+        mode: "plan",
+        ...(readStoredRaw === undefined ? {} : { readStoredRaw }),
+      });
       if (report.type !== "quarantine-planned") {
         return panic("Expected recorded fixture plan");
       }
@@ -313,6 +335,9 @@ const createReplayFixture = async (languages: ("en" | "fi" | "fr")[]) => {
         resume?: boolean;
         journal?: (record: unknown) => Promise<void>;
         recoverDecision?: typeof processRecoveredDecision;
+        readStoredRaw?: typeof readStoredRawFromS3;
+        signal?: AbortSignal;
+        onMirrorReport?: (report: QuarantineMirrorReport) => void;
       } = {},
     ) =>
       await withCaseLawSourceIngestionLease(
@@ -404,6 +429,7 @@ test("resume recognizes target content after a watermark and leaves an unplanned
       type: "quarantine-plan-cap-changed",
       plannedCap: 2,
       maxVariants: 1,
+      pendingMirrors: 0,
     });
     const recover = mock(replayInDatabase);
     const newBeforeFirstApply = await fixture.addVariant("fi");
@@ -412,6 +438,7 @@ test("resume recognizes target content after a watermark and leaves an unplanned
       type: "quarantine-plan-changed",
       unplanned: 1,
       writes: 0,
+      pendingMirrors: 0,
     });
     expect(recover).not.toHaveBeenCalled();
     expect(await readDecisions()).toEqual(beforeFreshRefusal);
@@ -473,6 +500,7 @@ test("resume recognizes target content after a watermark and leaves an unplanned
       type: "quarantine-plan-changed",
       unplanned: 1,
       writes: 0,
+      pendingMirrors: 0,
     });
     expect(recover).toHaveBeenCalledTimes(1);
     expect(await readDecisions()).toEqual(beforeResume);
@@ -636,6 +664,241 @@ test("a readable row with the same content hash keeps its different converter me
     expect(recover).not.toHaveBeenCalled();
     expect(await readDecisions()).toEqual(rowBefore);
     expect(await readPublic()).toEqual(publicBefore);
+  } finally {
+    await fixture.client.close();
+  }
+}, 120_000);
+
+// timeout: Applies the embedded schema and exercises two interleaved candidate changes.
+test("rechecks each candidate after the health gate before deciding whether to write", async () => {
+  const fixture = await createReplayFixture(["en", "fr"]);
+  try {
+    const { db, apply, readDecisions } = fixture;
+    const plan = await fixture.plan();
+    const [target, changed] = plan.candidates;
+    if (target === undefined || changed === undefined) {
+      panic("Expected two fixture candidates");
+    }
+    const recover = mock(replayInDatabase);
+    let atTurn: Awaited<ReturnType<typeof readDecisions>> | undefined;
+    expect(
+      await apply(plan, {
+        recoverDecision: recover,
+        healthy: async () => {
+          if (atTurn === undefined) {
+            await db
+              .update(caseLawDecisions)
+              .set({
+                caseNumber: "C-128/21",
+                fulltext: "Readable text from the intervening writer.",
+                sourceHash: target.contentHash,
+                metadata: {},
+              })
+              .where(eq(caseLawDecisions.id, target.id));
+            await db
+              .update(caseLawDecisions)
+              .set({
+                sourceHash: "a".repeat(64),
+              })
+              .where(eq(caseLawDecisions.id, changed.id));
+            atTurn = await readDecisions();
+          }
+          return true;
+        },
+      }),
+    ).toMatchObject({
+      type: "quarantine-remaining",
+      promotedThisRun: 0,
+      alreadyAtTarget: 1,
+      planChanged: 1,
+      failed: 0,
+    });
+    expect(recover).not.toHaveBeenCalled();
+    expect(await readDecisions()).toEqual(atTurn);
+  } finally {
+    await fixture.client.close();
+  }
+}, 120_000);
+
+// timeout: Applies the embedded schema and proves a stalled refresh leaves later candidates eligible.
+test("a hung raw credential refresh times out the affected row and the next row is promoted", async () => {
+  const fixture = await createReplayFixture(["en", "fr"]);
+  try {
+    const { db, ids, shared } = fixture;
+    const [first] = ids;
+    if (first === undefined) {
+      panic("Expected the English fixture row");
+    }
+    const key = "test-stored-raw/english";
+    const bytes = new TextEncoder().encode(await readFixture());
+    await db
+      .update(caseLawDecisions)
+      .set({
+        sourceRawS3Key: key,
+        sourceRaw: null,
+      })
+      .where(eq(caseLawDecisions.id, first));
+    const plan = await fixture.plan(async () => Result.ok(bytes));
+
+    let deadline: AbortSignal | undefined;
+    let fireDeadline: (() => void) | undefined;
+    const refresh = mock(async (policy?: S3CredentialRefreshOptions) => {
+      expect(policy?.signal).toBe(deadline);
+      fireDeadline?.();
+      return await new Promise<void>(() => {});
+    });
+    const guard = createS3CredentialGuard({ isStale: () => true, refresh });
+    const get = mock(async () => bytes);
+    const read = createStoredRawS3Reader(
+      async ({ signal, s3Policy }) => {
+        deadline = signal;
+        expect(s3Policy?.signal).toBe(signal);
+        return await guard.run(get, s3Policy);
+      },
+      (fire, ms) => {
+        expect(ms).toBe(30_000);
+        fireDeadline = fire;
+        return () => {
+          fireDeadline = undefined;
+        };
+      },
+    );
+
+    expect(
+      await fixture.apply(plan, {
+        readStoredRaw: async (...args) => {
+          const result = await read(...args);
+          if (!result.isErr()) {
+            panic("Expected the hung refresh to time out");
+          }
+          expect(StoredRawReadError.is(result.error)).toBe(true);
+          expect(TimeoutError.is(result.error.cause)).toBe(true);
+          return result;
+        },
+      }),
+    ).toMatchObject({
+      type: "quarantine-remaining",
+      planned: 2,
+      promotedThisRun: 1,
+      failed: 1,
+      remaining: 1,
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(get).not.toHaveBeenCalled();
+    expect(deadline?.aborted).toBe(true);
+    expect(shared.journal).toHaveBeenCalledWith({
+      type: "quarantine-candidate",
+      identity: `${celex}:en`,
+      outcome: { type: "failed", reason: "raw-read-timeout" },
+    });
+  } finally {
+    await fixture.client.close();
+  }
+}, 120_000);
+
+// timeout: Applies the embedded schema and replays the languages around a malformed Formex part.
+test("a thrown Formex parse marks one variant inapplicable and the other two promote", async () => {
+  const fixture = await createReplayFixture(["en", "fi", "fr"]);
+  try {
+    const { db, ids, apply, readDecisions } = fixture;
+    const [, malformed] = ids;
+    if (malformed === undefined) {
+      panic("Expected the Finnish fixture row");
+    }
+    await db
+      .update(caseLawDecisions)
+      .set({
+        sourceRaw: await readFixture("fi", `${FORMEX_ARCHIVE_PREFIX}{`),
+      })
+      .where(eq(caseLawDecisions.id, malformed));
+
+    const plan = await fixture.plan();
+    expect(plan.candidates.map(({ identity }) => identity)).toEqual([
+      `${celex}:en`,
+      `${celex}:fr`,
+    ]);
+    expect(plan.notApplicable).toEqual([
+      { identity: `${celex}:fi`, type: "reparse-failed", errorClass: "Panic" },
+    ]);
+    expect(await apply(plan)).toMatchObject({
+      type: "quarantine-remaining",
+      planned: 2,
+      promotedThisRun: 2,
+      failed: 0,
+      remaining: 1,
+    });
+    expect((await readDecisions()).map(({ caseNumber }) => caseNumber)).toEqual(
+      ["C-128/21", quarantineCaseNumber, "C-128/21"],
+    );
+  } finally {
+    await fixture.client.close();
+  }
+}, 120_000);
+
+// timeout: Applies the embedded schema and interrupts a canonical write before its mirror enqueue.
+test("post-commit cancellation reports a pending mirror for the readable row written by this run", async () => {
+  const fixture = await createReplayFixture(["en"]);
+  try {
+    const { db, ids, apply } = fixture;
+    const [id] = ids;
+    if (id === undefined) {
+      panic("Expected one fixture row");
+    }
+    const plan = await fixture.plan();
+    const operation = new AbortController();
+    const collect = mock((_report: QuarantineMirrorReport) => {});
+    const readMirror = async () =>
+      (
+        await db
+          .select({
+            status: caseLawDecisions.corpusMirrorStatus,
+            fulltext: caseLawDecisions.fulltext,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, id))
+      ).at(0);
+    const write: typeof processRecoveredDecision = async (
+      { input, scopedDb, ...options },
+      resolve,
+    ) => {
+      const interrupt: ScopedDb = async (work) => {
+        const result = await scopedDb(work);
+        if (
+          (await readMirror())?.status === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
+        ) {
+          operation.abort();
+        }
+        return result;
+      };
+      return await processRecoveredDecision(
+        {
+          ...options,
+          input: { ...input, sourceRaw: undefined, sourceRawBytes: undefined },
+          scopedDb: interrupt,
+          corpus: { ...corpus, mode: "canonical" },
+        },
+        resolve,
+      );
+    };
+    expect(
+      await rejectionOf(
+        apply(plan, {
+          signal: operation.signal,
+          recoverDecision: write,
+          onMirrorReport: collect,
+        }),
+      ),
+    ).toMatchObject({ name: "AbortError" });
+    expect(collect).toHaveBeenCalledWith({ pendingMirrors: 1 });
+    const stored = await readMirror();
+    expect(stored?.status).toBe(CASE_LAW_CORPUS_MIRROR_STATUS.PENDING);
+    expect(stored?.fulltext?.length ?? 0).toBeGreaterThan(0);
+    expect(await apply(plan)).toMatchObject({
+      type: "quarantine-complete",
+      promotedThisRun: 0,
+      alreadyAtTarget: 1,
+      pendingMirrors: 0,
+    });
   } finally {
     await fixture.client.close();
   }

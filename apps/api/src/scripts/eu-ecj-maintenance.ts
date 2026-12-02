@@ -59,6 +59,7 @@ import {
   readJournalRecords,
 } from "@/api/scripts/eu-ecj-maintenance/journal-file";
 import {
+  type QuarantineMirrorReport,
   type QuarantinePlan,
   quarantinePlanDigest,
   quarantinePlanSchema,
@@ -88,6 +89,8 @@ Tip commands require --max-variants <1..500> --max-requests <2..3600>
     promotedThisRun + alreadyAtTarget + planChanged + failed = planned.
     remaining is a separate final count of all quarantined versions of the
     document. It can include failed and unplanned versions.
+    Plans list thrown reparses under notApplicable. Those rows are skipped.
+    pendingMirrors counts this run's writes still pending at the final read.
   journal-recover --journal <inactive apply results file> --max-variants <1..500>
     --max-requests 0 --deadline-seconds <1..3600>
 Date windows are inclusive, within one UTC calendar month, and exclude today.
@@ -376,6 +379,7 @@ type RunOptions = {
   budget: ReturnType<typeof createMaintenanceBudget>;
   journal: Journal;
   onSettlementFailure: (error: MaintenanceJournalError) => void;
+  onQuarantineMirrorReport: (report: QuarantineMirrorReport) => void;
 };
 
 const readEuSource = async (ingestionDb: CaseLawScriptHandles["ingestionDb"]) =>
@@ -439,9 +443,8 @@ const runQuarantineWithHandles = async (
       releaseDb: cleanup.ingestionDb,
       sourceId: inputs.sourceId,
     },
-    async (lease) => {
-      await refreshTipCredentials(signal);
-      return await runQuarantineReplay({
+    async (lease) =>
+      await runQuarantineReplay({
         ...inputs,
         mode: "apply",
         plan: command.plan,
@@ -449,8 +452,8 @@ const runQuarantineWithHandles = async (
         cleanupDb: cleanup.ingestionDb,
         onSettlementFailure,
         resume: command.resumeJournal !== undefined,
-      });
-    },
+        onMirrorReport: options.onQuarantineMirrorReport,
+      }),
   );
   return report ?? ({ type: "held", reason: "source-lease" } as const);
 };
@@ -908,6 +911,7 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
       await journal(journalScope(command, options.overrideCooldown));
       const budget = createMaintenanceBudget(signal, options.maxRequests, now);
       let settlementFailure: MaintenanceJournalError | undefined;
+      let quarantineMirror: QuarantineMirrorReport | undefined;
       const result = await Result.tryPromise({
         try: async () =>
           await runMaintenance({
@@ -921,6 +925,9 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
             onSettlementFailure: (error) => {
               settlementFailure = error;
             },
+            onQuarantineMirrorReport: (report) => {
+              quarantineMirror = report;
+            },
           }),
         catch: (error) => error,
       });
@@ -930,7 +937,7 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
         settlementFailure,
       );
       return await reportMaintenance(
-        { ...summary, requests: budget.requests() },
+        { ...summary, ...quarantineMirror, requests: budget.requests() },
         result,
         journal,
         command.mode === "apply",
