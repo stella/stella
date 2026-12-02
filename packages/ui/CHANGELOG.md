@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.100.0
+
+### Minor Changes
+
+- [#10005](https://github.com/stella/stella/pull/10005) [`759879c`](https://github.com/stella/stella/commit/759879c7f3eb2ec3e6f69ca00ccc629947914069) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `SsoIcon`, `SharedWithOrganizationIcon`, `BusinessRegistryIcon`, `SecurityIcon`, `AnonymizationIcon` and `HideIcon` to `@stll/ui/icons`. `@stll/ui/icons` no longer exports `Building2Icon`, `ShieldIcon` or `EyeOffIcon`: import the entry that names the meaning instead. The secret input's hide toggle draws `HideIcon`. A copy button's labels now sit at the inline start of their shared cell, so the copied label stays beside its check. The contacts feature preview draws the company building glyph.
+
 ## 0.99.0
 
 ### Minor Changes
