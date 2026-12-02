@@ -8658,7 +8658,7 @@ mod tests {
     );
   }
 
-  fn call(identifier: &str, window_title: Option<&str>) -> Observation {
+  pub(super) fn call(identifier: &str, window_title: Option<&str>) -> Observation {
     Observation::Call {
       identifier: identifier.to_string(),
       name: identifier.to_uppercase(),

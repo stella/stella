@@ -7,7 +7,7 @@
 )]
 
 use super::{
-  tests::{active, at, recording_manager},
+  tests::{active, at, call, recording_manager},
   *,
 };
 use crate::activity_calls::ConsentRecord;
@@ -314,22 +314,14 @@ impl Fixture {
         break;
       }
       let trigger = schedule.take_due(clock(now)).unwrap();
-      let call = call_for_trigger(&mut detector, trigger, |detector| {
+      let detected_call = call_for_trigger(&mut detector, trigger, |detector| {
         self.mic_at(platform, now, detector)
       });
       let idle = self
         .last_input
         .map_or(Duration::ZERO, |last| now.saturating_sub(seconds(last)));
-      let (idle, observation) = match call {
-        Some(call) => (
-          Duration::ZERO,
-          Observation::Call {
-            identifier: call.identifier,
-            name: call.name,
-            window_title: None,
-            privacy: CapturedWindowPrivacy::Ordinary,
-          },
-        ),
+      let (idle, observation) = match detected_call {
+        Some(detected) => (Duration::ZERO, call(&detected.identifier, None)),
         None if idle >= IDLE_THRESHOLD => (
           idle,
           Observation::Idle {
