@@ -43,8 +43,13 @@ import type { STELLA_MCP_TOOL_NAMES } from "./mcp-tool-names.gen";
  *   widening.
  * Each of these removes or tightens something a listed client may still
  * send, which is why none of them ships beside the aliases. Until then the
- * names they leave are entries of the API's `surface-vocabulary.json`, the
- * one list of exceptions to the surface's rules, which only shrinks.
+ * names they leave are listed under `exceptions` in the API's
+ * `surface-vocabulary.json`, which only shrinks.
+ *
+ * One check follows on its own, once file-returning tools share one
+ * delivery schema: the census then walks each tool's output schema and
+ * requires every file it returns to be that schema itself, by identity, so
+ * no tool describes a download in a shape of its own.
  *
  * Removing an alias is deleting its row. Nothing else names an old spelling:
  * that test refuses a superseded name anywhere on the wire unless a row here

@@ -6,12 +6,19 @@ import ledger from "./surface-vocabulary.json";
 /**
  * The names the tool surface settled on, and every place it does not meet its
  * own rules yet. `surface-consistency.test.ts` reads each table from here, so
- * a rule and its exceptions are not edited in one file: an exception is a
- * reviewed entry of `surface-vocabulary.json`, stated with its reason.
+ * a rule and its exceptions are not edited in one file.
  *
- * Every table only shrinks. The test compares the file with the one the change
- * started from and refuses an entry that was not there, so a tool that does
- * not fit a rule is brought to the rule instead of being listed past it.
+ * `surface-vocabulary.json` has two sections, and the section a table sits in
+ * is what decides how it may change:
+ *
+ * - `vocabulary` is what the surface calls things. It grows with the surface:
+ *   a new kind of record brings its id name, each stated with what it
+ *   identifies.
+ * - `exceptions` is where the surface does not meet a rule yet. It only
+ *   shrinks: the test compares the section with the one the change started
+ *   from and refuses an entry that was not there, or a ceiling that rose, so
+ *   a tool that does not fit a rule is brought to the rule instead of being
+ *   listed past it.
  */
 
 const wordsOf = (text: string): number =>
@@ -29,12 +36,12 @@ const REASON_WORDS = 4;
 
 const reasoned = v.record(v.string(), reason);
 
-/** What a name of the vocabulary identifies: a noun phrase. */
+/** What a name of the vocabulary stands for: a phrase, not a placeholder. */
 const named = v.record(
   v.string(),
   v.pipe(
     v.string(),
-    v.check((text) => wordsOf(text) >= 2, "Say what the name identifies"),
+    v.check((text) => wordsOf(text) >= 2, "Say what the name stands for"),
   ),
 );
 
@@ -52,7 +59,7 @@ const echoedSubtree = v.strictObject({
   reason,
 });
 
-const surfaceVocabularySchema = v.strictObject({
+const vocabularySchema = v.strictObject({
   /**
    * Every id an input may be named, with the one thing it identifies. A
    * caller that read `document_id` on one tool passes `document_id` to the
@@ -60,6 +67,20 @@ const surfaceVocabularySchema = v.strictObject({
    * validation.
    */
   idInputNames: named,
+  /**
+   * Ids a payload hands out that no input takes back, with what each
+   * identifies. Every other output id is the camelCase of an input's name.
+   */
+  outputIdNames: named,
+  /**
+   * What a tool may do, as the first word of its name, with what the verb
+   * means here. A caller picks a tool by its verb, so a new tool takes the
+   * verb the surface already uses for that act instead of a synonym.
+   */
+  toolVerbs: named,
+});
+
+const exceptionsSchema = v.strictObject({
   /**
    * Capability inputs that keep a name the capabilities replaced, or a
    * snake_case one, or that mean something else by it.
@@ -84,11 +105,6 @@ const surfaceVocabularySchema = v.strictObject({
    * each with the reason it is not the same thing.
    */
   inputNameExceptions: reasoned,
-  /**
-   * Ids a payload hands out that no input takes back, with what each
-   * identifies. Every other output id is the camelCase of an input's name.
-   */
-  outputIdNames: named,
   /** Output ids still named apart from the input that takes them. */
   outputIdNameDebt: reasoned,
   /** Input-shaped output subtrees, which keep input casing. */
@@ -99,12 +115,18 @@ const surfaceVocabularySchema = v.strictObject({
   toolNameExceptions: reasoned,
 });
 
-export type SurfaceVocabulary = v.InferOutput<typeof surfaceVocabularySchema>;
+const surfaceVocabularySchema = v.strictObject({
+  vocabulary: vocabularySchema,
+  exceptions: exceptionsSchema,
+});
 
-/** A vocabulary file's tables, or what is wrong with the first bad entry. */
+type SurfaceVocabularyFile = v.InferOutput<typeof surfaceVocabularySchema>;
+
+/** A vocabulary file's sections, or what is wrong with the first bad entry. */
 export const parseSurfaceVocabulary = (
   value: unknown,
-): { ok: true; value: SurfaceVocabulary } | { ok: false; issue: string } => {
+):
+  { ok: true; value: SurfaceVocabularyFile } | { ok: false; issue: string } => {
   const parsed = v.safeParse(surfaceVocabularySchema, value);
   if (parsed.success) {
     return { ok: true, value: parsed.output };
@@ -116,31 +138,51 @@ export const parseSurfaceVocabulary = (
 
 const loaded = parseSurfaceVocabulary(ledger);
 
-export const SURFACE_VOCABULARY: SurfaceVocabulary = loaded.ok
+const file: SurfaceVocabularyFile = loaded.ok
   ? loaded.value
   : panic(`surface-vocabulary.json is malformed at ${loaded.issue}`);
+
+/** What the surface calls things. Grows with the surface. */
+export const SURFACE_VOCABULARY = file.vocabulary;
+
+/** Where the surface does not meet a rule yet. Only shrinks. */
+export const SURFACE_EXCEPTIONS = file.exceptions;
 
 /** Where the tables live, from the repository root. */
 export const SURFACE_VOCABULARY_PATH =
   "apps/api/src/mcp/surface-vocabulary.json";
 
+/** The section of the file that only shrinks. */
+const SHRINK_ONLY_SECTION = "exceptions";
+
+const tablesOf = (value: unknown): Map<string, unknown> =>
+  new Map(
+    typeof value === "object" && value !== null ? Object.entries(value) : [],
+  );
+
 /**
- * The entries of `current` that `base` does not hold, as `table.key`, and the
- * ceilings that rose. A reworded reason is the same entry and a new key is
- * growth. A table the base lacked is a rule that change starts to hold, so it
- * enters with the gaps that rule found.
+ * What the shrink-only section of `current` holds that the same section of
+ * `base` does not, as `table.key`, and the ceilings that rose. Both are a
+ * whole file as parsed JSON, so the section decides what is compared and no
+ * table is named here.
+ *
+ * A reworded reason is the same entry and a new key is growth. A table the
+ * base lacked is a rule that change starts to hold, so it enters with the
+ * gaps that rule found; a base without the section predates the split and
+ * compares nothing.
  */
-export const surfaceVocabularyGrowth = (
-  current: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
-  base: Readonly<Record<string, unknown>>,
-): string[] =>
-  Object.entries(current).flatMap(([table, entries]) => {
-    const known: unknown = base[table];
-    if (typeof known !== "object" || known === null) {
+export const surfaceExceptionGrowth = (
+  current: unknown,
+  base: unknown,
+): string[] => {
+  const baseTables = tablesOf(tablesOf(base).get(SHRINK_ONLY_SECTION));
+  const tables = tablesOf(tablesOf(current).get(SHRINK_ONLY_SECTION));
+  return [...tables].flatMap(([table, entries]) => {
+    if (!baseTables.has(table)) {
       return [];
     }
-    const prior = new Map<string, unknown>(Object.entries(known));
-    return Object.entries(entries).flatMap(([key, value]) => {
+    const prior = tablesOf(baseTables.get(table));
+    return [...tablesOf(entries)].flatMap(([key, value]) => {
       if (!prior.has(key)) {
         return [`${table}.${key}`];
       }
@@ -152,3 +194,4 @@ export const surfaceVocabularyGrowth = (
         : [];
     });
   });
+};

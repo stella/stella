@@ -29,15 +29,26 @@ const outputsOf = (...tools: SurfaceTool[]) =>
   surfaceProperties(tools, "outputSchema");
 
 describe("tool names", () => {
+  const verbs = {
+    list: "pages through records",
+    lookup: "finds a record",
+    read: "returns one record",
+    save: "creates or updates",
+    search: "finds by text",
+  };
+
   test("a listed verb and what it acts on passes", () => {
     expect(
-      toolNameGaps(["list_things", "read_case_law_decision", "save_thing"]),
+      toolNameGaps(
+        ["list_things", "read_case_law_decision", "save_thing"],
+        verbs,
+      ),
     ).toEqual([]);
   });
 
   test("a name that carries its source is found", () => {
     expect(
-      toolNameGaps(["search_boe_legislation", "lookup_ares_company"]),
+      toolNameGaps(["search_boe_legislation", "lookup_ares_company"], verbs),
     ).toEqual([
       "lookup_ares_company (ares names a source, not what the tool returns)",
       "search_boe_legislation (boe names a source, not what the tool returns)",
@@ -46,7 +57,10 @@ describe("tool names", () => {
 
   test("a verb outside the list, a bare verb and a noun-first name are found", () => {
     expect(
-      toolNameGaps(["browse_things", "search", "thing_coverage", "listThings"]),
+      toolNameGaps(
+        ["browse_things", "search", "thing_coverage", "listThings"],
+        verbs,
+      ),
     ).toEqual([
       "browse_things (browse is not a verb this surface uses)",
       "listThings (a name is a verb and what it acts on: verb_noun)",
