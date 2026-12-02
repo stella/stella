@@ -1,7 +1,10 @@
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "../helpers/test";
-import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+import {
+  PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS,
+  PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+} from "../helpers/wait-budgets";
 import {
   agentLog,
   AGENTS,
@@ -32,10 +35,22 @@ const STEERED_LABEL = "Sent while the agent was working";
  */
 const expectSteeredInAnswer = async (page: Page) => {
   await expectTurnsFinished(page, 1);
-  await expandTranscript(page);
-  await expect(
-    transcript(page).locator("figcaption").filter({ hasText: STEERED_LABEL }),
-  ).toBeVisible();
+  const caption = transcript(page)
+    .locator("figcaption")
+    .filter({ hasText: STEERED_LABEL });
+  // The settled transcript can replace its step group after the first click.
+  await expect
+    .poll(
+      async () => {
+        await expandTranscript(page);
+        return await caption.isVisible();
+      },
+      {
+        message: "The steered message caption is visible in the open steps",
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS,
+      },
+    )
+    .toBe(true);
   await expect(transcript(page)).toContainText(STEER_TEXT);
 };
 
