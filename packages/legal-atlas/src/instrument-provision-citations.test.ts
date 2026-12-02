@@ -892,6 +892,8 @@ describe("direct instrument identity and path evidence", () => {
     "first part, in which the court discusses",
     "II part, in which the court discusses",
     "V part, in which the court discusses",
+    "VIII. part, in which the court discusses",
+    "first. part, in which the court discusses",
     "a) part, in which the court discusses",
     "(a) part, in which the court discusses",
     "[a] part, in which the court discusses",

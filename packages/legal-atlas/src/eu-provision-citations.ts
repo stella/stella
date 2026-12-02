@@ -1513,7 +1513,7 @@ const beforeInstrumentPath = (
     const leading = scope.slice(0, start);
     return hasPreArticleQualifier(leading) ||
       hasInstrumentPathQualifier(qualifierScope(leading)) ||
-      hasUnreadInstrumentPathPrefix(leading)
+      hasUnreadInstrumentPathPrefix(before.slice(0, boundary + start))
       ? {
           ...candidate,
           reading: { status: "unbound", reason: "path-unsupported" },
