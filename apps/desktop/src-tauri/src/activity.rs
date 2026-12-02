@@ -4130,6 +4130,19 @@ fn capture_permitted(app: &AppHandle, manager: &ActivityManager) -> bool {
     .is_some_and(|binding| manager.require_account_binding(&binding).is_ok())
 }
 
+/// The detector counts polls to confirm a call. A switch sample reuses
+/// what the last poll settled on.
+fn call_for_trigger(
+  calls: &mut CallDetector,
+  trigger: SampleTrigger,
+  poll: impl FnOnce(&mut CallDetector) -> Option<Call>,
+) -> Option<Call> {
+  match trigger {
+    SampleTrigger::Poll => poll(calls),
+    SampleTrigger::AppSwitch => calls.current(),
+  }
+}
+
 fn reconcile_timed_pause(app: &AppHandle, state: &ActivityAppState) {
   let Some(gates) = app.try_state::<FeatureGates>() else {
     return;
@@ -4232,13 +4245,8 @@ fn sample(
     calls.reset();
     None
   } else {
-    // The detector counts polls to confirm a call; a switch sample reuses
-    // what the last poll settled on.
-    match trigger {
-      SampleTrigger::Poll => calls.sample(),
-      SampleTrigger::AppSwitch => calls.current(),
-    }
-    .filter(|call| !is_excluded(&settings.excluded_apps, &call.identifier))
+    call_for_trigger(calls, trigger, CallDetector::sample)
+      .filter(|call| !is_excluded(&settings.excluded_apps, &call.identifier))
   };
   // Time on a call is never idle.
   let (idle, observation) = match call {
@@ -4442,6 +4450,9 @@ pub(crate) fn start(
 }
 
 #[cfg(test)]
+mod call_replay;
+
+#[cfg(test)]
 #[allow(
   clippy::disallowed_methods,
   reason = "tests construct local file fixtures"
@@ -4449,14 +4460,14 @@ pub(crate) fn start(
 mod tests {
   use super::*;
 
-  fn at(seconds: i64) -> DateTime<Utc> {
+  pub(super) fn at(seconds: i64) -> DateTime<Utc> {
     // Local noon keeps every test segment inside one local day.
     local_midnight(NaiveDate::from_ymd_opt(2026, 3, 10).unwrap())
       + chrono::Duration::hours(12)
       + chrono::Duration::seconds(seconds)
   }
 
-  fn active(identifier: &str) -> Observation {
+  pub(super) fn active(identifier: &str) -> Observation {
     Observation::Active {
       identifier: identifier.to_string(),
       name: identifier.to_uppercase(),
@@ -4482,7 +4493,7 @@ mod tests {
     }
   }
 
-  fn recording_manager() -> ActivityManager {
+  pub(super) fn recording_manager() -> ActivityManager {
     let mut manager = ActivityManager::new();
     manager.install(
       ActivityPersistence::MemoryOnly,
@@ -8914,7 +8925,7 @@ mod tests {
     );
   }
 
-  fn call(identifier: &str, window_title: Option<&str>) -> Observation {
+  pub(super) fn call(identifier: &str, window_title: Option<&str>) -> Observation {
     Observation::Call {
       identifier: identifier.to_string(),
       name: identifier.to_uppercase(),
