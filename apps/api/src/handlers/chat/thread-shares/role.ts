@@ -7,6 +7,7 @@ import { CHAT_THREAD_SHARE_TARGET } from "@stll/api-contract/chat-thread-shares"
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { chatThreadShares } from "@/api/db/schema";
 import {
+  announceEndedInFlight,
   CHAT_THREAD_SHARE_EVENT,
   endInFlightCoworkOnTx,
   lockOwnedThreadOnTx,
@@ -85,7 +86,7 @@ const changeChatThreadParticipantRole = createSafeRootHandler(
               abortTransaction(notParticipantError());
             }
             if (current.role === role) {
-              return { role, changed: false };
+              return { role, changed: false, ended: undefined };
             }
             await tx.update(chatThreadShares).set({ role }).where(share);
             const ended = await endInFlightCoworkOnTx({
@@ -108,7 +109,7 @@ const changeChatThreadParticipantRole = createSafeRootHandler(
                 ended,
               }),
             );
-            return { role, changed: true };
+            return { role, changed: true, ended };
           }),
       ),
     );
@@ -119,6 +120,12 @@ const changeChatThreadParticipantRole = createSafeRootHandler(
         chatThreadsChangedRealtimeEvent(),
       );
     }
+    await announceEndedInFlight({
+      ended: changed.ended,
+      organizationId,
+      threadId,
+      userId: user.id,
+    });
     return Result.ok({ userId: participantId, role: changed.role });
   },
 );

@@ -41,6 +41,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
+import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
@@ -184,6 +185,19 @@ const enqueueChatMessage = createSafeRootHandler(
       }),
     );
     const written = await safeDb(async (tx) => {
+      // Before the thread lock, as member removal takes it before ending a
+      // departing member's work thread by thread: a message is either queued
+      // before the removal reads their threads, or finds them gone.
+      if (
+        (await lockMemberAccessRow({
+          tx,
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+          mode: "share",
+        })) === undefined
+      ) {
+        return undefined;
+      }
       const thread = await lockQueueThreadOnTx({
         organizationId: session.activeOrganizationId,
         threadId,

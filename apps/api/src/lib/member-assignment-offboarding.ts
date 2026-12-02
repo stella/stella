@@ -68,7 +68,10 @@ import {
 } from "@/api/db/schema";
 import { runScopedWorkInTransaction } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
-import { endInFlightCoworkOnTx } from "@/api/handlers/chat/thread-shares/shared";
+import {
+  coworkEndedAuditEvent,
+  endInFlightCoworkOnTx,
+} from "@/api/handlers/chat/thread-shares/shared";
 import { ACTIVE_TASK_REASSIGNMENT_STATUSES } from "@/api/lib/account-deletion-reassignment";
 import {
   AUDIT_ACTION,
@@ -87,6 +90,7 @@ import {
 } from "@/api/lib/chat/thread-stored-content-egress";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
+  lockMemberAccessRow,
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
 } from "@/api/lib/db/aggregate-lock";
@@ -1674,12 +1678,18 @@ type ClearMemberConnectorAuthorizationOptions = Pick<
 const endMemberCoworkOnTx = async ({
   tx,
   organizationId,
+  recordAuditEvent,
   userId,
 }: {
   tx: Transaction;
   organizationId: SafeId<"organization">;
+  recordAuditEvent: AuditRecorder;
   userId: SafeId<"user">;
 }) => {
+  // Before their threads are read: a message they queue meanwhile holds the
+  // same row first (enqueue takes it before the thread lock), so it is
+  // either read below or waits and finds them gone.
+  await lockMemberAccessRow({ tx, organizationId, userId, mode: "update" });
   const othersThread = (threadId: SQLWrapper) =>
     sql`EXISTS (SELECT 1 FROM ${chatThreads} ct WHERE ct.id = ${threadId} AND ct.user_id <> ${userId})`;
   // One statement: the offboarding runs under a statement ceiling.
@@ -1708,7 +1718,7 @@ const endMemberCoworkOnTx = async ({
     );
   const threadIds = threads.map(({ threadId }) => threadId);
   for (const threadId of threadIds) {
-    await withChatRunPings(
+    const ended = await withChatRunPings(
       async (pings) =>
         await endInFlightCoworkOnTx({
           of: { type: "member", userId },
@@ -1717,6 +1727,13 @@ const endMemberCoworkOnTx = async ({
           tx,
         }),
     );
+    // What it ended is recorded, as a share change records it.
+    if (ended.queuedMessageIds.length > 0 || ended.turn.type !== "none") {
+      await recordAuditEvent(
+        tx,
+        coworkEndedAuditEvent({ ended, threadId, userId }),
+      );
+    }
   }
 };
 
@@ -1741,7 +1758,7 @@ const clearMemberConnectorAuthorization = async ({
   // What they left in flight in threads other members own and shared with
   // them (queued messages, an unsettled turn) ends by the same routine as
   // leaving, before the shares that let them write go.
-  await endMemberCoworkOnTx({ tx, organizationId, userId });
+  await endMemberCoworkOnTx({ tx, organizationId, recordAuditEvent, userId });
   // The member's own chat settings: tool grants, limit reminders, browser
   // site approvals and the agent's notes about websites. Also every share of
   // another member's thread that names them, so rejoining the organization

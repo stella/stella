@@ -21,8 +21,9 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 
 import { member, user as authUser } from "@/api/db/auth-schema";
-import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { chatThreads, chatThreadShares, workspaces } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
@@ -325,6 +326,31 @@ export const refuseComputerWhileCoworking = (
     : Result.ok(undefined);
 
 /**
+ * The thread's context mode as it stands, for a writer who holds the thread
+ * lock: a send planned in one mode is accepted only while the thread is still
+ * in it, so a first share that commits between the send's read and its
+ * acceptance does not let a turn planned with personal context run in a
+ * shared thread. The owner sees every share and a co-worker their own, so
+ * either reads the same answer.
+ */
+export const lockedChatThreadContextModeOnTx = async ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Pick<Transaction, "select">;
+}): Promise<ChatThreadContextMode> =>
+  (
+    await tx
+      .select({ shared: chatThreadSharedColumn() })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, threadId))
+      .limit(1)
+  ).at(0)?.shared === true
+    ? CHAT_THREAD_CONTEXT_MODE.shared
+    : CHAT_THREAD_CONTEXT_MODE.private;
+
+/**
  * Whether the reader may write a thread a readable-thread query returned, and
  * what its turns may draw on: `shared` from the moment any share exists, for
  * the owner too.
@@ -410,7 +436,7 @@ type SharedScopeRefusalOptions = {
 export const sharedScopeRefusalOf = async <E>(
   error: E,
   { addedMatterIds, safeDb }: SharedScopeRefusalOptions,
-): Promise<E | HandlerError<409> | SafeDbError> => {
+): Promise<E | HandlerError<409>> => {
   if (
     !isPgConstraintError(
       error,
@@ -441,15 +467,15 @@ export const sharedScopeRefusalOf = async <E>(
               .orderBy(workspaces.name)
               .limit(ids.length),
         );
-  if (Result.isError(matters)) {
-    return matters.error;
-  }
-  const names = matters.value.map(({ name }) => name).join(", ");
+  // The refusal stands whether or not the names could be read: without
+  // them it names no matter.
+  const named = matters.unwrapOr([]);
+  const names = named.map(({ name }) => name).join(", ");
   return new HandlerError({
     status: 409,
     code: CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked,
     message: `Someone this chat is shared with cannot open ${names === "" ? "a matter this message brings in" : names}. Remove them from the chat, or continue in your own copy.`,
-    matters: matters.value,
+    matters: named,
   });
 };
 

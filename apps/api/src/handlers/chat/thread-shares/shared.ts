@@ -26,9 +26,11 @@ import {
   ownerOnlyChatThreadError,
   readableChatThreadPredicate,
 } from "@/api/handlers/chat/thread-shares/access";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import { resourceIdSchema, userIdSchema } from "@/api/lib/custom-schema";
@@ -318,6 +320,33 @@ export const endInFlightCoworkOnTx = async ({
       turnId: turn.id,
     },
   };
+};
+
+/**
+ * Tell everyone who still reads the thread's queue that a share change took
+ * messages out of it, after the commit that took them. A stopped turn
+ * announces itself (`withChatRunPings`).
+ */
+export const announceEndedInFlight = async ({
+  ended,
+  organizationId,
+  threadId,
+  userId,
+}: {
+  ended: EndedInFlight | undefined;
+  organizationId: SafeId<"organization">;
+  threadId: SafeId<"chatThread">;
+  userId: SafeId<"user">;
+}): Promise<void> => {
+  if (ended === undefined || ended.queuedMessageIds.length === 0) {
+    return;
+  }
+  await announceChatQueueChange({
+    organizationId,
+    roles: QUEUE_READING_ROLES,
+    threadIds: [threadId],
+    userId,
+  });
 };
 
 /**

@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import { chatThreadsChangedRealtimeEvent } from "@stll/api-contract";
 import {
@@ -16,8 +16,9 @@ import {
   readableChatThreadPredicate,
 } from "@/api/handlers/chat/thread-shares/access";
 import {
+  announceEndedInFlight,
   CHAT_THREAD_SHARE_EVENT,
-  coworkEndedAuditEvent,
+  type EndedInFlight,
   endInFlightCoworkOnTx,
   memberShareOf,
   notParticipantError,
@@ -49,9 +50,16 @@ const config = {
   ),
 } satisfies HandlerConfig;
 
+type LeaveAttempt =
+  | { type: "left"; ended: EndedInFlight | undefined }
+  | { type: "role-changed" }
+  | { type: "unreadable" };
+
 /**
  * Leave a thread shared with the caller by name. A thread the caller reads
  * only through its matter share cannot be left: only its owner ends that.
+ * A co-worker leaving takes their queued messages and unsettled turn with
+ * them, in the same transaction as their share.
  */
 const leaveChatThread = createSafeRootHandler(
   config,
@@ -64,13 +72,17 @@ const leaveChatThread = createSafeRootHandler(
   }) {
     const organizationId = session.activeOrganizationId;
     const reader = { organizationId, userId: user.id };
-    const left = yield* Result.await(
-      withChatRunPings(
+    const share = memberShareOf({ threadId, organizationId, userId: user.id });
+
+    // On the caller's own connection, while they can still read the thread.
+    const leaveReadable = async () =>
+      await withChatRunPings(
         async (pings) =>
-          await abortableTx(safeDb, async (tx) => {
-            // Read before the delete: the share being removed may be what makes
-            // the thread readable. A participant who has lost the thread's matter
-            // can still leave; the entry then names no matter.
+          await abortableTx(safeDb, async (tx): Promise<LeaveAttempt> => {
+            // First, so a message queued meanwhile waits for this and then
+            // finds its sender gone. Only a writer takes it: a co-worker
+            // does, a view reader does not.
+            const locked = await lockChatThreadForTurnOnTx({ threadId, tx });
             const thread = (
               await tx
                 .select({
@@ -86,13 +98,12 @@ const leaveChatThread = createSafeRootHandler(
                 )
                 .limit(1)
             ).at(0);
-            // A co-worker leaving takes their queued messages and running turn
-            // with them, while their share still lets them.
-            // Under the thread lock, so a message they queue meanwhile waits
-            // for this and then finds them gone.
+            if (thread === undefined) {
+              return { type: "unreadable" };
+            }
             const ended =
-              thread?.sharedRole === CHAT_THREAD_PARTICIPANT_ROLE.cowork &&
-              (await lockChatThreadForTurnOnTx({ threadId, tx }))
+              locked &&
+              thread.sharedRole === CHAT_THREAD_PARTICIPANT_ROLE.cowork
                 ? await endInFlightCoworkOnTx({
                     of: { type: "member", userId: user.id },
                     pings,
@@ -100,31 +111,54 @@ const leaveChatThread = createSafeRootHandler(
                     tx,
                   })
                 : undefined;
+            // Without that cleanup, only a share that does not co-work goes:
+            // one made `cowork` since the read above is left to the system
+            // routine below, which takes the lock.
             const deleted = (
               await tx
                 .delete(chatThreadShares)
                 .where(
-                  memberShareOf({ threadId, organizationId, userId: user.id }),
+                  ended === undefined
+                    ? and(
+                        share,
+                        ne(
+                          chatThreadShares.role,
+                          CHAT_THREAD_PARTICIPANT_ROLE.cowork,
+                        ),
+                      )
+                    : share,
                 )
                 .returning({ role: chatThreadShares.role })
             ).at(0);
             if (deleted === undefined) {
+              const named =
+                ended === undefined &&
+                (
+                  await tx
+                    .select({ role: chatThreadShares.role })
+                    .from(chatThreadShares)
+                    .where(share)
+                    .limit(1)
+                ).length > 0;
+              if (named) {
+                return { type: "role-changed" };
+              }
               abortTransaction(
-                thread !== undefined && thread.ownerUserId !== user.id
-                  ? new HandlerError({
+                thread.ownerUserId === user.id
+                  ? notParticipantError()
+                  : new HandlerError({
                       status: 409,
                       code: CHAT_THREAD_SHARE_REFUSAL_CODE.matterShareCannotBeLeft,
                       message:
                         "You see this chat because it is shared with everyone in its matter. Only the person who owns it can stop sharing it.",
-                    })
-                  : notParticipantError(),
+                    }),
               );
             }
             await recordAuditEvent(
               tx,
               shareAuditEvent({
                 threadId,
-                workspaceId: thread?.workspaceId ?? null,
+                workspaceId: thread.workspaceId,
                 target: {
                   type: CHAT_THREAD_SHARE_TARGET.member,
                   userId: user.id,
@@ -134,21 +168,33 @@ const leaveChatThread = createSafeRootHandler(
                 ended,
               }),
             );
-            return { readable: thread !== undefined };
+            return { type: "left", ended };
           }),
-      ),
-    );
+      );
+
     // A participant who can no longer read the thread (a matter it draws on
-    // or is pinned to is lost to them) no longer passes its row policies, so
-    // what they left in flight ends on the system connection, by the same
-    // routine, once their share is gone.
-    if (!left.readable) {
-      yield* Result.await(
-        Result.tryPromise(
-          async () =>
-            await withChatRunPings(
-              async (pings) =>
-                await endChatThreadCoworkAsSystem(async (tx) => {
+    // or is pinned to is lost to them) no longer passes its row policies:
+    // their share and what they left in flight go together on the system
+    // connection, by the same routine, so a failure leaves both for a
+    // retry. So does a share made `cowork` while a view reader left. Only
+    // the share naming the caller is touched; the entry names no matter.
+    const leaveUnreadable = async () =>
+      await Result.tryPromise(
+        async () =>
+          await withChatRunPings(
+            async (pings) =>
+              await endChatThreadCoworkAsSystem(
+                async (tx): Promise<LeaveAttempt | undefined> => {
+                  await lockChatThreadForTurnOnTx({ threadId, tx });
+                  const deleted = (
+                    await tx
+                      .delete(chatThreadShares)
+                      .where(share)
+                      .returning({ role: chatThreadShares.role })
+                  ).at(0);
+                  if (deleted === undefined) {
+                    return undefined;
+                  }
                   const ended = await endInFlightCoworkOnTx({
                     of: { type: "member", userId: user.id },
                     pings,
@@ -157,14 +203,42 @@ const leaveChatThread = createSafeRootHandler(
                   });
                   await recordAuditEvent(
                     tx,
-                    coworkEndedAuditEvent({ ended, threadId, userId: user.id }),
+                    shareAuditEvent({
+                      threadId,
+                      workspaceId: null,
+                      target: {
+                        type: CHAT_THREAD_SHARE_TARGET.member,
+                        userId: user.id,
+                      },
+                      event: CHAT_THREAD_SHARE_EVENT.left,
+                      role: { old: deleted.role, new: null },
+                      ended,
+                    }),
                   );
-                }),
-            ),
-        ),
+                  return { type: "left", ended };
+                },
+              ),
+          ),
       );
+
+    // A share made `cowork` between the read and the delete leaves by the
+    // system routine too, which ends their work under the thread lock
+    // whatever their role is by then.
+    let attempt = yield* Result.await(leaveReadable());
+    if (attempt.type === "unreadable" || attempt.type === "role-changed") {
+      const left = yield* Result.await(leaveUnreadable());
+      if (left === undefined) {
+        return Result.err(notParticipantError());
+      }
+      attempt = left;
     }
     broadcastToUser(user.id, organizationId, chatThreadsChangedRealtimeEvent());
+    await announceEndedInFlight({
+      ended: attempt.type === "left" ? attempt.ended : undefined,
+      organizationId,
+      threadId,
+      userId: user.id,
+    });
     return Result.ok({ left: true });
   },
 );

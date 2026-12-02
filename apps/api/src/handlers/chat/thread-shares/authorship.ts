@@ -1,5 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 
+import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
 import type {
   ChatThreadAuthorship,
   ChatThreadPerson,
@@ -8,6 +9,7 @@ import type {
 import { member, user as authUser } from "@/api/db/auth-schema";
 import { chatMessages } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { lockedChatThreadContextModeOnTx } from "@/api/handlers/chat/thread-shares/access";
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
@@ -30,7 +32,7 @@ type Identity = { id: string; name: string; image: string | null };
  * the page. Callers read it for a shared thread only, so a private thread's
  * page costs nothing.
  */
-export const readChatThreadAuthorshipOnTx = async ({
+const readChatThreadAuthorshipOnTx = async ({
   tx,
   organizationId,
   threadId,
@@ -102,4 +104,28 @@ export const readChatThreadAuthorshipOnTx = async ({
         : [{ messageId, author: personOf(authorId) }];
     }),
   };
+};
+
+/**
+ * Who wrote a page the caller just read. `sharedBeforePage` is what the
+ * thread read before the page said; a thread that read as private is asked
+ * again after the page, so a share committed in between, and any message a
+ * new co-worker wrote under it, is seen before the page is projected. A
+ * thread still private pays for that one probe only.
+ */
+export const readPageAuthorshipOnTx = async ({
+  sharedBeforePage,
+  ...options
+}: ReadChatThreadAuthorshipOptions & {
+  sharedBeforePage: boolean;
+}): Promise<ChatThreadAuthorship> => {
+  const shared =
+    sharedBeforePage ||
+    (await lockedChatThreadContextModeOnTx({
+      threadId: options.threadId,
+      tx: options.tx,
+    })) === CHAT_THREAD_CONTEXT_MODE.shared;
+  return shared
+    ? await readChatThreadAuthorshipOnTx(options)
+    : { type: "private" };
 };

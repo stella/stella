@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import {
   CHAT_QUEUE_HOLD_REASON,
@@ -152,6 +153,21 @@ export const readChatQueueAudienceOnTx = async ({
     sql`, `,
   );
   const sharedRole = sql`cts.role = ANY(${`{${roles.join(",")}}`}::text[])`;
+  // A participant reads the queue only while they reach the thread's matter
+  // and every matter pinned to it, as its row policies require.
+  const reachesThread = (userId: SQL) => sql`(
+    (ct.workspace_id IS NULL OR ${memberReachesMatterSql(
+      { organizationId, userId },
+      sql`ct.workspace_id`,
+    )})
+    AND NOT EXISTS (
+      SELECT 1 FROM unnest(ct.context_matter_ids) AS pin(workspace_id)
+      WHERE NOT ${memberReachesMatterSql(
+        { organizationId, userId },
+        sql`pin.workspace_id`,
+      )}
+    )
+  )`;
   const rows = executedRows(
     await tx.execute(sql`
       SELECT audience.user_id
@@ -162,23 +178,23 @@ export const readChatQueueAudienceOnTx = async ({
         UNION ALL
         SELECT cts.user_id, 1 AS rank
         FROM chat_thread_shares cts
+        JOIN chat_threads ct ON ct.id = cts.thread_id
         WHERE cts.thread_id IN (${threads})
           AND cts.organization_id = ${organizationId}
           AND ${sharedRole}
           AND cts.target_kind = ${CHAT_THREAD_SHARE_TARGET.member}
           AND cts.user_id IS NOT NULL
+          AND ${reachesThread(sql`cts.user_id`)}
         UNION ALL
         SELECT m.user_id, 2 AS rank
         FROM chat_thread_shares cts
+        JOIN chat_threads ct ON ct.id = cts.thread_id
         JOIN member m ON m.organization_id = cts.organization_id
         WHERE cts.thread_id IN (${threads})
           AND cts.organization_id = ${organizationId}
           AND ${sharedRole}
           AND cts.target_kind = ${CHAT_THREAD_SHARE_TARGET.matter}
-          AND ${memberReachesMatterSql(
-            { organizationId, userId: sql`m.user_id` },
-            sql`cts.workspace_id`,
-          )}
+          AND ${reachesThread(sql`m.user_id`)}
       ) audience
       GROUP BY audience.user_id
       ORDER BY min(audience.rank), audience.user_id

@@ -15,7 +15,7 @@ import {
   chatThreadSharedColumn,
   readableChatThreadPredicate,
 } from "@/api/handlers/chat/thread-shares/access";
-import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
+import { readPageAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
 import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -127,21 +127,19 @@ const getOlderMessages = createSafeRootHandler(
         before: cursor,
       }),
     );
-    // A private thread names no one, so its page pays for no lookup.
-    const authorship = thread.shared
-      ? yield* Result.await(
-          safeDb(
-            async (tx) =>
-              await readChatThreadAuthorshipOnTx({
-                tx,
-                organizationId: session.activeOrganizationId,
-                threadId,
-                ownerUserId,
-                messageIds: page.messages.map((message) => message.id),
-              }),
-          ),
-        )
-      : ({ type: "private" } as const);
+    const authorship = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await readPageAuthorshipOnTx({
+            tx,
+            organizationId: session.activeOrganizationId,
+            threadId,
+            ownerUserId,
+            messageIds: page.messages.map((message) => message.id),
+            sharedBeforePage: thread.shared,
+          }),
+      ),
+    );
 
     return Result.ok({
       /** Who wrote the page, for a shared thread (`ChatThreadAuthorship`). */

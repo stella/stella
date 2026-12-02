@@ -2640,10 +2640,12 @@ export const chatThreadPreviewPassagePolicies = () => [
 ];
 
 export const chatMessageSearchDocumentPolicies = () => [
+  // Read as the thread's messages are, by its owner and the readers its
+  // shares cover; writes stay the owner's.
   p.pgPolicy("chat_message_search_document_select", {
     for: "select",
     to: stella,
-    using: chatDerivedThreadScopeCheck(
+    using: chatDerivedThreadReadCheck(
       sql`chat_message_search_documents.thread_id`,
     ),
   }),

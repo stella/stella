@@ -79,7 +79,7 @@ test("a tool that asks on every call is refused before anything is read", async 
   for (const toolName of ["use_connector_secret"]) {
     const fixture = setup({
       body: { scope: "always", threadId, toolName },
-      reads: [[OWN_THREAD], []],
+      reads: [[OWN_THREAD], [OWN_THREAD], []],
     });
     expect(await createChatToolGrant.handler(fixture.context)).toMatchObject({
       code: 409,
@@ -131,7 +131,7 @@ test("a conversation grant is the caller's own in a thread they co-work in, and 
 
   const coworker = setup({
     body: { scope: "conversation", threadId, toolName: "web_search" },
-    reads: [[shared("cowork")], []],
+    reads: [[shared("cowork")], [shared("cowork")], []],
   });
   expect(await createChatToolGrant.handler(coworker.context)).toMatchObject({
     created: true,
@@ -139,12 +139,23 @@ test("a conversation grant is the caller's own in a thread they co-work in, and 
   expect(coworker.inserted).toEqual([
     expect.objectContaining({ chatThreadId: threadId, userId: "user_1" }),
   ]);
+
+  // Made a view reader while waiting for the thread lock: the read after
+  // the lock decides, and stores nothing.
+  const downgraded = setup({
+    body: { scope: "conversation", threadId, toolName: "web_search" },
+    reads: [[shared("cowork")], [shared("view")]],
+  });
+  expect(await createChatToolGrant.handler(downgraded.context)).toMatchObject({
+    code: 404,
+  });
+  expect(downgraded.inserted).toEqual([]);
 });
 
 test("a built-in tool grant is stored by name for the conversation and audited", async () => {
   const fixture = setup({
     body: { scope: "conversation", threadId, toolName: "web_search" },
-    reads: [[OWN_THREAD], []],
+    reads: [[OWN_THREAD], [OWN_THREAD], []],
   });
   expect(await createChatToolGrant.handler(fixture.context)).toMatchObject({
     created: true,
@@ -169,7 +180,12 @@ test("a built-in tool grant is stored by name for the conversation and audited",
 test("an external tool grant covers its connector and applies in every conversation", async () => {
   const fixture = setup({
     body: { scope: "always", threadId, toolName: "mcp__acme__search" },
-    reads: [[OWN_THREAD], [{ id: connectorId, slug: "acme" }], []],
+    reads: [
+      [OWN_THREAD],
+      [OWN_THREAD],
+      [{ id: connectorId, slug: "acme" }],
+      [],
+    ],
   });
   expect(await createChatToolGrant.handler(fixture.context)).toMatchObject({
     created: true,
@@ -189,7 +205,7 @@ test("an external tool grant covers its connector and applies in every conversat
 test("an external tool that matches no connected connector stays per-call", async () => {
   const fixture = setup({
     body: { scope: "conversation", threadId, toolName: "mcp__acme__search" },
-    reads: [[OWN_THREAD], [{ id: connectorId, slug: "other" }]],
+    reads: [[OWN_THREAD], [OWN_THREAD], [{ id: connectorId, slug: "other" }]],
   });
   expect(await createChatToolGrant.handler(fixture.context)).toMatchObject({
     code: 409,

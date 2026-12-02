@@ -8,6 +8,7 @@ import {
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { chatThreadShares } from "@/api/db/schema";
 import {
+  announceEndedInFlight,
   CHAT_THREAD_SHARE_EVENT,
   endInFlightCoworkOnTx,
   lockOwnedThreadOnTx,
@@ -48,7 +49,7 @@ const removeChatThreadMatterShare = createSafeRootHandler(
     user,
   }) {
     const organizationId = session.activeOrganizationId;
-    yield* Result.await(
+    const endedWork = yield* Result.await(
       withChatRunPings(
         async (pings) =>
           await abortableTx(safeDb, async (tx) => {
@@ -90,9 +91,16 @@ const removeChatThreadMatterShare = createSafeRootHandler(
                 ended,
               }),
             );
+            return ended;
           }),
       ),
     );
+    await announceEndedInFlight({
+      ended: endedWork,
+      organizationId,
+      threadId,
+      userId: user.id,
+    });
     return Result.ok({ removed: true });
   },
 );

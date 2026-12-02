@@ -4053,3 +4053,106 @@ END)
 )
 ));--> statement-breakpoint
 
+
+-- stella-migration-safety: reviewed alter-policy - a thread's message search documents become readable to the readers its shares cover, exactly as its messages are, so a co-worker's search of the thread they work in finds its messages; every write stays the owner's.
+ALTER POLICY "chat_message_search_document_select" ON "chat_message_search_documents" USING ((
+  EXISTS (
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = chat_message_search_documents.thread_id
+      AND ct.organization_id = (SELECT current_setting(
+        'app.organization_id', true
+      ))
+      AND (
+        ct.user_id = (SELECT current_setting(
+          'app.user_id', true
+        ))
+        OR (
+          EXISTS (
+  SELECT 1 FROM chat_thread_shares cts
+  WHERE cts.thread_id = ct.id
+    AND cts.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND (
+      (cts.target_kind = 'member' AND cts.user_id = (SELECT current_setting(
+        'app.user_id', true
+      )))
+      OR (cts.target_kind = 'matter' AND cts.workspace_id = ct.workspace_id)
+    )
+)
+          AND (
+            cardinality(ct.context_matter_ids) = 0
+            OR NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.unnest(ct.context_matter_ids) AS scoped_workspace(workspace_id)
+  WHERE scoped_workspace.workspace_id IS NULL
+    OR NOT (
+      scoped_workspace.workspace_id = ANY(
+        COALESCE(
+          NULLIF(
+            (SELECT pg_catalog.current_setting(
+              'app.workspace_ids', true
+            )),
+            ''
+          )::uuid[],
+          ARRAY[]::uuid[]
+        )
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM public.stella_authorized_workspaces aw
+        WHERE aw.authorized_workspace_id = scoped_workspace.workspace_id
+          AND aw.workspace_status <> 'deleting'
+      )
+    )
+)
+          )
+        )
+      )
+      AND (ct.workspace_id IS NULL OR CASE
+  WHEN ct.workspace_id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE ct.workspace_id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END)
+      AND (
+        cardinality(ct.data_workspace_ids) = 0
+        OR NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.unnest(ct.data_workspace_ids) AS scoped_workspace(workspace_id)
+  WHERE scoped_workspace.workspace_id IS NULL
+    OR NOT (
+      scoped_workspace.workspace_id = ANY(
+        COALESCE(
+          NULLIF(
+            (SELECT pg_catalog.current_setting(
+              'app.workspace_ids', true
+            )),
+            ''
+          )::uuid[],
+          ARRAY[]::uuid[]
+        )
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM public.stella_authorized_workspaces aw
+        WHERE aw.authorized_workspace_id = scoped_workspace.workspace_id
+          AND aw.workspace_status <> 'deleting'
+      )
+    )
+)
+      )
+  )
+));--> statement-breakpoint

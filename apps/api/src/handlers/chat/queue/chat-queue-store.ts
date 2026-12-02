@@ -463,29 +463,49 @@ export const lockQueueThreadOnTx = async ({
   userId: SafeId<"user">;
 }): Promise<QueueThread | undefined> => {
   const reader = { organizationId, userId };
-  const row = (
-    await tx
-      .select({
-        workspaceId: chatThreads.workspaceId,
-        ...chatThreadWriterColumns(reader),
-      })
-      .from(chatThreads)
-      .where(
-        and(eq(chatThreads.id, threadId), readableChatThreadPredicate(reader)),
-      )
-      .limit(1)
-  ).at(0);
-  if (row === undefined || Result.isError(chatThreadWriterOf(row, userId))) {
+  const readWriter = async () => {
+    const row = (
+      await tx
+        .select({
+          workspaceId: chatThreads.workspaceId,
+          ...chatThreadWriterColumns(reader),
+        })
+        .from(chatThreads)
+        .where(
+          and(
+            eq(chatThreads.id, threadId),
+            readableChatThreadPredicate(reader),
+          ),
+        )
+        .limit(1)
+    ).at(0);
+    return row === undefined || Result.isError(chatThreadWriterOf(row, userId))
+      ? undefined
+      : row;
+  };
+  // The first read names the owner the lock is keyed by. A share change
+  // holds that lock, so the caller writes only as the read after it says.
+  const unlocked = await readWriter();
+  if (unlocked === undefined) {
     return undefined;
   }
-  const ownerUserId = brandPersistedUserId(row.ownerUserId);
   await withAggregateLock({
     aggregate: "chatThread",
     mode: "update",
     tx,
-    id: { id: threadId, organizationId, userId: ownerUserId },
+    id: {
+      id: threadId,
+      organizationId,
+      userId: brandPersistedUserId(unlocked.ownerUserId),
+    },
   });
-  return { workspaceId: row.workspaceId, ownerUserId };
+  const row = await readWriter();
+  return row === undefined
+    ? undefined
+    : {
+        workspaceId: row.workspaceId,
+        ownerUserId: brandPersistedUserId(row.ownerUserId),
+      };
 };
 
 /**

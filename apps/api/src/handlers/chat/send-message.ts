@@ -1864,6 +1864,7 @@ const acceptIncomingTurn = async ({
           isEdit || isExplicitRegeneration
             ? CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite
             : CHAT_MEMBER_MESSAGE_PLACEMENT.append,
+        plannedContextMode: thread.data.writeAccess.contextMode,
         plannedOnHistory,
         ...(isEdit ? { refuseTurn: refuseChatUserMessageEditTurn } : {}),
         turnAcceptance,
