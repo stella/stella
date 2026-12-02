@@ -22,6 +22,7 @@ import {
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
 import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -145,8 +146,10 @@ const replaceQueuedChatMessage = createSafeRootHandler(
     }
     switch (outcome.type) {
       case "changed":
-        announceChatQueueChange({
+        await announceChatQueueChange({
           organizationId: session.activeOrganizationId,
+          roles: QUEUE_READING_ROLES,
+          threadIds: [threadId],
           userId: user.id,
         });
         return Result.ok({ item: outcome.item });

@@ -6,6 +6,7 @@ import {
   chatQueueThreadParams,
   chatThreadNotFound,
 } from "@/api/handlers/chat/queue/shared";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
@@ -49,8 +50,10 @@ const resumeChatQueue = createSafeRootHandler(
     if (!resumed) {
       return Result.err(chatThreadNotFound());
     }
-    announceChatQueueChange({
+    await announceChatQueueChange({
       organizationId: session.activeOrganizationId,
+      roles: QUEUE_READING_ROLES,
+      threadIds: [threadId],
       userId: user.id,
     });
     ringChatQueue(threadId);

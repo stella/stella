@@ -27,6 +27,7 @@ import {
   queuedMessageInvalid,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
   deleteUploadedChatFiles,
   type UploadedChatFile,
@@ -238,8 +239,10 @@ const enqueueChatMessage = createSafeRootHandler(
       case "already-queued":
         return Result.ok({ item: outcome.item });
       case "queued":
-        announceChatQueueChange({
+        await announceChatQueueChange({
           organizationId: session.activeOrganizationId,
+          roles: QUEUE_READING_ROLES,
+          threadIds: [threadId],
           userId: user.id,
         });
         ringChatQueue(threadId);

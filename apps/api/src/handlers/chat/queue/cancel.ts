@@ -18,6 +18,7 @@ import {
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
 import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
   deleteChatFilesOnTx,
   handOffChatFileCleanup,
@@ -142,8 +143,10 @@ const cancelQueuedChatMessage = createSafeRootHandler(
     switch (outcome.type) {
       case "removed":
       case "not-found": {
-        announceChatQueueChange({
+        await announceChatQueueChange({
           organizationId: session.activeOrganizationId,
+          roles: QUEUE_READING_ROLES,
+          threadIds: [threadId],
           userId: user.id,
         });
         // Removing the head, or the last message with its hold, may let

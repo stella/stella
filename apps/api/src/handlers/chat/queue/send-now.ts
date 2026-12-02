@@ -17,6 +17,7 @@ import {
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
 import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import { othersTurnStopAuditEvent } from "@/api/handlers/chat/thread-shares/shared";
 import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -189,8 +190,10 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
         return panic("Unhandled send-now outcome");
     }
     // The message moved first and the hold went, whatever the turn does.
-    announceChatQueueChange({
+    await announceChatQueueChange({
       organizationId: session.activeOrganizationId,
+      roles: QUEUE_READING_ROLES,
+      threadIds: [threadId],
       userId: user.id,
     });
     const { plan } = outcome;

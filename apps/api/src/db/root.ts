@@ -45,6 +45,7 @@ import {
 } from "@/api/lib/db/chat-limit-reminder-system";
 import {
   holdQueueOfUnavailableMemberOnTx,
+  readChatQueueAudienceOnTx,
   readDueQueueHeadOnTx,
   sweepThreadsWithDueQueueOnTx,
 } from "@/api/lib/db/chat-queue-system";
@@ -296,6 +297,17 @@ export const sweepThreadsWithDueChatQueue = async (limit: number) =>
   await withAggregateTransaction(
     rootDb,
     async (tx) => await sweepThreadsWithDueQueueOnTx({ limit, tx }),
+  );
+/**
+ * Who reads a thread's queue (its owner and co-workers), so a change one of
+ * them makes reaches the others' open chats. Ids only.
+ */
+export const readChatQueueAudience = async (
+  options: Omit<Parameters<typeof readChatQueueAudienceOnTx>[0], "tx">,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await readChatQueueAudienceOnTx({ ...options, tx }),
   );
 export const holdChatQueueOfUnavailableMember = async (
   options: Omit<Parameters<typeof holdQueueOfUnavailableMemberOnTx>[0], "tx">,

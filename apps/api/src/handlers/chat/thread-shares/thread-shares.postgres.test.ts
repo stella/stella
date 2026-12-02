@@ -1,10 +1,12 @@
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { REALTIME_EVENT_TYPE } from "@stll/api-contract";
 import {
   CHAT_QUEUE_ERROR_CODE,
+  CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_PER_SENDER_LIMIT,
 } from "@stll/api-contract/chat-queue";
 import {
@@ -33,7 +35,10 @@ import { createForkThread } from "@/api/handlers/chat/fork/create";
 import getMessages from "@/api/handlers/chat/messages/list";
 import cancelQueuedChatMessage from "@/api/handlers/chat/queue/cancel";
 import enqueueChatMessage from "@/api/handlers/chat/queue/enqueue";
+import pauseChatQueue from "@/api/handlers/chat/queue/pause";
+import readChatQueue from "@/api/handlers/chat/queue/read";
 import replaceQueuedChatMessage from "@/api/handlers/chat/queue/replace";
+import resumeChatQueue from "@/api/handlers/chat/queue/resume";
 import { readThreadValidationState } from "@/api/handlers/chat/send-message-thread";
 import leaveChatThread from "@/api/handlers/chat/thread-shares/leave";
 import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
@@ -61,6 +66,7 @@ import {
 import { readChatQueueGateOnTx } from "@/api/lib/db/chat-queue-gate";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import * as sseModule from "@/api/lib/sse";
 import { memberReachableMatterIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -823,6 +829,7 @@ const callAs = async (
 
 const QUEUE_ROUTE = "/v1/chat/threads/:threadId/queue" as const;
 const QUEUED_ROUTE = "/v1/chat/threads/:threadId/queue/:messageId" as const;
+const HOLD_ROUTE = "/v1/chat/threads/:threadId/queue/hold" as const;
 
 const queuedSend = (text: string) => ({
   sendMode: CHAT_SEND_MODE.rawOverride,
@@ -1167,6 +1174,61 @@ const turnActionsTests = () => {
         ),
       ).toEqual({ left: true });
       expect(await queuedSenders(fixture, thread)).toEqual([]);
+    });
+  });
+
+  test("a pause or resume by one co-worker reaches everyone who reads the queue, a matter co-worker too, and no view reader", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await coworkedThread(fixture);
+      expect(
+        (await enqueueAs(fixture, thread, "colleague", "Počkej na mě")).answer,
+      ).toMatchObject({ item: expect.anything() });
+      const told: string[] = [];
+      spyOn(sseModule, "broadcastToUser").mockImplementation(
+        (userId, _organizationId, event) => {
+          if (event.type === REALTIME_EVENT_TYPE.CHAT_QUEUE_CHANGED) {
+            told.push(userId);
+          }
+        },
+      );
+      try {
+        const hold = async (person: Person, method: "pause" | "resume") =>
+          await callAs(
+            fixture,
+            person,
+            HOLD_ROUTE,
+            method === "pause" ? pauseChatQueue : resumeChatQueue,
+            { params: { threadId: thread.threadId } },
+          );
+        const holdSeenBy = async (person: Person) =>
+          await callAs(fixture, person, QUEUE_ROUTE, readChatQueue, {
+            params: { threadId: thread.threadId },
+          });
+        const { owner, colleague, bystander, reader } = fixture.people;
+
+        expect(await hold("bystander", "pause")).toEqual({});
+        expect(told.splice(0).toSorted()).toEqual(
+          [owner, colleague, bystander].toSorted(),
+        );
+        for (const person of ["owner", "colleague"] as const) {
+          // db-await-in-loop: two members read the queue, each on their own connection
+          expect(await holdSeenBy(person)).toMatchObject({
+            hold: { reason: CHAT_QUEUE_HOLD_REASON.member },
+          });
+        }
+        expect(await holdSeenBy("reader")).toMatchObject({ code: 404 });
+
+        // A matter share to co-work makes the reader, on the matter, a
+        // co-worker, and the queue's announcement reaches them too.
+        await shareWithMatter(fixture, thread, "cowork");
+        expect(await hold("colleague", "resume")).toEqual({});
+        expect(told.splice(0).toSorted()).toEqual(
+          [owner, colleague, bystander, reader].toSorted(),
+        );
+        expect(await holdSeenBy("reader")).toMatchObject({ hold: null });
+      } finally {
+        mock.restore();
+      }
     });
   });
 };

@@ -2,7 +2,14 @@ import { EventType } from "@tanstack/ai";
 import type { StreamChunk, StreamDurability } from "@tanstack/ai";
 import { panic } from "better-result";
 
-import type { ChatThreadAuthorship } from "@stll/api-contract/chat-thread-shares";
+import {
+  CHAT_THREAD_PARTICIPANT_ROLE,
+  CHAT_THREAD_PARTICIPANT_ROLES,
+} from "@stll/api-contract/chat-thread-shares";
+import type {
+  ChatThreadAuthorship,
+  ChatThreadParticipantRole,
+} from "@stll/api-contract/chat-thread-shares";
 
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
 import type { ChatMessageMetadata } from "@/api/handlers/chat/persisted-chat-types";
@@ -132,6 +139,27 @@ export const readerRunReplay = (
       return chunk === null ? [] : [{ offset: entry.offset, chunk }];
     }),
 });
+
+/**
+ * What of the thread's queue each participant role reads, and so is told of
+ * live when anyone changes it (a message queued, edited, moved or removed,
+ * the queue paused or resumed). Total over the roles, so a new role needs a
+ * decision here.
+ */
+const PARTICIPANT_QUEUE = {
+  // A view reader sends nothing, so has nothing queued to follow, and the
+  // queue's read takes the thread lock, which only a writer may: they read
+  // no queue and are not told of one.
+  [CHAT_THREAD_PARTICIPANT_ROLE.view]: "none",
+  // A co-worker queues messages of their own and acts on the queue, so
+  // reads all of it, the hold included, as the owner does.
+  [CHAT_THREAD_PARTICIPANT_ROLE.cowork]: "read",
+} as const satisfies Record<ChatThreadParticipantRole, "none" | "read">;
+
+/** The participant roles a change of the thread's queue is announced to, beside its owner. */
+export const QUEUE_READING_ROLES = CHAT_THREAD_PARTICIPANT_ROLES.filter(
+  (role) => PARTICIPANT_QUEUE[role] === "read",
+);
 
 /**
  * The message metadata a reader sees, picked by name. What the answer says

@@ -12,6 +12,7 @@ import {
   lockQueueThreadOnTx,
   parseQueuedChatSend,
 } from "@/api/handlers/chat/queue/chat-queue-store";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -235,7 +236,12 @@ export const createSteeredQueue = ({
       return Result.err(settled.error);
     }
     if (settled.value === "taken") {
-      announceChatQueueChange({ organizationId, userId });
+      await announceChatQueueChange({
+        organizationId,
+        roles: QUEUE_READING_ROLES,
+        threadIds: [threadId],
+        userId,
+      });
     }
     return Result.ok(undefined);
   },
