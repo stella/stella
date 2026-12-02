@@ -67,7 +67,7 @@ test("admits a desktop extract and manual reformat within the short window", asy
 
   const admitFour = async () => {
     const attempts = await Promise.all(
-      Array.from({ length: 4 }, () => reserveOrsrRequest(options)),
+      Array.from({ length: 4 }, async () => await reserveOrsrRequest(options)),
     );
     expect(attempts.map(({ status }) => status)).toEqual([
       "ok",
@@ -99,7 +99,7 @@ test("enforces the rolling daily request window", async () => {
 
   for (let window = 0; window < 20; window += 1) {
     const attempts = await Promise.all(
-      Array.from({ length: 5 }, () => reserveOrsrRequest(options)),
+      Array.from({ length: 5 }, async () => await reserveOrsrRequest(options)),
     );
     expect(attempts.map(({ status }) => status)).toEqual([
       "ok",
