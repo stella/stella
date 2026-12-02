@@ -74,6 +74,11 @@ import { collapseSpacedLetters } from "@stll/text-normalize";
 import { restoreHungarianLetters } from "@stll/text-normalize/hungarian-letters";
 import { parsePlainDate } from "@stll/time";
 
+import { readHuClosingDateFallback } from "./hu-bhgy-closing-date";
+import type { HuDecisionDateResolution } from "./hu-bhgy-closing-date";
+
+export type { HuDecisionDateResolution } from "./hu-bhgy-closing-date";
+
 type DecisionJudgeInput = {
   role: DecisionJudgeRole;
   nameAsPrinted: string;
@@ -1378,6 +1383,8 @@ export type ParseHuBhgyInput = {
   document: FolioDocument;
   /** The docket the listing states, which stays the decision's case number. */
   listedCaseNumber: string;
+  /** Consistency evidence for the undated-only fallback. */
+  listedDecisionYear: number | undefined;
   court: string;
   sourceUrl: string;
   documentUrl: string;
@@ -1386,7 +1393,7 @@ export type ParseHuBhgyInput = {
   statutes: readonly string[];
 };
 
-export type ParseHuBhgyOutput = {
+type HuBhgyV34Output = {
   documentAst: DecisionDocumentAst;
   fulltext: string;
   sections: DecisionSection[];
@@ -1483,9 +1490,10 @@ const HEADING_ROLE_BY_LEVEL = {
   2: "section-heading",
 } as const;
 
-export const parseHuBhgyDecision = (
+/** The v34 reader is preserved as the authoritative structural parse. */
+export const parseHuBhgyDecisionV34 = (
   input: ParseHuBhgyInput,
-): ParseHuBhgyOutput => {
+): HuBhgyV34Output => {
   const items = itemsOf(
     input.document.package.document.content,
     createParagraphLineReader(input.document, lineOf),
@@ -1890,5 +1898,85 @@ export const parseHuBhgyDecision = (
     judges: huPanelJudgesFrom(panelLines),
     headerLabels: [...statedLabels],
     readerWarnings: arrayOrEmpty(input.document.warnings),
+  };
+};
+
+export type ParseHuBhgyOutput = HuBhgyV34Output & {
+  decisionDateResolution: HuDecisionDateResolution;
+};
+
+/** Formatting is consulted only after the authoritative reader is undated. */
+const fallbackIndentedLinesOf = (
+  document: FolioDocument,
+): ReadonlySet<string> => {
+  const indented = new WeakSet<DocLineData>();
+  const items = itemsOf(
+    document.package.document.content,
+    createParagraphLineReader(document, (paragraph) => {
+      const line = lineOf(paragraph);
+      const formatting = paragraph.formatting;
+      if (
+        (formatting?.indentLeft ?? 0) > 0 ||
+        (formatting?.indentRight ?? 0) > 0 ||
+        /quote|citation|idézet/iu.test(formatting?.styleId ?? "") ||
+        /^[\t \u00a0]{2,}|^\t/u.test(line.text)
+      ) {
+        indented.add(line);
+      }
+      return line;
+    }),
+  );
+  const result = new Set<string>();
+  for (const item of items) {
+    if (item.type !== "line" || item.line.kind !== "body") {
+      continue;
+    }
+    for (const line of item.line.value.text.split("\n")) {
+      if (indented.has(item.line.value) || /^[\t \u00a0]{2,}|^\t/u.test(line)) {
+        result.add(line.trim());
+      }
+    }
+  }
+  return result;
+};
+
+/** Additional closing syntax can enrich only metadata of an undated v34 read.
+ * The original date, blocks, roles, sections and full text are authoritative. */
+export const parseHuBhgyDecision = (
+  input: ParseHuBhgyInput,
+): ParseHuBhgyOutput => {
+  const legacy = parseHuBhgyDecisionV34(input);
+  if (legacy.decisionDate !== undefined) {
+    return {
+      ...legacy,
+      decisionDateResolution: {
+        type: "resolved",
+        source: "v34",
+        date: legacy.decisionDate,
+        candidates: [],
+        reasonCounts: { "v34-dated": 1 },
+      },
+    };
+  }
+  const decisionDateResolution = readHuClosingDateFallback({
+    ast: legacy.documentAst,
+    indentedLines: fallbackIndentedLinesOf(input.document),
+    listedCaseNumber: input.listedCaseNumber,
+    listedDecisionYear: input.listedDecisionYear,
+  });
+  if (decisionDateResolution.type !== "resolved") {
+    return { ...legacy, decisionDateResolution };
+  }
+  return {
+    ...legacy,
+    decisionDate: decisionDateResolution.date,
+    documentAst: {
+      ...legacy.documentAst,
+      metadata: {
+        ...legacy.documentAst.metadata,
+        decisionDate: decisionDateResolution.date,
+      },
+    },
+    decisionDateResolution,
   };
 };
