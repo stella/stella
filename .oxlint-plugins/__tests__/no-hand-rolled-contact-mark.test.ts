@@ -39,6 +39,21 @@ test("rejects wrapped glyphs and the inverted comparison", async () => {
   ).toEqual([2]);
 });
 
+test("rejects a glyph component chosen on the contact type", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      [
+        "export const Mark = ({ contact }) => {",
+        '  const Glyph = contact.type === "person" ? UserIcon : BuildingIcon;',
+        "  return <Glyph />;",
+        "};",
+      ].join("\n"),
+      WEB,
+    ),
+  ).toEqual([2]);
+});
+
 test("accepts the shared mark and a type chooser", async () => {
   expect(
     await lintSingleRule(

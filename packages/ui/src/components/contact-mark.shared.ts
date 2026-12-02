@@ -77,6 +77,7 @@ const LEGAL_FORMS: ReadonlySet<string> = new Set([
   "pte",
   "pty",
   "s r o",
+  "s ro",
   "sa",
   "sarl",
   "sas",
@@ -101,15 +102,23 @@ const TRAILING_CONNECTORS: ReadonlySet<string> = new Set(["&", "+", "and"]);
 /** Undotted suffixes after a person's name; dotted ones go by their dot. */
 const PERSON_SUFFIXES: ReadonlySet<string> = new Set([
   "csc",
+  "dr",
   "drsc",
   "esq",
   "ii",
   "iii",
   "jr",
+  "judr",
   "llm",
   "mba",
   "md",
+  "mgr",
+  "mr",
+  "mrs",
+  "ms",
+  "mudr",
   "phd",
+  "prof",
   "sr",
 ]);
 
@@ -206,7 +215,8 @@ export const contactMarkInitials = ({
     type === "person"
       ? words
       : words.filter(
-          ({ letter, token }) => !isConnector(token, letter, locale),
+          ({ letter, token }, index) =>
+            index === 0 || !isConnector(token, letter, locale),
         );
   const significant = (weighty.length > 0 ? weighty : words).map(
     ({ letter }) => letter,

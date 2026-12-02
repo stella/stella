@@ -51,7 +51,12 @@ const comparesContactType = (test: unknown): boolean => {
 
 const draws = (branch: unknown, glyphs: ReadonlySet<string>): boolean =>
   everyNode(branch).some((node) => {
-    const name = elementName(node);
+    // An element, or the component itself picked for a later `<Glyph />`.
+    const name =
+      elementName(node) ??
+      (node.type === "Identifier" && typeof node.name === "string"
+        ? node.name
+        : null);
     return name !== null && glyphs.has(name);
   });
 

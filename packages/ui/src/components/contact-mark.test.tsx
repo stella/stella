@@ -28,6 +28,7 @@ describe("contactMarkInitials", () => {
     { name: "王小明", initials: "王" },
     { name: "김 민수", initials: "김민" },
     { name: "Dr.", initials: "D" },
+    { name: "Dr Alex Reed", initials: "AR" },
   ])("marks the person $name as $initials", ({ name, initials }) => {
     expect(contactMarkInitials({ type: "person", name, segment })).toBe(
       initials,
@@ -45,7 +46,9 @@ describe("contactMarkInitials", () => {
     { name: "„Dobrá firma“ a.s.", initials: "DF" },
     { name: "eBay Inc", initials: "E" },
     { name: "Law of the Sea Institute", initials: "LS" },
-    { name: "abc def", initials: "AD" },
+    { name: "abc def", initials: "A" },
+    { name: "red Maple", initials: "RM" },
+    { name: "Aster S. R.O.", initials: "A" },
     { name: "3M Company", initials: "3" },
     { name: "Inc", initials: "I" },
     { name: "Ltd Co", initials: "L" },
