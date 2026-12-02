@@ -4,7 +4,6 @@ import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts
 import type { CitationSection } from "@/api/handlers/chat/export/citation-footnotes";
 import {
   assembleMessageMarkdown,
-  buildChatExportDownload,
   composeExportMarkdown,
   composePersistedSearchSummaryMarkdown,
   extractPersistedSearchSummarySources,
@@ -32,7 +31,7 @@ describe("assembleMessageMarkdown", () => {
 
   test("ignores non-text parts", () => {
     const attachmentPart = createChatAttachmentPart({
-      filename: "brief.pdf",
+      fileName: "brief.pdf",
       mimeType: "application/pdf",
       url: "https://store.example/brief.pdf",
     });
@@ -145,21 +144,5 @@ describe("extractPersistedSearchSummarySources", () => {
         "Answer.\n\n### Sources\n\n- Matter\n\nStill part of the answer.",
       ),
     ).toBeNull();
-  });
-});
-
-describe("buildChatExportDownload — presigned download shape", () => {
-  test("returns the URL, file name, and an absolute ISO expiry", () => {
-    const download = buildChatExportDownload({
-      downloadUrl: "https://store.example/exports/abc.docx?sig=1",
-      fileName: "Thread.docx",
-      expiresInSeconds: 300,
-      now: new Date("2026-07-28T12:00:00.000Z"),
-    });
-    expect(download).toEqual({
-      downloadUrl: "https://store.example/exports/abc.docx?sig=1",
-      fileName: "Thread.docx",
-      expiresAt: "2026-07-28T12:05:00.000Z",
-    });
   });
 });
