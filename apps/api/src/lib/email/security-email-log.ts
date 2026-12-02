@@ -14,6 +14,7 @@ import { securityEmailLog } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { readCursorPage } from "@/api/lib/db/read-bounded";
 import type { EmailSendOutcome } from "@/api/lib/email/transport";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -116,28 +117,33 @@ export const createSecurityEmailLogStore = (
    * retention window, newest first. Provider message ids stay server-side.
    */
   async listRecent(userId: SafeId<"user">): Promise<SecurityEmailLogItem[]> {
-    const rows = await withAggregateTransaction(
+    const page = await withAggregateTransaction(
       database,
       async (tx) =>
-        await tx
-          .select({
-            id: securityEmailLog.id,
-            kind: securityEmailLog.kind,
-            outcome: securityEmailLog.outcome,
-            createdAt: securityEmailLog.createdAt,
-          })
-          .from(securityEmailLog)
-          .where(
-            and(
-              eq(securityEmailLog.userId, userId),
-              sql`${securityEmailLog.createdAt} >= now() - (${RETENTION_INTERVAL})::interval`,
-            ),
-          )
-          .orderBy(desc(securityEmailLog.createdAt))
-          .limit(SECURITY_EMAIL_LOG_MAX_ITEMS),
+        await readCursorPage(
+          tx
+            .select({
+              id: securityEmailLog.id,
+              kind: securityEmailLog.kind,
+              outcome: securityEmailLog.outcome,
+              createdAt: securityEmailLog.createdAt,
+            })
+            .from(securityEmailLog)
+            .where(
+              and(
+                eq(securityEmailLog.userId, userId),
+                sql`${securityEmailLog.createdAt} >= now() - (${RETENTION_INTERVAL})::interval`,
+              ),
+            )
+            .orderBy(desc(securityEmailLog.createdAt)),
+          {
+            limit: SECURITY_EMAIL_LOG_MAX_ITEMS,
+            cursorForItem: (row) => row.id,
+          },
+        ),
     );
 
-    return rows.map((row) => ({
+    return page.items.map((row) => ({
       id: row.id,
       kind: row.kind,
       outcome: row.outcome,

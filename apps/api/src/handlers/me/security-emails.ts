@@ -13,7 +13,7 @@ import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 const config = {
   effect: "read",
   contract: "patch",
-  accountAccess: ACCOUNT_ACCESS.accountControl,
+  accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "account_lifecycle" },
 } satisfies SessionHandlerConfig;
 
