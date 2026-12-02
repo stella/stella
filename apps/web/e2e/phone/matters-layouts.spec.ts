@@ -139,7 +139,7 @@ const expectTapOpens = async (
   expect(points.onScreen, `${tap.what}: the card is on the screen`).toBe(true);
   await page.touchscreen.tap(points[tap.point].x, points[tap.point].y);
   await expect(page, tap.what).toHaveURL(tap.opens);
-  await page.goBack();
+  await page.goBack({ waitUntil: "commit" });
   await expect(
     page.getByRole("link", { name: card.clientName, exact: true }),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
@@ -336,14 +336,15 @@ test.describe("the matters never scroll sideways on a phone", () => {
     });
 
     // A flat card names its matter's client in a link of its own.
-    const clientName = `Sample Client ${randomUUID().slice(0, 8)}`;
+    // Invented; the suffix keeps the name unique on a shared stack.
+    const clientName = `Orrin Feldbrook ${randomUUID().slice(0, 8)}`;
     const { id: contactId } = v.parse(
       createdSchema,
       await apiPut(apiRequest, "/contacts", {
         type: "person",
         displayName: clientName,
-        firstName: "Sample",
-        lastName: "Client",
+        firstName: "Orrin",
+        lastName: "Feldbrook",
       }),
     );
     await registerDeferredE2eCleanup(testInfo.project.outputDir, {
@@ -353,7 +354,7 @@ test.describe("the matters never scroll sideways on a phone", () => {
     const matterId = randomUUID();
     await apiPut(apiRequest, "/workspaces", {
       id: matterId,
-      name: `Sample client matter ${matterId.slice(0, 8)}`,
+      name: `Feldbrook licence review ${matterId.slice(0, 8)}`,
       filePropertyName: "Documents",
       clientId: contactId,
     });
