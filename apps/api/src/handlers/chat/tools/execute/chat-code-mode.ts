@@ -235,7 +235,7 @@ const buildChatReadTools = ({
 /**
  * Runs one projected read for the sandbox: `args` is whatever the script
  * passed, already reduced to a record. Chat binds this to the registry runner
- * behind its defect memo; the playbook-authoring eval binds fixtures behind
+ * behind its defect memo; the playbook-builder eval binds fixtures behind
  * the same runner so a model meets the chat surface (eager `list_matters`,
  * `discover_tools` for every other read, the sandbox, the error envelopes)
  * without a database. `step` takes the read's own answer for the step
