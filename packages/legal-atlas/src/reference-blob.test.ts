@@ -2438,7 +2438,7 @@ const capWriterOutcomes = async (
   }
   return outcomes;
 };
-const assertOversizedCapOutcome = (outcome: string): void => {
+const assertOversizedCapOutcome = (outcome: string | undefined): void => {
   expect(outcome).toBe("oversized");
 };
 
