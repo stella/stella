@@ -1,5 +1,8 @@
 // Recorded by scripts/record-eu-provision-reference.ts from main at
 // 44ad33d84a1cc851ce1307826e5bafe657cae105 using the three locating suites.
+// The parser source is pinned; imported dependencies come from the recording
+// checkout and are not independently pinned. These are finite reference inputs.
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import * as v from "valibot";
@@ -18,8 +21,9 @@ const sha256 = v.pipe(v.string(), v.regex(/^[\da-f]{64}$/u));
 const fixture = v.parse(
   v.object({
     sourceCommit: v.literal("44ad33d84a1cc851ce1307826e5bafe657cae105"),
+    dates: v.pipe(v.array(v.string()), v.minLength(1)),
     records: v.pipe(
-      v.array(v.tuple([v.string(), v.string(), count, count, sha256])),
+      v.array(v.tuple([count, v.string(), count, count, count, sha256])),
       // The matrix draws 64 citing forms per trial before deduplication.
       v.minLength(5000),
     ),
@@ -30,6 +34,27 @@ const fixture = v.parse(
       "utf-8",
     ),
   ),
+);
+
+// Text starts with `prefixLength` UTF-16 code units from the previous row.
+let previousText = "";
+const records = fixture.records.map(
+  ([
+    prefixLength,
+    suffix,
+    dateIndex,
+    locatedCount,
+    inspectedCount,
+    expected,
+  ]) => {
+    const citedOn = fixture.dates.at(dateIndex);
+    if (prefixLength > previousText.length || citedOn === undefined) {
+      panic("Invalid prefix length or date index in the recorded EU citations");
+    }
+    const text = previousText.slice(0, prefixLength) + suffix;
+    previousText = text;
+    return { text, citedOn, locatedCount, inspectedCount, expected };
+  },
 );
 
 test("the recording includes the constructed instrument ownership regressions", () => {
@@ -45,8 +70,10 @@ test("the recording includes the constructed instrument ownership regressions", 
     `${czech}, jakož i Smlouvy o fungování Evropské unie`,
     "Čl. 1 Úmluvy o ochraně lidských práv a základních svobod, publikované pod č. 209/1992 Sb., Protokolu č. 1",
     "Čl. 6 Úmluvy o ochraně lidských práv a základních svobod (č. 209/1992 Sb.) No. 117",
+    "Čl. 1 Úmluvy o ochraně lidských práv a základních svobod (č. 209/1992 Sb.) (Prot. č. 1)",
+    "Čl. 1 Úmluvy o ochraně lidských práv a základních svobod (č. 209/1992 Sb.) (Dodatkový protokol č. 1)",
   ];
-  const recorded = new Set(fixture.records.map(([text]) => text));
+  const recorded = new Set(records.map(({ text }) => text));
   expect(required.filter((text) => !recorded.has(text))).toEqual([]);
 });
 
@@ -57,13 +84,13 @@ const digest = (
 
 test("the legacy and additive readers preserve the recorded main output", () => {
   const differing: { reader: string; text: string; citedOn: string }[] = [];
-  for (const [
+  for (const {
     text,
     citedOn,
     locatedCount,
     inspectedCount,
     expected,
-  ] of fixture.records) {
+  } of records) {
     const options = { citedOn };
     if (
       digest(

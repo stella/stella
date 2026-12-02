@@ -13,6 +13,13 @@ const packageRoot = fileURLToPath(
   new URL("../packages/legal-atlas/", import.meta.url),
 );
 
+const compareCodeUnits = (left: string, right: string): number => {
+  if (left < right) {
+    return -1;
+  }
+  return left > right ? 1 : 0;
+};
+
 const recordBaseline = async (): Promise<void> => {
   const [baselineModule, sourceCommit] = process.argv.slice(2);
   if (baselineModule === undefined || sourceCommit !== BASELINE_COMMIT) {
@@ -78,7 +85,7 @@ const recordBaseline = async (): Promise<void> => {
   }
 
   const inputSchema = v.tuple([v.string(), v.nullable(v.string())]);
-  const inputs = new Set<string>();
+  const inputs = new Map<string, { text: string; citedOn: string }>();
   for (const line of fixtures.stdout.toString().split("\n")) {
     if (line.startsWith(INPUT_PREFIX)) {
       const [text, citedOn] = v.parse(
@@ -86,24 +93,46 @@ const recordBaseline = async (): Promise<void> => {
         JSON.parse(line.slice(INPUT_PREFIX.length)),
       );
       // The omitted date uses the current year. Pin that year to the source date.
-      inputs.add(JSON.stringify([text, citedOn ?? BASELINE_DATE]));
+      const date = citedOn ?? BASELINE_DATE;
+      inputs.set(JSON.stringify([text, date]), { text, citedOn: date });
     }
   }
   if (inputs.size === 0) {
     panic("The locating tests recorded no baseline inputs");
   }
 
-  const records = [...inputs].toSorted().map((input) => {
-    const [text, citedOn] = v.parse(inputSchema, JSON.parse(input));
+  const ordered = [...inputs.values()].toSorted(
+    (left, right) =>
+      compareCodeUnits(left.text, right.text) ||
+      compareCodeUnits(left.citedOn, right.citedOn),
+  );
+  const dateIndices = new Map<string, number>();
+  let previousText = "";
+  const records = ordered.map(({ text, citedOn }) => {
     const located: unknown = locateEuProvisionCitations(text, { citedOn });
     const inspected: unknown = inspectEuProvisionCitations(text, { citedOn });
     if (!Array.isArray(located) || !Array.isArray(inspected)) {
       panic("Both baseline readers must return arrays");
     }
     const digest = sha256Hex(JSON.stringify([located, inspected]));
+    let dateIndex = dateIndices.get(citedOn);
+    if (dateIndex === undefined) {
+      dateIndex = dateIndices.size;
+      dateIndices.set(citedOn, dateIndex);
+    }
+    let prefixLength = 0;
+    const limit = Math.min(previousText.length, text.length);
+    while (
+      prefixLength < limit &&
+      previousText.at(prefixLength) === text.at(prefixLength)
+    ) {
+      prefixLength++;
+    }
+    previousText = text;
     return JSON.stringify([
-      text,
-      citedOn,
+      prefixLength,
+      text.slice(prefixLength),
+      dateIndex,
       located.length,
       inspected.length,
       digest,
@@ -118,6 +147,7 @@ const recordBaseline = async (): Promise<void> => {
     output,
     `{
   "sourceCommit": ${JSON.stringify(sourceCommit)},
+  "dates": ${JSON.stringify([...dateIndices.keys()])},
   "records": [
     ${records.join(",\n    ")}
   ]

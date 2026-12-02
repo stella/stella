@@ -613,6 +613,63 @@ describe("direct instrument identity and path evidence", () => {
   });
 
   test.each([
+    "uzneseniami Okresného súdu",
+    "rozhodnutiami všeobecných súdov",
+    ", základného práva na súdnu ochranu",
+    "a základného práva na rovnaké zaobchádzanie",
+    "označeným uznesením najvyššieho správneho súdu",
+    ", práva na súdnu a inú právnu ochranu",
+  ])(
+    "a read definition can precede a closed court or rights clause: %s",
+    (tail) => {
+      const text = `čl. 6 ods. 1 ${SLOVAK} (ďalej len „dohovor“) ${tail}`;
+      const rows = locateInstrumentProvisionCitations(text);
+      expect(rows).toHaveLength(1);
+      expect(rows.at(0)?.identity).toMatchObject({ work: "ets-005" });
+      expect(rows.at(0)?.reference).toEqual({
+        unit: "article",
+        designator: "6",
+        parts: [{ unit: "paragraph", designator: "1" }],
+      });
+    },
+  );
+
+  test.each([
+    "Čl. 1 Úmluvy o ochraně lidských práv a základních svobod (č. 209/1992 Sb.) (Prot. č. 1)",
+    "Čl. 1 Úmluvy o ochraně lidských práv a základních svobod (č. 209/1992 Sb.) (Dodatkový protokol č. 1)",
+    "Čl. 1 Úmluvy o ochraně lidských práv a základních svobod (Prot. č. 1)",
+    "Čl. 1 Úmluvy o ochraně lidských práv a základních svobod (dále jen „Úmluva“) (Prot. č. 1)",
+    `Article 6 of the ${CONVENTION} (signed on 4 November 1950) (Prot. No. 1)`,
+    `Article 6 of the ${CONVENTION} (hereinafter "Convention") (Additional protocol No. 1)`,
+    `Article 6 of the ${CONVENTION} (hereinafter "Convention", Protocol No. 1)`,
+    `Article 6 of the ${CONVENTION} (unread words)`,
+  ])("unknown parentheticals cannot truncate the instrument: %s", (text) => {
+    expect(locateInstrumentProvisionCitations(text)).toEqual([]);
+    expect(
+      inspectInstrumentReferences(text).some(
+        (row) =>
+          row.status === "unbound" && row.reason === "instrument-continuation",
+      ),
+    ).toBe(true);
+  });
+
+  test.each([
+    '(hereinafter "Convention")',
+    '(hereinafter referred to as "Convention")',
+    "(dále jen „Úmluva“ )",
+    "(ďalej len ,,dohovor“)",
+    "(a továbbiakban: „Egyezmény“)",
+    "(signed on 4 November 1950)",
+    "(adopted on 1950-11-04)",
+    "(podepsané dne 4. 11. 1950)",
+  ])("a fully read parenthetical is transparent: %s", (qualifier) => {
+    const text = `Article 6 of the ${CONVENTION} ${qualifier}`;
+    const row = locateInstrumentProvisionCitations(text).at(0);
+    expect(row?.identity).toMatchObject({ work: "ets-005" });
+    expect(row?.appliedVersion).toEqual({ type: "not_stated" });
+  });
+
+  test.each([
     `Article 6 of the ${CONVENTION} Declaration`,
     `Article 1 of Protocol to the ${CONVENTION} relating to another protocol`,
     "Article 87 of Treaty establishing the European Community Declaration",
