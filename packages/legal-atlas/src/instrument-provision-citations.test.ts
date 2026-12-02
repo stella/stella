@@ -64,6 +64,7 @@ describe("addition ownership and complete path consumption", () => {
   test.each([
     "The court applied Article 6. GDPR did not apply.",
     "The court applied Article 6(1). GDPR did not apply.",
+    "The court applied Article 6. Paragraph 1 of GDPR did not apply.",
     "Annex I and second of GDPR",
     "Annex I, III and second of GDPR",
     "Article 6 paragraph 1 and paragraph 3 of GDPR",

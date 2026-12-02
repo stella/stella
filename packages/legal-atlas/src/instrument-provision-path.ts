@@ -139,7 +139,12 @@ const CONJUNCTION = /^(?:and|oraz|or|a|i|et|und|e|és)[\t\p{Zs}]{1,16}/iu;
 const VALUE =
   /^(?:\([\t\p{Zs}]{0,8}(?<bracket>[1-9]\d{0,4}[a-z]?|[a-z]{1,2})[\t\p{Zs}]{0,8}\)|(?<digits>[1-9]\d{0,4}(?:\.[1-9]\d{0,4}){0,5}[a-z]?)|(?<word>\p{L}{1,32}))(?![\p{L}\p{N}])/iu;
 
-type ValueRead = { designator: string; rest: string; ordinal: boolean };
+type ValueRead = {
+  designator: string;
+  rest: string;
+  ordinal: boolean;
+  sentenceStop: boolean;
+};
 const readValue = (text: string): ValueRead | null => {
   const match = VALUE.exec(text);
   if (match === null) {
@@ -158,10 +163,11 @@ const readValue = (text: string): ValueRead | null => {
     return null;
   }
   let rest = text.slice(match[0].length);
+  const sentenceStop = /^\.(?!\d)/u.test(rest);
   if (/^[).]/u.test(rest) && !/^\.\d/u.test(rest)) {
     rest = rest.slice(1);
   }
-  return { designator, rest, ordinal: ordinal !== undefined };
+  return { designator, rest, ordinal: ordinal !== undefined, sentenceStop };
 };
 
 type Term = { unit: Unit; values: string[]; parent: boolean };
@@ -195,7 +201,9 @@ const readTerm = (text: string): { term: Term; rest: string } | null => {
   const firstUnit = readUnit(text);
   if (firstUnit !== null) {
     const value = readValue(firstUnit.rest);
-    return value === null || (firstUnit.unit === "annex" && value.ordinal)
+    return value === null ||
+      (firstUnit.unit === "annex" && value.ordinal) ||
+      (value.sentenceStop && gap(value.rest) !== "")
       ? null
       : {
           term: {
