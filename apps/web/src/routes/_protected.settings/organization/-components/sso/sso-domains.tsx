@@ -120,7 +120,7 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
                       disabled={deleteDomainMutation.isPending}
                       disabledReason={t("common.deleting")}
                       onClick={() => setPendingDelete(domain)}
-                      size="xs"
+                      size="sm"
                       type="button"
                       variant="muted-destructive"
                     >
@@ -298,7 +298,9 @@ const AddDomain = ({
   const trimmed = newDomain.trim();
   return (
     <Form
-      className="flex flex-wrap gap-2"
+      className="flex-wrap"
+      density="compact"
+      layout="inline"
       onSubmit={(event) => {
         event.preventDefault();
         if (trimmed !== "") {

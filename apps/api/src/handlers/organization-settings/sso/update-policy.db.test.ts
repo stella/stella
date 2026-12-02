@@ -176,7 +176,7 @@ describe("saving the organization's SSO policy", () => {
     const refused = await put(admin, { requirement: "required" });
     expect(refused.status).toBe(400);
     expect(await refused.json()).toMatchObject({
-      code: "provider_required_to_enforce",
+      code: "sso_members_not_signed_in",
     });
     expect(await savedPolicy(owner.organizationId)).toEqual([]);
 

@@ -3,7 +3,9 @@ import { panic } from "better-result";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { SsoProtocol } from "@stll/api-contract/sso";
 
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
+import { SSO_SETUP_KIND } from "@/features/sso/sso-setup-kinds";
+import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
+import { SSO_CONNECTION_ID_PATTERN } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 /*
  * The organization SSO setup guide's rules, without React: which steps each
@@ -203,17 +205,18 @@ export const parseSeatLimitInput = (
 };
 
 /**
- * The verified domains a new connection covers. A sole verified domain is
- * shown without a checkbox, so it is always covered, whatever was ticked
- * while other domains were listed.
+ * The verified domains a new connection covers: every one the administrator
+ * did not untick, so a domain verified while the guide is open is covered
+ * too. A sole verified domain is shown without a checkbox, so it is always
+ * covered, whatever was unticked while other domains were listed.
  */
 export const coveredSsoDomains = (
   verifiedDomains: readonly string[],
-  selected: ReadonlySet<string>,
+  excluded: ReadonlySet<string>,
 ): string[] =>
   verifiedDomains.length === 1
     ? [...verifiedDomains]
-    : verifiedDomains.filter((domain) => selected.has(domain));
+    : verifiedDomains.filter((domain) => !excluded.has(domain));
 
 /** The identity provider's SAML values a connection is saved with. */
 export type SamlIdpDetails = {
@@ -442,4 +445,41 @@ export const afterGuideSave = ({
     connected: false,
   });
   return at === savedAt ? "advance" : "keepConnection";
+};
+
+/**
+ * A setup another administrator sent, pasted into the picker: their whole
+ * setup link (a provider's guide and the connection id agreed with the
+ * identity provider), or the connection id alone, which the provider chosen
+ * next carries.
+ */
+export type SetupContinuation =
+  | { type: "empty" }
+  | { type: "link"; kind: SsoSetupKind; connection: string }
+  | { type: "id"; connection: string }
+  | { type: "invalid" };
+
+const isSetupKind = (value: string): value is SsoSetupKind =>
+  Object.values<string>(SSO_SETUP_KIND).includes(value);
+
+export const parseSetupContinuation = (input: string): SetupContinuation => {
+  const text = input.trim();
+  if (text === "") {
+    return { type: "empty" };
+  }
+  if (SSO_CONNECTION_ID_PATTERN.test(text)) {
+    return { type: "id", connection: text };
+  }
+  if (!URL.canParse(text)) {
+    return { type: "invalid" };
+  }
+  const params = new URL(text).searchParams;
+  const connection = params.get("connection");
+  if (connection === null || !SSO_CONNECTION_ID_PATTERN.test(connection)) {
+    return { type: "invalid" };
+  }
+  const setup = params.get("setup");
+  return setup !== null && isSetupKind(setup)
+    ? { type: "link", kind: setup, connection }
+    : { type: "id", connection };
 };
