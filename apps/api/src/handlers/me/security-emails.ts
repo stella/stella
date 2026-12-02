@@ -8,7 +8,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { SessionHandlerConfig } from "@/api/lib/api-handlers";
 import { listRecentSecurityEmailsForUser } from "@/api/lib/auth";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
   effect: "read",
@@ -22,8 +22,7 @@ export default createSafeSessionHandler(config, async function* ({ user }) {
     Result.tryPromise({
       try: async () => await listRecentSecurityEmailsForUser(user.id),
       catch: (cause) =>
-        new HandlerError({
-          status: 500,
+        new DatabaseError({
           message: "Could not read security email history",
           cause,
         }),

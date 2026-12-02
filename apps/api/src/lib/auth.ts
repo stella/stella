@@ -3426,7 +3426,7 @@ export const createAuth = (
                         source: "new-device-login-email",
                       }),
                     );
-                    throw delivered.error;
+                    return;
                   }
                   const { outcome, providerMessageId } =
                     securityEmailOutcomeFromSend(delivered.value);

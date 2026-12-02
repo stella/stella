@@ -1,10 +1,16 @@
 {
   "route": "/settings/account/security",
-  "reason": "Sign-in methods name an SSO identity by its provider and organization and say which organizations admit only their own SSO sign-in: one read of the account's own SSO identities and the organizations that require SSO (bounded reads by user key).",
+  "reason": "Security settings reads SSO sign-in methods and the bounded metadata-only recent security email verification log for the authenticated account.",
   "budget": {
     "depth": 0,
-    "requests": ["GET /v1/me/sso-sign-in"],
-    "dbQueries": { "GET /v1/me/sso-sign-in": 6 },
-    "responseSizes": { "GET /v1/me/sso-sign-in": 1024 }
+    "requests": ["GET /v1/me/sso-sign-in", "GET /v1/me/security-emails"],
+    "dbQueries": {
+      "GET /v1/me/sso-sign-in": 6,
+      "GET /v1/me/security-emails": 4
+    },
+    "responseSizes": {
+      "GET /v1/me/sso-sign-in": 1024,
+      "GET /v1/me/security-emails": 2048
+    }
   }
 }

@@ -7,7 +7,7 @@ import {
   type SecurityEmailKind,
   type SecurityEmailOutcome,
 } from "@stll/api-contract/security-email-log";
-import { Badge } from "@stll/ui/badge";
+import { Badge, type BadgeTone } from "@stll/ui/badge";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -42,15 +42,12 @@ const SECURITY_EMAIL_OUTCOME_KEY = {
   failed: "settings.account.security.emails.outcome.failed",
 } as const satisfies Record<SecurityEmailOutcome, TranslationKey>;
 
-const SECURITY_EMAIL_OUTCOME_VARIANT = {
-  accepted: "outline",
-  accepted_untracked: "outline",
-  skipped: "secondary",
+const SECURITY_EMAIL_OUTCOME_TONE = {
+  accepted: "success",
+  accepted_untracked: "neutral",
+  skipped: "neutral",
   failed: "destructive",
-} as const satisfies Record<
-  SecurityEmailOutcome,
-  "outline" | "secondary" | "destructive"
->;
+} as const satisfies Record<SecurityEmailOutcome, BadgeTone>;
 
 export const SecurityEmailsCard = () => {
   const t = useTranslations();
@@ -74,7 +71,7 @@ export const SecurityEmailsCard = () => {
         return (
           <p className="text-muted-foreground text-sm">
             {t("settings.account.security.emails.empty", {
-              days: SECURITY_EMAIL_LOG_RETENTION_DAYS,
+              days: String(SECURITY_EMAIL_LOG_RETENTION_DAYS),
             })}
           </p>
         );
@@ -97,7 +94,7 @@ export const SecurityEmailsCard = () => {
                     )}
                   </span>
                 </div>
-                <Badge variant={SECURITY_EMAIL_OUTCOME_VARIANT[item.outcome]}>
+                <Badge tone={SECURITY_EMAIL_OUTCOME_TONE[item.outcome]}>
                   {t(SECURITY_EMAIL_OUTCOME_KEY[item.outcome])}
                 </Badge>
               </li>
