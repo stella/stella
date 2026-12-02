@@ -20,6 +20,7 @@ const ownedFileSchema = v.strictObject({
     v.strictObject({
       type: v.literal("temporary"),
       uploadId: v.pipe(v.string(), v.uuid()),
+      workspaceId: v.optional(v.pipe(v.string(), v.uuid())),
     }),
     v.strictObject({
       type: v.literal("stored"),
@@ -111,7 +112,7 @@ export const issueFileDeliveryLink = ({
   };
 };
 
-const readFileDeliveryGrant = (
+export const readFileDeliveryGrant = (
   grant: string,
   now = Temporal.Now.instant().epochMilliseconds,
 ): v.InferOutput<typeof grantSchema> | null => {

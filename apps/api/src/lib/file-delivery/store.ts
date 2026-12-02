@@ -55,6 +55,7 @@ export type StoreFileDeliveryOptions = {
   signal: AbortSignal;
   source: SignedDownloadSource;
   sourceUrl?: string | undefined;
+  sourceWorkspaceId?: SafeId<"workspace"> | undefined;
   userId: SafeId<"user">;
   includeText?: boolean | undefined;
   textCursor?: number | undefined;
@@ -95,6 +96,7 @@ export const storeFileDelivery = async (
     signal,
     source,
     sourceUrl,
+    sourceWorkspaceId,
     userId,
     includeText,
     textCursor,
@@ -203,7 +205,13 @@ export const storeFileDelivery = async (
       owner: {
         organizationId,
         userId,
-        source: { type: "temporary", uploadId: id },
+        source: {
+          type: "temporary",
+          uploadId: id,
+          ...(sourceWorkspaceId === undefined
+            ? {}
+            : { workspaceId: sourceWorkspaceId }),
+        },
       },
     }),
     uploadId: id,

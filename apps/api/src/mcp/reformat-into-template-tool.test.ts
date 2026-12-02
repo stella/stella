@@ -219,6 +219,7 @@ describe("reformat_into_template", () => {
     expect(delivered).toMatchObject({
       kind: "delivery",
       organizationId: ORGANIZATION_ID,
+      sourceWorkspaceId: WORKSPACE_ID,
       userId: context.userId,
     });
     const output = (

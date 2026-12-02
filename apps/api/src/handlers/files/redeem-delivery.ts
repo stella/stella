@@ -4,12 +4,27 @@ import * as v from "valibot";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import type { TokenHandlerConfig, VerifyCaller } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
+import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   deliveryGrantParam,
-  redeemFileDeliveryLink,
+  readFileDeliveryGrant,
 } from "@/api/lib/file-delivery/grant";
 import { markContentDeliveryIntent } from "@/api/lib/files/content-delivery";
+import { openWithinDeadline } from "@/api/lib/files/storage-open-deadline";
+import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
+import { openS3ObjectStreamWithSignal } from "@/api/lib/s3";
+import {
+  brandPersistedFileComparisonUploadId,
+  brandPersistedOrganizationId,
+  brandPersistedUserId,
+  brandPersistedWorkspaceId,
+} from "@/api/lib/safe-id-boundaries";
+import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
+import { secureDocumentResponse } from "@/api/lib/secure-document-response";
+import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
+
+const STORAGE_OPEN_TIMEOUT_MS = 30_000;
 
 const config = {
   effect: "unverified",
@@ -24,40 +39,118 @@ const config = {
   params: v.strictObject({ grant: deliveryGrantParam }),
 } satisfies TokenHandlerConfig;
 
-const verifyDeliveryGrant: VerifyCaller<string> = ({ params }) => {
-  const url = redeemFileDeliveryLink(params["grant"] ?? "");
-  return url === null
-    ? Result.err(
-        new HandlerError({
-          status: 404,
-          code: "not_found",
-          message: "File delivery grant not found.",
-        }),
-      )
-    : Result.ok(url);
+const unavailable = () =>
+  new HandlerError({
+    status: 404,
+    code: "not_found",
+    message: "File delivery grant not found.",
+  });
+
+type DeliveryGrant = NonNullable<ReturnType<typeof readFileDeliveryGrant>>;
+const verifyDeliveryGrant: VerifyCaller<DeliveryGrant> = ({ params }) => {
+  const grant = readFileDeliveryGrant(params["grant"] ?? "");
+  return grant === null ? Result.err(unavailable()) : Result.ok(grant);
 };
 
-export const redeemDeliveryEndpoint = createSafeTokenHandler(
-  config,
-  verifyDeliveryGrant,
-  async function* ({ caller }) {
-    markContentDeliveryIntent();
-    const response = yield* Result.try({
-      try: () =>
-        new Response(null, {
-          status: 302,
-          headers: {
-            Location: caller,
-            [CACHE_CONTROL_HEADER]: PRIVATE_CACHE_CONTROL,
-            "Referrer-Policy": "no-referrer",
-          },
-        }),
-      catch: () =>
-        new HandlerError({
-          status: 500,
-          message: "File link could not be redeemed.",
-        }),
-    });
-    return Result.ok(response);
-  },
-);
+const currentMatterAccess = async ({
+  organizationId,
+  userId,
+  workspaceId,
+}: {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace">;
+}) => {
+  const scopedDb = createRootMembershipScopedDb({
+    organizationId,
+    userId,
+  });
+  const workspace = await scopedDb((tx) =>
+    tx.query.workspaces.findFirst({
+      columns: { id: true },
+      where: { id: { eq: workspaceId } },
+    }),
+  );
+  return workspace !== undefined;
+};
+
+export const createRedeemDeliveryEndpoint = ({
+  hasMatterAccess = currentMatterAccess,
+  openObject = openS3ObjectStreamWithSignal,
+} = {}) =>
+  createSafeTokenHandler(
+    config,
+    verifyDeliveryGrant,
+    async function* ({ caller, request }) {
+      const file = caller.ownedFile;
+      const source = file?.source;
+      if (
+        source?.type === "temporary" &&
+        source.workspaceId !== undefined &&
+        file !== undefined
+      ) {
+        const workspaceId = brandPersistedWorkspaceId(source.workspaceId);
+        const organizationId = brandPersistedOrganizationId(
+          file.organizationId,
+        );
+        const userId = brandPersistedUserId(file.userId);
+        const allowed = yield* Result.await(
+          Result.tryPromise(() =>
+            hasMatterAccess({ organizationId, userId, workspaceId }),
+          ),
+        );
+        if (!allowed) {
+          return Result.err(unavailable());
+        }
+        const key = fileComparisonObjectKey({
+          organizationId,
+          uploadId: brandPersistedFileComparisonUploadId(source.uploadId),
+        });
+        // Serve matter reads here so the grant is checked on every download.
+        const opened = yield* Result.await(
+          Result.tryPromise(() =>
+            openWithinDeadline({
+              open: (signal) => openObject(key, signal),
+              signal: request.signal,
+              timeoutMs: STORAGE_OPEN_TIMEOUT_MS,
+            }),
+          ),
+        );
+        return Result.ok(
+          secureDocumentResponse({
+            body: opened.body,
+            ...(opened.contentLength === undefined
+              ? {}
+              : { contentLength: opened.contentLength }),
+            disposition: "attachment",
+            contentType: file.contentType,
+            fileName: sanitizeFilenamePreservingExtension(file.fileName),
+            additionalHeaders: {
+              [CACHE_CONTROL_HEADER]: PRIVATE_CACHE_CONTROL,
+            },
+          }),
+        );
+      }
+
+      markContentDeliveryIntent();
+      const response = yield* Result.try({
+        try: () =>
+          new Response(null, {
+            status: 302,
+            headers: {
+              Location: caller.url,
+              [CACHE_CONTROL_HEADER]: PRIVATE_CACHE_CONTROL,
+              "Referrer-Policy": "no-referrer",
+            },
+          }),
+        catch: () =>
+          new HandlerError({
+            status: 500,
+            message: "File link could not be redeemed.",
+          }),
+      });
+      return Result.ok(response);
+    },
+  );
+
+export const redeemDeliveryEndpoint = createRedeemDeliveryEndpoint();

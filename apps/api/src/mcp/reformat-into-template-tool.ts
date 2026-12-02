@@ -866,6 +866,7 @@ export const handleReformatIntoTemplateDownloadTool = async (
     scopedDb: context.scopedDb,
     signal: context.request?.signal ?? AbortSignal.any([]),
     source: { kind: "background", reason: "MCP template reformat" },
+    sourceWorkspaceId: workspaceId,
     userId: context.userId,
     includeText: input.include_text,
   });

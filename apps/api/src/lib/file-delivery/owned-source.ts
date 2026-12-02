@@ -84,6 +84,12 @@ export const readOwnedFileDelivery = async ({
     let key: string;
     let workspaceId: string | null = null;
     if (source.type === "temporary") {
+      if (
+        source.workspaceId !== undefined &&
+        !accessibleWorkspaceIds.has(source.workspaceId)
+      ) {
+        return Result.err(unavailable());
+      }
       const uploadId = brandPersistedFileComparisonUploadId(source.uploadId);
       const row = yield* Result.await(
         safeDb((tx) =>
