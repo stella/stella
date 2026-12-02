@@ -84,6 +84,7 @@ const readerShape = (value: unknown): value is ReaderTextDecision => {
 // malformed-input fallback semantics; admission does not parse JSON.
 const serializedAst = (
   source: string,
+  observeCapForTest = false,
 ): Result<{ source: string; pieceBound: number }, ReferenceCoordinateError> => {
   if (source.length > REFERENCE_BLOB_LIMITS.coordinateUnits) {
     return Result.err(refused("oversized"));
@@ -99,7 +100,7 @@ const serializedAst = (
       }
     } else if (character === "[" || character === ",") {
       entries += 1;
-      if (entries > REFERENCE_BLOB_LIMITS.pieces) {
+      if (!observeCapForTest && entries > REFERENCE_BLOB_LIMITS.pieces) {
         return Result.err(refused("oversized"));
       }
       if (character === "[") {
@@ -213,13 +214,16 @@ const boundedReaderValues = (
 const boundedReaderPieces = (
   reader: ReaderTextDecision,
   serializedPieceBound: number,
+  observationForTest?: { pieces: number },
 ): ReferenceCoordinateError | undefined => {
+  const exceedsCap = (count: number): boolean =>
+    observationForTest === undefined && count > REFERENCE_BLOB_LIMITS.pieces;
   const paragraphCount = (text: string): number => {
     let count = 1;
     const boundaries = /\n{2,}/gu;
     while (boundaries.exec(text) !== null) {
       count += 1;
-      if (count > REFERENCE_BLOB_LIMITS.pieces) {
+      if (exceedsCap(count)) {
         break;
       }
     }
@@ -233,19 +237,19 @@ const boundedReaderPieces = (
   }
   // Empty text never enters the production owner's fallback builder.
   const fallbackCount = reader.fulltext ? paragraphCount(reader.fulltext) : 0;
-  if (fallbackCount > REFERENCE_BLOB_LIMITS.pieces) {
+  if (exceedsCap(fallbackCount)) {
     return refused("oversized");
   }
   // Each projected serialized body piece requires an array entry. Reserve the
   // lexical aggregate-entry bound with supplements before parsing or allocation.
   let potentialPieces = fallbackCount + serializedPieceBound;
-  if (potentialPieces > REFERENCE_BLOB_LIMITS.pieces) {
+  if (exceedsCap(potentialPieces)) {
     return refused("oversized");
   }
   if (record(reader.documentAst)) {
     const blocks = own(reader.documentAst, "blocks");
     if (Array.isArray(blocks)) {
-      if (blocks.length > REFERENCE_BLOB_LIMITS.pieces) {
+      if (exceedsCap(blocks.length)) {
         return refused("oversized");
       }
       for (const block of blocks) {
@@ -254,21 +258,21 @@ const boundedReaderPieces = (
         }
         const rows = own(block, "rows");
         if (own(block, "type") === "table" && Array.isArray(rows)) {
-          if (rows.length > REFERENCE_BLOB_LIMITS.pieces) {
+          if (exceedsCap(rows.length)) {
             return refused("oversized");
           }
           for (const row of rows) {
             if (Array.isArray(row)) {
               potentialPieces += row.length;
             }
-            if (potentialPieces > REFERENCE_BLOB_LIMITS.pieces) {
+            if (exceedsCap(potentialPieces)) {
               return refused("oversized");
             }
           }
         } else if (own(block, "type") !== "image") {
           potentialPieces += 1;
         }
-        if (potentialPieces > REFERENCE_BLOB_LIMITS.pieces) {
+        if (exceedsCap(potentialPieces)) {
           return refused("oversized");
         }
       }
@@ -285,16 +289,38 @@ const boundedReaderPieces = (
     const boundaries = /[\n\p{Lu}]/gu;
     while (boundaries.exec(value.text) !== null) {
       count += 1;
-      if (count > REFERENCE_BLOB_LIMITS.pieces) {
+      if (exceedsCap(count)) {
         break;
       }
     }
     potentialPieces += count;
-    if (potentialPieces > REFERENCE_BLOB_LIMITS.pieces) {
+    if (exceedsCap(potentialPieces)) {
       return refused("oversized");
     }
   }
+  if (observationForTest !== undefined) {
+    observationForTest.pieces = potentialPieces;
+  }
   return undefined;
+};
+
+/** Test-only observation of the admission counter; not a package export. */
+export const referenceReaderPieceReservationForTest = (
+  reader: ReaderTextDecision,
+): Result<number, ReferenceCoordinateError> => {
+  let serializedPieceBound = 0;
+  if (typeof reader.documentAst === "string") {
+    const serialized = serializedAst(reader.documentAst, true);
+    if (serialized.isErr()) {
+      return Result.err(serialized.error);
+    }
+    serializedPieceBound = serialized.value.pieceBound;
+  }
+  const observation = { pieces: 0 };
+  const failed = boundedReaderPieces(reader, serializedPieceBound, observation);
+  return failed === undefined
+    ? Result.ok(observation.pieces)
+    : Result.err(failed);
 };
 
 /** Shared admission for direct projection and the adapter BEFORE normalization. */

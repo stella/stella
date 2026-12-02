@@ -1805,6 +1805,12 @@ test("raw scanner refuses oversized arrays before native parsing allocates their
       case "candidateRefs":
         text = `{"occurrences":[{"targets":[{"identity":{${field}}}]}]}`;
         break;
+      case "identities":
+      case "occurrences":
+      case "pieces":
+      case "spans":
+      case "strings":
+        break;
       case "printedSpanRefs":
         text = `{"occurrences":[{"targets":[{"path":{${field},"reason":"path-unsupported","type":"unsupported"}}]}]}`;
         break;
@@ -2020,7 +2026,13 @@ const assertExactWireCapCells = async () => {
       f.input.identities = [];
     }
     const baseline = await built(f.input);
-    expect(baseline.pieces.at(0)?.id).toBe(0);
+    const pieceId = baseline.pieces.at(0)?.id;
+    if (!normalize) {
+      expect(pieceId).toBe(0);
+    }
+    expect(
+      pieceId === undefined ? undefined : baseline.strings.at(pieceId),
+    ).toBe("0");
     expect(baseline.pieces.at(0)?.utf16Length).toBe(text.length);
     const seed = { ...baseline, strings: [...baseline.strings, "z"] };
     const overhead =

@@ -664,7 +664,18 @@ const jsonArrayLimit = (location: JsonLocation): number => {
       return REFERENCE_BLOB_LIMITS.candidates;
     case "fragments":
       return REFERENCE_BLOB_LIMITS.fragments;
-    default:
+    case "occurrence":
+    case "opaque":
+    case "path":
+    case "recognition":
+    case "root":
+    case "statements":
+    case "string-value":
+    case "target":
+    case "target-binding":
+    case "target-identity":
+    case "target-placement":
+    case "target-version":
       return REFERENCE_BLOB_LIMITS.nodes;
   }
 };
@@ -678,7 +689,23 @@ const jsonElementLocation = (location: JsonLocation): JsonLocation => {
       return "target";
     case "statements":
       return "target-version";
-    default:
+    case "candidates":
+    case "coverage":
+    case "fragments":
+    case "identities":
+    case "occurrence":
+    case "opaque":
+    case "path":
+    case "pieces":
+    case "recognition":
+    case "root":
+    case "spans":
+    case "string-value":
+    case "target":
+    case "target-binding":
+    case "target-identity":
+    case "target-placement":
+    case "target-version":
       return "opaque";
   }
 };
@@ -760,7 +787,18 @@ const jsonChildLocation = (
       return variant === "unsupported" && key === "printedSpanRefs"
         ? "fragments"
         : "opaque";
-    default:
+    case "candidates":
+    case "coverage":
+    case "fragments":
+    case "identities":
+    case "occurrences":
+    case "opaque":
+    case "pieces":
+    case "spans":
+    case "statements":
+    case "string-value":
+    case "strings":
+    case "targets":
       return "opaque";
   }
 };

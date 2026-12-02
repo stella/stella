@@ -30,6 +30,7 @@ import {
   admitReferenceReaderInput,
   projectReferenceReaderPieces,
   ReferenceCoordinateError as ProjectionCoordinateError,
+  referenceReaderPieceReservationForTest,
 } from "./reference-blob-projection.logic";
 
 const piecesOf = (input: unknown) =>
@@ -568,7 +569,7 @@ test("coordinate refusal exports share one contract constructor and failure tag"
 });
 
 // This oracle composes the unchanged reader owners, without calling the dark
-// projection or inspecting its private reservation. It measures selected output,
+// projection or its reservation counter. It measures selected output,
 // including sources that win over competing publisher fields and fallback text.
 const ownerProjectedPieceCount = (decision: ReaderTextDecision): number => {
   const ast = parseDocumentAst(decision.documentAst);
@@ -629,6 +630,8 @@ const propertyField = (
   text === "" ? absent : { type: "present", text };
 const checkOwnerAdmission = (decision: ReaderTextDecision): boolean => {
   const actualCount = ownerProjectedPieceCount(decision);
+  const reservation = referenceReaderPieceReservationForTest(decision).unwrap();
+  expect(reservation).toBeGreaterThanOrEqual(actualCount);
   const admission = admitReferenceReaderInput(decision);
   if (admission.isErr()) {
     expect(admission.error.reason).toBe("oversized");
@@ -755,4 +758,66 @@ test("admission bounds near-cap table cells with competing metadata and fallback
     ),
     { numRuns: 16 },
   );
+});
+
+test("a two-cell table reserves both pieces independently of the global cap", () => {
+  const decision = readerDecision([propertyTable(1, 2, "two-cells")]);
+  expect(ownerProjectedPieceCount(decision)).toBe(2);
+  expect(referenceReaderPieceReservationForTest(decision).unwrap()).toBe(2);
+  expect(checkOwnerAdmission(decision)).toBe(true);
+});
+
+test("normal admission preserves its result bytes and stops at the serialized piece cap", () => {
+  const ordinary = readerDecision([propertyTable(1, 2, "ordinary")]);
+  expect(JSON.stringify(admitReferenceReaderInput(ordinary).unwrap())).toBe(
+    JSON.stringify(ordinary),
+  );
+  const large = readerDecision([
+    propertyTable(1, REFERENCE_BLOB_LIMITS.pieces + 1, "large"),
+  ]);
+  large.documentAst = JSON.stringify(large.documentAst);
+  const source = large.documentAst;
+  const characters = spyOn(String.prototype, "charAt");
+  try {
+    const admission = admitReferenceReaderInput(large);
+    expect(admission.isErr()).toBe(true);
+    if (admission.isErr()) {
+      expect(
+        JSON.stringify({
+          tag: admission.error._tag,
+          reason: admission.error.reason,
+          message: admission.error.message,
+        }),
+      ).toBe(
+        '{"tag":"ReferenceCoordinateError","reason":"oversized","message":"Reference coordinates unavailable: oversized"}',
+      );
+    }
+    const lastRead = characters.mock.calls.at(-1)?.at(0);
+    expect(lastRead).toBeDefined();
+    expect(lastRead).toBeLessThan(source.length - 1);
+    characters.mockClear();
+    expect(
+      referenceReaderPieceReservationForTest(large).unwrap(),
+    ).toBeGreaterThan(ownerProjectedPieceCount(large));
+    expect(
+      characters.mock.calls.some((args) => args.at(0) === source.length - 1),
+    ).toBe(true);
+    // Observation is per-call; it must not turn off the following admission.
+    expect(admitReferenceReaderInput(large).isErr()).toBe(true);
+  } finally {
+    characters.mockRestore();
+  }
+});
+
+test("reservation observation is absent from package entry points", async () => {
+  const api = await import("./reference-blob-coordinates.logic");
+  expect(Object.hasOwn(api, "referenceReaderPieceReservationForTest")).toBe(
+    false,
+  );
+  expect(() =>
+    Bun.resolveSync(
+      "@stll/decision-reader/reference-blob-projection.logic",
+      import.meta.dir,
+    ),
+  ).toThrow(/reference-blob-projection\.logic/u);
 });
