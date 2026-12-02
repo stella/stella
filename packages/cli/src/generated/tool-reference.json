@@ -198,7 +198,7 @@
   {
     "access": "read",
     "command": ["contact", "lookup-registry"],
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Find a company in a public register by registration or VAT number, or search by name where supported. KRS matches are verified. Registry IDs are external. Use save_contact before read_contact.",
     "name": "lookup_business_registry",
     "title": "Look up business registry"
   },

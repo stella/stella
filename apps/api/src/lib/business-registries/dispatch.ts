@@ -303,10 +303,9 @@ export type RegistryLookupResponse =
 
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
-  "full adds history, filings, and linked persons where the register " +
-  "keeps them (ORSR, RPO). For Companies House, supply the company number " +
-  "to read officers, reported control and statements, and registered charges. " +
-  "Treat reported control as a registry disclosure and verify ownership separately. Default: standard.";
+  "full adds history, filings, and linked persons (ORSR, RPO). For Companies House, " +
+  "use a company number for officers, reported control, statements, and charges. " +
+  "Verify ownership separately. Default: standard.";
 
 type RegistryLookupOptions = {
   observer: RegistryRequestObservation;

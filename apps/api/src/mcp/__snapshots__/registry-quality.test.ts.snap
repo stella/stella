@@ -4678,7 +4678,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Find a company in a public register by registration or VAT number, or search by name where supported. KRS matches are verified. Registry IDs are external. Use save_contact before read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -4723,7 +4723,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Default: standard."
+          "description": "full adds history, filings, and linked persons (ORSR, RPO). For Companies House, use a company number for officers, reported control, statements, and charges. Verify ownership separately. Default: standard."
         }
       }
     }
@@ -4789,14 +4789,15 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default) or SK. Pass SK for Slovak tax checks. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "Use CZ (default), SK for Slovak tax checks, or GB for CRN sanctions. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
                       "spelling": "alpha-2",
                       "admitted": [
                         "CZ",
-                        "SK"
+                        "SK",
+                        "GB"
                       ],
                       "tool": "check_counterparty"
                     }
@@ -12631,7 +12632,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Find a company in a public register by registration or VAT number, or search by name where supported. KRS matches are verified. Registry IDs are external. Use save_contact before read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -12676,7 +12677,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Default: standard."
+          "description": "full adds history, filings, and linked persons (ORSR, RPO). For Companies House, use a company number for officers, reported control, statements, and charges. Verify ownership separately. Default: standard."
         }
       }
     }
@@ -12742,14 +12743,15 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default) or SK. Pass SK for Slovak tax checks. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "Use CZ (default), SK for Slovak tax checks, or GB for CRN sanctions. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
                       "spelling": "alpha-2",
                       "admitted": [
                         "CZ",
-                        "SK"
+                        "SK",
+                        "GB"
                       ],
                       "tool": "check_counterparty"
                     }
@@ -18486,7 +18488,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory.",
+    "description": "Find a company in a public register by registration or VAT number, or search by name where supported. KRS matches are verified. Registry IDs are external.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -18531,7 +18533,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Default: standard."
+          "description": "full adds history, filings, and linked persons (ORSR, RPO). For Companies House, use a company number for officers, reported control, statements, and charges. Verify ownership separately. Default: standard."
         }
       }
     }
