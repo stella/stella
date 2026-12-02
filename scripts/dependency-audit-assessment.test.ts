@@ -934,10 +934,14 @@ describe("copies on different release lines each take their own patch", () => {
       versions: new Map([["ws", ["7.5.13", "7.5.14", "8.22.1", "8.23.0"]]]),
       quarantinedReleases,
     });
+    // The quarantined 8.23.1 is a selectable patch too; the plan still takes
+    // the installable 8.23.0, so it needs no quarantine exclusion.
     expect(assessments.at(0)?.disposition).toEqual({
       status: "fix_available",
       installableVersions: ["7.5.14", "8.23.0"],
-      quarantinedVersions: [],
+      quarantinedVersions: [
+        { version: "8.23.1", installableSince: "2026-12-02T18:19:04.388Z" },
+      ],
     });
 
     const plan = planDependencyAuditRemediation({ assessments, now });
