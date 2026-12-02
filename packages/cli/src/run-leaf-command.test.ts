@@ -496,8 +496,8 @@ test("saves a native tool's delivered file and prints its response", async () =>
       }
       const requestBody = v.parse(
         v.object({
-          method: v.optional(v.string()),
-          id: v.optional(v.union([v.string(), v.number()])),
+          method: v.exactOptional(v.string()),
+          id: v.exactOptional(v.union([v.string(), v.number()])),
         }),
         await request.json(),
       );
