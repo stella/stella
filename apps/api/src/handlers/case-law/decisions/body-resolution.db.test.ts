@@ -317,8 +317,9 @@ test.each(cases)(
         ),
       ).toHaveLength(0);
     }
+    const hasBody = scenario.reason === null || scenario.reason === undefined;
     expect(decisionDocumentState(response, false)).toBe(
-      scenario.reason === null ? "available" : "unavailable",
+      hasBody ? "available" : "unavailable",
     );
 
     const result = await STELLA_TOOL_SET.handlers.read_case_law_decision({
@@ -349,7 +350,7 @@ test.each(cases)(
     const item = v.parse(READ_CASE_LAW_DECISION_PROJECTION, result.data)
       .items[0];
     expect(item).toHaveProperty("decision");
-    if (scenario.reason !== null) {
+    if (!hasBody) {
       expect(item).toHaveProperty(
         "decision.bodyUnavailableReason",
         scenario.reason,
@@ -358,6 +359,9 @@ test.each(cases)(
     } else {
       expect(JSON.stringify(item)).toContain(judgment);
       expect(JSON.stringify(item)).not.toContain("textUnavailableReason");
+      if (scenario.reason === undefined) {
+        expect(item).not.toHaveProperty("decision.bodyUnavailableReason");
+      }
     }
   },
 );
@@ -389,19 +393,22 @@ test.each(
       projectDecisionReader(hydrated),
     ).success,
   ).toBe(true);
-  expect(hydrated.bodyUnavailableReason).toBe(
-    scenario.reason === null ? null : "emptyPayload",
-  );
-  if (
+  const legacyHydration =
     scenario.shape === "plaintext" ||
-    scenario.shape === "structured body and plaintext"
-  ) {
+    scenario.shape === "structured body and plaintext";
+  const hasBody = scenario.reason === null || scenario.reason === undefined;
+  if (legacyHydration) {
+    expect(hydrated).not.toHaveProperty("bodyUnavailableReason");
     expect(decisionReaderTextPieces(hydrated)).toEqual(
       decisionReaderTextPieces({
         ...hydrated,
         documentAst: scenario.ast,
         fulltext: scenario.shape === "plaintext" ? scenario.text : null,
       }),
+    );
+  } else {
+    expect(hydrated.bodyUnavailableReason).toBe(
+      hasBody ? null : "emptyPayload",
     );
   }
   expect(hydrated.hasDocument).toBe(true);
@@ -410,9 +417,9 @@ test.each(
   expect(hydrated.documentUnavailable).toBe(stored.documentUnavailable);
   expect(
     decisionReaderTextPieces(hydrated).some(({ text }) => text === judgment),
-  ).toBe(scenario.reason === null);
+  ).toBe(hasBody);
   expect(decisionDocumentState(hydrated, false)).toBe(
-    scenario.reason === null ? "available" : "unavailable",
+    hasBody ? "available" : "unavailable",
   );
 });
 
