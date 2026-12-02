@@ -757,14 +757,23 @@ export type EchoedSubtree = {
 };
 
 /** One thing the input refuses: where, by which of its keywords, and why. */
-type Gap = { at: string; keyword: string; why: string };
+type Gap = {
+  at: string;
+  keyword: string;
+  why: string;
+  /** What the closest alternative of a union refused, where none fits. */
+  closest?: readonly Gap[];
+};
 
 const gap = (at: string, keyword: string, why: string): Gap[] => [
   { at, keyword, why },
 ];
 
 /** A gap as it is reported. */
-const shown = ({ at, why }: Gap): string => `${at} (${why})`;
+const shown = ({ at, why, closest }: Gap): string =>
+  closest === undefined
+    ? `${at} (${why})`
+    : `${at} (${why} ${closest.map(shown).join(", ")})`;
 
 const OTHER_KEYS = "additionalProperties";
 
@@ -777,11 +786,31 @@ type Assignment = {
   /** Where each side's `#/…` references resolve. */
   echoDocuments: readonly unknown[];
   inputDocuments: readonly unknown[];
-  /** Pairs being compared, so a recursive schema is compared once. */
-  open: Map<unknown, Set<unknown>>;
+  /**
+   * Pairs whose comparison is under way, each with what marks it. Meeting
+   * one again is a recursive schema come back round: it is taken to fit
+   * there, since whatever it refuses is found where it was first met.
+   */
+  open: Map<unknown, Map<unknown, object>>;
+  /** The marks of pairs under way that something took to fit. */
+  assumed: Set<object>;
+  /**
+   * Pairs compared to the end, with what each refused, placed from the
+   * pair itself. Meeting one again reports the same at the new place.
+   */
+  settled: Map<unknown, Map<unknown, Gap[]>>;
   /** How many more comparisons one echo may take, shared across them all. */
   steps: { left: number };
 };
+
+/** A gap moved from under one place to under another. */
+const moved = (found: Gap, from: string, to: string): Gap => ({
+  ...found,
+  at: `${to}${found.at.slice(from.length)}`,
+  ...(found.closest === undefined
+    ? {}
+    : { closest: found.closest.map((inner) => moved(inner, from, to)) }),
+});
 
 const COMPARISON_STEPS = 20_000;
 
@@ -857,8 +886,11 @@ const undecidedKeywords = (schema: SchemaNode): string[] =>
     .filter((keyword) => !DECIDED_KEYWORDS.has(keyword))
     .toSorted();
 
-/** What a reference with keywords beside it stands for, once per schema. */
-const referenced = new WeakMap<object, SchemaNode>();
+/**
+ * What a reference stands for, once per schema and per document it is
+ * read in, so the same reference is the same schema each time it is met.
+ */
+const referenced = new WeakMap<object, WeakMap<object, SchemaNode>>();
 
 /**
  * A schema with its reference followed, or nothing where one dangles. What
@@ -877,7 +909,15 @@ const followed = (
   if (reference === undefined) {
     return schema;
   }
-  const known = referenced.get(schema);
+  // The same reference means something else in another document.
+  const [root] = documents;
+  const within = isRecord(root)
+    ? (referenced.get(root) ?? new WeakMap<object, SchemaNode>())
+    : new WeakMap<object, SchemaNode>();
+  if (isRecord(root)) {
+    referenced.set(root, within);
+  }
+  const known = within.get(schema);
   if (known !== undefined) {
     return known;
   }
@@ -900,7 +940,7 @@ const followed = (
       ? followed(target, documents, hops - 1)
       : { allOf: [target, beside] };
   if (both !== undefined) {
-    referenced.set(schema, both);
+    within.set(schema, both);
   }
   return both;
 };
@@ -1068,13 +1108,46 @@ const refusals = (
   // The same two schemas are another question where the place may be left
   // out, since a `null` is then taken: each is settled on its own.
   const asked = place.mayOmit ? whereOmittable(input) : input;
-  const compared = assignment.open.get(echo) ?? new Set<unknown>();
-  if (compared.has(asked)) {
+  const underWay = assignment.open.get(echo) ?? new Map<unknown, object>();
+  const met = underWay.get(asked);
+  if (met !== undefined) {
+    assignment.assumed.add(met);
     return [];
   }
-  assignment.open.set(echo, compared.add(asked));
-  // A schema narrowed below is a new object each time, so the pairs above
-  // cannot end a recursion through one; a bound does.
+  const settled = assignment.settled.get(echo)?.get(asked);
+  if (settled !== undefined) {
+    return settled.map((found) => moved(found, "", at));
+  }
+  const mark = {};
+  assignment.open.set(echo, underWay.set(asked, mark));
+  const found = pairRefusals(echo, input, place, assignment);
+  underWay.delete(asked);
+  assignment.assumed.delete(mark);
+  // What was found while a pair still under way was taken to fit is not the
+  // whole answer for this one anywhere else, so it is not kept.
+  if (assignment.assumed.size === 0) {
+    const kept = assignment.settled.get(echo) ?? new Map<unknown, Gap[]>();
+    assignment.settled.set(
+      echo,
+      kept.set(
+        asked,
+        found.map((one) => moved(one, at, "")),
+      ),
+    );
+  }
+  return found;
+};
+
+/** What one pair of schemas, both followed, refuses. */
+const pairRefusals = (
+  echo: SchemaNode,
+  input: SchemaNode,
+  place: { at: string; mayOmit: boolean },
+  assignment: Assignment,
+): Gap[] => {
+  const { at } = place;
+  // A schema narrowed below is a new object each time, so the pairs under
+  // way cannot end a recursion through one; a bound does.
   assignment.steps.left -= 1;
   if (assignment.steps.left < 0) {
     return gap(at, "$ref", "too deep to compare");
@@ -1136,15 +1209,8 @@ const decidedRefusals = (
   const anyOf = listAt(input, "anyOf");
   const oneOf = listAt(input, "oneOf");
   if (inputMembers.length + anyOf.length + oneOf.length > 0) {
-    // A pair left open under one alternative is not settled for the next.
-    const afresh = (): Assignment => ({
-      ...assignment,
-      open: new Map(
-        [...assignment.open].map(([key, seen]) => [key, new Set(seen)]),
-      ),
-    });
     const against = (alternative: unknown): Gap[] =>
-      refusals(echo, alternative, place, afresh());
+      refusals(echo, alternative, place, assignment);
     const own = withoutCombinators(input);
     const none = (keyword: string, perAlternative: readonly Gap[][]): Gap[] => {
       const [closest = []] = perAlternative.toSorted(
@@ -1155,11 +1221,14 @@ const decidedRefusals = (
       // as looser than the input then excuses it and not the whole union.
       return closest.every(({ why }) => why.startsWith(CANNOT_COMPARE))
         ? closest
-        : gap(
-            at,
-            keyword,
-            `no alternative of the input takes it; the closest refuses ${closest.map(shown).join(", ")}`,
-          );
+        : [
+            {
+              at,
+              keyword,
+              why: "no alternative of the input takes it; the closest refuses",
+              closest,
+            },
+          ];
     };
     const perAny = anyOf.map(against);
     const perOne = oneOf.map(against);
@@ -1650,6 +1719,8 @@ export const echoedSubtreeGaps = ({
           echoDocuments: [output],
           inputDocuments: [input],
           open: new Map(),
+          assumed: new Set(),
+          settled: new Map(),
           steps: { left: COMPARISON_STEPS },
         },
       ),

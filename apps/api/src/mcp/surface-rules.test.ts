@@ -919,6 +919,128 @@ describe("echoed inputs", () => {
       ]);
     });
 
+    describe("schemas met more than once", () => {
+      /** `sent` echoed as `value`, which is `taken`, each with its definitions. */
+      const shared = (
+        { sent: echoed, taken }: { sent: unknown; taken: unknown },
+        defs: { sent: unknown; taken: unknown },
+        looserThanInput?: { at: string; keyword: string }[],
+      ) =>
+        echoedSubtreeGaps({
+          senders: [
+            {
+              name: "make_thing",
+              outputSchema: {
+                ...closed({ value: echoed }),
+                $defs: { sent: defs.sent },
+              },
+            },
+          ],
+          receivers: [
+            {
+              name: "save_thing",
+              inputSchema: {
+                ...closed({ value: taken }),
+                $defs: { taken: defs.taken },
+              },
+            },
+          ],
+          echoes: {
+            "make_thing.value": {
+              tool: "save_thing",
+              at: "value",
+              looserThanInput,
+            },
+          },
+        });
+      const sentRef = { $ref: "#/$defs/sent" };
+      const takenRef = { $ref: "#/$defs/taken" };
+      const pair = (schema: unknown) =>
+        closed({ first: schema, second: schema }, ["first", "second"]);
+
+      test("what one definition refuses is found at every key that uses it", () => {
+        const both = { sent: pair(sentRef), taken: pair(takenRef) };
+        const defs = { sent: number, taken: text };
+        expect(shared(both, defs)).toEqual([
+          "make_thing.value.first (echoed as number; the input takes string)",
+          "make_thing.value.second (echoed as number; the input takes string)",
+        ]);
+        // Each place is excused on its own.
+        expect(shared(both, defs, [{ at: "first", keyword: "type" }])).toEqual([
+          "make_thing.value.second (echoed as number; the input takes string)",
+        ]);
+        // A gap inside the definition is found under each key as well.
+        expect(
+          shared(both, {
+            sent: closed({ id: number }, ["id"]),
+            taken: closed({ id: text }, ["id"]),
+          }),
+        ).toEqual([
+          "make_thing.value.first.id (echoed as number; the input takes string)",
+          "make_thing.value.second.id (echoed as number; the input takes string)",
+        ]);
+        // So is one inside a union that no alternative takes.
+        expect(
+          shared(both, {
+            sent: closed({ id: number }, ["id"]),
+            taken: { anyOf: [closed({ id: text }, ["id"])] },
+          }),
+        ).toEqual([
+          "make_thing.value.first (no alternative of the input takes it; the closest refuses make_thing.value.first.id (echoed as number; the input takes string))",
+          "make_thing.value.second (no alternative of the input takes it; the closest refuses make_thing.value.second.id (echoed as number; the input takes string))",
+        ]);
+      });
+
+      test("a key the echo declares and one it does not, of one definition, are both found", () => {
+        expect(
+          shared(
+            {
+              sent: {
+                type: "object",
+                properties: { first: sentRef },
+                additionalProperties: sentRef,
+              },
+              taken: object({ first: takenRef, second: takenRef }),
+            },
+            { sent: number, taken: text },
+          ),
+        ).toEqual([
+          "make_thing.value.first (echoed as number; the input takes string)",
+          "make_thing.value.second (echoed as number; the input takes string)",
+        ]);
+      });
+
+      test("a schema that holds itself is compared to an end", () => {
+        const tree = (value: unknown, self: unknown) =>
+          closed({ value, children: list(self) }, ["value"]);
+        expect(
+          shared(
+            { sent: sentRef, taken: takenRef },
+            { sent: tree(text, sentRef), taken: tree(text, takenRef) },
+          ),
+        ).toEqual([]);
+        // What it refuses is found where it is first met, once.
+        expect(
+          shared(
+            { sent: sentRef, taken: takenRef },
+            { sent: tree(number, sentRef), taken: tree(text, takenRef) },
+          ),
+        ).toEqual([
+          "make_thing.value.value (echoed as number; the input takes string)",
+        ]);
+        // Met again beside itself, it is found there too.
+        expect(
+          shared(
+            { sent: pair(sentRef), taken: pair(takenRef) },
+            { sent: tree(number, sentRef), taken: tree(text, takenRef) },
+          ),
+        ).toEqual([
+          "make_thing.value.first.value (echoed as number; the input takes string)",
+          "make_thing.value.second.value (echoed as number; the input takes string)",
+        ]);
+      });
+    });
+
     test("a key only the input names is held to what the echo may put there", () => {
       const taking = object({ key: text });
       const mapping = (values: unknown) => ({
