@@ -12,14 +12,15 @@ import {
   TEXT_ABSENCE_REASONS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
+import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-anchors";
+import { DecisionText } from "@stll/decision-reader/decision-text";
+import type { ReaderDecision } from "@stll/decision-reader/reader-types";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { selectionAnchorsFrom } from "../../../apps/web/src/components/legal-reader/annotations/selection-anchor";
-import type { AnnotationAnchorSource } from "../src/annotation-anchors";
-import { DecisionText } from "../src/decision-text";
-import type { ReaderDecision } from "../src/reader-types";
-import { renderReaderFixture } from "./reader-adapters";
+import { renderReaderFixture } from "../../../../packages/decision-reader/tests/reader-adapters";
+import { selectionAnchorsFrom } from "../../src/components/legal-reader/annotations/selection-anchor";
 
 const field = v.variant("type", [
   v.object({ type: v.literal(TEXT_FIELD_TYPE.PRESENT), text: v.string() }),
@@ -70,7 +71,9 @@ const input = v.parse(
   v.object({
     decision: reader,
     views: v.pipe(
-      v.array(v.object({ hydrated: v.boolean(), annotated: v.boolean() })),
+      v.array(
+        v.object({ showReaderControls: v.boolean(), annotated: v.boolean() }),
+      ),
       v.minLength(1),
       v.maxLength(4),
     ),
@@ -81,7 +84,7 @@ const decision: ReaderDecision = input.decision;
 const first = parseDocumentAst(decision.documentAst)?.blocks.find(
   (block) => "inlines" in block,
 );
-const rendered = input.views.map(({ hydrated, annotated }) => {
+const rendered = input.views.map(({ showReaderControls, annotated }) => {
   const annotations: AnnotationAnchorSource[] =
     !annotated || first === undefined
       ? []
@@ -99,13 +102,13 @@ const rendered = input.views.map(({ hydrated, annotated }) => {
           },
         ];
   return {
-    hydrated,
+    showReaderControls,
     annotated,
     html: renderReaderFixture(
       createElement(DecisionText, {
         decision,
         decisionId: decision.id,
-        isHydrated: hydrated,
+        isHydrated: showReaderControls,
         annotationAnchors: annotations,
         onAnnotationActivate: () => undefined,
         placements: {
@@ -152,5 +155,5 @@ const views = rendered.map((view) => {
   root.remove();
   return { ...view, owners };
 });
-await GlobalRegistrator.unregister();
+await unregisterDomEnvironment();
 process.stdout.write(JSON.stringify(views));

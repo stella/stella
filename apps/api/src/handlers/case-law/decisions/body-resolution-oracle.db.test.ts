@@ -19,6 +19,11 @@ import {
   oracleResultDirectory,
 } from "@/api/tests/helpers/body-resolution-oracle-snapshot";
 import type { BodyResolutionOracleRow } from "@/api/tests/helpers/body-resolution-oracle-worker";
+import { BODY_RESOLUTION_REVIEW_CASES } from "@/api/tests/helpers/body-resolution-review-cases";
+import {
+  compareBodyResolutionReviewRow,
+  readBodyResolutionReviewReference,
+} from "@/api/tests/helpers/body-resolution-review-reference";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const runCurrent = async () => {
@@ -142,7 +147,7 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
   ).toBe("68560cfcec026b0b528d569009ef4e181b7dfe3d65d94d0edfcb02f235404337");
   expect(recorded.states).toHaveLength(184);
   const current = await runCurrent();
-  expect(current.rows).toHaveLength(recorded.cells.length + 9);
+  expect(current.rows).toHaveLength(303 + BODY_RESOLUTION_REVIEW_CASES.length);
   expect(sha256Hex(`${canonicalOracleJson(recorded)}\n`)).toBe(
     "40b137734a5b023c44112efa4a18a8af27702f3de2e929b5260c4c0733a200fb",
   );
@@ -166,6 +171,24 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
   expect(
     fullReference.entries.filter(({ scope }) => scope === "preserve").length,
   ).toBe(63);
+  const review = await readBodyResolutionReviewReference();
+  expect(review.frames).toHaveLength(
+    84 + 2 * BODY_RESOLUTION_REVIEW_CASES.length,
+  );
+  for (const { cell, phase, scope } of fullReference.entries) {
+    expect(review.keyed.get(`${cell}:${phase}`)?.scope).toBe(
+      scope === "preserve" ? "mcp-exact" : "mcp-additive",
+    );
+  }
+  for (const [offset, fixture] of BODY_RESOLUTION_REVIEW_CASES.entries()) {
+    const cell = 303 + offset;
+    expect(current.rows.at(cell)?.coordinates.key).toBe(fixture.key);
+    for (const phase of ["stored", "hydrated"] as const) {
+      expect(review.keyed.get(`${cell}:${phase}`)?.scope).toBe(
+        "singleHeadnote" in fixture ? "text-parity" : "preserve",
+      );
+    }
+  }
   const failures = current.rows.flatMap((row, index) => {
     const expectedId = `00000000-0000-7000-8000-${(1000 + index).toString(16).padStart(12, "0")}`;
     expect(row.inputReceipt.id.toString()).toBe(expectedId);
@@ -174,6 +197,7 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
         ? compareCell(recorded, row, index)
         : bodyResolutionIdentityIssues(row)),
       ...compareFullOutputRow(fullReference, row, index),
+      ...compareBodyResolutionReviewRow(review, row, index),
     ];
     return issues.length === 0 ? [] : [{ key: row.coordinates.key, issues }];
   });

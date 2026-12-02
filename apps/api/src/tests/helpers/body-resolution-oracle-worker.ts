@@ -19,6 +19,7 @@ import {
   canonicalOracleJson,
   oracleResultDirectory,
 } from "./body-resolution-oracle-snapshot";
+import { BODY_RESOLUTION_REVIEW_CASES } from "./body-resolution-review-cases";
 import { mcpPageOf } from "./decision-mcp-response";
 import { mobileCaptureOf } from "./decision-mobile-response";
 import { webViewsOf } from "./decision-web-response";
@@ -150,6 +151,9 @@ type Cell = {
   deferred: boolean;
   redacted: boolean;
   metadataHeadnotes?: boolean;
+  singleHeadnote?: boolean;
+  collectionSnapshot?: "missing" | "corrupt";
+  withdrawal?: "before-read" | "during-fetch";
   ordinarySingleBody?: boolean;
   noDocumentUrl?: boolean;
   allObjectsUnreadable?: boolean;
@@ -505,6 +509,7 @@ const retain = async (
   documentPart: unknown,
   ast: DocumentAst,
   text: string,
+  snapshotStatus?: Cell["collectionSnapshot"],
 ) => {
   const encoded = encodeCollectionDocumentBody({ ast, text, sections: [] });
   if (Result.isError(encoded)) {
@@ -519,12 +524,16 @@ const retain = async (
     },
     digest,
   );
-  store.put(
-    envBase.S3_BUCKET,
-    objectKey,
-    encoded.value,
-    COLLECTION_DOCUMENT_BODY_CONTENT_TYPE,
-  );
+  if (snapshotStatus !== "missing") {
+    store.put(
+      envBase.S3_BUCKET,
+      objectKey,
+      snapshotStatus === "corrupt"
+        ? "Synthetic corrupt snapshot"
+        : encoded.value,
+      COLLECTION_DOCUMENT_BODY_CONTENT_TYPE,
+    );
+  }
   await db.insert(caseLawHeldDecisionAttachments).values({
     sourceId: asTestRaw(sourceId),
     sourceDocumentId: postId,
@@ -640,6 +649,7 @@ const retainCellCollection = async (
         },
         publication.ast,
         "Partial judgment.",
+        cell.collectionSnapshot,
       );
     }
   }
@@ -648,8 +658,29 @@ const retainCellCollection = async (
 const createCell = async (cell: Cell) => {
   const id = toSafeId<"caseLawDecision">(uuid(identityIndex++));
   const sourceId = cell.deferred ? sourceIds.deferred : sourceIds.inline;
+  const withdraw = async () => {
+    await db
+      .update(caseLawSources)
+      .set({
+        descriptor: {
+          license: "restricted",
+          attribution: null,
+          allowsRedistribution: false,
+          allowsDerivedAi: false,
+        },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+  };
+  if (cell.withdrawal === "before-read") {
+    await withdraw();
+  }
   const sourceDocumentId = `own-${id}`;
-  const ast = hostAstOf(cell);
+  const ast = cell.singleHeadnote
+    ? {
+        ...astOf("headnote", "none"),
+        blocks: [paragraph("publisher-note", NOTE, "headnotes")],
+      }
+    : hostAstOf(cell);
   let fulltext: string | null = null;
   if (cell.plaintext === "present") {
     fulltext = cell.generatedCollision === undefined ? PLAIN : "Judgment.";
@@ -806,6 +837,13 @@ const createCell = async (cell: Cell) => {
       });
     },
   );
+  if (cell.collectionSnapshot !== undefined) {
+    expect(context).toMatchObject({
+      status: "collection",
+      selfExtent: "section",
+      preferredBody: "collection",
+    });
+  }
   if (!cell.redacted && cell.collection === "preferred-complete") {
     expect(context?.status).toBe("collection");
     if (context?.status === "collection") {
@@ -831,6 +869,7 @@ const createCell = async (cell: Cell) => {
       redacted: cell.redacted,
     },
     caseLawDb,
+    withdraw,
     pgTextReads: () => pgTextReads,
     preference:
       context === null
@@ -857,6 +896,7 @@ const snapshot = async (
   if (read === null) {
     return {
       status: "not_found" as const,
+      fullOutput: { kind: "not_found" as const, rawResponse: null },
       bodyNonempty: false,
       pieces: [],
       paragraphs: [],
@@ -941,7 +981,8 @@ const snapshot = async (
   };
   const supplementDiagnostic =
     resolvedDecisionBodyOf(value)?.projection.supplementDiagnostic ??
-    projection.supplementDiagnostic;
+    projection.supplementDiagnostic ??
+    null;
   const captureFull = recordFull || supplementDiagnostic !== null;
   const rawResponse: unknown = await Response.json(value).json();
   const wire = projectDecisionReader(value);
@@ -950,19 +991,19 @@ const snapshot = async (
     wire,
     captureFull
       ? [
-          { hydrated: false, annotated: false },
-          { hydrated: false, annotated: true },
-          { hydrated: true, annotated: false },
-          { hydrated: true, annotated: true },
+          { showReaderControls: false, annotated: false },
+          { showReaderControls: false, annotated: true },
+          { showReaderControls: true, annotated: false },
+          { showReaderControls: true, annotated: true },
         ]
-      : [{ hydrated: true, annotated: false }],
+      : [{ showReaderControls: true, annotated: false }],
   );
   const primary =
-    views.find((view) => view.hydrated && !view.annotated) ??
+    views.find((view) => view.showReaderControls && !view.annotated) ??
     panic("Missing primary reader view");
   const capturedMobile = await mobileCaptureOf(wire);
   const mobile = "page" in capturedMobile ? capturedMobile : null;
-  const mcp = await mcpPageOf(value);
+  const mcp = await mcpPageOf(value, captureFull);
   return {
     status: "read" as const,
     mobile,
@@ -974,8 +1015,8 @@ const snapshot = async (
           rawResponse,
           wireResponse,
           documentState: owner.decisionDocumentState(value, false),
-          web: views.map(({ hydrated, annotated, html }) => ({
-            hydrated,
+          web: views.map(({ showReaderControls, annotated, html }) => ({
+            hydrated: showReaderControls,
             annotated,
             html,
           })),
@@ -1084,6 +1125,9 @@ const runPath = async (
     },
     fetchDocument: async () => {
       fetchStarts += 1;
+      if (cell.withdrawal === "during-fetch") {
+        await data.withdraw();
+      }
       return asTestRaw({
         status: "filled",
         document: cell.fetched ?? defaultFetched(),
@@ -1119,7 +1163,7 @@ const runPath = async (
         documentHydration: owner.STORED_ONLY_DOCUMENT_HYDRATION,
       }),
       data.caseLawDb,
-      fullReference.has(cellIndex, "stored"),
+      cellIndex >= 303 || fullReference.has(cellIndex, "stored"),
     );
   } catch (error) {
     stored = errorSnapshot(error);
@@ -1141,7 +1185,7 @@ const runPath = async (
         ),
       }),
       data.caseLawDb,
-      fullReference.has(cellIndex, "hydrated"),
+      cellIndex >= 303 || fullReference.has(cellIndex, "hydrated"),
     );
   } catch (error) {
     hydrated = errorSnapshot(error);
@@ -1294,6 +1338,9 @@ test("current real resolver and hydration gate over the synthetic matrix", async
         sections: [],
       },
     }),
+  );
+  cells.push(
+    ...BODY_RESOLUTION_REVIEW_CASES.map(({ key, ...cell }) => named(key, cell)),
   );
   const rows: BodyResolutionOracleRow[] = [];
   for (const [cellIndex, cell] of cells.entries()) {

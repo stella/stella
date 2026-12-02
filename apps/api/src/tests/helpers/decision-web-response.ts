@@ -4,23 +4,23 @@ import * as v from "valibot";
 
 import type { projectDecisionReader } from "@/api/handlers/case-law/decisions/read-response";
 
-type View = { hydrated: boolean; annotated: boolean };
+type View = { showReaderControls: boolean; annotated: boolean };
 
-/** Actual SSR and mounted anchor owners in the reader's DOM workspace. */
+/** Server-rendered HTML with reader controls enabled or disabled, and selectable anchors. */
 export const webViewsOf = async (
   response: ReturnType<typeof projectDecisionReader>,
   views: readonly View[],
 ) => {
-  const child = Bun.spawn([process.execPath, "tests/decision-response.tsx"], {
-    cwd: path.resolve(
-      import.meta.dir,
-      "../../../../../packages/decision-reader",
-    ),
-    env: process.env,
-    stdin: new Blob([JSON.stringify({ decision: response, views })]),
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const child = Bun.spawn(
+    [process.execPath, "tests/fixtures/decision-response.fixture.tsx"],
+    {
+      cwd: path.resolve(import.meta.dir, "../../../../web"),
+      env: process.env,
+      stdin: new Blob([JSON.stringify({ decision: response, views })]),
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
   const [code, output, error] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),
@@ -33,7 +33,7 @@ export const webViewsOf = async (
   return v.parse(
     v.array(
       v.object({
-        hydrated: v.boolean(),
+        showReaderControls: v.boolean(),
         annotated: v.boolean(),
         html: v.string(),
         owners: v.array(
@@ -47,20 +47,4 @@ export const webViewsOf = async (
     ),
     value,
   );
-};
-
-export const webPageOf = async (
-  response: ReturnType<typeof projectDecisionReader>,
-  options: { hydrated?: boolean; annotated?: boolean } = {},
-) => {
-  const [view] = await webViewsOf(response, [
-    {
-      hydrated: options.hydrated ?? true,
-      annotated: options.annotated ?? false,
-    },
-  ]);
-  if (view === undefined) {
-    panic("Reader response capture omitted its view");
-  }
-  return { html: view.html, owners: view.owners };
 };

@@ -4,11 +4,13 @@ import * as v from "valibot";
 import type { projectDecisionReader } from "@/api/handlers/case-law/decisions/read-response";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 
+import { BODY_RESOLUTION_MCP_FIELDS } from "./body-resolution-review-cases";
 import { asTestRaw } from "./test-tool-set";
 
 /** Real tool text and the passage positions it actually offers to callers. */
 export const mcpPageOf = async (
   read: Parameters<typeof projectDecisionReader>[0],
+  includeFields: boolean,
 ) => {
   // Environment-bound owners load only after the matrix configures its corpus.
   const { READ_CASE_LAW_DECISION_PROJECTION } =
@@ -27,8 +29,20 @@ export const mcpPageOf = async (
     context,
   });
   const raw: unknown = await Response.json(full).json();
+  const withFields: unknown = includeFields
+    ? await Response.json(
+        await STELLA_TOOL_SET.handlers.read_case_law_decision({
+          args: {
+            decision_ids: [read.id],
+            include: [...BODY_RESOLUTION_MCP_FIELDS],
+            full: true,
+          },
+          context,
+        }),
+      ).json()
+    : null;
   if (!("status" in full) || full.status !== "success") {
-    return { status: "error", text: null, owners: [], raw };
+    return { status: "error", text: null, owners: [], raw, withFields };
   }
   const item = v.parse(READ_CASE_LAW_DECISION_PROJECTION, full.data).items[0];
   if (item === undefined) {
@@ -36,7 +50,7 @@ export const mcpPageOf = async (
   }
   const text = "decision" in item ? (item.decision.text ?? null) : null;
   if (text === null) {
-    return { status: item.status, text, owners: [], raw };
+    return { status: item.status, text, owners: [], raw, withFields };
   }
   const queries = [
     ...new Set(
@@ -101,6 +115,7 @@ export const mcpPageOf = async (
   }
   return {
     raw,
+    withFields,
     status: item.status,
     text,
     owners: [...owners.values()].toSorted(

@@ -192,7 +192,11 @@ export const headnoteText = (headnote: unknown): string | null => {
   return text === "" ? null : text;
 };
 
-const documentSchema = v.object({ blocks: v.array(v.unknown()) });
+const documentSchema = v.object({
+  blocks: v.array(v.unknown()),
+  // Keep the legacy block envelope and let parseDocumentAst validate its version.
+  version: v.optional(v.unknown()),
+});
 
 /** Retain the block envelope accepted by earlier mobile readers. */
 const legacyDecisionBlocks = (raw: unknown): readonly unknown[] | null => {

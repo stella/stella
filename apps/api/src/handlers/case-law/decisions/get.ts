@@ -664,6 +664,7 @@ const resolveDecisionBodyBaseline = async ({
       readerAst = null;
       fulltext = null;
       sections = null;
+      hasLegacyReadableDocument = false;
     }
 
     collectionAttempted = true;
