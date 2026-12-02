@@ -1,6 +1,7 @@
 // The browser side runs in the page; the e2e tsconfig is node-only.
 /// <reference lib="dom" />
-import { expect, type Locator } from "@playwright/test";
+import type { Locator } from "@playwright/test";
+import { panic } from "better-result";
 
 import { TOUCH_TARGET_REACH_PX } from "../lib/touch-target";
 
@@ -205,8 +206,11 @@ export const expectDisjointTapTargets = async (
   label: string,
 ): Promise<void> => {
   const report = await findTapCollisions(root);
-  expect(report, `${label}: a control's tap reaches another control`).toEqual({
-    collisions: [],
-    crowded: [],
-  });
+  // A plain error rather than Playwright's `expect`: the package ships this
+  // module, and a runtime import of the test runner would ship with it.
+  if (report.collisions.length > 0 || report.crowded.length > 0) {
+    panic(
+      `${label}: a control's tap reaches another control\n${JSON.stringify(report, null, 2)}`,
+    );
+  }
 };
