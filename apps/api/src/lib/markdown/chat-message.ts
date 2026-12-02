@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 import {
   chatSourceScopeKey,
   isChatMentionCategory,
@@ -248,7 +250,10 @@ const replaceMentionsWithAnchors = (
   };
 };
 
-declare const chatMessageMarkdownBrand: unique symbol;
+const chatMessageMarkdownSchema = v.pipe(
+  v.string(),
+  v.brand("ChatMessageMarkdown"),
+);
 
 /**
  * A member's message as the server keeps it and hands it on: the composer's
@@ -257,14 +262,13 @@ declare const chatMessageMarkdownBrand: unique symbol;
  * message handed to a turn that runs) takes this, so composer markup cannot
  * reach it unread.
  */
-export type ChatMessageMarkdown = string & {
-  readonly [chatMessageMarkdownBrand]: true;
-};
+export type ChatMessageMarkdown = v.InferOutput<
+  typeof chatMessageMarkdownSchema
+>;
 
+// Only this module mints the brand, from `normalizeChatMessageHtml`'s output.
 const chatMessageMarkdown = (markdown: string): ChatMessageMarkdown =>
-  // SAFETY: the brand carries no runtime data; this module is its only
-  // minter, and only `normalizeChatMessageHtml`'s output reaches it.
-  markdown.trim() as ChatMessageMarkdown;
+  v.parse(chatMessageMarkdownSchema, markdown.trim());
 
 export const normalizeChatMessageHtml = (
   html: string,
