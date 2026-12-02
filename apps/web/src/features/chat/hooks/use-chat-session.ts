@@ -115,6 +115,7 @@ import type {
   UserMessageEditOutcome,
 } from "@/components/chat/user-message-edit.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
+import type { OlderPageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
 import { queryView } from "@/lib/query-view.logic";
 import "@/components/chat/create-document-draft-inspector";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -673,6 +674,9 @@ export const useChatSession = ({
   // auto-trigger is suppressed (see ChatThreadMessages) so a still-visible
   // sentinel cannot loop the request. Cleared on a manual retry or a re-seed.
   const [loadOlderError, setLoadOlderError] = useState(false);
+  // Who wrote each older page loaded since the last seed, for a shared
+  // thread: the thread read names only its newest page.
+  const [olderAuthors, setOlderAuthors] = useState<OlderPageAuthors>([]);
   const [seededChat, setSeededChat] = useState(chat);
   const isLoadingOlderRef = useRef(false);
   const olderCursorRef = useRef(olderCursor);
@@ -686,6 +690,7 @@ export const useChatSession = ({
   const seededChatRef = useRef(chat);
   if (seededChat !== chat) {
     setSeededChat(chat);
+    setOlderAuthors([]);
     setOlderCursor(initialOlderCursor);
     setIsLoadingOlder(false);
     setLoadOlderError(false);
@@ -781,6 +786,10 @@ export const useChatSession = ({
         messages: prepend,
       });
       setMessages([...prepend, ...current]);
+    }
+    if (older.authorship.type === "shared") {
+      const { authors } = older.authorship;
+      setOlderAuthors((known) => [...authors, ...known]);
     }
     olderCursorRef.current = older.olderCursor;
     setOlderCursor(older.olderCursor);
@@ -2565,6 +2574,7 @@ export const useChatSession = ({
     error,
     messages,
     loadOlder,
+    olderAuthors,
     olderCursor,
     isLoadingOlder,
     loadOlderError,

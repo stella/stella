@@ -313,6 +313,8 @@ const fetchThreadMessages = async (
 type OlderMessagesFetch = {
   messages: PersistedChatMessage[];
   olderCursor: string | null;
+  /** Who wrote the older page, for a shared thread. */
+  authorship: ChatThreadAuthorship;
 };
 
 export const fetchOlderMessages = async ({
@@ -338,6 +340,7 @@ export const fetchOlderMessages = async ({
   return {
     messages: deserializeChatMessages(data.messages),
     olderCursor: data.olderCursor,
+    authorship: data.authorship,
   };
 };
 

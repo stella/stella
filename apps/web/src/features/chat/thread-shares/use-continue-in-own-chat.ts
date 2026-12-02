@@ -23,7 +23,13 @@ export const useContinueInOwnChat = (threadRef: ChatThreadRef) => {
   const t = useTranslations();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const pendingThreadId = useRef<ChatThreadId | null>(null);
+  // The copy's id, kept for a retry of the same chat's copy only: the hook
+  // stays mounted when the page moves from one shared chat to another, and
+  // an id another chat's copy may already hold would collide.
+  const pendingCopy = useRef<{
+    sourceThreadId: string;
+    newThreadId: ChatThreadId;
+  } | null>(null);
   const workspaceId =
     threadRef.scope === "workspace" ? threadRef.workspaceId : undefined;
 
@@ -39,7 +45,7 @@ export const useContinueInOwnChat = (threadRef: ChatThreadRef) => {
     idempotencyScope: `chat.${threadRef.threadId}.continue-in-own-chat`,
     mutationFn: continueInOwnChat,
     onSuccess: async ({ threadId }) => {
-      pendingThreadId.current = null;
+      pendingCopy.current = null;
       // The chat lists refresh as a chat-thread write; a copy in a matter
       // also joins that matter's activity.
       if (workspaceId !== undefined) {
@@ -60,10 +66,16 @@ export const useContinueInOwnChat = (threadRef: ChatThreadRef) => {
     /** Called from a click: a retry after a lost answer reuses the new
      * chat's id, so it never makes two copies. */
     mutate: () => {
-      if (pendingThreadId.current === null) {
-        pendingThreadId.current = createChatThreadId();
-      }
-      fork.mutate(pendingThreadId.current);
+      const pending = pendingCopy.current;
+      const copy =
+        pending !== null && pending.sourceThreadId === threadRef.threadId
+          ? pending
+          : {
+              sourceThreadId: threadRef.threadId,
+              newThreadId: createChatThreadId(),
+            };
+      pendingCopy.current = copy;
+      fork.mutate(copy.newThreadId);
     },
   };
 };

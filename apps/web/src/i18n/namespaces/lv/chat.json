@@ -811,7 +811,7 @@
       "action": "Kopīgot",
       "addPerson": "Pievienot kolēģi",
       "alreadyHasAccess": "Jau ir piekļuve",
-      "answering": "atbilde: {name}",
+      "answering": "atbilde, jautāja {name}",
       "confirmMatter": "Visi šajā lietā, tagad un turpmāk, varēs lasīt katru šīs tērzēšanas ziņu, arī iepriekšējās.",
       "confirmMember": "{name} varēs lasīt katru šīs tērzēšanas ziņu, arī iepriekšējās.",
       "confirmTitle": "Vai kopīgot visu tērzēšanu?",

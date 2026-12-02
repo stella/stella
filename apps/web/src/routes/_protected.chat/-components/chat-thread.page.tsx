@@ -99,6 +99,7 @@ import {
   ChatThreadShareEnded,
 } from "@/features/chat/thread-shares/chat-thread-reader";
 import { ChatThreadShareButton } from "@/features/chat/thread-shares/chat-thread-share-button";
+import { withOlderAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
 import {
   type ChatThreadReaderAccess,
   readerAccessOf,
@@ -331,6 +332,7 @@ export const ChatThreadPage = ({
     messages,
     refreshAnswers,
     loadOlder,
+    olderAuthors,
     olderCursor,
     isLoadingOlder,
     loadOlderError,
@@ -861,7 +863,10 @@ export const ChatThreadPage = ({
                         >
                           <ChatThreadMessages
                             activitySession={activitySession}
-                            authorship={data.authorship}
+                            authorship={withOlderAuthors(
+                              data.authorship,
+                              olderAuthors,
+                            )}
                             onAnswerEdited={ownerOnly(refreshAnswers)}
                             answerRewriteAvailability={
                               data.usedAnonymization

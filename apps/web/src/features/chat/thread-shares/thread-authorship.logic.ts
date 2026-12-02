@@ -31,3 +31,22 @@ export const messageAuthors = (
       return panic("Unhandled chat thread authorship");
   }
 };
+
+/** Who wrote the older pages loaded after a thread's newest page. */
+export type OlderPageAuthors = Extract<
+  ChatThreadAuthorship,
+  { type: "shared" }
+>["authors"];
+
+/**
+ * A thread's authorship with its loaded older pages' authors added: the
+ * thread read names only its newest page, and each older page names its own.
+ * A private thread stays private.
+ */
+export const withOlderAuthors = (
+  authorship: ChatThreadAuthorship,
+  older: OlderPageAuthors,
+): ChatThreadAuthorship =>
+  authorship.type === "shared" && older.length > 0
+    ? { ...authorship, authors: [...older, ...authorship.authors] }
+    : authorship;

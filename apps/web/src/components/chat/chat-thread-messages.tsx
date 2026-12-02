@@ -2746,6 +2746,7 @@ const renderToolCallPart = (
     isGenerating,
     isTurnActive,
     message,
+    readOnly,
     shouldShowToolCalls,
     stepRefTargets,
     threadRef,
@@ -2782,7 +2783,11 @@ const renderToolCallPart = (
       threadId={threadRef?.threadId}
     />
   );
-  const request = localRunRequestOfCall(message.metadata, part.id);
+  // A reader of a shared chat answers no step a run on someone else's
+  // computer asks about.
+  const request = readOnly
+    ? null
+    : localRunRequestOfCall(message.metadata, part.id);
   const awaited = awaitedLocalRunApproval(part, request, isGenerating);
   if (awaited !== null) {
     return approvalCard(awaited, true);

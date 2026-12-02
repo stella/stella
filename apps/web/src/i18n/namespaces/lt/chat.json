@@ -811,7 +811,7 @@
       "action": "Bendrinti",
       "addPerson": "Pridėti kolegą",
       "alreadyHasAccess": "Jau turi prieigą",
-      "answering": "atsakymas: {name}",
+      "answering": "atsakymas, klausė {name}",
       "confirmMatter": "Visi šioje byloje, dabar ir vėliau, galės skaityti kiekvieną šio pokalbio žinutę, įskaitant ankstesnes.",
       "confirmMember": "{name} galės skaityti kiekvieną šio pokalbio žinutę, įskaitant ankstesnes.",
       "confirmTitle": "Bendrinti visą pokalbį?",
