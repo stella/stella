@@ -20,6 +20,7 @@ import {
   organizationTimeZoneColumns,
 } from "@/api/lib/organization-time-zone";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 /**
  * The ninety days a recount at `now` covers: whole days in the
@@ -27,7 +28,7 @@ import type { SchedulerDb } from "@/api/lib/scheduler/types";
  * at its next midnight, when the window moves by a day. Instants are ISO
  * strings for the database to read at full precision.
  */
-export const libraryUsageWindow = (now: Date, zone: TimeZoneId) => {
+const libraryUsageWindow = (now: Date, zone: TimeZoneId) => {
   const today = todayFor(
     zone,
     Temporal.Instant.fromEpochMilliseconds(now.getTime()),
@@ -45,7 +46,7 @@ export const libraryUsageWindow = (now: Date, zone: TimeZoneId) => {
  * Uses before this instant are outside every organization's window: a day
  * earlier than the earliest start any zone's window can have at `now`.
  */
-export const libraryUsageExpiryCutoff = (now: Date): string =>
+const libraryUsageExpiryCutoff = (now: Date): string =>
   new Date(
     now.getTime() - (LIBRARY_USAGE_WINDOW_DAYS + 1) * DAY_IN_MS,
   ).toISOString();
@@ -121,7 +122,6 @@ export const recountLibraryUsageItems = async (
     values: (target: (typeof targets)[number]) => string,
     type: SQL,
   ) => textArray(targets.map(values), type);
-  // audit: skip - derived counts, recomputed from the uses they summarize.
   const updated = await tx.execute<{ item_id: string }>(sql`
     WITH target AS (
       SELECT *
@@ -188,17 +188,24 @@ export const recountLibraryUsageItems = async (
   return updated.length;
 };
 
+/** The scheduler run a batch belongs to, and the time it judges at. */
+export type LibraryUsageRun = {
+  now: Date;
+  runId: SafeId<"schedulerJobRun">;
+};
+
 export const LIBRARY_USAGE_RECOUNT_BATCH_SIZE = 200;
 export const LIBRARY_USAGE_PURGE_BATCH_SIZE = 1000;
 
 /**
  * Recounts one batch of items whose counts are due, oldest due first. Rows a
  * concurrent recount or a recording use holds are skipped and stay due, so
- * overlapping runs split the queue instead of repeating it.
+ * overlapping runs split the queue instead of repeating it. The batch is
+ * recorded as part of the scheduler run `runId`.
  */
 export const recountDueLibraryUsage = async (
   db: SchedulerDb,
-  now: Date,
+  { now, runId }: LibraryUsageRun,
 ): Promise<number> =>
   await withSkipLockedBatch({
     database: db,
@@ -217,7 +224,14 @@ export const recountDueLibraryUsage = async (
         .orderBy(asc(libraryUsageItems.refreshDueAt))
         .limit(LIBRARY_USAGE_RECOUNT_BATCH_SIZE)
         .$dynamic(),
-    run: async (tx, keys) => await recountLibraryUsageItems(tx, { keys, now }),
+    run: async (tx, keys) => {
+      const recounted = await recountLibraryUsageItems(tx, { keys, now });
+      await recordSystemAudit(tx, "system:library-usage-recount", {
+        subject: runId,
+        counts: { recountedItems: recounted, purgedUses: 0 },
+      });
+      return recounted;
+    },
   });
 
 /**
@@ -225,11 +239,11 @@ export const recountDueLibraryUsage = async (
  * never read them (the recount filters by the window), so the purge changes
  * no count; it keeps the table to about ninety days of uses. The batch is
  * deleted by the row addresses its claim locked, so the delete reads only
- * those rows.
+ * those rows. The batch is recorded as part of the scheduler run `runId`.
  */
 export const purgeExpiredLibraryUses = async (
   db: SchedulerDb,
-  now: Date,
+  { now, runId }: LibraryUsageRun,
 ): Promise<number> => {
   const expired = sql`${libraryUsageEvents.occurredAt} < ${libraryUsageExpiryCutoff(now)}::timestamptz`;
   return await withSkipLockedBatch({
@@ -247,8 +261,6 @@ export const purgeExpiredLibraryUses = async (
       if (rows.length === 0) {
         return 0;
       }
-      // audit: skip - retention expiry of usage rows under the aggregated
-      // scheduler audit; no count changes.
       const deleted = await tx
         .delete(libraryUsageEvents)
         .where(
@@ -258,32 +270,11 @@ export const purgeExpiredLibraryUses = async (
           )}) AND ${expired}`,
         )
         .returning({ itemId: libraryUsageEvents.itemId });
+      await recordSystemAudit(tx, "system:library-usage-recount", {
+        subject: runId,
+        counts: { recountedItems: 0, purgedUses: deleted.length },
+      });
       return deleted.length;
     },
   });
-};
-
-/**
- * Erases a person's uses in every organization and marks the items they used
- * for a recount, which drops them from the totals and the people count. Runs
- * in the account deletion transaction (the owning role); the user row itself
- * is kept, so the foreign key's cascade never fires.
- */
-export const eraseLibraryUsesOf = async (
-  tx: Pick<Transaction, "execute">,
-  userId: SafeId<"user">,
-): Promise<void> => {
-  // audit: skip - the account deletion request records this erasure.
-  await tx.execute(sql`
-    WITH erased AS (
-      DELETE FROM ${libraryUsageEvents}
-      WHERE user_id = ${userId}
-      RETURNING organization_id, item_kind, item_id
-    )
-    UPDATE ${libraryUsageItems} AS item
-    SET refresh_due_at = LEAST(COALESCE(item.refresh_due_at, now()), now())
-    FROM (SELECT DISTINCT organization_id, item_kind, item_id FROM erased) AS erased
-    WHERE item.organization_id = erased.organization_id
-      AND item.item_kind = erased.item_kind
-      AND item.item_id = erased.item_id`);
 };

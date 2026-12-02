@@ -128,7 +128,9 @@ type RecordSkillReadAuditOptions = {
   use: SkillReadUse;
 };
 
-const skillUsesOf = (
+/** The uses a set of skill reads amounts to: each installed skill whose body
+ *  was read, once per operation. */
+export const skillUsesOf = (
   reads: readonly SkillReadAuditEventOptions[],
   operationKey: LibraryUseOperationKey,
 ): LibraryUse[] => {

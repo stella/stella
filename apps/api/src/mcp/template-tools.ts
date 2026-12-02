@@ -62,6 +62,7 @@ import {
   libraryUseOperationKey,
   recordLibraryUses,
   recordLibraryUsesAfterCommit,
+  templateUse,
 } from "@/api/lib/library-usage/record";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -1127,6 +1128,24 @@ const admitTemplateFillAi = ({
     });
 };
 
+/**
+ * A DOCX delivered to the agent is the template's use; a text preview is a
+ * draft and is not counted.
+ */
+const recordTemplateDownload = async (
+  context: Pick<
+    AuthorizedMcpRequestContext,
+    "safeDb" | "organizationId" | "userId"
+  >,
+  templateId: SafeId<"template">,
+) =>
+  await recordLibraryUsesAfterCommit({
+    safeDb: context.safeDb,
+    organizationId: context.organizationId,
+    userId: context.userId,
+    uses: [templateUse(templateId, freshLibraryUseOperationKey("download"))],
+  });
+
 const handleFillTemplateTool: McpToolHandler<
   v.InferInput<typeof FILL_TEMPLATE_OUTPUT_SCHEMA>
 > = async (options) => {
@@ -1277,22 +1296,10 @@ const handleFillTemplateTool: McpToolHandler<
   }
 
   if (parsed.output.output_mode === "docx") {
-    // The document is delivered to the agent here, so this is the use; a text
-    // preview is a draft and is not counted.
-    await recordLibraryUsesAfterCommit({
-      scopedDb: context.scopedDb,
-      organizationId: context.organizationId,
-      userId: context.userId,
-      uses: [
-        {
-          item: {
-            kind: "template",
-            id: brandPersistedTemplateId(parsed.output.template_id),
-          },
-          operationKey: freshLibraryUseOperationKey("download"),
-        },
-      ],
-    });
+    await recordTemplateDownload(
+      context,
+      brandPersistedTemplateId(parsed.output.template_id),
+    );
     const truncated = filled.text.length > TEMPLATE_FILL_TEXT_MAX_CHARS;
     return toolDataResult(
       projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA, {
@@ -1812,13 +1819,10 @@ const handleSaveFilledTemplateTool: McpToolHandler<
       organizationId: context.organizationId,
       userId: context.userId,
       uses: [
-        {
-          item: { kind: "template", id: templateId },
-          operationKey: libraryUseOperationKey(
-            "entity-version",
-            result.entityVersionId,
-          ),
-        },
+        templateUse(
+          templateId,
+          libraryUseOperationKey("entity-version", result.entityVersionId),
+        ),
       ],
     });
   };

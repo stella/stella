@@ -498,7 +498,7 @@ const createDocumentReviewRun = createSafeHandler(
           const { definitionId } = checked.playbook;
           if (definitionId !== null) {
             await recordLibraryUsesAfterCommit({
-              scopedDb: async (run) => (await checked.safeDb(run)).unwrap(),
+              safeDb: checked.safeDb,
               organizationId: checked.organizationId,
               userId: checked.userId,
               uses: [

@@ -70,6 +70,7 @@ import {
   legalReaderAnnotations,
   legalReaderAnswers,
   libraryUsageEvents,
+  libraryUsageItems,
   mcpOAuthState,
   mcpUserConnections,
   mcpWebHandoff,
@@ -146,7 +147,6 @@ import { createUserFileThumbnailKey } from "@/api/lib/file-key";
 import { retireFolioCollabSnapshot } from "@/api/lib/files/folio-collab-snapshot-retirement";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
-import { eraseLibraryUsesOf } from "@/api/lib/library-usage/recount";
 import { LIMITS } from "@/api/lib/limits";
 import {
   clearMemberAssignments,
@@ -1855,7 +1855,19 @@ export const deleteLibraryUsage = async (
   tx: Transaction,
   currentUserId: SafeId<"user">,
 ): Promise<void> => {
-  await eraseLibraryUsesOf(tx, currentUserId);
+  // audit: skip - the account deletion request records this erasure
+  await tx.execute(sql`
+    WITH erased AS (
+      DELETE FROM ${libraryUsageEvents}
+      WHERE user_id = ${currentUserId}
+      RETURNING organization_id, item_kind, item_id
+    )
+    UPDATE ${libraryUsageItems} AS item
+    SET refresh_due_at = LEAST(COALESCE(item.refresh_due_at, now()), now())
+    FROM (SELECT DISTINCT organization_id, item_kind, item_id FROM erased) AS erased
+    WHERE item.organization_id = erased.organization_id
+      AND item.item_kind = erased.item_kind
+      AND item.item_id = erased.item_id`);
 };
 
 export type RecordAccountDeletionRequestParams = {

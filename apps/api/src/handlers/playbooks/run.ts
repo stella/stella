@@ -176,7 +176,7 @@ export const createRunPlaybook = (
       const recordRunUse = async () => {
         const use = playbookRunUse(params.playbookId, tableRuns);
         await recordLibraryUsesAfterCommit({
-          scopedDb,
+          safeDb,
           organizationId,
           userId: user.id,
           uses: use === null ? [] : [use],

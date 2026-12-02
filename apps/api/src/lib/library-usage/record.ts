@@ -1,8 +1,8 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   agentSkills,
   BUILT_IN_STYLE_USAGE_ITEM_ID,
@@ -20,7 +20,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 /** The library item a use names. The built-in stella style has no row. */
-export type LibraryUsageItem =
+type LibraryUsageItem =
   | { kind: "skill"; id: SafeId<"agentSkill"> }
   | { kind: "template"; id: SafeId<"template"> }
   | { kind: "playbook"; id: SafeId<"playbookDefinition"> }
@@ -52,12 +52,8 @@ const LIBRARY_USE_OPERATION_SOURCES = [
 
 type LibraryUseOperationSource = (typeof LIBRARY_USE_OPERATION_SOURCES)[number];
 
-declare const libraryUseOperationKeyBrand: unique symbol;
-
 /** `source:id`, unique per item for one operation. */
-export type LibraryUseOperationKey = string & {
-  readonly [libraryUseOperationKeyBrand]: true;
-};
+export type LibraryUseOperationKey = `${LibraryUseOperationSource}:${string}`;
 
 /** Ids longer than this would not fit the 200-character key column. */
 const OPERATION_ID_MAX_LENGTH = 180;
@@ -70,9 +66,7 @@ export const tryLibraryUseOperationKey = (
 ): LibraryUseOperationKey | null =>
   id.length === 0 || id.length > OPERATION_ID_MAX_LENGTH || /\s/u.test(id)
     ? null
-    : // The brand is the point: only this module writes the column's shape.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      (`${source}:${id}` as LibraryUseOperationKey);
+    : `${source}:${id}`;
 
 /** The key for an id the server minted, which always fits. */
 export const libraryUseOperationKey = (
@@ -92,6 +86,12 @@ export type LibraryUse = {
   operationKey: LibraryUseOperationKey;
 };
 
+/** One use of a template, named by the operation that delivered it. */
+export const templateUse = (
+  id: SafeId<"template">,
+  operationKey: LibraryUseOperationKey,
+): LibraryUse => ({ item: { kind: "template", id }, operationKey });
+
 export type RecordLibraryUsesOptions = {
   /** The transaction of the operation that used the items, under the acting
    *  person's request role: the uses commit exactly when it does. */
@@ -106,17 +106,17 @@ const RECORD_LIBRARY_USE_SINK = failureSink({
   expected: [],
 });
 
-class LibraryUseItemNotFoundError extends Error {
-  override readonly name = "LibraryUseItemNotFoundError";
-}
+const textArray = (values: readonly string[]): SQL =>
+  sql`ARRAY[${sql.join(
+    values.map((value) => sql`${value}`),
+    sql`, `,
+  )}]::text[]`;
 
 const uuidArray = (ids: readonly string[]): SQL =>
   sql`ARRAY[${sql.join(
     ids.map((id) => sql`${id}`),
     sql`, `,
   )}]::uuid[]`;
-
-type ResolvedItem = { itemKind: LibraryUsageItemKind; itemId: string };
 
 const idsOf = <
   Kind extends Exclude<LibraryUsageItem["kind"], "built_in_style">,
@@ -204,66 +204,46 @@ const writeLibraryUses = async ({
   userId,
   uses,
 }: RecordLibraryUsesOptions): Promise<void> => {
+  // audit: skip - usage bookkeeping of an operation its caller audits
   const resolved = resolvedItemsQuery(organizationId, uses);
   if (resolved === null) {
     return;
   }
-  // audit: skip - usage counting is bookkeeping of an operation its own
-  // handler audits; the row marks the item for the scheduled recount.
-  const marked = await tx.execute<{
-    item_kind: LibraryUsageItemKind;
-    item_id: string;
-  }>(sql`
+  await tx.execute(sql`
     INSERT INTO ${libraryUsageItems} (organization_id, item_kind, item_id, skill_id, template_id, playbook_id, style_set_id, refresh_due_at)
     SELECT ${organizationId}, resolved.item_kind, resolved.item_id, resolved.skill_id,
       resolved.template_id, resolved.playbook_id, resolved.style_set_id, now()
     FROM (${resolved}) AS resolved
     ON CONFLICT (organization_id, item_kind, item_id) DO UPDATE
-      SET refresh_due_at = LEAST(COALESCE(${libraryUsageItems.refreshDueAt}, excluded.refresh_due_at), excluded.refresh_due_at)
-    RETURNING item_kind, item_id`);
-  const found = new Set(
-    marked.map(({ item_kind, item_id }) =>
-      JSON.stringify([item_kind, item_id] satisfies [string, string]),
-    ),
-  );
-  const rows: ResolvedItem[] = [];
-  const events: (typeof libraryUsageEvents.$inferInsert)[] = [];
-  for (const use of uses) {
-    const key = usageItemKey(use.item);
-    if (!found.has(JSON.stringify([key.itemKind, key.itemId]))) {
-      rows.push(key);
-      continue;
-    }
-    events.push({
-      organizationId,
-      itemKind: key.itemKind,
-      itemId: key.itemId,
-      operationKey: use.operationKey,
-      userId,
-    });
-  }
-  if (events.length > 0) {
-    // audit: skip - the use's operation is audited by its own handler.
-    await tx.insert(libraryUsageEvents).values(events).onConflictDoNothing();
-  }
-  if (rows.length > 0) {
-    // The operation just read these items, so one missing here was deleted
-    // or moved in the meantime: the use is not counted, and that is said.
-    observeFailure(
-      new LibraryUseItemNotFoundError(
-        `Library usage named ${String(rows.length)} item(s) the organization no longer has`,
-      ),
-      { sink: RECORD_LIBRARY_USE_SINK },
-    );
-  }
+      SET refresh_due_at = LEAST(COALESCE(${libraryUsageItems.refreshDueAt}, excluded.refresh_due_at), excluded.refresh_due_at)`);
+  // Each use joins the item row of its organization: one the operation named
+  // but the organization no longer has (deleted in the meantime) has no row
+  // and is not counted, an expected skip rather than a fault.
+  const keys = uses.map((use) => ({
+    ...usageItemKey(use.item),
+    operationKey: use.operationKey,
+  }));
+  await tx.execute(sql`
+    INSERT INTO ${libraryUsageEvents} (organization_id, item_kind, item_id, operation_key, user_id)
+    SELECT item.organization_id, item.item_kind, item.item_id, used.operation_key, ${userId}
+    FROM unnest(
+      ${textArray(keys.map((key) => key.itemKind))},
+      ${uuidArray(keys.map((key) => key.itemId))},
+      ${textArray(keys.map((key) => key.operationKey))}
+    ) AS used(item_kind, item_id, operation_key)
+    JOIN ${libraryUsageItems} AS item
+      ON item.organization_id = ${organizationId}
+      AND item.item_kind = used.item_kind
+      AND item.item_id = used.item_id
+    ON CONFLICT DO NOTHING`);
 };
 
 /**
  * Records uses of library items inside the transaction of the operation that
  * used them, so a use is counted exactly when that operation commits. The
- * write runs in a savepoint: a failure to count (an item deleted in the
- * meantime, a lock timeout) is reported and leaves the operation itself to
- * commit, so counting never fails the work it counts.
+ * write runs in a savepoint: a failure to count (a lock timeout) is reported
+ * and leaves the operation itself to commit, so counting never fails the work
+ * it counts.
  */
 export const recordLibraryUses = async (
   options: RecordLibraryUsesOptions,
@@ -271,12 +251,15 @@ export const recordLibraryUses = async (
   if (options.uses.length === 0) {
     return;
   }
-  try {
-    await withAggregateSavepoint(options.tx, async (savepoint) => {
-      await writeLibraryUses({ ...options, tx: savepoint });
-    });
-  } catch (error) {
-    observeFailure(error, { sink: RECORD_LIBRARY_USE_SINK });
+  const recorded = await Result.tryPromise({
+    try: async () =>
+      await withAggregateSavepoint(options.tx, async (savepoint) => {
+        await writeLibraryUses({ ...options, tx: savepoint });
+      }),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(recorded)) {
+    observeFailure(recorded.error, { sink: RECORD_LIBRARY_USE_SINK });
   }
 };
 
@@ -287,19 +270,18 @@ export const recordLibraryUses = async (
  * to count it is reported and nothing else.
  */
 export const recordLibraryUsesAfterCommit = async ({
-  scopedDb,
+  safeDb,
   ...options
 }: Omit<RecordLibraryUsesOptions, "tx"> & {
-  scopedDb: ScopedDb;
+  safeDb: SafeDb;
 }): Promise<void> => {
   if (options.uses.length === 0) {
     return;
   }
-  try {
-    await scopedDb(async (tx) => {
-      await recordLibraryUses({ ...options, tx });
-    });
-  } catch (error) {
-    observeFailure(error, { sink: RECORD_LIBRARY_USE_SINK });
+  const recorded = await safeDb(async (tx) => {
+    await recordLibraryUses({ ...options, tx });
+  });
+  if (Result.isError(recorded)) {
+    observeFailure(recorded.error, { sink: RECORD_LIBRARY_USE_SINK });
   }
 };

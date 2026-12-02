@@ -240,7 +240,7 @@ export const createAutoRunPlaybooks = (
 
       // Each playbook the started workflow runs is one use of it.
       await recordLibraryUsesAfterCommit({
-        scopedDb,
+        safeDb,
         organizationId,
         userId: user.id,
         uses: txResult.uses,

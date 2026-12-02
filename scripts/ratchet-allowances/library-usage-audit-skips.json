@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "Usage rows written inside a member's operation are bookkeeping of that operation, which its caller audits; the account deletion step erases them under the deletion request's audit record. The scheduled recount is a registered system audit module and needs no skip."
+}

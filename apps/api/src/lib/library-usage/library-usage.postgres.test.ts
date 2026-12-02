@@ -15,7 +15,7 @@ import {
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { deleteLibraryUsage } from "@/api/lib/account-deletion-steps";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   libraryUseOperationKey,
@@ -135,6 +135,7 @@ const weeks = (counts: Record<number, number>) =>
   Array.from({ length: 13 }, (_, index) => counts[index] ?? 0);
 
 const schedulerDb = () => asTestRaw<SchedulerDb>(db);
+const RUN_ID = createSafeId<"schedulerJobRun">();
 
 /** Every message in a refusal's cause chain: the driver's error is the cause
  *  of the query builder's. */
@@ -357,7 +358,12 @@ describe.skipIf(!enabled)("library usage", () => {
         refreshDueAt: at("2026-10-29T23:00:00Z"),
       });
       // The purge keeps every use some organization's window still counts.
-      expect(await purgeExpiredLibraryUses(schedulerDb(), NOW)).toBe(0);
+      expect(
+        await purgeExpiredLibraryUses(schedulerDb(), {
+          now: NOW,
+          runId: RUN_ID,
+        }),
+      ).toBe(0);
     });
 
     test("a recount judged at a stale time keeps a later use due and counts it on the next run", async () => {
@@ -381,7 +387,10 @@ describe.skipIf(!enabled)("library usage", () => {
 
       // The next run takes it and counts the later use.
       expect(
-        await recountDueLibraryUsage(schedulerDb(), at("2026-10-30T10:00:00Z")),
+        await recountDueLibraryUsage(schedulerDb(), {
+          now: at("2026-10-30T10:00:00Z"),
+          runId: RUN_ID,
+        }),
       ).toBe(1);
       expect(await countsOf(orgA, NDA)).toMatchObject({
         uses: 1,
@@ -445,17 +454,37 @@ describe.skipIf(!enabled)("library usage", () => {
         .where(eq(libraryUsageItems.itemId, NDA));
       const leaseBefore = await countsOf(orgA, LEASE);
 
-      expect(await recountDueLibraryUsage(schedulerDb(), NOW)).toBe(1);
+      expect(
+        await recountDueLibraryUsage(schedulerDb(), {
+          now: NOW,
+          runId: RUN_ID,
+        }),
+      ).toBe(1);
       expect(await countsOf(orgA, NDA)).toMatchObject({ uses: 1, people: 1 });
       expect(await countsOf(orgA, LEASE)).toEqual(leaseBefore);
       // Nothing else is due until the window moves.
-      expect(await recountDueLibraryUsage(schedulerDb(), NOW)).toBe(0);
+      expect(
+        await recountDueLibraryUsage(schedulerDb(), {
+          now: NOW,
+          runId: RUN_ID,
+        }),
+      ).toBe(0);
 
-      expect(await purgeExpiredLibraryUses(schedulerDb(), NOW)).toBe(1);
+      expect(
+        await purgeExpiredLibraryUses(schedulerDb(), {
+          now: NOW,
+          runId: RUN_ID,
+        }),
+      ).toBe(1);
       expect(
         (await usesOf(orgA, NDA)).map(({ operationKey }) => operationKey),
       ).toEqual(["entity:recent"]);
-      expect(await purgeExpiredLibraryUses(schedulerDb(), NOW)).toBe(0);
+      expect(
+        await purgeExpiredLibraryUses(schedulerDb(), {
+          now: NOW,
+          runId: RUN_ID,
+        }),
+      ).toBe(0);
       // The purge removed only what the counts had already left out.
       expect(await countsOf(orgA, NDA)).toMatchObject({ uses: 1 });
     });

@@ -22,6 +22,7 @@ export const recountLibraryUsage: SchedulerTask = async ({
   db,
   dueAt,
   logger,
+  runId,
   scheduleContinuation,
   signal,
 }) => {
@@ -36,8 +37,7 @@ export const recountLibraryUsage: SchedulerTask = async ({
     if (signal.aborted) {
       return;
     }
-    // db-await-in-loop: bounded batches of one skip-locked recount each.
-    const count = await recountDueLibraryUsage(db, now);
+    const count = await recountDueLibraryUsage(db, { now, runId });
     recounted += count;
     recountBacklog = count === LIBRARY_USAGE_RECOUNT_BATCH_SIZE;
     if (!recountBacklog) {
@@ -50,8 +50,7 @@ export const recountLibraryUsage: SchedulerTask = async ({
     if (signal.aborted) {
       return;
     }
-    // db-await-in-loop: bounded batches of one skip-locked purge each.
-    const count = await purgeExpiredLibraryUses(db, now);
+    const count = await purgeExpiredLibraryUses(db, { now, runId });
     purged += count;
     purgeBacklog = count === LIBRARY_USAGE_PURGE_BATCH_SIZE;
     if (!purgeBacklog) {

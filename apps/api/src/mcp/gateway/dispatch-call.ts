@@ -12,10 +12,12 @@ import {
   recordSkillReadAudit,
   SKILL_READ_OUTCOME,
   SKILL_READ_SURFACE,
+  skillUsesOf,
 } from "@/api/lib/agent-skills/skill-read-audit";
 import type { SkillReadOutcome } from "@/api/lib/agent-skills/skill-read-audit";
 import { chatSkillId, chatSkillOrigin } from "@/api/lib/agent-skills/skills";
 import { freshLibraryUseOperationKey } from "@/api/lib/library-usage/record";
+import type { LibraryUse } from "@/api/lib/library-usage/record";
 import {
   isExternalMcpToolName,
   isSkillToolName,
@@ -132,7 +134,13 @@ const unavailableSkillResult = ({
 
 export type GatewayDispatchResult =
   | { type: "external_mcp"; result: CallToolResult }
-  | { type: "internal"; result: InternalToolResult<SkillToolOutput> };
+  | {
+      type: "internal";
+      result: InternalToolResult<SkillToolOutput>;
+      /** The library uses this result delivers, recorded only once it is
+       *  served: a result that fails its contract is no use. */
+      uses?: readonly LibraryUse[];
+    };
 
 export const dispatchGatewayToolCall = async ({
   args,
@@ -227,26 +235,20 @@ export const dispatchGatewayToolCall = async ({
 
   const skill = resolved;
   const resourcePath = input.output.resource ?? null;
+  const readOf = (outcome: SkillReadOutcome) => ({
+    outcome,
+    path: resourcePath,
+    skill,
+    slug: skill.name,
+    surface: SKILL_READ_SURFACE.mcp,
+  });
+  // The use is counted by the gateway once the result is served, not here.
   const auditRead = async (outcome: SkillReadOutcome) =>
     await dependencies.recordSkillReadAudit({
-      reads: [
-        {
-          outcome,
-          path: resourcePath,
-          skill,
-          slug: skill.name,
-          surface: SKILL_READ_SURFACE.mcp,
-        },
-      ],
+      reads: [readOf(outcome)],
       recordAuditEvent: context.recordAuditEvent,
       safeDb: context.safeDb,
-      // Each call of the skill tool hands the skill to the client once.
-      use: {
-        type: "counted",
-        organizationId: context.organizationId,
-        userId: context.userId,
-        operationKey: freshLibraryUseOperationKey("mcp-call"),
-      },
+      use: { type: "not-counted" },
     });
 
   let read: SkillToolRead | null;
@@ -283,6 +285,11 @@ export const dispatchGatewayToolCall = async ({
       // validates the served value against the same Valibot source at runtime.
       return {
         type: "internal",
+        // Each served call hands the skill to the client once.
+        uses: skillUsesOf(
+          [readOf(SKILL_READ_OUTCOME.success)],
+          freshLibraryUseOperationKey("mcp-call"),
+        ),
         result: toolDataResult(
           projectionPayload(SKILL_TOOL_OUTPUT.outputSchemaSource, {
             type: SKILL_TOOL_OUTPUT_TYPE.skill,

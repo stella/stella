@@ -1762,7 +1762,7 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
   // Counted once the review is started, as the HTTP route counts it.
   const use = playbookRunUse(playbookId, outcome.tableRuns);
   await recordLibraryUsesAfterCommit({
-    scopedDb: context.scopedDb,
+    safeDb: context.safeDb,
     organizationId,
     userId: context.userId,
     uses: use === null ? [] : [use],

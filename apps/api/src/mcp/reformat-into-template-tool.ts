@@ -32,6 +32,7 @@ import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryptio
 import {
   libraryUseOperationKey,
   recordLibraryUses,
+  templateUse,
 } from "@/api/lib/library-usage/record";
 import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
@@ -549,13 +550,10 @@ const saveReformattedDocument = async ({
         organizationId: context.organizationId,
         userId: context.userId,
         uses: [
-          {
-            item: { kind: "template", id: templateId },
-            operationKey: libraryUseOperationKey(
-              "entity-version",
-              persisted.entityVersionId,
-            ),
-          },
+          templateUse(
+            templateId,
+            libraryUseOperationKey("entity-version", persisted.entityVersionId),
+          ),
         ],
       });
     },

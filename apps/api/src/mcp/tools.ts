@@ -19,6 +19,7 @@ import { runAsCorpusSearchCaller } from "@/api/lib/legal-search/corpus-index-adm
 import { publicReadTimeoutError } from "@/api/lib/legal-search/public-read-timeout";
 import { runWithPublicReadScope } from "@/api/lib/legal-search/public-read-timeout-context";
 import { isSearchIndexUnavailable } from "@/api/lib/legal-search/search-index-unavailable";
+import { recordLibraryUsesAfterCommit } from "@/api/lib/library-usage/record";
 import {
   isExternalMcpToolName,
   isSkillToolName,
@@ -396,14 +397,24 @@ const callGatewayTool = async ({
         ),
       catch: (error) => error,
     });
-    return Result.isError(serialized)
-      ? internalErrorResult({
-          mode,
-          context,
-          toolName,
-          error: serialized.error,
-        })
-      : serialized.value;
+    if (Result.isError(serialized)) {
+      return internalErrorResult({
+        mode,
+        context,
+        toolName,
+        error: serialized.error,
+      });
+    }
+    // What the call delivered is a use only now that it is served.
+    if (gatewayResult.uses !== undefined) {
+      await recordLibraryUsesAfterCommit({
+        safeDb: context.safeDb,
+        organizationId: context.organizationId,
+        userId: context.userId,
+        uses: gatewayResult.uses,
+      });
+    }
+    return serialized.value;
   }
 
   return undefined;
