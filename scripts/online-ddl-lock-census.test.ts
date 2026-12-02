@@ -38,6 +38,20 @@ describe("online DDL lock census", () => {
     expect(censusOnlineDdlSource(ownerSource)).toEqual([]);
   });
 
+  test.each(["TRUNCATE FALSE", "FULL, TRUNCATE TRUE"])(
+    "only the reader-protected truncating vacuum is supported: %s",
+    (option) => {
+      const source = ownerSource.replace(
+        "VERBOSE, TRUNCATE TRUE",
+        () => `VERBOSE, ${option}`,
+      );
+      expect(source).not.toBe(ownerSource);
+      expect(censusOnlineDdlSource(source).join("\n")).toContain(
+        "is not the protected truncating vacuum",
+      );
+    },
+  );
+
   test.each([
     ["const createSqlTarget", "export const createSqlTarget"],
     ["const match =", "const /* target proof */ match ="],

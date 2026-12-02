@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import type { RequiredMigrationIndex } from "../lib/db/migration-history";
 import type { OnlineTableGate } from "./online-ddl";
 
 /**
@@ -125,6 +126,20 @@ export type OnlineRepair = {
   repair: (
     connection: OnlineMigrationConnection,
     tables: OnlineTableGate,
+  ) => Promise<OnlineMigrationOutcome>;
+};
+
+export type OnlineMaintenanceUnit = Omit<OnlineRepair, "repair"> & {
+  repair: (
+    connection: OnlineMigrationConnection,
+    operations: {
+      tables: OnlineTableGate;
+      reindex: (
+        index: RequiredMigrationIndex,
+        rebuild: boolean,
+      ) => Promise<OnlineMigrationOutcome>;
+      hasIndexArtifacts: (index: RequiredMigrationIndex) => Promise<boolean>;
+    },
   ) => Promise<OnlineMigrationOutcome>;
 };
 

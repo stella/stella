@@ -121,6 +121,31 @@ const cancelIndexBackend = async (
   return response["cancelled"];
 };
 
+const vacuumBlockingReader = async (
+  observer: OnlineMigrationConnection,
+  pid: number,
+  tableName: string,
+): Promise<boolean> => {
+  const row = (
+    await observer.query(
+      `SELECT EXISTS (
+       SELECT 1 FROM pg_stat_progress_vacuum AS v
+       JOIN pg_locks AS reader ON reader.relation = v.relid AND reader.database = v.datid
+       WHERE v.pid = $1 AND v.relid = to_regclass('public.' || $2)
+         AND v.phase = 'truncating heap' AND reader.locktype = 'relation'
+         AND reader.mode = 'AccessShareLock' AND NOT reader.granted
+         AND reader.waitstart <= clock_timestamp() - interval '100 milliseconds'
+         AND v.pid = ANY(pg_blocking_pids(reader.pid))
+     ) AS blocked`,
+      [pid, tableName],
+    )
+  ).at(0);
+  if (!isRecord(row) || typeof row["blocked"] !== "boolean") {
+    return panic("Invalid vacuum reader-wait observation");
+  }
+  return row["blocked"];
+};
+
 type ObservedIndexWorkOptions = {
   connection: OnlineMigrationConnection & { terminate: () => Promise<void> };
   onTerminated: () => void;
@@ -135,6 +160,7 @@ type ObservedIndexWorkOptions = {
   wait: NonNullable<OnlineIndexGateOptions["wait"]>;
   emit: (record: unknown) => void;
   cancelBackend: (pid: number) => Promise<boolean>;
+  protectedVacuumTable?: string | undefined;
 };
 
 const runObservedIndexWork = async ({
@@ -150,6 +176,7 @@ const runObservedIndexWork = async ({
   wait,
   emit,
   cancelBackend,
+  protectedVacuumTable,
 }: ObservedIndexWorkOptions) => {
   const completed = new AbortController();
   const cancellation = new AbortController();
@@ -193,13 +220,41 @@ const runObservedIndexWork = async ({
   });
   const history: Signal[] = [];
   let waiting: { phase: string; since: number } | undefined;
+  let healthPollAt =
+    protectedVacuumTable === undefined ? 0 : clock() + config.pollMs;
   const hasCompleted = () => completed.signal.aborted;
   const monitoring = await Result.tryPromise({
     try: async () => {
       while (!hasCompleted()) {
-        await wait(config.pollMs, completed.signal);
+        await wait(
+          protectedVacuumTable === undefined ? config.pollMs : 25,
+          completed.signal,
+        );
         if (hasCompleted()) {
           break;
+        }
+        if (protectedVacuumTable !== undefined) {
+          const blocked = await vacuumBlockingReader(
+            observer,
+            pid,
+            protectedVacuumTable,
+          );
+          if (hasCompleted()) {
+            break;
+          }
+          if (blocked) {
+            cancellation.abort();
+            emit({
+              decision: "cancel",
+              reason: "Vacuum truncation reader wait",
+            });
+            await cancelIndexBackend(observer, pid);
+            break;
+          }
+          if (clock() < healthPollAt) {
+            continue;
+          }
+          healthPollAt = clock() + config.pollMs;
         }
         const progress = parseProgress(
           (
@@ -477,6 +532,7 @@ type CreateOnlineIndexGateOptions = OnlineIndexGateOptions & {
   tableName: string;
   name: string;
   kind: "index_build" | "index_repair";
+  protectVacuumReaders?: boolean | undefined;
 };
 
 /** The observer must be a different physical session: CIC monopolizes its session. */
@@ -486,6 +542,7 @@ export const createOnlineIndexGate = ({
   tableName,
   name,
   kind,
+  protectVacuumReaders,
   config = readOnlineIndexConfig(),
   hold = createOnlineIndexHold(),
   clock = () => Temporal.Now.instant().epochMilliseconds,
@@ -638,6 +695,7 @@ export const createOnlineIndexGate = ({
         wait,
         emit,
         cancelBackend,
+        protectedVacuumTable: protectVacuumReaders ? tableName : undefined,
       });
       if (outcome.type === "retry") {
         return "retry";

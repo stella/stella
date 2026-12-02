@@ -27,6 +27,7 @@ const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
 const SQL_START =
   /^\s*(?:DO|PERFORM|CREATE|ALTER|DROP|REINDEX|ANALYZE|COMMENT|TRUNCATE|REFRESH|CLUSTER|VACUUM|GRANT|REVOKE|LOCK|SECURITY|IMPORT|REASSIGN)\b/iu;
 const IDENTIFIER_PLACEHOLDER = '"__online_ddl_identifier__"';
+const PROTECTED_TRUNCATE_SQL = `VACUUM (VERBOSE, TRUNCATE TRUE, SKIP_LOCKED, INDEX_CLEANUP ON, PARALLEL 0, SKIP_DATABASE_STATS) ONLY public.${IDENTIFIER_PLACEHOLDER}`;
 
 type SqlVariant = { node: Node };
 type ExpandedSqlVariant = { text: string; resolved: boolean };
@@ -1070,6 +1071,16 @@ const checkSql = ({
   const variants = text.split("\n-- variant --\n");
   for (const variant of variants) {
     const line = source.locate(node.start).line;
+    if (lockQueue === "vacuum_truncate") {
+      // VACUUM's conditional ACCESS EXCLUSIVE phase needs the reader monitor,
+      // outside a transaction. Keep this syntax out of the schema census.
+      if (variant !== PROTECTED_TRUNCATE_SQL) {
+        errors.push(
+          `${description} at line ${line} is not the protected truncating vacuum`,
+        );
+      }
+      continue;
+    }
     // censusSql recursively classifies each complete DO/routine body. Its
     // surfaced statements are not independent top-level SQL commands.
     const statements = parseMigrationStatements(variant).filter(
@@ -1180,7 +1191,7 @@ const checkLockCall = ({
     !properties.has("tableName") ||
     !sqlArg ||
     !lockQueue ||
-    !["beside_writers", "blocks_writers"].includes(lockQueue)
+    !["beside_writers", "blocks_writers", "vacuum_truncate"].includes(lockQueue)
   ) {
     errors.push(
       `lockTaking at line ${line} requires SQL text and a literal lock queue class`,
@@ -1264,11 +1275,16 @@ const validateSessionCalls = (
     const closedOptions =
       call.arguments.length === 1 &&
       options?.type === "ObjectExpression" &&
-      options.properties.length === 5 &&
-      properties.size === 5 &&
-      ["connection", "target", "lockRetry", "holdBudgetMs", "onRetry"].every(
-        (name) => properties.has(name),
-      ) &&
+      options.properties.length === 6 &&
+      properties.size === 6 &&
+      [
+        "connection",
+        "target",
+        "lockRetry",
+        "holdBudgetMs",
+        "onRetry",
+        "maintenance",
+      ].every((name) => properties.has(name)) &&
       options.properties.every(
         (property) =>
           isPropertyAssignment(property) || isShorthandProperty(property),
