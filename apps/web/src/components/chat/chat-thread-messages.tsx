@@ -25,6 +25,10 @@ import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps"
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { readChatStepRefTargets } from "@stll/api-contract/chat-step-ledger";
+import type {
+  ChatThreadAuthorship,
+  ChatThreadPerson,
+} from "@stll/api-contract/chat-thread-shares";
 import {
   groupProcessParts,
   isProcessPart,
@@ -238,6 +242,11 @@ import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
 import type { ChatComputerWait } from "@/features/chat/desktop-launch.logic";
+import {
+  ChatAnswerAttribution,
+  ChatMessageSender,
+} from "@/features/chat/thread-shares/chat-message-author";
+import { messageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useMaybeStickToBottomContext } from "@/hooks/use-stick-to-bottom";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -514,6 +523,9 @@ const placeLiveTurnStatus = ({
   };
 };
 
+/** A page that names no one: the thread is shared with nobody. */
+const PRIVATE_AUTHORSHIP: ChatThreadAuthorship = { type: "private" };
+
 export const ChatThreadMessages = ({
   activitySession,
   activeFileName,
@@ -541,6 +553,7 @@ export const ChatThreadMessages = ({
   onOpenCreatedDocument,
   onOpenPlaybook,
   readOnly = false,
+  authorship = PRIVATE_AUTHORSHIP,
   showToolCallDetails,
   showToolCalls,
   stickyUserMessages = false,
@@ -564,6 +577,7 @@ export const ChatThreadMessages = ({
     () => (readOnly ? null : getAwaitedAssistantMessageId(messages)),
     [messages, readOnly],
   );
+  const authorOf = messageAuthors(authorship);
   const generationActive = error === undefined && isGenerating;
   const retryableAssistantMessageId = useMemo(
     () => getRetryableAssistantMessageId(messages),
@@ -594,8 +608,8 @@ export const ChatThreadMessages = ({
     if (showsNothing(message, index === messages.length - 1)) {
       return null;
     }
-    const canFork =
-      !readOnly && answerCanFork({ generationActive, message, messages });
+    const canFork = answerCanFork({ generationActive, message, messages });
+    const author = authorOf(message.id);
     const turnRunning = activeTurnMessageIds.has(message.id);
     return (
       <ChatRenderErrorBoundary
@@ -689,6 +703,7 @@ export const ChatThreadMessages = ({
                               />
                             )}
                             <ChatRanOnModel metadata={message.metadata} />
+                            <ChatAnswerAttribution person={author} />
                             <AssistantAnswerMetadata
                               message={message}
                               workspaceId={workspaceId}
@@ -708,17 +723,14 @@ export const ChatThreadMessages = ({
                       );
                     case "text":
                       return (
-                        <EditableUserMessage
+                        <UserMessageBody
                           actions={userMessageEdit}
+                          author={author}
+                          index={index}
                           isGenerating={generationActive}
                           message={message}
-                        >
-                          <TextMessageParts
-                            message={message}
-                            messages={messages}
-                            index={index}
-                          />
-                        </EditableUserMessage>
+                          messages={messages}
+                        />
                       );
                     default:
                       policy satisfies never;
@@ -797,6 +809,7 @@ export const ChatThreadMessages = ({
               key={turn.header.id}
               messages={messages}
               scrollRef={scrollRef}
+              sender={authorOf(turn.header.id)}
               userMessageEdit={userMessageEdit}
             >
               {body}
@@ -831,6 +844,8 @@ type StickyUserTurnProps = {
   messages: readonly PersistedChatMessage[];
   scrollRef: RefObject<HTMLDivElement | null> | null;
   userMessageEdit: UserMessageEditActions | undefined;
+  /** Who sent the message in a shared thread; null in a private one. */
+  sender: ChatThreadPerson | null;
   children: ReactNode;
 };
 
@@ -873,6 +888,7 @@ const StickyUserTurn = ({
   isGenerating,
   messages,
   scrollRef,
+  sender,
   userMessageEdit,
   children,
 }: StickyUserTurnProps) => {
@@ -1047,6 +1063,10 @@ const StickyUserTurn = ({
               variant="plain"
             />
           )}
+          <ChatMessageSender
+            className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
+            person={sender}
+          />
           <Message
             className={cn(
               "relative z-10",
@@ -1987,12 +2007,19 @@ type ChatThreadMessagesProps = {
   threadRef?: ChatThreadRef | undefined;
   /**
    * The reader can only read this chat (it was shared with them): no card
-   * waits on them, no answer offers branching or restoring a revision, and
-   * a draft shows without its filing choices. The caller also leaves out
+   * waits on them, no answer offers restoring a revision, and a draft shows
+   * without its filing choices. Continuing from an answer stays: it copies
+   * the chat into one of the reader's own. The caller also leaves out
    * every callback that would change the thread (resend, edit, follow-ups,
    * queue, continue).
    */
   readOnly?: boolean | undefined;
+  /**
+   * Who wrote each message of a shared thread, from the page's read: a
+   * member's message names its sender and an answer whom it answered. A
+   * private thread names no one and renders as it always has.
+   */
+  authorship?: ChatThreadAuthorship | undefined;
   /** Editing the user's sent messages; omitted, no message offers it. */
   userMessageEdit?: UserMessageEditActions | undefined;
   workspaceId?: string | undefined;
@@ -2225,6 +2252,32 @@ type TextMessagePartsProps = {
   messages: ChatUIMessage[];
   index: number;
 };
+
+/**
+ * A member's message: its sender above it in a shared thread (nothing in a
+ * private one), then the message, editable where the page allows it.
+ */
+const UserMessageBody = ({
+  actions,
+  author,
+  isGenerating,
+  ...parts
+}: TextMessagePartsProps & {
+  actions: UserMessageEditActions | undefined;
+  author: ChatThreadPerson | null;
+  isGenerating: boolean;
+}) => (
+  <>
+    <ChatMessageSender className="mb-1 self-end" person={author} />
+    <EditableUserMessage
+      actions={actions}
+      isGenerating={isGenerating}
+      message={parts.message}
+    >
+      <TextMessageParts {...parts} />
+    </EditableUserMessage>
+  </>
+);
 
 const TextMessageParts = ({
   message,
@@ -2693,6 +2746,7 @@ const renderToolCallPart = (
     isGenerating,
     isTurnActive,
     message,
+    readOnly,
     shouldShowToolCalls,
     stepRefTargets,
     threadRef,
@@ -2729,7 +2783,11 @@ const renderToolCallPart = (
       threadId={threadRef?.threadId}
     />
   );
-  const request = localRunRequestOfCall(message.metadata, part.id);
+  // A reader of a shared chat answers no step a run on someone else's
+  // computer asks about.
+  const request = readOnly
+    ? null
+    : localRunRequestOfCall(message.metadata, part.id);
   const awaited = awaitedLocalRunApproval(part, request, isGenerating);
   if (awaited !== null) {
     return approvalCard(awaited, true);

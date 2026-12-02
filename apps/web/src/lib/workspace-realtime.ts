@@ -315,6 +315,17 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     resources: [RESOURCE_TYPE.CHAT_THREAD],
   },
+  // A private copy of a chat, whole or up to one message.
+  forkChatThread: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "POST",
+        route: "/chat/threads/:threadId/fork",
+      },
+    ],
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
   // A reader leaving a chat shared with them by name.
   leaveChatThread: {
     writes: [

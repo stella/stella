@@ -96,11 +96,14 @@ import { useMarkChatThreadReadWhileOpen } from "@/features/chat/thread-reader-st
 import {
   ChatThreadReaderFooter,
   ChatThreadReaderHeader,
+  ChatThreadShareEnded,
 } from "@/features/chat/thread-shares/chat-thread-reader";
 import { ChatThreadShareButton } from "@/features/chat/thread-shares/chat-thread-share-button";
+import { withOlderAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
 import {
   type ChatThreadReaderAccess,
   readerAccessOf,
+  sharedChatEnded,
 } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import {
   useMakeSkillFromChat,
@@ -329,6 +332,7 @@ export const ChatThreadPage = ({
     messages,
     refreshAnswers,
     loadOlder,
+    olderAuthors,
     olderCursor,
     isLoadingOlder,
     loadOlderError,
@@ -743,6 +747,10 @@ export const ChatThreadPage = ({
       await handleSubmit(CHAT_MEMBER_SEND_ACTION.queue, draft),
   );
 
+  if (sharedChatEnded(data)) {
+    return <ChatThreadShareEnded />;
+  }
+
   return (
     <RenderStormRegion name="chat-thread-page">
       <ChatMattersContext value={{ createDocumentMattersView }}>
@@ -855,6 +863,10 @@ export const ChatThreadPage = ({
                         >
                           <ChatThreadMessages
                             activitySession={activitySession}
+                            authorship={withOlderAuthors(
+                              data.authorship,
+                              olderAuthors,
+                            )}
                             onAnswerEdited={ownerOnly(refreshAnswers)}
                             answerRewriteAvailability={
                               data.usedAnonymization
@@ -1013,7 +1025,10 @@ export const ChatThreadPage = ({
                 // to send, stop, queue or attach, only what they can do here.
                 <>
                   {readerOnly((access) => (
-                    <ChatThreadReaderFooter owner={access.owner} />
+                    <ChatThreadReaderFooter
+                      owner={access.owner}
+                      threadRef={threadRef}
+                    />
                   ))}
                   {ownerOnly(
                     <ChatInputSurface
@@ -1079,19 +1094,11 @@ export const ChatThreadPage = ({
                       onFocusChange={setComposerFocused}
                       onSubmit={handleSend}
                       onQueue={handleQueue}
-                      // A turn waiting on the member holds a sent message in the
-                      // queue until it runs again, so only a working turn is
-                      // named as taking it now.
-                      sendSteers={
-                        !turnAwaitsMember &&
-                        isChatSendSteering(
-                          composerSendState({
-                            isGenerating,
-                            turnAwaitsMember,
-                            steering: turnSteering,
-                          }),
-                        )
-                      }
+                      sendSteers={composerSendSteers({
+                        isGenerating,
+                        turnAwaitsMember,
+                        steering: turnSteering,
+                      })}
                     />,
                   )}
                 </>
@@ -1127,6 +1134,16 @@ const composerSendState = ({
   }
   return isGenerating ? { type: "working", steering } : { type: "idle" };
 };
+
+/**
+ * Whether the composer names its send as taking the running turn now. A turn
+ * waiting on the member holds a sent message in the queue until it runs
+ * again, so only a working turn is named as taking it.
+ */
+const composerSendSteers = (
+  state: Parameters<typeof composerSendState>[0],
+): boolean =>
+  !state.turnAwaitsMember && isChatSendSteering(composerSendState(state));
 
 type ChatWebSearchSeedProps = {
   threadRef: ChatThreadRef;

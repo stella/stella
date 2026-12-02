@@ -954,4 +954,58 @@ describe("chats shared with the reader", () => {
     ).toBe(0);
     expect(unexpected).toEqual([]);
   });
+
+  test("a reader pins a shared chat for themself and can continue it in their own", async () => {
+    const shared: ThreadSlice = {
+      ...thread(
+        "00000000-0000-7000-8000-00000000000a",
+        "Share purchase agreement warranties",
+        "2026-10-11T08:00:00.000Z",
+      ),
+      access: {
+        type: "participant",
+        role: "view",
+        owner: {
+          type: "member",
+          id: "00000000-0000-7000-8000-0000000000b1",
+          name: "Klára Dvořáková",
+          image: null,
+        },
+        via: "member",
+      },
+    };
+    const server = fullServer();
+    server.global.push(shared);
+    serve(server);
+    const { ui } = await openHistory();
+    await testing.waitFor(() =>
+      expect(threadLink(ui, shared.title)).toBeDefined(),
+    );
+    const row = threadLink(ui, shared.title).closest("li") ?? ui.container;
+
+    await press(
+      testing
+        .within(row)
+        .getByRole("button", { name: messages.common.actions }),
+    );
+    const offered = (
+      await testing.waitFor(() => ui.getAllByRole("menuitem"))
+    ).map((item) => item.textContent);
+    expect(offered).toContain(messages.chat.share.continueInOwnChat);
+    expect(offered).toContain(messages.chat.share.leave);
+    expect(offered).not.toContain(messages.chat.deleteThread);
+    await press(ui.getByRole("menuitem", { name: messages.common.pin }));
+
+    await testing.waitFor(() =>
+      expect(markRequests).toEqual([
+        {
+          body: { pinState: "pinned" },
+          kind: "pin-state",
+          threadId: shared.id,
+          workspaceId: null,
+        },
+      ]),
+    );
+    expect(unexpected).toEqual([]);
+  });
 });

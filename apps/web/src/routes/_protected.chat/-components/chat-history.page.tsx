@@ -32,6 +32,7 @@ import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import {
   CheckCheckIcon,
+  GitBranchIcon,
   LogOutIcon,
   MailIcon,
   NewChatIcon,
@@ -102,6 +103,7 @@ import {
   readerAccessOf,
   splitSharedWithMe,
 } from "@/features/chat/thread-shares/thread-share-reader.logic";
+import { useContinueInOwnChat } from "@/features/chat/thread-shares/use-continue-in-own-chat";
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
@@ -615,6 +617,7 @@ function ChatHistoryRow({
   // A chat someone else shared with the reader: it names who shared it, and
   // only its owner renames, shares or deletes it.
   const reader = readerAccessOf(thread.access);
+  const continueInOwnChat = useContinueInOwnChat(threadRef);
   const hasContext = layoutThreadContext(thread.context).hasContext;
   const committedTitle = isPlaceholderThreadTitle(thread.title)
     ? ""
@@ -702,6 +705,18 @@ function ChatHistoryRow({
           },
         ]
       : []),
+    ...(reader === null
+      ? []
+      : [
+          {
+            disabled: continueInOwnChat.isPending,
+            icon: <GitBranchIcon aria-hidden="true" />,
+            label: t("chat.share.continueInOwnChat"),
+            onClick: () => {
+              continueInOwnChat.mutate();
+            },
+          },
+        ]),
     ...(reader !== null && canLeaveThread(reader)
       ? [
           {
