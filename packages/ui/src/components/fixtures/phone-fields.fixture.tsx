@@ -14,6 +14,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "../combobox";
+import { Input } from "../input";
 import { SearchField } from "../search-field";
 import "./phone-fields.fixture.css";
 
@@ -55,6 +56,14 @@ const Fixture = () => {
             </ComboboxList>
           </ComboboxPopup>
         </Combobox>
+        {/* A bare field whose caller sizes its wrapper: the text box fills
+            the 44px the caller gave it. */}
+        <Input
+          aria-label="Bare"
+          className="h-11 w-48 border"
+          data-testid="unstyled-input"
+          unstyled
+        />
       </section>
       <div
         className={cn("flex items-center gap-1 border-b px-2", TOOLBAR_ROW_HEIGHT)}

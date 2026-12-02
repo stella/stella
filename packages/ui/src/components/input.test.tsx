@@ -40,6 +40,18 @@ describe("Input", () => {
     expect(element.split(" ")).toContain("self-stretch");
   });
 
+  test("an unstyled control stays a flex line, so its caller's height is filled", () => {
+    const [control = "", element = ""] = classLists(
+      renderToStaticMarkup(<Input className="h-11" unstyled />),
+    );
+
+    expect(control.split(" ")).toEqual(
+      expect.arrayContaining(["inline-flex", "h-11"]),
+    );
+    expect(heightUtilities(element)).toEqual([]);
+    expect(element.split(" ")).toContain("self-stretch");
+  });
+
   test("search inputs always render their search affordance", () => {
     const markup = renderToStaticMarkup(<Input type="search" />);
 

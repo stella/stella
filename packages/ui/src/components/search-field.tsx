@@ -30,7 +30,22 @@ type SearchFieldProps = Omit<
  * On a phone a field that stands on its own grows to a finger's 44px. A
  * `size="sm"` field sits in a toolbar row beside `xs` buttons, so it keeps its
  * compact height there: at 44px it would fill the row from border to border.
+ * Under a coarse pointer it reaches 44px all the same, through an invisible
+ * area above and below the drawn field (never to the sides, where the row's
+ * buttons sit) that focuses the input.
  */
+const COMPACT_TOUCH_TARGET_CLASS =
+  "isolate pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:top-1/2 pointer-coarse:after:-z-10 pointer-coarse:after:min-h-11 pointer-coarse:after:-translate-y-1/2";
+
+/** A press on the group's own area, outside its input and buttons, types. */
+const focusInputOnGroupPress = (event: React.MouseEvent<HTMLDivElement>) => {
+  if (event.target !== event.currentTarget) {
+    return;
+  }
+  event.preventDefault();
+  event.currentTarget.querySelector("input")?.focus();
+};
+
 const SearchField = ({
   value,
   onValueChange,
@@ -44,9 +59,12 @@ const SearchField = ({
 }: SearchFieldProps) => (
   <InputGroup
     className={cn(
-      size !== CONTROL_SIZE.sm && "min-h-11 sm:min-h-0",
+      size === CONTROL_SIZE.sm
+        ? COMPACT_TOUCH_TARGET_CLASS
+        : "min-h-11 sm:min-h-0",
       groupClassName,
     )}
+    onMouseDown={focusInputOnGroupPress}
   >
     <InputGroupInput
       autoComplete="off"

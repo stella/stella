@@ -84,6 +84,20 @@ test.describe("on a coarse pointer at a phone's width", () => {
     expect(
       Math.abs(middle(search.element) - middle(search.outer)),
     ).toBeLessThanOrEqual(CENTRE_TOLERANCE_PX);
+
+    // A bare field whose caller sized its wrapper: the text box fills it.
+    const bare = await page.getByTestId("unstyled-input").evaluate((input) => {
+      const wrapper = input.parentElement;
+      if (wrapper === null) {
+        throw new TypeError("the bare field has no wrapper");
+      }
+      return {
+        input: input.getBoundingClientRect().height,
+        inner: wrapper.clientHeight,
+      };
+    });
+    expect(bare.inner).toBe(42);
+    expect(bare.input).toBe(bare.inner);
   });
 
   test("a toolbar's search keeps the row's control height and its gutters", async ({
@@ -142,5 +156,19 @@ test.describe("on a coarse pointer at a phone's width", () => {
       })(),
     }));
     expect(overflow).toEqual({ page: 0, row: 0 });
+
+    // A tap just above or just below the drawn field still reaches it: its
+    // touch area is 44px tall (6px each side of the 32px field), though it
+    // draws at the row's control height.
+    const input = page.getByTestId("toolbar-search");
+    const centreX = (fieldBox.left + fieldBox.right) / 2;
+    const reach = (44 - height(fieldBox)) / 2 - 0.5;
+    expect(reach).toBeGreaterThanOrEqual(5);
+    for (const y of [fieldBox.top - reach, fieldBox.bottom + reach]) {
+      await input.blur();
+      await expect(input).not.toBeFocused();
+      await page.touchscreen.tap(centreX, y);
+      await expect(input).toBeFocused();
+    }
   });
 });

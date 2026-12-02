@@ -11,7 +11,9 @@ import type { ControlSize } from "../lib/control-size";
  * element a height again (`h-full` counts: against a wrapper that only has a
  * floor, such as the coarse-pointer `min-h-11`, a percentage resolves to
  * nothing and blocks the stretch) and the two boxes drift apart: the text sits
- * at the top of the control while the icon stays centred.
+ * at the top of the control while the icon stays centred. So every wrapper is
+ * a flex line, the `unstyled` one too, and a wrapper sized by its caller is
+ * filled by the stretch rather than by a percentage.
  */
 export const INPUT_CONTROL_CLASS_NAME =
   "border-input bg-background text-foreground ring-ring/24 has-autofill:bg-foreground/4 has-focus-visible:border-ring has-aria-invalid:border-destructive/36 has-focus-visible:has-aria-invalid:border-destructive/64 has-focus-visible:has-aria-invalid:ring-destructive/16 dark:bg-input/32 dark:has-autofill:bg-foreground/8 dark:has-aria-invalid:ring-destructive/24 relative inline-flex w-full rounded-lg border text-base shadow-xs/5 not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] not-has-disabled:not-has-focus-visible:not-has-aria-invalid:before:shadow-[0_1px_--theme(--color-black/4%)] has-focus-visible:ring-[3px] has-disabled:opacity-64 has-[:disabled,:focus-visible,[aria-invalid]]:shadow-none sm:text-sm dark:not-has-disabled:not-has-focus-visible:not-has-aria-invalid:before:shadow-[0_-1px_--theme(--color-white/6%)] pointer-coarse:min-h-11";

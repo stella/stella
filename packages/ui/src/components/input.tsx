@@ -34,6 +34,27 @@ type InputProps = Omit<
   nativeInput?: boolean;
 };
 
+/**
+ * The wrapper's own classes. An `unstyled` control draws no box but is still a
+ * flex line, as every control is: the text box stretches across whatever
+ * height a caller gives the wrapper (see `INPUT_CONTROL_CLASS_NAME`).
+ */
+const controlClassName = ({
+  inline,
+  unstyled,
+}: {
+  inline: boolean;
+  unstyled: boolean;
+}): string => {
+  if (inline) {
+    return "relative inline-flex w-full";
+  }
+  if (unstyled) {
+    return "inline-flex";
+  }
+  return INPUT_CONTROL_CLASS_NAME;
+};
+
 const Input = ({
   className,
   size = CONTROL_SIZE.default,
@@ -68,14 +89,7 @@ const Input = ({
 
   return (
     <span
-      className={
-        cn(
-          inline
-            ? "relative inline-flex w-full"
-            : !unstyled && INPUT_CONTROL_CLASS_NAME,
-          className,
-        ) || undefined
-      }
+      className={cn(controlClassName({ inline, unstyled }), className)}
       data-size={size}
       data-slot="input-control"
       dir={contentDir.dir}
