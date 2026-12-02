@@ -534,6 +534,14 @@ const prepareAttemptObservation = (
   };
 };
 
+type PrepareAttemptRawOptions = Pick<
+  ProcessDecisionAttemptOptions,
+  "sourceId" | "inputProvenance" | "scopedDb"
+> & {
+  signal: AbortSignal | undefined;
+  s3Policy: ProcessDecisionAttemptOptions["s3Policy"] | undefined;
+};
+
 const prepareAttemptRawOptions = (
   {
     signal,
@@ -541,10 +549,7 @@ const prepareAttemptRawOptions = (
     sourceId,
     inputProvenance,
     scopedDb,
-  }: Pick<
-    ProcessDecisionAttemptOptions,
-    "signal" | "s3Policy" | "sourceId" | "inputProvenance" | "scopedDb"
-  >,
+  }: PrepareAttemptRawOptions,
   prepared: ReturnType<typeof prepareAttemptObservation>,
   { existing, decisionId }: DecisionIdentity,
   rawWrites: RawWriteState,
