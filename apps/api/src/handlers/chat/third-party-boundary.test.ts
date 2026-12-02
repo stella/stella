@@ -824,6 +824,27 @@ describe("chat third-party anonymization boundary", () => {
           },
         ],
       },
+      ...["lookup_court_proceeding", "infosoud_lookup_case"].map(
+        (name): ChatMessage => ({
+          id: name,
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-call",
+              id: `call_${name}`,
+              name,
+              arguments: JSON.stringify({ file_number: "21 C 123/2024" }),
+              state: "complete",
+            },
+            {
+              type: "tool-result",
+              toolCallId: `call_${name}`,
+              content: JSON.stringify({ proceeding: "synthetic case" }),
+              state: "complete",
+            },
+          ],
+        }),
+      ),
     ];
 
     const raw = await prepareMessagesForThirdParty({
@@ -838,7 +859,7 @@ describe("chat third-party anonymization boundary", () => {
     if (Result.isError(raw) || Result.isError(anonymized)) {
       throw new TypeError("Expected both boundaries to prepare the history");
     }
-    expect(raw.value.flatMap((message) => message.parts)).toHaveLength(4);
+    expect(raw.value.flatMap((message) => message.parts)).toHaveLength(8);
     expect(anonymized.value).toEqual([
       {
         id: "msg_1",
