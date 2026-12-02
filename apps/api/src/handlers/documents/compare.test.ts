@@ -117,6 +117,7 @@ type HarnessOptions = {
   compareResults?: Result<CompareResult, CompareDocxError>[];
   createdFieldId?: typeof fieldId;
   documentFound?: boolean;
+  documentReadOnly?: boolean;
   previous?: boolean;
   predecessors?: { id: typeof baseVersionId; source: DocumentSource | null }[];
   readBuffers?: ReadonlyMap<string, ArrayBuffer>;
@@ -131,6 +132,7 @@ const createHarness = ({
   compareResults = [Result.ok(verifiedComparison)],
   createdFieldId = fieldId,
   documentFound = true,
+  documentReadOnly = false,
   previous = false,
   predecessors,
   readBuffers,
@@ -147,7 +149,7 @@ const createHarness = ({
             ? {
                 currentVersionId: firstTargetId,
                 kind: "document" as const,
-                readOnly: false,
+                readOnly: documentReadOnly,
               }
             : null,
       },
@@ -252,6 +254,9 @@ const createHarness = ({
         encrypted: false,
         unscannedContent: [],
         presignedUrl: "https://files.example/redline.docx",
+        expiresAt: "2026-09-20T12:00:00.000Z",
+        sha256: "a".repeat(64),
+        sizeBytes: 123,
         stampable: false,
       };
     },
@@ -263,6 +268,10 @@ const createHarness = ({
         : Result.ok({
             downloadUrl: "https://files.example/tmp/redline.docx",
             expiresAt: "2026-09-20T12:00:00.000Z",
+            fileName: "Agreement redline.docx",
+            contentType: DOCX_MIME_TYPE,
+            sha256: "a".repeat(64),
+            sizeBytes: 123,
           }),
   );
   const dependencies = asTestRaw<Dependencies>({
@@ -525,8 +534,13 @@ describe("documents.compare", () => {
             ),
             download: {
               status: "available",
-              downloadUrl: "https://files.example/redline.docx",
+              downloadUrl: expect.stringContaining("/file-content/delivery/"),
               expiresAt: expect.any(String),
+              fileName: "Agreement redline.docx",
+              contentType: DOCX_MIME_TYPE,
+              sha256: "a".repeat(64),
+              sizeBytes: 123,
+              text: { status: "not_requested" },
             },
           },
           changes: [],
@@ -671,6 +685,10 @@ describe("documents.compare", () => {
           download: {
             downloadUrl: "https://files.example/tmp/redline.docx",
             expiresAt: "2026-09-20T12:00:00.000Z",
+            fileName: "Agreement redline.docx",
+            contentType: DOCX_MIME_TYPE,
+            sha256: "a".repeat(64),
+            sizeBytes: 123,
           },
           changes: [],
           verification: { status: "verified" },
@@ -889,6 +907,22 @@ describe("documents.compare", () => {
       ],
     });
     expect(harness.createEntityVersionFromBufferMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("delivers a redline of a read-only document and refuses a derived version", async () => {
+    const harness = createHarness({ documentReadOnly: true });
+
+    const delivery = await harness.definition.handler({
+      ...harness.context,
+      body: { ...harness.context.body, output: { type: "download" } },
+    });
+    expect(delivery).toMatchObject({
+      results: [{ status: "downloadable" }],
+    });
+
+    const save = await harness.definition.handler(harness.context);
+    expect(save).toMatchObject({ code: 404 });
+    expect(harness.createEntityVersionFromBufferMock).not.toHaveBeenCalled();
   });
 
   test("does not reveal a document outside the authorized matter", async () => {

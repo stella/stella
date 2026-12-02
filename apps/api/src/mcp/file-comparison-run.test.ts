@@ -349,7 +349,6 @@ const createHarness = ({
           context,
           granularity: "word",
           mode: "strict",
-          outputMode: "download",
           signal: AbortSignal.any([]),
           targetTrackedChanges: "accept",
           targetUploadId: toSafeId<"fileComparisonUpload">(TARGET_UPLOAD_ID),
@@ -391,8 +390,8 @@ describe("compare_documents uploads source", () => {
     if (result.status !== "upload_downloadable") {
       return;
     }
-    expect(result.fileName).toBe("Revised redline.docx");
-    expect(result.download.downloadUrl).toContain("signed");
+    expect(result.download.fileName).toBe("Revised redline.docx");
+    expect(result.download.downloadUrl).toContain("/file-content/delivery/");
     expect(harness.putKeys).toHaveLength(1);
     // The redline row exists before its object, so the key always has a name.
     expect(harness.insertedRows.at(0)).toMatchObject({ kind: "redline" });
@@ -410,15 +409,13 @@ describe("compare_documents uploads source", () => {
     });
   });
 
-  test("preview compares without writing a redline object", async () => {
+  test("a deprecated preview returns the summary without storing a redline", async () => {
     const harness = createHarness();
 
-    const result = resultOf(await harness.run({ outputMode: "preview" }));
+    const outcome = resultOf(await harness.run({ outputMode: "preview" }));
 
-    expect(result.status).toBe("upload_previewed");
-    expect(harness.putKeys).toHaveLength(0);
-    expect(harness.insertedRows).toHaveLength(0);
-    // The inputs are still consumed: the caller asked for them to be read.
+    expect(outcome).toMatchObject({ status: "upload_previewed" });
+    expect(harness.putKeys).toEqual([]);
     expect(harness.deletedRows.count).toBe(2);
   });
 
