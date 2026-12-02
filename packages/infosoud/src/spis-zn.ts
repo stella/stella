@@ -12,7 +12,7 @@ const SPIS_ZN_SEPARATOR_PATTERN = String.raw`(?:[/_]\s*|\s+)`;
 const SPIS_ZN_BODY = String.raw`(?<cisloSenatu>\d{1,15})\s*(?<druhVeci>[A-Za-z]+)\s*(?<bcVec>\d{1,15})\s*${SPIS_ZN_SEPARATOR_PATTERN}(?<rocnik>[1-9]\d{3})`;
 
 // For inputs that carry the court in a separate field.
-export const SPIS_ZN_WITHOUT_COURT_PATTERN = new RegExp(
+export const SPIS_ZN_WITHOUT_COURT_PATTERN: RegExp = new RegExp(
   String.raw`^${SPIS_ZN_BODY}$`,
   "u",
 );
