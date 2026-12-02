@@ -1701,7 +1701,6 @@ esac
 `,
     });
     chmodSync(path.join(root, "bin/docker"), 0o755);
-    const events = path.join(root, "pulls");
     const child = Bun.spawn(
       [
         process.execPath,
@@ -1715,7 +1714,7 @@ esac
         env: {
           PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
           CI_IMAGE_MIRROR_ENABLED: "true",
-          PULL_EVENTS: events,
+          PULL_EVENTS: path.join(root, "pulls"),
         },
         stdout: "pipe",
         stderr: "pipe",
@@ -1728,10 +1727,9 @@ esac
     ]);
     expect(exit, diagnostic).toBe(0);
     expect(JSON.parse(output)).toEqual({ services: {} });
-    expect(readFileSync(events, "utf-8").trim().split("\n")).toEqual([
-      mirror,
-      valkey.source,
-    ]);
+    expect(
+      readFileSync(path.join(root, "pulls"), "utf-8").trim().split("\n"),
+    ).toEqual([mirror, valkey.source]);
   });
 
   test.each([true, false])(
