@@ -1,5 +1,7 @@
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
+import { publicSiteUrl } from "@stll/api-contract/public-site";
+import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { GlobeIcon, MonitorIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
@@ -42,7 +44,7 @@ export const AuthFrameShell = ({
       <a
         aria-label="Stella"
         className="inline-flex transition-opacity hover:opacity-80"
-        href="https://stll.app"
+        href={sanitizeHref(publicSiteUrl("home"))}
       >
         <Wordmark className="text-foreground h-6 w-auto" />
       </a>

@@ -1110,7 +1110,7 @@ describe("organisation data export builder", () => {
       });
       const committed: unknown = await Bun.file(
         new URL(
-          "../../../../../docs/data-export/stella-data-export.v1.schema.json",
+          "../../../../../apps/landing/public/schemas/stella-data-export.v1.schema.json",
           import.meta.url,
         ),
       ).json();

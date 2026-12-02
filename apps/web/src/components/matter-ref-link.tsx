@@ -5,7 +5,10 @@ type MatterRefLinkProps = {
   className?: string;
   title?: string;
   onClick?: React.MouseEventHandler<HTMLAnchorElement>;
-  children: React.ReactNode;
+  target?: "_blank";
+  rel?: "noreferrer";
+  /** Optional only as a `render` element, whose host supplies the content. */
+  children?: React.ReactNode;
 };
 
 /**

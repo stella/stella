@@ -5,6 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 import { useStore } from "zustand";
 
+import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { BidiText } from "@stll/ui/bidi-text";
 import {
@@ -73,7 +74,6 @@ import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 
-const CHANGELOG_URL = "https://stll.app/changelog";
 const isDev = import.meta.env.DEV;
 
 type SidebarUserMenuProps = {
@@ -301,7 +301,7 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
             render={
               <a
                 aria-label={t("selfhost.viewReleaseNotes")}
-                href={sanitizeHref(CHANGELOG_URL)}
+                href={sanitizeHref(publicSiteUrl("changelog"))}
                 rel="noreferrer"
                 target="_blank"
               />

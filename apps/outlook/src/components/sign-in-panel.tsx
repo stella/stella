@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { Button } from "@stll/ui/components/button";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
@@ -8,9 +9,6 @@ import type { Translate } from "@/components/panel";
 import type { SignInState } from "@/hooks/use-outlook-auth";
 import type { TranslationKey } from "@/i18n/types";
 import type { SignInFailure } from "@/lib/oauth/errors";
-
-/** The terms every sign-in agrees to, as the web and mobile sign-ins link them. */
-const TERMS_URL = "https://stll.app/terms/";
 
 /** The web auth layout's backdrop: the page background, then blue toward the foot. */
 const AUTH_BACKDROP =
@@ -80,7 +78,7 @@ export const SignInPanel = ({ onSignIn, signInState, t }: SignInPanelProps) => (
           terms: (chunks: ReactNode) => (
             <a
               className="hover:text-foreground underline"
-              href={TERMS_URL}
+              href={publicSiteUrl("terms")}
               rel="noreferrer"
               target="_blank"
             >
