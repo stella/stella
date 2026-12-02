@@ -15,7 +15,10 @@ import {
 } from "@/queries/organization-settings";
 import type { OrganizationSettings } from "@/queries/organization-settings";
 
-import type { SectionFeedback } from "../-components/organization/ai-settings-section";
+import type {
+  SectionFeedback,
+  SectionSaveOutcome,
+} from "../-components/organization/ai-settings-section";
 import { useSettingsMutation } from "./use-settings-mutation";
 
 const TOGGLE_SECTION = {
@@ -97,7 +100,7 @@ const useToggleSection = (section: ToggleSection) => {
         }
       });
       setValue(null);
-      setFeedback({ status: "saved" });
+      setFeedback({ status: "idle" });
     },
   });
   return {
@@ -110,9 +113,9 @@ const useToggleSection = (section: ToggleSection) => {
       setValue(next === stored ? null : next);
       setFeedback({ status: "idle" });
     },
-    save: async () => {
+    save: async (): Promise<SectionSaveOutcome> => {
       if (value === null || value === stored) {
-        return;
+        return "unchanged";
       }
       setFeedback({ status: "saving" });
       const result = await Result.tryPromise({
@@ -128,7 +131,9 @@ const useToggleSection = (section: ToggleSection) => {
             ? (error.rawMessage ?? error.message)
             : t("somethingWentWrong"),
         });
+        return "failed";
       }
+      return "saved";
     },
   };
 };

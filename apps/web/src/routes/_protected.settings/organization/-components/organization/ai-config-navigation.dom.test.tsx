@@ -304,10 +304,12 @@ const router = await import("@tanstack/react-router");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AIConfigForm } = await import("./ai-config-card");
+const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(() => {
+  stellaToast.dismiss();
   cleanup();
   for (const client of clients) {
     client.clear();
@@ -414,7 +416,9 @@ const mount = async (
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <PendingTextIntlScope formattingLocale="en">
             <FormattingProvider locale="en" timeZone="UTC">
-              <router.RouterProvider router={appRouter} />
+              <ToastProvider>
+                <router.RouterProvider router={appRouter} />
+              </ToastProvider>
             </FormattingProvider>
           </PendingTextIntlScope>
         </IntlProvider>
@@ -500,6 +504,11 @@ const settingsSectionQueries = (title: string) => {
 
 const deeplQueries = () =>
   settingsSectionQueries(messages.translate.settings.title);
+
+const toastTitles = () =>
+  [...document.querySelectorAll('[data-slot="toast-title"]')].map(
+    (node) => node.textContent,
+  );
 
 const writes = () =>
   requests.filter(({ method }) => method === "POST" || method === "DELETE");
@@ -1718,11 +1727,11 @@ test("one page Save commits both provider drafts and all auxiliary sections", as
       : [messages.settings.organization.memoryExtraction.title]),
   ];
   for (const title of savedSections) {
-    expect(settingsSectionQueries(title).getByRole("status").textContent).toBe(
-      messages.common.saved,
-    );
+    expect(settingsSectionQueries(title).queryByRole("status")).toBeNull();
     expect(settingsSectionQueries(title).queryByRole("alert")).toBeNull();
   }
+  // One Save click reports once, through the toaster.
+  await waitFor(() => expect(toastTitles()).toEqual([messages.common.saved]));
 });
 
 test("a failed auxiliary section retains its draft while successful sections clear and retry only sends the failed section", async () => {
@@ -1769,11 +1778,11 @@ test("a failed auxiliary section retains its draft while successful sections cle
     messages.webSearch.settings.searchTitle,
     messages.settings.organization.promptCaching.title,
   ]) {
-    expect(settingsSectionQueries(title).getByRole("status").textContent).toBe(
-      messages.common.saved,
-    );
+    expect(settingsSectionQueries(title).queryByRole("status")).toBeNull();
     expect(settingsSectionQueries(title).queryByRole("alert")).toBeNull();
   }
+  // A click with a failed section is not reported as saved.
+  expect(toastTitles()).toEqual([]);
   expect(hasUnsavedWork()).toBe(true);
   expect(writes()).toHaveLength(3);
   await act(async () => {
@@ -1795,11 +1804,7 @@ test("a failed auxiliary section retains its draft while successful sections cle
     apiKey: "fixture-deepl-key",
   });
   expect(deepl).toHaveProperty("value", "");
-  expect(
-    settingsSectionQueries(messages.translate.settings.title).getByRole(
-      "status",
-    ).textContent,
-  ).toBe(messages.common.saved);
+  await waitFor(() => expect(toastTitles()).toEqual([messages.common.saved]));
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

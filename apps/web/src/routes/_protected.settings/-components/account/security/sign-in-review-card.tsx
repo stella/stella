@@ -1,12 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { DefaultError, UseMutationResult } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { SESSION_SIGN_IN_REVIEW } from "@stll/api-contract/session-sign-ins";
+import type {
+  SESSION_SIGN_IN_REVIEW_DECISIONS,
+  SessionSignInReview,
+} from "@stll/api-contract/session-sign-ins";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { CircleCheckIcon } from "@stll/ui/icons";
+import { stellaToast } from "@stll/ui/toast";
 
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
 import { reviewSessionSignIn } from "@/lib/account/session-sign-ins";
@@ -33,7 +39,8 @@ type SignInReviewCardProps = {
 
 /**
  * "Was this you?" for the sign-in the new-device email linked to: confirm
- * it (and undo that), or sign the device out and see what to check next.
+ * it (the toaster offers the undo), or sign the device out and see what to
+ * check next.
  */
 export const SignInReviewCard = ({
   state,
@@ -55,43 +62,13 @@ export const SignInReviewCard = ({
           device={state.device}
           onConfirm={() =>
             decide.mutate({
-              sessionId: state.device.id,
+              device: state.device,
               review: SESSION_SIGN_IN_REVIEW.confirmed,
             })
           }
           onSignOut={() => onSignOut(state.device)}
           signOutPending={signOutPending}
         />
-      );
-    case "confirmed":
-      return (
-        <div
-          className="bg-muted/60 flex flex-wrap items-center gap-2.5 rounded-xl px-4 py-3 text-sm"
-          role="status"
-        >
-          <CircleCheckIcon
-            aria-hidden="true"
-            className="text-success size-4 shrink-0"
-          />
-          <span className="min-w-0 flex-1 text-pretty">
-            {t("settings.account.security.reviewConfirmed", {
-              device: deviceLabel(state.device.name),
-            })}
-          </span>
-          <Button
-            loading={decide.isPending}
-            onClick={() =>
-              decide.mutate({
-                sessionId: state.device.id,
-                review: SESSION_SIGN_IN_REVIEW.pending,
-              })
-            }
-            size="sm"
-            variant="ghost"
-          >
-            {t("common.undo")}
-          </Button>
-        </div>
       );
     case "signedOut":
       return (
@@ -269,18 +246,51 @@ const AskCard = ({
   );
 };
 
-/** Moves the reviewed sign-in; its resource contract refreshes the list. */
+type ReviewDecision = {
+  device: SignedInDevice;
+  review: (typeof SESSION_SIGN_IN_REVIEW_DECISIONS)[number];
+};
+
+/**
+ * Moves the reviewed sign-in; its resource contract refreshes the list. A
+ * confirmation is reported with an undo that puts the review back.
+ */
 const useReviewDecision = () => {
   const t = useTranslations();
+  const { deviceLabel } = useDeviceWording();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  return useMutation({
+  // Declared, not inferred: the toast's Undo calls this mutation from inside
+  // its own options, a cycle inference cannot resolve.
+  const decision: UseMutationResult<
+    SessionSignInReview,
+    DefaultError,
+    ReviewDecision
+  > = useMutation({
     mutationFn: resourceMutation({
       mutation: "reviewSessionSignIn",
       queryClient,
       scope: { type: "organization" },
-      mutationFn: reviewSessionSignIn,
+      mutationFn: async ({ device, review }: ReviewDecision) =>
+        await reviewSessionSignIn({ sessionId: device.id, review }),
     }),
+    onSuccess: (_review, { device, review }) => {
+      if (review !== SESSION_SIGN_IN_REVIEW.confirmed) {
+        return;
+      }
+      stellaToast.add({
+        title: t("settings.account.security.reviewConfirmed", {
+          device: deviceLabel(device.name),
+        }),
+        type: "success",
+        action: {
+          label: t("common.undo"),
+          onClick: () => {
+            decision.mutate({ device, review: SESSION_SIGN_IN_REVIEW.pending });
+          },
+        },
+      });
+    },
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "SignInReviewCard:decide",
@@ -289,4 +299,5 @@ const useReviewDecision = () => {
       notifyUserError(error, t("errors.actionFailed"));
     },
   });
+  return decision;
 };
