@@ -2687,7 +2687,6 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "annotations": {
       "title": "Download reformatted document",
       "destructiveHint": false,
-      "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": true
     },
@@ -3246,7 +3245,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Compare document versions is additive and does not overwrite or remove existing state.",
       "openWorldHint": "Compare document versions is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Download mode returns a temporary DOCX that supports text pages through read_file_delivery_text. Version mode saves a derived version with its existing viewer and download links. Preview returns just the summary. This tool is deprecated. Use compare_documents_download and call save_document to file its result.",
+    "description": "Deprecated DOCX comparison. Use compare_documents_download and save_document. Existing callers can still preview changes, download a redline, or save it as a new document version.",
     "annotations": {
       "title": "Compare document versions",
       "destructiveHint": false,
@@ -3429,13 +3428,13 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     "scope": "stella:read",
     "access": "read",
     "annotationReasons": {
-      "readOnlyHint": "Compare document versions only retrieves or computes data.",
-      "destructiveHint": "Compare document versions does not change state.",
-      "openWorldHint": "Compare document versions is confined to the private workspace or a bounded computation."
+      "readOnlyHint": "Download document comparison only retrieves or computes data.",
+      "destructiveHint": "Download document comparison does not change state.",
+      "openWorldHint": "Download document comparison is confined to the private workspace or a bounded computation."
     },
     "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. To file a redline into a matter, call save_document with its downloadUrl.",
     "annotations": {
-      "title": "Compare document versions",
+      "title": "Download document comparison",
       "destructiveHint": false,
       "openWorldHint": false,
       "readOnlyHint": true
@@ -11084,7 +11083,6 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "annotations": {
       "title": "Download reformatted document",
       "destructiveHint": false,
-      "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": true
     },
@@ -11643,7 +11641,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Compare document versions is additive and does not overwrite or remove existing state.",
       "openWorldHint": "Compare document versions is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Download mode returns a temporary DOCX that supports text pages through read_file_delivery_text. Version mode saves a derived version with its existing viewer and download links. Preview returns just the summary. This tool is deprecated. Use compare_documents_download and call save_document to file its result.",
+    "description": "Deprecated DOCX comparison. Use compare_documents_download and save_document. Existing callers can still preview changes, download a redline, or save it as a new document version.",
     "annotations": {
       "title": "Compare document versions",
       "destructiveHint": false,
@@ -11826,13 +11824,13 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     "scope": "stella:read",
     "access": "read",
     "annotationReasons": {
-      "readOnlyHint": "Compare document versions only retrieves or computes data.",
-      "destructiveHint": "Compare document versions does not change state.",
-      "openWorldHint": "Compare document versions is confined to the private workspace or a bounded computation."
+      "readOnlyHint": "Download document comparison only retrieves or computes data.",
+      "destructiveHint": "Download document comparison does not change state.",
+      "openWorldHint": "Download document comparison is confined to the private workspace or a bounded computation."
     },
     "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. To file a redline into a matter, call save_document with its downloadUrl.",
     "annotations": {
-      "title": "Compare document versions",
+      "title": "Download document comparison",
       "destructiveHint": false,
       "openWorldHint": false,
       "readOnlyHint": true
@@ -16881,7 +16879,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Compare document versions is additive and does not overwrite or remove existing state.",
       "openWorldHint": "Compare document versions is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Download mode returns a temporary DOCX that supports text pages through read_file_delivery_text. Version mode saves a derived version with its existing viewer and download links. Preview returns just the summary. This tool is deprecated. Use compare_documents_download and call save_document to file its result.",
+    "description": "Deprecated DOCX comparison. Use compare_documents_download and save_document. Existing callers can still preview changes, download a redline, or save it as a new document version.",
     "annotations": {
       "title": "Compare document versions",
       "destructiveHint": false,
@@ -17064,13 +17062,13 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
     "scope": "stella:read",
     "access": "read",
     "annotationReasons": {
-      "readOnlyHint": "Compare document versions only retrieves or computes data.",
-      "destructiveHint": "Compare document versions does not change state.",
-      "openWorldHint": "Compare document versions is confined to the private workspace or a bounded computation."
+      "readOnlyHint": "Download document comparison only retrieves or computes data.",
+      "destructiveHint": "Download document comparison does not change state.",
+      "openWorldHint": "Download document comparison is confined to the private workspace or a bounded computation."
     },
     "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. To file a redline into a matter, call save_document with its downloadUrl.",
     "annotations": {
-      "title": "Compare document versions",
+      "title": "Download document comparison",
       "destructiveHint": false,
       "openWorldHint": false,
       "readOnlyHint": true

@@ -157,6 +157,7 @@ import type { CompatCorpusContinuation } from "@/api/mcp/compat-corpus";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import type { McpFeatureAccessBindings } from "@/api/mcp/feature-access";
 import type { LegislationContinuation } from "@/api/mcp/legislation-tools";
+import type { ReformatIntoTemplateDependencies } from "@/api/mcp/reformat-into-template-tool";
 import type { CaseLawContinuation } from "@/api/mcp/stella-tools";
 import type {
   claimTemplatePersistenceRequest,
@@ -314,6 +315,7 @@ export type McpRequestContext = {
     writeStoredTemplate?: typeof writeStoredTemplate;
     safeOutboundFetchBytes?: typeof safeOutboundFetchBytes;
     recordTemplateFill?: typeof recordTemplateFill;
+    reformatIntoTemplateDownload?: ReformatIntoTemplateDependencies;
     storeFileDelivery?: typeof storeFileDelivery;
     createEntityFromBufferOnce?: typeof createEntityFromBufferOnce;
     recordTemplateUse?: typeof recordTemplateUse;

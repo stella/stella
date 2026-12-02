@@ -260,7 +260,6 @@ export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION =
     annotations: {
       title: "Download reformatted document",
       destructiveHint: false,
-      idempotentHint: false,
       openWorldHint: false,
       readOnlyHint: true,
     },
@@ -838,7 +837,9 @@ export const handleReformatIntoTemplateDownloadTool = async (
     args,
     context,
   }: { args: Record<string, unknown>; context: AuthorizedMcpRequestContext },
-  dependencies: ReformatIntoTemplateDependencies = DEFAULT_REFORMAT_INTO_TEMPLATE_DEPENDENCIES,
+  dependencies: ReformatIntoTemplateDependencies = context.testDependencies
+    ?.reformatIntoTemplateDownload ??
+    DEFAULT_REFORMAT_INTO_TEMPLATE_DEPENDENCIES,
 ): Promise<TypedMcpToolResponse<ReformatIntoTemplateDownloadOutput>> => {
   const parsed = v.safeParse(reformatIntoTemplateDownloadArgsSchema, args);
   if (!parsed.success) {

@@ -150,6 +150,9 @@ const TOOL_COVERAGE = {
   ),
   save_site_notes: RUN,
   read_site_notes: RUN,
+  read_file_delivery_text: excluded(
+    "requires a live object in temporary storage; covered by the delivery read scaling test",
+  ),
   list_time_entries: RUN,
   save_time_entry: RUN,
   delete_time_entry: RUN,

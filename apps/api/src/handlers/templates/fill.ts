@@ -330,23 +330,23 @@ const fillTemplateHandler = createSafeRootHandler(
           }),
       }),
     );
-    if (result instanceof Response) {
-      return Result.ok(result);
-    }
-    const delivered = yield* Result.await(
-      deliverTemplateFill({
-        filled: result,
-        organizationId: session.activeOrganizationId,
-        readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-        scopedDb,
-        signal: request.signal,
-        source: callerDownloadSource(session),
-        userId: user.id,
-        includeText: query.include_text,
-        textCursor: query.text_cursor,
-      }),
+    return Result.ok(
+      result instanceof Response
+        ? result
+        : yield* Result.await(
+            deliverTemplateFill({
+              filled: result,
+              organizationId: session.activeOrganizationId,
+              readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+              scopedDb,
+              signal: request.signal,
+              source: callerDownloadSource(session),
+              userId: user.id,
+              includeText: query.include_text,
+              textCursor: query.text_cursor,
+            }),
+          ),
     );
-    return Result.ok(delivered);
   },
 );
 

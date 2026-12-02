@@ -9,6 +9,7 @@ import type {
 } from "@/api/handlers/documents/compare";
 import { toSafeId } from "@/api/lib/branded-types";
 import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
+import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import {
   COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION,
   COMPARE_DOCUMENTS_TOOL_DEFINITION,
@@ -599,7 +600,7 @@ describe("compare_documents uploads source", () => {
       contentType: DOCX_MIME_TYPE,
       includeText: true,
     });
-    const fileName = "redline.docx";
+    const fileName = sanitizeFilenamePreservingExtension("redline.docx");
     const downloadUrl =
       "https://api.example.test/v1/file-content/delivery/redline";
     const readUrls: string[] = [];

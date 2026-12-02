@@ -130,7 +130,7 @@ export const skillExportScalingScenarios = [
         );
         if (
           isHttpStatusResponse(response) ||
-          response.download.filename !== "export-scaling.zip"
+          response.download.fileName !== "export-scaling.zip"
         ) {
           panic("Skill export scaling requires a successful grant");
         }

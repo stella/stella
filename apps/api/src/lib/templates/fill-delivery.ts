@@ -45,7 +45,7 @@ export const deliverTemplateFill = async ({
           })
         : new HandlerError({
             status: 502,
-            code: "internal_error",
+            code: "upstream_unavailable",
             message: "The filled document could not be prepared for download.",
             cause,
           }),

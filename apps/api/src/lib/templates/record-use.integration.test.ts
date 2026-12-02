@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -43,6 +43,7 @@ let ids: TestIds;
 const createdTemplateIds: SafeId<"template">[] = [];
 
 const RENDERED_TEXT = "Lease between ACME and Tenant.";
+const TEMPLATE_DELIVERY_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
 
 beforeAll(async () => {
   const fixture = await getRlsFixture();
@@ -198,7 +199,23 @@ const fillOverMcp: Transport["fill"] = async ({
       scopedDb: scopedDb(),
       userId: ids.userA1,
       userEmail: "owner@example.test",
-      testDependencies: { fillStoredTemplateWithTextStrict: fakeFill },
+      testDependencies: {
+        fillStoredTemplateWithTextStrict: fakeFill,
+        storeFileDelivery: ({ bytes, contentType, fileName }) =>
+          Promise.resolve(
+            Result.ok({
+              delivery: {
+                fileName,
+                contentType,
+                sizeBytes: bytes.byteLength,
+                sha256: "a".repeat(64),
+                downloadUrl: "https://files.example.test/filled-template",
+                expiresAt: TEMPLATE_DELIVERY_FIXTURE_EXPIRY,
+              },
+              uploadId: createSafeId<"fileComparisonUpload">(),
+            }),
+          ),
+      },
     },
     toolName: "fill_template",
   });

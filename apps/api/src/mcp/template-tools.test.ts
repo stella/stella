@@ -24,6 +24,7 @@ import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
 import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import type { templateDecideConditionsLogic } from "@/api/lib/templates/template-decide-conditions";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { MCP_MAX_REQUEST_BODY_BYTES } from "@/api/mcp/constants";
@@ -1178,7 +1179,7 @@ describe("MCP template tools", () => {
         Result.ok({
           bytes: Uint8Array.from(bytes).buffer,
           contentType: DOCX_MIME_TYPE,
-          fileName,
+          fileName: sanitizeFilenamePreservingExtension(fileName),
         }),
       ),
     );

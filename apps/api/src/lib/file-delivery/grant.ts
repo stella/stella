@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { buildVersionedApiUrl } from "@stll/api-contract";
 import { Temporal } from "@stll/time";
 
@@ -13,6 +14,7 @@ const TAG_LENGTH = 16;
 const MAX_GRANT_LENGTH = 8192;
 const GRANT_PATTERN = /^[A-Za-z0-9_-]+$/u;
 const SIGV4_DATE = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/u;
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 const ownedFileSchema = v.strictObject({
   organizationId: v.string(),
   userId: v.string(),
@@ -54,9 +56,14 @@ const storageExpiry = (url: URL): number => {
     .get("X-Amz-Date")
     ?.replace(SIGV4_DATE, "$1-$2-$3T$4:$5:$6Z");
   const ttl = url.searchParams.get("X-Amz-Expires");
-  return date === undefined || ttl === null
-    ? Infinity
-    : Temporal.Instant.from(date).epochMilliseconds + Number(ttl) * 1000;
+  if (date === undefined || ttl === null) {
+    return Infinity;
+  }
+  const seconds = parseIntegerToken(ttl, { sign: "unsigned", min: 1 });
+  if (seconds.isErr()) {
+    return panic("File delivery storage expiry must be a positive integer");
+  }
+  return Temporal.Instant.from(date).epochMilliseconds + seconds.value * 1000;
 };
 
 /** Wrap a URL minted by the authorized download issuer. The envelope keeps
@@ -133,10 +140,12 @@ export const readFileDeliveryGrant = (
     );
     decipher.setAuthTag(sealed.subarray(-TAG_LENGTH));
     return JSON.parse(
-      Buffer.concat([
-        decipher.update(sealed.subarray(IV_LENGTH, -TAG_LENGTH)),
-        decipher.final(),
-      ]).toString("utf-8"),
+      UTF8_DECODER.decode(
+        Buffer.concat([
+          decipher.update(sealed.subarray(IV_LENGTH, -TAG_LENGTH)),
+          decipher.final(),
+        ]),
+      ),
     );
   });
   if (Result.isError(opened)) {

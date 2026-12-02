@@ -57,10 +57,12 @@ const personalDataExportDownloadLink = createSafeSessionHandler(
       );
     }
     const metadata = yield* Result.await(
-      (await readExistingFileMetadata(row.objectKey, request.signal)).mapError(
+      Result.mapError(
+        await readExistingFileMetadata(row.objectKey, request.signal),
         (cause) =>
           new HandlerError({
-            status: 500,
+            status: 503,
+            code: "upstream_unavailable",
             message: "Failed to verify the account export.",
             cause,
           }),

@@ -8,7 +8,6 @@ import { useTranslations } from "use-intl";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import type { ConditionNode, Operand } from "@stll/conditions";
-import { fetchWithTimeout } from "@stll/fetch";
 import { isSafeFieldPath } from "@stll/template-conditions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
@@ -105,13 +104,13 @@ import Tooltip from "@/components/tooltip";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { toBrowserApiUrl } from "@/lib/api-origins";
 import { optionalArray } from "@/lib/arrays";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { APIError, toAPIError } from "@/lib/errors/api";
+import { toAPIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
 import { downloadFile } from "@/lib/utils";
@@ -2001,21 +2000,14 @@ export const TemplateForm = ({
       }
 
       const { download, diagnostics } = response.data;
-      const downloaded = await fetchWithTimeout(
-        toBrowserApiUrl(download.downloadUrl),
-        { timeoutMs: FILL_DOWNLOAD_TIMEOUT_MS },
+      const bytes = await fetchStorageArrayBuffer(download.downloadUrl, {
+        signal: AbortSignal.timeout(FILL_DOWNLOAD_TIMEOUT_MS),
+        purpose: "download",
+      });
+      downloadFile(
+        new Blob([bytes], { type: download.contentType }),
+        download.fileName,
       );
-      if (!downloaded.ok) {
-        throw new APIError({
-          status: downloaded.status,
-          message: t(
-            format === "pdf"
-              ? "templates.pdfConversionFailed"
-              : "templates.fillFailed",
-          ),
-        });
-      }
-      downloadFile(await downloaded.blob(), download.fileName);
       setLoading(false);
 
       if (diagnostics.aiFieldErrors.length > 0) {

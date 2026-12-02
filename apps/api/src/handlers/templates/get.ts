@@ -116,10 +116,12 @@ const getTemplate = createSafeRootHandler(
     }
 
     const metadata = yield* Result.await(
-      (await readExistingFileMetadata(result.s3Key, request.signal)).mapError(
+      Result.mapError(
+        await readExistingFileMetadata(result.s3Key, request.signal),
         (cause) =>
           new HandlerError({
-            status: 500,
+            status: 503,
+            code: "upstream_unavailable",
             message: "Failed to verify the template file.",
             cause,
           }),

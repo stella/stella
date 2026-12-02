@@ -3189,12 +3189,18 @@ const reformatDetailsEntries = {
 export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
   entityId: chatEntityRef({ from: "inputEntityWorkspace", param: "entity_id" }),
   entityVersionId: passthroughId(),
-  fileName: v.string(),
   ...reformatDetailsEntries,
 });
 
-const [availableFileText, ...unavailableFileText] =
-  fileDeliveryTextSchema.options;
+const [
+  availableFileText,
+  noFileTextLayer,
+  unsupportedFileText,
+  oversizedFileText,
+  unrequestedFileText,
+  failedFileText,
+  invalidFileTextCursor,
+] = fileDeliveryTextSchema.options;
 const CHAT_FILE_DELIVERY_TEXT_PROJECTION = v.variant("status", [
   projectionBranch(
     v.strictObject({
@@ -3202,9 +3208,12 @@ const CHAT_FILE_DELIVERY_TEXT_PROJECTION = v.variant("status", [
       content: contentText(),
     }),
   ),
-  ...unavailableFileText.map((option) =>
-    projectionBranch(v.strictObject(option.entries)),
-  ),
+  projectionBranch(v.strictObject(noFileTextLayer.entries)),
+  projectionBranch(v.strictObject(unsupportedFileText.entries)),
+  projectionBranch(v.strictObject(oversizedFileText.entries)),
+  projectionBranch(v.strictObject(unrequestedFileText.entries)),
+  projectionBranch(v.strictObject(failedFileText.entries)),
+  projectionBranch(v.strictObject(invalidFileTextCursor.entries)),
 ]);
 
 export const READ_FILE_DELIVERY_TEXT_PROJECTION = v.strictObject({

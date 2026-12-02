@@ -11,6 +11,7 @@ import {
   FileDeliverySourceTooLarge,
   readOwnedFileDelivery,
 } from "@/api/lib/file-delivery/owned-source";
+import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -29,10 +30,11 @@ test("reads only the caller's live delivery directly from scoped storage", async
     );
     const key = fileComparisonObjectKey({ organizationId, uploadId });
     const bytes = new TextEncoder().encode("abc");
+    const fileName = sanitizeFilenamePreservingExtension("artifact.txt");
     const delivery = await deliverFile({
       bytes,
       contentType: "text/plain",
-      fileName: "artifact.txt",
+      fileName,
       downloadUrl: "https://storage.example.test/file",
       expiresAt: "2026-12-02T09:10:00.000Z",
       owner: {
@@ -83,7 +85,7 @@ test("reads only the caller's live delivery directly from scoped storage", async
     expect(saved).toEqual({
       bytes: bytes.buffer,
       contentType: "text/plain",
-      fileName: "artifact.txt",
+      fileName,
     });
     expect(store.requests.map(({ method }) => method)).toEqual(["HEAD", "GET"]);
 

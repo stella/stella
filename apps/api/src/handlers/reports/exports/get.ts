@@ -126,10 +126,12 @@ const readReportExport = createSafeHandler(
         );
       }
       const metadata = yield* Result.await(
-        (await readExistingFileMetadata(resultS3Key, request.signal)).mapError(
+        Result.mapError(
+          await readExistingFileMetadata(resultS3Key, request.signal),
           (cause) =>
             new HandlerError({
-              status: 500,
+              status: 503,
+              code: "upstream_unavailable",
               message: "Failed to verify the report export.",
               cause,
             }),

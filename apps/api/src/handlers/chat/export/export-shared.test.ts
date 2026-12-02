@@ -31,7 +31,7 @@ describe("assembleMessageMarkdown", () => {
 
   test("ignores non-text parts", () => {
     const attachmentPart = createChatAttachmentPart({
-      fileName: "brief.pdf",
+      filename: "brief.pdf",
       mimeType: "application/pdf",
       url: "https://store.example/brief.pdf",
     });

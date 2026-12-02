@@ -69,7 +69,10 @@ export const fileDeliveryTextUnavailable = ({
 const splitsSurrogate = (content: string, offset: number): boolean =>
   (content.codePointAt(offset - 1) ?? 0) > 0xff_ff;
 
-const paginateText = (content: string, cursor: number): FileDeliveryText => {
+export const pageFileDeliveryText = (
+  content: string,
+  cursor: number,
+): FileDeliveryText => {
   if (content.length > FILE_DELIVERY_TEXT_MAX_CHARS) {
     return { status: "too_large" };
   }
@@ -173,7 +176,7 @@ export const extractFileDeliveryText = async ({
         });
         return { status: "extraction_failed" };
       }
-      return paginateText(worker.value.value ?? "", cursor);
+      return pageFileDeliveryText(worker.value.value ?? "", cursor);
     },
   );
   if (extracted.isErr()) {

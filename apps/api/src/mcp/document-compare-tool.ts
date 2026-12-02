@@ -311,14 +311,8 @@ export const COMPARE_DOCUMENTS_TOOL_DEFINITION = defineValibotMcpTool({
     idempotentHint: true,
   },
   description:
-    "Create a tracked-changes DOCX redline. source 'versions' compares a stored " +
-    `base with up to ${TARGET_LIMIT_TEXT} targets; 'previous' uses its predecessor; ` +
-    "'uploads' compares two .docx files from " +
-    "open_file_comparison, prepare_file_comparison_from_links or " +
-    "prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' " +
-    "compares final text. Download mode returns a temporary DOCX that supports text pages through read_file_delivery_text. " +
-    "Version mode saves a derived version with its existing viewer and download links. Preview returns just the summary. " +
-    "This tool is deprecated. Use compare_documents_download and call save_document to file its result.",
+    "Deprecated DOCX comparison. Use compare_documents_download and save_document. " +
+    "Existing callers can still preview changes, download a redline, or save it as a new document version.",
   inputSchema: COMPARE_DOCUMENTS_INPUT_SCHEMA,
   access: "write",
   accountAccess: "sandbox",
@@ -337,7 +331,7 @@ export const COMPARE_DOCUMENTS_OUTPUT_CONTRACT = defineMcpToolOutput(
 export const COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION = defineValibotMcpTool({
   consumesServices: true,
   annotations: {
-    title: "Compare document versions",
+    title: "Download document comparison",
     destructiveHint: false,
     openWorldHint: false,
     readOnlyHint: true,

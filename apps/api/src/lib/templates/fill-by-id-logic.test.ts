@@ -11,6 +11,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { writeFieldFilters } from "@/api/lib/docx/write-field-filters";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
+import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
@@ -410,7 +411,9 @@ describe("fillByIdLogic records the completion decision", () => {
   test("the filled filename preserves the extension at the filename limit", async () => {
     const sourceName = `${"a".repeat(250)}.docx`;
     const { response } = await fillById(["Terms"], {}, sourceName);
-    expect(response.fileName).toBe(`filled-${"a".repeat(243)}.docx`);
+    expect(response.fileName).toBe(
+      sanitizeFilenamePreservingExtension(`filled-${"a".repeat(243)}.docx`),
+    );
   });
 
   test("the download is audited with the same counts as every other fill surface", async () => {

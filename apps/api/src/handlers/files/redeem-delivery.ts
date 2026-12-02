@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { classifyFailure } from "@stll/errors";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import type { TokenHandlerConfig, VerifyCaller } from "@/api/lib/api-handlers";
@@ -141,10 +143,13 @@ export const createRedeemDeliveryEndpoint = ({
             },
           }),
         catch: () =>
-          new HandlerError({
-            status: 500,
-            message: "File link could not be redeemed.",
-          }),
+          classifyFailure(
+            new HandlerError({
+              status: 500,
+              message: "File link could not be redeemed.",
+            }),
+            "response_invalid",
+          ),
       });
       return Result.ok(response);
     },

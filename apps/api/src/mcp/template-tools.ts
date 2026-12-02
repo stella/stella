@@ -1181,7 +1181,7 @@ const deliverFilledTemplateDocx = async ({
     );
   }
   return toolDataResult(
-    projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA, {
+    projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA.options[0], {
       completionStatus,
       templateName: filled.templateName,
       download: stored.value.delivery,
@@ -1387,7 +1387,7 @@ const handleFillTemplateTool: McpToolHandler<
   }
 
   return toolDataResult(
-    projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA, {
+    projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA.options[1], {
       completionStatus: completion.completionStatus,
       templateName: filled.templateName,
       fileName: filled.fileName,
