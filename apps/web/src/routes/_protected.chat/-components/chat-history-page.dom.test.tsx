@@ -71,6 +71,7 @@ const MATTER_B = {
 } satisfies WorkspaceNavigationItem;
 
 const thread = (id: string, title: string, updatedAt: string): ThreadSlice => ({
+  access: { type: "owner" as const, sharing: "private" as const },
   context: { fileCount: 0, files: [], matterCount: 0, matters: [] },
   createdAt: updatedAt,
   decision: null,
@@ -104,6 +105,7 @@ type Server = {
   workspaces: {
     workspaceId: string;
     workspaceName: string;
+    workspaceColor: string | null;
     threads: ThreadSlice[];
   }[];
 };
@@ -115,11 +117,13 @@ const fullServer = (): Server => ({
     {
       workspaceId: MATTER_A.id,
       workspaceName: MATTER_A.name,
+      workspaceColor: null,
       threads: [{ ...THIS_WEEK_IN_A }],
     },
     {
       workspaceId: MATTER_B.id,
       workspaceName: MATTER_B.name,
+      workspaceColor: "--option-amber",
       threads: [{ ...OLDER_IN_B }],
     },
   ],
@@ -142,7 +146,7 @@ const clients: InstanceType<typeof QueryClient>[] = [];
 
 type ServedThread = {
   slice: ThreadSlice;
-  workspace: { workspaceId: string; workspaceName: string } | null;
+  workspace: Omit<Server["workspaces"][number], "threads"> | null;
 };
 
 /**

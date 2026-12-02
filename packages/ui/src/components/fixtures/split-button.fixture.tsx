@@ -61,6 +61,22 @@ const SplitButtonFixture = () => {
         Create
       </SplitButton>
     );
+  } else if (params.get("content") === "icon") {
+    // A glyph-only primary, as a composer or a file header carries it.
+    control = (
+      <SplitButton
+        {...sharedProps}
+        primaryContent="icon"
+        primaryLabel="Create document"
+        menu={
+          <MenuPopup>
+            <MenuItem>Create from template</MenuItem>
+          </MenuPopup>
+        }
+      >
+        <FileTextIcon aria-hidden="true" />
+      </SplitButton>
+    );
   } else if (params.get("label") === "content") {
     control = (
       <SplitButton

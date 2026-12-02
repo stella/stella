@@ -695,56 +695,56 @@
   {
     "access": "write",
     "command": ["capability", "chat", "fork-create"],
-    "description": "Fork one of your own chat threads into a new thread that keeps the history up to a chosen answer, so another direction or model can be explored without touching the original. The boundary must be an assistant message: a fork branches off an answer, not off an ask. The new thread id is minted by the caller, which makes a retried fork return the existing copy instead of duplicating it. Attachments are duplicated, never shared: deleting either thread leaves the other's files intact. The fork records where it came from and starts with no compaction state of its own.",
+    "description": "Fork a chat thread you own, or continue one shared with you in your own private copy: a new thread of yours that keeps the history up to a chosen answer, so another direction or model can be explored without touching the original. The boundary must be an assistant message: a fork branches off an answer, not off an ask; omit upToMessageId to keep every answer so far. A copy of a shared thread carries none of its owner's own state and stays yours when the original is unshared or deleted. The new thread id is minted by the caller, which makes a retried fork return the existing copy instead of duplicating it. Attachments are duplicated, never shared: deleting either thread leaves the other's files intact. The fork records where it came from and starts with no compaction state of its own.",
     "name": "capability:chat.fork.create",
     "title": "chat.fork.create"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "messages-list"],
-    "description": "Read the most recent page of one of your own chat threads, together with the thread's context matters, model and reasoning-effort settings, anonymization flag, whether web search is available and enabled, and an estimate of the model context the next send would carry. Pass matterId for a matter-scoped thread and omit it for a global one; a scope that contradicts the stored thread is rejected. With allowMissingThread, a thread that does not exist yet returns an empty draft instead of a 404. Page further back with chat.older-messages.list.",
+    "description": "Read the most recent page of a chat thread you own or that is shared with you, together with how you reach it (access: owner, or a share and its role), who wrote each message of a shared thread (authorship), the thread's context matters, model and reasoning-effort settings, anonymization flag, whether web search is available and enabled, and an estimate of the model context the next send would carry. Pass matterId for a matter-scoped thread and omit it for a global one; a scope that contradicts the stored thread is rejected. With allowMissingThread, a thread that does not exist yet returns an empty draft instead of a 404. Page further back with chat.older-messages.list.",
     "name": "capability:chat.messages.list",
     "title": "chat.messages.list"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "messages-revisions-list"],
-    "description": "Read retained versions of an assistant answer in your chat thread, newest first. Each item contains the replaced content, accepted edit, beforeText and afterText for that change, and actorName when the author is still an organization member. The current answer is returned by chat.messages.list. Use nextCursor to read earlier versions.",
+    "description": "Read retained versions of an assistant answer in a chat thread you own or that is shared with you, newest first. Each item contains the replaced content, accepted edit, beforeText and afterText for that change, and actorName when the author is still an organization member. The current answer is returned by chat.messages.list. Use nextCursor to read earlier versions.",
     "name": "capability:chat.messages.revisions.list",
     "title": "chat.messages.revisions.list"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "older-messages-list"],
-    "description": "Page backwards through one of your own chat threads using the olderCursor a previous read returned. Returns only the message page and the next cursor, without the thread settings and context estimate that chat.messages.list carries. The thread must be yours and the matterId scope must match the one it was created in.",
+    "description": "Page backwards through a chat thread you own or that is shared with you, using the olderCursor a previous read returned. Returns only the message page, who wrote each message of a shared thread (authorship), and the next cursor, without the thread settings and context estimate that chat.messages.list carries. The matterId scope must match the one the thread was created in.",
     "name": "capability:chat.older-messages.list",
     "title": "chat.older-messages.list"
   },
   {
     "access": "destructive",
     "command": ["capability", "chat", "threads-delete"],
-    "description": "Permanently delete one of your own chat threads with its messages and the files uploaded to it; stored file objects are queued for removal in the background. Succeeds silently when the thread does not exist or belongs to someone else.",
+    "description": "Permanently delete one of your own chat threads with its messages and the files uploaded to it; stored file objects are queued for removal in the background. Succeeds silently when the thread does not exist or belongs to someone else; a thread shared with you is refused as owner-only (leave it instead).",
     "name": "capability:chat.threads.delete",
     "title": "chat.threads.delete"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "threads-list"],
-    "description": "List your own chat threads, most recently active first, split into global threads and groups per matter. Threads with no messages, and threads belonging to a matter that is being deleted, are left out. Each thread carries a bounded preview of its context: the matters and files it drew on, with their total counts, and the case-law decision the chat is about, if any. Each thread also says whether you have read its latest answer (readState) and whether you pinned it (pinState). The pinState filter keeps only your pinned or only your unpinned threads, so a list can show the pinned ones first. search matches the thread title, the matter it lives in, or a matter pinned to it; matterId keeps only the threads that live in that matter (not global threads that merely pinned it) and is not found when you cannot open the matter; paginate with limit and cursor.",
+    "description": "List your own chat threads and the threads shared with you, most recently active first, split into global threads and groups per matter. Each thread says how you reach it (access: owner, or a share and its role); a thread shared with you carries your own pin and read state, never its owner's. Threads with no messages, and threads belonging to a matter that is being deleted, are left out. Each thread carries a bounded preview of its context: the matters and files it drew on, with their total counts, and the case-law decision the chat is about, if any. Each thread also says whether you have read its latest answer (readState) and whether you pinned it (pinState). The pinState filter keeps only your pinned or only your unpinned threads, so a list can show the pinned ones first. search matches the thread title, the matter it lives in, or a matter pinned to it; matterId keeps only the threads that live in that matter (not global threads that merely pinned it) and is not found when you cannot open the matter; paginate with limit and cursor.",
     "name": "capability:chat.threads.list",
     "title": "chat.threads.list"
   },
   {
     "access": "write",
     "command": ["capability", "chat", "threads-pin-state-update"],
-    "description": "Pin one of your own chat threads to the top of your chat list, or unpin it. Idempotent: pinning a pinned thread, or unpinning an unpinned one, changes nothing, keeps its place among your pinned chats and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
+    "description": "Pin one of your own chat threads, or one shared with you, to the top of your chat list, or unpin it; a shared thread keeps your own pin, never its owner's. Idempotent: pinning a pinned thread, or unpinning an unpinned one, changes nothing, keeps its place among your pinned chats and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
     "name": "capability:chat.threads.pin-state.update",
     "title": "chat.threads.pin-state.update"
   },
   {
     "access": "write",
     "command": ["capability", "chat", "threads-read-state-update"],
-    "description": "Mark one of your own chat threads read or unread. read records that you have seen its latest answer, so it reads unread again only once a newer answer finishes; unread keeps it unread until it is marked read. Idempotent: marking a thread the way it already reads changes nothing and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
+    "description": "Mark one of your own chat threads, or one shared with you, read or unread; a shared thread keeps your own marker, never its owner's. read records that you have seen its latest answer, so it reads unread again only once a newer answer finishes; unread keeps it unread until it is marked read. Idempotent: marking a thread the way it already reads changes nothing and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
     "name": "capability:chat.threads.read-state.update",
     "title": "chat.threads.read-state.update"
   },
@@ -1283,7 +1283,7 @@
   {
     "access": "write",
     "command": ["capability", "entities", "rename"],
-    "description": "Rename one document, folder, or task in a matter. For a document the stored file name is renamed to match, so the table's file column stays in step with the entity name. A read-only entity is refused.",
+    "description": "Rename one document, folder, or task in a matter. For a document the stored file name is renamed to match, so the table's file column stays in step with the entity name. An empty name clears a task's name. A read-only entity is refused.",
     "name": "capability:entities.rename",
     "title": "entities.rename"
   },
@@ -2627,7 +2627,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "get"],
-    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar decides the organization's day, and localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking. declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
+    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
     "name": "capability:organization-settings.get",
     "title": "organization-settings.get"
   },

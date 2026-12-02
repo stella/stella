@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Mir zugewiesen"
     },
-    "openMatter": "Akte öffnen",
     "origin": {
       "manual": "Kollege",
       "model": "KI",
@@ -287,9 +286,7 @@
     "snoozeTomorrow": "Bis morgen",
     "snoozedUntil": "Zurückgestellt bis {date}",
     "suggestion": {
-      "assign": "Zuweisen",
-      "createDeadline": "Frist anlegen",
-      "createTask": "Aufgabe anlegen"
+      "assign": "Zuweisen"
     },
     "verdict": {
       "safe": "Unbedenklich"
@@ -428,6 +425,7 @@
     "linkedEntities": "Verknüpfte Elemente",
     "myTasksTitle": "Meine Aufgaben",
     "myWorkTitle": "Meine Arbeit",
+    "newDeadline": "Neue Frist",
     "newTask": "Neue Aufgabe",
     "noActivity": "Noch keine Aktivität",
     "noAssignees": "Keine Mitwirkenden",
@@ -438,6 +436,7 @@
     "notFound": "Aufgabe nicht gefunden",
     "openWorkflowRun": "Arbeitsablauf-Ausführung öffnen",
     "overdue": "Überfällig",
+    "overdueDueDate": "<status>Überfällig</status> · {date}",
     "owner": "Bearbeitet von",
     "priority": "Priorität",
     "priorityValues": {
@@ -903,7 +902,6 @@
       "removeMemberConfirm": "Dieses Mitglied aus der Akte entfernen?",
       "selectMemberToAdd": "Wählen Sie ein Mitglied aus, das Sie hinzufügen möchten."
     },
-    "newDocument": "Neues Dokument",
     "newFolder": "Neuer Ordner",
     "noDocuments": "Noch keine Dokumente",
     "noGrouping": "Nicht gruppieren",
@@ -1311,7 +1309,8 @@
         "locked": "Gesperrt",
         "unlock": "Zelle entsperren"
       },
-      "portraitDescription": "Tabellen benötigen auf Mobilgeräten mehr Breite. Drehen Sie das Gerät ins Querformat, um fortzufahren.",
+      "portraitDescription": "Drehen Sie das Gerät ins Querformat, um die ganze Tabelle zu sehen, oder zeigen Sie sie trotzdem hier an.",
+      "portraitReveal": "Trotzdem anzeigen",
       "portraitTitle": "Ins Querformat drehen",
       "tightContent": "Kompakt",
       "wrapContent": "Text umbrechen"
@@ -1323,6 +1322,7 @@
     "uploadDocuments": "Dokumente hochladen",
     "views": {
       "addAdvancedFilter": "Erweiterten Filter hinzufügen",
+      "addView": "Ansicht hinzufügen",
       "advancedFilterCount": "{count, plural, =0 {Beliebig} one {# Regel} other {# Regeln}}",
       "aiGenerated": "KI-generiert",
       "calendar": {

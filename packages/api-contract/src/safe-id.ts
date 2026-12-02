@@ -76,6 +76,7 @@ export type SafeIdType =
   | "chatTurn"
   | "chatThreadCompaction"
   | "chatThread"
+  | "chatThreadShare"
   | "chatBrowserSiteGrant"
   | "chatBrowserSiteNote"
   | "chatToolGrant"

@@ -109,6 +109,23 @@ describe("validateRebind", () => {
     }
   });
 
+  test("rejects a rebind onto a chord stella desktop takes system-wide", () => {
+    const result = validateRebind({
+      id: "search",
+      hotkey: "Mod+Shift+V",
+      groups: SHORTCUT_GROUPS,
+      overrides: {},
+    });
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isError(result) && result.error.type === "collision") {
+      expect(result.error.conflictLabelKey).toBe(
+        "navigation.openClipboardHistory",
+      );
+    } else {
+      throw new TypeError("Expected a collision with the desktop shortcut");
+    }
+  });
+
   test("rejects a non-rebindable id", () => {
     const result = validateRebind({
       id: "showShortcuts",

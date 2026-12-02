@@ -39,6 +39,7 @@
       "seatRequired": "Paluge organisatsiooni administraatoril teile koht määrata.",
       "title": "Ühenda AI teenusepakkuja"
     },
+    "ranOnYourComputer": "Käivitati teie arvutis · {harness}",
     "refinePlaceholder": "Kuidas peaks AI sõnastust kohandama?",
     "rewriteDisabled": "Oodake, kuni teksti saab muuta.",
     "rewriteDraftChanged": "Mustand muutus, seega ümberkirjutust ei rakendatud.",
@@ -530,7 +531,9 @@
       "stateUnsupported": "Seda versiooni ei toetata",
       "waitingForComputer": "Ootame, kuni teie arvuti uuesti ühendub…",
       "waitingForPickup": "Ootame, kuni teie arvuti selle vastuse vastu võtab…",
-      "waitingSentAt": "Saadetud kell {time}"
+      "waitingSentAt": "Saadetud kell {time}",
+      "stateOrganizationOff": "Teie organisatsioon on selle välja lülitanud",
+      "refusalOrganizationOff": "Teie organisatsioon ei luba AI-d liikmete arvutites käitada."
     },
     "localRunQuestion": {
       "chooseSeveral": "Valige kõik sobivad",
@@ -748,6 +751,7 @@
       "hintCheck": "Kontrolli seda stella desktopis",
       "hintInstall": "Paigalda see stella desktopist",
       "hintOffline": "Ava oma arvutis stella desktop",
+      "hintOrganizationOff": "Teie organisatsioon ei luba AI-d liikmete arvutites",
       "hintSignIn": "Logi sisse stella desktopis",
       "hintUpdate": "Uuenda seda stella desktopist",
       "localFolderPlace": "Teie arvuti, {harness}, {folder}",
@@ -816,6 +820,7 @@
     "sourcePlaceholder": "Vestle teemal {title}",
     "sourcePlaceholderAction": "Vestle teemal",
     "sources": "Allikad:",
+    "steerPrompt": "Saada agendile töö ajal",
     "steerRefused": {
       "cannotSteer": "See agent ei võta töö ajal sõnumeid vastu.",
       "noRun": "Agent ei tööta praegu teie arvutis.",

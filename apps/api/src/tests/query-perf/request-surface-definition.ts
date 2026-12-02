@@ -114,7 +114,14 @@ export const dimensionCaseValues = <Value>(
  * name them: their coverage there is this measurement.
  */
 export const MEASURED_REQUEST_SURFACES = {
-  routes: ["GET /v1/case/decisions", "POST /v1/case/decisions/search"],
+  routes: [
+    "GET /v1/case/decisions",
+    "POST /v1/case/decisions/search",
+    "GET /v1/case/browse/calendar",
+    "GET /v1/case/browse/courts",
+    "GET /v1/case/decisions/latest",
+    "POST /v1/case/decisions/search/facets",
+  ],
   mcpTools: ["search_case_law"],
 } as const;
 

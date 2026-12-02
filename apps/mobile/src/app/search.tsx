@@ -4,12 +4,13 @@ import { Result } from "better-result";
 import { useRouter } from "expo-router";
 import { FlatList, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
+import { MatterIcon } from "@stll/ui/matter-icon";
 import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
@@ -416,6 +417,7 @@ const SearchResultRow = ({
   onPress: () => void;
   result: SearchResult;
 }) => {
+  const locale = useLocale();
   if (result.kind === "case-law") {
     return (
       <DecisionRow
@@ -448,6 +450,19 @@ const SearchResultRow = ({
         updatedAt: result.updatedAt,
       }}
       folder={null}
+      leadingIcon={
+        result.kind === "matter" ? (
+          <MatterIcon
+            locale={locale}
+            matter={{
+              id: result.workspaceId,
+              color: result.color,
+              name: result.title,
+            }}
+            size={18}
+          />
+        ) : undefined
+      }
       onPress={onPress}
     />
   );

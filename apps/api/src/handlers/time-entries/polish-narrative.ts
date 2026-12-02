@@ -1,10 +1,17 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { aiHandlerError } from "@/api/lib/ai-error";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerTextDeps,
+  generateCustomerText,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -65,122 +72,149 @@ const config = {
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
 } satisfies WorkspaceHandlerConfig;
 
-const polishTimeEntryNarrative = createSafeHandler(
-  config,
-  async function* ({
-    modelAdmission,
-    body,
-    request,
-    safeDb,
-    scopedDb,
-    session,
-    user,
-    workspaceId,
-  }) {
-    const narrative = body.narrative.trim();
-    const instruction = body.instruction.trim();
-    if (narrative.length === 0 || instruction.length === 0) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Narrative and rewrite instruction are required",
-        }),
-      );
-    }
-
-    const organizationId = session.activeOrganizationId;
-    const { orgAIConfig, managedAIResidency, promptCachingEnabled } =
-      yield* Result.await(
-        scopedDb(
-          async (tx) =>
-            await loadOrgAISettings(tx, { organizationId, userId: user.id }),
-        ),
-      );
-
-    yield* requireTanStackAIAvailableForTask({
-      dataClass: "customer",
-      configStatus: ORG_AI_CONFIG_STATUS.ok,
-      orgConfig: orgAIConfig,
-      task: "short-text",
-    });
-
-    const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-      dataClass: "customer",
-      usageMetering: {
-        actionType: "chat",
-        organizationId,
-        safeDb,
-        serviceTier: "standard",
-        userId: user.id,
-        workspaceId,
-      },
-      feature: "time_entries.polish_narrative",
-      modelTask: "short-text",
-      orgAIConfig,
-      modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-      properties: { organization_id: organizationId },
-      traceId: Bun.randomUUIDv7(),
-    });
-
-    const generation = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await generateTanStackTextForTask({
-            userId: user.id,
-            dataClass: "customer",
-            admission: configuredModelAdmission({ modelAdmission }),
-            abortSignal: request.signal,
-            deadlineMs: POLISH_TIMEOUT_MS,
-            analytics: aiAnalytics,
-            caching: resolveCaching({
-              promptCachingEnabled,
-              task: "short-text",
-              scopeKey: workspaceId,
-            }),
-            messages: [
-              {
-                role: "user",
-                content: buildPolishNarrativeMessage({
-                  instruction,
-                  narrative,
-                }),
-              },
-            ],
-            maxOutputTokens: MAX_OUTPUT_TOKENS,
-            finishPolicy: "require-complete",
-            organizationId,
-            orgAIConfig,
-            managedAIResidency,
-            task: "short-text",
-            serviceTier: "standard",
-            system: TIME_NARRATIVE_SYSTEM_PROMPT,
-            systemPromptOrigin: "server-built",
-            tenantWorkspaceIds: [workspaceId],
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps` and answers from the cloud with
+ * `generateTanStackTextForTask`; a proof passes a fake computer and a cloud
+ * it counts.
+ */
+export const createPolishTimeEntryNarrative = (
+  completionDeps: (
+    safeDb: SafeDb,
+  ) => CustomerCompletionDeps &
+    Partial<Pick<CustomerTextDeps, "generateText">> = customerCompletionDeps,
+) =>
+  createSafeHandler(
+    config,
+    async function* ({
+      modelAdmission,
+      body,
+      request,
+      safeDb,
+      scopedDb,
+      session,
+      user,
+      workspaceId,
+    }) {
+      const narrative = body.narrative.trim();
+      const instruction = body.instruction.trim();
+      if (narrative.length === 0 || instruction.length === 0) {
+        return Result.err(
+          new HandlerError({
+            status: 400,
+            code: "time_entry_narrative_input_required",
+            message: "Narrative and rewrite instruction are required",
           }),
-        catch: (cause) => {
-          aiAnalytics.captureError(cause);
-          return aiHandlerError(cause, {
-            status: 502,
-            message: "Time narrative rewrite failed",
-          });
+        );
+      }
+
+      const organizationId = session.activeOrganizationId;
+      const { orgAIConfig, managedAIResidency, promptCachingEnabled } =
+        yield* Result.await(
+          scopedDb(
+            async (tx) =>
+              await loadOrgAISettings(tx, { organizationId, userId: user.id }),
+          ),
+        );
+
+      yield* requireTanStackAIAvailableForTask({
+        dataClass: "customer",
+        configStatus: ORG_AI_CONFIG_STATUS.ok,
+        orgConfig: orgAIConfig,
+        task: "short-text",
+      });
+
+      const aiAnalytics = createTanStackAIAnalyticsCallbacks({
+        dataClass: "customer",
+        usageMetering: {
+          actionType: "chat",
+          organizationId,
+          safeDb,
+          serviceTier: "standard",
+          userId: user.id,
+          workspaceId,
         },
-      }),
-    );
+        feature: "time_entries.polish_narrative",
+        modelTask: "short-text",
+        orgAIConfig,
+        modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+        properties: { organization_id: organizationId },
+        traceId: Bun.randomUUIDv7(),
+      });
 
-    const polished = generation.trim();
-
-    if (polished.length === 0 || polished.length > MAX_NARRATIVE_LENGTH) {
-      return Result.err(
-        new HandlerError({
-          status: 502,
-          code: "internal_error",
-          message: "AI returned an invalid time narrative",
+      const generation = yield* Result.await(
+        Result.tryPromise({
+          try: async () =>
+            await generateCustomerText(
+              {
+                userId: user.id,
+                dataClass: "customer",
+                admission: configuredModelAdmission({ modelAdmission }),
+                abortSignal: request.signal,
+                deadlineMs: POLISH_TIMEOUT_MS,
+                analytics: aiAnalytics,
+                caching: resolveCaching({
+                  promptCachingEnabled,
+                  task: "short-text",
+                  scopeKey: workspaceId,
+                }),
+                messages: [
+                  {
+                    role: "user",
+                    content: buildPolishNarrativeMessage({
+                      instruction,
+                      narrative,
+                    }),
+                  },
+                ],
+                maxOutputTokens: MAX_OUTPUT_TOKENS,
+                finishPolicy: "require-complete",
+                organizationId,
+                orgAIConfig,
+                managedAIResidency,
+                task: "short-text",
+                serviceTier: "standard",
+                system: TIME_NARRATIVE_SYSTEM_PROMPT,
+                systemPromptOrigin: "server-built",
+                tenantWorkspaceIds: [workspaceId],
+              },
+              {
+                generateText: async (cloud) =>
+                  await generateTanStackTextForTask(cloud),
+                ...completionDeps(safeDb),
+              },
+            ),
+          catch: (cause) => {
+            aiAnalytics.captureError(cause);
+            return aiHandlerError(cause, {
+              status: 502,
+              message: "Time narrative rewrite failed",
+            });
+          },
         }),
       );
-    }
 
-    return Result.ok({ narrative: polished });
-  },
-);
+      const polished = generation.text.trim();
 
-export default polishTimeEntryNarrative;
+      if (polished.length === 0 || polished.length > MAX_NARRATIVE_LENGTH) {
+        return Result.err(
+          new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message: "AI returned an invalid time narrative",
+          }),
+        );
+      }
+
+      const { execution } = generation;
+      return Result.ok({
+        narrative: polished,
+        ranOn:
+          execution.target === "desktop"
+            ? { target: "desktop" as const, harness: execution.harness }
+            : { target: "cloud" as const },
+      });
+    },
+  );
+
+export default createPolishTimeEntryNarrative();

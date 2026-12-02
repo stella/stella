@@ -10,6 +10,7 @@ import {
 } from "@/api/lib/legal-search/expansion";
 import { isSearchIndexUnavailable } from "@/api/lib/legal-search/search-index-unavailable";
 import { readSanctionsFreshness } from "@/api/lib/lists/sanctions/freshness";
+import { caseLawCalendarCountsInvariant } from "@/api/lib/observability/data-invariants/case-law-calendar";
 import {
   type CaseLawCanaryAnswer,
   caseLawSearchCanariesInvariant,
@@ -100,6 +101,10 @@ export const productionDataInvariants = (
     [DATA_INVARIANT_ID.caseLawSearchCanaries]: caseLawSearchCanariesInvariant({
       canaries: env.DATA_INVARIANT_CASE_LAW_CANARIES,
       search: searchCaseLawCanary,
+    }),
+    // The owner's connection: the census compares withheld sources too.
+    [DATA_INVARIANT_ID.caseLawCalendarCounts]: caseLawCalendarCountsInvariant({
+      db: schedulerDb,
     }),
     [DATA_INVARIANT_ID.queryExpansionDictionaries]:
       queryExpansionDictionariesInvariant({

@@ -224,3 +224,23 @@ describe("migration triggers in the test database", () => {
     );
   });
 });
+
+test("the stored name projection preserves empty task names", async () => {
+  const migration = readFileSync(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261201195700_task_display_name",
+      "migration.sql",
+    ),
+    "utf-8",
+  );
+  await client.exec(migration);
+  const { rows } = await client.query<{
+    unnamedTask: string;
+    namedTask: string;
+  }>(`
+    SELECT stella_entity_display_name('', 'task', NULL, NULL) AS "unnamedTask",
+           stella_entity_display_name('Prepare filing', 'task', NULL, NULL) AS "namedTask"
+  `);
+  expect(rows).toEqual([{ unnamedTask: "", namedTask: "Prepare filing" }]);
+});

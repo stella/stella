@@ -301,7 +301,7 @@ export type BuildKanbanAssigneeMatrixParams = {
   /** The assignee sub-group, already resolved dynamically over `rows`. */
   assigneeSubgroup: WorkspaceKanbanGrouping;
   rows: readonly WorkspaceEntity[];
-  uncategorizedLabel: string;
+  uncategorizedLabel: (propertyId: string) => string;
 };
 
 /**
@@ -331,25 +331,27 @@ export const buildKanbanAssigneeMatrix = ({
   rows,
   uncategorizedLabel,
 }: BuildKanbanAssigneeMatrixParams): KanbanBoardMatrix<WorkspaceEntity> => {
-  if (!isKanbanGroupingRenderable(group)) {
+  if (group.type === "none" || !isKanbanGroupingRenderable(group)) {
     return { cells: [], columns: [], lanes: [], rows: [] };
   }
 
   const columnGroups = getKanbanGroups(
     resolveKanbanGroupOptions(group),
-    uncategorizedLabel,
+    uncategorizedLabel(group.propertyId),
   );
   const columns: KanbanBoardColumn[] = columnGroups.map((columnGroup) => ({
     group: columnGroup,
     type: "group",
   }));
 
-  const laneGroups = isKanbanGroupingRenderable(assigneeSubgroup)
-    ? getKanbanGroups(
-        resolveKanbanGroupOptions(assigneeSubgroup),
-        uncategorizedLabel,
-      )
-    : [];
+  const laneGroups =
+    assigneeSubgroup.type !== "none" &&
+    isKanbanGroupingRenderable(assigneeSubgroup)
+      ? getKanbanGroups(
+          resolveKanbanGroupOptions(assigneeSubgroup),
+          uncategorizedLabel(assigneeSubgroup.propertyId),
+        )
+      : [];
   const lanes: KanbanBoardLane[] = laneGroups.map((laneGroup) => ({
     group: laneGroup,
     type: "group",

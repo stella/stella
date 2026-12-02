@@ -18,6 +18,7 @@ import type { ChatWorkspaceAccess } from "@/api/handlers/chat/chat-scope";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import { revisionParams } from "@/api/handlers/chat/messages/revisions/accept";
 import { serializeRevisionSnapshot } from "@/api/handlers/chat/messages/revisions/serialize-revision-snapshot";
+import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -47,7 +48,7 @@ const config = {
     reason: "Returns answer snapshots rather than stored-file grants.",
   },
   description:
-    "Read retained versions of an assistant answer in your chat thread, newest first. Each item contains the replaced content, accepted edit, beforeText and afterText for that change, and actorName when the author is still an organization member. The current answer is returned by chat.messages.list. Use nextCursor to read earlier versions.",
+    "Read retained versions of an assistant answer in a chat thread you own or that is shared with you, newest first. Each item contains the replaced content, accepted edit, beforeText and afterText for that change, and actorName when the author is still an organization member. The current answer is returned by chat.messages.list. Use nextCursor to read earlier versions.",
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -166,8 +167,7 @@ export const readChatMessageRevisionsOnTx = async ({
         and(
           eq(chatMessages.id, messageId),
           eq(chatThreads.id, threadId),
-          eq(chatThreads.userId, userId),
-          eq(chatThreads.organizationId, organizationId),
+          readableChatThreadPredicate({ organizationId, userId }),
         ),
       )
       .limit(1)

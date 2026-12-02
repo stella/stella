@@ -199,7 +199,7 @@ const FilingPanel = ({
         <List>
           <ListItem className="px-3">
             <ListItemMedia>
-              <MatterIcon matter={{ color: null, id: shown.id }} />
+              <MatterIcon matter={shown} />
             </ListItemMedia>
             <MatterText
               isSuggested={targetIsSuggestion && pending === null}
@@ -307,7 +307,7 @@ const MatterPicker = ({
             }
           >
             <ListItemMedia>
-              <MatterIcon matter={{ color: null, id: workspace.id }} />
+              <MatterIcon matter={workspace} />
             </ListItemMedia>
             <MatterText isSuggested={false} t={t} workspace={workspace} />
           </ListItem>

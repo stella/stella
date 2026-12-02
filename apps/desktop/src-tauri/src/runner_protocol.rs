@@ -147,6 +147,7 @@ wire_values!(HarnessCapability {
   Steer => "steer",
   Fork => "fork",
   Completion => "completion",
+  CompletionAttachments => "completion_attachments",
 });
 
 wire_values!(RejectReason {
@@ -594,6 +595,10 @@ pub(crate) struct CompletionRunStart {
   pub(crate) reasoning_effort: Option<ReasoningEffort>,
   pub(crate) instructions: String,
   pub(crate) messages: Vec<JsonObject>,
+  /// Images and PDFs the model reads with the messages; sent only to a
+  /// harness that reports `completion_attachments`.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub(crate) attachments: Vec<RunAttachment>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) output_schema: Option<JsonObject>,
   pub(crate) policy: CompletionPolicy,

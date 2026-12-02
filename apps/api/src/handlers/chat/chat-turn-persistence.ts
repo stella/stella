@@ -900,10 +900,17 @@ const readChatTurnOnTx = async ({
   threadId,
   turnId,
   tx,
+  ownerUserId,
 }: {
   threadId: SafeId<"chatThread">;
   turnId: SafeId<"chatTurn">;
   tx: Transaction;
+  /**
+   * Read the turn only when it is this member's own. Turn rows are readable
+   * to the readers of a shared thread; a read outside the thread lock (which
+   * only the owner can take) that leads to acting on the turn names its owner.
+   */
+  ownerUserId?: SafeId<"user">;
 }) =>
   (
     await tx
@@ -924,7 +931,15 @@ const readChatTurnOnTx = async ({
         userMessageId: chatTurns.userMessageId,
       })
       .from(chatTurns)
-      .where(and(eq(chatTurns.id, turnId), eq(chatTurns.threadId, threadId)))
+      .where(
+        and(
+          eq(chatTurns.id, turnId),
+          eq(chatTurns.threadId, threadId),
+          ownerUserId === undefined
+            ? undefined
+            : eq(chatTurns.userId, ownerUserId),
+        ),
+      )
       .limit(1)
   ).at(0);
 
@@ -1229,18 +1244,29 @@ export const stopChatTurnOnTx = async ({
       });
 };
 
-/** The turn as it stands, for a stop request reporting after its owner. */
+/**
+ * The caller's own turn as it stands, for a request that acts on it (stop,
+ * steer, answer). A turn of a thread merely shared with the caller is
+ * readable to them but not theirs to act on, so it reads as absent.
+ */
 export const readChatTurnView = async ({
   safeDb,
   threadId,
   turnId,
+  userId,
 }: {
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
   turnId: SafeId<"chatTurn">;
+  userId: SafeId<"user">;
 }): Promise<Result<ChatTurnView | null, SafeDbError>> =>
   await safeDb(async (tx) => {
-    const row = await readChatTurnOnTx({ threadId, turnId, tx });
+    const row = await readChatTurnOnTx({
+      threadId,
+      turnId,
+      tx,
+      ownerUserId: userId,
+    });
     return row === undefined ? null : chatTurnViewOf(chatTurnStateFromRow(row));
   });
 

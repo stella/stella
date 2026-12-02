@@ -3,6 +3,7 @@ import {
   type ENTITY_VIEW_COLUMNS,
   ENTITY_VIEW_GROUP,
 } from "@stll/api-contract/entity-views";
+import type { ConditionNode } from "@stll/conditions";
 
 import type { PendingTextKey } from "@/components/pending-text";
 import type { ViewLayout, WorkspaceView } from "@/lib/types";
@@ -33,20 +34,26 @@ export const DEFAULT_ENTITY_VIEW_ID = "default:kanban";
 export const isUnsavedViewId = (id: string) =>
   id.startsWith("default:") || id.startsWith("draft:");
 
-export const defaultEntityViews = (labels: {
-  table: string;
-  kanban: string;
-}): WorkspaceView[] => {
+const DEFAULT_ENTITY_VIEW_KIND_FILTER = {
+  type: "predicate",
+  operand: { type: "kind" },
+  op: "in",
+  value: ["task"],
+} satisfies ConditionNode;
+
+/** The baseline agenda scope already implied by the inbox view. */
+export const isDefaultEntityViewFilter = (node: ConditionNode) =>
+  node.type === "predicate" &&
+  node.operand.type === DEFAULT_ENTITY_VIEW_KIND_FILTER.operand.type &&
+  node.op === DEFAULT_ENTITY_VIEW_KIND_FILTER.op &&
+  Array.isArray(node.value) &&
+  node.value.length === DEFAULT_ENTITY_VIEW_KIND_FILTER.value.length &&
+  node.value.at(0) === DEFAULT_ENTITY_VIEW_KIND_FILTER.value.at(0);
+
+export const defaultEntityViews = (): WorkspaceView[] => {
   const base = {
     version: 1 as const,
-    filters: [
-      {
-        type: "predicate" as const,
-        operand: { type: "kind" as const },
-        op: "in" as const,
-        value: ["task"],
-      },
-    ],
+    filters: [DEFAULT_ENTITY_VIEW_KIND_FILTER],
     // Soonest due first: overdue work leads, undated rows trail.
     sorts: [
       {
@@ -61,7 +68,7 @@ export const defaultEntityViews = (labels: {
     {
       version: 1,
       id: DEFAULT_ENTITY_VIEW_ID,
-      name: labels.kanban,
+      name: "",
       position: 0,
       createdAt: "",
       layout: {
@@ -74,7 +81,7 @@ export const defaultEntityViews = (labels: {
     {
       version: 1,
       id: "default:table",
-      name: labels.table,
+      name: "",
       position: 1,
       createdAt: "",
       layout: { ...base, type: "table", columnOrder: [], columnPinning: [] },

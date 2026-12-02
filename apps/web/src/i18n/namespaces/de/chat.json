@@ -39,6 +39,7 @@
       "seatRequired": "Bitten Sie eine Organisationsadministration, Ihnen einen Platz zuzuweisen.",
       "title": "KI-Anbieter verbinden"
     },
+    "ranOnYourComputer": "Auf Ihrem Computer ausgeführt · {harness}",
     "refinePlaceholder": "Wie soll die KI den Wortlaut anpassen?",
     "rewriteDisabled": "Warten Sie, bis der Text bearbeitet werden kann.",
     "rewriteDraftChanged": "Der Entwurf wurde geändert, daher wurde die Überarbeitung nicht angewendet.",
@@ -530,7 +531,9 @@
       "stateUnsupported": "Diese Version wird nicht unterstützt",
       "waitingForComputer": "Warten, bis sich Ihr Computer wieder verbindet…",
       "waitingForPickup": "Warten, bis Ihr Computer diese Antwort übernimmt…",
-      "waitingSentAt": "Gesendet um {time}"
+      "waitingSentAt": "Gesendet um {time}",
+      "stateOrganizationOff": "Von Ihrer Organisation deaktiviert",
+      "refusalOrganizationOff": "Ihre Organisation erlaubt nicht, dass KI auf den Computern der Mitglieder läuft."
     },
     "localRunQuestion": {
       "chooseSeveral": "Alles Zutreffende auswählen",
@@ -748,6 +751,7 @@
       "hintCheck": "Prüfen Sie es in stella desktop",
       "hintInstall": "Installieren Sie es in stella desktop",
       "hintOffline": "Öffnen Sie stella desktop auf Ihrem Computer",
+      "hintOrganizationOff": "Ihre Organisation erlaubt keine KI auf den Computern der Mitglieder",
       "hintSignIn": "Melden Sie sich in stella desktop an",
       "hintUpdate": "Aktualisieren Sie es in stella desktop",
       "localFolderPlace": "Ihr Computer, {harness}, {folder}",
@@ -816,6 +820,7 @@
     "sourcePlaceholder": "Chat über {title}",
     "sourcePlaceholderAction": "Chat über",
     "sources": "Quellen:",
+    "steerPrompt": "An den Agenten senden, während er arbeitet",
     "steerRefused": {
       "cannotSteer": "Dieser Agent nimmt während der Arbeit keine Nachrichten an.",
       "noRun": "Der Agent läuft gerade nicht auf Ihrem Computer.",

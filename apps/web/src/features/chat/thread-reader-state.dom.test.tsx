@@ -40,6 +40,7 @@ const THREAD_ID = toChatThreadId("00000000-0000-7000-8000-0000000000c1");
 const threadRef = { scope: "global", threadId: THREAD_ID } as const;
 
 const slice = (readState: ThreadSlice["readState"]): ThreadSlice => ({
+  access: { type: "owner" as const, sharing: "private" as const },
   context: { fileCount: 0, files: [], matterCount: 0, matters: [] },
   createdAt: "2026-10-11T09:00:00.000Z",
   decision: null,

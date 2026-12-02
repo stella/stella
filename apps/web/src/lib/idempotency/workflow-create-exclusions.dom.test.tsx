@@ -119,6 +119,7 @@ test("calendar keys its task create for replay and writes the custom date field 
   expect(requests.at(0)?.headers.get("Idempotency-Key")).toEqual(
     expect.any(String),
   );
+  expect(await requests.at(0)?.json()).toMatchObject({ name: "" });
   expect(requests.at(1)?.headers.get("Idempotency-Key")).toBeNull();
   expect(await requests.at(1)?.json()).toMatchObject({
     entityId,

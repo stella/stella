@@ -71,7 +71,7 @@ describe("kanban board matrix", () => {
       resolveGroupValue: valueFor,
       rows: [{ id: "one", owner: "ada", status: "open" }],
       subgroup,
-      uncategorizedLabel: "No value",
+      uncategorizedLabel: () => "No value",
     });
 
     expect(matrix).toEqual({ cells: [], columns: [], lanes: [], rows: [] });
@@ -86,7 +86,7 @@ describe("kanban board matrix", () => {
         { id: "two", owner: "lin", status: "done" },
       ],
       subgroup: nonRenderableBuiltIn,
-      uncategorizedLabel: "No value",
+      uncategorizedLabel: () => "No value",
     });
 
     expect(matrix.lanes).toEqual([{ type: "none" }]);
@@ -103,6 +103,25 @@ describe("kanban board matrix", () => {
     ]);
   });
 
+  test("labels the null column and null lane from their respective properties", () => {
+    const matrix = buildKanbanBoardMatrix({
+      group,
+      subgroup,
+      rows: [{ id: "one", owner: null, status: null }],
+      resolveGroupValue: valueFor,
+      uncategorizedLabel: (propertyId) => `Missing ${propertyId}`,
+    });
+    const occupiedCell = matrix.cells.find((cell) => cell.rows.length === 1);
+
+    expect(occupiedCell?.coordinate).toEqual({
+      column: {
+        type: "group",
+        group: { value: null, label: "Missing _status" },
+      },
+      lane: { type: "group", group: { value: null, label: "Missing owner" } },
+    });
+  });
+
   test("orders a lane's cells by the visible column order", () => {
     const matrix = buildKanbanBoardMatrix({
       group,
@@ -112,7 +131,7 @@ describe("kanban board matrix", () => {
         { id: "two", owner: "ada", status: "done" },
       ],
       subgroup,
-      uncategorizedLabel: "No value",
+      uncategorizedLabel: () => "No value",
     });
     const adaCells = matrix.cells.filter(
       (cell) =>
@@ -139,7 +158,7 @@ describe("kanban board matrix", () => {
       resolveGroupValue: valueFor,
       rows,
       subgroup,
-      uncategorizedLabel: "No value",
+      uncategorizedLabel: () => "No value",
     });
 
     expect(matrix.columns.map(columnValue)).toEqual(["open", "done", null]);
@@ -163,7 +182,7 @@ describe("kanban board matrix", () => {
       resolveGroupValue: valueFor,
       rows: [{ id: "one", owner: "unassigned", status: "unassigned" }],
       subgroup,
-      uncategorizedLabel: "No value",
+      uncategorizedLabel: () => "No value",
     });
 
     expect(matrix.columns.map(columnValue)).toEqual(["unassigned", null]);
@@ -186,7 +205,7 @@ describe("kanban board matrix", () => {
       resolveGroupValue: valueFor,
       rows: [{ id: "one", owner: "ada", status: "open" }],
       subgroup,
-      uncategorizedLabel: "No value",
+      uncategorizedLabel: () => "No value",
     });
     const source = matrix.cells.find(
       (cell) =>
@@ -235,7 +254,7 @@ describe("kanban board matrix", () => {
       resolveGroupValue: valueFor,
       rows: [{ id: "one", owner: "ada", status: "open" }],
       subgroup,
-      uncategorizedLabel: "No value",
+      uncategorizedLabel: () => "No value",
     });
     const destination = matrix.columns.at(-1);
     if (destination === undefined) {
@@ -288,7 +307,7 @@ describe("kanban board matrix", () => {
         resolveGroupValue: valueFor,
         rows: [],
         subgroup,
-        uncategorizedLabel: "No value",
+        uncategorizedLabel: () => "No value",
       }),
     ).toThrow("Duplicate Kanban board column identity");
   });

@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { chatThreads, docxSuggestions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -43,7 +43,7 @@ const createDocxSuggestions = createSafeHandler(
     params: workspaceParams({ entityId: resourceIdSchema("entity") }),
     body: tCreateDocxSuggestionsBody,
   },
-  async function* ({ workspaceId, params, body, safeDb }) {
+  async function* ({ workspaceId, params, body, safeDb, user }) {
     // Validate every op against folio's contract before persisting. This
     // endpoint is directly reachable by any `entity:update` caller, so an
     // unvalidated `opPayload` (null, a primitive, or a malformed op such as
@@ -82,7 +82,15 @@ const createDocxSuggestions = createSafeHandler(
               dataWorkspaceIds: chatThreads.dataWorkspaceIds,
             })
             .from(chatThreads)
-            .where(eq(chatThreads.id, originThreadId))
+            // Only the thread's owner runs its turns, so only their own
+            // thread can be a suggestion's origin; a thread merely shared
+            // with the caller is readable but is not theirs to cite.
+            .where(
+              and(
+                eq(chatThreads.id, originThreadId),
+                eq(chatThreads.userId, user.id),
+              ),
+            )
             .limit(1),
         ),
       );

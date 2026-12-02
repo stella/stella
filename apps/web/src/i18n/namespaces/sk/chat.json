@@ -39,6 +39,7 @@
       "seatRequired": "Požiadajte správcu organizácie, aby vám priradil licenciu.",
       "title": "Pripojiť poskytovateľa AI"
     },
+    "ranOnYourComputer": "Spustené na vašom počítači · {harness}",
     "refinePlaceholder": "Ako má AI upraviť znenie?",
     "rewriteDisabled": "Počkajte, kým bude možné text upraviť.",
     "rewriteDraftChanged": "Text sa zmenil, takže úprava nebola použitá.",
@@ -530,7 +531,9 @@
       "stateUnsupported": "Táto verzia nie je podporovaná",
       "waitingForComputer": "Čaká sa, kým sa váš počítač znova pripojí…",
       "waitingForPickup": "Čaká sa, kým túto odpoveď prevezme váš počítač…",
-      "waitingSentAt": "Odoslané o {time}"
+      "waitingSentAt": "Odoslané o {time}",
+      "stateOrganizationOff": "Vypnuté vašou organizáciou",
+      "refusalOrganizationOff": "Vaša organizácia nepovoľuje spúšťať AI na počítačoch členov."
     },
     "localRunQuestion": {
       "chooseSeveral": "Vyberte všetko, čo platí",
@@ -748,6 +751,7 @@
       "hintCheck": "Skontrolujte ho v stella desktop",
       "hintInstall": "Nainštalujte ho v stella desktop",
       "hintOffline": "Otvorte stella desktop vo svojom počítači",
+      "hintOrganizationOff": "Vaša organizácia nepovoľuje AI na počítačoch členov",
       "hintSignIn": "Prihláste sa v stella desktop",
       "hintUpdate": "Aktualizujte ho v stella desktop",
       "localFolderPlace": "Váš počítač, {harness}, {folder}",
@@ -816,6 +820,7 @@
     "sourcePlaceholder": "Chatovať o {title}",
     "sourcePlaceholderAction": "Chatovať o",
     "sources": "Zdroje:",
+    "steerPrompt": "Poslať agentovi počas práce",
     "steerRefused": {
       "cannotSteer": "Tento agent počas práce neprijíma správy.",
       "noRun": "Agent teraz na vašom počítači nebeží.",
@@ -885,8 +890,8 @@
       "add_comment": "Pridávanie komentára",
       "add_matter_member": "Pridať člena spisu",
       "apply-active-docx-edits": "Príprava úprav dokumentu",
-      "ares_lookup_company": "Vyhľadávanie záznamov o firme",
-      "ares_search_companies": "Vyhľadávanie záznamov o firmách",
+      "ares_lookup_company": "Vyhľadávanie záznamov o subjekte",
+      "ares_search_companies": "Vyhľadávanie záznamov o subjektoch",
       "ask-user": "Žiadosť o upresnenie",
       "boe_find_related_laws": "Súvisiace normy BOE",
       "boe_get_law": "Načítanie normy BOE",

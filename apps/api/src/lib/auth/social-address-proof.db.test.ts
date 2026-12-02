@@ -2,6 +2,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
@@ -189,7 +190,7 @@ const sendCode = async (auth: Auth, email: string, type: string) => {
   );
   expect(sent.status).toBe(200);
   const otp = readDevOtp(email);
-  expect(otp).toMatch(/^\d{6}$/u);
+  expect(otp).toMatch(new RegExp(`^\\d{${AUTH_EMAIL_CODE_LENGTH}}$`, "u"));
   return otp ?? "";
 };
 

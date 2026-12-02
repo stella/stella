@@ -1,44 +1,57 @@
 import type { ReactNode } from "react";
 
-import { TableIcon } from "@stll/ui/icons";
+import { OrientationGate } from "@stll/ui/orientation-gate";
+import type { OrientationGateFit } from "@stll/ui/orientation-gate";
 
 import { PendingText } from "@/components/pending-text";
+import { MOBILE_TABLE_ORIENTATION_GATE_TEXT } from "@/components/workspaces/table/mobile-table-orientation-gate.pending";
+import {
+  usePortraitRevealed,
+  usePortraitRevealStore,
+} from "@/lib/workspaces/portrait-reveal-store";
+import type { PortraitRevealRef } from "@/lib/workspaces/portrait-reveal-store";
 
-/**
- * The gate is for a phone held upright, not for a narrow window: it needs the
- * coarse pointer as well as the portrait viewport, so a desktop browser docked
- * to the side of a screen keeps its table. Its words go through
- * `PendingText`, so a table's loading view draws the same gate.
- */
 type MobileTableOrientationGateProps = {
+  /**
+   * The table the reader's "show anyway" belongs to (a saved view, a results
+   * table). Every gate drawn for it, its loading view's face included, shares
+   * the choice.
+   */
+  view: PortraitRevealRef;
+  /** The area the prompt fills: see `OrientationGate`. */
+  fit?: OrientationGateFit | undefined;
   children: ReactNode;
 };
 
+/**
+ * A loaded table on a phone held upright: a prompt to turn the phone
+ * sideways, with a way to see the table upright anyway. The reader's choice
+ * lives in the portrait reveal store: it holds until the page reloads and
+ * goes with the view. A loading view draws `MobileTableOrientationGateFace`
+ * (./mobile-table-orientation-gate.pending.tsx), which reads the same choice.
+ * When and how the gate shows is `OrientationGate`'s.
+ */
 export const MobileTableOrientationGate = ({
+  view,
+  fit,
   children,
-}: MobileTableOrientationGateProps) => (
-  <>
-    <div className="bg-background hidden min-h-64 flex-1 flex-col items-center justify-center gap-3 px-6 text-center max-md:portrait:pointer-coarse:flex">
-      <div className="bg-muted text-muted-foreground flex size-11 items-center justify-center rounded-lg">
-        <TableIcon className="size-5" />
-      </div>
-      <div className="max-w-72 space-y-1">
-        <h2 className="text-sm font-medium">
-          <PendingText
-            barClassName="w-40"
-            id="workspaces.table.portraitTitle"
-          />
-        </h2>
-        <p className="text-muted-foreground text-sm">
-          <PendingText
-            barClassName="w-56"
-            id="workspaces.table.portraitDescription"
-          />
-        </p>
-      </div>
-    </div>
-    <div className="contents max-md:portrait:pointer-coarse:hidden">
+}: MobileTableOrientationGateProps) => {
+  const revealed = usePortraitRevealed(view);
+  const reveal = usePortraitRevealStore((state) => state.reveal);
+
+  return (
+    <OrientationGate
+      {...MOBILE_TABLE_ORIENTATION_GATE_TEXT}
+      contentLabel={
+        <PendingText barClassName="w-12" id="workspaces.views.layouts.table" />
+      }
+      fit={fit}
+      onReveal={() => {
+        reveal(view);
+      }}
+      revealed={revealed}
+    >
       {children}
-    </div>
-  </>
-);
+    </OrientationGate>
+  );
+};

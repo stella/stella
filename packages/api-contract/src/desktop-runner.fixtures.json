@@ -106,7 +106,8 @@
       "image_input",
       "steer",
       "fork",
-      "completion"
+      "completion",
+      "completion_attachments"
     ],
     "harnessUnavailableReasons": [
       "harness_failed",
@@ -234,7 +235,8 @@
               "image_input",
               "steer",
               "fork",
-              "completion"
+              "completion",
+              "completion_attachments"
             ],
             "approvalModes": ["ask", "auto", "full_auto"],
             "models": [
@@ -746,6 +748,48 @@
           {
             "role": "user",
             "content": "Name the parties to the lease of the office at Vinohradská 1754/12 and the day it was signed."
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "parties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "signedOn": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["parties", "signedOn"],
+          "additionalProperties": false
+        },
+        "policy": {
+          "network": "closed",
+          "fs": "none"
+        }
+      },
+      {
+        "type": "run.start",
+        "kind": "completion",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000005",
+        "harness": "claude-code",
+        "harnessVersion": "2.1.0",
+        "model": "model-large",
+        "reasoningEffort": "low",
+        "instructions": "Answer with the JSON the schema describes and nothing else.",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Name the parties to the lease of the office at Vinohradská 1754/12 and the day it was signed."
+          }
+        ],
+        "attachments": [
+          {
+            "path": "attachments/0192f3a0-6b1c-7d2e-8f30-0000000000f2/nájemní smlouva.pdf",
+            "url": "https://files.example.test/signed-lease"
           }
         ],
         "outputSchema": {

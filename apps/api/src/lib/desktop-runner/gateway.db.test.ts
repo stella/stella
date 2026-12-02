@@ -8569,6 +8569,52 @@ describe("completion runs", () => {
     await desktop.close();
   });
 
+  test("files go only to a harness that takes them, each sent with a link signed for it and never its key", async () => {
+    const path =
+      "attachments/0192f3a0-6b1c-7d2e-8f30-0000000000f2/najemni-smlouva.pdf";
+    const withFiles = (desktopId: string) => ({
+      ...completionInput(desktopId),
+      attachments: [
+        {
+          path,
+          fileId: "0192f3a0-6b1c-7d2e-8f30-0000000000f2",
+          fileName: "najemni-smlouva.pdf",
+          s3Key: "org/lease.pdf",
+        },
+      ],
+    });
+    const plainId = Bun.randomUUIDv7();
+    const plain = await openDesktop(instance, plainId);
+    await plain.hello([], DESKTOP_RUNNER_PROTOCOL.current, COMPLETING);
+    expect(
+      (await control.startCompletionRun(withFiles(plainId))).unwrap(),
+    ).toMatchObject({ type: "harness_unavailable" });
+    await plain.close();
+
+    const desktopId = Bun.randomUUIDv7();
+    const desktop = await openDesktop(instance, desktopId);
+    await desktop.hello([], DESKTOP_RUNNER_PROTOCOL.current, [
+      ...COMPLETING,
+      "completion_attachments",
+    ]);
+    const outcome = (
+      await control.startCompletionRun(withFiles(desktopId))
+    ).unwrap();
+    const runId =
+      outcome.type === "assigned"
+        ? outcome.runId
+        : panic(`the completion was not assigned: ${outcome.type}`);
+    const start = await desktop.receive("run.start", ofRun(runId));
+    expect(start).toMatchObject({
+      kind: "completion",
+      attachments: [
+        { path, url: "https://files.example.test/org/lease.pdf?signed" },
+      ],
+    });
+    expect(JSON.stringify(start)).not.toContain("s3Key");
+    await desktop.close();
+  });
+
   test("a computer on the protocol before completion runs is neither routed one nor sent one it was given", async () => {
     const olderId = Bun.randomUUIDv7();
     const older = await openDesktop(instance, olderId);
@@ -8649,5 +8695,22 @@ describe("completion runs", () => {
     expect(await runState(runId)).toBeNull();
     expect(await storedSeqs(runId)).toEqual([]);
     await desktop.close();
+  });
+
+  test("concurrent completion assignments cannot exceed the member's capacity", async () => {
+    const desktopId = Bun.randomUUIDv7();
+    await insertReadyRunner(desktopId, COMPLETING);
+    const outcomes = await Promise.all(
+      Array.from({ length: 4 }, async () =>
+        (await control.startCompletionRun(completionInput(desktopId))).unwrap(),
+      ),
+    );
+    expect(outcomes.map(({ type }) => type).toSorted()).toEqual([
+      "assigned",
+      "assigned",
+      "assigned",
+      "completion_busy",
+    ]);
+    await retireRunner(desktopId);
   });
 });

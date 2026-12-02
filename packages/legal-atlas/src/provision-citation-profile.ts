@@ -1,8 +1,17 @@
+import { panic } from "better-result";
+import * as v from "valibot";
+
+import {
+  CASE_LAW_JURISDICTIONS,
+  type CaseLawJurisdiction,
+} from "@stll/api-contract/case-law-jurisdictions";
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
-import type {
-  ListedAnchorScheme,
-  StatuteAnchorLevel,
+import {
+  type ListedAnchorScheme,
+  type StatuteAnchorLevel,
+  statuteSectionDesignatorOf,
 } from "@stll/legal-ast/statute-anchor-scheme";
+import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
 
 /**
  * A jurisdiction profile: what a citation reader needs to know about a legal
@@ -19,27 +28,30 @@ import type {
  */
 
 /** Which top-level unit a number names. Acts use one or the other, not both. */
-export const SECTION_UNITS = [
+export const SECTION_UNITS = Object.freeze([
   "section",
   "article",
-] as const satisfies readonly StatuteAnchorLevel[];
+] as const) satisfies readonly StatuteAnchorLevel[];
 
 export type SectionUnit = (typeof SECTION_UNITS)[number];
 
 /**
- * Levels below the section, deepest last.
+ * Levels below the section, in the default nesting order (shallowest first).
  *
+ * `paragraph` is a numbered `§` inside an article (`art. 98 § 1` of a Polish
+ * code); a profile reads one only where its publisher's scheme names it.
  * `sentence` is recorded but never anchored: no publisher in scope gives a
  * sentence its own id, so a sentence anchor would be a link to nowhere. It is
  * still read, because dropping it would silently widen `§ 243c odst. 1 věty
  * první` into the whole subsection.
  */
-export const SUBDIVISION_LEVELS = [
+export const SUBDIVISION_LEVELS = Object.freeze([
+  "paragraph",
   "subsection",
   "letter",
   "point",
   "sentence",
-] as const;
+] as const);
 
 export type SubdivisionLevel = (typeof SUBDIVISION_LEVELS)[number];
 
@@ -47,11 +59,12 @@ export type SubdivisionLevel = (typeof SUBDIVISION_LEVELS)[number];
  * The subdivision levels a publisher anchor scheme actually addresses, each
  * one the scheme names a segment kind for.
  */
-export const ANCHORED_SUBDIVISION_LEVELS = [
+export const ANCHORED_SUBDIVISION_LEVELS = Object.freeze([
+  "paragraph",
   "subsection",
   "letter",
   "point",
-] as const satisfies readonly (SubdivisionLevel & StatuteAnchorLevel)[];
+] as const) satisfies readonly (SubdivisionLevel & StatuteAnchorLevel)[];
 
 /** An act's identity in a national collection. */
 export type WorkIdentifier = {
@@ -68,11 +81,123 @@ export const formatWorkIdentifier = ({
   collection,
 }: WorkIdentifier): string => `${String(number)}/${String(year)} ${collection}`;
 
-/** The jurisdictions this build can read. Corpus country codes (ISO alpha-3). */
-export const PROVISION_CITATION_JURISDICTIONS = ["CZE", "SVK"] as const;
+/**
+ * How far a jurisdiction's provision citations are read.
+ *
+ * - `no-profile`: no profile; nothing reads its provision citations.
+ * - `parses`: a profile exists and the extractor reads chains with it, but
+ *   no live reader (the case-law provision filter, corpus query mentions,
+ *   legislation names) and no writer consults it yet; `reason` says what it
+ *   waits for.
+ * - `admitted`: the live readers and the writers use the profile.
+ *
+ * Moving a jurisdiction to `admitted` is the launch decision for its
+ * provision citations, taken here and nowhere else.
+ */
+export type ProvisionCitationAdmission = {
+  /** The ISO day this jurisdiction's state was decided and written here. */
+  statedOn: string;
+} & (
+  | { state: "no-profile"; reason: string }
+  | { state: "parses"; reason: string }
+  | { state: "admitted" }
+);
 
-export type ProvisionCitationJurisdiction =
-  (typeof PROVISION_CITATION_JURISDICTIONS)[number];
+/**
+ * Every case-law jurisdiction's admission: the one place that says which
+ * jurisdictions have a profile and which of those the live readers and the
+ * writers consult. The jurisdiction lists and types below are derived from
+ * it, so no second list can disagree. Each entry is its own decision, with
+ * its own reason and day; no entry is shared between jurisdictions, so a
+ * new case-law jurisdiction does not compile until someone writes its state.
+ */
+export const PROVISION_CITATION_ADMISSION = {
+  AUT: {
+    state: "no-profile",
+    reason: "AUT: no provision citation profile has been written.",
+    statedOn: "2026-12-01",
+  },
+  BRA: {
+    state: "no-profile",
+    reason: "BRA: no provision citation profile has been written.",
+    statedOn: "2026-12-01",
+  },
+  CZE: { state: "admitted", statedOn: "2026-12-01" },
+  EU: {
+    state: "no-profile",
+    reason:
+      "EU: EU instruments are read by their own grammar (eu-provision-citations), not a national profile.",
+    statedOn: "2026-12-01",
+  },
+  GBR: {
+    state: "no-profile",
+    reason: "GBR: no provision citation profile has been written.",
+    statedOn: "2026-12-01",
+  },
+  HUN: {
+    state: "no-profile",
+    reason:
+      "HUN: the profile is being written; it enters as parses with its own change.",
+    statedOn: "2026-12-01",
+  },
+  POL: {
+    state: "no-profile",
+    reason:
+      "POL: the profile is being written; it enters as parses with its own change.",
+    statedOn: "2026-12-01",
+  },
+  SVK: { state: "admitted", statedOn: "2026-12-01" },
+  USA: {
+    state: "no-profile",
+    reason:
+      "USA: statutes are cited through the read-time US Code grammar; no national profile.",
+    statedOn: "2026-12-01",
+  },
+} as const satisfies Record<CaseLawJurisdiction, ProvisionCitationAdmission>;
+
+type AdmissionMap = Readonly<
+  Record<string, { readonly state: ProvisionCitationAdmission["state"] }>
+>;
+
+/** The jurisdictions of an admission map that have a profile: `parses` or `admitted`. */
+export type ProfiledIn<Map extends AdmissionMap> = {
+  [Jurisdiction in keyof Map]: Map[Jurisdiction]["state"] extends "no-profile"
+    ? never
+    : Jurisdiction;
+}[keyof Map];
+
+/** The jurisdictions of an admission map that are `admitted`. */
+export type AdmittedIn<Map extends AdmissionMap> = {
+  [Jurisdiction in keyof Map]: Map[Jurisdiction]["state"] extends "admitted"
+    ? Jurisdiction
+    : never;
+}[keyof Map];
+
+type Admission = typeof PROVISION_CITATION_ADMISSION;
+
+/**
+ * The jurisdictions with a profile, admitted or not: for tools, tests and
+ * offline measurement. No live reader and no writer may key by this; they
+ * take `AdmittedProvisionJurisdiction`.
+ */
+export type ProfiledProvisionJurisdiction = ProfiledIn<Admission>;
+
+/** The jurisdictions every live reader and every writer consults. */
+export type AdmittedProvisionJurisdiction = AdmittedIn<Admission>;
+
+/** The jurisdictions this build has a profile for, admitted or not, in corpus order. */
+export const PROFILED_PROVISION_JURISDICTIONS: readonly ProfiledProvisionJurisdiction[] =
+  CASE_LAW_JURISDICTIONS.filter(
+    (jurisdiction): jurisdiction is ProfiledProvisionJurisdiction =>
+      PROVISION_CITATION_ADMISSION[jurisdiction].state !== "no-profile",
+  );
+
+/** The admitted jurisdictions, in corpus order. */
+export const ADMITTED_PROVISION_JURISDICTIONS: readonly AdmittedProvisionJurisdiction[] =
+  CASE_LAW_JURISDICTIONS.filter(
+    (jurisdiction): jurisdiction is AdmittedProvisionJurisdiction =>
+      PROVISION_CITATION_ADMISSION[jurisdiction].state === "admitted",
+  );
 
 /** `§`, `§§`, `čl.`, `Art.` — what introduces a provision number. */
 export type SectionTermSpec = {
@@ -85,7 +210,63 @@ export type SectionTermSpec = {
 export type SubdivisionTermSpec = {
   text: string;
   level: SubdivisionLevel;
+  /**
+   * The units whose number this term may follow directly, and the only
+   * place it is read. A spelling that is also a section term is this
+   * subdivision only there: `§` straight after `art. 98` is a paragraph,
+   * `§` anywhere else opens a section.
+   */
+  after?: readonly SectionUnit[];
 };
+
+/**
+ * How a level's value is spelled.
+ *
+ * - `digits`: `2`.
+ * - `digits-suffix`: `2`, or an inserted unit `2a`.
+ * - `letters`: `a`, `aa`, Czech `ch`.
+ * - `letters-or-digits`: a lettered or a numbered item (`a`, `26`).
+ * - `digits-or-words`: digits or a word (`2`, `první`), the sentence form.
+ */
+export type LevelValueShape =
+  | "digits"
+  | "digits-suffix"
+  | "letters"
+  | "letters-or-digits"
+  | "digits-or-words";
+
+/**
+ * A level's value: its shape, the closing marks it may carry (`)` of `a)`),
+ * any one of them or none, and whether a Roman numeral may stand for its
+ * number (`II. mondata`). A Roman value is read only in capitals or with a
+ * closer, never as a lone lower-case word of the running text (`bod v`).
+ */
+export type LevelValueSpec = {
+  shape: LevelValueShape;
+  closers?: readonly string[];
+  roman?: boolean;
+};
+
+/** How each level's value reads where a profile does not say otherwise. */
+export const DEFAULT_LEVEL_VALUES = {
+  paragraph: { shape: "digits" },
+  subsection: { shape: "digits-suffix" },
+  letter: { shape: "letters", closers: [")"] },
+  point: { shape: "digits" },
+  sentence: { shape: "digits-or-words" },
+} as const satisfies Record<SubdivisionLevel, LevelValueSpec>;
+
+/**
+ * How a section number may be spelled beyond digits and a lower-case letter
+ * suffix (`§ 72a`):
+ *
+ * - `book-colon`: a book before the number, `6:519`.
+ * - `slash-capital`: a capital suffix after a slash, `263/A`.
+ * - `superscript`: an inserted article's superscript, `385¹`, `385[1]`,
+ *   `385^1`. A superscript printed flat (`3851`) cannot be told from a
+ *   number, so it is read as the number it shows.
+ */
+export type SectionNumberShape = "book-colon" | "slash-capital" | "superscript";
 
 /** A national collection and every spelling a court uses for it. */
 export type CollectionSpec = {
@@ -227,6 +408,8 @@ export type VersionGrammar = {
 export type CitationTerms = {
   readonly section: string;
   readonly article: string;
+  /** A paragraph in an article, where the profile reads one. */
+  readonly paragraph?: string;
   readonly subsection: string;
   readonly letter: string;
   readonly point: string;
@@ -241,7 +424,7 @@ export type AmendingClauseSpec = {
 
 export type JurisdictionProfile = {
   versionGrammar: VersionGrammar;
-  jurisdiction: ProvisionCitationJurisdiction;
+  jurisdiction: ProfiledProvisionJurisdiction;
   /** BCP-47 primary subtag of the language the profile's vocabulary is in. */
   language: string;
   citationTerms: CitationTerms;
@@ -253,6 +436,17 @@ export type JurisdictionProfile = {
   versionYearLeadIns: readonly string[];
   sectionTerms: readonly SectionTermSpec[];
   subdivisionTerms: readonly SubdivisionTermSpec[];
+  /**
+   * The order the publisher nests subdivision levels in, shallowest first:
+   * every level once. It is the order an anchor names them in. Unless stated,
+   * `SUBDIVISION_LEVELS`; a Polish point sits above its letter
+   * (`pkt 2 lit. a`, `pint_2-lett_a`).
+   */
+  subdivisionOrder?: readonly SubdivisionLevel[];
+  /** Value spellings per level, over `DEFAULT_LEVEL_VALUES`. */
+  levelValues?: Readonly<Partial<Record<SubdivisionLevel, LevelValueSpec>>>;
+  /** Section number spellings beyond digits and a suffix; none unless stated. */
+  sectionNumberShapes?: readonly SectionNumberShape[];
   /** `,` and `;` are always connectors; these are the word-shaped ones. */
   enumerationConnectors: readonly string[];
   /** Word-shaped range connectors. Dashes are always range connectors. */
@@ -294,4 +488,334 @@ export type JurisdictionProfile = {
    * cannot mint a segment its publisher's scheme would read otherwise.
    */
   anchor: ListedAnchorScheme;
+};
+
+/** How a profile spells one level's value. */
+export const levelValueOf = (
+  profile: Pick<JurisdictionProfile, "levelValues">,
+  level: SubdivisionLevel,
+): LevelValueSpec =>
+  profile.levelValues?.[level] ?? DEFAULT_LEVEL_VALUES[level];
+
+/** The order a profile's publisher nests subdivision levels in. */
+export const subdivisionOrderOf = (
+  profile: Pick<JurisdictionProfile, "subdivisionOrder">,
+): readonly SubdivisionLevel[] =>
+  profile.subdivisionOrder ?? SUBDIVISION_LEVELS;
+
+/**
+ * The key two spellings share when a reader cannot tell them apart: readers
+ * match a term case-insensitively with its final period optional, and look
+ * a section term up ASCII-folded, so `čl.`, `cl.` and `ČL` are one spelling.
+ */
+const spellingKey = (text: string) =>
+  foldToAscii(normalizeUnicode(text.trim(), "NFC"))
+    .toLowerCase()
+    .replace(/\.$/u, "");
+
+/**
+ * Every list of spellings a reader compiles into a pattern or matches text
+ * against, by name. Exported for the test that walks a profile's strings, so
+ * a new list cannot be left out of the blank check.
+ */
+export const spellingLists = (
+  profile: JurisdictionProfile,
+): Readonly<Record<string, readonly string[]>> => ({
+  sectionTerms: profile.sectionTerms.map(({ text }) => text),
+  subdivisionTerms: profile.subdivisionTerms.map(({ text }) => text),
+  enumerationConnectors: profile.enumerationConnectors,
+  rangeConnectors: profile.rangeConnectors,
+  andFollowingMarkers: profile.andFollowingMarkers,
+  versionYearLeadIns: profile.versionYearLeadIns,
+  actLeadIns: profile.actLeadIns,
+  collections: profile.collections.flatMap(({ spellings }) => spellings),
+  aliases: profile.aliases.flatMap(({ spellings }) => spellings),
+  titles: profile.titles.flatMap(({ spellings }) => spellings),
+  titleHeads: profile.titleHeads.flatMap(({ forms }) => forms),
+  currentVersionMarkers: profile.versionGrammar.currentVersionMarkers,
+  amendmentPrefixes: profile.versionGrammar.amendmentPrefixes,
+  dateStatements: profile.versionGrammar.dateStatements.map(
+    ({ prefix }) => prefix,
+  ),
+  amendingClauseOpeners: profile.amendingClause.openers,
+  amendedActStems: profile.amendingClause.amendedActStems,
+  monthNames: Object.keys(profile.versionGrammar.monthNames),
+  ordinalWords: Object.keys(profile.ordinalWords),
+  citationTerms: Object.values(profile.citationTerms),
+  sentenceAbbreviations: profile.sentenceAbbreviations,
+  levelValueClosers: Object.values(profile.levelValues ?? {}).flatMap(
+    (spec) => spec.closers ?? [],
+  ),
+});
+
+/**
+ * The lists that hold a blank entry: it would compile to an empty branch,
+ * which matches everywhere. Part of `provisionProfileProblems`.
+ */
+export const blankSpellingProblems = (
+  profile: JurisdictionProfile,
+): readonly string[] =>
+  Object.entries(spellingLists(profile)).flatMap(([list, spellings]) =>
+    spellings.some((spelling) => spelling.trim() === "")
+      ? [`${list}: a blank spelling`]
+      : [],
+  );
+
+/**
+ * Separators of the designator parts the profile reads, where they could
+ * make two designators one anchor or an anchor unreadable: each must be one
+ * mark (no letter or digit), distinct from the others and from the scheme's
+ * segment separator. A plain letter suffix (`72a`) needs none. They shape
+ * anchors only; a printed citation uses the profile's own forms.
+ */
+const designatorProblems = (profile: JurisdictionProfile): string[] => {
+  const shapes = new Set(profile.sectionNumberShapes);
+  const scheme = profile.anchor;
+  const separators = statuteSectionDesignatorOf(scheme);
+  const used = [
+    ...(shapes.has("book-colon")
+      ? [["bookSeparator", separators.bookSeparator] as const]
+      : []),
+    ...(shapes.has("slash-capital")
+      ? [["suffixSeparator", separators.suffixSeparator] as const]
+      : []),
+    ...(shapes.has("superscript")
+      ? [["superscriptSeparator", separators.superscriptSeparator] as const]
+      : []),
+  ];
+  const problems: string[] = [];
+  for (const [name, separator] of used) {
+    if (separator.length !== 1 || /[\p{L}\p{N}]/u.test(separator)) {
+      problems.push(`anchor: ${name} must be a single mark`);
+    }
+    if (
+      separator !== "" &&
+      // The kind separator may recur inside a value (`arti_385_1`): the
+      // kind's prefix is cut off before the value is read.
+      (separator.includes(scheme.segmentSeparator) ||
+        scheme.segmentSeparator.includes(separator))
+    ) {
+      problems.push(`anchor: ${name} meets the scheme's segment separator`);
+    }
+  }
+  if (new Set(used.map(([, separator]) => separator)).size !== used.length) {
+    problems.push("anchor: two designator separators are the same");
+  }
+  return problems;
+};
+
+/** Spellings one reader cannot tell apart but the profile gives two meanings. */
+const termProblems = <Term extends { text: string }>(
+  list: string,
+  terms: readonly Term[],
+  meaning: (term: Term) => string,
+): string[] => {
+  const problems: string[] = [];
+  const seen = new Map<string, string>();
+  for (const term of terms) {
+    const key = spellingKey(term.text);
+    if (key === "") {
+      continue;
+    }
+    const earlier = seen.get(key);
+    if (earlier !== undefined && earlier !== meaning(term)) {
+      problems.push(
+        `${list}: "${term.text}" means both ${earlier} and ${meaning(term)}`,
+      );
+    }
+    seen.set(key, meaning(term));
+  }
+  return problems;
+};
+
+/**
+ * What makes a profile unreadable, or nothing: a reader built from it must
+ * fail at load rather than read citations wrongly.
+ *
+ * - The order names every subdivision level exactly once, so no level drops
+ *   out of an anchor and none is named twice.
+ * - A section term opens every citation, so there is at least one.
+ * - No spelling is blank or means two things within one term list.
+ * - The anchor scheme gives every level a kind of its own, so a segment
+ *   reads back as one level.
+ */
+export const provisionProfileProblems = (
+  profile: JurisdictionProfile,
+): readonly string[] => {
+  const problems: string[] = [...blankSpellingProblems(profile)];
+  const order = subdivisionOrderOf(profile);
+  const missing = SUBDIVISION_LEVELS.filter((level) => !order.includes(level));
+  if (missing.length > 0) {
+    problems.push(`subdivisionOrder: missing ${missing.join(", ")}`);
+  }
+  if (new Set(order).size !== order.length) {
+    problems.push("subdivisionOrder: a level is named twice");
+  }
+  if (profile.sectionTerms.length === 0) {
+    problems.push("sectionTerms: none");
+  }
+  problems.push(
+    ...termProblems("sectionTerms", profile.sectionTerms, ({ unit }) => unit),
+    ...termProblems(
+      "subdivisionTerms",
+      profile.subdivisionTerms,
+      ({ level }) => level,
+    ),
+  );
+  const { kinds } = profile.anchor;
+  for (const term of profile.subdivisionTerms) {
+    if (term.level === "paragraph" && kinds.paragraph === undefined) {
+      problems.push(
+        `subdivisionTerms: "${term.text}" names a paragraph the anchor scheme has no kind for`,
+      );
+    }
+    // A paragraph is a `§` inside an article: read anywhere else, a
+    // section's own `§` (`§ 2 § 3`) would be taken for one.
+    if (term.level === "paragraph" && term.after?.join(",") !== "article") {
+      problems.push(
+        `subdivisionTerms: "${term.text}" names a paragraph read other than straight after an article`,
+      );
+    }
+    if (term.after?.length === 0) {
+      problems.push(`subdivisionTerms: "${term.text}" follows no unit`);
+    }
+  }
+  problems.push(...designatorProblems(profile));
+  const levelKinds = ANCHORED_SUBDIVISION_LEVELS.flatMap((level) => {
+    const kind = kinds[level];
+    return kind === undefined ? [] : [kind];
+  });
+  if (new Set(levelKinds).size !== levelKinds.length) {
+    problems.push("anchor: two subdivision levels share a kind");
+  }
+  // A paragraph is read only after an article, never at the head of a
+  // path, so it may share the kind a top-level section is filed under
+  // (`para_14`, `arti_98-para_1`); every other level may not.
+  const unitKinds = new Set(SECTION_UNITS.map((unit) => kinds[unit]));
+  const headlessKinds = ANCHORED_SUBDIVISION_LEVELS.flatMap((level) => {
+    const kind = kinds[level];
+    return level === "paragraph" || kind === undefined ? [] : [kind];
+  });
+  if (headlessKinds.some((kind) => unitKinds.has(kind))) {
+    problems.push("anchor: a subdivision level shares a section unit's kind");
+  }
+  return problems;
+};
+
+/** A type every part of which is read-only; a pattern stays a pattern. */
+export type DeepReadonly<T> = T extends RegExp
+  ? T
+  : T extends readonly (infer Item)[]
+    ? readonly DeepReadonly<Item>[]
+    : T extends object
+      ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
+      : T;
+
+/** The profiles `readableProfile` made, by identity. */
+const READABLE = new WeakSet<object>();
+
+/**
+ * Where a value is not plain data: an accessor, a function, or an object
+ * other than a plain object, an array or a pattern. Null where it is.
+ */
+const notPlainData = (value: unknown, path: string): string | null => {
+  if (typeof value === "function") {
+    return `${path} is a function`;
+  }
+  if (value instanceof RegExp) {
+    // A global or sticky pattern keeps state between reads.
+    return value.global || value.sticky
+      ? `${path} is a stateful pattern`
+      : null;
+  }
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (
+    !Array.isArray(value) &&
+    prototype !== Object.prototype &&
+    prototype !== null
+  ) {
+    return `${path} is not a plain object`;
+  }
+  for (const [key, descriptor] of Object.entries(
+    Object.getOwnPropertyDescriptors(value),
+  )) {
+    if (!("value" in descriptor)) {
+      return `${path}.${key} is an accessor`;
+    }
+    const inner = notPlainData(descriptor.value, `${path}.${key}`);
+    if (inner !== null) {
+      return inner;
+    }
+  }
+  return null;
+};
+
+/** Freeze every object, array and pattern of a fresh copy. */
+const deepFreeze = (value: unknown): void => {
+  if (typeof value !== "object" || value === null) {
+    return;
+  }
+  Object.freeze(value);
+  for (const child of Object.values(value)) {
+    deepFreeze(child);
+  }
+};
+
+const readableProfileSchema = v.pipe(
+  v.custom<DeepReadonly<JurisdictionProfile>>(
+    (input) =>
+      typeof input === "object" && input !== null && READABLE.has(input),
+  ),
+  v.brand("ReadableProfile"),
+);
+
+/**
+ * A profile `readableProfile` made. The check is a runtime fact: any other
+ * object, a spread of a checked profile included, is one it did not make,
+ * and readers that take this type refuse it.
+ */
+export type ReadableProfile = v.InferOutput<typeof readableProfileSchema>;
+
+/** Whether `profile` is one `readableProfile` checked: one identity lookup. */
+export const isReadableProfile = (profile: object): boolean =>
+  READABLE.has(profile);
+
+/**
+ * A checked copy of the profile: its own plain data, deep-frozen and
+ * recorded, so nothing a caller holds is the object readers accept and
+ * nothing a caller does later changes it. Panics naming every problem, or
+ * where the profile is not plain data (an accessor, a function, a class
+ * instance). A profile this made is returned as it is.
+ */
+export const readableProfile = (
+  profile: JurisdictionProfile,
+): ReadableProfile => {
+  if (READABLE.has(profile)) {
+    return v.parse(readableProfileSchema, profile);
+  }
+  const shape = notPlainData(profile, "profile");
+  if (shape !== null) {
+    return panic(
+      // The rejected object is not read again: an accessor may throw.
+      `A provision profile is not plain data: ${shape}`,
+    );
+  }
+  // The order a profile leaves to the default is fixed into the copy, so
+  // the copy alone says how it reads.
+  const copy = {
+    ...structuredClone(profile),
+    subdivisionOrder: [...subdivisionOrderOf(profile)],
+  };
+  const problems = provisionProfileProblems(copy);
+  if (problems.length > 0) {
+    return panic(
+      `Provision profile ${profile.jurisdiction} is unreadable: ${problems.join("; ")}`,
+    );
+  }
+  deepFreeze(copy);
+  READABLE.add(copy);
+  return v.parse(readableProfileSchema, copy);
 };

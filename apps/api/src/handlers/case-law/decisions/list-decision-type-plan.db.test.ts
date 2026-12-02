@@ -15,14 +15,12 @@ import {
 } from "@/api/handlers/case-law/decisions/list";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX } from "@/api/lib/case-law/decision-type-index";
 import {
   decisionTypeFilter,
   decisionTypeKeysOf,
 } from "@/api/lib/case-law/decision-type-kind";
-import {
-  CASE_LAW_LISTED_DATE_INDEXES,
-  CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX,
-} from "@/api/lib/case-law/redistribution-sql";
+import { CASE_LAW_LISTED_DATE_INDEXES } from "@/api/lib/case-law/redistribution-sql";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { planLines } from "@/api/tests/helpers/explain-plan";
 import {

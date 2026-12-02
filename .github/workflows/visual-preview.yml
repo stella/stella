@@ -102,7 +102,7 @@ jobs:
         if: steps.scope.outputs.required == 'true'
         run: bun scripts/ci-service-images.ts --build apps/visual-preview/Dockerfile -- --platform linux/arm64 -f apps/visual-preview/Dockerfile -t visual-preview:test .
       - name: Pull the pinned browser image
-        timeout-minutes: 2
+        timeout-minutes: 6
         if: steps.scope.outputs.required == 'true'
         run: bash .github/actions/setup-playwright/run-in-image.sh --prepare
       - name: Log out of GitHub Container Registry

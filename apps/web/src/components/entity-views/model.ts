@@ -4,6 +4,7 @@ import {
   type ENTITY_VIEW_COLUMNS,
   ENTITY_VIEW_GROUP,
 } from "@stll/api-contract/entity-views";
+import type { MatterIdentity } from "@stll/ui/matter-icon";
 import type { ColumnSortKind } from "@stll/workspace-ui/column-sort";
 
 import { getEntityName } from "@/components/workspaces/entity-utils";
@@ -17,8 +18,14 @@ export const entryId = (entry: EntityViewEntry) =>
     ? `entity:${entry.entity.entityId}`
     : `proposal:${entry.signal.id}`;
 
-export const entryMatterId = (entry: EntityViewEntry) =>
-  entry.type === "entity" ? entry.workspaceId : entry.signal.workspaceId;
+export const entryMatter = (entry: EntityViewEntry): MatterIdentity | null => {
+  const { workspaceId, workspaceName, workspaceColor } =
+    entry.type === "entity" ? entry : entry.signal;
+  if (workspaceId === null || workspaceName === null) {
+    return null;
+  }
+  return { id: workspaceId, name: workspaceName, color: workspaceColor };
+};
 
 const entryKind = (entry: EntityViewEntry) =>
   entry.type === "entity" ? entry.entity.kind : entry.projection.kind;
@@ -56,7 +63,7 @@ export const entryGroupValue = (
     case ENTITY_VIEW_GROUP.TYPE:
       return entryType(entry);
     case ENTITY_VIEW_GROUP.MATTER:
-      return entryMatterId(entry);
+      return entryMatter(entry)?.id ?? null;
     case ENTITY_VIEW_GROUP.AUTHOR:
       return entry.type === "entity"
         ? entry.entity.createdByUserId

@@ -43,6 +43,10 @@ import {
   REACT_SURFACE_FILES_BEYOND_PRODUCT,
 } from "./scripts/product-frontend-files.ts";
 import { PROVIDER_CLIENT_MODULES } from "./scripts/provider-client-modules.ts";
+import {
+  PUBLIC_SITE_LINK_EXCLUDES,
+  PUBLIC_SITE_LINK_FILES,
+} from "./scripts/public-site-link-scope.ts";
 import reactCompilerBailouts from "./scripts/react-compiler-bailouts.json" with { type: "json" };
 import {
   DECLARATION_FILE_GLOB,
@@ -649,6 +653,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-section-sign-glyph.fixture.tsx", [
     "no-section-sign-glyph/no-section-sign-glyph",
   ]),
+  fixtureRuleOverride("no-persisted-name-placeholders.fixture.ts", [
+    "no-persisted-name-placeholders/no-persisted-name-placeholders",
+  ]),
   fixtureRuleOverride("no-em-dash-copy.fixture.tsx", [
     "no-em-dash-copy/no-em-dash-copy",
   ]),
@@ -707,6 +714,10 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-ad-hoc-chat-link.fixture.tsx", [
     "no-ad-hoc-chat-link/no-ad-hoc-chat-link",
+  ]),
+  fixtureRuleOverride("public-site-links.fixture.tsx", [
+    "public-site-links/no-public-site-literal",
+    "public-site-links/no-raw-in-app-href",
   ]),
   fixtureRuleOverride("primitive-size-needs-leading.fixture.tsx", [
     "primitive-size-needs-leading/primitive-size-needs-leading",
@@ -1959,6 +1970,7 @@ const config = defineConfig({
     ],
     "no-nanoid/no-nanoid": "error",
     "no-section-sign-glyph/no-section-sign-glyph": "error",
+    "no-persisted-name-placeholders/no-persisted-name-placeholders": "error",
     "no-style-substring-match/no-style-substring-match": "error",
     "no-inert-autofocus/no-inert-autofocus": "error",
     "no-hand-built-date-range-filter/no-hand-built-date-range-filter": "error",
@@ -2245,6 +2257,7 @@ const config = defineConfig({
     "./.oxlint-plugins/require-oauth-grant-admission.ts",
     "./.oxlint-plugins/no-placeholder-stella-mark.ts",
     "./.oxlint-plugins/no-section-sign-glyph.ts",
+    "./.oxlint-plugins/no-persisted-name-placeholders.ts",
     "./.oxlint-plugins/no-em-dash-copy.ts",
     "./.oxlint-plugins/no-style-substring-match.ts",
     "./.oxlint-plugins/no-inert-autofocus.ts",
@@ -2460,6 +2473,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-adhoc-textbox-growth.ts",
     "./.oxlint-plugins/radius-scale.ts",
     "./.oxlint-plugins/no-raw-context-menu.ts",
+    "./.oxlint-plugins/public-site-links.ts",
     "./.oxlint-plugins/no-hover-only-reveal.ts",
     "./.oxlint-plugins/no-imported-class-constant.ts",
     "./.oxlint-plugins/no-static-devtools-import.ts",
@@ -8451,6 +8465,25 @@ const config = defineConfig({
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}", "**/__tests__/**"],
       rules: {
         "no-raw-context-menu/no-raw-context-menu": "error",
+      },
+    },
+    {
+      // Public-site addresses come from @stll/api-contract/public-site, whose
+      // paths apps/landing/src/lib/public-site-links.test.ts proves against
+      // the pages the site builds.
+      files: PUBLIC_SITE_LINK_FILES,
+      excludeFiles: PUBLIC_SITE_LINK_EXCLUDES,
+      rules: {
+        "public-site-links/no-public-site-literal": "error",
+      },
+    },
+    {
+      // An in-app path goes through the router's Link, typed against the
+      // route tree; a raw anchor path is never checked.
+      files: ["apps/web/src/**/*.tsx"],
+      excludeFiles: ["**/*.{test,spec}.tsx", "**/__tests__/**"],
+      rules: {
+        "public-site-links/no-raw-in-app-href": "error",
       },
     },
     {

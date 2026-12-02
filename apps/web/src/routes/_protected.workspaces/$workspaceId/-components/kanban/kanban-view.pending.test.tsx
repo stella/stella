@@ -126,7 +126,8 @@ describe("a loading board", () => {
     );
     expect(markup).toContain(`class="${KANBAN_BOARD_CLASS}"`);
     expect(markup.split(KANBAN_COLUMN_CLASS).length - 1).toBe(3);
-    expect(markup).toContain("color-mix(in srgb");
+    expect(markup).not.toContain("color-mix(in srgb");
+    expect(markup).toContain("background-color:var(--option-blue)");
     expect(markup).not.toMatch(/<(button|input|a)\b|tabindex=/u);
   });
 

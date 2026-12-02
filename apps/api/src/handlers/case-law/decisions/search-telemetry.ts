@@ -612,6 +612,8 @@ const emptyPhrasingWork = (): CaseLawSearchPhrasingWork => ({
 type CaseLawSearchCall = {
   /** Shared by the call's record and every phrasing record inside it. */
   readonly callId: string;
+  /** How many phrasings the call asked for. */
+  readonly phrasingCount: number;
   readonly startedAt: number;
   /** Phrasing records written inside the call, completed or not. */
   phrasingRecords: number;
@@ -631,6 +633,21 @@ type CaseLawSearchCall = {
 
 const searchCallStore = new AsyncLocalStorage<CaseLawSearchCall>();
 const searchPhrasingStore = new AsyncLocalStorage<number>();
+
+/**
+ * The index of the phrasing the current code runs in, if any: which of a
+ * call's concurrent searches a read belongs to.
+ */
+export const caseLawSearchPhrasingInContext = (): number | undefined =>
+  searchPhrasingStore.getStore();
+
+/**
+ * How many phrasings the search call the current code runs in asked for, or
+ * undefined outside any call. Fixed when the call starts, so every phrasing
+ * of the call reads the same number.
+ */
+export const caseLawSearchCallPhrasings = (): number | undefined =>
+  searchCallStore.getStore()?.phrasingCount;
 
 /** Which call and phrasing a phrasing record belongs to, when it has one. */
 const phrasingIdentity = (): LoggerAttributes => {
@@ -718,6 +735,20 @@ export const searchCoalescedCaseLawPhrasing = async <TAnswer>(
  * nothing and the slowest requests are absent from the data. This is what is
  * known about one at any moment, written if it never completes.
  */
+/**
+ * Where a search's ranked term counts started: at the plan, beside the scan
+ * (a call of one phrasing with room in the engine queue), after the page, or
+ * not at all (no ranked counts were due). Counted in production to see how
+ * often the early path runs.
+ */
+export const RANKED_COUNTS_START = {
+  plan: "plan",
+  afterPage: "after_page",
+  none: "none",
+} as const;
+export type RankedCountsStart =
+  (typeof RANKED_COUNTS_START)[keyof typeof RANKED_COUNTS_START];
+
 type CaseLawSearchPhase =
   | "filter_scope"
   | "serving_target"
@@ -747,6 +778,9 @@ export type CaseLawSearchTrace = {
   /** Zero until the facet read settles. */
   facetMs: number;
   readonly arms: CaseLawSearchArms;
+  rankedCountsStart: RankedCountsStart;
+  /** Ranked count reads that entered an idle slot before they were due. */
+  rankedCountsEarlyReads: number;
   scanSettled: boolean;
   /** Set once the completed record is written; nothing further is owed. */
   reported: boolean;
@@ -837,6 +871,8 @@ const reportCaseLawSearchIncomplete = (
     engineRequests: trace.engineRequests,
     scanSettled: trace.scanSettled,
     facetMs: Math.round(trace.facetMs),
+    rankedCountsStart: trace.rankedCountsStart,
+    rankedCountsEarlyReads: trace.rankedCountsEarlyReads,
     ...timeAttributes(time),
     ...engineAttributes(trace.engine),
     totalMs: Math.round(totalMs),
@@ -897,6 +933,8 @@ export const createCaseLawSearchTrace = (
   engine: emptyCorpusEngineTally(),
   facetMs: 0,
   arms: emptyArms(),
+  rankedCountsStart: RANKED_COUNTS_START.none,
+  rankedCountsEarlyReads: 0,
   scanSettled: false,
   reported: false,
 });
@@ -1015,6 +1053,13 @@ type CaseLawSearchCompletedEvent = {
   rounds: number;
   /** Engine round trips spent highlighting the page: one, or none for an empty page. */
   highlightRounds: number;
+  /** Where the ranked term counts started (`RANKED_COUNTS_START`). */
+  rankedCountsStart: RankedCountsStart;
+  /**
+   * How many of the ranked count reads ran early: entered an idle engine
+   * slot before the counts were due. Zero when they started after the page.
+   */
+  rankedCountsEarlyReads: number;
   /** Where the request's time went: every stage, and what overlaps them. */
   time: CaseLawSearchTimeAccount;
   /** From the handler's start, so reads before the search are inside it. */
@@ -1046,6 +1091,8 @@ export const reportCaseLawSearchCompleted = ({
   roundCapHit,
   rounds,
   highlightRounds,
+  rankedCountsEarlyReads,
+  rankedCountsStart,
   termCountsShared,
   time,
   totalMs,
@@ -1085,6 +1132,8 @@ export const reportCaseLawSearchCompleted = ({
     facetCacheHits: facetCache.hits,
     facetCacheMisses: facetCache.misses,
     facetCacheSharedFlights: facetCache.sharedFlights,
+    rankedCountsStart,
+    rankedCountsEarlyReads,
     ...timeAttributes(time),
     ...engineAttributes(
       corpusEngineTallyInContext() ?? emptyCorpusEngineTally(),
@@ -1270,6 +1319,7 @@ export const recordCaseLawSearchCall = async <TAnswer>({
 }: RecordCaseLawSearchCallOptions<TAnswer>): Promise<TAnswer> => {
   const call: CaseLawSearchCall = {
     callId: Bun.randomUUIDv7(),
+    phrasingCount: report.profile.phrasingCount,
     startedAt: performance.now(),
     phrasingRecords: 0,
     coalescedPhrasings: 0,

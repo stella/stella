@@ -157,7 +157,8 @@ const removeDesktopAccountLinkHash = () => {
 /**
  * Moves a desktop linking challenge out of the address bar into this tab's
  * session storage, so it survives a sign-in or organization redirect (which
- * keep only the path and query). The desktop settings page consumes it once.
+ * keep only the path and query). The stella desktop row in Settings →
+ * Connections consumes it once.
  */
 export const stashDesktopAccountLink = () => {
   if (typeof window === "undefined") {

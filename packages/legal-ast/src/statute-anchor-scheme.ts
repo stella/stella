@@ -4,6 +4,8 @@
 // parser-output-unchanged: Governing wording, unnumbered segments and ancestor paths serve statute provision reads only; decision parsers still call none of this module.
 // parser-output-unchanged: Annex anchor grammars and the reading of a requested annex number serve statute reads only; decision parsers still call none of this module.
 // parser-output-unchanged: The Hungarian gazette grammar and its annex spelling serve statute reads only; decision parsers still call none of this module.
+// parser-output-unchanged: The Polish gazette grammar serves provision citations and statute reads only; decision parsers still call none of this module.
+// parser-output-unchanged: The optional paragraph level and section designators serve provision citations and statute reads only; decision parsers still call none of this module.
 /**
  * The grammar a publisher writes statute anchors in, and every reading of an
  * anchor's path that the readers, previews and provision reads make.
@@ -19,16 +21,62 @@
  */
 import { panic } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { stripDiacritics } from "@stll/text-normalize";
 
 import type { ParagraphListDepth } from "./document-ast.js";
 
 /** The provision levels a publisher names in an anchor segment's kind. */
 export type StatuteAnchorLevel =
-  "section" | "article" | "subsection" | "letter" | "point";
+  "section" | "article" | "paragraph" | "subsection" | "letter" | "point";
+
+/**
+ * The levels only some publishers have. `paragraph` is a numbered `§`
+ * inside an article (`art. 98 § 1` of a Polish code): a level of its own,
+ * because the same publisher files another act's `ust.` under a different
+ * kind.
+ */
+export type OptionalStatuteAnchorLevel = Extract<
+  StatuteAnchorLevel,
+  "paragraph"
+>;
+
+/** The levels every listed publisher names. */
+export type RequiredStatuteAnchorLevel = Exclude<
+  StatuteAnchorLevel,
+  OptionalStatuteAnchorLevel
+>;
 
 /** The kind each level's segment opens with (`par`, `pismeno`). */
-type StatuteAnchorKinds = Readonly<Record<StatuteAnchorLevel, string>>;
+type StatuteAnchorKinds = Readonly<Record<RequiredStatuteAnchorLevel, string>> &
+  Readonly<Partial<Record<OptionalStatuteAnchorLevel, string>>>;
+
+/**
+ * How a section segment's value spells the parts of a section designator
+ * beyond its number: a book before it (`6:519`), a letter suffix after it
+ * (`25/G`, `72a`) and a superscript (`385_1` for art. 385¹). Each separator
+ * stands between the part before it and its own part.
+ */
+export type StatuteSectionDesignator = {
+  bookSeparator: string;
+  suffixSeparator: string;
+  superscriptSeparator: string;
+};
+
+/** A section designator's parts; an absent part is not spelled. */
+export type StatuteSectionDesignatorParts = {
+  book?: string | undefined;
+  section: number;
+  suffix?: string | undefined;
+  superscript?: string | undefined;
+};
+
+/** The designator of a scheme that declares none: `72a`, `6:519`, `385_1`. */
+const DEFAULT_SECTION_DESIGNATOR = {
+  bookSeparator: ":",
+  suffixSeparator: "",
+  superscriptSeparator: "_",
+} as const satisfies StatuteSectionDesignator;
 
 /**
  * How a publisher's anchors state their path, or why they state none.
@@ -59,6 +107,8 @@ export type StatuteAnchorScheme =
       type: "listed";
       kinds: StatuteAnchorKinds;
       kindSeparator: string;
+      /** How a section value spells its parts beyond the number. */
+      sectionDesignator?: StatuteSectionDesignator;
       listKinds: Readonly<Record<string, ParagraphListDepth>>;
       restatementSuffix: RegExp | null;
       segmentSeparator: string;
@@ -156,6 +206,11 @@ export const MAGYAR_KOZLONY_ANCHORS = {
   type: "listed",
   kinds: MAGYAR_KOZLONY_KINDS,
   kindSeparator: "_",
+  sectionDesignator: {
+    bookSeparator: ":",
+    suffixSeparator: "/",
+    superscriptSeparator: "_",
+  },
   listKinds: {
     [MAGYAR_KOZLONY_KINDS.letter]: 1,
     [MAGYAR_KOZLONY_KINDS.point]: 2,
@@ -167,14 +222,112 @@ export const MAGYAR_KOZLONY_ANCHORS = {
   annexAnchors: [/^mell_(?<designator>[^-]+)$/u, /^mell$/u],
 } as const satisfies StatuteAnchorScheme;
 
+const PL_SEJM_KINDS = {
+  section: "para",
+  article: "arti",
+  paragraph: "para",
+  subsection: "pass",
+  letter: "lett",
+  point: "pint",
+} as const satisfies StatuteAnchorKinds;
+
+/**
+ * The Sejm's ELI texts (Poland): provision paths without their containers,
+ * `arti_10-pass_1-pint_2-lett_a` (a passage, a point, a letter: points nest
+ * above letters), `arti_98-para_1` (a code's `§` in an article),
+ * `para_14-pass_3` (a regulation's `§` at the top), a superscript article
+ * `arti_385_1`, an inserted unit `pass_1a`. Wording with no number of its own is filed under
+ * its owner (`arti_5-p_1`, `-table_1`, `-cite_2`); an annex is `zal_1`; a
+ * repeated path carries `~2`.
+ */
+export const PL_SEJM_ANCHORS = {
+  type: "listed",
+  kinds: PL_SEJM_KINDS,
+  kindSeparator: "_",
+  sectionDesignator: DEFAULT_SECTION_DESIGNATOR,
+  listKinds: { [PL_SEJM_KINDS.point]: 1, [PL_SEJM_KINDS.letter]: 2 },
+  restatementSuffix: /~\d+$/u,
+  segmentSeparator: "-",
+  unnumberedAnchor: null,
+  unnumberedSegment: /^(?:p|item|formula|note|cite|table|table-text)_\d+$/u,
+  annexAnchors: [/^zal_(?<designator>[^-]+)$/u],
+} as const satisfies StatuteAnchorScheme;
+
 /**
  * The prefix a segment of `level` opens with (`pism_`, `pismeno-`): its
  * kind and the kind separator. A value follows it.
  */
 export const statuteAnchorKindPrefix = (
   scheme: ListedAnchorScheme,
-  level: StatuteAnchorLevel,
+  level: RequiredStatuteAnchorLevel,
 ): string => `${scheme.kinds[level]}${scheme.kindSeparator}`;
+
+/**
+ * The prefix of any level, or null where the scheme names no kind for it:
+ * the publisher has no such level.
+ */
+export const optionalStatuteAnchorKindPrefix = (
+  scheme: ListedAnchorScheme,
+  level: StatuteAnchorLevel,
+): string | null => {
+  const kind = scheme.kinds[level];
+  return kind === undefined ? null : `${kind}${scheme.kindSeparator}`;
+};
+
+/** The separators a scheme spells a section designator with. */
+export const statuteSectionDesignatorOf = (
+  scheme: ListedAnchorScheme,
+): StatuteSectionDesignator =>
+  scheme.sectionDesignator ?? DEFAULT_SECTION_DESIGNATOR;
+
+/**
+ * A section segment's value in the scheme's spelling (`6:519`, `25/G`,
+ * `385_1`, `72a`).
+ */
+export const statuteSectionDesignator = (
+  scheme: ListedAnchorScheme,
+  { book, section, suffix, superscript }: StatuteSectionDesignatorParts,
+): string => {
+  const separators = statuteSectionDesignatorOf(scheme);
+  return [
+    book === undefined ? "" : `${book}${separators.bookSeparator}`,
+    String(section),
+    suffix === undefined ? "" : `${separators.suffixSeparator}${suffix}`,
+    superscript === undefined
+      ? ""
+      : `${separators.superscriptSeparator}${superscript}`,
+  ].join("");
+};
+
+/**
+ * The parts of a section segment's value, read in the scheme's spelling, or
+ * null where the value is not one. The inverse of `statuteSectionDesignator`.
+ */
+export const readStatuteSectionDesignator = (
+  scheme: ListedAnchorScheme,
+  value: string,
+): StatuteSectionDesignatorParts | null => {
+  const { bookSeparator, suffixSeparator, superscriptSeparator } =
+    statuteSectionDesignatorOf(scheme);
+  const pattern = new RegExp(
+    String.raw`^(?:(?<book>\d{1,2})${RegExp.escape(bookSeparator)})?(?<number>\d+)(?:${RegExp.escape(suffixSeparator)}(?<suffix>\p{L}+))?(?:${RegExp.escape(superscriptSeparator)}(?<superscript>\d{1,2}))?$`,
+    "u",
+  );
+  const groups = pattern.exec(value)?.groups;
+  const section = parseIntegerToken(groups?.["number"], {
+    sign: "unsigned",
+  });
+  if (groups === undefined || section.isErr()) {
+    return null;
+  }
+  const parts: StatuteSectionDesignatorParts = {
+    book: groups["book"],
+    section: section.value,
+    suffix: groups["suffix"],
+    superscript: groups["superscript"],
+  };
+  return statuteSectionDesignator(scheme, parts) === value ? parts : null;
+};
 
 /**
  * The EU: the citation identity minted for an EU provision

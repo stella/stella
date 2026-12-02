@@ -16,6 +16,22 @@
     }
   },
   {
+    "id": "GET /v1/case/decisions decisionType elsewhere",
+    "reason": "A decision type the band's next rows rarely hold, or not at all, is read by the capped walk plus per-key ranges: the listing walk up to its cap of four pages' worth of rows, then one ordered range of the type index per key the type admits. It grows by index depth and by rows per page within the cap: the ranges make the same index descents at N and 2N, each one index level deeper, and the capped walk reads a fixed number of rows. The ceiling holds it at its measured pages.",
+    "ceiling": {
+      "pagesAtN": 106,
+      "pagesAt2N": 144
+    }
+  },
+  {
+    "id": "GET /v1/case/decisions decisionType absent",
+    "reason": "A decision type the band's next rows rarely hold, or not at all, is read by the capped walk plus per-key ranges: the listing walk up to its cap of four pages' worth of rows, then one ordered range of the type index per key the type admits. It grows by index depth and by rows per page within the cap: the ranges make the same index descents at N and 2N, each one index level deeper, and the capped walk reads a fixed number of rows. The ceiling holds it at its measured pages.",
+    "ceiling": {
+      "pagesAtN": 78,
+      "pagesAt2N": 102
+    }
+  },
+  {
     "id": "GET /v1/case/decisions language elsewhere",
     "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts.",
     "ceiling": {
@@ -56,19 +72,51 @@
     }
   },
   {
-    "id": "GET /v1/case/decisions decisionType elsewhere",
-    "reason": "A decision type the band's next rows rarely hold, or not at all, is read by the capped walk plus per-key ranges: the listing walk up to its cap of four pages' worth of rows, then one ordered range of the type index per key the type admits. It grows by index depth and by rows per page within the cap: the ranges make the same index descents at N and 2N, each one index level deeper, and the capped walk reads a fixed number of rows. The ceiling holds it at its measured pages.",
+    "id": "GET /v1/case/browse/calendar country value 0",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. Request work is measured with serial plans (#9917), and without workers the planner takes a different plan for the walk: an index-only scan per servable source plus bitmap heap scans, instead of one parallel index-only scan. The ceiling is that plan's reading, not a regression. Two of the walk's joins then take one of two plans each, depending on the ANALYZE sample, which at 2N covers 30,000 of the table's rows. At N the join to the sources is a sequential scan (1868 pages, jobs 142800818757 and 142823701443) or a primary-key index scan (1867, job 142922241207). At 2N the range branch is a bitmap heap scan (5428, jobs 142800818757 and 142922241207) or an index scan (5431, job 142823701443). Each plan's reading is exact. Each ceiling is the maximum over these plans, so a reading below it from the other plan is expected. The calendar counts (#9889) delete this entry.",
     "ceiling": {
-      "pagesAtN": 106,
-      "pagesAt2N": 144
+      "pagesAtN": 1868,
+      "pagesAt2N": 5431
     }
   },
   {
-    "id": "GET /v1/case/decisions decisionType absent",
-    "reason": "A decision type the band's next rows rarely hold, or not at all, is read by the capped walk plus per-key ranges: the listing walk up to its cap of four pages' worth of rows, then one ordered range of the type index per key the type admits. It grows by index depth and by rows per page within the cap: the ranges make the same index descents at N and 2N, each one index level deeper, and the capped walk reads a fixed number of rows. The ceiling holds it at its measured pages.",
+    "id": "GET /v1/case/browse/calendar court hit",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. Request work is measured with serial plans (#9917), and without workers the planner takes a different plan for the walk: an index-only scan per servable source plus bitmap heap scans, instead of one parallel index-only scan. The ceiling is that plan's reading, not a regression. Two of the walk's joins then take one of two plans each, depending on the ANALYZE sample, which at 2N covers 30,000 of the table's rows. At N the join to the sources is a sequential scan (1868 pages, jobs 142800818757 and 142823701443) or a primary-key index scan (1867, job 142922241207). At 2N the range branch is a bitmap heap scan (5428, jobs 142800818757 and 142922241207) or an index scan (5431, job 142823701443). Each plan's reading is exact. Each ceiling is the maximum over these plans, so a reading below it from the other plan is expected. The calendar counts (#9889) delete this entry.",
     "ceiling": {
-      "pagesAtN": 78,
-      "pagesAt2N": 102
+      "pagesAtN": 1868,
+      "pagesAt2N": 5431
+    }
+  },
+  {
+    "id": "GET /v1/case/browse/calendar court elsewhere",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. Request work is measured with serial plans (#9917), and without workers the planner takes a different plan for the walk: an index-only scan per servable source plus bitmap heap scans, instead of one parallel index-only scan. The ceiling is that plan's reading, not a regression. It read 754 → 1934 pages in both serial runs (jobs 142800818757 and 142823701443). The calendar counts (#9889) delete this entry.",
+    "ceiling": {
+      "pagesAtN": 754,
+      "pagesAt2N": 1934
+    }
+  },
+  {
+    "id": "GET /v1/case/browse/calendar year value 1",
+    "reason": "A year's months count the court's published decisions in that year and drop each row of a withheld source in a join filter, so a year a withheld source fills is read row by row: the count grows with it. A calendar aggregate maintained with the population counts bounds it.",
+    "ceiling": {
+      "pagesAtN": 391,
+      "pagesAt2N": 744
+    }
+  },
+  {
+    "id": "GET /v1/case/decisions/latest country value 0",
+    "reason": "The shelf walks each shelf court's published decisions newest first and drops each row of a withheld source in a join filter, so a withheld source's newer decisions of that court are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a shelf read from maintained counts.",
+    "ceiling": {
+      "pagesAtN": 773,
+      "pagesAt2N": 1342
+    }
+  },
+  {
+    "id": "GET /v1/case/decisions/latest readingLanguages value 0",
+    "reason": "The shelf walks each shelf court's published decisions newest first and drops each row of a withheld source in a join filter, so a withheld source's newer decisions of that court are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a shelf read from maintained counts.",
+    "ceiling": {
+      "pagesAtN": 773,
+      "pagesAt2N": 1342
     }
   },
   {

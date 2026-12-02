@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -27,7 +27,6 @@ import { Separator } from "@stll/ui/separator";
 import { cn } from "@stll/ui/utils";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { MatterRefLink } from "@/components/matter-ref-link";
 import { useRelativeTime } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -381,6 +380,7 @@ const NotificationLink = ({
 }: NotificationLinkProps) => {
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
   const openTask = useInspectorTabsStore((state) => state.openTask);
+  const navigate = useNavigate();
   if (target.entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
     return (
       <PopoverClose
@@ -436,25 +436,24 @@ const NotificationLink = ({
           {children}
         </PopoverClose>
       );
-    // A task has no route of its own: the link opens its matter, and the task
-    // opens in the inspector over it, the way the matter's own agenda opens one.
+    // A task opens in the inspector over its matter, as it does from the agenda.
     case NOTIFICATION_ENTITY_TYPE.TASK:
       return (
         <PopoverClose
-          render={
-            <MatterRefLink
-              className={className}
-              onClick={() => {
-                onRead();
-                openTask({ taskId: entityId, workspaceId });
-              }}
-              workspaceId={workspaceId}
-            >
-              {children}
-            </MatterRefLink>
-          }
+          className="block w-full"
+          onClick={() => {
+            onRead();
+            openTask({ taskId: entityId, workspaceId });
+            detached(
+              navigate({
+                to: "/workspaces/$workspaceId",
+                params: { workspaceId },
+              }),
+              "notifications.open-task",
+            );
+          }}
         >
-          {children}
+          <span className={className}>{children}</span>
         </PopoverClose>
       );
     case NOTIFICATION_ENTITY_TYPE.FLOW_RUN:

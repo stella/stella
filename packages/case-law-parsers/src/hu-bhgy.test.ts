@@ -7,6 +7,7 @@ import {
   huDecisionTypeFrom,
   huDocketFrom,
   parseHuBhgyDecision as uncheckedParseHuBhgyDecision,
+  parseHuBhgyDecisionV34,
 } from "@stll/case-law-parsers/hu-bhgy";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import {
@@ -52,10 +53,25 @@ import {
   notePathDocument,
   noteTableRtf,
 } from "./document-note-paths.fixtures";
+import { RETAINED_HU_CLOSING_EXCERPTS } from "./hu-bhgy-closing-date.fixtures";
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 import { assertRtfLineParity } from "./rtf-line-parity.fixtures";
 
-const parseHuBhgyDecision = guardParser(uncheckedParseHuBhgyDecision);
+const parseHuBhgyDecision = (
+  ...args: Parameters<typeof uncheckedParseHuBhgyDecision>
+) => {
+  const legacy = guardParser(parseHuBhgyDecisionV34)(...args);
+  const next = guardParser(uncheckedParseHuBhgyDecision)(...args);
+  // Every synthetic, generated and retained document uses this invariant.
+  expect(next.documentAst.blocks).toEqual(legacy.documentAst.blocks);
+  expect(next.sections).toEqual(legacy.sections);
+  expect(next.fulltext).toBe(legacy.fulltext);
+  if (legacy.decisionDate !== undefined) {
+    expect(next.decisionDate).toBe(legacy.decisionDate);
+    expect(next.documentAst.metadata).toEqual(legacy.documentAst.metadata);
+  }
+  return next;
+};
 
 const readRtf = (input: Uint8Array) => {
   const document = readRtfDocument(input);
@@ -109,16 +125,24 @@ const documentOf = (
   };
 };
 
-const parseDocument = (document: FolioDocument) =>
-  parseHuBhgyDecision({
-    document,
-    listedCaseNumber: "Gfv.30091/2025/4",
-    court: "Kúria",
-    sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok?azonosito=x",
-    documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/?azonosito=x",
-    documentId: "3cca08de",
-    statutes: [],
-  });
+const documentInput = (
+  document: FolioDocument,
+  context: { listedCaseNumber?: string; listedDecisionYear?: number } = {},
+): Parameters<typeof uncheckedParseHuBhgyDecision>[0] => ({
+  document,
+  listedCaseNumber: context.listedCaseNumber ?? "Gfv.30091/1900/4",
+  listedDecisionYear: context.listedDecisionYear,
+  court: "Kúria",
+  sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok?azonosito=x",
+  documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/?azonosito=x",
+  documentId: "3cca08de",
+  statutes: [],
+});
+
+const parseDocument = (
+  document: FolioDocument,
+  context: Parameters<typeof documentInput>[1] = {},
+) => parseHuBhgyDecision(documentInput(document, context));
 
 const parse = (lines: readonly LineSpec[], footnotes?: readonly Footnote[]) =>
   parseDocument(documentOf(lines, footnotes));
@@ -406,6 +430,42 @@ const HUNGARIAN_CLOSING_SHAPES = [
       `${"\u00a0".repeat(7)} Budapest, ${year}. ${monthName} ${day}. `,
   },
   {
+    name: "redacted place",
+    render: ({
+      year,
+      monthName,
+      day,
+    }: ReturnType<typeof spelledHungarianDate>) =>
+      `..., ${year}. ${monthName} ${day}.`,
+  },
+  {
+    name: "ellipsis-redacted place",
+    render: ({
+      year,
+      monthName,
+      day,
+    }: ReturnType<typeof spelledHungarianDate>) =>
+      `………., ${year}. ${monthName} ${day}.`,
+  },
+  {
+    name: "long month marker",
+    render: ({
+      year,
+      monthName,
+      day,
+    }: ReturnType<typeof spelledHungarianDate>) =>
+      `Budapest, ${year}. évi ${monthName} hónap ${day}. napján.`,
+  },
+  {
+    name: "trailing comma",
+    render: ({
+      year,
+      monthName,
+      day,
+    }: ReturnType<typeof spelledHungarianDate>) =>
+      `Budapest, ${year}. ${monthName} hó ${day}. napján,`,
+  },
+  {
     name: "bare date with an inflected day",
     render: ({
       year,
@@ -422,28 +482,39 @@ const closingDocument = (line: string, boundary: "paragraph" | "soft-break") =>
         { text: "Indokolás" },
         { text: "[1] A bíróság döntése." },
         { text: line },
-        { text: "Dr. Példa Anna s.k." },
+        { text: "Dr. Példa Anna s.k. bíró" },
       ])
     : bodyOf([
         paragraphOf({ text: "Indokolás" }),
         softBrokenParagraph([
           "[1] A bíróság döntése.",
           line,
-          "Dr. Példa Anna s.k.",
+          "Dr. Példa Anna s.k. bíró",
         ]),
       ]);
 
 describe("Hungarian closing date shapes", () => {
   for (const shape of HUNGARIAN_CLOSING_SHAPES) {
     test.each(["paragraph", "soft-break"] as const)(
-      `${shape.name} states the decision date across a %s boundary`,
+      `${shape.name} retains a dated read or typed refusal across a %s boundary`,
       (boundary) => {
         const line = shape.render(
           spelledHungarianDate({ year: 2024, month: 6, day: 13 }),
         );
-        const parsed = parseDocument(closingDocument(line, boundary));
-        expect(parsed.decisionDate).toBe("2024-06-13");
-        expect(parsed.documentAst.metadata.decisionDate).toBe("2024-06-13");
+        const document = closingDocument(line, boundary);
+        const parsed = parseDocument(document);
+        const legacy = parseHuBhgyDecisionV34(documentInput(document));
+        const expected =
+          boundary === "soft-break" ? legacy.decisionDate : "2024-06-13";
+        expect(parsed.decisionDate).toBe(expected);
+        expect(parsed.documentAst.metadata.decisionDate).toBe(expected ?? null);
+        if (expected === undefined) {
+          expect(parsed.decisionDateResolution).toMatchObject({
+            type: "not-resolved",
+            reason: "no-qualified-closing",
+            reasonCounts: { "numbered-body": 1 },
+          });
+        }
       },
     );
   }
@@ -468,6 +539,12 @@ describe("Hungarian closing date shapes", () => {
       "Budapest, elektronikus dátumbélyegző szerint",
     ],
     ["empty date placeholder", "Dátum"],
+    ["redacted place without a date", "..., dátum"],
+    [
+      "running reference after a redacted place",
+      "..., 2024. június 13. napján kelt ítélet",
+    ],
+
     ["case summary citation", "(Kúria Kfv.IV.38.001/2020.)"],
     ["administrative attachment date", "helység1. 2024. 03.25."],
   ])("%s states no court decision date", (_name, line) => {
@@ -482,7 +559,7 @@ describe("Hungarian closing date shapes", () => {
       { text: "[1] A bíróság döntése." },
       { text: "A kiadmány hiteléül:" },
       { text: "Budapest, 2024. június 13." },
-      { text: "Dr. Példa Anna s.k." },
+      { text: "Dr. Példa Anna s.k. bíró" },
     ]);
     expect(parsed.decisionDate).toBeUndefined();
   });
@@ -493,7 +570,7 @@ describe("Hungarian closing date shapes", () => {
         paragraphOf({ text: "Indokolás" }),
         softBrokenParagraph(["[1] A bíróság döntése.", "A kiadmány hiteléül:"]),
         paragraphOf({ text: "Budapest, 2024. június 13." }),
-        paragraphOf({ text: "Dr. Példa Anna s.k." }),
+        paragraphOf({ text: "Dr. Példa Anna s.k. bíró" }),
       ]),
     );
     expect(parsed.decisionDate).toBeUndefined();
@@ -560,6 +637,725 @@ const isGregorianDay = ({ year, month, day }: HungarianDateParts) => {
   return day <= lastDay;
 };
 
+describe("closing-date ownership", () => {
+  test.each(RETAINED_HU_CLOSING_EXCERPTS)(
+    "retained closing excerpt: $name",
+    ({ date, paragraphs }) => {
+      const document = documentOf([
+        { text: "Indokolás" },
+        ...paragraphs.map((text) => ({ text })),
+      ]);
+      const legacy = parseHuBhgyDecisionV34({
+        document,
+        listedCaseNumber: "Kfv.1/1900/2",
+        listedDecisionYear: Number(date.slice(0, 4)),
+        court: "Bíróság",
+        sourceUrl: "",
+        documentUrl: "",
+        documentId: "fixture",
+        statutes: [],
+      });
+      expect(legacy.decisionDate).toBeUndefined();
+      const parsed = parseDocument(document, {
+        listedCaseNumber: "Kfv.1/1900/2",
+        listedDecisionYear: Number(date.slice(0, 4)),
+      });
+      expect(parsed.decisionDate).toBe(date);
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "resolved",
+        source: "closing-fallback",
+      });
+    },
+  );
+
+  test.each([
+    { tail: ["Példa Anna s.k."], reason: "judicial-signature-absent" },
+    {
+      tail: [
+        "Dr. Példa Anna s.k. bíró",
+        "Záradék",
+        "[2] Az indokolás folytatódik.",
+      ],
+      reason: "substantive-after-signature",
+    },
+    {
+      tail: [
+        "Dr. Példa Anna s.k. bíró",
+        "Melléklet",
+        "Az indokolás folytatódik.",
+      ],
+      reason: "substantive-after-signature",
+    },
+  ])("unverified or continued signature tail: $reason", ({ tail, reason }) => {
+    const parsed = parse([
+      { text: "Indokolás" },
+      { text: "..., 2019. március hónap 12.," },
+      ...tail.map((text) => ({ text })),
+    ]);
+    expect(parsed.decisionDate).toBeUndefined();
+    expect(parsed.decisionDateResolution.candidates.at(0)?.qualification).toBe(
+      reason,
+    );
+  });
+
+  test.each([
+    "Záradék: [2] Az indokolás folytatódik.",
+    "A kiadmány hiteléül: a bizonyítékokat a bíróság újraértékelte.",
+    "Melléklet: az ügy érdemi elbírálása folytatódik.",
+  ])("an inline boundary remainder is not swallowed: %s", (continuation) => {
+    const parsed = parse([
+      { text: "Indokolás" },
+      { text: "..., 2019. március hónap 12.," },
+      { text: "Dr. Példa Anna s.k. bíró" },
+      { text: continuation },
+    ]);
+    expect(parsed.decisionDate).toBeUndefined();
+  });
+
+  test("a finality keyword does not authorize substantive prose", () => {
+    const parsed = parse([
+      { text: "Indokolás" },
+      { text: "..., 2019. március hónap 12.," },
+      { text: "Dr. Példa Anna s.k. bíró" },
+      { text: "Záradék" },
+      {
+        text: "A korábbi döntés jogerős, azonban az indítvány érdemi elbírálása folytatódik.",
+      },
+    ]);
+    expect(parsed.decisionDate).toBeUndefined();
+  });
+
+  test.each(["”", "’"])(
+    "an unmatched closing quote rejects date enrichment: %s",
+    (quote) => {
+      const parsed = parse([
+        { text: "Indokolás" },
+        { text: "..., 2019. március hónap 12.," },
+        { text: "Dr. Példa Anna s.k. bíró" },
+        { text: quote },
+      ]);
+      expect(parsed.decisionDate).toBeUndefined();
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "not-resolved",
+        reason: "unbalanced-quotation",
+      });
+    },
+  );
+
+  test("correction prose cannot remove the first judicial closing from ambiguity", () => {
+    const parsed = parse([
+      { text: "Indokolás" },
+      { text: "..., 2019. március hónap 12.," },
+      { text: "Dr. Példa Anna s.k. bíró" },
+      { text: "A szöveg javítva." },
+      { text: "..., 2019. március hónap 13.," },
+      { text: "Dr. Példa Anna s.k. bíró" },
+    ]);
+    expect(parsed.decisionDate).toBeUndefined();
+    expect(parsed.decisionDateResolution).toMatchObject({
+      type: "ambiguous",
+      reason: "distinct-judicial-dates",
+    });
+    expect(
+      parsed.decisionDateResolution.candidates.filter(
+        (candidate) => candidate.judicialSignature.length > 0,
+      ),
+    ).toHaveLength(2);
+  });
+
+  test.each([
+    { open: "»", close: "«" },
+    { open: "„", close: "”" },
+    { open: '"', close: '"' },
+  ])(
+    "quotation scope suppresses judicial closing in $open...$close",
+    ({ open, close }) => {
+      const parsed = parse([
+        { text: "Indokolás" },
+        { text: `Idézet: ${open}` },
+        { text: "A korábbi döntés szövege." },
+        { text: "..., 2019. március hónap 12.," },
+        { text: "Dr. Példa Anna s.k. bíró" },
+        { text: close },
+      ]);
+      expect(parsed.decisionDate).toBeUndefined();
+      expect(
+        parsed.decisionDateResolution.candidates.at(0)?.qualification,
+      ).toBe("quoted");
+    },
+  );
+
+  test("any unclosed quotation anywhere leaves the fallback undated", () => {
+    const parsed = parse([
+      { text: "Indokolás" },
+      { text: "..., 2019. március hónap 12.," },
+      { text: "Dr. Példa Anna s.k. bíró" },
+      { text: "A kiadmány hiteléül:" },
+      { text: "» befejezetlen" },
+    ]);
+    expect(parsed.decisionDate).toBeUndefined();
+    expect(parsed.decisionDateResolution).toMatchObject({
+      type: "not-resolved",
+      reason: "unbalanced-quotation",
+      reasonCounts: { "unbalanced-quotation": 1 },
+    });
+  });
+
+  test.each([
+    { formatting: { indentLeft: 720 }, text: "..., 2019. március hónap 12.," },
+    { formatting: {}, text: "\t..., 2019. március hónap 12.," },
+  ])("an indentation-only closing is not promoted", ({ formatting, text }) => {
+    const paragraph = { ...paragraphOf({ text }), formatting };
+    const parsed = parseDocument(
+      bodyOf([
+        paragraphOf({ text: "Indokolás" }),
+        paragraph,
+        paragraphOf({ text: "Dr. Példa Anna s.k. bíró" }),
+      ]),
+    );
+    expect(parsed.decisionDate).toBeUndefined();
+    expect(parsed.decisionDateResolution.candidates.at(0)?.qualification).toBe(
+      "indented-quotation",
+    );
+  });
+
+  test.each([
+    "Az elsőfokú ítélet keltezése:",
+    "A tárgyalás helye és ideje:",
+    "A támadott közigazgatási határozat keltezése:",
+    "A születés helye és ideje:",
+    "A másik határozat kelte:",
+    "Az idézett ítélet keltezése:",
+  ])("%s is another event, across both paragraph layouts", (label) => {
+    for (const boundary of ["paragraph", "soft-break"] as const) {
+      const lines = [
+        label,
+        "..., 2015. március hónap 3.,",
+        "Budapest, 2019. március 12.",
+        "Dr. Példa Anna s.k. bíró",
+      ];
+      const document =
+        boundary === "paragraph"
+          ? documentOf([
+              { text: "Indokolás" },
+              ...lines.map((text) => ({ text })),
+            ])
+          : bodyOf([
+              paragraphOf({ text: "Indokolás" }),
+              softBrokenParagraph(lines),
+            ]);
+      const parsed = parseDocument(document, {
+        listedCaseNumber: "Kfv.1/2019/2",
+        listedDecisionYear: 2019,
+      });
+      expect(parsed.decisionDate).toBe("2019-03-12");
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "resolved",
+        source: "v34",
+        date: "2019-03-12",
+        candidates: [],
+      });
+    }
+  });
+
+  test.each([
+    "Az elsőfokú ítélet szövege:",
+    "A másodfokú ítélet szövege:",
+    "A támadott határozat szövege:",
+    "A mellékelt ítélet:",
+    "A csatolt dokumentum szövege:",
+    "Az idézett okirat szövege:",
+    "Az elsőfokú ítélet keltezése:",
+  ])("reproduced-source scope survives every later heading: %s", (label) => {
+    for (const headings of [
+      ["Indokolás"],
+      ["Indokolás", "Záró rész", "Indokolás"],
+    ]) {
+      const parsed = parseDocument(
+        documentOf([
+          { text: "Indokolás" },
+          { text: label },
+          ...headings.map((text) => ({ text })),
+          { text: "A kereset alaptalan." },
+          { text: "..., 2019. március hónap 12.," },
+          { text: "Dr. Példa Anna s.k. bíró" },
+        ]),
+        { listedCaseNumber: "Kfv.1/2018/2", listedDecisionYear: 2019 },
+      );
+      expect(parsed.decisionDate).toBeUndefined();
+      expect(parsed.documentAst.metadata.decisionDate).toBeNull();
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "not-resolved",
+        reason: "reproduced-decision-scope",
+        reproducedDecisionLabel: label,
+        reasonCounts: { "reproduced-decision-scope": 1 },
+        candidates: [
+          {
+            date: "2019-03-12",
+            qualification: "reproduced-decision-scope",
+            reproducedDecisionLabel: label,
+          },
+        ],
+      });
+    }
+  });
+
+  test.each(
+    [
+      ["A szerződéskötés helye és ideje:"],
+      ["Egyéb esemény:"],
+      ["Kelt:"],
+      ["A szerződéskötés helye és ideje:", "Kelt:"],
+    ].map((labels) => ({ labels })),
+  )(
+    "an unresolved explicit label defeats terminal signature evidence: $labels",
+    ({ labels }) => {
+      const parsed = parseDocument(
+        documentOf([
+          { text: "Indokolás" },
+          ...labels.map((text) => ({ text })),
+          { text: "..., 2015. március 3." },
+          { text: "Dr. Példa Anna s.k. bíró" },
+        ]),
+        { listedCaseNumber: "Kfv.1/2015/2", listedDecisionYear: 2015 },
+      );
+      expect(parsed.decisionDate).toBeUndefined();
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "not-resolved",
+        reason: labels.some((label) => label.includes("szerződés"))
+          ? "reproduced-decision-scope"
+          : "no-qualified-closing",
+      });
+      const qualification =
+        parsed.decisionDateResolution.candidates.at(0)?.qualification;
+      expect(
+        qualification === "reproduced-decision-scope" ||
+          qualification === "other-event" ||
+          qualification === "unresolved-label",
+      ).toBe(true);
+      expect(
+        parsed.documentAst.blocks.some(
+          (block) => block.type === "paragraph" && block.role === "signature",
+        ),
+      ).toBe(false);
+    },
+  );
+
+  test.each(
+    [
+      [
+        "..., 2019. március 12.,",
+        "napján kelt elsőfokú ítéletet a Kúria vizsgálta.",
+      ],
+      [
+        "Az elsőfokú ítélet kelte, 2019. március 12.,",
+        "amely ellen fellebbezést nyújtottak be.",
+      ],
+      [
+        "Az elsőfokú bíróság",
+        "Budapest, 2019. március 12.,",
+        "mint a tárgyalás napja szerepel az iratokban.",
+      ],
+    ].map((lines) => ({ lines })),
+  )("continued prose stays in the body: $lines", ({ lines }) => {
+    const parsed = parseDocument(
+      bodyOf([
+        paragraphOf({ text: "Indokolás" }),
+        softBrokenParagraph(lines),
+        paragraphOf({ text: "[2] A döntés további indokolása." }),
+        paragraphOf({ text: "[3] A döntés utolsó indoka." }),
+      ]),
+    );
+    const body = parsed.documentAst.blocks.filter(
+      (block) => block.type === "paragraph",
+    );
+    // The global v34 comparison above fixes existing roles, including the
+    // old reader's classifications of date-shaped prose.
+    expect(
+      body.some((block) => block.plainText.includes("további indokolása")),
+    ).toBe(true);
+  });
+
+  test.each([
+    {
+      lines: [
+        "[1] Az a kiadmány hiteléül szöveg szerepel az iraton.",
+        "Budapest, 2019. március 12.",
+        "Dr. Példa Anna s.k. bíró",
+        "Melléklet",
+        "..., 2019. március hónap 13.,",
+      ],
+      date: "2019-03-12",
+    },
+    {
+      lines: [
+        "Az elsőfokú ítélet keltezése:",
+        "..., 2015. március hónap 3.,",
+        "Budapest, 2019. március 12.",
+        "Dr. Példa Anna s.k. bíró",
+      ],
+      date: "2019-03-12",
+    },
+  ])(
+    "an existing v34 date stays final across new syntax: $date",
+    ({ lines, date }) => {
+      const parsed = parseDocument(
+        documentOf([{ text: "Indokolás" }, ...lines.map((text) => ({ text }))]),
+        { listedCaseNumber: "Kfv.1/2018/2", listedDecisionYear: 2020 },
+      );
+      expect(parsed.decisionDate).toBe(date);
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "resolved",
+        source: "v34",
+        date,
+        candidates: [],
+        reasonCounts: { "v34-dated": 1 },
+      });
+    },
+  );
+
+  test.each([
+    {
+      lines: ["..., 2019. március hónap 12.,"],
+      rejection: "judicial-signature-absent",
+    },
+    {
+      lines: [
+        "[1] A bíróság ezt idézte: „",
+        "A hosszabb idézet folytatódik.",
+        "..., 2019. március hónap 12.,",
+        "Dr. Példa Anna s.k. bíró",
+        "”",
+      ],
+      rejection: "quoted",
+    },
+    {
+      lines: [
+        '[1] A bíróság ezt idézte: "',
+        "A hosszabb idézet folytatódik.",
+        "..., 2019. március hónap 12.,",
+        "Dr. Példa Anna s.k. bíró",
+        '"',
+      ],
+      rejection: "quoted",
+    },
+    {
+      lines: [
+        "[1] A bíróság ezt idézte: „",
+        "..., 2019. március hónap 12.,",
+        "Záradék",
+        "[2] Az indokolás folytatódik.”",
+      ],
+      rejection: "quoted",
+    },
+    {
+      lines: [
+        "[1] A bíróság ezt idézte: '",
+        "A hosszabb idézet folytatódik.",
+        "..., 2019. március hónap 12.,",
+        "Dr. Példa Anna s.k. bíró",
+        "'",
+      ],
+      rejection: "quoted",
+    },
+    {
+      lines: [
+        "Ez a kiadmány hiteléül:",
+        "..., 2019. március hónap 12.,",
+        "Dr. Példa Anna s.k. bíró",
+      ],
+      rejection: "after-annex",
+    },
+    {
+      lines: [
+        "Melléklet",
+        "..., 2019. március hónap 12.,",
+        "Dr. Példa Anna s.k. bíró",
+      ],
+      rejection: "after-annex",
+    },
+    {
+      lines: [
+        "Záradék",
+        "..., 2019. március hónap 12.,",
+        "Dr. Példa Anna s.k. bíró",
+      ],
+      rejection: "after-annex",
+    },
+    {
+      lines: [
+        "A szerződéskötés helye és ideje:",
+        "Kelt:",
+        "..., 2019. március hónap 12.,",
+        "Dr. Példa Anna s.k. bíró",
+      ],
+      rejection: "reproduced-decision-scope",
+    },
+    {
+      lines: [
+        "Az elsőfokú ítélet keltezése",
+        "..., 2019. március hónap 12.,",
+        "Dr. Példa Anna s.k. bíró",
+      ],
+      rejection: "reproduced-decision-scope",
+    },
+    {
+      lines: [
+        "Az elsőfokú ítélet keltezése:",
+        "Záró rész",
+        "..., 2019. március hónap 12.,",
+        "Dr. Példa Anna s.k. bíró",
+      ],
+      rejection: "reproduced-decision-scope",
+    },
+    {
+      lines: ["..., 2019. március hónap 12.,", "Dr. Példa Anna előadó"],
+      rejection: "judicial-signature-absent",
+    },
+  ])(
+    "undated-only fallback records $rejection without structural changes",
+    ({ lines, rejection }) => {
+      const parsed = parseDocument(
+        documentOf([{ text: "Indokolás" }, ...lines.map((text) => ({ text }))]),
+        { listedCaseNumber: "Kfv.1/2019/2", listedDecisionYear: 2019 },
+      );
+      expect(parsed.decisionDate).toBeUndefined();
+      expect(parsed.decisionDateResolution.type).toBe("not-resolved");
+      expect(
+        parsed.decisionDateResolution.candidates.at(0)?.qualification,
+      ).toBe(rejection);
+      expect(parsed.decisionDateResolution.reasonCounts).toMatchObject({
+        [rejection]: 1,
+      });
+    },
+  );
+
+  test.each([
+    { signature: "Dr. Példa Anna bíró" },
+    { signature: "Dr. Példa Anna a tanács elnöke" },
+  ])(
+    "an explicit named bench role supplies positive signature evidence: $signature",
+    ({ signature }) => {
+      const parsed = parseDocument(
+        documentOf([
+          { text: "Indokolás" },
+          { text: "..., 2019. március hónap 12.," },
+          { text: signature },
+        ]),
+        { listedCaseNumber: "Kfv.1/2019/2", listedDecisionYear: 2019 },
+      );
+      expect(parsed.decisionDate).toBe("2019-03-12");
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "resolved",
+        source: "closing-fallback",
+      });
+    },
+  );
+
+  test("a genuine signature tail dates an undated source after its quoted passage closes", () => {
+    const parsed = parseDocument(
+      documentOf([
+        { text: "Indokolás" },
+        { text: "[1] Idézett szöveg: „" },
+        { text: "A korábbi döntés szövege.”" },
+        { text: "Záró rész" },
+        { text: "..., 2019. március hónap 12.," },
+        { text: "Dr. Példa Anna s.k. bíró" },
+      ]),
+      { listedCaseNumber: "Kfv.1/2018/2", listedDecisionYear: 2019 },
+    );
+    expect(parsed.decisionDate).toBe("2019-03-12");
+    expect(parsed.decisionDateResolution).toMatchObject({
+      type: "resolved",
+      source: "closing-fallback",
+      reasonCounts: { qualified: 1 },
+    });
+  });
+
+  test("distinct qualified closing dates abstain, independent of paragraph boundaries", () => {
+    for (const boundary of ["paragraph", "soft-break"] as const) {
+      const lines = [
+        "..., 2019. március hónap 12.,",
+        "Dr. Példa Anna s.k. bíró",
+        "..., 2019. március hónap 13.,",
+        "Dr. Példa Anna s.k. bíró",
+      ];
+      const parsed = parseDocument(
+        boundary === "paragraph"
+          ? documentOf([
+              { text: "Indokolás" },
+              ...lines.map((text) => ({ text })),
+            ])
+          : bodyOf([
+              paragraphOf({ text: "Indokolás" }),
+              softBrokenParagraph(lines),
+            ]),
+      );
+      expect(parsed.decisionDate).toBeUndefined();
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "ambiguous",
+        reason: "distinct-judicial-dates",
+      });
+      expect(parsed.decisionDateResolution.candidates).toHaveLength(2);
+    }
+  });
+
+  test("one unsigned date does not compete with a judicially signed closing", () => {
+    for (const boundary of ["paragraph", "soft-break"] as const) {
+      const lines = [
+        "..., 2019. március hónap 12.,",
+        "..., 2019. március hónap 13.,",
+        "Dr. Példa Anna s.k. bíró",
+      ];
+      const document =
+        boundary === "paragraph"
+          ? documentOf([
+              { text: "Indokolás" },
+              ...lines.map((text) => ({ text })),
+            ])
+          : bodyOf([
+              paragraphOf({ text: "Indokolás" }),
+              softBrokenParagraph(lines),
+            ]);
+      const parsed = parseDocument(document);
+      expect(parsed.decisionDate).toBe("2019-03-13");
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "resolved",
+        source: "closing-fallback",
+        candidates: [
+          { date: "2019-03-12", qualification: "judicial-signature-absent" },
+          { date: "2019-03-13", qualification: "qualified" },
+        ],
+      });
+    }
+  });
+
+  test.each([
+    [
+      { listedCaseNumber: "Kfv.1/2019/2", listedDecisionYear: 2020 },
+      "listing-year",
+    ],
+    [
+      { listedCaseNumber: "Kfv.1/2020/2", listedDecisionYear: 2019 },
+      "before-docket-year",
+    ],
+  ] as const)(
+    "metadata contradiction retains the date and year evidence",
+    (context, reason) => {
+      const parsed = parseDocument(
+        closingDocument("..., 2019. március hónap 12.,", "paragraph"),
+        context,
+      );
+      expect(parsed.decisionDate).toBeUndefined();
+      expect(parsed.documentAst.metadata.decisionDate).toBeNull();
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "contradicts-metadata",
+        reason,
+        listedDecisionYear: context.listedDecisionYear,
+      });
+      expect(parsed.decisionDateResolution.candidates.at(0)?.date).toBe(
+        "2019-03-12",
+      );
+    },
+  );
+
+  test.each([
+    "Budapest, 2015. március 3. napjáig",
+    "2012. évi C. törvény",
+    "Budapest, 2019. III. 12.",
+    "Budapest, 2019. januárjában 12.",
+    "Budapest, 19. március 12.",
+    "„Budapest, 2019. március 12.”",
+    "A másik határozat kelte, 2015. március hónap 3.",
+  ])("an unsupported or quoted date is not promoted: %s", (line) => {
+    expect(
+      parseDocument(closingDocument(line, "paragraph")).decisionDate,
+    ).toBeUndefined();
+  });
+});
+
+test("v34-dated inputs never acquire a different date from expanded closing syntax", () => {
+  assertProperty(
+    "v34-dated inputs never acquire a different date from expanded closing syntax",
+    fc.property(
+      fc.integer({ min: 2000, max: 2025 }),
+      fc.integer({ min: 1, max: 12 }),
+      fc.integer({ min: 1, max: 28 }),
+      fc.boolean(),
+      fc.boolean(),
+      (year, month, day, earlierOwn, softBreak) => {
+        const oldDate = `${year}-01-01`;
+        const oldClosing = `Budapest, ${year}. január 1.`;
+        const newClosing = `..., ${year}. ${spelledHungarianDate({ year, month, day }).monthName} hónap ${day}.,`;
+        const lines = earlierOwn
+          ? [oldClosing, newClosing, "Dr. Példa Anna s.k. bíró"]
+          : [newClosing, oldClosing, "Dr. Példa Anna s.k. bíró"];
+        const parsed = parseDocument(
+          softBreak
+            ? bodyOf([
+                paragraphOf({ text: "Indokolás" }),
+                softBrokenParagraph(lines),
+              ])
+            : documentOf([
+                { text: "Indokolás" },
+                ...lines.map((text) => ({ text })),
+              ]),
+        );
+        expect(parsed.decisionDate === oldDate).toBe(true);
+        expect(parsed.decisionDateResolution).toMatchObject({
+          type: "resolved",
+          source: "v34",
+          date: oldDate,
+        });
+      },
+    ),
+  );
+});
+
+test.each([
+  ["hu-bhgy-decision.rtf", "Bhar.31/2009/6", "2009-06-30"],
+  ["hu-bhgy-m-6030-2010-24.rtf", "M.6030/2010/24", "2011-12-19"],
+  ["hu-bhgy-g-41582-2011-98.rtf", "G.41582/2011/98", "2014-02-20"],
+  ["hu-bhgy-decision.docx", "Gfv.30197/2024/4", "2025-01-08"],
+  ["hu-bhgy-kf-700217-2022-7.docx", "Kf.700217/2022/7", "2023-02-15"],
+])(
+  "retained source closing and body dates: %s",
+  async (file, listedCaseNumber, expectedDate) => {
+    const bytes = await Bun.file(new URL(file, FIXTURES_DIR)).bytes();
+    const document = file.endsWith(".rtf")
+      ? readRtf(bytes)
+      : await parseDocx(bytes.slice().buffer, {
+          detectVariables: false,
+          preloadFonts: false,
+        });
+    const parsed = parseDocument(document, {
+      listedCaseNumber,
+      listedDecisionYear: Number(expectedDate.slice(0, 4)),
+    });
+    expect(parsed.decisionDate).toBe(expectedDate);
+    expect(parsed.decisionDateResolution.type).toBe("resolved");
+    // Retain the source's real historical-event dates, but remove its own
+    // closing/signature tail. Those body references must not date the decision.
+    const paragraphs = parsed.fulltext.split("\n\n");
+    const ownClosing = paragraphs.findIndex(
+      (text) =>
+        huDecisionDateFrom(text) === expectedDate &&
+        /^\p{Lu}[\p{L} -]+,/u.test(text),
+    );
+    expect(ownClosing).toBeGreaterThan(0);
+    const bodyOnly = parseDocument(
+      documentOf(paragraphs.slice(0, ownClosing).map((text) => ({ text }))),
+      { listedCaseNumber },
+    );
+    expect(bodyOnly.decisionDate).toBeUndefined();
+    expect(
+      bodyOnly.documentAst.blocks.some(
+        (block) => block.type === "paragraph" && block.role === "signature",
+      ),
+    ).toBe(false);
+  },
+);
+
 test("Hungarian decision dates are real calendar dates stated in their source", () => {
   assertProperty(
     "Hungarian decision dates are real calendar dates stated in their source",
@@ -584,8 +1380,19 @@ test("Hungarian decision dates are real calendar dates stated in their source", 
         for (const shape of HUNGARIAN_CLOSING_SHAPES) {
           const line = shape.render(spelledHungarianDate(parts));
           for (const boundary of ["paragraph", "soft-break"] as const) {
-            const parsed = parseDocument(closingDocument(line, boundary));
-            expect(parsed.decisionDate).toBe(expected);
+            const document = closingDocument(line, boundary);
+            const parsed = parseDocument(document);
+            const legacy = parseHuBhgyDecisionV34(documentInput(document));
+            const expectedReading =
+              boundary === "soft-break" ? legacy.decisionDate : expected;
+            expect(parsed.decisionDate).toBe(expectedReading);
+            if (expected !== undefined && expectedReading === undefined) {
+              expect(parsed.decisionDateResolution).toMatchObject({
+                type: "not-resolved",
+                reason: "no-qualified-closing",
+                reasonCounts: { "numbered-body": 1 },
+              });
+            }
             if (parsed.decisionDate !== undefined) {
               expect(sourceDates.has(parsed.decisionDate)).toBe(true);
               const [year, month, day] = parsed.decisionDate
@@ -909,6 +1716,7 @@ describe("reading a document folio handed over", () => {
     const parsed = parseHuBhgyDecision({
       document: { package: { document: { content: [softBreakHeader] } } },
       listedCaseNumber: "Kfv.37123/2025/8",
+      listedDecisionYear: undefined,
       court: "Kúria",
       sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok?azonosito=x",
       documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/?azonosito=x",
@@ -1406,7 +2214,7 @@ describe("reading a document folio handed over", () => {
     expect(parsed.decisionDate).toBe("2009-06-30");
   });
 
-  test("a closing line that opens its own paragraph wins over one after a soft break", () => {
+  test("a quoted legacy date cannot replace the original paragraph closing", () => {
     const parsed = parseDocument(
       bodyOf([
         softBrokenParagraph([
@@ -1417,6 +2225,11 @@ describe("reading a document folio handed over", () => {
       ]),
     );
     expect(parsed.decisionDate).toBe("2021-03-03");
+    expect(parsed.decisionDateResolution).toMatchObject({
+      type: "resolved",
+      source: "v34",
+      date: "2021-03-03",
+    });
   });
 
   test("a certification that a body paragraph runs on into dates nothing", () => {
@@ -1611,6 +2424,7 @@ describe("a decision the publisher served", () => {
         preloadFonts: false,
       }),
       listedCaseNumber: "Gfv.30197/2024/4",
+      listedDecisionYear: undefined,
       court: "Kúria",
       sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok",
       documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/",
@@ -1631,7 +2445,7 @@ describe("a decision the publisher served", () => {
     expect(headings).toContain("A határozat elvi tartalma");
     expect(parsed.documentDocket).toBe("Gfv.VI.30.197/2024/4");
     expect(parsed.decisionType).toBe("végzés");
-    expect(parsed.decisionDate).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+    expect(parsed.decisionDate).toBe("2025-01-08");
     // Court-numbered paragraphs survive as numbers, not as text prefixes.
     const numbered = parsed.documentAst.blocks.filter(
       (block) => block.type === "paragraph" && block.number !== undefined,
@@ -1649,6 +2463,7 @@ describe("a decision the publisher served", () => {
     const parsed = parseHuBhgyDecision({
       document: readRtf(bytes),
       listedCaseNumber: "Bhar.31/2009/6",
+      listedDecisionYear: undefined,
       court: "Győri Ítélőtábla",
       sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok",
       documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/",
@@ -1685,6 +2500,7 @@ describe("a decision the publisher served", () => {
     const parsed = parseHuBhgyDecision({
       document: readRtf(bytes),
       listedCaseNumber: "M.6030/2010/24",
+      listedDecisionYear: undefined,
       court: "Fővárosi Munkaügyi Bíróság",
       sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok",
       documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/",
@@ -1961,6 +2777,7 @@ describe("the operative part's introduction, wherever the court prints it", () =
         preloadFonts: false,
       }),
       listedCaseNumber: "Kf.700217/2022/7",
+      listedDecisionYear: undefined,
       court: "Fővárosi Ítélőtábla",
       sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok",
       documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/",
@@ -1987,6 +2804,7 @@ describe("the operative part's introduction, wherever the court prints it", () =
         preloadFonts: false,
       }),
       listedCaseNumber: "Kf.700217/2022/7",
+      listedDecisionYear: undefined,
       court: "Fővárosi Ítélőtábla",
       sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok",
       documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/",
@@ -2014,6 +2832,7 @@ describe("the operative part's introduction, wherever the court prints it", () =
     const parsed = parseHuBhgyDecision({
       document: readRtf(bytes),
       listedCaseNumber: "G.41582/2011/98",
+      listedDecisionYear: undefined,
       court: "Fővárosi Törvényszék",
       sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok",
       documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/",

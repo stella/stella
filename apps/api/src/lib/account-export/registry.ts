@@ -117,6 +117,17 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   chat_queued_messages: { type: "exported" },
   // The member's own notes about how websites work.
   chat_browser_site_notes: { type: "exported" },
+  // The member's own read marker and pin of threads shared with them: ids
+  // and timestamps, no content of the member's.
+  chat_thread_reader_states: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.noUserContent,
+  },
+  // Who else may read a thread: ids and a role, no content of the member's.
+  chat_thread_shares: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.noUserContent,
+  },
   chat_threads: { type: "exported" },
   chat_tool_grants: {
     type: "exempt",

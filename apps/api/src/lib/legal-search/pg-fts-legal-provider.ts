@@ -365,6 +365,7 @@ const search = async (query: LegalSearchQuery) => {
 
 export const pgFtsLegalProvider: LegalSearchProvider = {
   search,
-  browseFacets: pgFtsBrowseFacets,
+  browseFacets: async (query) =>
+    await pgFtsBrowseFacets(query, caseLawPublicReadDb),
   getDocumentContext: loadDocumentContext,
 };

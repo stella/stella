@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Asignadas a mí"
     },
-    "openMatter": "Abrir asunto",
     "origin": {
       "manual": "Colega",
       "model": "IA",
@@ -287,9 +286,7 @@
     "snoozeTomorrow": "Hasta mañana",
     "snoozedUntil": "Pospuesto hasta el {date}",
     "suggestion": {
-      "assign": "Asignar",
-      "createDeadline": "Crear plazo",
-      "createTask": "Crear tarea"
+      "assign": "Asignar"
     },
     "verdict": {
       "safe": "Seguro"
@@ -428,6 +425,7 @@
     "linkedEntities": "Elementos vinculados",
     "myTasksTitle": "Mis tareas",
     "myWorkTitle": "Mi trabajo",
+    "newDeadline": "Nuevo plazo",
     "newTask": "Nueva tarea",
     "noActivity": "Aún no hay actividad",
     "noAssignees": "Sin colaboradores",
@@ -438,6 +436,7 @@
     "notFound": "Tarea no encontrada",
     "openWorkflowRun": "Abrir la ejecución del flujo de trabajo",
     "overdue": "Vencida",
+    "overdueDueDate": "<status>Plazo vencido</status> · {date}",
     "owner": "A cargo de",
     "priority": "Prioridad",
     "priorityValues": {
@@ -903,7 +902,6 @@
       "removeMemberConfirm": "¿Eliminar a este miembro del asunto?",
       "selectMemberToAdd": "Seleccione un miembro para añadirlo."
     },
-    "newDocument": "Nuevo documento",
     "newFolder": "Nueva carpeta",
     "noDocuments": "Aún no hay documentos",
     "noGrouping": "No agrupar",
@@ -1311,7 +1309,8 @@
         "locked": "Bloqueada",
         "unlock": "Desbloquear celda"
       },
-      "portraitDescription": "Las tablas necesitan más ancho en móvil. Gira el dispositivo para continuar.",
+      "portraitDescription": "Gira el dispositivo para ver la tabla completa o muéstrala aquí de todos modos.",
+      "portraitReveal": "Mostrar de todos modos",
       "portraitTitle": "Gira a horizontal",
       "tightContent": "Compacto",
       "wrapContent": "Ajustar texto"
@@ -1323,6 +1322,7 @@
     "uploadDocuments": "Subir documentos",
     "views": {
       "addAdvancedFilter": "Añadir filtro avanzado",
+      "addView": "Añadir vista",
       "advancedFilterCount": "{count, plural, =0 {Cualquiera} one {# regla} other {# reglas} many {# reglas}}",
       "aiGenerated": "Generado por IA",
       "calendar": {

@@ -64,7 +64,7 @@ export const createTtlResultCache = <TQuery, TValue, TError>({
 }: TtlResultCacheOptions<TQuery, TValue, TError>) => {
   const entries = new Map<string, CacheEntry<TValue, TError>>();
 
-  return async (query: TQuery): Promise<Result<TValue, TError>> => {
+  const read = async (query: TQuery): Promise<Result<TValue, TError>> => {
     const key = keyOf(query);
     const now = nowMs();
 
@@ -104,11 +104,16 @@ export const createTtlResultCache = <TQuery, TValue, TError>({
     }
     return result;
   };
+  /** Drops every kept answer, so a test that repeats a read pays for it. */
+  const clear = (): void => {
+    entries.clear();
+  };
+  return Object.assign(read, { clear });
 };
 
-type BrowseFacetsCacheOptions = {
+type BrowseFacetsCacheOptions<TQuery extends LegalBrowseFacetsQuery> = {
   load: (
-    query: LegalBrowseFacetsQuery,
+    query: TQuery,
   ) => Promise<Result<LegalBrowseFacets, LegalBrowseFacetsError>>;
   ttlMs: number;
   maxEntries: number;
@@ -127,5 +132,6 @@ const browseFacetsCacheKey = ({
   // key space rather than a dimension.
   `${populationVersion ?? ""}:${documentFamily ?? ""}:${jurisdiction ?? ""}:${limit}:${excludedSourceIds.toSorted().join(",")}`;
 
-export const createBrowseFacetsCache = (options: BrowseFacetsCacheOptions) =>
-  createTtlResultCache({ ...options, key: browseFacetsCacheKey });
+export const createBrowseFacetsCache = <TQuery extends LegalBrowseFacetsQuery>(
+  options: BrowseFacetsCacheOptions<TQuery>,
+) => createTtlResultCache({ ...options, key: browseFacetsCacheKey });

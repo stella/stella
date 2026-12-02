@@ -852,11 +852,11 @@ mechanics, and similar), not gaps in coverage.
 | Reason | Count |
 | --- | --- |
 | account_lifecycle | 6 |
-| agent_autonomy_ceiling | 1 |
+| agent_autonomy_ceiling | 2 |
 | assistant_chat | 28 |
 | auth_plumbing | 54 |
 | billing_ui | 1 |
-| chat_thread_ui | 34 |
+| chat_thread_ui | 40 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 27 |

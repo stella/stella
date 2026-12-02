@@ -40,6 +40,7 @@ import type {
   ChatLocalRunSteerRefusal,
 } from "./chat-run-target";
 import type { CHAT_THREAD_SCOPE_MISMATCH_CODE } from "./chat-thread-scope";
+import type { ChatThreadShareRefusalCode } from "./chat-thread-shares";
 import type { ChatTurnFailureCode } from "./chat-turn-errors";
 import type { CONFLICT_CHECK_REFUSAL_CODE } from "./conflict-checks";
 import type { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "./correspondence";
@@ -137,6 +138,7 @@ export type DomainApiRefusalCode =
   | ChatMessageEditErrorCode
   | ChatQueueErrorCode
   | ChatSendQueuesInsteadCode
+  | ChatThreadShareRefusalCode
   | ChatTransportErrorCode
   | ChatTurnFailureCode
   | DesktopRunnerFolderRestoreRefusal
@@ -508,6 +510,7 @@ export type StructuralApiRefusalCode =
   | "target_file_not_found"
   | "time_entry_invoiced"
   | "time_entry_limit"
+  | "time_entry_narrative_input_required"
   | "time_entry_rate_required"
   | "time_entry_selection_changed"
   | "time_entry_timekeeper_required"

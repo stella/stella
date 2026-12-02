@@ -24,6 +24,7 @@ import {
   desktopBillingPlainDraftModelResponseSchema,
   type DesktopBillingPlainDraftResponse,
   desktopBillingPlainDraftResponseSchema,
+  normalizeBrowserHost,
 } from "./desktop-billing-drafts";
 import { keepUnicodePatternSource } from "./json-schema-regex";
 import { UUID_RUNTIME_ONLY_ACTIONS } from "./uuid";
@@ -96,6 +97,23 @@ const toBillingDraftJsonSchema = (schema: GenericSchema) =>
         : undefined),
   });
 
+test("canonical browser host normalization discards invalid rule values", () => {
+  expect(normalizeBrowserHost(" BÜCHER.invalid. ")).toBe(
+    "xn--bcher-kva.invalid",
+  );
+  const prefix = ["a".repeat(63), "b".repeat(63), "c".repeat(63)].join(".");
+  const longest = `${prefix}.${"d".repeat(61)}`;
+  expect(normalizeBrowserHost(longest)).toBe(longest);
+  for (const invalid of [
+    `${longest}d`,
+    "https://portal.invalid",
+    "portal.invalid/path",
+    "portal.invalid..",
+  ]) {
+    expect(normalizeBrowserHost(invalid)).toBeNull();
+  }
+});
+
 test("billing draft request keys remain limited to selected evidence and steering", () => {
   expect(
     Object.keys(desktopBillingDraftRequestSchema.pipe[0].entries).toSorted(),
@@ -113,7 +131,7 @@ test("billing draft request keys remain limited to selected evidence and steerin
   ]);
   expect(
     Object.keys(desktopBillingDraftEvidenceSchema.entries).toSorted(),
-  ).toEqual(["documentNames", "windowTitles"]);
+  ).toEqual(["browserHosts", "documentNames", "windowTitles"]);
   expect(
     toJsonSchema(desktopBillingDraftRequestSchema, { errorMode: "ignore" }),
   ).toMatchObject({ additionalProperties: false });

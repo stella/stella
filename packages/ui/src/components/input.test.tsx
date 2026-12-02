@@ -10,8 +10,8 @@ const classLists = (markup: string): string[] =>
 
 /**
  * Height utilities, counted with their variants stripped: a height restored
- * under `sm:` or `pointer-coarse:` overrides `h-full` in exactly the context
- * it applies to, which is the drift this guards against.
+ * under `sm:` or `pointer-coarse:` stops the element stretching in exactly
+ * the context it applies to, which is the drift this guards against.
  */
 const heightUtilities = (classes: string): string[] =>
   classes
@@ -32,10 +32,24 @@ describe("Input", () => {
     );
 
     expect(heightUtilities(control)).toContain("h-11");
-    // The element states no height of its own, at any size or breakpoint:
-    // that is what stops the text and the search icon centring on two
-    // different boxes when a caller sizes the control.
-    expect(heightUtilities(element)).toEqual(["h-full"]);
+    // The element states no height of its own, at any size or breakpoint, and
+    // stretches across the control instead: that is what stops the text and
+    // the search icon centring on two different boxes when a caller sizes the
+    // control or the coarse pointer raises its floor.
+    expect(heightUtilities(element)).toEqual([]);
+    expect(element.split(" ")).toContain("self-stretch");
+  });
+
+  test("an unstyled control stays a flex line, so its caller's height is filled", () => {
+    const [control = "", element = ""] = classLists(
+      renderToStaticMarkup(<Input className="h-11" unstyled />),
+    );
+
+    expect(control.split(" ")).toEqual(
+      expect.arrayContaining(["inline-flex", "h-11"]),
+    );
+    expect(heightUtilities(element)).toEqual([]);
+    expect(element.split(" ")).toContain("self-stretch");
   });
 
   test("search inputs always render their search affordance", () => {

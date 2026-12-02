@@ -773,6 +773,7 @@
       "Login to GitHub Container Registry for browser images",
       "Prepare environment",
       "Prepare generated sources",
+      "Pull the pinned browser image",
       "Run Vite dependency canary",
       "Run lockless collaboration browser suite",
       "Setup Bun",
@@ -796,6 +797,7 @@
       "Post Install Playwright browsers",
       "Post Install dependencies",
       "Post Setup Bun",
+      "Pull the pinned browser image",
       "Setup Bun"
     ]
   },

@@ -223,6 +223,7 @@ export const ChatSwitcher = ({ threadId }: ChatSwitcherProps) => {
                         matter={{
                           id: chat.workspaceId,
                           color: matterColor(chat.workspaceId),
+                          name: chat.workspaceName,
                         }}
                       />
                     ) : null}

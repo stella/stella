@@ -30,7 +30,11 @@ import { withQueryPerfFixture } from "./fixture";
 import { callSearchCaseLawTool } from "./request-surfaces";
 import { measureRequestWork } from "./request-work";
 import { seedRequestWorkCorpus } from "./request-work-seed";
-import { type SearchScoreCase, searchScoreCases } from "./search-score-cases";
+import {
+  type SearchScoreCase,
+  searchScoreCases,
+  searchScoreCaseShapeKey,
+} from "./search-score-cases";
 import {
   installSearchScoreEngine,
   searchScoreEngineWork,
@@ -75,10 +79,16 @@ const everyShapeKey = () => {
   return keys;
 };
 
-test("the scorecard has exactly one case per call shape", () => {
+test("the scorecard has exactly one case per call shape, and variants of those shapes only", () => {
   const keys = searchScoreCases().map(({ key }) => key);
   expect(new Set(keys).size).toBe(keys.length);
-  expect(new Set<string>(keys)).toEqual(everyShapeKey());
+  const shapes = keys.filter((key) => !key.includes("+"));
+  expect(new Set<string>(shapes)).toEqual(everyShapeKey());
+  for (const key of keys) {
+    // `#` separates a shape from its stage in the ratchet's keys.
+    expect(key.includes("#")).toBe(false);
+    expect(everyShapeKey().has(searchScoreCaseShapeKey(key))).toBe(true);
+  }
 });
 
 // Runs without a database, so a missing or shrunk baseline fails every run,
@@ -101,10 +111,13 @@ test("each case makes a call of its own shape", () => {
         ? {}
         : { cursor: encodePaginationCursor(["first page", 1]) }),
     });
-    expect({
+    const made: string = searchCallShapeKey(
+      searchCaseLawCallProfile(args).shape,
+    );
+    expect({ key: scoreCase.key, shape: made }).toEqual({
       key: scoreCase.key,
-      shape: searchCallShapeKey(searchCaseLawCallProfile(args).shape),
-    }).toEqual({ key: scoreCase.key, shape: scoreCase.key });
+      shape: searchScoreCaseShapeKey(scoreCase.key),
+    });
   }
 });
 
@@ -155,7 +168,7 @@ type ScoreRunOptions = {
 /** One case: its first page when it is a deep one, then the measured call. */
 const scoreCase = async (
   { database, processDatabase, engine }: ScoreRunOptions,
-  { args, firstPageLimit, answers, top1 }: SearchScoreCase,
+  { key, args, firstPageLimit, answers, top1 }: SearchScoreCase,
 ): Promise<SearchScoreMeasurement> => {
   const seen: string[] = [];
   let measuredArgs = args;
@@ -163,6 +176,7 @@ const scoreCase = async (
   if (firstPageLimit !== null) {
     resetCaseLawSearchAnswersForTesting();
     const first = await measureRequestWork({
+      label: `${key} first page`,
       database,
       processDatabase,
       run: async (caseLawDb) => await readPage(args, caseLawDb),
@@ -181,6 +195,7 @@ const scoreCase = async (
     const work = unreachable
       ? null
       : await measureRequestWork({
+          label: key,
           database,
           processDatabase,
           run: async (caseLawDb) => await readPage(measuredArgs, caseLawDb),
@@ -195,6 +210,14 @@ const scoreCase = async (
         candidatesHydrated: callRecordCount(
           recording.records,
           "candidatesHydrated",
+        ),
+        candidatesRanked: callRecordCount(
+          recording.records,
+          "candidatesRanked",
+        ),
+        candidatesProbed: callRecordCount(
+          recording.records,
+          "candidatesProbed",
         ),
         pageRowsRead: callRecordCount(recording.records, "pageRowsRead"),
         ...engineWork,
@@ -248,7 +271,11 @@ describe.skipIf(!enabled)("search scorecard on PostgreSQL", () => {
           });
           await deadline.run(
             "seed",
-            async () => await seedRequestWorkCorpus(db),
+            async () =>
+              await seedRequestWorkCorpus(db, {
+                languageAlternates: true,
+                broadTopic: true,
+              }),
           );
           const engine = installSearchScoreEngine();
           const options = { database: measuring, processDatabase, engine };

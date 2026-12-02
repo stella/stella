@@ -159,7 +159,8 @@ test("newest lists every matching decision, the undated ones last, at every page
 
 test("the total counts the undated decisions the pages list", async () => {
   const result = await searchPostgresDecisions(
-    { country: "CZE", query: WORD, sort: "newest", limit: 2 },
+    // `[]` asks for the total alone.
+    { country: "CZE", query: WORD, sort: "newest", limit: 2, facets: [] },
     caseLawDb,
   );
   if (!("hits" in result)) {

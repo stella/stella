@@ -10,11 +10,58 @@ const cases = [
     sourcePath: "source.tsx",
   },
   {
-    title: "allows listing menu and explicit references",
+    title: "reports a bare matter link even with a listing menu",
     source:
-      'const view = <><MatterContextMenu><Link to="/workspaces/$workspaceId" /></MatterContextMenu><MatterRefLink workspaceId={id} /></>;',
+      'const view = <MatterContextMenu><Link to="/workspaces/$workspaceId">{matter.name}</Link></MatterContextMenu>;',
+    lines: [1],
+    sourcePath: "source.tsx",
+  },
+  {
+    title: "reports a template literal matter link",
+    source: "const view = <Link to={`/workspaces/$workspaceId`} />;",
+    lines: [1],
+    sourcePath: "source.tsx",
+  },
+  {
+    title: "allows the canonical reference",
+    source: "const view = <MatterRef matter={matter} />;",
     lines: [],
     sourcePath: "source.tsx",
+  },
+  {
+    title:
+      "allows the link implementation only at the canonical reference path",
+    source: 'const view = <Link to="/workspaces/$workspaceId" />;',
+    lines: [],
+    sourcePath: "apps/web/src/components/matter-ref.tsx",
+  },
+  {
+    title: "reports a raw matter link in another file with the same name",
+    source: 'const view = <Link to="/workspaces/$workspaceId" />;',
+    lines: [1],
+    sourcePath: "another/matter-ref.tsx",
+  },
+  {
+    title: "allows the existing custom listing under its context menu",
+    source:
+      'const view = <MatterContextMenu><Link to="/workspaces/$workspaceId" /></MatterContextMenu>;',
+    lines: [],
+    sourcePath:
+      "apps/web/src/routes/_protected.chat/-components/chat-index.page.tsx",
+  },
+  {
+    title: "allows the separate open-in-new-tab icon in the chat matter picker",
+    source:
+      'const view = <Button render={<Link to="/workspaces/$workspaceId" target="_blank" />} />;',
+    lines: [],
+    sourcePath: "apps/web/src/components/chat/chat-matter-picker.tsx",
+  },
+  {
+    title: "reports a bare name link in the chat matter picker",
+    source:
+      'const view = <Link to="/workspaces/$workspaceId" target="_blank">{matter.name}</Link>;',
+    lines: [1],
+    sourcePath: "apps/web/src/components/chat/chat-matter-picker.tsx",
   },
   {
     title: "allows route control flow",

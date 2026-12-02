@@ -8,7 +8,7 @@ import type { CorrespondenceAuthentication } from "@stll/api-contract/correspond
 import { Button } from "@stll/ui/button";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { CorrespondenceAttachments } from "@/features/correspondence/correspondence-attachments";
 import { DataBoxEnvelope } from "@/features/correspondence/data-box-envelope";
@@ -17,6 +17,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { workspaceOptions } from "@/lib/workspaces/queries";
 import {
   CORRESPONDENCE_AUTH_LABEL_KEYS,
   correspondenceByIdOptions,
@@ -282,6 +283,7 @@ const BackToCorrespondenceLink = ({ workspaceId }: { workspaceId: string }) => {
     select: (views) =>
       correspondenceViewId(selectAvailableWorkspaceViews(views)),
   });
+  const { data: matter } = useSuspenseQuery(workspaceOptions(workspaceId));
   const viewIdView = queryView(viewIdQuery);
   useQueryViewError(viewIdView, "BackToCorrespondenceLink:query");
   const viewId = viewIdView.type === "items" ? viewIdView.items : null;
@@ -295,7 +297,7 @@ const BackToCorrespondenceLink = ({ workspaceId }: { workspaceId: string }) => {
         {viewIdView.type !== "pending" && (
           <QueryViewFeedback view={viewIdView} />
         )}
-        <MatterRefLink workspaceId={workspaceId}>{label}</MatterRefLink>
+        <MatterRef matter={matter} />
       </>
     );
   }

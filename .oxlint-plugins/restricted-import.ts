@@ -463,7 +463,7 @@ const RESTRICTED_IMPORT_RULES = {
       message:
         "Do not import '{{name}}' from 'lucide-react' here. Render " +
         "<MatterIcon> from '@stll/ui/matter-icon' instead so the " +
-        "matter colour is always applied (matter={{ id, color }}, or " +
+        "matter tile is always shown (matter={{ id, color, name }}, or " +
         'variant="none" / variant="all" for non-matter affordances). ' +
         "The raw glyph is only allowed in matter-icon.tsx.",
       modules: ICON_SOURCES,

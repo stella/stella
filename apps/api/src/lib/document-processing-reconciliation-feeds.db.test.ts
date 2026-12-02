@@ -12,7 +12,10 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
-import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
+import {
+  DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+  DOCUMENT_OCR_PROCESSOR_VERSION,
+} from "@/api/lib/document-processing-contract";
 import {
   createDocumentProcessingReconciliationPhases,
   DOCUMENT_PROCESSING_RECONCILIATION_PHASE_FEEDS,
@@ -87,6 +90,11 @@ beforeAll(async () => {
     // Every fixture re-runs repair against rows it just seeded, so the
     // sweep here never rests between passes.
     repairPassMemo: {
+      completedAt: () => null,
+      recordCompleted: () => undefined,
+    },
+    // Likewise the structure census reads its page on every run.
+    structureCensusPassMemo: {
       completedAt: () => null,
       recordCompleted: () => undefined,
     },
@@ -205,6 +213,19 @@ const FIXTURES = [
     label: "repair inserts a search-index failure for a file without structure",
     producer: "repair",
     seed: async () => undefined,
+  },
+  {
+    label: "structure-census requests the structure of a processed file",
+    producer: "structure-census",
+    seed: async () => {
+      // Processed, and with no record: the census asks for its structure.
+      await insertRun({
+        finishedAt: past(SETTLED_BEFORE_MS),
+        kind: "native-extraction",
+        processorVersion: DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+        status: "succeeded",
+      });
+    },
   },
   {
     label: "retry requeues a retryable automatic failure",

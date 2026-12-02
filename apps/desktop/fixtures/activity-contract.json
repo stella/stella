@@ -43,7 +43,8 @@
     "notConfirmed": true,
     "storeKeyUnavailable": true,
     "keychainNotAnswering": true,
-    "storeUnreadable": true
+    "storeUnreadable": true,
+    "samplerStalled": true
   },
   "gapDisplays": {
     "stayedOn": true,

@@ -1,7 +1,6 @@
-import type { CSSProperties } from "react";
-
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import {
+  KanbanColumnColorSwatch,
   KanbanColumnHeaderShell,
   KanbanColumnNameFace,
 } from "@stll/ui/kanban-column-header-shell";
@@ -35,17 +34,8 @@ export const KANBAN_COLUMN_CLASS =
 /** A column's card list under its header. */
 export const KANBAN_COLUMN_BODY_CLASS = "flex-1 overflow-y-auto p-2";
 
-/** A column that carries no colour of its own. */
-export const KANBAN_COLUMN_PLAIN_CLASS = "bg-muted/50";
-
-/** A coloured column's surface at rest: its option colour, washed out. */
-export const kanbanColumnRestingBackground = (
-  colorBg: string | undefined,
-): string | undefined =>
-  colorBg ? `color-mix(in srgb, ${colorBg} 50%, transparent)` : undefined;
-
-/** The swatch of a column's colour, as the header draws it. */
-export const KANBAN_COLUMN_SWATCH_CLASS = "size-2.5 rounded-full";
+/** The neutral resting surface for loaded and pending columns. */
+export const KANBAN_COLUMN_PLAIN_CLASS = "bg-muted/20";
 
 /**
  * Drops write one column value per card, so a board needs fixed
@@ -113,20 +103,11 @@ export const pendingKanbanColumns = ({
 };
 
 const KanbanColumnPending = ({ group }: { group: KanbanGroup }) => {
-  const background = kanbanColumnRestingBackground(group.colorBg);
-  const style: CSSProperties | undefined =
-    background === undefined ? undefined : { backgroundColor: background };
   // Only a named column can be dragged or hidden; the uncategorized one has
   // neither its handle nor its menu.
   const named = group.value !== null;
   return (
-    <div
-      className={cn(
-        KANBAN_COLUMN_CLASS,
-        !group.colorBg && KANBAN_COLUMN_PLAIN_CLASS,
-      )}
-      style={style}
-    >
+    <div className={cn(KANBAN_COLUMN_CLASS, KANBAN_COLUMN_PLAIN_CLASS)}>
       <KanbanColumnHeaderShell
         actions={
           named ? <ButtonFace size="icon-xs" variant="ghost" /> : undefined
@@ -141,12 +122,7 @@ const KanbanColumnPending = ({ group }: { group: KanbanGroup }) => {
         }
         swatch={
           group.color === undefined ? undefined : (
-            <span className="flex shrink-0">
-              <span
-                className={cn("block", KANBAN_COLUMN_SWATCH_CLASS)}
-                style={{ backgroundColor: group.color }}
-              />
-            </span>
+            <KanbanColumnColorSwatch color={group.color} />
           )
         }
       />

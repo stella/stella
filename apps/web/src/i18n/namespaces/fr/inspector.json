@@ -302,7 +302,6 @@
         "status": "Changements de statut"
       },
       "noMatches": "Aucune action ne correspond à ces filtres.",
-      "noStatus": "Aucun statut",
       "none": "Aucune action pour l’instant",
       "reasonUnrecorded": "Aucune raison enregistrée : l’action date d’avant l’obligation de motiver.",
       "runButton": "Historique de l’examen",

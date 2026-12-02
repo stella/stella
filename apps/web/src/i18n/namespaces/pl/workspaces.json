@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Przypisane mnie"
     },
-    "openMatter": "Otwórz sprawę",
     "origin": {
       "manual": "Współpracownik",
       "model": "AI",
@@ -287,9 +286,7 @@
     "snoozeTomorrow": "Do jutra",
     "snoozedUntil": "Odłożono do {date}",
     "suggestion": {
-      "assign": "Przypisz",
-      "createDeadline": "Utwórz termin",
-      "createTask": "Utwórz zadanie"
+      "assign": "Przypisz"
     },
     "verdict": {
       "safe": "Bezpieczne"
@@ -428,6 +425,7 @@
     "linkedEntities": "Powiązane elementy",
     "myTasksTitle": "Moje zadania",
     "myWorkTitle": "Moja praca",
+    "newDeadline": "Nowy termin",
     "newTask": "Nowe zadanie",
     "noActivity": "Brak aktywności",
     "noAssignees": "Brak współpracowników",
@@ -438,6 +436,7 @@
     "notFound": "Nie znaleziono zadania",
     "openWorkflowRun": "Otwórz uruchomienie przepływu pracy",
     "overdue": "Po terminie",
+    "overdueDueDate": "<status>Po terminie</status> · {date}",
     "owner": "Zajmuje się",
     "priority": "Priorytet",
     "priorityValues": {
@@ -903,7 +902,6 @@
       "removeMemberConfirm": "Usunąć tego członka ze sprawy?",
       "selectMemberToAdd": "Wybierz członka, którego chcesz dodać."
     },
-    "newDocument": "Nowy dokument",
     "newFolder": "Nowy folder",
     "noDocuments": "Brak dokumentów",
     "noGrouping": "Nie grupuj",
@@ -1311,7 +1309,8 @@
         "locked": "Zablokowana",
         "unlock": "Odblokuj komórkę"
       },
-      "portraitDescription": "Tabele na telefonie wymagają szerszego widoku. Obróć urządzenie poziomo, aby kontynuować.",
+      "portraitDescription": "Obróć urządzenie poziomo, aby zobaczyć całą tabelę, lub pokaż ją tutaj mimo to.",
+      "portraitReveal": "Pokaż mimo to",
       "portraitTitle": "Obróć do poziomu",
       "tightContent": "Kompaktowo",
       "wrapContent": "Zawijaj tekst"
@@ -1323,6 +1322,7 @@
     "uploadDocuments": "Prześlij dokumenty",
     "views": {
       "addAdvancedFilter": "Dodaj filtr zaawansowany",
+      "addView": "Dodaj widok",
       "advancedFilterCount": "{count, plural, =0 {dowolna} one {# reguła} few {# reguły} many {# reguł} other {# reguły}}",
       "aiGenerated": "Wygenerowane przez AI",
       "calendar": {

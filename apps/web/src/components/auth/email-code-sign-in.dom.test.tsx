@@ -57,7 +57,7 @@ const requestCode = async (email: string) => {
   const signIn = router.createRoute({
     getParentRoute: () => root,
     path: "/auth/sign-in",
-    component: () => <SignInPanel redirectTo="/account" />,
+    component: () => <SignInPanel redirectTo="/account" singleSignOn="none" />,
   });
   const otp = router.createRoute({
     getParentRoute: () => root,

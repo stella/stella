@@ -21,8 +21,10 @@ export const OAuthAccountRowFace = ({
   email: ReactNode;
   switchAccount: ReactNode;
 }) => (
-  <DetailsListItemFace className="items-start sm:items-center" label={label}>
-    <div className="flex min-w-0 flex-col items-start gap-x-3">
+  // The label sits on the address line, not centred against the address and
+  // the switch link below it.
+  <DetailsListItemFace className="items-start" label={label}>
+    <div className="flex min-w-0 flex-col items-start">
       {email}
       {switchAccount}
     </div>
@@ -53,7 +55,7 @@ export const OAuthAccountRowPending = () => (
       <ButtonFace
         size="xs"
         variant="link"
-        className="-ms-2 min-h-11 self-start"
+        className="-ms-2 -mt-3 min-h-11 self-start"
       >
         <PendingText id="consent.useAnotherAccount" barClassName="w-32" />
       </ButtonFace>

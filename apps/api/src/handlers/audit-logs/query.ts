@@ -10,6 +10,7 @@ import {
 import {
   AUDIT_CHANGES_STATUS,
   AUDIT_PERFORMER_FILTER,
+  type AuditResource,
 } from "@stll/api-contract/audit-log";
 import { numberFromString } from "@stll/api-contract/http-input";
 
@@ -314,28 +315,33 @@ const toAuditResource = ({
   resourceKind: ClassifiedAuditResourceKind;
   resourceNames: AuditResourceNames;
   visibleChanges: Record<string, unknown> | null;
-}) =>
-  resourceKind.type === "known"
-    ? {
-        kind: resourceKind.kind,
-        id: row.resourceId,
-        // A deleted resource has no row left to name it; its delete event
-        // recorded the name it had.
-        name:
-          resourceNames.get(resourceKind.kind)?.get(row.resourceId) ??
-          (row.action === AUDIT_ACTION.DELETE
-            ? deletedSnapshotName(resourceKind.kind, visibleChanges)
-            : null),
-        available:
-          resourceNames.get(resourceKind.kind)?.has(row.resourceId) ?? false,
-      }
-    : {
-        kind: "unknown" as const,
-        rawKind: resourceKind.raw,
-        id: row.resourceId,
-        name: null,
-        available: false as const,
-      };
+}): AuditResource => {
+  const id = row.resourceId;
+  if (resourceKind.type === "unknown") {
+    return {
+      kind: "unknown",
+      rawKind: resourceKind.raw,
+      id,
+      name: null,
+      available: false,
+    };
+  }
+
+  const { kind } = resourceKind;
+  const resource = resourceNames.get(kind)?.get(id);
+  // A deleted resource has no row left to name it; its delete event
+  // recorded the name it had.
+  const name =
+    resource?.name ??
+    (row.action === AUDIT_ACTION.DELETE
+      ? deletedSnapshotName(kind, visibleChanges)
+      : null);
+  const fields = { id, name, available: resource !== undefined };
+  if (kind === AUDIT_RESOURCE_TYPE.WORKSPACE) {
+    return { ...fields, kind, color: resource?.color ?? null };
+  }
+  return { ...fields, kind };
+};
 
 const toAuditLogPageItem = ({
   row,

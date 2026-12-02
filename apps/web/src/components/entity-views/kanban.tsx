@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { isTaskStatus, TASK_STATUS } from "@stll/api-contract";
+import { isTaskStatus } from "@stll/api-contract/entity-options";
 import { UserText } from "@stll/ui/bidi-text";
 import { useMountEffect } from "@stll/ui/effects";
 import {
@@ -18,11 +18,13 @@ import {
   registerKanbanBoardAutoScroll,
   resolveKanbanGrouping,
 } from "@stll/ui/kanban";
+import { KanbanColumnColorSwatch } from "@stll/ui/kanban-column-header-shell";
 import { cn } from "@stll/ui/utils";
 
 import { SignalCard } from "@/components/inbox/signal-card";
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import { KanbanCard } from "@/components/workspaces/kanban/kanban-card";
+import { kanbanNullBucketLabelKey } from "@/components/workspaces/kanban/kanban-null-bucket.logic";
 import { useKanbanEntityDropTarget } from "@/components/workspaces/kanban/use-kanban-drop-targets";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -36,6 +38,7 @@ import type { ViewLayout } from "@/lib/types";
 import { useRenameEntity } from "@/lib/workspaces/mutations/entities";
 import { invalidateTaskQueries } from "@/lib/workspaces/mutations/tasks";
 
+import { getEntityViewKanbanCreationStatus } from "./kanban.logic";
 import { ENTITY_VIEW_GROUP, entryGroupValue, entryId } from "./model";
 import { NewEntityViewTask } from "./new-task";
 import type { EntityViewRow, EntityViewScope } from "./types";
@@ -82,9 +85,10 @@ export const EntityViewKanban = ({
     });
   });
   const canUpdate = usePermissions({ entity: ["update"] });
+  const canCreate = usePermissions({ entity: ["create"] });
   const pendingRef = useRef(new Set<string>());
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const sourceSchema = useEntityViewGroupingSchema(rows);
+  const { schema: sourceSchema, matters } = useEntityViewGroupingSchema(rows);
   const schema = {
     ...sourceSchema,
     builtInGroups: sourceSchema.builtInGroups.map((group) => ({
@@ -118,7 +122,7 @@ export const EntityViewKanban = ({
     rows: placed,
     group: resolveKanbanGrouping({ groupBy: groupId, schema }),
     subgroup: resolveKanbanGrouping({ groupBy: subgroupId, schema }),
-    uncategorizedLabel: t("common.unassigned"),
+    uncategorizedLabel: (propertyId) => t(kanbanNullBucketLabelKey(propertyId)),
     resolveGroupValue: ({ grouping, row }) => {
       if (grouping.type === "none") {
         return null;
@@ -204,7 +208,11 @@ export const EntityViewKanban = ({
     laneValue: string | null,
   ) => {
     const { column } = cell.coordinate;
-    if (column.type !== "group" || subgroupId === ENTITY_VIEW_GROUP.AUTHOR) {
+    if (
+      !canCreate ||
+      column.type !== "group" ||
+      subgroupId === ENTITY_VIEW_GROUP.AUTHOR
+    ) {
       return null;
     }
     if (
@@ -220,16 +228,11 @@ export const EntityViewKanban = ({
     if (subgroupId === ENTITY_VIEW_GROUP.MATTER && laneValue === null) {
       return null;
     }
-    let status = null;
-    if (isTaskStatus(column.group.value)) {
-      status = column.group.value;
-    } else if (
-      groupId === ENTITY_VIEW_GROUP.KIND &&
-      column.group.value === "task"
-    ) {
-      status = TASK_STATUS.OPEN;
-    }
-    if (!status) {
+    const status = getEntityViewKanbanCreationStatus(
+      groupId,
+      column.group.value,
+    );
+    if (status === null) {
       return null;
     }
     let workspaceId = null;
@@ -256,6 +259,14 @@ export const EntityViewKanban = ({
     );
   };
 
+  const renderGroupMatter = (id: string, value: string | null) => {
+    const matter =
+      id === ENTITY_VIEW_GROUP.MATTER && value !== null
+        ? matters.get(value)
+        : undefined;
+    return matter ? <MatterRef matter={matter} /> : null;
+  };
+
   return (
     <KanbanSubgroupBoard
       className="min-h-0 flex-1"
@@ -265,12 +276,24 @@ export const EntityViewKanban = ({
       renderColumnHeader={({ column, count }) =>
         column.type === "group" ? (
           <KanbanColumnHeader
-            title={<UserText>{column.group.label}</UserText>}
+            title={
+              renderGroupMatter(groupId, column.group.value) ?? (
+                <UserText>{column.group.label}</UserText>
+              )
+            }
             meta={format.number(count)}
+            swatch={
+              column.group.color === undefined ? null : (
+                <KanbanColumnColorSwatch color={column.group.color} />
+              )
+            }
           />
         ) : null
       }
       renderLaneIdentity={({ group }) => <UserText>{group.label}</UserText>}
+      renderLaneReference={({ group }) =>
+        renderGroupMatter(subgroupId, group.value)
+      }
       renderCell={({ cell, laneValue }) => (
         <EntityViewKanbanCell
           organizationId={organizationId}
@@ -405,9 +428,13 @@ const EntityViewKanbanCell = ({
                 }
                 context={
                   <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                    <MatterRefLink workspaceId={row.entry.workspaceId}>
-                      <UserText>{row.entry.workspaceName}</UserText>
-                    </MatterRefLink>
+                    <MatterRef
+                      matter={{
+                        id: row.entry.workspaceId,
+                        name: row.entry.workspaceName,
+                        color: row.entry.workspaceColor,
+                      }}
+                    />
                     <WorkRiskBadge risk={row.entry.workRisk} />
                   </span>
                 }
