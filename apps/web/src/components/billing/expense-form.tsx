@@ -181,7 +181,6 @@ export const ExpenseForm = ({
     <Form
       dirty={dirty}
       onDiscard={() => form.reset()}
-      className="flex flex-col gap-4"
       errors={formErrors}
       onSubmit={(e) => {
         e.preventDefault();

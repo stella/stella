@@ -246,7 +246,8 @@ const LoadedStyleSetEditor = ({
 
   return (
     <Form
-      className="min-h-0 flex-1 gap-0"
+      className="flex-1"
+      layout="sections"
       dirty={
         name !== initialName ||
         JSON.stringify(settings) !== JSON.stringify(initialSettings)

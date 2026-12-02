@@ -971,7 +971,7 @@ const DialogShell = ({
         viewportClassName="grid-rows-[1fr_auto_1fr] px-5 py-3"
       >
         <Form
-          className="min-h-0 gap-0"
+          layout="sections"
           onSubmit={(event) => {
             event.preventDefault();
             onSubmit();

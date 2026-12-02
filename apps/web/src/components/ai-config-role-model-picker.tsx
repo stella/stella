@@ -42,7 +42,6 @@ import type {
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 
 type AIConfigRoleModelPickerProps = {
-  className?: string;
   compact?: boolean;
   disabled?: boolean;
   onModelChange: (role: RoleValue, selection: ModelSelection | null) => void;
@@ -57,7 +56,6 @@ type AIConfigRoleModelPickerProps = {
 };
 
 export const AIConfigRoleModelPicker = ({
-  className,
   compact = false,
   disabled = false,
   onModelChange,
@@ -73,7 +71,7 @@ export const AIConfigRoleModelPicker = ({
     roleModels === null ? [] : getRolePickerRows({ providers, roleModels });
 
   return (
-    <Field className={className}>
+    <Field>
       <div className="flex flex-col gap-1">
         <FieldLabel>{t("aiConfig.modelsPanel")}</FieldLabel>
         {!compact && (
