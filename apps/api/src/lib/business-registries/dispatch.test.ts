@@ -278,9 +278,12 @@ describe("ORSR lookup detail", () => {
 });
 
 describe("jurisdiction routing", () => {
-  test("every jurisdiction has exactly one primary register", () => {
+  test("jurisdictions with implicit routing have one primary register", () => {
     const primaries = new Map<string, string[]>();
     for (const handler of Object.values(BUSINESS_REGISTRY_DISPATCH)) {
+      if (handler.jurisdictionRole.type === "explicit-only") {
+        continue;
+      }
       const slugs = primaries.get(handler.country) ?? [];
       if (handler.jurisdictionRole.type === "primary") {
         slugs.push(handler.slug);
@@ -293,6 +296,13 @@ describe("jurisdiction routing", () => {
         primaries: 1,
       });
     }
+  });
+
+  test("the worldwide GLEIF register requires explicit selection", () => {
+    expect(getRegistryHandlerByCountry("001")).toBeUndefined();
+    expect(BUSINESS_REGISTRY_DISPATCH.gleif.jurisdictionRole.type).toBe(
+      "explicit-only",
+    );
   });
 
   test("Slovakia resolves to ORSR; RPO is reached by its slug", () => {
