@@ -645,30 +645,45 @@ describe("compare_documents uploads source", () => {
       throw new Error("Expected a text cursor");
     }
 
-    const continuation = await handleReadFileDeliveryText(
-      {
-        args: {
-          download_url: original.download.downloadUrl,
-          text_cursor: page.nextCursor,
+    const readPage = (textCursor: number) =>
+      handleReadFileDeliveryText(
+        {
+          args: {
+            download_url: original.download.downloadUrl,
+            text_cursor: textCursor,
+          },
+          context: harness.context,
         },
-        context: harness.context,
-      },
-      ({ url }) => {
-        readUrls.push(url);
-        return Promise.resolve(
-          Result.ok({
-            bytes: Uint8Array.from(bytes).buffer,
-            fileName,
-            contentType: DOCX_MIME_TYPE,
-          }),
-        );
-      },
-    );
+        ({ url }) => {
+          readUrls.push(url);
+          return Promise.resolve(
+            Result.ok({
+              bytes: Uint8Array.from(bytes).buffer,
+              fileName,
+              contentType: DOCX_MIME_TYPE,
+            }),
+          );
+        },
+      );
+    const continuation = await readPage(page.nextCursor);
     expect(continuation).toMatchObject({
       status: "success",
       data: { text: { status: "available", content: rest, nextCursor: null } },
     });
-    expect(readUrls).toEqual([downloadUrl]);
+    expect(await readPage(first.length + rest.length + 1)).toMatchObject({
+      status: "success",
+      data: {
+        text: {
+          status: "invalid_cursor",
+          hint: "Pass 0 as text_cursor to start again at the beginning of the file.",
+        },
+      },
+    });
+    expect(await readPage(0)).toMatchObject({
+      status: "success",
+      data: { text: page },
+    });
+    expect(readUrls).toEqual([downloadUrl, downloadUrl, downloadUrl]);
     expect(harness.ranUploads).toHaveLength(1);
   }, 30_000);
 

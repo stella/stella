@@ -82,7 +82,7 @@ const paginateText = (content: string, cursor: number): FileDeliveryText => {
   ) {
     return {
       status: "invalid_cursor",
-      hint: "Omit text_cursor to start again at the beginning of the file.",
+      hint: "Pass 0 as text_cursor to start again at the beginning of the file.",
     };
   }
   if (text.length === 0) {
