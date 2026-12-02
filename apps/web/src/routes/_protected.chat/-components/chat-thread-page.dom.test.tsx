@@ -346,6 +346,22 @@ const serveSavedBuilder = ({
       ) {
         return Response.json({ readState: "read" });
       }
+      // The organization, whose member list names who queued each message.
+      if (pathname.endsWith("/api/auth/organization/get-full-organization")) {
+        return Response.json({
+          id: user.activeOrganizationId,
+          invitations: [],
+          members: [
+            {
+              id: "membership-reader",
+              organizationId: user.activeOrganizationId,
+              role: "member",
+              userId: user.id,
+              user: { email: user.email, image: null, name: user.name },
+            },
+          ],
+        });
+      }
       if (pathname.startsWith("/api/auth/")) {
         return Response.json(null);
       }
