@@ -198,7 +198,6 @@ describe.skipIf(!runPostgresSweepTests)(
                 await waitForExternalState({
                   description:
                     "revision DELETE blocked on the in-flight writer",
-                  timeoutMs: 900,
                   read: async () => {
                     const [row] = await observer<{ blocked: boolean }[]>`
                       SELECT cardinality(pg_blocking_pids(${pid}::int)) > 0 AS blocked
