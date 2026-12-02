@@ -563,6 +563,18 @@ const OWNED_KIND_ANSWERS: Record<
   "time-entries.polish-narrative": (nonce) => nonce,
 };
 
+/**
+ * How many runs an unusable answer takes on the computer: a structured kind
+ * asks once more, with what did not match, before answering from the cloud.
+ */
+const OWNED_KIND_ANSWER_TURNS: Record<
+  (typeof OWNED_COMPLETION_KINDS)[number],
+  number
+> = {
+  "documents.describe": 2,
+  "time-entries.polish-narrative": 1,
+};
+
 /** The member the proof acts as. */
 const memberOwner = () => ({ userId: ids.userA1, organizationId: ids.orgA });
 
@@ -669,7 +681,7 @@ describe("every owned completion kind runs on the member's computer", () => {
         {
           policy: "preferred",
           behaviour: { type: "answer", text: "   " },
-          starts: 1,
+          starts: OWNED_KIND_ANSWER_TURNS[kind],
         },
         {
           policy: "off",
