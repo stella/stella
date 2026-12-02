@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 8.10.0
+
+### Minor Changes
+
+- [#9862](https://github.com/stella/stella/pull/9862) [`29f5d41`](https://github.com/stella/stella/commit/29f5d41b877f5e2416d76f4387eaf2ca1fa04556) Thanks [@NavpreetSSidhu](https://github.com/NavpreetSSidhu)! - Add the `matters cells-translate` capability command, which translates the text answers of a matter's AI columns into another language.
+
 ## 8.9.5
 
 ### Patch Changes
