@@ -66,7 +66,10 @@ pub fn run() -> Result<(), String> {
   first.assert_caption()?;
   let second = Fixture::launch(&launcher, &scratch.0, 1)?;
   #[cfg(target_os = "macos")]
-  first.activate(Some(&second))?;
+  {
+    second.activate(None)?;
+    first.activate(Some(&second))?;
+  }
   for (previous, next) in [(&first, &second), (&second, &first), (&first, &second)] {
     next.activate(Some(previous))?;
     next.assert_caption()?;

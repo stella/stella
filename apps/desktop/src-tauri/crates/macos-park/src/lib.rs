@@ -19,6 +19,9 @@ mod browser_page;
 #[cfg(target_os = "macos")]
 mod focused_window;
 #[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub use focused_window::ax_focused_window_title;
+#[cfg(target_os = "macos")]
 pub use focused_window::{
   WatchedField, accessibility_trusted, focused_field_is_secure, focused_window_details,
   request_accessibility_permission, selected_text, text_before_cursor,

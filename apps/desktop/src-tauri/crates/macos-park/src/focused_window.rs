@@ -106,16 +106,36 @@ fn focused_window(application: &CFType) -> Result<Option<CFType>, ()> {
       None => return Ok(None),
     },
   };
+  bounded_window(window).map(Some)
+}
+
+fn bounded_window(window: CFType) -> Result<CFType, ()> {
   // SAFETY: The framework's type-ID query has no arguments or ownership effects.
   if window.type_of() != unsafe { AXUIElementGetTypeID() } {
     return Err(());
   }
   // AX timeouts apply to each object, not to objects reached through it.
   if set_timeout(&window) {
-    Ok(Some(window))
+    Ok(window)
   } else {
     Err(())
   }
+}
+
+/// The keyboard-focused window caption, without the Activity main-window fallback.
+#[doc(hidden)]
+pub fn ax_focused_window_title(pid: i32) -> Option<String> {
+  if pid <= 0 || !accessibility_trusted() {
+    return None;
+  }
+  // SAFETY: AX accepts a positive PID and the returned reference is owned.
+  let application = owned_type(unsafe { AXUIElementCreateApplication(pid) })?;
+  if !set_timeout(&application) {
+    return None;
+  }
+  let window =
+    bounded_window(attribute_read(&application, "AXFocusedWindow").ok()??).ok()?;
+  string_attribute(&window, "AXTitle").ok()?
 }
 
 fn set_timeout(element: &CFType) -> bool {

@@ -1,57 +1,75 @@
 import AppKit
 
-let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-let caption = CommandLine.arguments[2]
-let request = directory.appendingPathComponent("request")
-let app = NSApplication.shared
-app.setActivationPolicy(.regular)
-let window = NSWindow(
-    contentRect: NSRect(x: 120, y: 120, width: 360, height: 160),
-    styleMask: [.titled, .closable], backing: .buffered, defer: false
-)
-window.isReleasedWhenClosed = false
-window.title = caption
-window.orderFront(nil)
+final class Fixture: NSObject, NSApplicationDelegate {
+    private let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+    private let window = NSWindow(
+        contentRect: NSRect(x: 120, y: 120, width: 360, height: 160),
+        styleMask: [.titled, .closable], backing: .buffered, defer: false
+    )
+    private let deadline = ProcessInfo.processInfo.systemUptime + 120
+    private var wasFocused = false
 
-func signal(_ name: String, _ value: String = "") throws {
-    try value.write(to: directory.appendingPathComponent(name), atomically: true, encoding: .utf8)
-}
-
-try signal("ready", String(ProcessInfo.processInfo.processIdentifier))
-let until = ProcessInfo.processInfo.systemUptime + 90
-var pendingFocus = false
-Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
-    if ProcessInfo.processInfo.systemUptime >= until || !FileManager.default.fileExists(atPath: directory.path) {
-        app.terminate(nil)
-        return
-    }
-    if let command = try? String(contentsOf: request, encoding: .utf8) {
-        try? FileManager.default.removeItem(at: request)
-        if command == "focus" {
-            window.makeKeyAndOrderFront(nil)
-            if #available(macOS 14, *) {
-                app.activate()
-            } else {
-                app.activate(ignoringOtherApps: true)
-            }
-            pendingFocus = true
-        } else if command == "close" {
-            window.close()
-            try? signal("closed")
-            app.terminate(nil)
-            return
-        } else if command.hasPrefix("yield "),
-                  let pid = Int32(command.dropFirst(6)),
-                  let target = NSRunningApplication(processIdentifier: pid),
-                  #available(macOS 14, *) {
-            app.yieldActivation(to: target)
-            _ = target.activate(from: .current, options: [])
-            try? signal("yielded")
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        window.isReleasedWhenClosed = false
+        window.title = CommandLine.arguments[2]
+        activate()
+        signal("ready", String(ProcessInfo.processInfo.processIdentifier))
+        Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [self] _ in
+            MainActor.assumeIsolated { tick() }
         }
     }
-    if pendingFocus && app.isActive && window.isKeyWindow {
-        try? signal("focused")
-        pendingFocus = false
+
+    private func activate() {
+        window.makeKeyAndOrderFront(nil)
+        if #available(macOS 14, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private func signal(_ name: String, _ value: String = "") {
+        try? value.write(to: directory.appendingPathComponent(name), atomically: true, encoding: .utf8)
+    }
+
+    private func tick() {
+        if ProcessInfo.processInfo.systemUptime >= deadline || !FileManager.default.fileExists(atPath: directory.path) {
+            NSApp.terminate(nil)
+            return
+        }
+        let request = directory.appendingPathComponent("request")
+        if let command = try? String(contentsOf: request, encoding: .utf8) {
+            try? FileManager.default.removeItem(at: request)
+            if command == "focus" {
+                activate()
+            } else if command == "close" {
+                window.close()
+                signal("closed")
+            } else if command.hasPrefix("yield ") {
+                if #available(macOS 14, *), NSApp.isActive,
+                   let pid = Int32(command.dropFirst(6)),
+                   let target = NSRunningApplication(processIdentifier: pid) {
+                    NSApp.yieldActivation(to: target)
+                    signal("yielded", "yes")
+                } else {
+                    signal("yielded", "no")
+                }
+            }
+        }
+        let focused = NSApp.isActive && window.isKeyWindow
+        if focused != wasFocused {
+            if focused {
+                signal("focused")
+            } else {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent("focused"))
+            }
+            wasFocused = focused
+        }
     }
 }
+
+let app = NSApplication.shared
+let fixture = Fixture()
+app.delegate = fixture
+app.setActivationPolicy(.regular)
 app.run()
