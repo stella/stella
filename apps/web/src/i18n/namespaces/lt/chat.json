@@ -39,6 +39,7 @@
       "seatRequired": "Paprašykite organizacijos administratoriaus priskirti jums vietą.",
       "title": "Prijungti DI teikėją"
     },
+    "ranOnYourComputer": "Įvykdyta jūsų kompiuteryje · {harness}",
     "refinePlaceholder": "Kaip DI turėtų pakoreguoti formuluotę?",
     "rewriteDisabled": "Palaukite, kol tekstą bus galima redaguoti.",
     "rewriteDraftChanged": "Juodraštis pasikeitė, todėl perrašymas nebuvo pritaikytas.",

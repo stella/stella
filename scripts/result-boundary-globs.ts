@@ -224,6 +224,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/features/time-review/**/*.{ts,tsx}",
   "apps/web/src/features/time-timers/**/*.{ts,tsx}",
   "apps/web/src/features/workspaces/**/*.{ts,tsx}",
+  "apps/web/src/lib/ai-execution/**/*.{ts,tsx}",
   "apps/web/src/lib/capabilities/**/*.{ts,tsx}",
   "apps/web/src/lib/deepl/**/*.{ts,tsx}",
   "apps/web/src/lib/drag-and-drop/**/*.{ts,tsx}",
@@ -378,6 +379,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/style-set-package-cleanup-queue.ts",
   "apps/api/src/lib/email/inbound/upload-queue.ts",
   "apps/api/src/lib/tanstack-ai-generate.ts",
+  // Answers with tanstack-ai-generate's rejection contract, from the member's
+  // computer or the cloud, so its callers handle both alike.
+  "apps/api/src/lib/ai-execution/customer-completion.ts",
   // All model engines consume this dispatch proof through a signal or rejection.
   "apps/api/src/lib/rate-limit/model-dispatch-admission.ts",
   // Credential SDKs accept a typed rejection when issuance is unavailable.

@@ -39,6 +39,7 @@
       "seatRequired": "Bitten Sie eine Organisationsadministration, Ihnen einen Platz zuzuweisen.",
       "title": "KI-Anbieter verbinden"
     },
+    "ranOnYourComputer": "Auf Ihrem Computer ausgeführt · {harness}",
     "refinePlaceholder": "Wie soll die KI den Wortlaut anpassen?",
     "rewriteDisabled": "Warten Sie, bis der Text bearbeitet werden kann.",
     "rewriteDraftChanged": "Der Entwurf wurde geändert, daher wurde die Überarbeitung nicht angewendet.",
