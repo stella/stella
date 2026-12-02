@@ -1788,6 +1788,60 @@ esac
       ]);
     },
   );
+
+  test.each(["--pull", "--build"])(
+    "%s uses the pinned Dockerfile source after a failed mirror pull",
+    async (mode) => {
+      const image = mirrorImages.at(0);
+      if (!image) {
+        throw new TypeError("Image inventory is empty");
+      }
+      const mirror = mirrorImageReference(image);
+      const root = fixture({
+        Dockerfile: `FROM ${image.source}`,
+        "bin/docker": `#!/bin/bash
+case "$1 $2" in
+  'buildx imagetools') exit 0 ;;
+  'image inspect') exit 1 ;;
+  'pull --quiet')
+    if [[ "$3" == '${mirror}' ]]; then
+      echo '503 Service Unavailable' >&2
+      exit 1
+    fi
+    [[ "$3" == '${image.source}' ]]
+    ;;
+  'buildx build') [[ "$*" == 'buildx build --load .' ]] ;;
+  *) exit 2 ;;
+esac
+`,
+      });
+      chmodSync(path.join(root, "bin/docker"), 0o755);
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          path.join(import.meta.dir, "ci-service-images.ts"),
+          mode,
+          path.join(root, "Dockerfile"),
+          ...(mode === "--build" ? ["--", "."] : []),
+        ],
+        {
+          cwd: root,
+          env: {
+            PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+            CI_IMAGE_MIRROR_ENABLED: "true",
+          },
+          stderr: "pipe",
+        },
+      );
+      const [exit, diagnostic] = await Promise.all([
+        child.exited,
+        new Response(child.stderr).text(),
+      ]);
+      expect(exit, diagnostic).toBe(0);
+      expect(diagnostic).toContain(`Pulling pinned image ${mirror}`);
+      expect(diagnostic).toContain(`Pulling pinned image ${image.source}`);
+    },
+  );
 });
 
 describe("lookups at run time", () => {
@@ -2056,16 +2110,18 @@ esac
 });
 
 // timeout: the CLI test exercises the production retry backoff before reporting a missing digest.
-test.each(["healthy", "unhealthy", "missing-digest"])(
+test.each(["healthy", "unhealthy", "missing-digest", "upstream-fallback"])(
   "provisions pre-pulled Compose services and publishes IDs only after readiness (%s)",
   async (state) => {
-    const postgres = mirrorImages.find(
-      ({ name }) => name === "postgres",
-    )?.source;
+    const postgresPin = mirrorImages.find(({ name }) => name === "postgres");
     const redis = mirrorImages.find(({ name }) => name === "redis")?.source;
-    if (postgres === undefined || redis === undefined) {
+    if (postgresPin === undefined || redis === undefined) {
       throw new TypeError("Expected service pins");
     }
+    const postgres = postgresPin.source;
+    const postgresMirror = mirrorImageReference(postgresPin);
+    const postgresInput =
+      state === "upstream-fallback" ? postgresMirror : postgres;
     const root = fixture({
       "bin/docker": `#!/bin/bash
 set -euo pipefail
@@ -2073,6 +2129,10 @@ case "$1" in
   image) exit 1 ;;
   pull)
     printf 'pull %s\\n' "$3" >> "$SERVICE_FIXTURE/events"
+    if [[ "$3" == '${postgresMirror}' ]]; then
+      echo '503 Service Unavailable' >&2
+      exit 1
+    fi
     if [[ "$SERVICE_STATE" == missing-digest && "$3" == "$REDIS_IMAGE" ]]; then
       echo 'Error response from daemon: manifest unknown' >&2
       exit 1
@@ -2084,8 +2144,9 @@ case "$1" in
     case "$1" in
       up)
         [[ "$*" == "up --pull never --wait --wait-timeout 60 postgres postgres-clean redis" ]]
+        [[ "$POSTGRES_IMAGE" == '${postgres}' && "$POSTGRES_CLEAN_IMAGE" == '${postgres}' ]]
         printf 'start\\n' >> "$SERVICE_FIXTURE/events"
-        [[ "$SERVICE_STATE" == healthy ]]
+        [[ "$SERVICE_STATE" != unhealthy ]]
         ;;
       ps)
         [[ "$2 $3" == "--quiet --no-trunc" ]]
@@ -2114,8 +2175,8 @@ esac
           PATH: `${path.join(root, "bin")}:${path.dirname(process.execPath)}:${process.env["PATH"] ?? ""}`,
           SERVICE_FIXTURE: root,
           SERVICE_STATE: state,
-          POSTGRES_IMAGE: postgres,
-          POSTGRES_CLEAN_IMAGE: postgres,
+          POSTGRES_IMAGE: postgresInput,
+          POSTGRES_CLEAN_IMAGE: postgresInput,
           REDIS_IMAGE: redis,
           GITHUB_OUTPUT: path.join(root, "output"),
         },
@@ -2133,6 +2194,11 @@ esac
     expect(events.filter((event) => event === `pull ${postgres}`)).toHaveLength(
       1,
     );
+    if (state === "upstream-fallback") {
+      expect(
+        events.filter((event) => event === `pull ${postgresMirror}`),
+      ).toHaveLength(1);
+    }
     expect(events.filter((event) => event === `pull ${redis}`)).toHaveLength(
       state === "missing-digest" ? 3 : 1,
     );

@@ -384,7 +384,7 @@ describe("local Quickwit generation", () => {
     );
     const run = stringField(engine, "run");
     expect(run).toContain('--pull-images "$QUICKWIT_IMAGE"');
-    expect(run).toContain('"$QUICKWIT_IMAGE" run');
+    expect(run).toContain('"$image" run');
     const image = images.find(({ name }) => name === "quickwit");
     if (image === undefined) {
       throw new TypeError("CI image inventory must declare Quickwit");

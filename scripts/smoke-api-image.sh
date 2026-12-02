@@ -63,7 +63,11 @@ postgres_image=${POSTGRES_IMAGE:-postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea
 redis_image=${REDIS_IMAGE:-redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53}
 # CI prepares both images before logging out of the registry.
 if [[ "${CI:-}" != true ]]; then
-  bun "$repo/scripts/ci-service-images.ts" --pull-images "$postgres_image" "$redis_image"
+  prepared=$(bun "$repo/scripts/ci-service-images.ts" --pull-images "$postgres_image" "$redis_image")
+  {
+    IFS= read -r postgres_image
+    IFS= read -r redis_image
+  } <<< "$prepared"
 fi
 
 # Internal bridge: no production access and no host ports or host networking.

@@ -4244,10 +4244,10 @@ jobs:
         env:
           QUICKWIT_IMAGE: ${{ needs.ci-plan.outputs.quickwit }}
         run: |
-          bun scripts/ci-service-images.ts --pull-images "$QUICKWIT_IMAGE"
+          image=$(bun scripts/ci-service-images.ts --pull-images "$QUICKWIT_IMAGE")
           docker run --pull=never -d --name corpus-engine \
             -p 127.0.0.1:7290:7280 -p 127.0.0.1:7291:7280 \
-            "$QUICKWIT_IMAGE" run
+            "$image" run
           curl --fail --silent --show-error --retry 30 --retry-connrefused \
             --retry-all-errors --retry-delay 1 --retry-max-time 60 --max-time 2 \
             http://127.0.0.1:7290/health/readyz
@@ -5936,6 +5936,7 @@ jobs:
       - name: Log in to the CI image mirror
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
         timeout-minutes: 2
+        continue-on-error: true
         uses: ./.github/actions/docker-login
         with:
           registry: ghcr.io

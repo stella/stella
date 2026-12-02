@@ -630,6 +630,10 @@ const dockerCommand = async (args: string[], timeout: number) => {
 const isPinnedReference = (reference: string) =>
   /^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[a-f0-9]{64}$/u.test(reference);
 
+const sourceForMirror = (reference: string) =>
+  mirrorImages.find((image) => mirrorImageReference(image) === reference)
+    ?.source ?? reference;
+
 const pullImage = async (
   reference: string,
   source = reference,
@@ -950,12 +954,19 @@ if (import.meta.main) {
       },
     });
   if (mode === "--pull-images") {
-    const images = [...new Set(args.slice(1))];
+    const images = args.slice(1);
     assert.ok(images.length > 0, "At least one pinned image is required");
-    const results = await Promise.all(
-      images.map(async (image) => pullImage(image)),
+    const pulls = new Map(
+      [...new Set(images)].map((image) => [
+        image,
+        pullImage(image, sourceForMirror(image)),
+      ]),
     );
-    process.exit(results.every(Boolean) ? 0 : 1);
+    const results = await Promise.all(images.map((image) => pulls.get(image)));
+    if (!results.every(Boolean)) {
+      process.exit(1);
+    }
+    process.stdout.write(`${results.join("\n")}\n`);
   } else if (mode === "--pull-stage-images") {
     const file = args.at(1);
     assert.ok(file, "A Dockerfile path is required");
@@ -968,12 +979,9 @@ if (import.meta.main) {
   } else if (mode === "--pull-large-image") {
     const reference = args.at(1);
     assert.ok(reference, "A pinned image is required");
-    const source =
-      mirrorImages.find((image) => mirrorImageReference(image) === reference)
-        ?.source ?? reference;
     const pulled = await pullImage(
       reference,
-      source,
+      sourceForMirror(reference),
       LARGE_IMAGE_PULL_ATTEMPT_MS,
     );
     if (pulled === null) {
@@ -1072,22 +1080,30 @@ if (import.meta.main) {
     assert.ok(file, "A Dockerfile path is required");
     const images = dockerfileImages(await Bun.file(file).text());
     const contexts: string[] = [];
-    const resolvedImages = await Promise.all(
-      images.map(async (image) => ({
-        image,
-        resolved: await resolve(image),
-      })),
+    const preparedImages = await Promise.all(
+      images.map(async (image) => {
+        const preferred = await resolve(image);
+        // The workflow's pre-pull may have prepared the pinned upstream ref.
+        if (mode !== "--pull" && preferred !== image) {
+          for (const cached of [preferred, image]) {
+            if ((await dockerCommand(["image", "inspect", cached], 2000)).ok) {
+              return { image, pulled: cached };
+            }
+          }
+        }
+        return { image, pulled: await pullImage(preferred, image) };
+      }),
     );
-    if (mode === "--pull") {
-      const results = await Promise.all(
-        resolvedImages.map(async ({ resolved }) => pullImage(resolved)),
-      );
-      process.exit(results.every(Boolean) ? 0 : 1);
-    }
-    for (const { image, resolved } of resolvedImages) {
-      if (resolved !== image) {
-        contexts.push(`${image}=docker-image://${resolved}`);
+    for (const { image, pulled } of preparedImages) {
+      if (pulled === null) {
+        process.exit(1);
       }
+      if (pulled !== image) {
+        contexts.push(`${image}=docker-image://${pulled}`);
+      }
+    }
+    if (mode === "--pull") {
+      process.exit(0);
     }
     const localContexts: string[] = [];
     if (enabled) {

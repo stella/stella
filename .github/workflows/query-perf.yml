@@ -52,12 +52,28 @@ jobs:
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
+      # Historical target SHAs need the test service launcher from the workflow.
+      - name: Checkout workflow tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workflow-tooling
+          persist-credentials: false
+          sparse-checkout: |
+            .github/ci-test-services.yml
+            scripts/ci/start-service-containers.sh
+            scripts/ci-service-images.ts
+            scripts/ci-service-images.json
+            packages/scripts/src/child-exit-status.ts
+            packages/portable-path/src/index.ts
+          sparse-checkout-cone-mode: false
+
       - name: Start pinned test services
         id: test-services
         timeout-minutes: 3
         env:
           POSTGRES_IMAGE: docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-        run: bash scripts/ci/start-service-containers.sh
+        run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
 
       - name: Install dependencies
         timeout-minutes: 2
