@@ -399,7 +399,9 @@ const MatterMetadataForm = ({
             value={referenceValue}
             variant="inline"
           />
-          <p className="text-muted-foreground col-start-2 mt-1 text-xs text-pretty">
+          {/* A long reference has no break of its own; it wraps anywhere
+              rather than widening the sheet. */}
+          <p className="text-muted-foreground col-start-2 mt-1 text-xs text-pretty wrap-anywhere">
             {documentNumberingHint}
           </p>
         </section>

@@ -12,29 +12,48 @@ const SOURCE_ROOTS = ["packages/ui/src", "apps/web/src"];
 // on a start-aligned row it runs past the control's end and the panel around
 // it scrolls sideways on a phone. A single edge (`top-0`, `left-0`) is no
 // better: a layer held by one edge grows its minimum size away from that
-// edge. Each axis is placed by both of its edges (an inset) or centred (half
-// offset plus the matching half translate back).
+// edge. Each axis is placed by both of its edges (an inset other than
+// `auto`) or centred: a half offset plus the matching half translate back,
+// reversed under RTL when the offset is logical (`start-1/2`).
 const ABSOLUTE_HIT_AREA = "pointer-coarse:after:absolute";
+// A class token ends at whitespace, a quote, a backtick (\x60) or the line.
+const END = String.raw`(?=[\s"'\x60]|$)`;
+const NOT_AUTO = String.raw`(?!auto${END})\S`;
+const token = (pattern: string) => new RegExp(pattern + END, "u");
 const AXIS_PLACEMENT = {
   horizontal: {
-    inset: /pointer-coarse:after:-?inset-(?!y-)/u,
-    offset: /pointer-coarse:after:left-1\/2(?=[\s"'`]|$)/u,
-    translate: /pointer-coarse:after:-translate-x-1\/2(?=[\s"'`]|$)/u,
+    inset: new RegExp(
+      String.raw`pointer-coarse:after:-?inset-(?!y-)(?:x-)?${NOT_AUTO}`,
+      "u",
+    ),
+    physical: token(String.raw`pointer-coarse:after:left-1/2`),
+    logical: token(String.raw`pointer-coarse:after:start-1/2`),
+    translate: token(String.raw`pointer-coarse:after:-translate-x-1/2`),
+    reversed: token(String.raw`pointer-coarse:rtl:after:translate-x-1/2`),
   },
   vertical: {
-    inset: /pointer-coarse:after:-?inset-(?!x-)/u,
-    offset: /pointer-coarse:after:top-1\/2(?=[\s"'`]|$)/u,
-    translate: /pointer-coarse:after:-translate-y-1\/2(?=[\s"'`]|$)/u,
+    inset: new RegExp(
+      String.raw`pointer-coarse:after:-?inset-(?!x-)(?:y-)?${NOT_AUTO}`,
+      "u",
+    ),
+    physical: token(String.raw`pointer-coarse:after:top-1/2`),
+    logical: null,
+    translate: token(String.raw`pointer-coarse:after:-translate-y-1/2`),
+    reversed: null,
   },
 } as const;
 
 const unplacedAxes = (classes: string) =>
-  Object.entries(AXIS_PLACEMENT).flatMap(([axis, placement]) =>
-    placement.inset.test(classes) ||
-    (placement.offset.test(classes) && placement.translate.test(classes))
-      ? []
-      : [axis],
-  );
+  Object.entries(AXIS_PLACEMENT).flatMap(([axis, placement]) => {
+    const centred =
+      placement.translate.test(classes) &&
+      (placement.physical.test(classes) ||
+        (placement.logical !== null &&
+          placement.reversed !== null &&
+          placement.logical.test(classes) &&
+          placement.reversed.test(classes)));
+    return placement.inset.test(classes) || centred ? [] : [axis];
+  });
 
 const sourceFiles = () =>
   SOURCE_ROOTS.flatMap((root) =>
@@ -50,13 +69,22 @@ const sourceFiles = () =>
 describe("touch hit areas", () => {
   test("the shared hit area is centred on its control in both axes", () => {
     expect(TOUCH_HIT_AREA_CLASS_NAME).toContain(ABSOLUTE_HIT_AREA);
-    for (const placement of Object.values(AXIS_PLACEMENT)) {
-      expect(TOUCH_HIT_AREA_CLASS_NAME).toMatch(placement.offset);
-      expect(TOUCH_HIT_AREA_CLASS_NAME).toMatch(placement.translate);
-    }
+    // Centred, not merely inset: the class must not lean on a caller's insets.
+    expect(TOUCH_HIT_AREA_CLASS_NAME).not.toMatch(/after:-?inset-/u);
+    expect(unplacedAxes(TOUCH_HIT_AREA_CLASS_NAME)).toEqual([]);
   });
 
   test.each([
+    [
+      "a logical start offset without the RTL reversal",
+      "pointer-coarse:after:absolute pointer-coarse:after:start-1/2 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:top-1/2 pointer-coarse:after:-translate-y-1/2",
+      ["horizontal"],
+    ],
+    [
+      "an auto inset",
+      "pointer-coarse:after:absolute pointer-coarse:after:inset-auto",
+      ["horizontal", "vertical"],
+    ],
     [
       "no placement",
       "pointer-coarse:after:absolute",
@@ -87,7 +115,7 @@ describe("touch hit areas", () => {
       "pointer-coarse:after:absolute pointer-coarse:after:-inset-3",
       [],
     ],
-  ])("%s leaves %p unplaced", (_name, classes, axes) => {
+  ])("%s is judged by its unplaced axes", (_name, classes, axes) => {
     expect(unplacedAxes(classes)).toEqual(axes);
   });
 

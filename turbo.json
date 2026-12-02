@@ -1951,10 +1951,12 @@
     },
     // The view switcher's overflow test renders workspace-ui's switcher on the
     // measuring hook it shares with the inspector facet bar.
+    // The touch hit area scan also reads the app's sources.
     "@stll/ui#test": {
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/web/src/**",
         "$TURBO_ROOT$/packages/workspace-ui/src/view-switcher.tsx"
       ]
     },

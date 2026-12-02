@@ -185,6 +185,8 @@ const EntityViewTablePending = ({
         aria-hidden="true"
         className="min-h-0 flex-1 overflow-auto"
         data-slot="entity-view-table-pending"
+        // Rows and columns scroll together, as in the live grouped table.
+        {...SIDEWAYS_SCROLLER_PROPS}
       >
         {pendingEntityTableGroups(groupBy).map((group) => (
           <section key={groupKey(group)}>
