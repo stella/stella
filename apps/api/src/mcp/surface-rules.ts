@@ -785,6 +785,15 @@ type Assignment = {
 
 const COMPARISON_STEPS = 20_000;
 
+const omittable = new WeakMap<object, object>();
+
+/** What stands for an input schema asked about at a place that may be omitted. */
+const whereOmittable = (input: SchemaNode): object => {
+  const known = omittable.get(input) ?? {};
+  omittable.set(input, known);
+  return known;
+};
+
 /**
  * The keywords the comparison decides in full. Every other keyword either
  * says nothing about which values parse, and is listed below, or is one the
@@ -1056,11 +1065,14 @@ const refusals = (
   if (echo === undefined) {
     return gap(at, "$ref", "the echo has no schema here");
   }
+  // The same two schemas are another question where the place may be left
+  // out, since a `null` is then taken: each is settled on its own.
+  const asked = place.mayOmit ? whereOmittable(input) : input;
   const compared = assignment.open.get(echo) ?? new Set<unknown>();
-  if (compared.has(input)) {
+  if (compared.has(asked)) {
     return [];
   }
-  assignment.open.set(echo, compared.add(input));
+  assignment.open.set(echo, compared.add(asked));
   // A schema narrowed below is a new object each time, so the pairs above
   // cannot end a recursion through one; a bound does.
   assignment.steps.left -= 1;
@@ -1507,6 +1519,21 @@ const objectRefusals = (
   // Keys the echo does not name: it holds any unless it refuses them, and
   // the input then has to take any as well.
   const unnamed: unknown = echo["additionalProperties"];
+  // A key the input names and the echo does not is one of those: what the
+  // echo may hold under it, any value unless it says, has to be taken.
+  const undeclared =
+    unnamed === false
+      ? []
+      : Object.entries(taken)
+          .filter(([key]) => !Object.hasOwn(echoed, key))
+          .flatMap(([key, schema]) =>
+            refusals(
+              isRecord(unnamed) ? unnamed : {},
+              schema,
+              { at: `${at}.${key}`, mayOmit: !required.has(key) },
+              assignment,
+            ),
+          );
   const others = (): Gap[] => {
     if (unnamed === false || rest === undefined || rest === true) {
       return [];
@@ -1525,7 +1552,7 @@ const objectRefusals = (
       ? refusals(unnamed, rest, { at: `${at}[*]`, mayOmit: true }, assignment)
       : gap(at, OTHER_KEYS, "the echo may hold keys of any value");
   };
-  return [...missing, ...perKey, ...others()];
+  return [...missing, ...perKey, ...undeclared, ...others()];
 };
 
 /** The schemas a path of property names reaches, through unions and items. */

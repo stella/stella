@@ -881,6 +881,69 @@ describe("echoed inputs", () => {
       ).toEqual(["make_thing.value.id (cannot compare format on the input)"]);
     });
 
+    test("one pair of schemas is settled apart where the place may be left out", () => {
+      // Both keys point at the same two schemas; only `first` may be omitted,
+      // so only there is a null read as the omission.
+      const both = (schema: unknown) => ({ first: schema, second: schema });
+      expect(
+        echoedSubtreeGaps({
+          senders: [
+            {
+              name: "make_thing",
+              outputSchema: {
+                ...closed({
+                  value: closed(both({ $ref: "#/$defs/sent" }), [
+                    "first",
+                    "second",
+                  ]),
+                }),
+                $defs: { sent: { type: ["string", "null"] } },
+              },
+            },
+          ],
+          receivers: [
+            {
+              name: "save_thing",
+              inputSchema: {
+                ...closed({
+                  value: closed(both({ $ref: "#/$defs/taken" }), ["second"]),
+                }),
+                $defs: { taken: text },
+              },
+            },
+          ],
+          echoes: { "make_thing.value": { tool: "save_thing", at: "value" } },
+        }),
+      ).toEqual([
+        "make_thing.value.second (echoed as null; the input takes string)",
+      ]);
+    });
+
+    test("a key only the input names is held to what the echo may put there", () => {
+      const taking = object({ key: text });
+      const mapping = (values: unknown) => ({
+        type: "object",
+        additionalProperties: values,
+      });
+      expect(sent(mapping(number), taking)).toEqual([
+        "make_thing.value.key (echoed as number; the input takes string)",
+      ]);
+      expect(sent(mapping(text), taking)).toEqual([]);
+      // An echo that says nothing of its other keys may hold any value there.
+      expect(sent({ type: "object" }, taking)).toEqual([
+        "make_thing.value.key (echoed as any value; the input takes string)",
+      ]);
+      // One that refuses them never holds the key.
+      expect(sent(closed({}), taking)).toEqual([]);
+      // A null there is the omission only where the input may omit the key.
+      const nullable = mapping({ type: ["string", "null"] });
+      expect(sent(nullable, taking)).toEqual([]);
+      expect(sent(nullable, { ...taking, required: ["key"] })).toEqual([
+        "make_thing.value.key (echoed as null; the input takes string)",
+        "make_thing.value.key (the input requires it; the echo may leave it out)",
+      ]);
+    });
+
     test("a listed entry excuses one keyword at one place", () => {
       const taking = { type: "string", minLength: 1, format: "date" };
       const length = { at: ".", keyword: "minLength" };
