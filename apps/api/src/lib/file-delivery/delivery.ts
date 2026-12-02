@@ -56,17 +56,17 @@ export const fileDeliveryTextQuery = {
   ),
 };
 
-export const fileDeliverySaveInput = {
-  download_url: v.optional(
-    v.pipe(
-      v.string(),
-      v.url(),
-      v.maxLength(9000),
-      v.description(
-        "The downloadUrl returned by a stella file tool. Use it before expiresAt.",
-      ),
-    ),
+export const fileDeliveryUrlSchema = v.pipe(
+  v.string(),
+  v.url(),
+  v.maxLength(9000),
+  v.description(
+    "The downloadUrl returned by a stella file tool. Use it before expiresAt.",
   ),
+);
+
+export const fileDeliverySaveInput = {
+  download_url: v.optional(fileDeliveryUrlSchema),
 };
 
 type DeliveryOwner = Pick<

@@ -1151,7 +1151,7 @@ const deliverFilledTemplateDocx = async ({
   filled: FilledTemplateWithText;
   completionStatus: "complete" | "partial";
   includeText: boolean | undefined;
-  textCursor: string | undefined;
+  textCursor: number | undefined;
 }) => {
   const stored = await (
     context.testDependencies?.storeFileDelivery ?? storeFileDelivery

@@ -64,8 +64,8 @@ import type { FieldWriteContent } from "@/api/lib/fields/write-field";
 import { fileDeliverySaveInput } from "@/api/lib/file-delivery/delivery";
 import {
   FileDeliverySourceUnavailable,
-  readDeliveryForSave,
-} from "@/api/lib/file-delivery/save-source";
+  readOwnedFileDelivery,
+} from "@/api/lib/file-delivery/owned-source";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import {
   detectFileEncryption,
@@ -1439,7 +1439,7 @@ const fileDeliveredDocument = async ({
 > => {
   const { organizationId, userId } = context;
   const signal = context.request?.signal ?? AbortSignal.any([]);
-  const source = await readDeliveryForSave({
+  const source = await readOwnedFileDelivery({
     url,
     organizationId,
     userId,

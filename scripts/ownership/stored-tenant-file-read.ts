@@ -14,7 +14,7 @@ export default {
     names: ["readTenantS3ArrayBuffer"],
     allowed: [
       {
-        path: "apps/api/src/lib/file-delivery/save-source.ts",
+        path: "apps/api/src/lib/file-delivery/owned-source.ts",
         reason:
           "Reads a caller's scoped delivery for integrity verification before the matter upload scan.",
       },

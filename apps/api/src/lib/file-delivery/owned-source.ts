@@ -27,7 +27,7 @@ const unavailable = () =>
       "The file delivery is expired or unavailable to this account and organization.",
   });
 
-type ReadDeliveryForSaveOptions = {
+type ReadOwnedFileDeliveryOptions = {
   url: string;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
@@ -35,10 +35,11 @@ type ReadDeliveryForSaveOptions = {
   safeDb: SafeDb;
   signal: AbortSignal;
   now?: () => number;
+  maxBytes?: number;
 };
 
-/** Recover signed file identity under current access. Never fetch the URL. */
-export const readDeliveryForSave = async ({
+/** Recover signed file identity under current access before reading storage. */
+export const readOwnedFileDelivery = async ({
   url,
   organizationId,
   userId,
@@ -46,7 +47,8 @@ export const readDeliveryForSave = async ({
   safeDb,
   signal,
   now = () => Temporal.Now.instant().epochMilliseconds,
-}: ReadDeliveryForSaveOptions) =>
+  maxBytes = FILE_SIZE_LIMIT_BYTES.document,
+}: ReadOwnedFileDeliveryOptions) =>
   Result.gen(async function* () {
     const issuedAt = now();
     const file = ownedDeliveryFileFromUrl(
@@ -57,14 +59,11 @@ export const readDeliveryForSave = async ({
     if (file === null) {
       return Result.err(unavailable());
     }
-    if (
-      file.sizeBytes === 0 ||
-      file.sizeBytes > FILE_SIZE_LIMIT_BYTES.document
-    ) {
+    if (file.sizeBytes === 0 || file.sizeBytes > maxBytes) {
       return Result.err(
         new FileDeliverySourceUnavailable({
           message:
-            "The delivered file is empty or exceeds the matter document size limit.",
+            "The delivered file is empty or exceeds this operation's size limit.",
         }),
       );
     }

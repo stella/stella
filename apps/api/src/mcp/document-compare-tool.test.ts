@@ -8,6 +8,7 @@ import type {
   DocumentCompareResponse,
 } from "@/api/handlers/documents/compare";
 import { toSafeId } from "@/api/lib/branded-types";
+import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
 import {
   COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION,
   COMPARE_DOCUMENTS_TOOL_DEFINITION,
@@ -22,6 +23,7 @@ import type {
 import { notFoundResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -57,12 +59,14 @@ const createHarness = ({
   ],
   response = { results: [] } satisfies DocumentCompareResponse,
   uploadsOutcome,
+  readFileDelivery,
 }: {
   accessible?: boolean;
   grantedScopes?: string[];
   fieldRows?: FieldRow[];
   response?: DocumentCompareResponse;
   uploadsOutcome?: FileComparisonRunOutcome;
+  readFileDelivery?: CompareDocumentsDependencies["readFileDelivery"];
 } = {}) => {
   const comparedWith: DocumentCompareProps[] = [];
   const ranUploads: FileComparisonRunOptions[] = [];
@@ -136,7 +140,7 @@ const createHarness = ({
     download: async (args: Record<string, unknown>) =>
       await handleCompareDocumentsDownloadTool(
         { args, context },
-        { compare, runFileComparison },
+        { compare, runFileComparison, readFileDelivery },
       ),
     run: async (args: Record<string, unknown>) =>
       await handleCompareDocumentsTool(
@@ -580,6 +584,96 @@ describe("compare_documents uploads source", () => {
     );
     expect(harness.ranUploads).toHaveLength(0);
   });
+
+  // timeout: both text pages launch an isolated DOCX parser.
+  test("pages uploaded comparison text through the delivered redline", async () => {
+    const first = "a".repeat(20_000);
+    const rest = "Revised term.";
+    const bytes = await minimalDocx(
+      `<w:p><w:r><w:t>${first}${rest}</w:t></w:r></w:p>`,
+    );
+    const text = await extractFileDeliveryText({
+      bytes,
+      contentType: DOCX_MIME_TYPE,
+      includeText: true,
+    });
+    const fileName = "redline.docx";
+    const downloadUrl =
+      "https://api.example.test/v1/file-content/delivery/redline";
+    const readUrls: string[] = [];
+    const harness = createHarness({
+      uploadsOutcome: {
+        status: "ok",
+        result: {
+          status: "upload_downloadable",
+          baseUploadId: BASE_UPLOAD_ID,
+          targetUploadId: TARGET_UPLOAD_ID,
+          comparison: asTestRaw<CompareResult>({
+            changes: [],
+            compatibility: { status: "standard-ooxml" },
+            unsupported: [],
+            verification: { status: "verified" },
+          }),
+          scanWarnings: [],
+          download: {
+            downloadUrl,
+            expiresAt: "2099-12-02T09:10:00.000Z",
+            fileName,
+            contentType: DOCX_MIME_TYPE,
+            sha256: "a".repeat(64),
+            sizeBytes: bytes.byteLength,
+            text,
+          },
+        },
+      },
+      readFileDelivery: async ({ url }) => {
+        readUrls.push(url);
+        return await Promise.resolve(
+          Result.ok({
+            bytes: Uint8Array.from(bytes).buffer,
+            fileName,
+            contentType: DOCX_MIME_TYPE,
+          }),
+        );
+      },
+    });
+    const original = dataOf(
+      await harness.download(uploadsArgs({ include_text: true })),
+    ).results.at(0);
+    if (original?.status !== "upload_downloadable") {
+      throw new Error("Expected an uploaded redline");
+    }
+    const page = original.download.text;
+    expect(page).toEqual({
+      status: "available",
+      content: first,
+      nextCursor: first.length,
+    });
+    if (page?.status !== "available" || page.nextCursor === null) {
+      throw new Error("Expected a text cursor");
+    }
+
+    expect(
+      dataOf(
+        await harness.download({
+          source: {
+            type: "delivery_text",
+            download_url: original.download.downloadUrl,
+            text_cursor: page.nextCursor,
+          },
+        }),
+      ),
+    ).toEqual({
+      results: [
+        {
+          status: "delivery_text",
+          text: { status: "available", content: rest, nextCursor: null },
+        },
+      ],
+    });
+    expect(readUrls).toEqual([downloadUrl]);
+    expect(harness.ranUploads).toHaveLength(1);
+  }, 30_000);
 
   test("never reaches the stored-version path for a staged pair", async () => {
     const harness = createHarness({

@@ -7,7 +7,7 @@ import type { Transaction } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
-import { readDeliveryForSave } from "@/api/lib/file-delivery/save-source";
+import { readOwnedFileDelivery } from "@/api/lib/file-delivery/owned-source";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -57,14 +57,14 @@ test("reads only the caller's live delivery directly from scoped storage", async
       userId,
     };
     store.put(envBase.S3_BUCKET, key, "abc");
-    const refused = await readDeliveryForSave({
+    const refused = await readOwnedFileDelivery({
       ...options,
       userId: toSafeId<"user">("user_2"),
     });
     expect(refused.isErr()).toBe(true);
     expect(store.requests).toEqual([]);
 
-    const saved = (await readDeliveryForSave(options)).unwrap();
+    const saved = (await readOwnedFileDelivery(options)).unwrap();
     expect(saved).toEqual({
       bytes: bytes.buffer,
       contentType: "text/plain",
@@ -73,7 +73,7 @@ test("reads only the caller's live delivery directly from scoped storage", async
     expect(store.requests.map(({ method }) => method)).toEqual(["HEAD", "GET"]);
 
     store.put(envBase.S3_BUCKET, key, "def");
-    expect((await readDeliveryForSave(options)).isErr()).toBe(true);
+    expect((await readOwnedFileDelivery(options)).isErr()).toBe(true);
   } finally {
     store.stop();
   }

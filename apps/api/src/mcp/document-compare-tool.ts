@@ -18,11 +18,22 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   fileDeliverySchema,
   fileDeliveryTextInput,
+  fileDeliveryUrlSchema,
 } from "@/api/lib/file-delivery/delivery";
 import {
   FILE_DELIVERY_LEGACY_PATHS,
   fileDeliveryOutputAliases,
 } from "@/api/lib/file-delivery/output-aliases";
+import {
+  FileDeliverySourceUnavailable,
+  readOwnedFileDelivery,
+} from "@/api/lib/file-delivery/owned-source";
+import {
+  extractFileDeliveryText,
+  FILE_DELIVERY_TEXT_MAX_BYTES,
+  fileDeliveryTextCursorSchema,
+  fileDeliveryTextSchema,
+} from "@/api/lib/file-delivery/text";
 import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import {
@@ -31,6 +42,7 @@ import {
   brandPersistedFileComparisonUploadId,
   brandPersistedPropertyId,
 } from "@/api/lib/safe-id-boundaries";
+import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import {
   resolveDocumentWriteTarget,
   resolveEntityWorkspace,
@@ -117,37 +129,80 @@ const trackedChangesSchema = (side: "base" | "target") =>
     ),
   );
 
+const compareTextPageSource = v.strictObject({
+  type: v.pipe(
+    v.literal("delivery_text"),
+    v.description(
+      "Read another text page from a previously delivered redline.",
+    ),
+  ),
+  download_url: fileDeliveryUrlSchema,
+  text_cursor: v.pipe(
+    fileDeliveryTextCursorSchema,
+    v.description("The prior result's text.nextCursor."),
+  ),
+});
+
+const COMPARE_INPUT_ENTRIES = {
+  base_tracked_changes: trackedChangesSchema("base"),
+  target_tracked_changes: trackedChangesSchema("target"),
+  mode: v.optional(
+    v.pipe(
+      v.picklist(["strict", "best-effort"]),
+      v.description(
+        "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks.",
+      ),
+    ),
+  ),
+  granularity: v.optional(
+    v.pipe(
+      v.picklist(["word", "character"]),
+      v.description(
+        "Token size a change is marked at: word (default) or character.",
+      ),
+    ),
+  ),
+  ...fileDeliveryTextInput,
+  text_cursor: v.optional(
+    v.pipe(
+      fileDeliveryTextCursorSchema,
+      v.description(
+        "Pass the prior text.nextCursor with include_text for stored versions. For uploads, page the delivered redline with source.type delivery_text in compare_documents_download.",
+      ),
+    ),
+  ),
+};
+
 const COMPARE_DOWNLOAD_INPUT_SCHEMA = nullAsAbsent(
   v.strictObject({
     source: v.pipe(
-      compareSourceSchema,
-      v.description("Which two files to compare."),
-    ),
-    base_tracked_changes: trackedChangesSchema("base"),
-    target_tracked_changes: trackedChangesSchema("target"),
-    mode: v.optional(
-      v.pipe(
-        v.picklist(["strict", "best-effort"]),
-        v.description(
-          "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks.",
-        ),
+      v.variant("type", [
+        ...compareSourceSchema.options,
+        compareTextPageSource,
+      ]),
+      v.description(
+        "Which files to compare or which delivered redline to page.",
       ),
     ),
-    granularity: v.optional(
-      v.pipe(
-        v.picklist(["word", "character"]),
-        v.description(
-          "Token size a change is marked at: word (default) or character.",
-        ),
-      ),
+    ...COMPARE_INPUT_ENTRIES,
+    base_tracked_changes: v.optional(
+      COMPARE_INPUT_ENTRIES.base_tracked_changes,
+      "accept",
     ),
-    ...fileDeliveryTextInput,
+    target_tracked_changes: v.optional(
+      COMPARE_INPUT_ENTRIES.target_tracked_changes,
+      "accept",
+    ),
   }),
 );
 
 const COMPARE_DOCUMENTS_INPUT_SCHEMA = nullAsAbsent(
   v.strictObject({
-    ...COMPARE_DOWNLOAD_INPUT_SCHEMA.advertisedSchema.entries,
+    source: v.pipe(
+      compareSourceSchema,
+      v.description("Which two files to compare."),
+    ),
+    ...COMPARE_INPUT_ENTRIES,
     output_mode: v.optional(
       v.pipe(
         v.picklist(["download", "preview", "version"]),
@@ -273,6 +328,10 @@ const COMPARE_DOWNLOAD_OUTPUT_SCHEMA = v.strictObject({
       failedComparisonSchema,
       uploadDownloadableComparisonSchema,
       uploadFailedComparisonSchema,
+      v.strictObject({
+        status: v.literal("delivery_text"),
+        text: fileDeliveryTextSchema,
+      }),
     ]),
   ),
 });
@@ -349,6 +408,7 @@ export const COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION = defineValibotMcpTool({
     "open_file_comparison, prepare_file_comparison_from_links or " +
     "prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' " +
     "compares final text. Each successful comparison returns a temporary DOCX download. " +
+    "To page text from an uploaded comparison, pass source delivery_text with the downloadUrl and text.nextCursor. " +
     "To file a redline into a matter, call save_document with its downloadUrl.",
   inputSchema: COMPARE_DOWNLOAD_INPUT_SCHEMA,
   access: "read",
@@ -698,6 +758,7 @@ const uploadsResult = (result: FileComparisonRunResult) => {
 export type CompareDocumentsDependencies = {
   compare: ReturnType<typeof createDocumentCompareGenerator>;
   runFileComparison: typeof runFileComparison;
+  readFileDelivery?: typeof readOwnedFileDelivery | undefined;
 };
 
 const DEFAULT_COMPARE_DOCUMENTS_DEPENDENCIES: CompareDocumentsDependencies = {
@@ -716,7 +777,7 @@ type CompareToolRun = {
   | { access: "legacy"; input: CompareToolInput }
   | {
       access: "read";
-      input: v.InferOutput<typeof COMPARE_DOWNLOAD_INPUT_SCHEMA> & {
+      input: Omit<CompareToolInput, "output_mode"> & {
         output_mode?: never;
       };
     }
@@ -856,6 +917,46 @@ export const handleCompareDocumentsTool = async (
   );
 };
 
+const readRedlineTextPage = async (
+  source: v.InferOutput<typeof compareTextPageSource>,
+  context: AuthorizedMcpRequestContext,
+  readFileDelivery = readOwnedFileDelivery,
+) => {
+  const file = await readFileDelivery({
+    url: source.download_url,
+    organizationId: context.organizationId,
+    userId: context.userId,
+    accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
+    safeDb: context.safeDb,
+    signal: context.request?.signal ?? AbortSignal.any([]),
+    maxBytes: FILE_DELIVERY_TEXT_MAX_BYTES,
+  });
+  if (Result.isError(file)) {
+    return FileDeliverySourceUnavailable.is(file.error)
+      ? notFoundResult(
+          file.error.message,
+          "Use the redline's downloadUrl before it expires or create a fresh comparison.",
+        )
+      : internalFailureResult(
+          file.error,
+          "mcp.compareDocuments.readRedlineTextPage",
+        );
+  }
+  const { bytes, contentType, fileName } = file.value;
+  const text = await extractFileDeliveryText({
+    bytes: new Uint8Array(bytes),
+    contentType,
+    fileName: sanitizeFilename(fileName),
+    includeText: true,
+    cursor: source.text_cursor,
+  });
+  return toolDataResult(
+    projectionPayload(COMPARE_DOWNLOAD_OUTPUT_SCHEMA, {
+      results: [{ status: "delivery_text", text }],
+    }),
+  );
+};
+
 export const handleCompareDocumentsDownloadTool = async (
   { args, context }: CompareToolOptions,
   dependencies?: CompareDocumentsDependencies,
@@ -866,8 +967,16 @@ export const handleCompareDocumentsDownloadTool = async (
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
+  const { source, ...input } = parsed.output;
+  if (source.type === "delivery_text") {
+    return await readRedlineTextPage(
+      source,
+      context,
+      dependencies?.readFileDelivery,
+    );
+  }
   const response = await runComparison(
-    { input: parsed.output, context, access: "read" },
+    { input: { ...input, source }, context, access: "read" },
     dependencies,
   );
   if (response.status !== "success") {
