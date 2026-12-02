@@ -80,6 +80,7 @@
     "caseLaw.research.newQuestionColumn",
     "catalogue.cost.free",
     "catalogue.cost.paid",
+    "catalogue.filter.mcps",
     "catalogue.filter.skills",
     "catalogue.packPartial",
     "catalogue.sectionOthers",
@@ -94,6 +95,7 @@
     "chat.modelSelector.effortValues.none",
     "chat.modelSelector.effortValues.providerDefault",
     "chat.modelSelector.newModel",
+    "chat.pastedText.fromPromptFallback",
     "chat.stopResponse",
     "chat.suggestionStatus.rejected",
     "chat.tool.delete_clause",
@@ -112,6 +114,7 @@
     "contacts.emailTypes.other",
     "contacts.emailTypes.personal",
     "contacts.fields.vatPayerUnknown",
+    "contacts.importStudio.stepUpload",
     "contacts.phoneTypes.other",
     "contacts.search",
     "docxReview.applyTracked",
@@ -150,6 +153,7 @@
     "inspector.matterPicker.allMatters",
     "inspector.metadata.documentProperties.keys.createdAt",
     "inspector.metadata.documentProperties.keys.description",
+    "inspector.metadata.documentProperties.keys.template",
     "inspector.metadata.documentProperties.keys.title",
     "inspector.review.decision",
     "inspector.review.decisions.accepted",
@@ -157,6 +161,13 @@
     "inspector.review.presence.absent",
     "inspector.review.presence.present",
     "knowledge.agentSkills.newFolder",
+    "knowledge.library.draft",
+    "knowledge.library.integrations.title",
+    "knowledge.library.kinds.playbooks.item",
+    "knowledge.library.kinds.skills.item",
+    "knowledge.library.kinds.templates.emptyAction",
+    "knowledge.library.kinds.templates.item",
+    "knowledge.library.new",
     "knowledge.mcp.off",
     "knowledge.mcp.tokenHelp",
     "knowledge.playbooks.addOption",
@@ -624,6 +635,23 @@
       "ar"
     ],
     "knowledge.agentSkills.version": [
+      "de"
+    ],
+    "knowledge.library.kinds.clauses.item": [
+      "fr"
+    ],
+    "knowledge.library.kinds.playbooks.item": [
+      "cs",
+      "de",
+      "es",
+      "et",
+      "fr",
+      "hu",
+      "pl",
+      "pt-BR",
+      "sk"
+    ],
+    "knowledge.library.kinds.skills.item": [
       "de"
     ],
     "knowledge.mcp.auth.bearer": [

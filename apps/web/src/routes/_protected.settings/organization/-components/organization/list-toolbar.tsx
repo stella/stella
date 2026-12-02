@@ -14,7 +14,7 @@ import {
 
 import { InviteMemberDialog } from "@/components/organization/invite-member-dialog";
 import { detached } from "@/lib/detached";
-import { optionalSearchStringSchema } from "@/lib/schema";
+import { optionalSearchStringSchema } from "@/route-search-params";
 import { MembersToolbarFace } from "@/routes/_protected.settings/-organization.members.pending";
 
 const organizationRoute = getRouteApi("/_protected/settings/organization");

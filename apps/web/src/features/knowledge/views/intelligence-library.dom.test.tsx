@@ -1,0 +1,471 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+
+import { compareByLocale } from "@stll/collation";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json";
+import { creatableLibraryKinds } from "@/lib/knowledge/intelligence-library.logic";
+import type {
+  LibraryEntry,
+  LibraryKind,
+  LibraryKindRead,
+  LibraryTab,
+} from "@/lib/knowledge/intelligence-library.logic";
+
+import type { LibraryKindStatus } from "./intelligence-library-view";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/knowledge" });
+const { act } = await import("react");
+const { cleanup, render } = await import("@testing-library/react");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} = await import("@tanstack/react-router");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { buildLibraryView, DEFAULT_LIBRARY_SORT, LIBRARY_KINDS } =
+  await import("@/lib/knowledge/intelligence-library.logic");
+const { IntelligenceLibraryView } = await import("./intelligence-library-view");
+const { IntelligenceLibraryPendingView } =
+  await import("./intelligence-library.pending");
+
+afterEach(async () => {
+  await act(async () => cleanup());
+});
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const entry = (
+  kind: LibraryKind,
+  index: number,
+  title: string,
+): LibraryEntry => ({
+  kind,
+  id: `${kind}-${String(index)}`,
+  title,
+  description: `${title}, as the organization keeps it`,
+  detail: null,
+  updatedAt: `2026-11-${String(10 + index)}T09:00:00.000Z`,
+  meta: null,
+});
+
+const ENTRIES = {
+  skills: [entry("skills", 1, "Summarize a lease")],
+  templates: [
+    entry("templates", 1, "Engagement letter"),
+    entry("templates", 2, "Non-disclosure agreement"),
+  ],
+  styles: [entry("styles", 1, "Firm letterhead")],
+  clauses: [entry("clauses", 1, "Limitation of liability")],
+  playbooks: [entry("playbooks", 1, "Supplier agreement review")],
+} as const satisfies Record<LibraryKind, readonly LibraryEntry[]>;
+
+const loadedRead = (entries: readonly LibraryEntry[]): LibraryKindRead => ({
+  entries,
+  complete: true,
+  failed: false,
+});
+
+const FAILED: LibraryKindRead = { entries: [], complete: false, failed: true };
+
+const READS = {
+  skills: loadedRead(ENTRIES.skills),
+  templates: loadedRead(ENTRIES.templates),
+  styles: loadedRead(ENTRIES.styles),
+  clauses: loadedRead(ENTRIES.clauses),
+  playbooks: loadedRead(ENTRIES.playbooks),
+} satisfies Record<LibraryKind, LibraryKindRead>;
+
+const settled: LibraryKindStatus = {
+  failure: null,
+  loadingMore: false,
+  onLoadMore: () => undefined,
+};
+
+const STATUSES: Record<LibraryKind, LibraryKindStatus> = {
+  skills: settled,
+  templates: settled,
+  styles: settled,
+  clauses: settled,
+  playbooks: settled,
+};
+
+const ALL_GRANTED = {
+  skills: true,
+  templates: true,
+  styles: true,
+  clauses: true,
+  playbooks: true,
+} satisfies Record<LibraryKind, boolean>;
+
+const NONE_GRANTED = {
+  skills: false,
+  templates: false,
+  styles: false,
+  clauses: false,
+  playbooks: false,
+} satisfies Record<LibraryKind, boolean>;
+
+/** The library without the style sets section, as a member without it sees. */
+const SHOWN: readonly LibraryKind[] = LIBRARY_KINDS.filter(
+  (kind) => kind !== "styles",
+);
+
+const withProviders = async (page: () => React.ReactNode) => {
+  const root = createRootRoute();
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: "/knowledge",
+    component: () => (
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en-GB" timeZone="UTC">
+          {page()}
+        </FormattingProvider>
+      </IntlProvider>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([route]),
+    history: createMemoryHistory({ initialEntries: ["/knowledge"] }),
+  });
+  let container: HTMLElement | undefined;
+  await act(async () => {
+    await router.load();
+    container = render(<RouterProvider router={router} />).container;
+  });
+  if (container === undefined) {
+    throw new Error("The page did not render");
+  }
+  return container;
+};
+
+const loadedPage = async (
+  tab: LibraryTab,
+  {
+    creatable = SHOWN,
+    query = "",
+    reads = READS,
+    statuses = STATUSES,
+  }: {
+    creatable?: readonly LibraryKind[];
+    query?: string;
+    reads?: Record<LibraryKind, LibraryKindRead>;
+    statuses?: Record<LibraryKind, LibraryKindStatus>;
+  } = {},
+) =>
+  await withProviders(() => (
+    <IntelligenceLibraryView
+      creatableKinds={creatable}
+      integrations={null}
+      kinds={SHOWN}
+      onQueryChange={() => undefined}
+      onSortChange={() => undefined}
+      onTabChange={() => undefined}
+      query={query}
+      sort={DEFAULT_LIBRARY_SORT}
+      statuses={statuses}
+      tab={tab}
+      view={buildLibraryView({
+        compareText: compareByLocale("en-GB"),
+        kinds: SHOWN,
+        query,
+        reads,
+        sort: DEFAULT_LIBRARY_SORT,
+        tab,
+      })}
+    />
+  ));
+
+const loadingView = async (
+  tab: LibraryTab,
+  createGranted: Record<LibraryKind, boolean> = ALL_GRANTED,
+) =>
+  await withProviders(() => (
+    <IntelligenceLibraryPendingView
+      canCreate={creatableLibraryKinds(SHOWN, createGranted).length > 0}
+      kinds={SHOWN}
+      sort={DEFAULT_LIBRARY_SORT}
+      tab={tab}
+    />
+  ));
+
+const toolbarRow = (root: ParentNode): Element => {
+  const row = root.querySelector('[data-slot="intelligence-library-toolbar"]');
+  if (row === null) {
+    throw new Error("No toolbar row");
+  }
+  return row;
+};
+
+/** What each place in the row holds: the type switch's two forms (which
+ *  one shows is the row's measure, not the markup), then the controls. The
+ *  tabs' inert measuring copy is no place. */
+const rowShape = (root: ParentNode) =>
+  [...toolbarRow(root).children].flatMap((place) => {
+    if (!(place instanceof HTMLElement)) {
+      return [];
+    }
+    const form = place.dataset["viewSwitch"];
+    if (form !== undefined) {
+      return [`switch:${form}`];
+    }
+    if (place.getAttribute("aria-hidden") === "true" && place.inert) {
+      return [];
+    }
+    const classes = place.className.split(/\s+/u);
+    if (classes.includes("w-px")) {
+      return ["rule"];
+    }
+    if (place.matches('[data-slot="input-group"], [data-slot="input-face"]')) {
+      return ["search"];
+    }
+    return ["control"];
+  });
+
+/** Which form of the type switch the row shows, as its measure chose. */
+const shownSwitch = (root: ParentNode) =>
+  [...toolbarRow(root).querySelectorAll("[data-view-switch]")]
+    .filter((place) => !place.className.split(/\s+/u).includes("hidden"))
+    .map((place) =>
+      place instanceof HTMLElement ? place.dataset["viewSwitch"] : null,
+    );
+
+/** Whether the row's end holds the New action. */
+const hasCreate = (root: ParentNode) => {
+  const end = [...toolbarRow(root).children].at(-1);
+  return (end?.children.length ?? 0) > 0;
+};
+
+/** The tab strip's tabs: how many, which one is open, their size classes. */
+const tabStrip = (root: ParentNode) => {
+  const live = [...root.querySelectorAll('[data-slot="tabs-tab"]')];
+  // The measure's inert copy is not the strip.
+  const tabs =
+    live.length > 0
+      ? live
+      : [...root.querySelectorAll('[data-slot="tabs-face"] > span')].filter(
+          (tab) => tab.closest("[data-view-switch-measure]") === null,
+        );
+  return {
+    count: tabs.length,
+    open: tabs.findIndex(
+      (tab) =>
+        tab.getAttribute("aria-selected") === "true" ||
+        tab.querySelector(":scope > span.absolute") !== null,
+    ),
+    small: tabs.every((tab) => tab.className.split(/\s+/u).includes("h-7")),
+  };
+};
+
+/** The type menu: its place holds one control ending in a chevron. */
+const phoneMenu = (root: ParentNode) => {
+  const place = toolbarRow(root).querySelector('[data-view-switch="menu"]');
+  const control = place?.firstElementChild;
+  return {
+    controls: place?.children.length ?? 0,
+    endsWithChevron: control?.lastElementChild?.tagName.toLowerCase() === "svg",
+  };
+};
+
+/** The groups the body draws, by kind, and whether each has a header. */
+const groups = (root: ParentNode) =>
+  [...root.querySelectorAll('[data-slot="list-group"]')].map((group) => ({
+    kind: group instanceof HTMLElement ? group.dataset["kind"] : undefined,
+    header: group.querySelector('[data-slot="list-group-header"]') !== null,
+  }));
+
+/** The bare row lists straight in the body, outside any group. */
+const lists = (root: ParentNode) =>
+  root.querySelectorAll(
+    '[data-slot="intelligence-library"] > [data-slot="list"]',
+  ).length;
+
+describe("the library's loading view and loaded page share one layout", () => {
+  test("the toolbar row holds the same places in the same order", async () => {
+    const loadedRoot = await loadedPage("all");
+    const loaded = rowShape(loadedRoot);
+    const loadedSwitch = shownSwitch(loadedRoot);
+    await act(async () => cleanup());
+    const loadingRoot = await loadingView("all");
+    const loading = rowShape(loadingRoot);
+    // Both rows measure their own tabs the same way: one switch, the same.
+    expect(loadedSwitch).toHaveLength(1);
+    expect(shownSwitch(loadingRoot)).toEqual(loadedSwitch);
+    expect(loaded).toEqual([
+      "switch:tabs",
+      "switch:menu",
+      "search",
+      "rule",
+      "control",
+      "control",
+    ]);
+    expect(loading).toEqual(loaded);
+  });
+
+  test("the tabs and the chevron menu name the same open type", async () => {
+    const loadedRoot = await loadedPage("templates");
+    const loaded = { tabs: tabStrip(loadedRoot), menu: phoneMenu(loadedRoot) };
+    await act(async () => cleanup());
+    const loadingRoot = await loadingView("templates");
+    const loading = {
+      tabs: tabStrip(loadingRoot),
+      menu: phoneMenu(loadingRoot),
+    };
+    // All, then each shown kind; templates is the second kind.
+    expect(loaded.tabs).toEqual({
+      count: SHOWN.length + 1,
+      open: SHOWN.indexOf("templates") + 1,
+      small: true,
+    });
+    expect(loaded.menu).toEqual({ controls: 1, endsWithChevron: true });
+    expect(loading).toEqual(loaded);
+  });
+
+  test("All draws a headed group per shown kind, in the library's order", async () => {
+    const loaded = groups(await loadedPage("all"));
+    await act(async () => cleanup());
+    const loading = groups(await loadingView("all"));
+    expect(loaded).toEqual(SHOWN.map((kind) => ({ kind, header: true })));
+    expect(loading).toEqual(loaded);
+  });
+
+  test("only the loading view marks the groups' stack busy", async () => {
+    const busy = (root: ParentNode) =>
+      root
+        .querySelector("[data-slot=intelligence-library]")
+        ?.getAttribute("aria-busy") ?? null;
+    const loaded = busy(await loadedPage("all"));
+    await act(async () => cleanup());
+    const loading = busy(await loadingView("all"));
+    expect({ loaded, loading }).toEqual({ loaded: null, loading: "true" });
+  });
+
+  test("a kind's own tab draws its rows without a group header", async () => {
+    const loadedRoot = await loadedPage("clauses");
+    const loaded = { groups: groups(loadedRoot), lists: lists(loadedRoot) };
+    await act(async () => cleanup());
+    const loadingRoot = await loadingView("clauses");
+    const loading = { groups: groups(loadingRoot), lists: lists(loadingRoot) };
+    expect(loaded).toEqual({ groups: [], lists: 1 });
+    expect(loading).toEqual(loaded);
+  });
+
+  test("New shows only for a member who may create a shown kind", async () => {
+    const granted = hasCreate(await loadedPage("all"));
+    await act(async () => cleanup());
+    const grantedLoading = hasCreate(await loadingView("all"));
+    await act(async () => cleanup());
+    const readOnly = hasCreate(await loadedPage("all", { creatable: [] }));
+    await act(async () => cleanup());
+    const readOnlyLoading = hasCreate(await loadingView("all", NONE_GRANTED));
+    expect({ granted, grantedLoading, readOnly, readOnlyLoading }).toEqual({
+      granted: true,
+      grantedLoading: true,
+      readOnly: false,
+      readOnlyLoading: false,
+    });
+  });
+});
+
+describe("the library's reads", () => {
+  test("each failed kind says so in its own group, never as an empty one", async () => {
+    const root = await loadedPage("all", {
+      reads: {
+        ...READS,
+        templates: FAILED,
+        clauses: FAILED,
+      },
+      statuses: {
+        ...STATUSES,
+        templates: {
+          ...settled,
+          failure: <p data-testid="failed-templates" />,
+        },
+        clauses: { ...settled, failure: <p data-testid="failed-clauses" /> },
+      },
+    });
+    for (const kind of ["templates", "clauses"]) {
+      const group = root.querySelector(
+        `[data-slot="list-group"][data-kind="${kind}"]`,
+      );
+      expect(
+        group?.querySelector(`[data-testid="failed-${kind}"]`),
+      ).not.toBeNull();
+      // No count claimed, no create prompt.
+      expect(group?.querySelector('[data-slot="list-group-count"]')).toBeNull();
+      expect(group?.querySelector("a")).toBeNull();
+    }
+    const fine = root.querySelector(
+      '[data-slot="list-group"][data-kind="skills"]',
+    );
+    expect(
+      fine?.querySelector('[data-slot="list-group-count"]'),
+    ).not.toBeNull();
+  });
+
+  test("a kind read only in part offers the rest and claims no count", async () => {
+    const root = await loadedPage("templates", {
+      reads: {
+        ...READS,
+        templates: {
+          entries: ENTRIES.templates,
+          complete: false,
+          failed: false,
+        },
+      },
+    });
+    const load = [...root.querySelectorAll("button")].find(
+      (button) => button.textContent === messages.common.loadMore,
+    );
+    expect(load).toBeDefined();
+  });
+
+  test("a search hides the groups' explanatory lines", async () => {
+    const browsing = await loadedPage("all");
+    const lines = browsing.querySelectorAll(
+      '[data-slot="list-group-description"]',
+    ).length;
+    await act(async () => cleanup());
+    const searching = await loadedPage("all", { query: "a" });
+    expect(lines).toBeGreaterThan(0);
+    expect(
+      searching.querySelectorAll('[data-slot="list-group-description"]').length,
+    ).toBe(0);
+  });
+
+  test("a refresh that failed keeps its rows and adds its error, never a create prompt", async () => {
+    const root = await loadedPage("all", {
+      reads: {
+        ...READS,
+        templates: { entries: ENTRIES.templates, complete: true, failed: true },
+        clauses: { entries: [], complete: true, failed: true },
+      },
+      statuses: {
+        ...STATUSES,
+        templates: {
+          ...settled,
+          failure: <p data-testid="failed-templates" />,
+        },
+        clauses: { ...settled, failure: <p data-testid="failed-clauses" /> },
+      },
+    });
+    const templates = root.querySelector('[data-kind="templates"]');
+    expect(templates?.querySelectorAll('[data-slot="list-item"]').length).toBe(
+      ENTRIES.templates.length,
+    );
+    expect(
+      templates?.querySelector('[data-testid="failed-templates"]'),
+    ).not.toBeNull();
+    const clauses = root.querySelector('[data-kind="clauses"]');
+    expect(
+      clauses?.querySelector('[data-testid="failed-clauses"]'),
+    ).not.toBeNull();
+    expect(clauses?.querySelector("a")).toBeNull();
+    expect(clauses?.querySelector('[data-slot="list-group-count"]')).toBeNull();
+  });
+});

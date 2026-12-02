@@ -90,10 +90,11 @@ test("route reader helpers census their options argument", () => {
     {
       file: "apps/web/src/route.ts",
       text: `
-        import { ensureRouteInfiniteQueryData, ensureRouteQueryData } from "@/lib/react-query";
+        import { ensureRouteInfiniteQueryData, ensureRouteQueryData, prefetchNonCriticalInfiniteQuery } from "@/lib/react-query";
         const tagged = { queryKey: ["organization", "settings"], queryFn: async () => null };
         ensureRouteQueryData(queryClient, tagged);
         ensureRouteInfiniteQueryData(queryClient, { queryKey: ["organization", "pages"], queryFn: async () => null });
+        prefetchNonCriticalInfiniteQuery(queryClient, { queryKey: ["organization", "rows"], queryFn: async () => null }, () => undefined);
       `,
     },
   ]);
@@ -111,6 +112,10 @@ test("route reader helpers census their options argument", () => {
       key: expect.objectContaining({
         staticPrefix: ["organization", "settings"],
       }),
+    },
+    {
+      callee: "prefetchNonCriticalInfiniteQuery",
+      key: expect.objectContaining({ staticPrefix: ["organization", "rows"] }),
     },
   ]);
 });

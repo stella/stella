@@ -206,6 +206,18 @@ an outcome with `@stll/ui/toast`, and put a field error next to the field.
   accent-insensitive, and Escape clears it. While a query is active,
   hide setup and help content, show match counts in the group headers,
   and when nothing matches, show one line plus the next action. [review]
+- **A collection page opens with the shared toolbar row.** Matters, the
+  Intelligence library and every future list page draw the row from
+  `apps/web/src/components/collection-toolbar.pending.tsx` in both the
+  loaded page and its loading view: the view switch, the search
+  (`SearchField size="sm"`), the sort, then the create action, all at one
+  control height. The page's title lives only in the top bar, never in a
+  heading above the row. The view switch is a menu with a chevron when it
+  holds a default and a rarely visited alternative (active or archived,
+  `CollectionToolbarShell`), and tabs with counts when a few peer types are
+  switched between often (`CollectionToolbarRow`), which give way to that
+  menu wherever the row has no room for every tab.
+  [test: apps/web/src/features/knowledge/views/intelligence-library.dom.test.tsx]
 - **Show things where people look for them.** When an entity is managed
   elsewhere but people expect it on another page (integrations live in
   Tools, yet people look for them under Connections), list it there too
