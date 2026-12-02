@@ -167,7 +167,7 @@ test("keeps a confirmed match and suppresses absence when a domestic identifier 
   const bytes = await archiveBytes([tatra, { ...tatra, id: "0686930" }]);
   const lookup = createNbsLicenceLookup({
     now: () => today,
-    download: () => readNbsSnapshot(bytes),
+    download: async () => await readNbsSnapshot(bytes),
   });
   expect(await lookup(ICO, options)).toMatchObject({ status: "ok" });
   expect(await lookup("31445029", options)).toMatchObject({
@@ -245,8 +245,8 @@ test("only full RPO IČO results fetch NBS and preserve the company on a publish
   const lookup = (status: 200 | 403, allowed = true) => {
     const fetches: string[] = [];
     const download = createNbsSnapshotDownloader({
-      reserve: () => Promise.resolve(Result.ok(allowed)),
-      fetchStream: ({ url, permit, redirect, signal, timeout }) => {
+      reserve: async () => await Promise.resolve(Result.ok(allowed)),
+      fetchStream: async ({ url, permit, redirect, signal, timeout }) => {
         expect(permit).toBe(options.permit);
         expect(redirect).toBe("error");
         expect(timeout).toEqual({ type: "headers", ms: 9000 });
@@ -258,7 +258,7 @@ test("only full RPO IČO results fetch NBS and preserve the company on a publish
             controller.close();
           },
         });
-        return Promise.resolve(
+        return await Promise.resolve(
           Result.ok({
             ok: status === 200,
             status,
@@ -271,12 +271,12 @@ test("only full RPO IČO results fetch NBS and preserve the company on a publish
     const handler = {
       ...BUSINESS_REGISTRY_DISPATCH.rpo,
       lookup: createRpoLookup({
-        lookupEntity: () => Promise.resolve(Result.ok(company)),
+        lookupEntity: async () => await Promise.resolve(Result.ok(company)),
         lookupLicences: createNbsLicenceLookup({ download, now: () => today }),
       }),
     };
-    const run = (detail: "standard" | "full") =>
-      executeRegistryLookup({
+    const run = async (detail: "standard" | "full") =>
+      await executeRegistryLookup({
         handler,
         query: ICO,
         detail,

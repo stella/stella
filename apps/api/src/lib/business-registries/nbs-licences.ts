@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { apiDateSchema } from "@stll/api-contract/api-date";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -33,15 +34,10 @@ const MAX_SNAPSHOT_AGE_DAYS = 3;
 const ICO = /^\d{8}$/u;
 const LEI_SHAPE = /^[A-Z0-9]{18}\d{2}$/u;
 
-const date = v.pipe(
-  v.string(),
-  v.isoDate(),
-  v.check((value) => Result.try(() => Temporal.PlainDate.from(value)).isOk()),
-);
 const scope = v.pipe(v.string(), v.minLength(1), v.maxLength(512));
 const validity = {
-  valid_from: v.optional(date),
-  valid_to: v.optional(date),
+  valid_from: v.optional(apiDateSchema),
+  valid_to: v.optional(apiDateSchema),
 };
 const activitySchema = v.object({
   scope,
@@ -54,7 +50,7 @@ const licenceSchema = v.object({
   licenses: v.array(activitySchema),
 });
 const snapshotSchema = v.object({
-  updated: date,
+  updated: apiDateSchema,
   institutions: v.pipe(
     v.array(
       v.object({
