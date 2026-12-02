@@ -538,7 +538,7 @@ const fillTemplateArgsSchema = nullAsAbsent(
       ),
     ),
     completion_mode: templateFillCompletionModeSchema,
-    ...fileDeliveryTextInput,
+    include_text: fileDeliveryTextInput.include_text,
     output_mode: v.optional(
       v.pipe(
         v.picklist(TEMPLATE_FILL_OUTPUT_MODES),
@@ -560,7 +560,7 @@ const FILL_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
     "automatically. Unknown keys fail unless allow_unused_values is true. " +
     "Missing required values always fail. Unfilled placeholders or failed AI " +
     "drafts fail unless completion_mode is allow_partial. Errors name exact " +
-    "paths; never guess required values. To file the DOCX, pass download.downloadUrl as download_url to save_document.",
+    "paths; never guess required values. Use read_file_delivery_text for more text pages. To file the DOCX, pass download.downloadUrl as download_url to save_document.",
   inputSchema: fillTemplateArgsSchema,
   // openWorldHint: true because a manifest with a registry-lookup field
   // (see lookup-fields.ts) sends the fill through the shared business-
@@ -1145,13 +1145,11 @@ const deliverFilledTemplateDocx = async ({
   filled,
   completionStatus,
   includeText,
-  textCursor,
 }: {
   context: AuthorizedMcpRequestContext;
   filled: FilledTemplateWithText;
   completionStatus: "complete" | "partial";
   includeText: boolean | undefined;
-  textCursor: number | undefined;
 }) => {
   const stored = await (
     context.testDependencies?.storeFileDelivery ?? storeFileDelivery
@@ -1167,7 +1165,6 @@ const deliverFilledTemplateDocx = async ({
     source: { kind: "background", reason: "MCP template fill" },
     userId: context.userId,
     includeText,
-    textCursor,
   });
   if (Result.isError(stored)) {
     if (stored.error.cause instanceof FileDeliveryCapacityError) {
@@ -1363,7 +1360,6 @@ const handleFillTemplateTool: McpToolHandler<
       filled,
       completionStatus: completion.completionStatus,
       includeText: parsed.output.include_text,
-      textCursor: parsed.output.text_cursor,
     });
   }
 

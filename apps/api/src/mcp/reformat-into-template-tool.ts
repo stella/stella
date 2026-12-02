@@ -186,7 +186,10 @@ const reformatIntoTemplateArgsSchema = nullAsAbsent(
   v.strictObject(reformatIntoTemplateInput),
 );
 const reformatIntoTemplateDownloadArgsSchema = nullAsAbsent(
-  v.strictObject({ ...reformatIntoTemplateInput, ...fileDeliveryTextInput }),
+  v.strictObject({
+    ...reformatIntoTemplateInput,
+    include_text: fileDeliveryTextInput.include_text,
+  }),
 );
 
 export const REFORMAT_INTO_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
@@ -250,7 +253,7 @@ export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION =
       `"${HOUSE_STYLE_TEMPLATE_TAG}". A document with tracked changes needs ` +
       "tracked_changes (ask the user). A document that cannot be reformatted " +
       "without changing its text (a number the template would not show) is " +
-      "refused. Returns a DOCX download and a formatting note. Use fill_template " +
+      "refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template " +
       "to populate a template from field values. To file the reformatted DOCX " +
       "into a matter, pass download.downloadUrl as download_url to save_document.",
     inputSchema: reformatIntoTemplateDownloadArgsSchema,
@@ -865,7 +868,6 @@ export const handleReformatIntoTemplateDownloadTool = async (
     source: { kind: "background", reason: "MCP template reformat" },
     userId: context.userId,
     includeText: input.include_text,
-    textCursor: input.text_cursor,
   });
   if (Result.isError(stored)) {
     if (stored.error.cause instanceof FileDeliveryCapacityError) {

@@ -21,17 +21,20 @@ import { DOCX_MAX_ENTRIES } from "@/api/lib/docx-archive";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
+import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import type { templateDecideConditionsLogic } from "@/api/lib/templates/template-decide-conditions";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { MCP_MAX_REQUEST_BODY_BYTES } from "@/api/mcp/constants";
+import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
 import { TEMPLATE_FIELD_REFERENCE_URI } from "@/api/mcp/template-field-reference";
 import { TEMPLATE_MARKER_REFERENCE_URI } from "@/api/mcp/template-marker-reference";
 import { TEMPLATE_TOOL_SET } from "@/api/mcp/template-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
@@ -1105,6 +1108,97 @@ describe("MCP template tools", () => {
       issues: [{ path: "file", message: "Unsafe content" }],
     });
   });
+
+  // timeout: the original delivery and continuation each use the isolated parser.
+  test("pages the original filled DOCX when a second render would differ", async () => {
+    const first = "a".repeat(20_000);
+    const rest = "Original clause";
+    const bytes = await minimalDocx(
+      `<w:p><w:r><w:t>${first}${rest}</w:t></w:r></w:p>`,
+    );
+    const file = testDocxFile(bytes);
+    const fileName = "agreement.docx";
+    const rendered = {
+      templateName: "Agreement",
+      fileName,
+      file,
+      text: first + rest,
+      conditionDecisions: [],
+      unmatchedPlaceholders: [],
+      unusedValues: [],
+      clauseWarnings: [],
+      aiFieldErrors: [],
+      structureErrors: [],
+    };
+    fillStoredTemplateWithTextStrictMock
+      .mockResolvedValueOnce(rendered)
+      .mockResolvedValue({ ...rendered, text: "A different rendering" });
+    const text = await extractFileDeliveryText({
+      bytes,
+      contentType: DOCX_MIME_TYPE,
+      includeText: true,
+    });
+    const downloadUrl = "https://files.example.test/delivery/agreement";
+    storeFileDeliveryMock.mockResolvedValue(
+      Result.ok({
+        delivery: {
+          fileName,
+          contentType: DOCX_MIME_TYPE,
+          sizeBytes: bytes.byteLength,
+          sha256: "a".repeat(64),
+          downloadUrl,
+          expiresAt: "2099-12-02T09:10:00.000Z",
+          text,
+        },
+      }),
+    );
+    const context = createContext();
+    const response = await handleMcpToolCall({
+      args: {
+        template_id: TEMPLATE_ID,
+        values: {},
+        output_mode: "docx",
+        include_text: true,
+      },
+      context,
+      toolName: "fill_template",
+    });
+    expect(parseToolPayload(response)).toMatchObject({
+      download: {
+        downloadUrl,
+        text: { content: first, nextCursor: first.length },
+      },
+    });
+    if (text.status !== "available" || text.nextCursor === null) {
+      throw new TypeError("Expected the first template text cursor");
+    }
+
+    const readFile = mock(() =>
+      Promise.resolve(
+        Result.ok({
+          bytes: Uint8Array.from(bytes).buffer,
+          contentType: DOCX_MIME_TYPE,
+          fileName,
+        }),
+      ),
+    );
+    const page = await handleReadFileDeliveryText(
+      {
+        args: { download_url: downloadUrl, text_cursor: text.nextCursor },
+        context,
+      },
+      readFile,
+    );
+    expect(page).toMatchObject({
+      status: "success",
+      data: { text: { status: "available", content: rest, nextCursor: null } },
+    });
+    expect(readFile).toHaveBeenCalledWith(
+      expect.objectContaining({ url: downloadUrl }),
+    );
+    expect(fillStoredTemplateWithTextStrictMock).toHaveBeenCalledTimes(1);
+    expect(recordTemplateFillMock).toHaveBeenCalledTimes(1);
+  }, 30_000);
 
   test("fill_template returns an expiring DOCX delivery under output_mode=docx", async () => {
     const docxBytes = Buffer.from("PK filled docx bytes");
