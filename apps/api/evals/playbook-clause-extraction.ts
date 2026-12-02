@@ -93,7 +93,7 @@ import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { testModelActionAdmitter } from "@/api/tests/helpers/model-dispatch-admission";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
-import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
+import { EVAL_OUTCOME, EvalUsageError, runEvalCli } from "./lib/harness";
 import type { EvalRunResult } from "./lib/harness";
 import { resolveModelTargets } from "./lib/org-model-targets";
 import type { OrgModel } from "./lib/org-model-targets";
@@ -852,6 +852,26 @@ const loadPadding = async (path: string | null): Promise<FolioAIBlock[]> =>
         )
       ).getContent();
 
+const checkClauseFlags = async (
+  flags: ReadonlyMap<ClauseFlag, string | null>,
+): Promise<Result<void, EvalUsageError>> => {
+  const variant = flags.get("variant") ?? null;
+  if (variant !== null && !VARIANTS.some((known) => known === variant)) {
+    return Result.err(
+      new EvalUsageError({
+        message: `--variant takes ${VARIANTS.join(" or ")}, got "${variant}"`,
+      }),
+    );
+  }
+  const padPath = flags.get("pad-docx") ?? null;
+  if (padPath !== null && !(await Bun.file(padPath).exists())) {
+    return Result.err(
+      new EvalUsageError({ message: `--pad-docx found no file at ${padPath}` }),
+    );
+  }
+  return Result.ok();
+};
+
 let loadedPadding: Promise<FolioAIBlock[]> | null = null;
 
 const runContract = async ({
@@ -912,6 +932,7 @@ await runEvalCli({
   defaultModels: DEFAULT_MODELS,
   scenarios: SCENARIOS,
   flags: ["variant", "pad-docx"],
+  checkFlags: checkClauseFlags,
   resolveModels: resolveModelTargets,
   run: runContract,
   columns: [

@@ -1,8 +1,9 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
   EVAL_OUTCOME,
+  EvalUsageError,
   parseEvalCliArgs,
   renderEvalReport,
   runEval,
@@ -29,7 +30,7 @@ const definition: EvalDefinition<string, { id: string }, Detail> = {
     const passed = scenario.id === "passes";
     return await Promise.resolve({
       outcome: passed ? EVAL_OUTCOME.pass : EVAL_OUTCOME.fail,
-      issues: passed ? [] : ["wrong | answer"],
+      issues: passed ? [] : ["wrong | answer\r\nsecond line"],
       latencyMs: 7,
       usage: { promptTokens: 100, completionTokens: 10, totalTokens: 110 },
       detail: { words: 3 },
@@ -167,6 +168,31 @@ describe("runEval", () => {
 
     expect(seen).toEqual(["/tmp/out"]);
   });
+
+  test("a flag value the eval rejects is a usage error and nothing runs", async () => {
+    let ran = 0;
+    const result = await runEval({
+      definition: {
+        ...definition,
+        checkFlags: () =>
+          Result.err(new EvalUsageError({ message: "bad flag value" })),
+        run: async (args) => {
+          ran += 1;
+          return await definition.run(args);
+        },
+      },
+      options: {
+        models: ["model-a"],
+        runs: 2,
+        scenarioFilter: null,
+        flags: new Map<never, string | null>(),
+      },
+      log: () => {},
+    });
+
+    expect(result.isErr() && result.error.message).toBe("bad flag value");
+    expect(ran).toBe(0);
+  });
 });
 
 test("a run detail that JSON cannot hold is a type error", () => {
@@ -217,7 +243,7 @@ describe("renderEvalReport", () => {
         "| scenario | run | outcome | words | issues | ms |",
         "| --- | ---: | --- | ---: | --- | ---: |",
         "| passes | 1 | pass | 3 | - | 7 |",
-        String.raw`| fails | 1 | fail | 3 | wrong \| answer | 7 |`,
+        String.raw`| fails | 1 | fail | 3 | wrong \| answer second line | 7 |`,
         `| throws | 1 | error | - | MODEL-A crashed | ${String(records.at(2)?.latencyMs)} |`,
         "",
         "passed 1/3, errors 1, details 2, tokens 200 in / 20 out",

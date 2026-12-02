@@ -102,7 +102,7 @@ const tierPositionDefects = (
     case "escalation":
       return (position.negotiation?.escalation ?? "")
         .toLowerCase()
-        .includes(check.fragment)
+        .includes(check.fragment.toLowerCase())
         ? []
         : [check.defect];
     case "sourceId":
@@ -191,6 +191,8 @@ export type PlaybookRunScore = {
   steps: PlaybookSteps;
   /** Save calls the tool refused, in order, by envelope code. */
   refusals: string[];
+  /** The refusals no planted one excuses; any of them fails `accepted`. */
+  unplantedRefusals: string[];
   defects: string[];
 };
 
@@ -226,7 +228,7 @@ export const scorePlaybookRun = ({
   // Each planted refusal excuses one refusal of its code; the rest are the
   // contract (or the model) failing, and are what `accepted` reports.
   const excusable = [...expectation.plantedRefusals];
-  const unplanted = refusals.filter((code) => {
+  const unplantedRefusals = refusals.filter((code) => {
     const index = excusable.indexOf(code);
     if (index === -1) {
       return true;
@@ -274,7 +276,7 @@ export const scorePlaybookRun = ({
   );
 
   const steps: PlaybookSteps = {
-    accepted: calls.length > 0 && unplanted.length === 0,
+    accepted: calls.length > 0 && unplantedRefusals.length === 0,
     saved: finalPositions !== null && defects.length === 0,
     minimal: calls.length > 0 && oversized.length === 0,
     untouched: finalPositions !== null && altered.length === 0,
@@ -291,15 +293,22 @@ export const scorePlaybookRun = ({
   }
 
   if (turnError !== null) {
-    return { outcome: "error", steps, refusals, defects: [turnError] };
+    return {
+      outcome: "error",
+      steps,
+      refusals,
+      unplantedRefusals,
+      defects: [turnError],
+    };
   }
   if (calls.length === 0) {
-    return { outcome: "no-call", steps, refusals, defects };
+    return { outcome: "no-call", steps, refusals, unplantedRefusals, defects };
   }
   return {
     outcome: Object.values(steps).every(Boolean) ? "pass" : "partial",
     steps,
     refusals,
+    unplantedRefusals,
     defects,
   };
 };

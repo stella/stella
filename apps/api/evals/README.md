@@ -51,7 +51,8 @@ Every harness eval takes `--models a,b`, `--runs n` (1 to 20), `--scenario
 id` and `--json path`. A `*` in the scenario id stands for any text and
 selects a group (`--scenario '*@chat'`); quote it so the shell leaves it
 alone. An eval that needs a flag of its own declares it
-(`flags: ["sources-dir"]`) and reads the value in `run`; an eval with no
+(`flags: ["sources-dir"]`) and reads the value in `run`; `checkFlags` rejects
+a bad value once, before any run starts. An eval with no
 default models runs only with an explicit `--models` list. The JSON holds one
 record per run in the same shape for every eval (`evalId`, `modelId`,
 `scenarioId`, `repeat`, `outcome`, `issues`, `latencyMs`, `usage`, `detail`)

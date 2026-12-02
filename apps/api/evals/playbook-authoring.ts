@@ -554,9 +554,9 @@ const runTask = async ({
         outcome: EVAL_OUTCOME.fail,
         // A refused save is the one failed step that leaves no defect.
         issues: [
-          ...(score.steps.accepted
+          ...(score.unplantedRefusals.length === 0
             ? []
-            : [`a save was refused: ${score.refusals.join(", ")}`]),
+            : [`a save was refused: ${score.unplantedRefusals.join(", ")}`]),
           ...score.defects,
         ],
       };

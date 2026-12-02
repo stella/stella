@@ -86,8 +86,15 @@ describe("playbook-authoring scoring", () => {
       });
 
     expect(run(["conflict"]).outcome).toBe("pass");
+    expect(run(["conflict"]).unplantedRefusals).toEqual([]);
     expect(run(["conflict", "conflict"]).steps.accepted).toBe(false);
+    expect(run(["conflict", "conflict"]).unplantedRefusals).toEqual([
+      "conflict",
+    ]);
     expect(run(["validation_error"]).steps.accepted).toBe(false);
+    expect(run(["conflict", "validation_error"]).unplantedRefusals).toEqual([
+      "validation_error",
+    ]);
   });
 
   test("resending the whole playbook fails `minimal` even when the result is right", () => {
@@ -222,7 +229,7 @@ describe("playbook-authoring position checks", () => {
             ],
             defect: "rule dropped",
           },
-          { kind: "escalation", fragment: "general counsel", defect: "route" },
+          { kind: "escalation", fragment: "General Counsel", defect: "route" },
           { kind: "sourceId", sourceId: "cap", defect: "re-added" },
           { kind: "purpose", defect: "purpose dropped" },
         ]),
