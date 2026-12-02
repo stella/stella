@@ -625,7 +625,9 @@ function AuditLogRow({
       ),
     },
     resource: {
-      className: "text-xs leading-(--text-xs--line-height)",
+      // Capped like the actor: a matter's name is laid out on one line and
+      // truncates here instead of widening the column past a phone's screen.
+      className: "max-w-48 text-xs leading-(--text-xs--line-height)",
       content: (
         <AuditResourceLabel action={log.action} resource={log.resource} />
       ),
