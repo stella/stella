@@ -149,8 +149,11 @@ import {
   ViesValidationError,
 } from "@stll/business-registries/vies";
 import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
+import { createTtlFlightCache } from "@stll/concurrency/ttl-flight-cache";
 import type { CountryCode } from "@stll/country-codes";
 import { classifyFailure } from "@stll/errors";
+import { sha256Hex } from "@stll/sha256/bun";
+import { Temporal } from "@stll/time";
 
 import {
   createPublisherRequestSlot,
@@ -788,12 +791,30 @@ const COMPANIES_HOUSE_FULL_TIMEOUT_MS = 12_000;
 const COMPANIES_HOUSE_MAX_PAGE_BYTES = 1_048_576;
 const COMPANIES_HOUSE_MAX_PAGES_PER_SECTION = 4;
 
-const companiesHouseEnrichmentSlot = createPublisherRequestSlot({
-  ...PUBLISHER_GATES["gb-companies-house"],
-  key: "gb-companies-house-enrichment",
-  publisherCode: "gb-companies-house",
-  cooldown: "shared",
+const COMPANIES_HOUSE_ENRICHMENT_COOLDOWN_MS = 300_000;
+const companiesHouseEnrichmentSlots = createTtlFlightCache<
+  ReturnType<typeof createPublisherRequestSlot>
+>({
+  // The cache keeps the gate's dev-only local state between lookups.
+  // Deployed workers share the keyed state in Redis across evictions.
+  ttlMs: 600_000,
+  maxEntries: 128,
+  now: () => Temporal.Now.instant().epochMilliseconds,
 });
+
+const companiesHouseEnrichmentSlot = async (apiKey: string) => {
+  // Companies House measures quota per key. A workspace using a different
+  // credential must neither see nor inherit this credential's cooldown.
+  const key = sha256Hex(`stella:companies-house:enrichment:v1:${apiKey}`);
+  return await companiesHouseEnrichmentSlots.read(key, async () =>
+    createPublisherRequestSlot({
+      ...PUBLISHER_GATES["gb-companies-house"],
+      key: `gb-companies-house-enrichment:${key}`,
+      publisherCode: "gb-companies-house",
+      cooldown: "shared",
+    }),
+  );
+};
 
 type CompaniesHouseSectionResult<T> = { sourceUrl: string } & (
   | { status: "ok"; items: T[] }
@@ -812,6 +833,7 @@ const readCompaniesHouseSection = async <T>({
   options,
   signal,
   sourceUrl,
+  slot,
   distinctKey,
 }: {
   resource: {
@@ -823,6 +845,7 @@ const readCompaniesHouseSection = async <T>({
   options: RegistryLookupOptions;
   signal: AbortSignal;
   sourceUrl: string;
+  slot: Awaited<ReturnType<typeof companiesHouseEnrichmentSlot>> | null;
   distinctKey?: (item: T) => number;
 }): Promise<CompaniesHouseSectionResult<T>> => {
   const items: T[] = [];
@@ -834,8 +857,8 @@ const readCompaniesHouseSection = async <T>({
     pageIndex += 1
   ) {
     const response = await Result.tryPromise(async () => {
-      if (publisherGateReserves()) {
-        await companiesHouseEnrichmentSlot(signal);
+      if (slot) {
+        await slot(signal);
       }
       signal.throwIfAborted();
       const request = buildCompaniesHouseSectionRequest({
@@ -864,9 +887,9 @@ const readCompaniesHouseSection = async <T>({
       return { status: "not-covered", sourceUrl };
     }
     if (status === 429) {
-      if (publisherGateReserves()) {
+      if (slot) {
         await Result.tryPromise(() =>
-          companiesHouseEnrichmentSlot.defer(5 * 60_000, signal),
+          slot.defer(COMPANIES_HOUSE_ENRICHMENT_COOLDOWN_MS, signal),
         );
       }
       return { status: "unavailable", sourceUrl, reason: "rate-limited" };
@@ -915,6 +938,9 @@ const readCompaniesHouseFull = async (
     apiKey,
     options,
     signal: AbortSignal.timeout(COMPANIES_HOUSE_FULL_TIMEOUT_MS),
+    slot: publisherGateReserves()
+      ? await companiesHouseEnrichmentSlot(apiKey)
+      : null,
   };
   const registryUrl = company.registryUrl;
   const [officers, psc, pscStatements, charges] = await Promise.all([

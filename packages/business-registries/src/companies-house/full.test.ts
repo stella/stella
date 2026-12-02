@@ -33,6 +33,30 @@ test("keeps ceased reported control and statements as separate records", () => {
   });
 });
 
+test("retains protected PSC and beneficial-owner statuses with identity withheld", () => {
+  const hidden = [
+    { kind: "super-secure-person-with-significant-control", ceased: true },
+    { kind: "super-secure-beneficial-owner", ceased: false },
+  ];
+  const payload = {
+    total_results: 2,
+    items: hidden,
+  };
+  expect(
+    companiesHousePscPage
+      .parse(payload, 0)
+      ?.items.map(({ kind, name, status, ceasedOn }) => [
+        kind,
+        name,
+        status,
+        ceasedOn,
+      ]),
+  ).toEqual([
+    ["super-secure-person-with-significant-control", null, "ceased", null],
+    ["super-secure-beneficial-owner", null, "active", null],
+  ]);
+});
+
 test("projects officer names, roles and dates without forwarding private fields", () => {
   const result = companiesHouseOfficersPage.parse(officers, 0);
   expect(result?.items.map((item) => item.name)).toEqual(

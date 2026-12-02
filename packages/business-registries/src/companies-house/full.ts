@@ -95,24 +95,33 @@ export const companiesHousePscPage = {
     parsePage(PSC, payload, offset, (row) => {
       const kind = stringValue(row["kind"]);
       const protectedIdentity =
-        kind === "super-secure-person-with-significant-control";
+        kind === "super-secure-person-with-significant-control" ||
+        kind === "super-secure-beneficial-owner";
       const name = protectedIdentity ? null : stringValue(row["name"]);
       const control = row["natures_of_control"];
+      const ceased = row["ceased"];
       if (
         !kind ||
         (!name && !protectedIdentity) ||
+        (ceased !== undefined && typeof ceased !== "boolean") ||
         (control !== undefined &&
           (!Array.isArray(control) ||
             !control.every((code): code is string => typeof code === "string")))
       ) {
         return null;
       }
+      const ceasedOn = stringValue(row["ceased_on"]);
+      const currentStatus: "active" | "unknown" =
+        protectedIdentity && ceased === undefined ? "unknown" : "active";
+      const status: "active" | "ceased" | "unknown" =
+        ceased === true || ceasedOn !== null ? "ceased" : currentStatus;
       return {
         kind,
         name,
+        status,
         naturesOfControl: control ?? [],
         notifiedOn: stringValue(row["notified_on"]),
-        ceasedOn: stringValue(row["ceased_on"]),
+        ceasedOn,
       };
     }),
 };

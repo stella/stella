@@ -35,6 +35,7 @@ import { ViesAPIError, ViesRequestError } from "@stll/business-registries/vies";
 import { readFailureBrand } from "@stll/errors";
 import { createTestState } from "@stll/test-state";
 
+import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
   BUSINESS_REGISTRY_DISPATCH,
@@ -528,6 +529,76 @@ describe("Companies House full lookup", () => {
           "https://api.company-information.service.gov.uk",
         );
       }
+      const cooledKeys = new Set<string>();
+      sections.mockClear();
+      sections.mockImplementation(async ({ headers, url }) => {
+        const limited =
+          new Headers(headers).get("Authorization") ===
+          `Basic ${btoa("limited-key:")}`;
+        const payload = new URL(url).pathname.endsWith("/charges")
+          ? { total_count: 0 }
+          : { total_results: 0 };
+        return Result.ok({
+          body: new TextEncoder().encode(JSON.stringify(payload)).buffer,
+          headers: new Headers(),
+          status: limited ? 429 : 200,
+          ok: !limited,
+        });
+      });
+      await withPublisherGateFixture(
+        {
+          redis: () => ({
+            send: (_command, args) => {
+              const key = args[2];
+              if (!key) {
+                throw new Error("Missing publisher slot key");
+              }
+              if (key.endsWith(":cooldown") && args.length === 4) {
+                cooledKeys.add(key);
+                return 300_000;
+              }
+              return cooledKeys.has(args[3] ?? key) ? 300_000 : 0;
+            },
+          }),
+          sleep: async (durationMs) => {
+            if (durationMs !== 0) {
+              throw new Error("The publisher slot is deferred");
+            }
+          },
+        },
+        async () => {
+          const limitedLookup = () =>
+            handler.lookup(companyNumber, {
+              ...options,
+              detail: "full",
+              credential: "limited-key",
+            });
+
+          expect((await limitedLookup())?.details).toMatchObject({
+            full: {
+              officers: { status: "unavailable", reason: "rate-limited" },
+            },
+          });
+          expect(cooledKeys.size).toBe(1);
+          sections.mockClear();
+          await limitedLookup();
+          expect(sections).not.toHaveBeenCalled();
+
+          const other = await handler.lookup(companyNumber, {
+            ...options,
+            detail: "full",
+          });
+          expect(other?.details).toMatchObject({
+            full: {
+              officers: { status: "not-registered" },
+              reportedControl: { status: "not-registered" },
+              pscStatements: { status: "not-registered" },
+              charges: { status: "not-registered" },
+            },
+          });
+          expect(sections).toHaveBeenCalledTimes(4);
+        },
+      );
     } finally {
       sections.mockRestore();
       testFetchState.restore();
