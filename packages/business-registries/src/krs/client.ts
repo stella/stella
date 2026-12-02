@@ -267,9 +267,11 @@ const krsFetchOptions = (): Omit<RequestInit, "signal"> => {
 };
 
 const krsGet = async (
-  url: string,
+  krsNumber: string,
+  register: KrsRegisterCode,
   { signal, observer }: RegistryClientOptions,
-): Promise<{ status: number; body: KrsLookupResponse | null }> => {
+): Promise<KrsLookupResponse | null> => {
+  const url = buildLookupUrl(krsNumber, register);
   // KRS pins Certum CA certs via Bun's non-standard `tls` fetch option
   // (see krsFetchOptions); it is passed straight through the shared
   // request layer's `init` escape hatch.
@@ -290,7 +292,7 @@ const krsGet = async (
     // KRS returns a JSON problem-details body on 404; we don't read
     // it here because the not-found case is signalled by status
     // alone and we want a single round-trip per probe.
-    return { status: 404, body: null };
+    return null;
   }
 
   if (!response.ok) {
@@ -320,13 +322,20 @@ const krsGet = async (
       cause: error,
     });
   }
-  if (!isKrsLookupResponse(body)) {
+  // The projected entity's id is populated from the request. Bind its name
+  // to the registration number and register in the publisher's extract first.
+  if (
+    !isKrsLookupResponse(body) ||
+    body.odpis?.naglowekA?.numerKRS !== krsNumber ||
+    body.odpis.naglowekA.rejestr !== register ||
+    !body.odpis.dane?.dzial1?.danePodmiotu?.nazwa?.trim()
+  ) {
     throw new KrsAPIError({
-      message: `KRS ${response.status}: unexpected JSON payload shape`,
+      message: `KRS ${response.status}: unexpected JSON payload shape or entity identity`,
       httpStatus: response.status,
     });
   }
-  return { status: response.status, body };
+  return body;
 };
 
 const buildLookupUrl = (
@@ -381,32 +390,10 @@ const lookupCurrent = async (krsNumber: string, options: LookupOptions) => {
   const registers =
     options.register === undefined ? REGISTER_PROBE_ORDER : [options.register];
   for (const register of registers) {
-    const { status, body } = await krsGet(
-      buildLookupUrl(normalized, register),
-      options,
-    );
-    if (status === 404) {
-      continue;
+    const body = await krsGet(normalized, register, options);
+    if (body !== null) {
+      return { entity: parseEntity(body, normalized), data: body.odpis?.dane };
     }
-    const header = body?.odpis?.naglowekA;
-    const data = body?.odpis?.dane;
-    const name = data?.dzial1?.danePodmiotu?.nazwa?.trim();
-    // Bind the legal name to the identity the publisher actually returned.
-    // The projected entity's id is populated from our own request.
-    if (
-      header?.numerKRS !== normalized ||
-      header.rejestr !== register ||
-      !name ||
-      body === null
-    ) {
-      throw new KrsAPIError({
-        message: "KRS current extract did not identify the requested entity",
-        httpStatus: status,
-        upstreamTitle: null,
-        upstreamDetail: null,
-      });
-    }
-    return { entity: parseEntity(body, normalized), data };
   }
   return null;
 };
@@ -432,8 +419,8 @@ const readHistory = async (
     "OdpisPelny",
   );
   signal?.throwIfAborted();
-  const reservation = await Result.tryPromise(() =>
-    reserveHistoryRequest(signal),
+  const reservation = await Result.tryPromise(
+    async () => await reserveHistoryRequest(signal),
   );
   signal?.throwIfAborted();
   if (reservation.isErr() || !reservation.value) {

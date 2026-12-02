@@ -2306,7 +2306,7 @@ describe("OpenAI-compatible MCP tools", () => {
         sourceDataAsOf: null,
         vatRegistration: {
           vatStatus: "not-listed",
-          requestId: "test-wl2-receipt",
+          publisherRequestId: "test-wl2-receipt",
           requestedDate: "2026-12-02",
         },
       } satisfies EntityCheckResult;

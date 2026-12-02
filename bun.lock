@@ -942,6 +942,7 @@
       "dependencies": {
         "@stll/agent-input": "workspace:*",
         "@stll/country-codes": "workspace:*",
+        "@stll/fetch": "workspace:*",
         "@stll/stdnum": "^2.3.2",
         "@stll/text-normalize": "workspace:*",
         "better-result": "catalog:",

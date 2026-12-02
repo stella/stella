@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
+import { readBodyJsonWithIdleDeadline } from "@stll/fetch/body-reader";
+
 import { encodeRegistryComponent } from "../shared/encode-registry-component.js";
 import { isRecord } from "../shared/guards.js";
 import { performRegistryRequest } from "../shared/http.js";
@@ -33,7 +35,7 @@ export const PL_VAT_STATUSES = [
 ] as const;
 
 export type PlVatStatusRecord = {
-  requestId: string;
+  publisherRequestId: string;
   requestedDate: string;
   vatStatus: (typeof PL_VAT_STATUSES)[number];
 };
@@ -63,16 +65,12 @@ const parseAnswer = (
     return malformed();
   }
   const code = subject["statusCode"];
-  switch (code) {
-    case "I":
-    case "D":
-    case "X": {
-      return unavailable({
-        reason: "source-error",
-        message: "The Polish VAT register declined the query",
-        detail: code,
-      });
-    }
+  if (code === "I" || code === "D" || code === "X") {
+    return unavailable({
+      reason: "source-error",
+      message: "The Polish VAT register declined the query",
+      detail: code,
+    });
   }
   const publisherDate = date.split("-").toReversed().join("-");
   if (
@@ -83,7 +81,10 @@ const parseAnswer = (
   ) {
     return malformed();
   }
-  const evidence = { requestId: subject["requestId"], requestedDate: date };
+  const evidence = {
+    publisherRequestId: subject["requestId"],
+    requestedDate: date,
+  };
   switch (code) {
     case "B":
     case "N": {
@@ -137,6 +138,12 @@ export const checkPlVatStatus = async ({
   const timeout = AbortSignal.timeout(10_000);
   const requestSignal =
     signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
+  const timedOut = () => timeout.aborted;
+  const unavailableTimeout = () =>
+    unavailable({
+      reason: "timeout",
+      message: "The Polish VAT register timed out",
+    });
   const cancelled = () =>
     Result.err(
       new EntityCheckCancelledError({
@@ -148,8 +155,8 @@ export const checkPlVatStatus = async ({
     return cancelled();
   }
   if (reserveRequest !== undefined) {
-    const reserved = await Result.tryPromise(() =>
-      reserveRequest(requestSignal),
+    const reserved = await Result.tryPromise(
+      async () => await reserveRequest(requestSignal),
     );
     if (signal?.aborted) {
       return cancelled();
@@ -180,11 +187,8 @@ export const checkPlVatStatus = async ({
   if (signal?.aborted) {
     return cancelled();
   }
-  if (timeout.aborted) {
-    return unavailable({
-      reason: "timeout",
-      message: "The Polish VAT register timed out",
-    });
+  if (timedOut()) {
+    return unavailableTimeout();
   }
   if (response.isErr()) {
     return unavailable({
@@ -200,16 +204,23 @@ export const checkPlVatStatus = async ({
     });
   }
   const body = await Result.tryPromise(
-    async (): Promise<unknown> => await response.value.json(),
+    async () =>
+      await readBodyJsonWithIdleDeadline(response.value, {
+        idleMs: 3000,
+        maxBytes: 32 * 1024,
+        signal: requestSignal,
+      }),
   );
   if (signal?.aborted) {
     return cancelled();
   }
-  if (timeout.aborted) {
-    return unavailable({
-      reason: "timeout",
-      message: "The Polish VAT register timed out",
-    });
+  if (
+    timedOut() ||
+    (body.isErr() &&
+      body.error.cause instanceof DOMException &&
+      body.error.cause.name === "TimeoutError")
+  ) {
+    return unavailableTimeout();
   }
   return body.isOk()
     ? parseAnswer(body.value, nip, requestedDate)

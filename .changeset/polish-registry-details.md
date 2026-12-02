@@ -1,5 +1,6 @@
 ---
 "@stll/business-registries": minor
+"@stll/cli": minor
 ---
 
-Add Polish VAT registration checks and a KRS full-detail lookup for representation, filing mentions and recent register history.
+Add domestic Polish VAT status checks by NIP and date, plus KRS full details and KRS-based counterparty screening. Polish sanctions screening covers the lists shown in the result and excludes the MSWiA and GIIF national lists.

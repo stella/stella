@@ -23,7 +23,11 @@ const FIXTURE_DIR = new URL("__fixtures__/", import.meta.url);
 const fixture = async (name: string): Promise<string> =>
   await Bun.file(new URL(name, FIXTURE_DIR)).text();
 
-type Reply = { body: string; status?: number; contentType?: string };
+type Reply = {
+  body: string | ReadableStream<Uint8Array>;
+  status?: number;
+  contentType?: string;
+};
 type RecordedRequest = {
   url: string;
   body: string;
@@ -949,7 +953,7 @@ describe("Polish VAT status check", () => {
       subject: { type: "tax-id", value: "7740001454", derivedFrom: null },
       vatRegistration: {
         vatStatus: "active",
-        requestId: expect.any(String),
+        publisherRequestId: expect.any(String),
         requestedDate: asOf,
       },
     });
@@ -987,14 +991,14 @@ describe("Polish VAT status check", () => {
       expect(result.status).toBe(status);
       if (result.status === "not-registered") {
         expect(result.vatRegistration).toEqual({
-          requestId,
+          publisherRequestId: requestId,
           requestedDate: asOf,
           vatStatus: code === "B" ? "not-listed" : "not-registered",
         });
       }
       if (result.status === "clear") {
         expect(result.vatRegistration).toEqual({
-          requestId,
+          publisherRequestId: requestId,
           requestedDate: asOf,
           vatStatus: "exempt",
         });
@@ -1032,6 +1036,16 @@ describe("Polish VAT status check", () => {
       });
     },
   );
+
+  test("reports a stalled WL2 response body as a timeout", async () => {
+    stubFetch([{ body: new ReadableStream<Uint8Array>() }]);
+    expect(await check({ kind: "pl-vat-status", subject, asOf })).toMatchObject(
+      {
+        status: "unavailable",
+        reason: "timeout",
+      },
+    );
+  });
 
   test("rejects a future or impossible date and an invalid NIP before fetching", async () => {
     const requests = stubFetch([]);

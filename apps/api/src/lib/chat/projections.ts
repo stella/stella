@@ -2522,7 +2522,7 @@ const skTaxRecordProjection = v.optional(
   v.nullable(v.union([skVatRecordProjection, skTaxReliabilityProjection])),
 );
 const plVatStatusRecordProjection = v.strictObject({
-  requestId: v.string(),
+  publisherRequestId: v.string(),
   requestedDate: v.string(),
   vatStatus: v.picklist(PL_VAT_STATUSES),
 });

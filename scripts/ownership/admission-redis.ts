@@ -36,7 +36,7 @@ export default {
         reason: "Shared emitted-byte windows and cancellation fences.",
       },
       {
-        path: "apps/api/src/handlers/case-law/ingestion/adapters/publisher-request-gate.ts",
+        path: "apps/api/src/lib/publisher-request-gate.ts",
         reason: "Shared publisher pacing reservations and cooldowns.",
       },
     ],

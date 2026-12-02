@@ -3,7 +3,7 @@ import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
 import {
   createPublisherRequestSlot,
   publisherGateReserves,
-} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+} from "@/api/lib/publisher-request-gate";
 
 const vatSlot = createPublisherRequestSlot({
   ...PUBLISHER_GATES["wl2-mf-pl"],

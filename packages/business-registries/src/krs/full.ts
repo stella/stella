@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+
 import { isRecord } from "../shared/guards.js";
 import type { KrsEntity } from "./types.js";
 
@@ -238,12 +240,13 @@ export const parseKrsCurrentSections = (
     : { representation: invalidResponse, filingMentions: invalidResponse };
 
 const parseEntryNumber = (value: unknown): number | null => {
-  const number =
-    typeof value === "string" && /^\d+$/u.test(value) ? Number(value) : value;
-  return typeof number === "number" &&
-    Number.isSafeInteger(number) &&
-    number > 0
-    ? number
+  if (typeof value === "string") {
+    return parseIntegerToken(value, { sign: "unsigned", min: 1 }).unwrapOr(
+      null,
+    );
+  }
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? value
     : null;
 };
 
