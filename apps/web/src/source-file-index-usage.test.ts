@@ -52,7 +52,8 @@ test("repository inventory JSX prefilters accept every file containing JSX", () 
   expect(containsJsxTag(fixture.sourceText)).toBe(true);
 });
 
-// Each pattern is split so this guard does not match its own source.
+// The budget name is split so this guard cannot satisfy itself; the guard
+// still reads and parses (one fixture) and is listed below.
 const TREE_READS = [
   ["sourceFile", "Index("],
   ["new Bun.", "Glob"],
@@ -77,10 +78,34 @@ const PREFILTERED_SCANS = new Map<string, string>([
   ["components/inspector/new-chat-scope.test.ts", "10 ms"],
   ["components/selection-toolbar-hosts.test.ts", "6 ms"],
   ["components/viewer/viewer-coverage.test.ts", "2 ms"],
+  ["routes/-time-billing-route-gates.dom.test.tsx", "routes only, 240 ms"],
+  ["e2e/unit/time-billing-routes.test.ts", "routes only, 2 ms"],
   ["source-file-index-usage.test.ts", "parses one fixture"],
 ]);
+// Modules a test can import to scan a tree on its behalf. The source index
+// itself is left out: it parses lazily, so `.sourceFile()` at the call site
+// is what marks a parse.
+const HELPER_ROOTS = [
+  path.resolve(SOURCE_ROOT, "../e2e/helpers"),
+  path.resolve(SOURCE_ROOT, "../../../packages/scripts/src"),
+];
+const SOURCE_INDEX_MODULE = "source-file-index";
+
+const readsAndParses = (sourceText: string) =>
+  TREE_READS.some((read) => sourceText.includes(read)) &&
+  AST_PARSES.some((parse) => sourceText.includes(parse));
 
 test("tests that parse a whole source tree declare the shared scan budget", () => {
+  const scanningHelpers = HELPER_ROOTS.flatMap((root) =>
+    sourceFileIndex(root, { pattern: "**/*.ts" }),
+  )
+    .filter(
+      ({ relativePath, sourceText }) =>
+        !relativePath.endsWith(".test.ts") && readsAndParses(sourceText),
+    )
+    .map(({ relativePath }) => path.basename(relativePath, ".ts"))
+    .filter((module) => module !== SOURCE_INDEX_MODULE);
+  expect(scanningHelpers.length).toBeGreaterThan(0);
   const scanners = [
     ...sourceFileIndex(SOURCE_ROOT).map((entry) => ({
       key: entry.relativePath,
@@ -93,8 +118,8 @@ test("tests that parse a whole source tree declare the shared scan budget", () =
   ].filter(
     ({ key, sourceText }) =>
       /\.test\.tsx?$/u.test(key) &&
-      TREE_READS.some((read) => sourceText.includes(read)) &&
-      AST_PARSES.some((parse) => sourceText.includes(parse)),
+      (readsAndParses(sourceText) ||
+        scanningHelpers.some((module) => sourceText.includes(`/${module}"`))),
   );
   const keys = new Set(scanners.map(({ key }) => key));
 
