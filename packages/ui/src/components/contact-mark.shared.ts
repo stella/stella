@@ -193,7 +193,7 @@ const firstLetter = (token: string, segment: GraphemeSegmenter) => {
  * letter or digit and the type's glyph stands in.
  *
  * A person gets the first and last name ("Maria da Silva Souza" is MS,
- * "JUDr. Jan Novák, Ph.D." is JN). An organization gets its first two words
+ * "JUDr. Tomáš Havelka, Ph.D." is TH). An organization gets its first two words
  * once the legal form is gone ("Padaria Pão Quente Ltda" is PP, "Apple Inc."
  * is A), skipping short lowercase connectors ("a", "and", "de") when the name
  * has other words.

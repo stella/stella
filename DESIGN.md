@@ -368,6 +368,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ComposerFrame` `ring`: `anonymized`, `attention`, `focus`, `none`
 - `ComposerFrame` `surface`: `document`, `page`
 - `ComposerFrame` `stature`: `compact`, `large`
+- `ContactMark` `type`: `organization`, `person`
 - `CourtBadge`, `DocumentIdentityBadge` `size`: `default`, `inline`, `prose`
 - `CourtBadge` `weight`: `dashed`, `outline`, `solid`, `tinted`
 - `DatePickerPopover`, `DateRangeFilter`, `SegmentedIconToggle`, `SegmentedIconToggleFace` `size`: `compact`, `touch`
