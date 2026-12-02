@@ -22,6 +22,7 @@ const UNPROJECTED_DATA_BOX_SETTINGS_COLUMNS = [
   "organizationId", // The active organization scopes this read.
   "personalApiKeyPolicy", // API-key policy belongs to general settings.
   "localRunMaxApprovalMode", // Local run policy belongs to general settings.
+  "desktopAIActions", // Where AI actions run belongs to general settings.
   "invoiceLanguage", // Invoice language belongs to invoicing settings.
   "sanctionsMonitoringMode", // Sanctions policy belongs to general settings.
   "matterNumberingEnabled", // Matter numbering belongs to general settings.
@@ -76,6 +77,7 @@ true satisfies UnexpectedDataBoxSettingsColumn extends never ? true : never;
 const EMPTY_DATA_BOX_IDS: string[] = [];
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Read the organization's own data-box IDs (seven lowercase letters or digits). A filed data-box message sent from one of them is outgoing, one sent to them incoming; any other is incoming with directionBasis unknown.",

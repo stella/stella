@@ -280,7 +280,7 @@ export const AIConfigProvidersEditor = ({
               // oxlint-disable-next-line react/no-array-index-key -- ProviderCredentialDraft (shared across onboarding/settings/require-ai-key) has no id field; rows are fully controlled from the draft object with no uncontrolled local state, so index-assisted keys never mismatch rendered content. Adding an id would require a schema change across every call site.
               key={`${providerDraft.provider}-${index}`}
             >
-              <div className="grid gap-2 sm:grid-cols-[minmax(8rem,0.85fr)_minmax(0,1fr)] sm:items-start">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(8rem,0.85fr)_minmax(0,1fr)] sm:items-start">
                 <Field className="min-w-0">
                   <FieldLabel>{t("aiConfig.provider")}</FieldLabel>
                   <Select
@@ -376,7 +376,7 @@ export const AIConfigProvidersEditor = ({
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {showKeyInput && (
                   <Field>
                     <FieldLabel>

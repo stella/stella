@@ -269,7 +269,8 @@ export const AIStep = ({
           The provider editor's own buttons are type="button", so a
           key/save keypress never triggers this submit. */}
       <Form
-        className="contents"
+        className="flex-1"
+        layout="sections"
         onSubmit={(e) => {
           e.preventDefault();
           if (canContinue) {

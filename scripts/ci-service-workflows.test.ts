@@ -165,7 +165,16 @@ const assertWorkflowImages = (jobs: Record<string, unknown>) => {
       const stackIndex = steps.findIndex(
         (step) => record(step)["uses"] === "./.github/actions/setup-e2e-stack",
       );
-      expect(loginIndex, jobName).toBeGreaterThan(stackIndex);
+      if (stackIndex !== -1 && browserIndex < stackIndex) {
+        // The stack logs out of the registry when it is up, so a browser
+        // image pulled before it must be pulled in prepare mode, which runs
+        // no browser command and logs out itself.
+        expect(record(steps[browserIndex])["run"], jobName).toEqual(
+          expect.stringMatching(/run-in-image\.sh"? --prepare$/u),
+        );
+      } else {
+        expect(loginIndex, jobName).toBeGreaterThan(stackIndex);
+      }
       expect(loginIndex, jobName).toBeLessThan(browserIndex);
       expect(steps[loginIndex]).toHaveProperty(
         "if",
@@ -385,6 +394,41 @@ test("mirror credentials are cleared before stack application and browser execut
     browser.indexOf("exec docker "),
   );
   expect(browser).toContain("--pull=never");
+});
+
+// Extracting the multi-browser image is disk-bound and slows sharply on a
+// loaded runner, so every step that may pull it gets the same limit.
+test("every browser image pull step has the same step limit", () => {
+  const limits = new Map<string, unknown>();
+  for (const file of new Bun.Glob(".github/workflows/*.{yml,yaml}").scanSync({
+    cwd: root,
+  })) {
+    for (const [jobName, rawJob] of Object.entries(
+      record(readWorkflow(file)["jobs"]),
+    )) {
+      const steps = record(rawJob)["steps"];
+      if (!Array.isArray(steps)) {
+        continue;
+      }
+      for (const step of steps.map(record)) {
+        const run = step["run"];
+        if (
+          step["uses"] === "./.github/actions/setup-playwright" ||
+          (typeof run === "string" &&
+            /run-in-image\.sh"? --prepare$/u.test(run.trim()))
+        ) {
+          limits.set(
+            `${file}: ${jobName}: ${String(step["name"])}`,
+            step["timeout-minutes"],
+          );
+        }
+      }
+    }
+  }
+  expect(limits.size).toBeGreaterThan(0);
+  for (const [step, limit] of limits) {
+    expect(limit, step).toBe(6);
+  }
 });
 
 test("staging promotion treats browser mirror authentication as optional", () => {

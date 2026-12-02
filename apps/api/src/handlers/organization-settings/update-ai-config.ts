@@ -123,6 +123,7 @@ const updateAIConfigBody = v.object({
 });
 
 export const updateAIConfigConfig = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

@@ -5,18 +5,26 @@ import {
   type ActTitleSpec,
   formatWorkIdentifier,
 } from "./provision-citation-profile";
+import { ADMITTED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import {
   anchorProvisionCitation,
-  nominativeTitle,
-  resolveActCitation,
   resolveProvisionCitation,
 } from "./provision-citation-resolve";
+import {
+  nominativeTitle,
+  resolveActCitation,
+  resolveProvisionCitationWithProfile,
+} from "./provision-citation-resolve-tools";
 import { SK_PROFILE } from "./sk-provision-citation-profile";
 
 const TODAY = "2026-10-14";
 
 const resolve = (text: string, citedOn = TODAY) =>
-  resolveProvisionCitation({ text, profile: CZ_PROFILE, citedOn });
+  resolveProvisionCitation({
+    text,
+    profile: ADMITTED_PROVISION_PROFILES.CZE,
+    citedOn,
+  });
 
 const resolved = (text: string, citedOn = TODAY) => {
   const result = resolve(text, citedOn);
@@ -394,7 +402,7 @@ describe("letters and canonical wording", () => {
   test("the canonical citation uses the jurisdiction's own designators", () => {
     const slovak = resolveProvisionCitation({
       text: "§ 2 ods. 1 zákona č. 311/2001 Z. z.",
-      profile: SK_PROFILE,
+      profile: ADMITTED_PROVISION_PROFILES.SVK,
       citedOn: TODAY,
     });
     expect(slovak).toMatchObject({
@@ -425,7 +433,7 @@ describe("anchorProvisionCitation", () => {
     const { anchor, citation, workIdentifier } = (() => {
       const result = resolveProvisionCitation({
         text: "§ 2 ods. 1 písm. a) zákona č. 311/2001 Z. z.",
-        profile: SK_PROFILE,
+        profile: ADMITTED_PROVISION_PROFILES.SVK,
         citedOn: TODAY,
       });
       if (result.status !== "resolved") {
@@ -500,7 +508,7 @@ describe("a Constitutional Court decision's own citations", () => {
       expect(
         resolveActCitation({
           text: printed,
-          profile: CZ_PROFILE,
+          profile: ADMITTED_PROVISION_PROFILES.CZE,
           citedOn: DECISION_DATE,
         }),
       ).toEqual({
@@ -514,7 +522,11 @@ describe("a Constitutional Court decision's own citations", () => {
 
 describe("resolveActCitation", () => {
   const readAct = (text: string, citedOn = TODAY) =>
-    resolveActCitation({ text, profile: CZ_PROFILE, citedOn });
+    resolveActCitation({
+      text,
+      profile: ADMITTED_PROVISION_PROFILES.CZE,
+      citedOn,
+    });
 
   test("names an act with or without the provision printed before it", () => {
     for (const text of [
@@ -642,7 +654,7 @@ describe("Slovak named acts", () => {
     expect(
       resolveProvisionCitation({
         text: `§ 70 ods. 1 ${title}`,
-        profile: SK_PROFILE,
+        profile: ADMITTED_PROVISION_PROFILES.SVK,
         citedOn: TODAY,
       }),
     ).toMatchObject({
@@ -660,7 +672,7 @@ describe("Slovak named acts", () => {
       expect(
         resolveProvisionCitation({
           text: "§ 70 zákona o ústavnom súde",
-          profile: SK_PROFILE,
+          profile: ADMITTED_PROVISION_PROFILES.SVK,
           citedOn,
         }),
       ).toMatchObject({ status: "resolved", workIdentifier });
@@ -668,14 +680,14 @@ describe("Slovak named acts", () => {
     expect(
       resolveProvisionCitation({
         text: "§ 70 zákona č. 38/1993 Z. z. o ústavnom súde",
-        profile: SK_PROFILE,
+        profile: ADMITTED_PROVISION_PROFILES.SVK,
         citedOn: TODAY,
       }),
     ).toMatchObject({ status: "resolved", workIdentifier: "38/1993 Z. z." });
   });
 
   test("two acts with the same subject remain typed ambiguous", () => {
-    const read = resolveProvisionCitation({
+    const read = resolveProvisionCitationWithProfile({
       text: "§ 2 zákona o spoločnej veci",
       profile: {
         ...SK_PROFILE,
@@ -729,7 +741,7 @@ describe("Slovak registry spellings and provision spacing", () => {
       for (const gap of ["", " "]) {
         const read = resolveProvisionCitation({
           text: `${term}${gap}5 ods.${gap}1 písm.${gap}a) bod${gap}2 ${spelling}`,
-          profile: SK_PROFILE,
+          profile: ADMITTED_PROVISION_PROFILES.SVK,
           citedOn,
         });
         expect(read).toMatchObject({
@@ -755,7 +767,7 @@ test.each([
   expect(
     resolveProvisionCitation({
       text: `§ 70 ods.1 ${name}`,
-      profile: SK_PROFILE,
+      profile: ADMITTED_PROVISION_PROFILES.SVK,
       citedOn: TODAY,
     }),
   ).toMatchObject({ status: "resolved", workIdentifier: "99/1963 Zb." });
@@ -772,7 +784,7 @@ test.each([
     expect(
       resolveActCitation({
         text: citation,
-        profile: SK_PROFILE,
+        profile: ADMITTED_PROVISION_PROFILES.SVK,
         citedOn: TODAY,
       }),
     ).toMatchObject({ status: "resolved", work: { collection } });

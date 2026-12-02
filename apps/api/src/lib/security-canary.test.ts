@@ -18,9 +18,7 @@ import {
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 
-const CANARY_CREDENTIAL = `${MACHINE_API_KEY_PREFIX}${"a".repeat(
-  MACHINE_API_KEY_LENGTH,
-)}`;
+const CANARY_CREDENTIAL = `${MACHINE_API_KEY_PREFIX}${"a".repeat(MACHINE_API_KEY_LENGTH)}`;
 const CANARY_DIGEST = hashSha256Hex(CANARY_CREDENTIAL);
 
 const servers: TestServer[] = [];
@@ -60,7 +58,7 @@ const buildApp = ({
         "/ordinary": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async () => {
               state.handlerCalls += 1;
               return await Promise.resolve({ ok: true });
@@ -102,9 +100,7 @@ describe("security canary", () => {
     const { app, onTriggered, state } = buildApp({
       configuredDigest: CANARY_DIGEST,
     });
-    const unrelatedCredential = `${MACHINE_API_KEY_PREFIX}${"b".repeat(
-      MACHINE_API_KEY_LENGTH,
-    )}`;
+    const unrelatedCredential = `${MACHINE_API_KEY_PREFIX}${"b".repeat(MACHINE_API_KEY_LENGTH)}`;
 
     const response = await app.fetch(
       requestWithCredential(unrelatedCredential),

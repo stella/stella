@@ -23,6 +23,7 @@ import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
 
 import {
   documentProcessingRuns,
+  documentUnderstandingRecords,
   entityVersions,
   extractedContent,
   fields,
@@ -225,6 +226,20 @@ describe("presigned upload mutation flow", () => {
           .where(eq(searchDocuments.entityId, ids.entityA1))
       ).at(0)?.text,
     ).toContain("API upload citation proof");
+    // The run recorded the file's structure before it completed.
+    expect(
+      await testDb
+        .select({
+          structureSource: documentUnderstandingRecords.structureSource,
+        })
+        .from(documentUnderstandingRecords)
+        .where(
+          eq(
+            documentUnderstandingRecords.entityVersionId,
+            result.entityVersionId,
+          ),
+        ),
+    ).toEqual([{ structureSource: "native" }]);
 
     const fileField = (
       await testDb

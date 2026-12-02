@@ -12,6 +12,7 @@ use crate::{
   activity::{ActivityAppState, ActivityRecordingStatus, ActivitySetupSnapshot},
   activity_commands::{lock_error, update},
   activity_details,
+  activity_pause::PauseDuration,
   local_window::ActivitySetupCaller,
 };
 
@@ -40,6 +41,7 @@ pub fn activity_set_recording_status(
   app: AppHandle,
   state: State<'_, ActivityAppState>,
   status: ActivityRecordingStatus,
+  duration: Option<PauseDuration>,
 ) -> Result<(), String> {
   if status == ActivityRecordingStatus::Off {
     return Err("activity recording can only be paused".to_string());
@@ -48,9 +50,10 @@ pub fn activity_set_recording_status(
   update(&app, &state, &caller, |manager| {
     // Details chosen before the first start ask for the permission that
     // records them once recording starts.
-    prompt = manager.recording_status() == ActivityRecordingStatus::Off
+    prompt = status == ActivityRecordingStatus::Recording
+      && manager.recording_status() == ActivityRecordingStatus::Off
       && manager.capture_details();
-    manager.set_recording_status(status, Utc::now())
+    manager.set_recording_choice(status, duration, Utc::now())
   })?;
   // Recording has started either way; the prompt only follows a caller that
   // is still current.

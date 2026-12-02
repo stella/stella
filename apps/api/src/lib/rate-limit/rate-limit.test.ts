@@ -51,14 +51,17 @@ const WINDOW_MS = 1000;
 
 /** A public route answering with `answer()`. */
 const answering = (answer: () => unknown) =>
-  defineEndpoint.public({}, () => answer());
+  defineEndpoint.public({ effect: "read" }, () => answer());
 
 const failing = (message: string) =>
-  defineEndpoint.public({}, () => {
+  defineEndpoint.public({ effect: "read" }, () => {
     throw new TypeError(message);
   });
 
-const NAMED_BODY = { body: v.object({ name: v.string() }) };
+const NAMED_BODY = {
+  effect: "write",
+  body: v.object({ name: v.string() }),
+} as const;
 
 /**
  * Serve `table` on a real `Bun.serve` with the limiters as app-wide stages,
@@ -495,17 +498,23 @@ describe("RedisRateLimitContext", () => {
       expect(Result.isError(await budget.reserve("fixture@example.test"))).toBe(
         true,
       );
-      expect([...state.entries.values()].at(0)?.attempts.size).toBe(0);
-      expect([...state.entries.values()].at(0)?.count).toBe(
-        OTP_ACCOUNT_BUDGET.max + 1,
-      );
-      const successful = await budget.reserve("success@example.test");
-      await budget.complete(successful.unwrap(), true);
+      // One counter per window: the hourly and the daily budget.
       expect(
         [...state.entries.values()].map(({ attempts }) => attempts.size),
       ).toEqual([0, 0]);
       expect([...state.entries.values()].map(({ count }) => count)).toEqual([
         OTP_ACCOUNT_BUDGET.max + 1,
+        OTP_ACCOUNT_BUDGET.max + 1,
+      ]);
+      const successful = await budget.reserve("success@example.test");
+      await budget.complete(successful.unwrap(), true);
+      expect(
+        [...state.entries.values()].map(({ attempts }) => attempts.size),
+      ).toEqual([0, 0, 0, 0]);
+      expect([...state.entries.values()].map(({ count }) => count)).toEqual([
+        OTP_ACCOUNT_BUDGET.max + 1,
+        OTP_ACCOUNT_BUDGET.max + 1,
+        0,
         0,
       ]);
     } finally {

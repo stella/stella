@@ -34,18 +34,6 @@ import {
 } from "./sticky-lane";
 import type { KanbanStickyTopStyle } from "./sticky-lane";
 
-/**
- * How far a lane's own pinned row reaches: its identity line over the line of
- * per-column summaries, each fixed at the chrome row height.
- *
- * Stated rather than measured, because both lines are fixed by construction —
- * a caller's summary or action renders inside a row that cannot grow — and the
- * cells below have to know the offset before the first paint, or every card's
- * pinned identity row spends that frame parked where the lane row is about
- * to be.
- */
-const LANE_ROW_HEIGHT_PX = KANBAN_CHROME_ROW_HEIGHT_PX * 2;
-
 const groupValueKey = (value: string | null): string =>
   value === null ? "null" : `value:${value.length}:${value}`;
 const columnKey = (column: KanbanBoardColumn): string =>
@@ -148,12 +136,13 @@ export type KanbanSubgroupBoardProps<TRow> = {
   matrix: KanbanBoardMatrix<TRow>;
   renderColumnHeader: (context: KanbanSubgroupColumnHeaderContext) => ReactNode;
   renderLaneIdentity: (context: KanbanSubgroupLaneIdentityContext) => ReactNode;
+  /** An interactive lane name, rendered beside the collapse button. */
+  renderLaneReference?:
+    ((context: KanbanSubgroupLaneIdentityContext) => ReactNode) | undefined;
   renderCell: (context: KanbanSubgroupCellContext<TRow>) => ReactNode;
   /**
    * What a lane's own row says about one column: its count by default. The
-   * row is pinned, so this is the one line about a column that survives a
-   * scroll down a lane hundreds of cards tall — a calculation belongs here
-   * rather than at the end of a cell nobody reaches.
+   * summary stands in for the hidden cards of a collapsed lane.
    */
   renderLaneColumnSummary?:
     | ((context: KanbanSubgroupLaneColumnSummaryContext) => ReactNode)
@@ -238,6 +227,7 @@ export const KanbanSubgroupBoard = <TRow,>({
   matrix,
   renderColumnHeader,
   renderLaneIdentity,
+  renderLaneReference,
   renderCell,
   renderLaneColumnSummary,
   renderLaneColumnAction,
@@ -471,12 +461,10 @@ export const KanbanSubgroupBoard = <TRow,>({
    */
   const renderRow = ({
     className: rowClassName,
-    label,
     renderColumn,
     renderFoldedBand,
   }: {
     className?: string;
-    label?: string;
     renderColumn: (
       column: KanbanBoardColumn,
       band: KanbanColumnBand | null,
@@ -486,7 +474,7 @@ export const KanbanSubgroupBoard = <TRow,>({
       span: KanbanColumnBandSpan,
     ) => Rendered;
   }) => (
-    <div aria-label={label} className={cn("flex gap-3", rowClassName)}>
+    <div className={cn("flex gap-3", rowClassName)}>
       {spans.map((span) => {
         const band = span.band;
         if (band !== null && isBandFolded(band)) {
@@ -633,18 +621,18 @@ export const KanbanSubgroupBoard = <TRow,>({
     group,
     column,
     count,
-    laneCount,
+    showSummary,
   }: {
     group: KanbanGroup;
     column: KanbanBoardColumn;
     count: number;
-    laneCount: number;
+    showSummary: boolean;
   }): Rendered => (
     <div
       className={cn("flex items-center gap-1 px-3", KANBAN_CHROME_ROW_HEIGHT)}
-      data-kanban-lane-column-count={count}
+      data-kanban-lane-column-count={showSummary ? count : undefined}
     >
-      {laneCount > 0 &&
+      {showSummary &&
         (renderLaneColumnSummary ? (
           renderLaneColumnSummary({ column, count, lane: group })
         ) : (
@@ -663,16 +651,6 @@ export const KanbanSubgroupBoard = <TRow,>({
   const stickyTopStyle: KanbanStickyTopStyle = {
     [KANBAN_STICKY_TOP_VAR]: `${String(headerHeight)}px`,
   };
-  /**
-   * What a lane's cells find pinned above them: the board's header and the
-   * lane's own row. Restating the offset rather than adding to the inherited
-   * one, because a custom property that reads itself is a cycle and resolves
-   * to nothing at all.
-   */
-  const laneCellsStickyTopStyle: KanbanStickyTopStyle = {
-    [KANBAN_STICKY_TOP_VAR]: `${String(headerHeight + LANE_ROW_HEIGHT_PX)}px`,
-  };
-
   return (
     <div
       className={cn("h-full overflow-auto px-4 pb-4", className)}
@@ -791,6 +769,12 @@ export const KanbanSubgroupBoard = <TRow,>({
           const { group } = lane;
           const cells = cellsByLaneValue.get(group.value) ?? [];
           const count = rowsIn(cells);
+          const laneReference = renderLaneReference?.({ group, count }) ?? null;
+          const tally = (
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {formatCount(count)}
+            </span>
+          );
           const defaultCollapsed =
             count === 0
               ? !expandedEmptyLaneValues.has(group.value)
@@ -798,6 +782,16 @@ export const KanbanSubgroupBoard = <TRow,>({
           const collapsed = isLaneCollapsed
             ? isLaneCollapsed(group, count)
             : defaultCollapsed;
+          const showSummaries = collapsed && count > 0;
+          const showColumnRow =
+            showSummaries ||
+            (!collapsed && renderLaneColumnAction !== undefined);
+          const laneCellsStickyTopStyle: KanbanStickyTopStyle = {
+            [KANBAN_STICKY_TOP_VAR]: `${String(
+              headerHeight +
+                KANBAN_CHROME_ROW_HEIGHT_PX * (showColumnRow ? 2 : 1),
+            )}px`,
+          };
           const cellFor = (column: KanbanBoardColumn) =>
             cells.find(
               (candidate) =>
@@ -809,13 +803,7 @@ export const KanbanSubgroupBoard = <TRow,>({
               className="border-border/60 border-b py-1 first:pt-0 last:border-b-0"
               key={groupValueKey(group.value)}
             >
-              {/* The lane's own row, pinned on both axes: its name holds the
-               * visible inline edge of a board scrolled sideways, and the
-               * whole row comes to rest under the board's header so a reader
-               * halfway down a lane still has its name and what each of its
-               * columns holds. The summaries stand beside the cells rather
-               * than in place of them, which is why a lane shows them open as
-               * well as collapsed. */}
+              {/* The lane identity stays at the visible edge on both axes. */}
               <div
                 className={cn(
                   "bg-background sticky z-10",
@@ -830,12 +818,17 @@ export const KanbanSubgroupBoard = <TRow,>({
                 <div
                   className={cn(
                     "bg-background sticky start-0 z-10 flex w-fit items-center",
+                    laneReference !== null &&
+                      "max-w-full gap-2 pe-2 text-sm font-medium",
                     KANBAN_CHROME_ROW_HEIGHT,
                   )}
                   data-kanban-lane-identity=""
                 >
                   <button
                     aria-expanded={!collapsed}
+                    aria-label={
+                      laneReference !== null ? group.label : undefined
+                    }
                     className={cn(
                       "hover:bg-muted/60 flex items-center gap-2 rounded-lg px-2 text-start text-sm font-medium",
                       KANBAN_CHROME_ROW_HEIGHT,
@@ -852,28 +845,33 @@ export const KanbanSubgroupBoard = <TRow,>({
                       flip={collapsed}
                       icon={ChevronDownIcon}
                     />
-                    {renderLaneIdentity({ group, count })}
-                    <span className="text-muted-foreground text-xs tabular-nums">
-                      {formatCount(count)}
-                    </span>
+                    {laneReference === null && (
+                      <>
+                        {renderLaneIdentity({ group, count })}
+                        {tally}
+                      </>
+                    )}
                   </button>
+                  {laneReference !== null && (
+                    <>
+                      {laneReference}
+                      {tally}
+                    </>
+                  )}
                 </div>
 
-                {renderRow({
-                  label: "Lane column summaries",
-                  renderColumn: (column) =>
-                    laneColumnCell({
-                      group,
-                      column,
-                      count: cellFor(column)?.rows.length ?? 0,
-                      laneCount: count,
-                    }),
-                  // A folded band stands for several columns at once, so its
-                  // slot can only carry the total; there is no room for the
-                  // per-column pair the open columns show.
-                  renderFoldedBand: (_band, span) =>
-                    count > 0 ? foldedCount(span, cells) : null,
-                })}
+                {showColumnRow &&
+                  renderRow({
+                    renderColumn: (column) =>
+                      laneColumnCell({
+                        group,
+                        column,
+                        count: cellFor(column)?.rows.length ?? 0,
+                        showSummary: showSummaries,
+                      }),
+                    renderFoldedBand: (_band, span) =>
+                      showSummaries ? foldedCount(span, cells) : null,
+                  })}
               </div>
 
               {/* The cells find the lane's row pinned above them as well as

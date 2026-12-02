@@ -22,6 +22,7 @@ const server = serveForTest(
       "/task": {
         PATCH: defineEndpoint.public(
           {
+            effect: "write",
             body: v.object({
               dueDate: v.exactOptional(v.nullable(apiDateSchema)),
             }),
@@ -34,7 +35,10 @@ const server = serveForTest(
       },
       "/overview": {
         GET: defineEndpoint.public(
-          { query: v.object({ agendaFrom: v.optional(apiDateSchema) }) },
+          {
+            effect: "read",
+            query: v.object({ agendaFrom: v.optional(apiDateSchema) }),
+          },
           ({ query }) => {
             calls += 1;
             return query;

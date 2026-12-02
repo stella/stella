@@ -28,7 +28,10 @@ import {
   caseLawPageNumber,
 } from "@/features/case-law/case-law-route-pages.logic";
 import type { Decision } from "@/features/case-law/components/decision-table";
-import { prefetchDecisionFacetsAfterSearch } from "@/features/case-law/decision-filter-facets";
+import {
+  prefetchDecisionFacetsAfterSearch,
+  prefetchSearchDescription,
+} from "@/features/case-law/decision-filter-facets";
 import { PUBLIC_LAW_SEARCH_STATE } from "@/features/case-law/public-law-results-state.logic";
 import {
   decisionFilterValidationOptions,
@@ -221,8 +224,13 @@ export const Route = createFileRoute("/law/cases/")({
     // estimate that overstates the results, and an empty table is not a page.
     // A page the pager prefetched is a cache read here; any other is the one
     // request the page needs anyway, and the loader and the rows read it from
-    // the cache. The first page comes along for the count the walk back needs.
+    // the cache. The first page comes along for the count the walk back
+    // starts from where the page knows one; a search counts its result set in
+    // its description, which a deep arrival does not wait for, so the walk
+    // finds the last page from the pages' own evidence.
     if (wanted > 1) {
+      // Leaves with the pages here, as it does in the loader.
+      prefetchSearchDescription({ filters, queryClient });
       const readPage = async (page: number) =>
         await resultsOrOutage(
           ensureRouteQueryData(
@@ -305,9 +313,11 @@ export const Route = createFileRoute("/law/cases/")({
       };
     }
 
-    // The first page describes the result set (its count, its facets) and
-    // the page the URL names holds the rows; both are read together, and a
-    // deep arrival finds them in the cache `beforeLoad` filled.
+    // The search's description (its count, its facets) leaves with the pages
+    // and is not awaited: the rows draw without it. The first page and the
+    // page the URL names are read together, and a deep arrival finds them in
+    // the cache `beforeLoad` filled.
+    prefetchSearchDescription({ filters, queryClient });
     const decisionPages = await prefetchDecisionFacetsAfterSearch({
       country: scope,
       queryClient,

@@ -13,6 +13,14 @@
     "runRemainingPage": "Vykdyti likusius (šiame puslapyje)",
     "runSelectedRows": "Vykdyti {count, plural, one {# pasirinktai eilutei} few {# pasirinktoms eilutėms} many {# pasirinktos eilutės} other {# pasirinktų eilučių}}",
     "selectedRun": "Vykdyti DI stulpelius {count, plural, one {# eilutei} few {# eilutėms} many {# eilutės} other {# eilučių}}",
+    "translateAnswers": "Versti atsakymus",
+    "translateDone": "{count, plural, =0 {Nebuvo atsakymų, kuriuos reikėtų versti.} one {Išverstas # atsakymas.} few {Išversti # atsakymai.} many {Išversta # atsakymo.} other {Išversta # atsakymų.}}",
+    "translateFailed": "{failed, plural, one {Nepavyko išversti # atsakymo} few {Nepavyko išversti # atsakymų} many {Nepavyko išversti # atsakymo} other {Nepavyko išversti # atsakymų}} (išversta: {translated, number}). Bandykite dar kartą.",
+    "translateNoColumns": "Parodykite DI stulpelį, kad galėtumėte išversti jo atsakymus.",
+    "translatePickLanguage": "Pirmiausia pasirinkite kalbą.",
+    "translateSelectedRows": "{count, plural, one {Versti # eilutę} few {Versti # eilutes} many {Versti # eilutės} other {Versti # eilučių}}",
+    "translateTable": "Versti lentelę",
+    "translateTableScope": "Apima visus bylos dokumentus, įskaitant filtrais paslėptas eilutes. Pasirinkite eilutes, kad išverstumėte tik jas.",
     "waitToRun": "Palaukite, kol vykdymas baigsis."
   },
   "avt": {
@@ -302,7 +310,6 @@
         "status": "Būsenos pakeitimai"
       },
       "noMatches": "Šiuos filtrus atitinkančių veiksmų nėra.",
-      "noStatus": "Be būsenos",
       "none": "Veiksmų dar nėra",
       "reasonUnrecorded": "Priežastis neįrašyta: veiksmas atliktas anksčiau, nei priežastis tapo privaloma.",
       "runButton": "Peržiūros istorija",

@@ -26,6 +26,7 @@ const deleteSkillResourceBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Delete one resource file from an agent skill, addressed by its path; the " +

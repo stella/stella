@@ -150,6 +150,7 @@ const getBatchPolicyViolation = ({
 
 const batchUpdate = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Apply one action to up to 200 time entries in a matter at once: " +

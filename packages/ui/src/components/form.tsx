@@ -1,35 +1,11 @@
 "use client";
 
 import { Form as FormPrimitive } from "@base-ui/react/form";
-import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "../lib/utils";
 import { DialogFormState } from "./dialog-form-state";
-
-const formVariants = cva("flex w-full", {
-  defaultVariants: {
-    density: "default",
-    layout: "stack",
-  },
-  variants: {
-    // Space between the form's fields and its actions.
-    density: {
-      default: "gap-4",
-      // Fields that belong together as one small group (a sign-in code step,
-      // a card's single setting).
-      snug: "gap-3",
-      // A one-line form or a short stack inside a card or popover.
-      compact: "gap-2",
-    },
-    layout: {
-      // Fields stacked one above the other, actions last.
-      stack: "flex-col",
-      // One line: a field and its submit button side by side (add a term,
-      // create a list).
-      inline: "flex-row items-center",
-    },
-  },
-});
+import { formBoxClassName } from "./field-classes";
+import type { FormArrangement } from "./field-classes";
 
 /**
  * Errors a server returned for the last submit, keyed by each `Field`'s
@@ -37,8 +13,15 @@ const formVariants = cva("flex w-full", {
  */
 type FormErrors = NonNullable<FormPrimitive.Props["errors"]>;
 
-type FormProps = FormPrimitive.Props &
-  VariantProps<typeof formVariants> & {
+/**
+ * `className` places the form in its parent (margin, size, flex or grid item
+ * placement, position); the arrangement of its children is `layout` and
+ * `density` (lint: `form-layout-owner`). No `render` or `style`: either would
+ * replace the form's own box.
+ */
+type FormProps = Omit<FormPrimitive.Props, "className" | "render" | "style"> &
+  FormArrangement & {
+    className?: string | undefined;
     dirty?: boolean;
     onDiscard?: (() => void) | undefined;
   };
@@ -72,24 +55,31 @@ type FormProps = FormPrimitive.Props &
  * `dirty` and `onDiscard` register the form with an enclosing `Dialog`'s
  * unsaved-changes guard.
  */
-const Form = ({
-  className,
-  density,
-  layout,
-  dirty = false,
-  onDiscard,
-  children,
-  ...props
-}: FormProps) => (
-  <FormPrimitive
-    className={cn(formVariants({ density, layout }), className)}
-    data-slot="form"
-    {...props}
-  >
-    <DialogFormState dirty={dirty} onDiscard={onDiscard} />
-    {children}
-  </FormPrimitive>
-);
+const Form = (props: FormProps) => {
+  // `density` and `layout` are read through `formBoxClassName(props)`, which
+  // keeps their pairing typed; neither reaches the element.
+  const {
+    className,
+    density,
+    layout,
+    dirty = false,
+    onDiscard,
+    children,
+    ...rest
+  } = props;
+  return (
+    <FormPrimitive
+      className={cn(formBoxClassName(props), className)}
+      data-slot="form"
+      {...rest}
+      render={undefined}
+      style={undefined}
+    >
+      <DialogFormState dirty={dirty} onDiscard={onDiscard} />
+      {children}
+    </FormPrimitive>
+  );
+};
 
-export { Form, formVariants };
+export { Form };
 export type { FormErrors, FormProps };

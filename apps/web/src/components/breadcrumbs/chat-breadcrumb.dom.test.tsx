@@ -37,6 +37,7 @@ const user = {
 };
 
 const thread = (id: string, title: string, updatedAt: string): ThreadSlice => ({
+  access: { type: "owner" as const, sharing: "private" as const },
   context: { fileCount: 0, files: [], matterCount: 0, matters: [] },
   createdAt: updatedAt,
   decision: null,
@@ -67,6 +68,7 @@ const IN_MATTER = thread(
 const MATTER = {
   workspaceId: "00000000-0000-7000-8000-0000000000a1",
   workspaceName: "Novak v. Horak",
+  workspaceColor: null,
 };
 
 const listRequests: URL[] = [];
@@ -209,11 +211,20 @@ test("the switcher lists the member's recent chats, the current one marked, then
   const { ui } = await openCrumb();
   await openSwitcher(ui);
 
-  expect(optionTexts(ui)).toEqual([
-    CURRENT.title,
-    OTHER.title,
-    `${IN_MATTER.title}${MATTER.workspaceName}`,
-    messages.chat.switcher.allChats,
+  const options = ui.getAllByRole("option");
+  const namedOptions = [
+    ui.getByRole("option", { name: CURRENT.title }),
+    ui.getByRole("option", { name: OTHER.title }),
+    ui.getByRole("option", {
+      name: (name) =>
+        name.startsWith(IN_MATTER.title) &&
+        name.slice(IN_MATTER.title.length).trim() === MATTER.workspaceName,
+    }),
+    ui.getByRole("option", { name: messages.chat.switcher.allChats }),
+  ];
+  expect(options).toHaveLength(namedOptions.length);
+  expect(namedOptions.map((option) => options.indexOf(option))).toEqual([
+    0, 1, 2, 3,
   ]);
   const current = ui
     .getAllByRole("option")

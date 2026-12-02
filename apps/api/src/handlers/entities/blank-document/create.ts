@@ -15,6 +15,7 @@ const bodySchema = v.object({
 
 export default createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     contentDelivery: {
       type: "none",

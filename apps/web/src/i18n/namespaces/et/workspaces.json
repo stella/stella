@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Mulle määratud"
     },
-    "openMatter": "Ava toimik",
     "origin": {
       "manual": "Kolleeg",
       "model": "AI",
@@ -287,9 +286,7 @@
     "snoozeTomorrow": "Homseni",
     "snoozedUntil": "Edasi lükatud kuni {date}",
     "suggestion": {
-      "assign": "Määra",
-      "createDeadline": "Loo tähtaeg",
-      "createTask": "Loo ülesanne"
+      "assign": "Määra"
     },
     "verdict": {
       "safe": "Ohutu"
@@ -428,6 +425,7 @@
     "linkedEntities": "Seotud üksused",
     "myTasksTitle": "Minu ülesanded",
     "myWorkTitle": "Minu töö",
+    "newDeadline": "Uus tähtaeg",
     "newTask": "Uus ülesanne",
     "noActivity": "Tegevusi veel pole",
     "noAssignees": "Kaasosalisi pole",
@@ -438,6 +436,7 @@
     "notFound": "Ülesannet ei leitud",
     "openWorkflowRun": "Ava töövoo käivitus",
     "overdue": "Tähtaeg ületatud",
+    "overdueDueDate": "<status>Tähtaeg ületatud</status> · {date}",
     "owner": "Tegeleb",
     "priority": "Prioriteet",
     "priorityValues": {
@@ -903,7 +902,6 @@
       "removeMemberConfirm": "Kas eemaldada see liige toimikust?",
       "selectMemberToAdd": "Valige lisatav liige."
     },
-    "newDocument": "Uus dokument",
     "newFolder": "Uus kaust",
     "noDocuments": "Dokumente pole veel",
     "noGrouping": "Ära rühmita",
@@ -1311,7 +1309,8 @@
         "locked": "Lukus",
         "unlock": "Vabasta lahter"
       },
-      "portraitDescription": "Tabelid vajavad mobiilis laiemat vaadet. Jätkamiseks pööra seade külili.",
+      "portraitDescription": "Kogu tabeli nägemiseks pööra seade külili või näita seda siiski siin.",
+      "portraitReveal": "Näita siiski",
       "portraitTitle": "Pööra rõhtpaigutusse",
       "tightContent": "Kompaktne",
       "wrapContent": "Murra tekst"
@@ -1323,6 +1322,7 @@
     "uploadDocuments": "Laadi dokumendid üles",
     "views": {
       "addAdvancedFilter": "Lisa täpsem filter",
+      "addView": "Lisa vaade",
       "advancedFilterCount": "{count, plural, =0 {suvaline} one {# reegel} other {# reeglit}}",
       "aiGenerated": "Tehisintellektiga loodud",
       "calendar": {
@@ -1424,7 +1424,10 @@
         "week": "Nädal"
       },
       "useTemplate": "Kasuta eelseadet…",
-      "viewSettings": "Vaate seaded"
+      "viewSettings": "Vaate seaded",
+      "viewSettingsFiltersActive": "Vaate seaded, filtrid on aktiivsed",
+      "viewSettingsFiltersAndSortActive": "Vaate seaded, filtrid ja sortimine on aktiivsed",
+      "viewSettingsSortActive": "Vaate seaded, sortimine on aktiivne"
     },
     "visibility": {
       "adminsAndAssigned": "Administraatorid ja määratud",

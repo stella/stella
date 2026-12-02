@@ -8,6 +8,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readUnreadCount } from "./read-model";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Mark every unread notification the caller has in their active " +

@@ -11,9 +11,10 @@ use crate::activity::{
   ActivityRecordingStatus, StoppedHistory, TrayActivity, TrayActivitySnapshot,
 };
 use crate::activity_capture::ActivityStopped;
+use crate::activity_pause::{Pause, PauseDuration};
 use crate::desktop_features::{Feature, in_feature_order};
-use crate::dictation::DictationInTray;
-use crate::dictation_hold_key::KeyNames;
+use crate::dictation::{DictationInTray, Phase};
+use crate::dictation_hold_key::{KeyNames, MenuCommand};
 use crate::dictation_language::{self, Choice};
 use crate::i18n::{active_locale, t, t_fmt, t_plural};
 use crate::transcribe_recording::{MS_PER_MINUTE, TrayTranscription};
@@ -38,6 +39,9 @@ const DICTATION_HINT_ITEM: &str = "dictation-hint";
 const DICTATION_STATUS_ITEM: &str = "dictation-status";
 /// Followed by the stored language choice (`auto` or a language code).
 const DICTATION_LANGUAGE_PREFIX: &str = "dictation-language:";
+const START_DICTATION_ACTION: &str = "dictation-start";
+const STOP_DICTATION_ACTION: &str = "dictation-stop";
+const CANCEL_DICTATION_ACTION: &str = "dictation-cancel";
 const RETYPE_DICTATION_ACTION: &str = "dictation-retype";
 const FIX_DICTATION_ACTION: &str = "dictation-fix";
 const PAUSE_ACTIVITY_ACTION: &str = "activity-pause";
@@ -178,6 +182,44 @@ fn activity_action(
   }
 }
 
+/// Whether the tray menu starts and stops dictation on this platform.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FromMenu {
+  Offered,
+  Hidden,
+}
+
+/// A Mac status item's menu leaves the app in front, and its focused field,
+/// as they were: the dictation types where the speaker was. On Windows the
+/// notification area takes the foreground at the click and the menu hands
+/// it to stella's own hidden window, so the app the speaker was in is no
+/// longer known by the time the menu item is chosen.
+pub const DICTATION_FROM_MENU: FromMenu = if cfg!(target_os = "macos") {
+  FromMenu::Offered
+} else {
+  FromMenu::Hidden
+};
+
+/// The submenu's item that starts or ends a dictation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DictationControl {
+  /// Start a hands-free dictation; also while the last one is transcribed,
+  /// as the key does.
+  Start,
+  /// Stop and transcribe, or cancel, the dictation recording now.
+  StopOrCancel,
+}
+
+impl DictationControl {
+  const fn of(phase: Phase, from_menu: FromMenu) -> Option<Self> {
+    match (from_menu, phase) {
+      (FromMenu::Hidden, _) => None,
+      (FromMenu::Offered, Phase::Recording) => Some(Self::StopOrCancel),
+      (FromMenu::Offered, Phase::Idle | Phase::Transcribing) => Some(Self::Start),
+    }
+  }
+}
+
 /// The tray's Dictation submenu, decided apart from the native menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DictationMenu {
@@ -185,10 +227,12 @@ enum DictationMenu {
   Managed,
   /// Switched off: one item, opening the page where it is turned on.
   Off,
-  /// On: a line naming the key to hold, typing the last dictation again
-  /// (enabled while there is one), fixing a dictation's words, a quick
-  /// language switch, then its settings.
+  /// On: starting or ending a dictation where the platform offers it, a
+  /// line naming the key to hold, typing the last dictation again (enabled
+  /// while there is one), fixing a dictation's words, a quick language
+  /// switch, then its settings.
   On {
+    control: Option<DictationControl>,
     hint: String,
     can_retype: bool,
     languages: Vec<TrayLanguage>,
@@ -207,6 +251,7 @@ struct TrayLanguage {
 fn dictation_menu(
   state: Option<DictationInTray>,
   names: KeyNames,
+  from_menu: FromMenu,
   locale: &str,
 ) -> Option<DictationMenu> {
   let state = match state? {
@@ -234,6 +279,7 @@ fn dictation_menu(
     })
     .collect();
   Some(DictationMenu::On {
+    control: DictationControl::of(state.phase, from_menu),
     hint: t_fmt("tray.dictationHint", &[("key", &key)]),
     can_retype: state.can_retype,
     languages,
@@ -591,6 +637,7 @@ fn build_tray_menu_with_activity(
   let dictation = dictation_menu(
     crate::dictation::tray_state(app),
     KeyNames::CURRENT,
+    DICTATION_FROM_MENU,
     active_locale(),
   );
   for feature in TrayFeature::in_order() {
@@ -717,10 +764,11 @@ fn build_dictation_menu(
       .separator()
       .item(&transcribe),
     DictationMenu::On {
+      control,
       hint,
       can_retype,
       languages,
-    } => menu
+    } => dictation_control_items(app, menu, *control)?
       .item(
         &MenuItemBuilder::with_id(DICTATION_HINT_ITEM, hint)
           .enabled(false)
@@ -741,6 +789,24 @@ fn build_dictation_menu(
       .item(&settings),
   }
   .build()
+}
+
+fn dictation_control_items<'m>(
+  app: &AppHandle,
+  menu: SubmenuBuilder<'m, Wry, AppHandle>,
+  control: Option<DictationControl>,
+) -> tauri::Result<SubmenuBuilder<'m, Wry, AppHandle>> {
+  let item = |id: &str, label: &str| MenuItemBuilder::with_id(id, t(label)).build(app);
+  Ok(match control {
+    None => menu,
+    Some(DictationControl::Start) => menu
+      .item(&item(START_DICTATION_ACTION, "tray.dictationStart")?)
+      .separator(),
+    Some(DictationControl::StopOrCancel) => menu
+      .item(&item(STOP_DICTATION_ACTION, "tray.dictationStop")?)
+      .item(&item(CANCEL_DICTATION_ACTION, "tray.dictationCancel")?)
+      .separator(),
+  })
 }
 
 fn build_dictation_language_menu(
@@ -766,6 +832,15 @@ fn build_dictation_language_menu(
 fn stopped_activity_items(
   stopped: ActivityStopped,
 ) -> (&'static str, Option<(&'static str, &'static str)>) {
+  if stopped.reason == crate::activity_capture::StopReason::SamplerStalled {
+    return (
+      stopped.reason.tray_key(),
+      Some((
+        crate::activity_sampler_health::RESTART_ACTION,
+        crate::activity_sampler_health::RESTART_LABEL,
+      )),
+    );
+  }
   (
     stopped.reason.tray_key(),
     stopped
@@ -825,9 +900,56 @@ fn build_activity_menu(
         .build(app)?,
       );
     }
+    if let Some(pause) = activity.pause {
+      let label = match pause {
+        Pause::Timed { resume_at } => {
+          let time = resume_at
+            .with_timezone(&chrono::Local)
+            .format("%H:%M")
+            .to_string();
+          t_fmt(
+            "activity.resumeAt",
+            &[("time", &locale_digits(&time, active_locale()))],
+          )
+        }
+        Pause::Manual { reason } => t_fmt(
+          "activity.pauseNeedsResume",
+          &[("reason", t(reason.activity_key()))],
+        ),
+      };
+      menu = menu.item(&MenuItemBuilder::new(label).enabled(false).build(app)?);
+    }
     menu = menu.separator();
-    if let Some((action, label)) = activity_action(activity.status) {
+    let timed =
+      activity.timed_pause_available && activity.status != ActivityRecordingStatus::Off;
+    if let Some((action, label)) = activity_action(activity.status)
+      && (!timed || activity.status == ActivityRecordingStatus::Paused)
+    {
       menu = menu.item(&MenuItemBuilder::with_id(action, t(label)).build(app)?);
+    }
+    if timed {
+      let mut choices = SubmenuBuilder::new(app, t("tray.activityPause"));
+      for duration in PauseDuration::ALL {
+        let minutes = locale_digits(&duration.minutes().to_string(), active_locale());
+        choices = choices.item(
+          &MenuItemBuilder::with_id(
+            duration.tray_action(),
+            t_fmt("activity.pauseForMinutes", &[("minutes", &minutes)]),
+          )
+          .build(app)?,
+        );
+      }
+      menu = menu.item(
+        &choices
+          .item(
+            &MenuItemBuilder::with_id(
+              PAUSE_ACTIVITY_ACTION,
+              t("activity.pauseIndefinitely"),
+            )
+            .build(app)?,
+          )
+          .build()?,
+      );
     }
   }
   menu
@@ -867,17 +989,39 @@ pub fn handle_menu_action(action: &str) -> MenuAction {
   if action == OPEN_DICTATION_SETTINGS_ACTION {
     return MenuAction::OpenPreferences(PreferencesTab::Dictation);
   }
+  if action == START_DICTATION_ACTION {
+    return MenuAction::Dictate(MenuCommand::Start);
+  }
+  if action == STOP_DICTATION_ACTION {
+    return MenuAction::Dictate(MenuCommand::Stop);
+  }
+  if action == CANCEL_DICTATION_ACTION {
+    return MenuAction::Dictate(MenuCommand::Cancel);
+  }
   if action == RETYPE_DICTATION_ACTION {
     return MenuAction::RetypeDictation;
   }
   if action == FIX_DICTATION_ACTION {
     return MenuAction::FixDictation;
   }
+  if action == crate::activity_sampler_health::RESTART_ACTION {
+    return MenuAction::RestartActivity;
+  }
   if action == PAUSE_ACTIVITY_ACTION {
-    return MenuAction::SetActivityRecording(ActivityRecordingStatus::Paused);
+    return MenuAction::SetActivityRecording(ActivityRecordingStatus::Paused, None);
   }
   if action == RESUME_ACTIVITY_ACTION {
-    return MenuAction::SetActivityRecording(ActivityRecordingStatus::Recording);
+    return MenuAction::SetActivityRecording(ActivityRecordingStatus::Recording, None);
+  }
+
+  if let Some(duration) = PauseDuration::ALL
+    .into_iter()
+    .find(|duration| duration.tray_action() == action)
+  {
+    return MenuAction::SetActivityRecording(
+      ActivityRecordingStatus::Paused,
+      Some(duration),
+    );
   }
 
   if let Some(language) = get_session_id_from_action(action, DICTATION_LANGUAGE_PREFIX)
@@ -906,9 +1050,12 @@ pub enum MenuAction {
   OpenClipboard,
   OpenActivity,
   OpenTranscribe,
+  /// Start, stop or cancel a dictation.
+  Dictate(MenuCommand),
   RetypeDictation,
   FixDictation,
-  SetActivityRecording(ActivityRecordingStatus),
+  RestartActivity,
+  SetActivityRecording(ActivityRecordingStatus, Option<PauseDuration>),
   /// The stored dictation language choice the quick switch picked.
   SetDictationLanguage(String),
   OpenSessionFile(String),
@@ -1045,6 +1192,10 @@ mod tests {
         | StopReason::StoreKeyUnavailable
         | StopReason::KeychainNotAnswering
         | StopReason::StoreUnreadable => None,
+        StopReason::SamplerStalled => Some((
+          crate::activity_sampler_health::RESTART_ACTION,
+          crate::activity_sampler_health::RESTART_LABEL,
+        )),
       };
       assert_eq!(action, expected, "{reason:?}");
     }
@@ -1054,12 +1205,19 @@ mod tests {
   fn activity_menu_actions_pause_and_resume_without_starting_an_off_recorder() {
     assert!(matches!(
       handle_menu_action(PAUSE_ACTIVITY_ACTION),
-      MenuAction::SetActivityRecording(ActivityRecordingStatus::Paused)
+      MenuAction::SetActivityRecording(ActivityRecordingStatus::Paused, None)
     ));
     assert!(matches!(
       handle_menu_action(RESUME_ACTIVITY_ACTION),
-      MenuAction::SetActivityRecording(ActivityRecordingStatus::Recording)
+      MenuAction::SetActivityRecording(ActivityRecordingStatus::Recording, None)
     ));
+    for duration in PauseDuration::ALL {
+      assert!(matches!(
+        handle_menu_action(duration.tray_action()),
+        MenuAction::SetActivityRecording(ActivityRecordingStatus::Paused, Some(choice))
+          if choice == duration
+      ));
+    }
     assert_eq!(activity_action(ActivityRecordingStatus::Off), None);
     assert_eq!(
       activity_action(ActivityRecordingStatus::Recording),
@@ -1184,14 +1342,22 @@ mod tests {
   #[test]
   fn dictation_is_in_the_tray_only_where_settings_has_its_page() {
     init_i18n();
-    assert_eq!(dictation_menu(None, KeyNames::Mac, "en"), None);
+    assert_eq!(
+      dictation_menu(None, KeyNames::Mac, FromMenu::Offered, "en"),
+      None
+    );
   }
 
   #[test]
   fn dictation_turned_off_by_the_organization_offers_only_its_settings() {
     init_i18n();
     assert_eq!(
-      dictation_menu(Some(DictationInTray::Managed), KeyNames::Mac, "en"),
+      dictation_menu(
+        Some(DictationInTray::Managed),
+        KeyNames::Mac,
+        FromMenu::Offered,
+        "en"
+      ),
       Some(DictationMenu::Managed)
     );
     assert_eq!(
@@ -1209,9 +1375,15 @@ mod tests {
       language: Choice::Automatic,
       inferred: vec!["cs", "en"],
       can_retype: true,
+      phase: Phase::Idle,
     };
     assert_eq!(
-      dictation_menu(Some(DictationInTray::Offered(off)), KeyNames::Mac, "en"),
+      dictation_menu(
+        Some(DictationInTray::Offered(off)),
+        KeyNames::Mac,
+        FromMenu::Offered,
+        "en"
+      ),
       Some(DictationMenu::Off)
     );
   }
@@ -1225,10 +1397,12 @@ mod tests {
       language: Choice::Automatic,
       inferred: Vec::new(),
       can_retype: false,
+      phase: Phase::Idle,
     };
     let hint = |state, names| match dictation_menu(
       Some(DictationInTray::Offered(state)),
       names,
+      FromMenu::Offered,
       "en",
     ) {
       Some(DictationMenu::On { hint, .. }) => hint,
@@ -1257,10 +1431,14 @@ mod tests {
       language: Choice::Language("de"),
       inferred: vec!["cs", "en"],
       can_retype: false,
+      phase: Phase::Idle,
     };
-    let Some(DictationMenu::On { languages, .. }) =
-      dictation_menu(Some(DictationInTray::Offered(state)), KeyNames::Mac, "en")
-    else {
+    let Some(DictationMenu::On { languages, .. }) = dictation_menu(
+      Some(DictationInTray::Offered(state)),
+      KeyNames::Mac,
+      FromMenu::Offered,
+      "en",
+    ) else {
       panic!("expected the on menu");
     };
     let shown: Vec<(&str, &str, bool)> = languages
@@ -1300,8 +1478,14 @@ mod tests {
         language: Choice::Automatic,
         inferred: Vec::new(),
         can_retype,
+        phase: Phase::Idle,
       };
-      match dictation_menu(Some(DictationInTray::Offered(state)), KeyNames::Mac, "en") {
+      match dictation_menu(
+        Some(DictationInTray::Offered(state)),
+        KeyNames::Mac,
+        FromMenu::Offered,
+        "en",
+      ) {
         Some(DictationMenu::On { can_retype, .. }) => can_retype,
         other => panic!("expected the on menu, got {other:?}"),
       }
@@ -1312,6 +1496,80 @@ mod tests {
       handle_menu_action(RETYPE_DICTATION_ACTION),
       MenuAction::RetypeDictation
     ));
+  }
+
+  fn control(phase: Phase, from_menu: FromMenu) -> Option<DictationControl> {
+    init_i18n();
+    let state = TrayDictation {
+      enabled: true,
+      hold_key: HoldChoice::Fn,
+      language: Choice::Automatic,
+      inferred: Vec::new(),
+      can_retype: false,
+      phase,
+    };
+    match dictation_menu(
+      Some(DictationInTray::Offered(state)),
+      KeyNames::Mac,
+      from_menu,
+      "en",
+    ) {
+      Some(DictationMenu::On { control, .. }) => control,
+      other => panic!("expected the on menu, got {other:?}"),
+    }
+  }
+
+  #[test]
+  fn the_dictation_submenu_starts_one_while_none_records_and_ends_the_one_that_does() {
+    assert_eq!(
+      control(Phase::Idle, FromMenu::Offered),
+      Some(DictationControl::Start)
+    );
+    // The key starts the next one while the last is transcribed, too.
+    assert_eq!(
+      control(Phase::Transcribing, FromMenu::Offered),
+      Some(DictationControl::Start)
+    );
+    assert_eq!(
+      control(Phase::Recording, FromMenu::Offered),
+      Some(DictationControl::StopOrCancel)
+    );
+    for (action, command) in [
+      (START_DICTATION_ACTION, MenuCommand::Start),
+      (STOP_DICTATION_ACTION, MenuCommand::Stop),
+      (CANCEL_DICTATION_ACTION, MenuCommand::Cancel),
+    ] {
+      assert!(
+        matches!(handle_menu_action(action), MenuAction::Dictate(sent) if sent == command),
+        "{action}"
+      );
+    }
+  }
+
+  #[test]
+  fn a_platform_that_cannot_keep_the_focused_app_offers_no_start() {
+    for phase in [Phase::Idle, Phase::Recording, Phase::Transcribing] {
+      assert_eq!(control(phase, FromMenu::Hidden), None);
+    }
+  }
+
+  #[test]
+  fn dictation_turned_off_or_managed_offers_no_start() {
+    init_i18n();
+    let off = TrayDictation {
+      enabled: false,
+      hold_key: HoldChoice::Fn,
+      language: Choice::Automatic,
+      inferred: Vec::new(),
+      can_retype: false,
+      phase: Phase::Idle,
+    };
+    for state in [DictationInTray::Managed, DictationInTray::Offered(off)] {
+      assert!(!matches!(
+        dictation_menu(Some(state), KeyNames::Mac, FromMenu::Offered, "en"),
+        Some(DictationMenu::On { .. })
+      ));
+    }
   }
 
   #[test]
@@ -1347,6 +1605,9 @@ mod tests {
       "tray.dictationFix",
       "tray.dictationSettings",
       "tray.dictationTurnOn",
+      "tray.dictationStart",
+      "tray.dictationStop",
+      "tray.dictationCancel",
     ] {
       assert!(
         crate::i18n::locales_missing(key).is_empty(),
@@ -1364,6 +1625,11 @@ mod tests {
       "tray.activityNow",
       "tray.activityPause",
       "tray.activityResume",
+      crate::activity_sampler_health::RESTART_LABEL,
+      "activity.resumeAt",
+      "activity.pauseForMinutes",
+      "activity.pauseIndefinitely",
+      "activity.pauseNeedsResume",
     ] {
       assert!(
         crate::i18n::locales_missing(key).is_empty(),

@@ -10,7 +10,6 @@ import {
 } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 
-import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { buttonFaceClassName } from "@stll/ui/control-face";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -139,6 +138,8 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
   // The view being renamed stays on screen like the active one.
   const pinnedViewId = editing?.viewId ?? activeViewId;
   const pinnedIndex = views.findIndex((view) => view.id === pinnedViewId);
+  const [addControlElement, setAddControlElement] =
+    useState<HTMLDivElement | null>(null);
   const {
     container: stripContainer,
     containerRef,
@@ -148,6 +149,7 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
   } = useInlineOverflow({
     activeIndex: pinnedIndex,
     itemKeys: views.map((view) => view.id),
+    reservedControl: addControlElement,
   });
   const { visible: visibleTabs, overflow: overflowTabs } = splitInlineOverflow(
     viewTabs,
@@ -189,13 +191,14 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
     <WorkspaceViewStrip
       activeViewId={activeViewId}
       addControl={addControl}
+      addControlRef={setAddControlElement}
       ariaLabel={ariaLabel}
       direction={direction}
       onViewChange={onViewChange}
       overflowControl={
         <>
           {overflowTabs.length > 0 && (
-            <div className="flex shrink-0 translate-y-1 items-center">
+            <div className="flex shrink-0 items-center">
               <Menu>
                 <MenuTrigger
                   aria-label={overflowLabel}
@@ -217,7 +220,11 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
                       onClick={() => onViewChange(view.id)}
                     >
                       {renderIcon(view)}
-                      <BidiText as="span">{view.name}</BidiText>
+                      <WorkspaceViewTabName
+                        full
+                        name={view.name}
+                        namePlaceholder={view.namePlaceholder}
+                      />
                     </MenuItem>
                   ))}
                 </MenuPopup>
@@ -321,7 +328,9 @@ const WorkspaceViewTabsMeasure = <View extends WorkspaceViewSwitcherItem>({
                 value={view.id}
               >
                 {renderIcon(view)}
-                <WorkspaceViewTabNameFace name={view.name} />
+                <WorkspaceViewTabNameFace
+                  name={view.namePlaceholder ?? view.name}
+                />
               </WorkspaceViewTabFace>
             </div>
           ))}
@@ -461,10 +470,13 @@ const WorkspaceViewTab = <View extends WorkspaceViewSwitcherItem>({
         value={view.id}
       >
         {renderIcon(view)}
-        <WorkspaceViewTabName name={view.name} />
+        <WorkspaceViewTabName
+          name={view.name}
+          namePlaceholder={view.namePlaceholder}
+        />
       </WorkspaceViewTabFace>
       {actions === null || actions === undefined ? null : (
-        <div className="absolute inset-e-0 top-1/2 mt-1 -translate-y-1/2">
+        <div className="absolute inset-e-0 top-1/2 -translate-y-1/2">
           {actions}
         </div>
       )}

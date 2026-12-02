@@ -35,8 +35,10 @@ import {
   ENTITY_CHECK_NOT_COVERED_REASONS,
   ENTITY_CHECK_SUBJECT_TYPES,
   ENTITY_CHECK_UNAVAILABLE_REASONS,
+  PL_VAT_STATUSES,
 } from "@stll/business-registries/entity-checks";
 import { TEMPLATE_WARNING_CODES } from "@stll/docx-engine/template-warnings";
+import { DECISION_PARAGRAPH_NUMBERING } from "@stll/legal-ast/court-paragraph-number";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { READER_TEXT_QUOTE_ORPHAN_REASONS } from "@stll/legal-ast/reader-text-quote";
 
@@ -45,6 +47,7 @@ import {
   SANCTIONS_COMPANY_ID_COUNTRIES,
   SANCTIONS_COMPANY_REGISTRIES,
 } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import { SK_TAX_CHECK_KINDS } from "@/api/lib/business-registries/sk-tax-check";
 import type { CITATION_TREATMENTS } from "@/api/lib/case-law/citation-vocabulary";
 import {
   CENSUS_VERDICTS,
@@ -1867,15 +1870,26 @@ const caseLawDecisionProjection = v.strictObject({
   matches: v.optional(
     v.strictObject({
       hitCount: v.number(),
+      numbering: v.pipe(
+        v.picklist(DECISION_PARAGRAPH_NUMBERING),
+        v.description(
+          "court: paragraphs carry the court's own numbers; a paragraph that has one is labelled and linked (#par=) by it. none: no stored paragraph carries one, so cite the decision, never a position.",
+        ),
+      ),
       paragraphs: v.array(
         v.strictObject({
           position: v.pipe(
             v.number(),
             v.description(
-              "Stella 1-based passage position, independent of the publisher label.",
+              "Stella 1-based passage position, independent of the court's numbering: never a paragraph number to cite.",
             ),
           ),
-          label: v.nullable(v.string()),
+          label: v.pipe(
+            v.nullable(v.string()),
+            v.description(
+              "The court's paragraph number when the url ends #par= with it; otherwise a number the paragraph prints at its start (never a court pinpoint), or null.",
+            ),
+          ),
           headingPath: v.pipe(
             v.array(v.string()),
             v.description(
@@ -2485,8 +2499,36 @@ const czVatPayerRecordProjection = v.strictObject({
   ),
 });
 
+const skVatRecordProjection = v.strictObject({
+  type: v.literal("vat"),
+  registrationType: v.string(),
+  registeredOn: v.nullable(v.string()),
+  payerSince: v.nullable(v.string()),
+});
+const skTaxReliabilityProjection = v.strictObject({
+  type: v.literal("reliability"),
+  grade: v.string(),
+});
+const skVatCancellationProjection = v.strictObject({
+  type: v.literal("vat-cancellation"),
+  publishedOn: v.nullable(v.string()),
+  groundsYear: v.nullable(v.string()),
+});
+const skTaxArrearsProjection = v.strictObject({
+  type: v.literal("arrears"),
+  amountEur: v.string(),
+});
+const skTaxRecordProjection = v.optional(
+  v.nullable(v.union([skVatRecordProjection, skTaxReliabilityProjection])),
+);
+const plVatStatusRecordProjection = v.strictObject({
+  publisherRequestId: v.string(),
+  requestedDate: v.string(),
+  vatStatus: v.picklist(PL_VAT_STATUSES),
+});
+
 const entityCheckOutcomeEntries = {
-  kind: v.picklist(ENTITY_CHECK_KINDS),
+  kind: v.picklist([...ENTITY_CHECK_KINDS, ...SK_TAX_CHECK_KINDS]),
   source: entityCheckSourceProjection,
   subject: entityCheckSubjectProjection,
 };
@@ -2597,6 +2639,7 @@ const sanctionsCheckProjection = v.strictObject({
   checkedAt: v.string(),
   cutoff: v.number(),
   lists: v.array(sanctionsListOutcomeProjection),
+  coverageNote: v.optional(v.string()),
 });
 
 /**
@@ -2614,6 +2657,8 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
       record: v.nullable(czVatPayerRecordProjection),
+      skTaxRecord: skTaxRecordProjection,
+      vatRegistration: v.optional(plVatStatusRecordProjection),
     }),
   ),
   projectionBranch(
@@ -2623,10 +2668,17 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
       findings: v.array(
-        v.union([czInsolvencyFindingProjection, czVatFindingProjection]),
+        v.union([
+          czInsolvencyFindingProjection,
+          czVatFindingProjection,
+          skTaxReliabilityProjection,
+          skVatCancellationProjection,
+          skTaxArrearsProjection,
+        ]),
       ),
       totalMatches: v.number(),
       record: v.nullable(czVatPayerRecordProjection),
+      skTaxRecord: skTaxRecordProjection,
     }),
   ),
   projectionBranch(
@@ -2635,6 +2687,7 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       ...entityCheckOutcomeEntries,
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
+      vatRegistration: v.optional(plVatStatusRecordProjection),
     }),
   ),
   projectionBranch(

@@ -517,5 +517,6 @@ default for Railway-style self-hosted deployments. Override the feature flags
 only when intentionally disabling desktop editing.
 
 Users install the signed stella desktop app, open the Railway-hosted web app,
-go to **Settings -> Account -> Desktop**, and click **Connect**. The desktop
+go to **Settings -> Account -> Connections**, and click **It's installed,
+connect** on the stella desktop row. The desktop
 app stores trust for the exact Railway web/API origins.

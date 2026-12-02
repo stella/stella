@@ -26,6 +26,7 @@ import {
 } from "./scope-precondition";
 
 const config = {
+  effect: "write",
   contract: "patch",
   realtime: noResourceSetUpdates(
     "Personal history refreshes through the caller-owned query cache",

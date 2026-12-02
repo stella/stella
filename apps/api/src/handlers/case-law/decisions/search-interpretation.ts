@@ -79,6 +79,7 @@ const SEARCH_OPTION_EFFECT = {
   sort: "shapes",
   sourceId: "narrows",
   strict: "shapes",
+  termDecisionCounts: "shapes",
 } as const satisfies Record<SearchOptionKey, "narrows" | "shapes">;
 
 /** The keys {@link SEARCH_OPTION_EFFECT} marks as cutting the result set. */

@@ -5,19 +5,24 @@ import type { rootDb } from "@/api/db/root";
 import {
   documentNamingRuns,
   documentProcessingRuns,
+  documentUnderstandingRecords,
   entityVersions,
   extractedContent,
   fields,
   workspaces,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
-import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
+import {
+  DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+  DOCUMENT_OCR_PROCESSOR_VERSION,
+} from "@/api/lib/document-processing-contract";
 import {
   createDocumentProcessingReconciliationPhases,
   DOCUMENT_PROCESSING_RECONCILIATION_PHASE_FEEDS,
   runDocumentProcessingReconciliationPhases,
 } from "@/api/lib/document-processing-queue";
 import type { DocumentProcessingReconciliationDependencies } from "@/api/lib/document-processing-queue";
+import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -88,6 +93,11 @@ beforeAll(async () => {
       completedAt: () => null,
       recordCompleted: () => undefined,
     },
+    // Likewise the structure census reads its page on every run.
+    structureCensusPassMemo: {
+      completedAt: () => null,
+      recordCompleted: () => undefined,
+    },
     writeRepairScanCursor: async () => true,
   } satisfies DocumentProcessingReconciliationDependencies;
   phases = createDocumentProcessingReconciliationPhases(dependencies);
@@ -117,6 +127,24 @@ const insertRun = async (
   });
 
 const past = (ms: number) => new Date(Date.now() - ms);
+
+/** The file's structure, recorded at the current builder version. */
+const insertStructure = async () =>
+  await testDb.insert(documentUnderstandingRecords).values({
+    entityId: ids.entityA1,
+    entityVersionId: ids.entityVersionA1,
+    fieldId: ids.fileFieldA1,
+    id: toSafeId<"documentUnderstandingRecord">(Bun.randomUUIDv7()),
+    organizationId: ids.orgA,
+    sourceFileId: ids.fileObjectA1,
+    sourceSha256Hex: EXTRACTABLE_FILE.sha256Hex,
+    structureBuiltAt: past(1000),
+    structureCiphertext: Buffer.from("sealed structure"),
+    structureIv: Buffer.alloc(12),
+    structureSource: "native",
+    structureVersion: DOCUMENT_STRUCTURE_VERSION,
+    workspaceId: ids.wsA1,
+  });
 
 /**
  * Every transition a phase can make, as the state its input must be in
@@ -177,7 +205,27 @@ const FIXTURES = [
   {
     label: "repair inserts a search-index failure where a projection exists",
     producer: "repair",
+    seed: async () => {
+      await insertStructure();
+    },
+  },
+  {
+    label: "repair inserts a search-index failure for a file without structure",
+    producer: "repair",
     seed: async () => undefined,
+  },
+  {
+    label: "structure-census requests the structure of a processed file",
+    producer: "structure-census",
+    seed: async () => {
+      // Processed, and with no record: the census asks for its structure.
+      await insertRun({
+        finishedAt: past(SETTLED_BEFORE_MS),
+        kind: "native-extraction",
+        processorVersion: DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+        status: "succeeded",
+      });
+    },
   },
   {
     label: "retry requeues a retryable automatic failure",
@@ -220,6 +268,19 @@ const FIXTURES = [
     label: "reindex recovers a pre-schedule failed search index",
     producer: "reindex",
     seed: async () => {
+      await insertStructure();
+      await insertRun({
+        attemptCount: 0,
+        errorCode: "search_index_failed",
+        nextAttemptAt: null,
+        status: "failed",
+      });
+    },
+  },
+  {
+    label: "retry reprocesses a failed search index that has no structure",
+    producer: "retry",
+    seed: async () => {
       await insertRun({
         attemptCount: 0,
         errorCode: "search_index_failed",
@@ -245,6 +306,9 @@ const resetFixtureState = async () => {
   await testDb
     .delete(documentProcessingRuns)
     .where(eq(documentProcessingRuns.organizationId, ids.orgA));
+  await testDb
+    .delete(documentUnderstandingRecords)
+    .where(eq(documentUnderstandingRecords.organizationId, ids.orgA));
   await testDb
     .delete(extractedContent)
     .where(eq(extractedContent.entityId, ids.entityA1));

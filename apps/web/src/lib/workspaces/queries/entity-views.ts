@@ -92,6 +92,7 @@ export const entityViewRowsOptions = ({
                   entity: toWorkspaceEntity(item.entity),
                   workspaceId: item.entity.workspaceId,
                   workspaceName: item.entity.workspaceName,
+                  workspaceColor: item.entity.workspaceColor,
                   workRisk: item.workRisk,
                 };
               case ENTITY_VIEW_ROW_KIND.SIGNAL:
@@ -111,7 +112,7 @@ export const entityViewRowsOptions = ({
       staleTime: 60_000,
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY],
+      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.WORKSPACE],
       scope:
         scope.type === "matter"
           ? { type: "workspace", workspaceId: scope.matterId }

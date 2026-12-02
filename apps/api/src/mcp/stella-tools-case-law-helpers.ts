@@ -21,12 +21,27 @@ import {
 } from "@stll/legal-atlas/eu-provision-citations";
 import { provisionCitationProfileFor } from "@stll/legal-atlas/provision-citation-profiles";
 import {
+  checkProvisionPath,
   renderProvisionAnchor,
   resolveProvisionCitation,
 } from "@stll/legal-atlas/provision-citation-resolve";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
+import {
+  SEARCH_INPUT_ROLE,
+  searchCallCountry,
+  type SearchCallProfile,
+  searchCallProfileOf,
+  type SearchInputRoles,
+  searchPhrasingClass,
+} from "@/api/handlers/case-law/decisions/search-call-shape";
+import {
+  SEARCH_CALL_OUTCOME,
+  type SearchCallOutcome,
+  type SearchCallSettlement,
+  timeCaseLawSearchPhrasing,
+} from "@/api/handlers/case-law/decisions/search-telemetry";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
 import {
@@ -49,6 +64,7 @@ import { projectCaseLawCourt } from "@/api/lib/chat/case-law-court-projection";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/projections";
 import { runInCorpusSearchLane } from "@/api/lib/legal-search/corpus-index-admission";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
+import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
 import { runBeforeRequestDeadline } from "@/api/lib/load/request-latency-budget";
 import {
   decodePaginationCursor,
@@ -86,6 +102,7 @@ import type {
 } from "@/api/mcp/tool-types";
 import {
   buildCaseLawDecisionAppUrl,
+  caseLawSearchFailureOutcome,
   caseLawSearchTimeoutResult,
   DEFAULT_SEARCH_LIMIT,
   handlerResultMessage,
@@ -405,6 +422,10 @@ type SearchProvisionRead =
   | { type: "resolved"; provision: CaseLawProvisionFilter }
   | { type: "refused"; result: InternalToolErrorResult };
 
+/** The refusal when a provision's own profile cannot spell the path a filter seeks. */
+const UNSPELLED_PROVISION =
+  "The provision's path cannot be spelled in its act's anchors";
+
 const provisionRefusal = (
   message: string,
   hint: string,
@@ -453,16 +474,16 @@ const resolveSearchProvision = (
       );
     }
     const { reference } = euCitation;
-    return {
-      type: "resolved",
-      provision: caseLawProvisionFilterOf({
-        jurisdiction: "EU",
-        work: euCitation.act.celex,
-        path: reference,
-        anchorOf: (named) =>
-          euProvisionAnchor({ ...named, openEnded: false, sentence: null }),
-      }),
-    };
+    const provision = caseLawProvisionFilterOf({
+      jurisdiction: "EU",
+      work: euCitation.act.celex,
+      path: reference,
+      anchorOf: (named) =>
+        euProvisionAnchor({ ...named, openEnded: false, sentence: null }),
+    });
+    return provision === null
+      ? provisionRefusal(UNSPELLED_PROVISION, EU_PROVISION_FILTER_HINT)
+      : { type: "resolved", provision };
   }
   const profile = provisionCitationProfileFor(country);
   if (profile === null) {
@@ -477,15 +498,26 @@ const resolveSearchProvision = (
     citedOn,
   });
   switch (read.status) {
-    case "resolved":
-      return {
-        type: "resolved",
-        provision: caseLawProvisionFilterOf({
-          work: read.workIdentifier,
-          path: read,
-          anchorOf: (path) => renderProvisionAnchor(profile, path),
-        }),
-      };
+    case "resolved": {
+      // The filter seeks a shortened path of the resolved one: its anchor is
+      // minted only once the profile's check has passed that path.
+      const provision = caseLawProvisionFilterOf({
+        work: read.workIdentifier,
+        path: read,
+        anchorOf: (path) => {
+          const anchor = checkProvisionPath(profile, path).andThen(
+            (checkedPath) => renderProvisionAnchor(profile, checkedPath),
+          );
+          return anchor.isOk() ? anchor.value : null;
+        },
+      });
+      return provision === null
+        ? provisionRefusal(
+            UNSPELLED_PROVISION,
+            'Name the provision as its act prints it, for example "§ 316 odst. 2 ZP".',
+          )
+        : { type: "resolved", provision };
+    }
     case "no_provision":
       return provisionRefusal(
         "The provision names no section",
@@ -895,6 +927,10 @@ export type SearchProvisionArgRead =
       warnings: AgentCaseLawSearchWarning[];
     };
 
+/** The public case-law reader of a call: production's, or the one a test measures. */
+export const caseLawReaderFor = (context: AuthorizedMcpRequestContext) =>
+  context.testDependencies?.caseLawPublicReadDb ?? caseLawPublicReadDb;
+
 /**
  * The provision argument, resolved and, for a search with queries, its
  * citing set read once for every phrasing. A set too wide for one search to
@@ -924,7 +960,7 @@ export const readSearchProvision = async ({
   const readWorkLinked =
     context.testDependencies?.readProvisionWorkLinked ??
     (async (scope) =>
-      await caseLawPublicReadDb(
+      await caseLawReaderFor(context)(
         async (tx) => await readProvisionWorkLinked(tx, scope),
       ));
   if (!(await readWorkLinked({ jurisdiction: country, provision }))) {
@@ -943,7 +979,10 @@ export const readSearchProvision = async ({
   const readScope =
     context.testDependencies?.readCaseLawProvisionScope ??
     (async (scope) =>
-      await readCaseLawProvisionScopeWithinBudget(caseLawPublicReadDb, scope));
+      await readCaseLawProvisionScopeWithinBudget(
+        caseLawReaderFor(context),
+        scope,
+      ));
   const provisionScope = await readScope({ jurisdiction: country, provision });
   return {
     type: "read",
@@ -982,7 +1021,17 @@ type ListSearchCaseLawProvisionOptions = {
  * page at a time, in the same result shape a search returns. The cursor is
  * the list's own, passed through unchanged.
  */
-export const listSearchCaseLawProvision = async ({
+/** A provision list is the one phrasing of its call. */
+export const listSearchCaseLawProvision = async (
+  options: ListSearchCaseLawProvisionOptions,
+): Promise<InternalToolResult<FinishedSearchCaseLawData>> =>
+  await timeCaseLawSearchPhrasing({
+    index: 0,
+    run: async () => await listCaseLawProvisionPage(options),
+    answered: (response) => response.status === "success",
+  });
+
+const listCaseLawProvisionPage = async ({
   args,
   context,
   country,
@@ -1030,7 +1079,7 @@ export const listSearchCaseLawProvision = async ({
         provision,
         country,
       },
-      caseLawDb: caseLawPublicReadDb,
+      caseLawDb: caseLawReaderFor(context),
     }),
     args.cursor,
   );
@@ -1226,17 +1275,22 @@ export const runCaseLawPhrasing = async (
   if (subCursor === null) {
     return { type: "exhausted" };
   }
-  const run = runInCorpusSearchLane(
-    lane,
-    async () =>
-      await runBeforeRequestDeadline(
-        {
-          label: "search_case_law.phrasing",
-          reserveMs: CASE_LAW_PHRASING_ANSWER_RESERVE_MS,
-        },
-        start,
+  const run = timeCaseLawSearchPhrasing({
+    index: lane,
+    run: async () =>
+      await runInCorpusSearchLane(
+        lane,
+        async () =>
+          await runBeforeRequestDeadline(
+            {
+              label: "search_case_law.phrasing",
+              reserveMs: CASE_LAW_PHRASING_ANSWER_RESERVE_MS,
+            },
+            start,
+          ),
       ),
-  );
+    answered: isSearchCaseLawSuccess,
+  });
   const answered = await Result.tryPromise({
     try: async () => await run,
     catch: (cause) => cause,
@@ -1271,15 +1325,17 @@ export const SEARCH_ADMISSION = {
  * What a phrasing reads about its result set. Aggregations are read over the
  * whole result set, beside the scan and from the same engine slots, so only a
  * call that names facets pays for them, on its first phrasing. The total is
- * read with those facets; a call that names none gets the hits alone.
+ * read with those facets; a call that names none gets the hits alone. Every
+ * phrasing reads its per-word decision counts, which the answer reports when
+ * few decisions hold every word.
  */
 export const phrasingResultSet = <Facet>(
   index: number,
   facets: Facet[],
-): { facets: Facet[]; describeResultSet?: false } =>
+): { facets?: Facet[]; termDecisionCounts: true } =>
   index === 0 && facets.length > 0
-    ? { facets }
-    : { facets: [], describeResultSet: false };
+    ? { facets, termDecisionCounts: true }
+    : { termDecisionCounts: true };
 
 type AnsweredPhrasingWarningsOptions = Parameters<
   typeof manyRequiredTermsWarnings
@@ -1308,6 +1364,86 @@ export const answeredPhrasingWarnings = ({
 ];
 
 export type SearchCaseLawArgs = v.InferOutput<typeof searchCaseLawArgs>;
+
+/**
+ * Every `search_case_law` parameter's part in a call's shape. The country is
+ * reported beside the shape; a continuation token resumes the same call.
+ */
+const SEARCH_CASE_LAW_INPUT_ROLES = {
+  facets: SEARCH_INPUT_ROLE.unshaped,
+  queries: SEARCH_INPUT_ROLE.query,
+  limit: SEARCH_INPUT_ROLE.unshaped,
+  cursor: SEARCH_INPUT_ROLE.page,
+  continuation_token: SEARCH_INPUT_ROLE.unshaped,
+  court: SEARCH_INPUT_ROLE.court,
+  courts: SEARCH_INPUT_ROLE.courts,
+  category: SEARCH_INPUT_ROLE.filter,
+  docket_registers: SEARCH_INPUT_ROLE.filter,
+  senate: SEARCH_INPUT_ROLE.filter,
+  provision: SEARCH_INPUT_ROLE.provision,
+  has_legal_sentence: SEARCH_INPUT_ROLE.filter,
+  country: SEARCH_INPUT_ROLE.unshaped,
+  language: SEARCH_INPUT_ROLE.filter,
+  preferred_language: SEARCH_INPUT_ROLE.unshaped,
+  decision_type: SEARCH_INPUT_ROLE.filter,
+  source_id: SEARCH_INPUT_ROLE.filter,
+  date_from: SEARCH_INPUT_ROLE.filter,
+  date_to: SEARCH_INPUT_ROLE.filter,
+  sort: SEARCH_INPUT_ROLE.unshaped,
+  strict: SEARCH_INPUT_ROLE.unshaped,
+} as const satisfies SearchInputRoles<SearchCaseLawArgs>;
+
+/** The profile of a validated `search_case_law` call. */
+export const searchCaseLawCallProfile = (
+  args: SearchCaseLawArgs,
+): SearchCallProfile => {
+  const country = searchCallCountry(args.country);
+  return searchCallProfileOf({
+    input: args,
+    roles: SEARCH_CASE_LAW_INPUT_ROLES,
+    phrasingClasses:
+      args.queries?.map((query) => searchPhrasingClass(query, country)) ?? null,
+  });
+};
+
+/** How a `search_case_law` call ended, from the result its caller is given. */
+export const searchCaseLawCallOutcome = (
+  settled: SearchCallSettlement<InternalToolResult<FinishedSearchCaseLawData>>,
+): SearchCallOutcome => {
+  if (settled.type === "thrown") {
+    return caseLawSearchFailureOutcome(settled.error);
+  }
+  const response = settled.answer;
+  if (response.status === "error") {
+    if (response.error.type !== "structured") {
+      return SEARCH_CALL_OUTCOME.failed;
+    }
+    // Every other code is the caller's to fix.
+    const { code } = response.error;
+    if (code === "public_read_timeout") {
+      return SEARCH_CALL_OUTCOME.timeout;
+    }
+    if (
+      code === SEARCH_INDEX_UNAVAILABLE_CODE ||
+      code === "upstream_unavailable"
+    ) {
+      return SEARCH_CALL_OUTCOME.capacity;
+    }
+    return code === "internal_error"
+      ? SEARCH_CALL_OUTCOME.failed
+      : SEARCH_CALL_OUTCOME.refused;
+  }
+  // The answer for a country whose search is not available.
+  if (!("results" in response.data)) {
+    return SEARCH_CALL_OUTCOME.refused;
+  }
+  if (response.data.paginationOutcome?.type === "truncated") {
+    return SEARCH_CALL_OUTCOME.partial;
+  }
+  return response.data.results.length === 0
+    ? SEARCH_CALL_OUTCOME.miss
+    : SEARCH_CALL_OUTCOME.hit;
+};
 export type SearchCaseLawData = v.InferInput<typeof SEARCH_CASE_LAW_PROJECTION>;
 export type SearchCaseLawPartial = NonNullable<
   Extract<SearchCaseLawData, { status: "running" }>["partial"]

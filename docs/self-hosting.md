@@ -320,6 +320,8 @@ by `budgetName`. These observations contain no caller identifiers or addresses.
 | `RATE_LIMIT_API_DELETE_ACCOUNT_OTP_MAX` / `RATE_LIMIT_API_DELETE_ACCOUNT_OTP_DURATION_MS`                                        |                     5 |                                                    60,000 ms |
 | `RATE_LIMIT_API_TWO_FACTOR_MANAGE_OTP_MAX` / `RATE_LIMIT_API_TWO_FACTOR_MANAGE_OTP_DURATION_MS`                                  |                     5 |                                                    60,000 ms |
 | `RATE_LIMIT_ACCOUNT_OTP_MAX` / `RATE_LIMIT_ACCOUNT_OTP_DURATION_MS`                                                              |                    10 |                                                   900,000 ms |
+| `RATE_LIMIT_ACCOUNT_OTP_DAILY_MAX` / `RATE_LIMIT_ACCOUNT_OTP_DAILY_DURATION_MS`                                                  |                    30 |                                                86,400,000 ms |
+| `RATE_LIMIT_ACCOUNT_VERIFICATION_FAILURE_ALARM_MAX` / `RATE_LIMIT_ACCOUNT_VERIFICATION_FAILURE_ALARM_DURATION_MS`                |                   500 |                                                   300,000 ms |
 | `RATE_LIMIT_ACCOUNT_DEMO_OTP_MAX` / `RATE_LIMIT_ACCOUNT_DEMO_OTP_DURATION_MS`                                                    |                     5 |                                                   900,000 ms |
 | `RATE_LIMIT_ACCOUNT_PASSWORD_MAX` / `RATE_LIMIT_ACCOUNT_PASSWORD_DURATION_MS`                                                    |                    10 |                                                 3,600,000 ms |
 | `RATE_LIMIT_MCP_CAPABILITY_MAX` / `RATE_LIMIT_MCP_CAPABILITY_WINDOW_MS`                                                          |                    60 |                                                    60,000 ms |
@@ -330,6 +332,8 @@ by `budgetName`. These observations contain no caller identifiers or addresses.
 | `RATE_LIMIT_OTP_DELIVERY_NEW_ACCOUNT_EMAIL_MAX` / `RATE_LIMIT_OTP_DELIVERY_NEW_ACCOUNT_EMAIL_DURATION_MS`                        |                     3 |                                                 3,600,000 ms |
 | `RATE_LIMIT_OTP_DELIVERY_NEW_ACCOUNT_ADDRESS_MAX` / `RATE_LIMIT_OTP_DELIVERY_NEW_ACCOUNT_ADDRESS_DURATION_MS`                    |                    25 |                                                10,800,000 ms |
 | `RATE_LIMIT_OTP_DELIVERY_EXISTING_ACCOUNT_EMAIL_MAX`                                                                             |                    10 | Existing-account delivery uses the new-account email window. |
+| `RATE_LIMIT_OTP_DELIVERY_TARGET_MAX` / `RATE_LIMIT_OTP_DELIVERY_TARGET_DURATION_MS`                                              |                     5 |                                                 3,600,000 ms |
+| `RATE_LIMIT_OTP_DELIVERY_TARGET_DAILY_MAX` / `RATE_LIMIT_OTP_DELIVERY_TARGET_DAILY_DURATION_MS`                                  |                    20 |                                                86,400,000 ms |
 
 For example, `RATE_LIMIT_API_MCP_TRANSPORT_MAX="1200"` and
 `RATE_LIMIT_API_MCP_TRANSPORT_DURATION_MS="60000"` admit up to 1,200 MCP
@@ -345,8 +349,8 @@ retain the request ceiling and window stored with each key.
 ## Desktop editing
 
 Self-hosted installs can use the signed stella desktop app without rebuilding
-it and without configuration. Users install stella desktop, open **Settings → Account → Desktop** in the self-hosted web
-app, and click **Connect**. The desktop app shows a local approval prompt and
+it and without configuration. Users install stella desktop, open **Settings → Account → Connections** in the self-hosted
+web app, and click **It's installed, connect** on the stella desktop row. The desktop app shows a local approval prompt and
 stores the exact trusted web/API origin before accepting Office file handoffs.
 
 Each release refuses desktop builds below its desktop support floor (see

@@ -13,6 +13,7 @@ import { createTestState } from "@stll/test-state";
 import {
   account,
   session,
+  SSO_PROVIDER_OIDC_CONFIG_SCOPE,
   ssoProvider,
   twoFactor,
   user,
@@ -647,14 +648,19 @@ describe("organization SSO", () => {
   });
 
   test("refuses to start a sign-in through an OIDC provider stored without its endpoints", async () => {
-    const { organization, domain } = await providerFixture("noendpoints");
-    const provider = await registerProvider(testDb, organization.id, [domain], {
-      config: {
+    const { provider } = await providerFixture("noendpoints");
+    // A row stored before endpoints were required on write.
+    const sealed = sealText(
+      SSO_PROVIDER_OIDC_CONFIG_SCOPE,
+      fixtureOidcConfig({
         authorizationEndpoint: undefined,
         tokenEndpoint: undefined,
         jwksEndpoint: undefined,
-      },
-    });
+      }),
+    ).unwrap();
+    await testDb.execute(
+      sql`update sso_provider set oidc_config = ${sealed} where id = ${provider.id}`,
+    );
     const started = await getAuth().handler(
       new Request(getAuthEndpointUrl("sign-in/sso"), {
         method: "POST",
@@ -848,7 +854,7 @@ describe("organization SSO", () => {
     // Written around the column's admission, as a direct database edit
     // would be.
     const sealed = sealText(
-      "stella:sealed-text:v1:sso_provider.oidc_config",
+      SSO_PROVIDER_OIDC_CONFIG_SCOPE,
       fixtureOidcConfig({ overrideUserInfo: true }),
     ).unwrap();
     await testDb.execute(
@@ -956,7 +962,9 @@ describe("organization SSO", () => {
         routes: [
           ...routes({
             "/product": {
-              GET: defineEndpoint.member({}, () => ({ served: true })),
+              GET: defineEndpoint.member({ effect: "read" }, () => ({
+                served: true,
+              })),
             },
           }),
         ],

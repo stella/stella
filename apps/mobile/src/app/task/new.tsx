@@ -88,11 +88,10 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
     }
     return result;
   });
-  const ready =
-    name.trim() !== "" && matterId !== null && !adding && !dictating;
+  const ready = matterId !== null && !adding && !dictating;
 
   const add = () => {
-    if (matterId === null || dictating) {
+    if (matterId === null || adding || dictating) {
       return;
     }
     const days = DUE_CHOICES.find((choice) => choice.key === due)?.days ?? null;
@@ -100,7 +99,8 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
       { days, picked: due === "pick" ? pickedOn : null },
       today,
     );
-    const learned = field.learnOnceSent(name.trim());
+    const taskName = name.trim();
+    const learned = field.learnOnceSent(taskName);
     startAdding(async () => {
       setFailure(null);
       const created = await createTask({
@@ -111,7 +111,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
         dueDate,
         fetch,
         matterId,
-        name: name.trim(),
+        name: taskName,
         source,
       });
       if (Result.isOk(created)) {

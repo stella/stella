@@ -4,7 +4,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { ORGANIZATION_SSO_SEAT_LIMIT_MAX } from "@stll/api-contract/sso";
+import {
+  identifySsoBrand,
+  ORGANIZATION_SSO_SEAT_LIMIT_MAX,
+} from "@stll/api-contract/sso";
 import type {
   OrganizationScimTokenSummary,
   OrganizationSsoPendingMemberSummary,
@@ -32,7 +35,7 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
-import { Field, FieldLabel } from "@stll/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { ExternalLinkIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -48,6 +51,7 @@ import {
 import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
+import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { CopyControl } from "@/components/copy-control";
 import {
   approveOrgSsoPendingMember,
@@ -57,24 +61,16 @@ import {
   revokeOrganizationScimToken,
   saveOrgSsoPolicy,
 } from "@/features/sso/sso-api";
+import { SSO_PROTOCOL_NAMES } from "@/features/sso/sso-providers";
+import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import { SsoDomains } from "./sso-domains";
-import {
-  identifySsoBrand,
-  parseSeatLimitInput,
-  scimBaseUrl,
-} from "./sso-setup.logic";
-import {
-  CopyValueField,
-  SSO_PROTOCOL_NAMES,
-  ssoAuthOrigin,
-  SsoBrandMark,
-} from "./sso-shared";
+import { parseSeatLimitInput, scimBaseUrl } from "./sso-setup.logic";
+import { CopyValueField, ssoAuthOrigin } from "./sso-shared";
 
 type Refresh = () => Promise<void>;
 
@@ -317,15 +313,24 @@ const REQUIREMENT_CHOICES = [
   description: TranslationKey;
 }[];
 
-/** Optional or required SSO; requiring it asks first. */
+/**
+ * Optional or required SSO; requiring it asks first. Requiring it is open
+ * only once every member has signed in through SSO, and until then the
+ * choice says how many have not.
+ */
 const SsoSignInMode = ({
+  membersWithoutSsoCount,
   onChanged,
   requirement,
 }: {
   requirement: OrganizationSsoPolicyRequirement;
+  membersWithoutSsoCount: number;
   onChanged: Refresh;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
+  const requireBlocked =
+    requirement !== "required" && membersWithoutSsoCount > 0;
   const [confirming, setConfirming] = useState(false);
   const policyMutation = usePolicyMutation({
     onChanged,
@@ -347,7 +352,10 @@ const SsoSignInMode = ({
               <input
                 checked={requirement === choice.value}
                 className="accent-primary mt-0.5 size-4 shrink-0"
-                disabled={policyMutation.isPending}
+                disabled={
+                  policyMutation.isPending ||
+                  (choice.value === "required" && requireBlocked)
+                }
                 name="sso-requirement"
                 onChange={() => {
                   if (choice.value === "required") {
@@ -364,6 +372,13 @@ const SsoSignInMode = ({
                 <span className="text-muted-foreground text-xs">
                   {t(choice.description)}
                 </span>
+                {choice.value === "required" && requireBlocked && (
+                  <span className="text-warning-foreground text-xs">
+                    {t("settings.organization.sso.active.requiredBlocked", {
+                      count: format.number(membersWithoutSsoCount),
+                    })}
+                  </span>
+                )}
               </span>
             </Label>
           ))}
@@ -433,8 +448,59 @@ const isProvisioningMode = (
 ): value is OrganizationSsoProvisioningMode =>
   PROVISIONING_MODES.some((mode) => mode.value === value);
 
+type ProvisioningModeFieldProps = {
+  provisioningMode: OrganizationSsoProvisioningMode;
+  onChanged: Refresh;
+};
+
+/**
+ * What a first SSO sign-in does for someone who is not yet a member. A choice
+ * saves at once; a refused save shows its error.
+ */
+export const SsoProvisioningModeField = ({
+  onChanged,
+  provisioningMode,
+}: ProvisioningModeFieldProps) => {
+  const t = useTranslations();
+  const policyMutation = usePolicyMutation({
+    onChanged,
+    successKey: "settings.organization.sso.active.provisioningUpdated",
+  });
+  const modes = PROVISIONING_MODES.map((mode) => ({
+    value: mode.value,
+    label: t(mode.label),
+  }));
+  return (
+    <Field className="max-w-sm">
+      <FieldLabel>
+        {t("settings.organization.sso.active.firstSignIn")}
+      </FieldLabel>
+      <Select
+        disabled={policyMutation.isPending}
+        items={modes}
+        onValueChange={(value) => {
+          if (isProvisioningMode(value) && value !== provisioningMode) {
+            policyMutation.mutate({ provisioningMode: value });
+          }
+        }}
+        value={provisioningMode}
+      >
+        <SelectTrigger className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          {modes.map((mode) => (
+            <SelectItem key={mode.value} value={mode.value}>
+              {mode.label}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </Field>
+  );
+};
+
 type NewPeopleProps = {
-  requirement: OrganizationSsoPolicyRequirement;
   provisioningMode: OrganizationSsoProvisioningMode;
   seatLimit: number | null;
   activeSeatCount: number;
@@ -448,7 +514,6 @@ const SsoNewPeople = ({
   onChanged,
   pendingMembers,
   provisioningMode,
-  requirement,
   seatLimit,
 }: NewPeopleProps) => {
   const t = useTranslations();
@@ -461,10 +526,6 @@ const SsoNewPeople = ({
     onChanged,
     successKey: "settings.organization.sso.active.provisioningUpdated",
   });
-  const modes = PROVISIONING_MODES.map((mode) => ({
-    value: mode.value,
-    label: t(mode.label),
-  }));
   const parsedSeatLimit = parseSeatLimitInput(
     seatLimitInput,
     ORGANIZATION_SSO_SEAT_LIMIT_MAX,
@@ -516,67 +577,30 @@ const SsoNewPeople = ({
 
   return (
     <SettingsSection
-      action={
-        <span className="text-muted-foreground text-sm tabular-nums">
-          {seatLimit === null
-            ? t("settings.organization.sso.active.seatsActive", {
-                count: activeSeatCount,
-              })
-            : t("settings.organization.sso.active.seatsUsed", {
-                active: String(activeSeatCount),
-                limit: String(seatLimit),
-              })}
-        </span>
-      }
       description={t(
         "settings.organization.sso.active.provisioningDescription",
       )}
       title={t("settings.organization.sso.active.provisioningTitle")}
     >
+      {/* A settings form's stack: the fields one under another at the start,
+          each with what qualifies it, and the seat limit's save under it. */}
       <SettingsPanel>
-        <div className="flex flex-col gap-4">
-          <Field className="max-w-sm">
-            <FieldLabel>
-              {t("settings.organization.sso.active.firstSignIn")}
-            </FieldLabel>
-            <Select
-              disabled={policyMutation.isPending}
-              items={modes}
-              onValueChange={(value) => {
-                if (isProvisioningMode(value) && value !== provisioningMode) {
-                  policyMutation.mutate({
-                    requirement,
-                    provisioningMode: value,
-                  });
-                }
-              }}
-              value={provisioningMode}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup>
-                {modes.map((mode) => (
-                  <SelectItem key={mode.value} value={mode.value}>
-                    {mode.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </Field>
+        <div className="flex w-full flex-col gap-6">
+          <SsoProvisioningModeField
+            onChanged={onChanged}
+            provisioningMode={provisioningMode}
+          />
           <Form
-            className="flex flex-wrap items-end gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               if (parsedSeatLimit.valid) {
                 policyMutation.mutate({
-                  requirement,
                   seatLimit: parsedSeatLimit.seatLimit,
                 });
               }
             }}
           >
-            <Field className="max-w-48">
+            <Field className="max-w-sm">
               <FieldLabel>
                 {t("settings.organization.sso.active.seatLimitLabel")}
               </FieldLabel>
@@ -589,8 +613,19 @@ const SsoNewPeople = ({
                 )}
                 value={seatLimitInput}
               />
+              <FieldDescription>
+                {seatLimit === null
+                  ? t("settings.organization.sso.active.seatsActive", {
+                      count: activeSeatCount,
+                    })
+                  : t("settings.organization.sso.active.seatsUsed", {
+                      active: String(activeSeatCount),
+                      limit: String(seatLimit),
+                    })}
+              </FieldDescription>
             </Field>
             <Button
+              className="w-fit"
               disabled={policyMutation.isPending || !parsedSeatLimit.valid}
               disabledReason={
                 policyMutation.isPending
@@ -842,13 +877,16 @@ export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
   return (
     <>
       <SsoConnections onChanged={onChanged} providers={settings.providers} />
-      <SsoSignInMode onChanged={onChanged} requirement={settings.requirement} />
+      <SsoSignInMode
+        membersWithoutSsoCount={settings.membersWithoutSsoCount}
+        onChanged={onChanged}
+        requirement={settings.requirement}
+      />
       <SsoNewPeople
         activeSeatCount={settings.activeSeatCount}
         onChanged={onChanged}
         pendingMembers={settings.pendingMembers}
         provisioningMode={settings.provisioningMode}
-        requirement={settings.requirement}
         seatLimit={settings.seatLimit}
       />
       <SsoScim onChanged={onChanged} tokens={settings.scimTokens} />

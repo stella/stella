@@ -22,10 +22,32 @@ fn process_for_window(window: HWND) -> Option<u32> {
   (thread_id != 0 && process_id != 0).then_some(process_id)
 }
 
+/// A caption tied to the exact foreground HWND and process it was read from.
+#[derive(Clone)]
+pub struct FocusedWindowTitle {
+  pub title: String,
+  pub(crate) window: isize,
+  pub(crate) process_id: u32,
+}
+
+impl FocusedWindowTitle {
+  /// Ask the sole STA worker for the loaded page after Activity has checked
+  /// the browser's caption and its capture settings.
+  pub fn browser_host(&self) -> Option<String> {
+    crate::windows_browser_page::read(self)
+  }
+
+  pub(crate) fn still_current(&self) -> bool {
+    focused_window_title(self.process_id).is_some_and(|current| {
+      current.window == self.window && current.title == self.title
+    })
+  }
+}
+
 /// Windows serves cross-process captions from cached window metadata, without
 /// messaging the target. Skipping our own process avoids GetWindowTextW's
 /// potentially blocking same-process WM_GETTEXT path.
-pub fn focused_window_title(process_id: u32) -> Option<String> {
+pub fn focused_window_title(process_id: u32) -> Option<FocusedWindowTitle> {
   // SAFETY: Both queries take no pointers and return OS-owned scalar/handle values.
   let (window, own_process_id) =
     unsafe { (GetForegroundWindow(), GetCurrentProcessId()) };
@@ -49,5 +71,9 @@ pub fn focused_window_title(process_id: u32) -> Option<String> {
   if copied >= MAX_TITLE_UTF16_UNITS {
     return None;
   }
-  String::from_utf16(&buffer[..copied]).ok()
+  Some(FocusedWindowTitle {
+    title: String::from_utf16(&buffer[..copied]).ok()?,
+    window: window as isize,
+    process_id,
+  })
 }

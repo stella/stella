@@ -59,6 +59,7 @@ const readGroupCountsBodySchema = v.object({
 });
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

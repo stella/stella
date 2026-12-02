@@ -146,6 +146,41 @@ describe("Textarea limits", () => {
     expect(markup).toContain("--textarea-min-rows:2");
   });
 
+  test("a placeholder written on more lines than rows raises the floor", () => {
+    const markup = renderToStaticMarkup(
+      <Textarea
+        aria-label="Phrases"
+        maxRows={8}
+        placeholder={"first phrase\nsecond phrase\nthird phrase"}
+        rows={2}
+      />,
+    );
+
+    expect(markup).toContain("--textarea-min-rows:3");
+  });
+
+  test("a placeholder on several lines sets the floor without rows", () => {
+    const markup = renderToStaticMarkup(
+      <Textarea aria-label="Phrases" maxRows={8} placeholder={"one\ntwo"} />,
+    );
+
+    expect(markup).toContain("--textarea-min-rows:2");
+    expect(markup).not.toContain("min-h-0");
+  });
+
+  test("the placeholder floor never exceeds maxRows", () => {
+    const markup = renderToStaticMarkup(
+      <Textarea
+        aria-label="Phrases"
+        maxRows={2}
+        placeholder={"one\ntwo\nthree"}
+        rows={1}
+      />,
+    );
+
+    expect(markup).toContain("--textarea-min-rows:2");
+  });
+
   test("without maxRows it grows freely", () => {
     const markup = renderToStaticMarkup(<Textarea aria-label="Note" />);
 

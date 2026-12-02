@@ -103,6 +103,8 @@ const renderChips = (
   cloudOptions: readonly (typeof CLOUD_MODEL | typeof AZURE_DEPLOYMENT)[] = [
     CLOUD_MODEL,
   ],
+  /** The chat is not ready for a pick yet. */
+  disabled = false,
 ) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -132,6 +134,7 @@ const renderChips = (
     const [target, setTarget] = useState(initial);
     return (
       <ChatComposerChips
+        disabled={disabled}
         models={{
           activeOrganizationId: ORGANIZATION_ID,
           threadRef: {
@@ -217,6 +220,19 @@ const SEARCH = messages.organization.aiConfig.modelIdPlaceholder;
  */
 const modelRowName = (item: HTMLElement) =>
   item.textContent.replace(/^Selected/u, "").replace(/^OpenAI/u, "");
+
+test("a chip that cannot be used yet stays focusable, says why and opens nothing", async () => {
+  renderChips(LOCAL_TARGET, READINESS, [CLOUD_MODEL], true);
+  const chip = await screen.findByRole("button", { name: CODEX_PLACE });
+  expect(chip.hasAttribute("disabled")).toBe(false);
+  expect(chip.getAttribute("aria-disabled")).toBe("true");
+  chip.focus();
+  expect(document.activeElement).toBe(chip);
+  await act(async () => {
+    fireEvent.click(chip);
+  });
+  expect(screen.queryByRole("menu")).toBeNull();
+});
 
 test("the model chip names the reasoning effort once one is chosen", async () => {
   renderChips({ ...LOCAL_TARGET, reasoningEffort: "high" });

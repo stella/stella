@@ -31,7 +31,7 @@ import {
   projectionPieces,
   PROVISION_SPAN_PROJECTION_REVISION,
 } from "@stll/legal-ast/projection-digest";
-import { CZ_PROFILE } from "@stll/legal-atlas/cz-provision-citation-profile";
+import { ADMITTED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import { resolveProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -145,7 +145,7 @@ export const provisionCitationRows = ({
     const printed = `${provision} ${act}`;
     const resolution = resolveProvisionCitation({
       text: printed,
-      profile: CZ_PROFILE,
+      profile: ADMITTED_PROVISION_PROFILES.CZE,
       citedOn: decisionDate,
     });
     if (resolution.status !== "resolved") {

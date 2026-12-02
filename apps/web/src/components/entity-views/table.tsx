@@ -21,6 +21,7 @@ import {
 } from "@stll/ui/icons";
 import { MattersNavIcon } from "@stll/ui/matter-icon";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
+import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 import type { SortableProperty } from "@stll/workspace-ui/sorts";
@@ -28,7 +29,7 @@ import type { SortableProperty } from "@stll/workspace-ui/sorts";
 import { SignalCard } from "@/components/inbox/signal-card";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import { UserIdentity } from "@/components/user-avatar";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import {
@@ -65,12 +66,11 @@ import {
   isPinnedBoundaryColumn,
 } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import { WorkspaceTable } from "@/components/workspaces/table/workspace-table/workspace-table";
-import { isTaskOverdue } from "@/components/workspaces/tasks/task-overdue";
 import {
   INBOX_SIGNAL_VIEW,
   inboxSignalTabId,
 } from "@/features/inbox/signal-inspector.logic";
-import { useFormatter } from "@/i18n/formatting-context";
+import { usePermissions } from "@/hooks/use-permissions";
 import type { TranslationKey } from "@/i18n/types";
 import type { WorkspaceView } from "@/lib/types";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
@@ -80,12 +80,13 @@ import {
   ENTITY_VIEW_COLUMN_SIZES,
   entityViewSizingScope,
 } from "./columns.logic";
+import { EntityViewDueDateCell } from "./due-date-cell";
 import {
   ENTITY_VIEW_GROUP,
   ENTITY_VIEW_SORT_KINDS,
   entityViewSortValues,
-  entryDueDate,
   entryId,
+  entryMatter,
   entryStatus,
   entryType,
   isEntityViewSortColumn,
@@ -295,7 +296,9 @@ export const EntityViewTable = ({
 
   return (
     <CollectionRenderContext value={{ organizationId, onChanged }}>
-      <MobileTableOrientationGate>
+      <MobileTableOrientationGate
+        view={{ workspaceId: scopeId, viewId: view.id }}
+      >
         {groups === null ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <TableSection
@@ -329,10 +332,11 @@ export const EntityViewTable = ({
                 rows={rows}
               />
             )}
-            {groups.map(({ key, group, rows: groupRows }) => (
+            {groups.map(({ key, group, matter, rows: groupRows }) => (
               <section key={key}>
                 <TableGroupHeader
                   group={group}
+                  matter={matter}
                   collapsed={collapsed.has(key)}
                   empty={groupRows.length === 0}
                   loading={loading}
@@ -472,6 +476,16 @@ type CollectionCellProps = {
   entry: EntityViewEntry;
 };
 
+const CollectionEntryName = ({ entry }: { entry: EntityViewEntry }) => {
+  if (entry.type !== "entity") {
+    return <UserText>{entry.signal.title}</UserText>;
+  }
+  if (entry.entity.kind === "task") {
+    return <TaskName name={entry.entity.name} />;
+  }
+  return <UserText>{getEntityName(entry.entity)}</UserText>;
+};
+
 const CollectionCell = ({ column, entry }: CollectionCellProps) => {
   const context = use(CollectionRenderContext);
   if (context === null) {
@@ -479,7 +493,6 @@ const CollectionCell = ({ column, entry }: CollectionCellProps) => {
   }
   const { organizationId, onChanged } = context;
   const t = useTranslations();
-  const format = useFormatter();
   switch (column) {
     case "_name": {
       const open = entryOpener(entry);
@@ -507,10 +520,8 @@ const CollectionCell = ({ column, entry }: CollectionCellProps) => {
               }
             />
           )}
-          <TruncatedText className="font-medium" render={<UserText />}>
-            {entry.type === "entity"
-              ? getEntityName(entry.entity)
-              : entry.signal.title}
+          <TruncatedText className="font-medium">
+            <CollectionEntryName entry={entry} />
           </TruncatedText>
           {entry.type === "proposal" && (
             <ReviewStatusBadge tone="neutral">
@@ -531,17 +542,8 @@ const CollectionCell = ({ column, entry }: CollectionCellProps) => {
       );
     }
     case "_matter": {
-      const workspaceId =
-        entry.type === "entity" ? entry.workspaceId : entry.signal.workspaceId;
-      const name =
-        entry.type === "entity"
-          ? entry.workspaceName
-          : entry.signal.workspaceName;
-      return workspaceId ? (
-        <MatterRefLink workspaceId={workspaceId}>
-          <UserText>{name ?? t("common.matter")}</UserText>
-        </MatterRefLink>
-      ) : null;
+      const matter = entryMatter(entry);
+      return matter && <MatterRef matter={matter} />;
     }
     case "_agenda-kind": {
       const itemType = entryType(entry);
@@ -573,24 +575,8 @@ const CollectionCell = ({ column, entry }: CollectionCellProps) => {
       return entry.type === "entity" && entry.entity.priority
         ? t(`tasks.priorityValues.${entry.entity.priority}`)
         : null;
-    case "_due-date": {
-      const date = entryDueDate(entry);
-      if (!date) {
-        return null;
-      }
-      const overdue =
-        entry.type === "entity" &&
-        entry.entity.kind === "task" &&
-        isTaskOverdue(date, entry.entity.status);
-      return (
-        <span className={cn(overdue && "text-destructive")}>
-          {format.dateTime(new Date(`${date}T00:00:00Z`), {
-            dateStyle: "medium",
-            timeZone: "UTC",
-          })}
-        </span>
-      );
-    }
+    case "_due-date":
+      return <EntityViewDueDateCell entry={entry} />;
     case "_assignee": {
       if (entry.type === "entity") {
         return (
@@ -684,7 +670,8 @@ const TableCreateTask = ({
   onChanged,
   group,
 }: TableCreateTaskProps) => {
-  if (group?.field === ENTITY_VIEW_GROUP.AUTHOR) {
+  const canCreate = usePermissions({ entity: ["create"] });
+  if (!canCreate || group?.field === ENTITY_VIEW_GROUP.AUTHOR) {
     return null;
   }
   if (

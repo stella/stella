@@ -216,7 +216,9 @@ describe("list verification route admission", () => {
     await using server = serve([
       ...routeFor({ verificationEnabled: false }),
       ...routes({
-        "/ordinary": { GET: defineEndpoint.public({}, () => "served") },
+        "/ordinary": {
+          GET: defineEndpoint.public({ effect: "read" }, () => "served"),
+        },
       }),
     ]);
     const response = await server.fetch(

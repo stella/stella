@@ -17,6 +17,7 @@ const updateClauseSlotBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Assign one clause link of a template to a named clause slot, or clear " +

@@ -3,7 +3,9 @@ import { panic } from "better-result";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { SsoProtocol } from "@stll/api-contract/sso";
 
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
+import { SSO_SETUP_KIND } from "@/features/sso/sso-setup-kinds";
+import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
+import { SSO_CONNECTION_ID_PATTERN } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 /*
  * The organization SSO setup guide's rules, without React: which steps each
@@ -101,52 +103,6 @@ export const resolveGuideStep = ({
     : steps.indexOf(SSO_GUIDE_STEP.connect);
   const wanted = (requested ?? 1) - 1;
   return Math.min(Math.max(wanted, 0), last);
-};
-
-/** Whether a step needs the saved connection to show anything. */
-export const stepNeedsConnection = (
-  kind: SsoSetupKind,
-  index: number,
-): boolean => {
-  const steps: readonly SsoGuideStep[] = SSO_GUIDE_STEPS[kind];
-  return index > steps.indexOf(SSO_GUIDE_STEP.connect);
-};
-
-/** The identity providers whose real logo stella ships. */
-export const SSO_BRAND = {
-  microsoft: "microsoft",
-  google: "google",
-  okta: "okta",
-} as const;
-export type SsoBrand = (typeof SSO_BRAND)[keyof typeof SSO_BRAND];
-
-const MICROSOFT_ISSUER_HOST =
-  /^(?:sts\.windows\.net|login\.microsoftonline\.com)$/u;
-const GOOGLE_ISSUER_HOST = /^accounts\.google\.com$/u;
-/** Okta's SAML issuer host and its OIDC org hosts (also preview and EMEA). */
-const OKTA_ISSUER_HOST = /(?:^|\.)(?:okta|oktapreview|okta-emea)\.com$/u;
-
-/**
- * The identity provider an issuer belongs to, read from the issuer's host:
- * Microsoft (`sts.windows.net`, `login.microsoftonline.com`), Google
- * (`accounts.google.com`) or Okta (`www.okta.com` for SAML, an org's
- * `*.okta.com` for OIDC). Any other issuer has no logo.
- */
-export const identifySsoBrand = (issuer: string): SsoBrand | null => {
-  const host = URL.parse(issuer)?.hostname.toLowerCase();
-  if (host === undefined) {
-    return null;
-  }
-  if (MICROSOFT_ISSUER_HOST.test(host)) {
-    return SSO_BRAND.microsoft;
-  }
-  if (GOOGLE_ISSUER_HOST.test(host)) {
-    return SSO_BRAND.google;
-  }
-  if (OKTA_ISSUER_HOST.test(host)) {
-    return SSO_BRAND.okta;
-  }
-  return null;
 };
 
 /** Random bytes in a draft id's suffix. */
@@ -249,17 +205,18 @@ export const parseSeatLimitInput = (
 };
 
 /**
- * The verified domains a new connection covers. A sole verified domain is
- * shown without a checkbox, so it is always covered, whatever was ticked
- * while other domains were listed.
+ * The verified domains a new connection covers: every one the administrator
+ * did not untick, so a domain verified while the guide is open is covered
+ * too. A sole verified domain is shown without a checkbox, so it is always
+ * covered, whatever was unticked while other domains were listed.
  */
 export const coveredSsoDomains = (
   verifiedDomains: readonly string[],
-  selected: ReadonlySet<string>,
+  excluded: ReadonlySet<string>,
 ): string[] =>
   verifiedDomains.length === 1
     ? [...verifiedDomains]
-    : verifiedDomains.filter((domain) => selected.has(domain));
+    : verifiedDomains.filter((domain) => !excluded.has(domain));
 
 /** The identity provider's SAML values a connection is saved with. */
 export type SamlIdpDetails = {
@@ -404,18 +361,6 @@ export const providerPickerView = <Generic>({
   return { generic: noMatch ? generic : genericMatches, noMatch };
 };
 
-/**
- * Whether the guide's rail marks a step done: only the connect step, once
- * the connection is saved. The other steps happen at the identity provider,
- * where stella cannot see them.
- */
-export const guideStepConfirmed = (
-  kind: SsoSetupKind,
-  index: number,
-  connected: boolean,
-): boolean =>
-  connected && SSO_GUIDE_STEPS[kind][index] === SSO_GUIDE_STEP.connect;
-
 type ProviderRef = { providerId: string; protocol: SsoProtocol };
 
 /** The provider a guide's URL names, read against the saved providers. */
@@ -500,4 +445,41 @@ export const afterGuideSave = ({
     connected: false,
   });
   return at === savedAt ? "advance" : "keepConnection";
+};
+
+/**
+ * A setup another administrator sent, pasted into the picker: their whole
+ * setup link (a provider's guide and the connection id agreed with the
+ * identity provider), or the connection id alone, which the provider chosen
+ * next carries.
+ */
+export type SetupContinuation =
+  | { type: "empty" }
+  | { type: "link"; kind: SsoSetupKind; connection: string }
+  | { type: "id"; connection: string }
+  | { type: "invalid" };
+
+const isSetupKind = (value: string): value is SsoSetupKind =>
+  Object.values<string>(SSO_SETUP_KIND).includes(value);
+
+export const parseSetupContinuation = (input: string): SetupContinuation => {
+  const text = input.trim();
+  if (text === "") {
+    return { type: "empty" };
+  }
+  if (SSO_CONNECTION_ID_PATTERN.test(text)) {
+    return { type: "id", connection: text };
+  }
+  if (!URL.canParse(text)) {
+    return { type: "invalid" };
+  }
+  const params = new URL(text).searchParams;
+  const connection = params.get("connection");
+  if (connection === null || !SSO_CONNECTION_ID_PATTERN.test(connection)) {
+    return { type: "invalid" };
+  }
+  const setup = params.get("setup");
+  return setup !== null && isSetupKind(setup)
+    ? { type: "link", kind: setup, connection }
+    : { type: "id", connection };
 };

@@ -6,6 +6,10 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import type {
+  AccountSsoIdentity,
+  AccountSsoSignInResponse,
+} from "@stll/api-contract/sso";
 import { AUTH_SOCIAL_PROVIDER_IDS } from "@stll/auth-model";
 import { Button } from "@stll/ui/button";
 import {
@@ -18,7 +22,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { KeyRoundIcon, MailIcon } from "@stll/ui/icons";
+import { KeyRoundIcon, MailIcon, SsoIcon } from "@stll/ui/icons";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@stll/ui/input-otp";
 import { ListItemMedia } from "@stll/ui/list";
 import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
@@ -32,8 +36,13 @@ import {
   GoogleIcon,
   MicrosoftIcon,
 } from "@/components/auth/sign-in-brand-marks";
+import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { linkedAccountsOptions } from "@/lib/account/queries";
+import { useFormatter } from "@/i18n/formatting-context";
+import {
+  accountSsoSignInOptions,
+  linkedAccountsOptions,
+} from "@/lib/account/queries";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
 import { authClient } from "@/lib/auth-client";
@@ -43,6 +52,7 @@ import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
+import { useSignInMethodName } from "@/routes/_protected.settings/-components/account/sign-in-method-name";
 import {
   SIGN_IN_METHODS_SECTION_ID,
   SignInMethodsGroup,
@@ -55,12 +65,15 @@ const CONFIRMATION_CODE_LENGTH = 6;
 export const SignInMethods = () => {
   const t = useTranslations();
   const { id } = useAuthenticatedUser();
+  const methodName = useSignInMethodName();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const accountsQuery = useQuery(linkedAccountsOptions(id));
   const capabilitiesQuery = useQuery(authCapabilitiesOptions);
+  const ssoQuery = useQuery(accountSsoSignInOptions(id));
   const accountsView = queryView(accountsQuery, { isEmpty: () => false });
   const capabilitiesView = queryView(capabilitiesQuery);
+  const ssoView = queryView(ssoQuery, { isEmpty: () => false });
   const [selected, setSelected] = useState<SelectedAccount | null>(null);
   const [code, setCode] = useState("");
   const [confirmation, setConfirmation] = useState<"request" | "code">(
@@ -157,43 +170,55 @@ export const SignInMethods = () => {
     accountsView.type === "items" &&
     accountsView.refetchError === undefined &&
     capabilitiesView.type === "items" &&
-    capabilitiesView.refetchError === undefined;
+    capabilitiesView.refetchError === undefined &&
+    ssoView.type === "items" &&
+    ssoView.refetchError === undefined;
 
   const loading =
-    accountsView.type === "pending" || capabilitiesView.type === "pending";
+    accountsView.type === "pending" ||
+    capabilitiesView.type === "pending" ||
+    ssoView.type === "pending";
 
   return (
     <SignInMethodsGroup>
       {/* While either read loads, the rows' placeholders hold their place.
           A failed read offers its retry on its own, whatever the other read
           is doing; neither prints a loading line. */}
-      {(readFailed(accountsView) || readFailed(capabilitiesView)) && (
+      {(readFailed(accountsView) ||
+        readFailed(capabilitiesView) ||
+        readFailed(ssoView)) && (
         <SettingsPanel>
           <QueryViewFeedback view={accountsView} />
           <QueryViewFeedback view={capabilitiesView} />
+          <QueryViewFeedback view={ssoView} />
         </SettingsPanel>
       )}
       {loading && <SignInMethodsRowsPending />}
       {dataReady && (
         <>
           {capabilitiesView.items.emailOtp && (
-            <SignInMethodTile
-              mark={<MailIcon aria-hidden="true" className="size-4" />}
-              name={t("settings.account.signInMethods.emailCode")}
-              status={t("settings.account.security.methodAlwaysAvailable")}
+            <EmailCodeTile
+              requiredOrganizations={ssoView.items.requiredOrganizations}
             />
           )}
           {accountsView.items.map((account) => {
+            const identity = ssoView.items.identities.find(
+              (entry) => entry.accountId === account.id,
+            );
+            const name = methodName(account, ssoView.items.identities);
+            if (identity !== undefined) {
+              return (
+                <SsoIdentityTile
+                  identity={identity}
+                  key={account.id}
+                  name={name}
+                />
+              );
+            }
             const provider = v.safeParse(
               socialProviderSchema,
               account.providerId,
             );
-            let name = account.providerId;
-            if (provider.success) {
-              name = socialProviderName(provider.output);
-            } else if (account.providerId === "credential") {
-              name = t("auth.password");
-            }
             let note: string | undefined;
             if (accountsView.items.length <= 1) {
               note = t("settings.account.signInMethods.lastMethod");
@@ -216,7 +241,9 @@ export const SignInMethods = () => {
                 mark={
                   provider.success ? (
                     <ProviderMark provider={provider.output} />
-                  ) : undefined
+                  ) : (
+                    <KeyRoundIcon aria-hidden="true" className="size-4" />
+                  )
                 }
                 name={name}
                 note={note}
@@ -454,6 +481,65 @@ const SignInMethodTile = ({
     {children}
   </SettingsRow>
 );
+
+/**
+ * The email code: always a fallback for the account, refused by any
+ * organization that admits only its own SSO sign-in.
+ */
+const EmailCodeTile = ({
+  requiredOrganizations,
+}: {
+  requiredOrganizations: AccountSsoSignInResponse["requiredOrganizations"];
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  return (
+    <SignInMethodTile
+      mark={<MailIcon aria-hidden="true" className="size-4" />}
+      name={t("settings.account.signInMethods.emailCode")}
+      note={
+        requiredOrganizations.length === 0
+          ? undefined
+          : t("settings.account.signInMethods.emailCodeSsoRequired", {
+              count: requiredOrganizations.length,
+              organizations: format.list(
+                requiredOrganizations.map((organization) => organization.name),
+              ),
+            })
+      }
+      status={t("settings.account.signInMethods.emailCodeFallback")}
+    />
+  );
+};
+
+/**
+ * A sign-in through an organization's SSO provider: its name and real logo
+ * (none for a provider stella ships no logo for). The organization manages
+ * it, so it offers no disconnect.
+ */
+const SsoIdentityTile = ({
+  identity,
+  name,
+}: {
+  identity: AccountSsoIdentity;
+  name: string;
+}) => {
+  const t = useTranslations();
+  return (
+    <SignInMethodTile
+      mark={
+        identity.brand === null ? (
+          <SsoIcon aria-hidden="true" className="size-4" />
+        ) : (
+          <SsoBrandMark brand={identity.brand} />
+        )
+      }
+      name={name}
+      note={t("settings.account.signInMethods.ssoManaged")}
+      status={t("common.connected")}
+    />
+  );
+};
 
 const PROVIDER_MARKS = {
   apple: undefined,

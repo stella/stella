@@ -1346,7 +1346,7 @@
         "query": {
           "type": "string",
           "maxLength": 256,
-          "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, publisher label/null, verbatim enclosing headingPath and deep link. If none, matches.warnings names the words and next query. Replaces paging; no page/full."
+          "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full."
         },
         "resume_after": {
           "type": "string",
@@ -9753,7 +9753,7 @@
       "scope": "read"
     },
     "name": "lookup_business_registry",
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. For KRS, full detail includes representation, filing mentions and recent history. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
     "inputSchema": {
       "type": "object",
       "required": ["registry", "query"],
@@ -9786,7 +9786,7 @@
         "detail": {
           "enum": ["standard", "full"],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Default: standard."
+          "description": "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard."
         }
       }
     },
@@ -9972,16 +9972,24 @@
       }
     },
     "name": "check_counterparty",
-    "description": "Screen a company or person; `check` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
     "inputSchema": {
       "type": "object",
       "required": ["check", "subject"],
       "additionalProperties": false,
       "properties": {
         "check": {
-          "enum": ["cz-insolvency", "cz-vat-reliability", "sanctions"],
+          "enum": [
+            "cz-insolvency",
+            "cz-vat-reliability",
+            "pl-vat-status",
+            "sk-vat-status",
+            "sk-tax-reliability",
+            "sk-tax-arrears",
+            "sanctions"
+          ],
           "type": "string",
-          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
+          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: supported EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
           "x-stella-agent-input": {
             "kind": "enum"
           }
@@ -10006,7 +10014,7 @@
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default) or SK; register checks cover CZ only. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default), SK or PL. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -10178,6 +10186,15 @@
               "additionalProperties": false
             }
           ]
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date",
+          "maxLength": 10,
+          "description": "Date (YYYY-MM-DD) for pl-vat-status only. Defaults to today in Poland. Use ISO YYYY-MM-DD; unambiguous localized calendar dates are normalized.",
+          "x-stella-agent-input": {
+            "kind": "date"
+          }
         }
       }
     },
@@ -10197,7 +10214,15 @@
           "type": "string"
         },
         "kind": {
-          "examples": ["cz-insolvency", "cz-vat-reliability", "sanctions"],
+          "examples": [
+            "cz-insolvency",
+            "cz-vat-reliability",
+            "pl-vat-status",
+            "sk-vat-status",
+            "sk-tax-reliability",
+            "sk-tax-arrears",
+            "sanctions"
+          ],
           "type": "string"
         },
         "source": {
@@ -10262,7 +10287,7 @@
               }
             },
             "country": {
-              "examples": ["CZ", "SK"],
+              "examples": ["CZ", "SK", "PL"],
               "type": "string"
             }
           },
@@ -10311,6 +10336,44 @@
             "publishedAccounts"
           ]
         },
+        "skTaxRecord": {
+          "type": ["object", "null"],
+          "properties": {
+            "type": {
+              "examples": ["vat", "reliability"],
+              "type": "string"
+            },
+            "registrationType": {
+              "type": "string"
+            },
+            "registeredOn": {
+              "type": ["string", "null"]
+            },
+            "payerSince": {
+              "type": ["string", "null"]
+            },
+            "grade": {
+              "type": "string"
+            }
+          },
+          "required": ["type"]
+        },
+        "vatRegistration": {
+          "type": "object",
+          "properties": {
+            "publisherRequestId": {
+              "type": "string"
+            },
+            "requestedDate": {
+              "type": "string"
+            },
+            "vatStatus": {
+              "examples": ["active", "exempt", "not-listed", "not-registered"],
+              "type": "string"
+            }
+          },
+          "required": ["publisherRequestId", "requestedDate", "vatStatus"]
+        },
         "findings": {
           "type": "array",
           "items": {
@@ -10347,11 +10410,26 @@
                 "type": ["string", "null"]
               },
               "type": {
-                "examples": ["unreliable-vat-payer", "unreliable-person"],
+                "examples": [
+                  "unreliable-vat-payer",
+                  "unreliable-person",
+                  "reliability",
+                  "vat-cancellation",
+                  "arrears"
+                ],
                 "type": "string"
               },
               "publishedOn": {
                 "type": ["string", "null"]
+              },
+              "grade": {
+                "type": "string"
+              },
+              "groundsYear": {
+                "type": ["string", "null"]
+              },
+              "amountEur": {
+                "type": "string"
               }
             }
           }
@@ -10479,6 +10557,9 @@
               "possibleMatches"
             ]
           }
+        },
+        "coverageNote": {
+          "type": "string"
         }
       },
       "required": ["status", "kind", "subject"]
@@ -10711,9 +10792,8 @@
         },
         "name": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 255,
-          "description": "Task name; required when creating"
+          "description": "Task name; use an empty string when unnamed"
         },
         "status": {
           "enum": ["open", "in_progress", "in_review", "done", "cancelled"],

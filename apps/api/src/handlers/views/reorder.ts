@@ -25,6 +25,7 @@ import { broadcastWorkspaceResourceChanges } from "@/api/lib/resource-realtime";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

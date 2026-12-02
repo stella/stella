@@ -132,6 +132,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/handlers/verify/**/*.ts",
   "apps/api/src/handlers/work-obligations/**/*.ts",
   "apps/api/src/lib/account-export/**/*.ts",
+  "apps/api/src/lib/ai-execution/**/*.ts",
   "apps/api/src/lib/ai-generation/**/*.ts",
   "apps/api/src/lib/chat/artefact-provenance.ts",
   "apps/api/src/lib/bbox/**/*.ts",
@@ -142,6 +143,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/dictation/**/*.ts",
   "apps/api/src/lib/document-review/**/*.ts",
   "apps/api/src/lib/document-translation/**/*.ts",
+  "apps/api/src/lib/document-understanding/**/*.ts",
   "apps/api/src/lib/recording-transcription/**/*.ts",
   "apps/api/src/lib/document-types/**/*.ts",
   "apps/api/src/lib/queue/**/*.ts",
@@ -222,6 +224,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/features/time-review/**/*.{ts,tsx}",
   "apps/web/src/features/time-timers/**/*.{ts,tsx}",
   "apps/web/src/features/workspaces/**/*.{ts,tsx}",
+  "apps/web/src/lib/ai-execution/**/*.{ts,tsx}",
   "apps/web/src/lib/capabilities/**/*.{ts,tsx}",
   "apps/web/src/lib/deepl/**/*.{ts,tsx}",
   "apps/web/src/lib/drag-and-drop/**/*.{ts,tsx}",
@@ -312,6 +315,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   // route, a hidden feature) into sanitized answers at its error boundary.
   "apps/api/src/http/**/*.ts",
   "apps/api/src/lib/observability/request-lifecycle.ts",
+  // Publisher slots preserve their Promise rejection contract for the configured
+  // gate, including typed store failures and the caller's abort reason.
+  "apps/api/src/lib/rate-limit/publisher-request-gate.ts",
   // A rate-limit stage refunds its charges when a later stage throws.
   "apps/api/src/lib/rate-limit/rate-limit.ts",
   "apps/api/src/lib/auth/feature-access/route.ts",
@@ -376,6 +382,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/style-set-package-cleanup-queue.ts",
   "apps/api/src/lib/email/inbound/upload-queue.ts",
   "apps/api/src/lib/tanstack-ai-generate.ts",
+  // Answers with tanstack-ai-generate's rejection contract, from the member's
+  // computer or the cloud, so its callers handle both alike.
+  "apps/api/src/lib/ai-execution/customer-completion.ts",
   // All model engines consume this dispatch proof through a signal or rejection.
   "apps/api/src/lib/rate-limit/model-dispatch-admission.ts",
   // Credential SDKs accept a typed rejection when issuance is unavailable.

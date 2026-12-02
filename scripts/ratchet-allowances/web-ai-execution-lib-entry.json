@@ -1,0 +1,5 @@
+{
+  "metric": "web-lib-top-level-entries",
+  "delta": 1,
+  "reason": "ai-execution holds how the web names where an AI action ran, beside the API's ai-execution owner."
+}

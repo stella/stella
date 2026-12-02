@@ -186,6 +186,7 @@ export const createUploadRunOutput = (
 ) =>
   createSafeTokenHandler(
     {
+      effect: "write",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       contentDelivery: {

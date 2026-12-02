@@ -91,6 +91,7 @@ export const deleteRateEntryInTx = async ({
 
 const deleteRateEntry = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Delete one person, role, or table-default rate line (hourly rate and effective dates) from " +

@@ -317,6 +317,7 @@ const readHuBhgy: EvidenceReader = async (fixture) => {
           preloadFonts: false,
         }),
         listedCaseNumber: path.basename(fixture),
+        listedDecisionYear: undefined,
         court: "Kúria",
         sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok",
         documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/",

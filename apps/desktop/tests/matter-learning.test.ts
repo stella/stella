@@ -9,6 +9,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import { timedSegments } from "../src/activity/activity-logic";
 import { matchDay } from "../src/activity/day-review-logic";
+import detailScrub from "../src/activity/detail-scrub.json" with { type: "json" };
 import {
   acceptProposal,
   CORRECTION_FACTOR,
@@ -18,8 +19,9 @@ import {
   evidenceTokens,
   learn,
   LEARNED_HALF_LIFE_MS,
-  matchingRule,
+  matchTokens,
   type MatterLearning,
+  prepareMatterRuleMatcher,
   ruleProposals,
   type SegmentEvidence,
   suggestedMatterIds,
@@ -51,11 +53,13 @@ const document = (documentPath: string): SegmentEvidence => ({
   app: "Word",
   title: null,
   documentPath,
+  browserHost: null,
 });
 const windowTitle = (title: string): SegmentEvidence => ({
   app: "Outlook",
   title,
   documentPath: null,
+  browserHost: null,
 });
 
 const at = (seconds: number) =>
@@ -78,6 +82,53 @@ const segment = ({
   windowTitle: title,
   document: path,
   matterId,
+});
+
+describe("site matter rules", () => {
+  test("confirmed sites propose rules for exact hosts and subdomains", () => {
+    const evidence = {
+      ...windowTitle("Sign in"),
+      browserHost: "xn--bcher-kva.invalid",
+    };
+    const confirmation = {
+      evidence: [evidence],
+      matterId: "a",
+      suggestedMatterId: null,
+      nowMs: NOW_MS,
+    };
+    const trained = learn(
+      learn(EMPTY_MATTER_LEARNING, confirmation),
+      confirmation,
+    );
+    const [proposal] = ruleProposals(trained);
+    if (proposal === undefined) {
+      throw new Error("Two confirmations should propose a site rule");
+    }
+    const { rules } = acceptProposal(trained, proposal, "rule");
+    for (const browserHost of [
+      "xn--bcher-kva.invalid",
+      "portal.xn--bcher-kva.invalid",
+    ]) {
+      expect(
+        prepareMatterRuleMatcher(
+          rules,
+          () => true,
+        )({ ...evidence, browserHost }),
+      ).toMatchObject({ type: "matched", rule: { matterId: "a" } });
+    }
+    for (const browserHost of [
+      "other-xn--bcher-kva.invalid",
+      "xn--bcher-kva.invalid.other",
+      null,
+    ]) {
+      expect(
+        prepareMatterRuleMatcher(
+          rules,
+          () => true,
+        )({ ...evidence, browserHost }),
+      ).toEqual({ type: "none" });
+    }
+  });
 });
 
 describe("learned weights", () => {
@@ -205,6 +256,32 @@ describe("learned weights", () => {
     });
     expect(withoutDetails.segments.at(0)?.matter).toBeNull();
   });
+
+  test("what stands for a scrubbed account number is never learned as a word", () => {
+    const [placeholderWord] = matchTokens(detailScrub.placeholder);
+    // The placeholder is long enough to be learned but for the stopword.
+    expect(placeholderWord?.length).toBeGreaterThanOrEqual(3);
+    const evidence = [
+      windowTitle(`Platba ${detailScrub.placeholder} Dvořáková`),
+      document(`/Spisy/Dvořáková/Výpis ${detailScrub.placeholder}.pdf`),
+    ];
+    expect(evidenceTokens(evidence)).toEqual([
+      "platba",
+      "dvořáková",
+      "spisy",
+      "výpis",
+      "pdf",
+    ]);
+    const learning = learn(EMPTY_MATTER_LEARNING, {
+      evidence,
+      matterId: "lease",
+      suggestedMatterId: null,
+      nowMs: NOW_MS,
+    });
+    expect(learning.learned.map(({ token }) => token)).not.toContain(
+      placeholderWord,
+    );
+  });
 });
 
 describe("member rules", () => {
@@ -216,20 +293,18 @@ describe("member rules", () => {
       value: "C:\\Matters\\2024-017\\",
       matterId: "lease",
     } as const;
-    const isOpen = () => true;
-    expect(
-      matchingRule(
-        [rule],
-        document("c:/matters/2024-017/Draft v3.docx"),
-        isOpen,
-      ),
-    ).toBe(rule);
-    expect(
-      matchingRule([rule], document("C:/Matters/2024-018/Draft.docx"), isOpen),
-    ).toBeNull();
-    expect(
-      matchingRule([rule], document("C:/Matters/2024-017/x.docx"), () => false),
-    ).toBeNull();
+    const match = prepareMatterRuleMatcher([rule], () => true);
+    expect(match(document("c:/matters/2024-017/Draft v3.docx"))).toEqual({
+      type: "matched",
+      rule,
+    });
+    expect(match(document("C:/Matters/2024-018/Draft.docx"))).toEqual({
+      type: "none",
+    });
+    const matchClosed = prepareMatterRuleMatcher([rule], () => false);
+    expect(matchClosed(document("C:/Matters/2024-017/x.docx"))).toEqual({
+      type: "none",
+    });
   });
 
   test("the second confirmation of the same evidence proposes a rule; declining it stops the proposal", () => {
@@ -420,6 +495,7 @@ describe("member rules", () => {
                 app: timed.appName,
                 title: timed.windowTitle,
                 documentPath: timed.document,
+                browserHost: null,
               })),
               learning,
               nowMs: NOW_MS,

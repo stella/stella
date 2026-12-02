@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
-import { AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE } from "@stll/auth-model";
+import {
+  AUTH_EMAIL_CODE_LENGTH,
+  AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE,
+} from "@stll/auth-model";
 import { compareCodeUnit } from "@stll/collation";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
@@ -27,6 +30,7 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
   const { getBetterAuthOAuthResources } =
     await import("@/api/lib/oauth-resource-policy");
   const { getAuthEndpointUrl } = await import("@/api/lib/auth/auth-paths");
+  const { hashStoredCode } = await import("@/api/lib/auth/email-otp-storage");
   const { REVIEW_ACCOUNT_REFUSAL_MESSAGE } =
     await import("@/api/lib/auth/review-account-policy");
   const { MCP_DEFAULT_RESOURCE_SCOPES } = await import("@stll/api-contract");
@@ -161,10 +165,10 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
     expect(await codeRequest.json()).toMatchObject({
       code: AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE,
     });
-    const otp = "482916";
+    const otp = "4".repeat(AUTH_EMAIL_CODE_LENGTH);
     await context.internalAdapter.createVerificationValue({
       identifier: `sign-in-otp-${email}`,
-      value: `${otp}:0`,
+      value: `${hashStoredCode(otp)}:0`,
       expiresAt: new Date(Date.now() + 5 * 60 * 1000),
     });
     for (const { path, status, body } of httpCreationPaths) {

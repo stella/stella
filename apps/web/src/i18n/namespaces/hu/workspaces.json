@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Nekem kiosztva"
     },
-    "openMatter": "Ügy megnyitása",
     "origin": {
       "manual": "Kolléga",
       "model": "AI",
@@ -287,9 +286,7 @@
     "snoozeTomorrow": "Holnapig",
     "snoozedUntil": "Elhalasztva eddig: {date}",
     "suggestion": {
-      "assign": "Hozzárendelés",
-      "createDeadline": "Határidő létrehozása",
-      "createTask": "Feladat létrehozása"
+      "assign": "Hozzárendelés"
     },
     "verdict": {
       "safe": "Biztonságos"
@@ -428,6 +425,7 @@
     "linkedEntities": "Kapcsolt elemek",
     "myTasksTitle": "Feladataim",
     "myWorkTitle": "Saját munkám",
+    "newDeadline": "Új határidő",
     "newTask": "Új feladat",
     "noActivity": "Még nincs tevékenység",
     "noAssignees": "Nincsenek közreműködők",
@@ -438,6 +436,7 @@
     "notFound": "A feladat nem található",
     "openWorkflowRun": "Munkafolyamat futtatásának megnyitása",
     "overdue": "Lejárt",
+    "overdueDueDate": "<status>Lejárt</status> · {date}",
     "owner": "Kezeli",
     "priority": "Prioritás",
     "priorityValues": {
@@ -903,7 +902,6 @@
       "removeMemberConfirm": "Eltávolítja ezt a tagot az ügyből?",
       "selectMemberToAdd": "Válassza ki a hozzáadni kívánt tagot."
     },
-    "newDocument": "Új dokumentum",
     "newFolder": "Új mappa",
     "noDocuments": "Még nincsenek dokumentumok",
     "noGrouping": "Ne csoportosítson",
@@ -1311,7 +1309,8 @@
         "locked": "Zárolva",
         "unlock": "Cella feloldása"
       },
-      "portraitDescription": "A táblázatok mobilon szélesebb nézetet igényelnek. Fordítsa oldalra az eszközt a folytatáshoz.",
+      "portraitDescription": "Fordítsa oldalra az eszközt a teljes táblázathoz, vagy jelenítse meg itt így is.",
+      "portraitReveal": "Megjelenítés így is",
       "portraitTitle": "Fordítsa fekvő módba",
       "tightContent": "Kompakt",
       "wrapContent": "Szöveg tördelése"
@@ -1323,6 +1322,7 @@
     "uploadDocuments": "Dokumentumok feltöltése",
     "views": {
       "addAdvancedFilter": "Speciális szűrő hozzáadása",
+      "addView": "Nézet hozzáadása",
       "advancedFilterCount": "{count, plural, =0 {bármelyik} one {# szabály} other {# szabály}}",
       "aiGenerated": "AI által generált",
       "calendar": {
@@ -1424,7 +1424,10 @@
         "week": "Hét"
       },
       "useTemplate": "Előbeállítás használata…",
-      "viewSettings": "Nézetbeállítások"
+      "viewSettings": "Nézetbeállítások",
+      "viewSettingsFiltersActive": "Nézetbeállítások, a szűrők aktívak",
+      "viewSettingsFiltersAndSortActive": "Nézetbeállítások, a szűrők és a rendezés aktívak",
+      "viewSettingsSortActive": "Nézetbeállítások, a rendezés aktív"
     },
     "visibility": {
       "adminsAndAssigned": "Adminisztrátorok és hozzárendeltek",

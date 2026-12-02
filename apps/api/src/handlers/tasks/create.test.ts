@@ -1,8 +1,10 @@
 import { Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
+import * as v from "valibot";
 
 import { member } from "@/api/db/auth-schema";
 import {
+  entities,
   entityVersions,
   taskAssignees,
   workObligations,
@@ -254,8 +256,9 @@ describe("createTaskHandler validation", () => {
     }
   });
 
-  test("assigns legacy task creation to its workspace-member creator", async () => {
+  test("stores an unnamed task and assigns its workspace-member creator", async () => {
     const assigneeRows: Record<string, unknown>[] = [];
+    const storedNames: unknown[] = [];
     const { safeDb } = createScopedDbMock({
       execute: async () => [{ id: workspaceId }],
       $count: async () => 0,
@@ -275,6 +278,9 @@ describe("createTaskHandler validation", () => {
         ) => {
           if (table === taskAssignees) {
             assigneeRows.push(...(Array.isArray(values) ? values : [values]));
+          }
+          if (table === entities && !Array.isArray(values)) {
+            storedNames.push(values["name"]);
           }
           return table === entityVersions
             ? entityVersionInsertResult(values)
@@ -301,7 +307,10 @@ describe("createTaskHandler validation", () => {
         workspaceId,
         userId,
         recordAuditEvent: async () => {},
-        body: { name: "Prepare filing" },
+        body: v.parse(
+          createTaskForFeatures(TASK_FEATURES_DISABLED).config.body,
+          { name: "" },
+        ),
         features: TASK_FEATURES_DISABLED,
         fileNotifications: (rows) => {
           filed.push(...rows);
@@ -310,6 +319,7 @@ describe("createTaskHandler validation", () => {
     );
 
     expect(Result.isOk(result)).toBe(true);
+    expect(storedNames).toEqual([""]);
     expect(assigneeRows).toEqual([
       expect.objectContaining({ userId, role: "assignee" }),
     ]);

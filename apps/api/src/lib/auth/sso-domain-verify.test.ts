@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { SSO_DOMAIN_TXT_VALUE_PREFIX } from "@stll/api-contract/sso";
-
 import {
   domainTxtInstruction,
-  verifyDomainTxtRecord,
-} from "@/api/lib/auth/sso-domain-verify";
+  SSO_DOMAIN_TXT_VALUE_PREFIX,
+} from "@stll/api-contract/sso";
+
+import { verifyDomainTxtRecord } from "@/api/lib/auth/sso-domain-verify";
 
 describe("verifyDomainTxtRecord", () => {
   test("verifies when _stella-verification.<domain> holds the expected TXT token", async () => {

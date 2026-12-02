@@ -1,0 +1,328 @@
+import { useId, useState } from "react";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
+
+import { localeInputText } from "@stll/money";
+import { Button } from "@stll/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogFormState,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+} from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
+import { Input } from "@stll/ui/input";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@stll/ui/select";
+
+import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import {
+  MEDIUM_DATE,
+  plainDateEpoch,
+} from "@/components/billing/format-plain-date";
+import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
+import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
+
+import {
+  type AdvanceDeductionChoice,
+  type AdvanceDeductionInput,
+  advanceDeductionsOf,
+  type CurrentDeduction,
+  deductChoiceFor,
+  type DeductionAmountProblem,
+  deductionChoicesChanged,
+  initialDeductionChoices,
+} from "./advance-deduction-dialog.logic";
+
+type ListedAdvance = {
+  id: string;
+  invoiceNumber: string | null;
+  invoiceDate: string;
+  paidAmount: number;
+  deductedAmount: number;
+  deductibleAmount: number;
+};
+
+type DeductingInvoice = {
+  id: string;
+  currency: string;
+  advanceDeductions: readonly CurrentDeduction[];
+};
+
+const CHOICE_LABELS = {
+  deduct: "billing.invoices.deduction.deduct",
+  skip: "billing.invoices.deduction.skip",
+} as const satisfies Record<AdvanceDeductionChoice["type"], TranslationKey>;
+
+const PROBLEM_LABELS = {
+  invalid_format: "billing.invalidNumberFormat",
+  not_positive: "billing.amountMustBePositive",
+  more_than_deductible: "billing.invoices.deduction.amountTooHigh",
+} as const satisfies Record<DeductionAmountProblem, TranslationKey>;
+
+type AdvanceDeductionDialogProps = {
+  invoice: DeductingInvoice;
+  /** The paid advances the read lists as deductible on this draft. */
+  advances: readonly ListedAdvance[];
+  workspaceId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+/**
+ * Sets the paid advances a draft final invoice deducts. The update replaces
+ * the whole set, so leaving every advance out removes the deductions.
+ */
+export const AdvanceDeductionDialog = ({
+  open,
+  onOpenChange,
+  ...props
+}: AdvanceDeductionDialogProps) => (
+  <Dialog onOpenChange={onOpenChange} open={open}>
+    <DialogPopup className="max-w-lg">
+      {open && (
+        <AdvanceDeductionForm {...props} onClose={() => onOpenChange(false)} />
+      )}
+    </DialogPopup>
+  </Dialog>
+);
+
+const AdvanceDeductionForm = ({
+  invoice,
+  advances,
+  workspaceId,
+  onClose,
+}: Omit<AdvanceDeductionDialogProps, "open" | "onOpenChange"> & {
+  onClose: () => void;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const locale = useFormattingLocale();
+  const isMounted = useIsMounted();
+  const queryClient = useQueryClient();
+  const labelIds = useId();
+  const choiceLabelId = `${labelIds}-choice`;
+  const amountLabelId = `${labelIds}-amount`;
+  const [initial] = useState(() =>
+    initialDeductionChoices({
+      advances,
+      current: invoice.advanceDeductions,
+      currency: invoice.currency,
+      locale,
+    }),
+  );
+  const [choices, setChoices] = useState(initial);
+  const result = advanceDeductionsOf({
+    advances,
+    choices,
+    currency: invoice.currency,
+    locale,
+  });
+  const choose = (advanceId: string, choice: AdvanceDeductionChoice) =>
+    setChoices((current) => new Map(current).set(advanceId, choice));
+  const money = (amount: number) =>
+    formatCurrencyAmount(amount, invoice.currency);
+
+  const saveDeductions = resourceMutation({
+    mutation: "deductInvoiceAdvances",
+    queryClient,
+    mutationFn: async (variables: {
+      workspaceId: string;
+      deductions: readonly AdvanceDeductionInput[];
+    }) =>
+      await invokeCapability("invoices.update", async (request) =>
+        unwrapApiResponse(
+          await api
+            .invoices({
+              workspaceId: toSafeId<"workspace">(variables.workspaceId),
+            })({
+              invoiceId: toSafeId<"invoice">(invoice.id),
+            })
+            .patch(
+              {
+                advanceDeductions: variables.deductions.map((deduction) => ({
+                  advanceInvoiceId: toSafeId<"invoice">(
+                    deduction.advanceInvoiceId,
+                  ),
+                  amount: deduction.amount,
+                })),
+              },
+              request,
+            ),
+        ),
+      ),
+  });
+  const save = useMutation({
+    mutationFn: saveDeductions,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: invoicesKeys.all(workspaceId),
+      });
+      // A dialog dismissed while the deductions saved leaves the page as it is.
+      if (isMounted()) {
+        onClose();
+      }
+    },
+    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
+  });
+
+  return (
+    <>
+      <DialogFormState
+        dirty={deductionChoicesChanged(initial, choices)}
+        onDiscard={() => setChoices(initial)}
+      />
+      <DialogHeader>
+        <DialogTitle>{t("billing.invoices.deduction.title")}</DialogTitle>
+        <DialogDescription>
+          {t("billing.invoices.deduction.description", {
+            currency: invoice.currency,
+          })}
+        </DialogDescription>
+      </DialogHeader>
+      <span className="sr-only" id={choiceLabelId}>
+        {t("billing.invoices.deduction.deductAdvance")}
+      </span>
+      <span className="sr-only" id={amountLabelId}>
+        {t("billing.amount")} ({invoice.currency})
+      </span>
+      {advances.length === 0 ? (
+        <p className="text-muted-foreground mx-6 mb-6 text-sm">
+          {t("billing.invoices.deduction.none")}
+        </p>
+      ) : (
+        <ul className="mx-6 mb-6 flex flex-col divide-y rounded-lg border">
+          {advances.map((advance) => {
+            const numberId = `${labelIds}-${advance.id}`;
+            const choice = choices.get(advance.id) ?? { type: "skip" };
+            const problem =
+              result.type === "invalid" &&
+              result.advanceInvoiceId === advance.id
+                ? result.problem
+                : null;
+            return (
+              <li className="flex flex-col gap-2 px-3 py-2" key={advance.id}>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium" id={numberId}>
+                    {advance.invoiceNumber ??
+                      t("billing.invoices.statuses.draft")}
+                  </span>
+                  <span className="text-muted-foreground text-xs tabular-nums">
+                    {t("billing.invoices.deduction.advanceMeta", {
+                      date: format.dateTime(
+                        plainDateEpoch(advance.invoiceDate),
+                        MEDIUM_DATE,
+                      ),
+                      paid: money(advance.paidAmount),
+                      deducted: money(advance.deductedAmount),
+                    })}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    onValueChange={(selected) => {
+                      if (selected === "deduct") {
+                        choose(
+                          advance.id,
+                          deductChoiceFor({
+                            advance,
+                            currency: invoice.currency,
+                            locale,
+                          }),
+                        );
+                      } else if (selected === "skip") {
+                        choose(advance.id, { type: "skip" });
+                      }
+                    }}
+                    value={choice.type}
+                  >
+                    <SelectTrigger
+                      aria-labelledby={[choiceLabelId, numberId].join(" ")}
+                      size="sm"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value="deduct">
+                        {t(CHOICE_LABELS.deduct)}
+                      </SelectItem>
+                      <SelectItem value="skip">
+                        {t(CHOICE_LABELS.skip)}
+                      </SelectItem>
+                    </SelectPopup>
+                  </Select>
+                  {choice.type === "deduct" && (
+                    <Input
+                      aria-invalid={problem !== null}
+                      aria-labelledby={[amountLabelId, numberId].join(" ")}
+                      className="w-32"
+                      dir="ltr"
+                      inputMode="decimal"
+                      onChange={(event) =>
+                        choose(advance.id, {
+                          type: "deduct",
+                          input: localeInputText(event.currentTarget),
+                        })
+                      }
+                      value={choice.input}
+                    />
+                  )}
+                </div>
+                {problem !== null && (
+                  <p className="text-destructive text-xs">
+                    {t(PROBLEM_LABELS[problem], {
+                      amount: money(advance.deductibleAmount),
+                    })}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <DialogFooter>
+        <Button onClick={onClose} size="sm" variant="ghost">
+          {t("common.cancel")}
+        </Button>
+        <Button
+          disabled={result.type !== "ok" || save.isPending}
+          disabledReason={
+            save.isPending || result.type === "ok"
+              ? t("common.loading")
+              : t(PROBLEM_LABELS[result.problem], {
+                  amount: money(
+                    advances.find(
+                      (advance) => advance.id === result.advanceInvoiceId,
+                    )?.deductibleAmount ?? 0,
+                  ),
+                })
+          }
+          onClick={() => {
+            if (result.type === "ok") {
+              save.mutate({ workspaceId, deductions: result.deductions });
+            }
+          }}
+          size="sm"
+        >
+          {t("billing.invoices.deduction.save")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+};

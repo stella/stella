@@ -34,12 +34,15 @@ const OTHER_MATTER_ID = "00000000-0000-4000-8000-000000000002";
 const TARGET = { matterId: MATTER_ID, durationMinutes: 30 };
 
 const segment = (
-  fields: Partial<Pick<MatchedSegment, "document" | "windowTitle">>,
+  fields: Partial<
+    Pick<MatchedSegment, "document" | "windowTitle" | "browserHost">
+  >,
 ): MatchedSegment => ({
   appIdentifier: "com.example.editor",
   appName: "Example Editor",
   document: null,
   windowTitle: null,
+  browserHost: null,
   matterId: MATTER_ID,
   call: false,
   startMs: 0,
@@ -94,6 +97,46 @@ describe("a card's drafting request", () => {
       documentNames: ["Lease v3.docx"],
       windowTitles: ["Re: break clause"],
     });
+  });
+
+  test("sends a site's host as evidence only with details enabled", () => {
+    const build = (captureDetails: boolean) =>
+      cardDraftEntry({
+        suggestion: {
+          ...suggestion,
+          segments: [segment({ browserHost: "registry.invalid" })],
+        },
+        matterId: MATTER_ID,
+        date: "2026-11-01",
+        timezone: "Europe/Prague",
+        captureDetails,
+      });
+    const withHost = build(true);
+    expect(withHost.evidence?.browserHosts).toEqual(["registry.invalid"]);
+    expect(build(false).evidence).toBeUndefined();
+    for (const host of [
+      "registry.invalid/path",
+      "registry.invalid:443",
+      "https://registry.invalid",
+      "user@registry.invalid",
+      "registry.invalid?q=1",
+      "registry.invalid#item",
+    ]) {
+      expect(
+        v.safeParse(desktopBillingDraftRequestSchema, {
+          entries: [
+            {
+              ...withHost,
+              evidence: {
+                documentNames: [],
+                windowTitles: [],
+                browserHosts: [host],
+              },
+            },
+          ],
+        }).success,
+      ).toBe(false);
+    }
   });
 
   test("holds the server's request contract", () => {

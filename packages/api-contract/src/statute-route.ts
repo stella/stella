@@ -41,7 +41,8 @@ const ID_ROUTE_PARAM_FALLBACK_PREFIX = "statute";
 /**
  * ELIs end in `/<collection>/<year>/<number>` (`/eli/cz/sb/2012/89`), the
  * same tail the act-number lookup matches on. That triple is the citation a
- * lawyer reads the act by, and it identifies the Work within a jurisdiction.
+ * lawyer reads the act by. Transactional address ownership distinguishes
+ * Works whose full ELI or source differs despite the same citation tail.
  */
 const ELI_CITATION_REGEX = /\/([a-z0-9]{1,32})\/(\d{4})\/(\d{1,6})$/u;
 const NON_ASCII_ALPHANUMERIC = /[^a-z0-9]/gu;
@@ -125,9 +126,9 @@ type CreateStatuteSlugOptions = {
  * act in the global namespace under a segment the resolver cannot make
  * unique.
  *
- * Pure in its inputs and stable across consolidations: every Expression of a
- * Work shares the ELI and, in practice, the title, so all of them derive the
- * same slug and the version routes hang off one segment.
+ * The initial candidate for a Work's address. Ingestion retains stored
+ * addresses and reuses a Work's existing slug for later Expressions, even
+ * when the title changes. This candidate is used only without an address.
  */
 export const createStatuteSlug = ({
   eli,
@@ -138,10 +139,8 @@ export const createStatuteSlug = ({
     return null;
   }
 
-  // Every Expression of a Work shares one slug, minted from the title when
-  // each Expression is written, so the fold must not change under existing
-  // Works: a letter NFKD cannot strip (`ł`, `ß`, `ø`) stays a separator, as
-  // it was when their earlier Expressions were written.
+  // Keep the fold used by existing candidates: a letter NFKD cannot strip
+  // (`ł`, `ß`, `ø`) stays a separator, as it was for earlier addresses.
   const name = slugify(
     stripDiacriticsForSlug(title.replace(TITLE_CITATION_PREFIX_REGEX, ""))
       .toLowerCase()

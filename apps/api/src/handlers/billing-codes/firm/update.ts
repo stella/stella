@@ -12,6 +12,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Change one firm-wide billing code's code string, label, sort order, or " +

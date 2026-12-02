@@ -42,6 +42,7 @@ export const decisionSampleForPrompt = ({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "properties.suggest-prompt" },
   description:

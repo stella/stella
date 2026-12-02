@@ -1,5 +1,87 @@
 # @stll/ui
 
+## 0.102.0
+
+### Minor Changes
+
+- [#10028](https://github.com/stella/stella/pull/10028) [`4c073a3`](https://github.com/stella/stella/commit/4c073a38c885544d116c3cfa1ed8d048117001db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A toast's action now runs once and closes its toast, with focus moving on as it does when the toast is dismissed. A toast that reports a running job can keep itself open with `action.resultReportedInToast`, and the caller writes the action's result into the same toast. Toast options no longer take `actionProps`: pass `action: { label, onClick }`, or `action: undefined` to clear one.
+
+## 0.101.0
+
+### Minor Changes
+
+- [#10019](https://github.com/stella/stella/pull/10019) [`09bac4c`](https://github.com/stella/stella/commit/09bac4ca89d724d2c741d34321b3b5ac5e1a2902) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Form` takes `layout="sections"` for a form around a dialog's or sheet's header, panel and footer (no space between them, and the body shrinks so it scrolls), and `layout="inline"` wraps onto the next line when the width runs out. `Field` takes the `layout` (`stack`, `inline`) and `density` (`default`, `snug`) that `FieldFace` already had, from the same classes, and `FormFace` in `@stll/ui/control-face` draws a pending form's box from the form's own classes. `className` on `Form` and `Field` is a string that only places them. `formVariants` is no longer exported from `@stll/ui`, `@stll/ui/form` or `@stll/ui/components/form`.
+
+## 0.100.1
+
+### Patch Changes
+
+- [#10016](https://github.com/stella/stella/pull/10016) [`e1d646f`](https://github.com/stella/stella/commit/e1d646fa539801bca533b752dcdc12516e8bb8b6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the landing shell's stacked column within its container when a card holds text that does not wrap.
+
+## 0.100.0
+
+### Minor Changes
+
+- [#10005](https://github.com/stella/stella/pull/10005) [`759879c`](https://github.com/stella/stella/commit/759879c7f3eb2ec3e6f69ca00ccc629947914069) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `SsoIcon`, `SharedWithOrganizationIcon`, `BusinessRegistryIcon`, `SecurityIcon`, `AnonymizationIcon` and `HideIcon` to `@stll/ui/icons`. `@stll/ui/icons` no longer exports `Building2Icon`, `ShieldIcon` or `EyeOffIcon`: import the entry that names the meaning instead. The secret input's hide toggle draws `HideIcon`. A copy button's labels now sit at the inline start of their shared cell, so the copied label stays beside its check. The contacts feature preview draws the company building glyph.
+
+## 0.99.0
+
+### Minor Changes
+
+- [#9958](https://github.com/stella/stella/pull/9958) [`f22e2ae`](https://github.com/stella/stella/commit/f22e2aed49bd883e1bad88a7b9e90cbfffcc1529) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Share toolbar chip styling across filter, select and sort controls. Keep the add-view control next to the last visible view tab while reserving space for it when the strip overflows.
+
+- [#9962](https://github.com/stella/stella/pull/9962) [`01c7b7d`](https://github.com/stella/stella/commit/01c7b7d9fdb8662d5171e682b90c535c9d3f4c68) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show matters as accessible letter tiles on web and native. Pass the matter name alongside its ID and colour when rendering a specific matter with `MatterIcon`.
+
+### Patch Changes
+
+- [#9991](https://github.com/stella/stella/pull/9991) [`6119d04`](https://github.com/stella/stella/commit/6119d043a07862e068e3dc10d90b07a25c4aabbb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let a text field's typing surface stretch across its control instead of taking a percentage height, so the text stays centred when the control grows to its coarse-pointer height. A `size="sm"` `SearchField` keeps its compact height on narrow screens, so it sits in a toolbar row beside `xs` buttons; the default size still grows to 44px there.
+
+## 0.98.0
+
+### Minor Changes
+
+- [#9983](https://github.com/stella/stella/pull/9983) [`2484058`](https://github.com/stella/stella/commit/2484058feb6395d3f318149de5abf91efa5fb047) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `@stll/ui/orientation-gate`: `OrientationGate` asks a phone held upright to turn sideways, centred in the area it fills, with an animated rotate hint (still under reduced motion) and a button that shows the content upright anyway; `@stll/ui/orientation-gate-face` draws the same prompt for a loading view. `ViewToolbarChrome` fades an edge its controls continue past. The view switcher's tab labels, tab actions, overflow menu and add control sit on the row's centre line with the toolbar controls beside them.
+
+- [#9985](https://github.com/stella/stella/pull/9985) [`eaf2412`](https://github.com/stella/stella/commit/eaf2412306f9be0131e74e4ba2bca976da9351bd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - On a coarse pointer, `SplitButton`'s chevron keeps the 44px touch height in a 24px column, and an icon-only primary half keeps its glyph beside the chevron. `ScrollArea` with `axis="vertical"` now locks the horizontal axis over the primitive's inline overflow style.
+
+## 0.97.0
+
+### Minor Changes
+
+- [#9960](https://github.com/stella/stella/pull/9960) [`b6d8c20`](https://github.com/stella/stella/commit/b6d8c204f15953cd2bd3608cd537a376bc7e099e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Support empty task names in the task command and render unnamed tasks with a localized label in the shared UI.
+
+## 0.96.0
+
+### Minor Changes
+
+- [#9959](https://github.com/stella/stella/pull/9959) [`8860e10`](https://github.com/stella/stella/commit/8860e1070f98cbeebc61f1874e7691c7a6658212) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep kanban cells neutral at rest, use a compact add-card button, and show lane column counts when the cards are collapsed. Pass `uncategorizedLabel` to `buildKanbanBoardMatrix` as a function of the grouping property ID.
+
+### Patch Changes
+
+- [#9980](https://github.com/stella/stella/pull/9980) [`bc62905`](https://github.com/stella/stella/commit/bc6290522e4a7da6a56d5d8a6adf4681a7a8e798) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep empty kanban cells without an add action transparent at rest while preserving their drop area and drag-over feedback.
+
+## 0.95.0
+
+### Minor Changes
+
+- [#9939](https://github.com/stella/stella/pull/9939) [`83ddfa0`](https://github.com/stella/stella/commit/83ddfa02f137a1851f0180821ae0a9d112a4ec6c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ChoiceFace` draws one row of a list of choices as `Label`'s `choice` variant does, for a pending list whose options wait on data.
+
+## 0.94.0
+
+### Minor Changes
+
+- [#9870](https://github.com/stella/stella/pull/9870) [`b29734c`](https://github.com/stella/stella/commit/b29734c175cbeb8023585d1899df5ee06184f75d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ListItem` takes `layout="wrap"` for a row with several actions: when the text and the actions do not fit side by side, the actions move under the text and wrap among themselves.
+
+### Patch Changes
+
+- [#9934](https://github.com/stella/stella/pull/9934) [`e443f07`](https://github.com/stella/stella/commit/e443f07f19341a79c9bc1a472498657ccae886b2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Textarea` with `maxRows` now also keeps the lines its placeholder is written on as its minimum height (never more than `maxRows`), so a placeholder with more lines than `rows` stays inside the field.
+
+## 0.93.1
+
+### Patch Changes
+
+- [#9663](https://github.com/stella/stella/pull/9663) [`ccec094`](https://github.com/stella/stella/commit/ccec094af05d5e333ec7b6badbb7b988c0564562) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Textarea` with `maxRows` now keeps `rows` lines as its minimum height (never more than `maxRows`), so an empty field that grows with its content shows its whole placeholder.
+
 ## 0.93.0
 
 ### Minor Changes

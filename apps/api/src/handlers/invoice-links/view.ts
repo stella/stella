@@ -30,6 +30,7 @@ import type { admitInvoiceLinkToken } from "@/api/lib/rate-limit/invoice-link-ad
 import type { TokenScopedDatabase } from "@/api/lib/root-scoped-db";
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   contentDelivery: {

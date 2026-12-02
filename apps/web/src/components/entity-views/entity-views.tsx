@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   useInfiniteQuery,
@@ -13,14 +13,9 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { PencilIcon, PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@stll/ui/select";
-import { ViewChromeBar, ViewToolbarChrome } from "@stll/ui/view-toolbar";
+import { Select, SelectItem, SelectPopup, SelectValue } from "@stll/ui/select";
+import { useIsMobile } from "@stll/ui/use-mobile";
+import { ViewChromeBar, ViewToolbarSelectTrigger } from "@stll/ui/view-toolbar";
 import { SortChips } from "@stll/workspace-ui/sorts";
 import { WorkspaceViewSwitcher } from "@stll/workspace-ui/view-switcher";
 
@@ -29,6 +24,7 @@ import { sortDirectionLabels } from "@/components/workspaces/properties/sort-pro
 import {
   GroupByControl,
   KanbanGroupingSettings,
+  KanbanGroupingSettingsFields,
 } from "@/components/workspaces/view-grouping-controls";
 import { FilterChips } from "@/components/workspaces/view-toolbar-filters";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -52,26 +48,30 @@ import {
   entityViewRowsOptions,
   entityViewsOptions,
 } from "@/lib/workspaces/queries/entity-views";
+import { useViewNamePlaceholder } from "@/lib/workspaces/view-display-name";
 import { isTableView, mergeLayout } from "@/lib/workspaces/view-layout";
 import { useConfigStore } from "@/stores/config-store";
 import type { InboxLastView } from "@/stores/config-store";
 
 import {
   DEFAULT_ENTITY_VIEW_ID,
-  DEFAULT_ENTITY_VIEW_LABEL_KEYS,
   defaultEntityViews,
   ENTITY_VIEW_EXTRA_GROUPS,
   entityViewLastLayout,
   entityViewsWithDefaults,
+  isDefaultEntityViewFilter,
   isUnsavedViewId,
   selectEntityView,
 } from "./defaults.logic";
 import { EntityViewBodyPending } from "./entity-view-body.pending";
+import { EntityViewToolbarOverflow } from "./entity-view-toolbar-overflow";
 import {
+  ENTITY_VIEW_INLINE_CONTROLS_CLASS,
   EntityViewsChromeFieldset,
   EntityViewsFrame,
   EntityViewsPending,
   EntityViewTabIcon,
+  EntityViewToolbarChrome,
 } from "./entity-views.pending";
 import { EntityViewKanban } from "./kanban";
 import { toEntityViewRow } from "./model";
@@ -87,6 +87,7 @@ type EntityViewsProps = { organizationId: string; scope: EntityViewScope };
 export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
+  const compact = useIsMobile();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const direction = useI18nStore((state) => getLangDir(state.lang));
@@ -106,15 +107,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
       });
     }
   }, [analytics, saved.error]);
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const defaults = useMemo(
-    () =>
-      defaultEntityViews({
-        table: t(DEFAULT_ENTITY_VIEW_LABEL_KEYS.table),
-        kanban: t(DEFAULT_ENTITY_VIEW_LABEL_KEYS.kanban),
-      }),
-    [t],
-  );
+  const defaults = defaultEntityViews();
   const savedViews = (() => {
     if (!saved.data) {
       return [];
@@ -122,12 +115,19 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
     return saved.data.items;
   })();
   const views = entityViewsWithDefaults(savedViews, defaults);
+  const getNamePlaceholder = useViewNamePlaceholder();
   const [selectedId, setSelectedId] = useState<string>(DEFAULT_ENTITY_VIEW_ID);
   const [proposalView, setProposalView] = useState<InboxView>("open");
   const [draft, setDraft] = useState<WorkspaceView | null>(null);
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(
     null,
   );
+  const beginRename = (viewId: string) => {
+    const view = views.find(({ id }) => id === viewId);
+    if (view !== undefined) {
+      setEditing({ id: view.id, name: view.name });
+    }
+  };
   const activeView =
     draft?.id === selectedId ? draft : selectEntityView(views, selectedId);
   // The body a cold load draws next time is the one drawn now: keep the
@@ -258,12 +258,18 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
   const canEditView = isUnsavedViewId(activeView.id)
     ? canCreateView
     : canUpdateView;
-  const persist = (view: WorkspaceView) => {
+  const persist = (
+    view: WorkspaceView,
+    onSaved?: (view: WorkspaceView) => void,
+  ) => {
     if (isUnsavedViewId(view.id) ? !canCreateView : !canUpdateView) {
       return;
     }
     setSelectedId(view.id);
-    save.mutate(view);
+    save.mutate(
+      view,
+      onSaved === undefined ? undefined : { onSuccess: onSaved },
+    );
   };
   const onLayoutChange = (layout: ViewLayout) => {
     if (canEditView) {
@@ -274,6 +280,72 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
     id,
     label: t(labelKey),
   }));
+  const layout = activeView.layout;
+  const filterControls = (
+    <FilterChips
+      filters={layout.filters}
+      isImplicitFilter={isDefaultEntityViewFilter}
+      properties={[]}
+      onUpdate={(filters) => onLayoutChange(mergeLayout(layout, { filters }))}
+    />
+  );
+  const sortControls = (
+    <SortChips
+      sorts={layout.sorts}
+      properties={sortProperties}
+      maxSorts={VIEW_SORTS_MAX}
+      labels={{
+        addSort: t("common.sort"),
+        remove: t("common.remove"),
+        directions: sortDirectionLabels((key) => t(key)),
+      }}
+      onUpdate={(sorts) => onLayoutChange(mergeLayout(layout, { sorts }))}
+    />
+  );
+  const boardSettings =
+    layout.type === "kanban"
+      ? {
+          properties: [],
+          allowAssigneeGrouping: true,
+          additionalSubgroups: groups,
+          groupByPropertyId: layout.groupByPropertyId,
+          subgroupByPropertyId: layout.subgroupByPropertyId,
+          onChange: (
+            groupByPropertyId: string,
+            subgroupByPropertyId: string | undefined,
+          ) =>
+            onLayoutChange(
+              mergeLayout(layout, { groupByPropertyId, subgroupByPropertyId }),
+            ),
+        }
+      : null;
+  const tableSettings =
+    layout.type === "table" ? (
+      <>
+        {isTableView(activeView) && (
+          <EntityViewColumnToggle
+            view={activeView}
+            onLayoutChange={onLayoutChange}
+          />
+        )}
+        <GroupByControl
+          properties={[]}
+          additionalGroups={groups}
+          allowNone
+          allowAssigneeGrouping
+          allowCreatedByGrouping
+          groupByPropertyId={layout.groupByPropertyId}
+          onChange={(groupByPropertyId) =>
+            onLayoutChange(
+              mergeLayout(layout, {
+                groupByPropertyId: groupByPropertyId || undefined,
+              }),
+            )
+          }
+        />
+      </>
+    ) : null;
+
   return (
     <EntityViewsFrame
       chrome={
@@ -284,7 +356,10 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
               ariaLabel={t("workspaces.views.viewSettings")}
               direction={direction}
               overflowLabel={t("common.showMore")}
-              views={views}
+              views={views.map((view) => ({
+                ...view,
+                namePlaceholder: getNamePlaceholder(view),
+              }))}
               reorder={
                 canUpdateView &&
                 views.every((view) => !view.id.startsWith("default:"))
@@ -300,7 +375,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
               }}
               onViewDoubleClick={(view) => {
                 if (isUnsavedViewId(view.id) ? canCreateView : canUpdateView) {
-                  setEditing({ id: view.id, name: view.name });
+                  beginRename(view.id);
                 }
               }}
               renderIcon={(view) => <EntityViewTabIcon view={view} />}
@@ -310,12 +385,17 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                       viewId: editing.id,
                       renderLabel: (view) => (
                         <InlineEdit
+                          placeholder={getNamePlaceholder({
+                            name: "",
+                            layout: view.layout,
+                          })}
                           value={editing.name}
                           onChange={(name) => setEditing({ id: view.id, name })}
                           onCancel={() => setEditing(null)}
                           onCommit={() => {
-                            if (editing.name.trim()) {
-                              persist({ ...view, name: editing.name.trim() });
+                            const name = editing.name.trim();
+                            if (name !== view.name) {
+                              persist({ ...view, name });
                             }
                             setEditing(null);
                           }}
@@ -334,9 +414,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                           ? !canCreateView
                           : !canUpdateView
                       }
-                      onClick={() =>
-                        setEditing({ id: view.id, name: view.name })
-                      }
+                      onClick={() => beginRename(view.id)}
                     >
                       <PencilIcon className="size-3.5" />
                       {t("common.rename")}
@@ -358,7 +436,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                         <Button
                           size="icon-xs"
                           variant="ghost"
-                          aria-label={t("common.add")}
+                          aria-label={t("workspaces.views.addView")}
                         />
                       }
                     >
@@ -369,12 +447,25 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                         <MenuItem
                           key={view.id}
                           onClick={() =>
-                            persist({ ...view, id: `draft:${createUuid()}` })
+                            persist(
+                              { ...view, id: `draft:${createUuid()}` },
+                              (savedView) => {
+                                if (canUpdateView) {
+                                  setEditing(
+                                    (current) =>
+                                      current ?? {
+                                        id: savedView.id,
+                                        name: savedView.name,
+                                      },
+                                  );
+                                }
+                              },
+                            )
                           }
                         >
                           {t("workspaces.views.newView", {
                             layoutType: view.layout.type,
-                            layout: view.name,
+                            layout: getNamePlaceholder(view) ?? view.name,
                           })}
                         </MenuItem>
                       ))}
@@ -383,7 +474,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                 ) : null
               }
             />
-            <ViewToolbarChrome>
+            <EntityViewToolbarChrome>
               <Select
                 onValueChange={(view) => {
                   if (view) {
@@ -392,7 +483,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                 }}
                 value={proposalView}
               >
-                <SelectTrigger
+                <ViewToolbarSelectTrigger
                   aria-label={t("inbox.proposalView", {
                     view: t(
                       proposalView === "open"
@@ -400,9 +491,8 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                         : `inbox.view.${proposalView}`,
                     ),
                   })}
-                  size="sm"
                 >
-                  <SelectValue>
+                  <SelectValue className="max-w-36 sm:max-w-none">
                     {t("inbox.proposalView", {
                       view: t(
                         proposalView === "open"
@@ -411,7 +501,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                       ),
                     })}
                   </SelectValue>
-                </SelectTrigger>
+                </ViewToolbarSelectTrigger>
                 <SelectPopup>
                   {INBOX_VIEWS.map((view) => (
                     <SelectItem key={view} value={view}>
@@ -424,75 +514,37 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                   ))}
                 </SelectPopup>
               </Select>
-              <fieldset disabled={!canEditView} className="contents">
-                <FilterChips
-                  filters={activeView.layout.filters}
-                  properties={[]}
-                  onUpdate={(filters) =>
-                    onLayoutChange(mergeLayout(activeView.layout, { filters }))
-                  }
-                />
-                <SortChips
-                  sorts={activeView.layout.sorts}
-                  properties={sortProperties}
-                  maxSorts={VIEW_SORTS_MAX}
-                  labels={{
-                    addSort: t("common.sort"),
-                    remove: t("common.remove"),
-                    directions: sortDirectionLabels((key) => t(key)),
-                  }}
-                  onUpdate={(sorts) =>
-                    onLayoutChange(mergeLayout(activeView.layout, { sorts }))
-                  }
-                />
-                {activeView.layout.type === "kanban" && (
-                  <KanbanGroupingSettings
-                    properties={[]}
-                    allowAssigneeGrouping
-                    additionalSubgroups={groups}
-                    groupByPropertyId={activeView.layout.groupByPropertyId}
-                    subgroupByPropertyId={
-                      activeView.layout.subgroupByPropertyId
+              {compact ? (
+                canEditView && (
+                  <EntityViewToolbarOverflow
+                    key={activeView.id}
+                    layout={layout}
+                    filters={filterControls}
+                    sorts={sortControls}
+                    settings={
+                      boardSettings ? (
+                        <KanbanGroupingSettingsFields {...boardSettings} />
+                      ) : (
+                        tableSettings
+                      )
                     }
-                    onChange={(groupByPropertyId, subgroupByPropertyId) => {
-                      if (activeView.layout.type === "kanban") {
-                        onLayoutChange(
-                          mergeLayout(activeView.layout, {
-                            groupByPropertyId,
-                            subgroupByPropertyId,
-                          }),
-                        );
-                      }
-                    }}
                   />
-                )}
-                {isTableView(activeView) && (
-                  <EntityViewColumnToggle
-                    view={activeView}
-                    onLayoutChange={onLayoutChange}
-                  />
-                )}
-                {activeView.layout.type === "table" && (
-                  <GroupByControl
-                    properties={[]}
-                    additionalGroups={groups}
-                    allowNone
-                    allowAssigneeGrouping
-                    allowCreatedByGrouping
-                    groupByPropertyId={activeView.layout.groupByPropertyId}
-                    onChange={(groupByPropertyId) => {
-                      if (activeView.layout.type === "table") {
-                        onLayoutChange(
-                          mergeLayout(activeView.layout, {
-                            groupByPropertyId: groupByPropertyId || undefined,
-                          }),
-                        );
-                      }
-                    }}
-                  />
-                )}
-              </fieldset>
-            </ViewToolbarChrome>
+                )
+              ) : (
+                <fieldset
+                  disabled={!canEditView}
+                  className={ENTITY_VIEW_INLINE_CONTROLS_CLASS}
+                >
+                  {filterControls}
+                  {sortControls}
+                  {boardSettings ? (
+                    <KanbanGroupingSettings {...boardSettings} />
+                  ) : (
+                    tableSettings
+                  )}
+                </fieldset>
+              )}
+            </EntityViewToolbarChrome>
           </ViewChromeBar>
         </EntityViewsChromeFieldset>
       }

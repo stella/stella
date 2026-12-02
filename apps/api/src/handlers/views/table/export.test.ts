@@ -116,6 +116,7 @@ const entity = (
   entityId: "entity-1",
   workspaceId: "workspace-1",
   workspaceName: "Test matter",
+  workspaceColor: null,
   kind: "document",
   name: "Document",
   parentId: null,

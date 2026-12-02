@@ -15,6 +15,7 @@ const deleteSkillParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete an agent skill from the organization, with every " +

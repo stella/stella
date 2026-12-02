@@ -1,0 +1,242 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+
+import type { OrganizationSsoSettingsResponse } from "@stll/api-contract/sso";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+GlobalRegistrator.register({
+  url: "http://localhost:3000/settings/organization/sso",
+});
+const originalFetch = globalThis.fetch;
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const router = await import("@tanstack/react-router");
+const { act, cleanup, fireEvent, render, screen, waitFor } =
+  await import("@testing-library/react");
+const { createTranslator, IntlProvider } = await import("use-intl");
+const { stellaToast } = await import("@stll/ui/toast");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const messages = (await import("@/i18n/langs/en.json")).default;
+const { SsoActive } = await import("./sso-active");
+
+const copy = messages.settings.organization.sso.active;
+const t = createTranslator({ locale: "en", messages });
+const clients: InstanceType<typeof QueryClient>[] = [];
+
+afterEach(() => {
+  cleanup();
+  for (const client of clients) {
+    client.clear();
+  }
+  clients.length = 0;
+  globalThis.fetch = originalFetch;
+});
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const SETTINGS = {
+  requirement: "optional",
+  provisioningMode: "invite_only",
+  seatLimit: null,
+  activeSeatCount: 3,
+  membersWithoutSsoCount: 0,
+  providers: [
+    {
+      id: "provider-row",
+      providerId: "sso_saml_example",
+      displayName: null,
+      protocol: "saml",
+      issuer: "https://sts.windows.net/00000000-0000-0000-0000-000000000000/",
+      domains: ["example.test"],
+      clientId: null,
+      hasClientSecret: false,
+      discoveryEndpoint: null,
+      scopes: [],
+      callbackUrl: "https://app.example.test/api/auth/sso/callback/x",
+      acsUrl: "https://app.example.test/api/auth/sso/saml2/sp/acs/x",
+      spMetadataUrl: "https://app.example.test/api/auth/sso/saml2/sp/metadata",
+      launchUrl: "https://app.example.test/auth?sso=sso_saml_example",
+      createdAt: "2026-11-30T10:00:00.000Z",
+      updatedAt: "2026-11-30T10:00:00.000Z",
+    },
+  ],
+  domains: [],
+  pendingMembers: [],
+  scimTokens: [],
+} satisfies OrganizationSsoSettingsResponse;
+
+type PolicyRequest = { method: string; path: string; body: unknown };
+
+/** Answers the policy save with `respond`; records every request sent. */
+const serve = (respond: () => Response) => {
+  const requests: PolicyRequest[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(
+        input instanceof Request ? input : new URL(String(input)),
+        init,
+      );
+      const path = new URL(request.url).pathname;
+      const text = await request.text();
+      requests.push({
+        method: request.method,
+        path,
+        body: text === "" ? null : JSON.parse(text),
+      });
+      if (path.endsWith("/organization-settings/sso/policy")) {
+        return respond();
+      }
+      throw new Error(`Unexpected request: ${request.method} ${path}`);
+    },
+    { preconnect: () => undefined },
+  );
+  return requests;
+};
+
+const mount = async (settings: typeof SETTINGS = SETTINGS) => {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+  clients.push(client);
+  const changed: string[] = [];
+  const root = router.createRootRoute();
+  const page = router.createRoute({
+    getParentRoute: () => root,
+    path: "/settings/organization/sso",
+    component: () => (
+      <SsoActive
+        onChanged={async () => {
+          changed.push("refreshed");
+        }}
+        settings={settings}
+      />
+    ),
+  });
+  const appRouter = router.createRouter({
+    history: router.createMemoryHistory({
+      initialEntries: ["/settings/organization/sso"],
+    }),
+    routeTree: root.addChildren([page]),
+    isServer: false,
+  });
+  await appRouter.load();
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages}>
+        <FormattingProvider locale="en" timeZone="UTC">
+          <router.RouterProvider router={appRouter} />
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  return { changed };
+};
+
+const chooseMode = async (label: string) => {
+  const trigger = await screen.findByRole("combobox", {
+    name: copy.firstSignIn,
+  });
+  await act(async () => {
+    fireEvent.mouseDown(trigger, { button: 0 });
+  });
+  const option = await screen.findByRole("option", { name: label });
+  await act(async () => {
+    fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
+    fireEvent.click(option);
+  });
+};
+
+test("choosing how new people join saves only that mode", async () => {
+  const requests = serve(() =>
+    Response.json({
+      requirement: "optional",
+      provisioningMode: "jit_active",
+      seatLimit: null,
+    }),
+  );
+  const toast = spyOn(stellaToast, "add");
+  try {
+    const { changed } = await mount();
+    await chooseMode(copy.modeJitActive);
+
+    await waitFor(() => expect(changed.length).toBe(1));
+    expect(requests).toEqual([
+      {
+        method: "PUT",
+        path: "/v1/organization-settings/sso/policy",
+        body: { provisioningMode: "jit_active" },
+      },
+    ]);
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: copy.provisioningUpdated,
+        type: "success",
+      }),
+    );
+  } finally {
+    toast.mockRestore();
+  }
+});
+
+test("a refused save says so instead of passing silently", async () => {
+  serve(() =>
+    Response.json(
+      { code: "VALIDATION_ERROR", message: "The policy could not be saved" },
+      { status: 400 },
+    ),
+  );
+  const toast = spyOn(stellaToast, "add");
+  try {
+    const { changed } = await mount();
+    await chooseMode(copy.modeAdminApproval);
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "error" }),
+      ),
+    );
+    expect(changed).toEqual([]);
+    expect(toast).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "success" }),
+    );
+  } finally {
+    toast.mockRestore();
+  }
+});
+
+test("SSO only stays closed, with how many members still have to sign in, until everyone has", async () => {
+  await mount({ ...SETTINGS, membersWithoutSsoCount: 2 });
+
+  const required = await screen.findByRole("radio", {
+    name: new RegExp(copy.requiredTitle, "u"),
+  });
+  expect(required.hasAttribute("disabled")).toBe(true);
+  expect(
+    screen.getByText(
+      t("settings.organization.sso.active.requiredBlocked", { count: "2" }),
+    ),
+  ).toBeDefined();
+  expect(
+    screen
+      .getByRole("radio", { name: new RegExp(copy.optionalTitle, "u") })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+});
+
+test("the seat count sits under the seat limit it qualifies", async () => {
+  await mount();
+
+  const field = await screen.findByRole("textbox", {
+    name: copy.seatLimitLabel,
+  });
+  const count = screen.getByText(
+    t("settings.organization.sso.active.seatsActive", { count: 3 }),
+  );
+  expect(count.closest('[data-slot="field"]')).toBe(
+    field.closest('[data-slot="field"]'),
+  );
+});

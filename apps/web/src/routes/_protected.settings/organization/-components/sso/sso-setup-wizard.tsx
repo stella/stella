@@ -6,21 +6,33 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { identifySsoBrand } from "@stll/api-contract/sso";
 import type {
   OrganizationSsoProviderSummary,
   OrganizationSsoSettingsResponse,
 } from "@stll/api-contract/sso";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
+import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { ArrowLeftIcon, CheckIcon, ExternalLinkIcon } from "@stll/ui/icons";
-import { cn } from "@stll/ui/utils";
+import { ArrowLeftIcon, ExternalLinkIcon } from "@stll/ui/icons";
 
+import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
+import { StepProgress } from "@/components/step-progress";
+import {
+  namedProvider,
+  SSO_PROTOCOL_NAMES,
+} from "@/features/sso/sso-providers";
+import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
+import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
 import { detached } from "@/lib/detached";
-import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
-import { OidcConnectStep, SamlConnectStep } from "./sso-connect-steps";
+import { SsoProvisioningModeField } from "./sso-active";
+import {
+  OidcConnectStep,
+  SamlConnectStep,
+  SsoDomainsNeeded,
+} from "./sso-connect-steps";
 import {
   AttributesStep,
   GuideIntro,
@@ -32,47 +44,22 @@ import {
   afterGuideSave,
   draftSamlProviderId,
   guideConnectionId,
-  guideStepConfirmed,
   resolveGuideConnection,
   resolveGuideStep,
   samlServiceProviderUrls,
   SSO_GUIDE_STEPS,
   SSO_SETUP_PROTOCOL,
-  stepNeedsConnection,
 } from "./sso-setup.logic";
 import type { SamlServiceProviderUrls, SsoGuideStep } from "./sso-setup.logic";
 import {
   CopyValueField,
-  namedProvider,
-  SSO_PROTOCOL_NAMES,
   ssoAppOrigin,
   ssoAuthOrigin,
-  SsoBrandMark,
-  WizardFooter,
+  SsoOrganizationLine,
+  WizardStep,
 } from "./sso-shared";
 
 const SSO_SETTINGS_PATH = "/settings/organization/sso";
-
-type StepMarkState = "done" | "current" | "upcoming";
-
-const stepMarkState = ({
-  current,
-  done,
-}: {
-  current: boolean;
-  done: boolean;
-}): StepMarkState => {
-  if (done) {
-    return "done";
-  }
-  return current ? "current" : "upcoming";
-};
-
-const STEP_MARK_CLASS = {
-  done: "border-success text-success",
-  current: "border-foreground text-foreground",
-  upcoming: "border-border text-muted-foreground",
-} as const satisfies Record<StepMarkState, string>;
 
 type SsoSetupWizardProps = {
   kind: SsoSetupKind;
@@ -81,6 +68,8 @@ type SsoSetupWizardProps = {
   /** The URL's provider id. */
   connectionId: string | undefined;
   settings: OrganizationSsoSettingsResponse;
+  /** The organization the connection is saved into; none while it loads. */
+  organizationName: string | undefined;
   onChanged: () => Promise<void>;
 };
 
@@ -105,14 +94,15 @@ const spUrlsFor = (
 };
 
 /**
- * One identity provider's setup guide: a rail of numbered steps and one step
- * per screen. The step and the provider id live in the URL, so Back, reload
+ * One identity provider's setup guide: the step progress across the top and
+ * one step per screen. The step and the provider id live in the URL, so Back, reload
  * and a shared link land on the same screen with the same values.
  */
 export const SsoSetupWizard = ({
   connectionId,
   kind,
   onChanged,
+  organizationName,
   requestedStep,
   settings,
 }: SsoSetupWizardProps) => {
@@ -226,146 +216,109 @@ export const SsoSetupWizard = ({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
+    <div className="flex max-w-2xl flex-col gap-6">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Button
-          render={
-            <Link search={{ setup: SSO_SETUP_PICKER }} to={SSO_SETTINGS_PATH} />
-          }
-          size="sm"
-          variant="ghost"
+          aria-label={t("common.goBack")}
+          onClick={goBack}
+          size="icon-sm"
+          variant="muted"
         >
-          <DirectionalIcon icon={ArrowLeftIcon} />
-          {t("settings.organization.sso.wizard.chooseAnother")}
+          <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
         </Button>
+        {named !== undefined && <SsoBrandMark brand={named.brand} />}
+        <div className="flex min-w-0 flex-col">
+          {name !== null && (
+            <span className="text-foreground text-sm font-medium">{name}</span>
+          )}
+          <span className="text-muted-foreground text-xs">
+            {SSO_PROTOCOL_NAMES[protocol]}
+          </span>
+        </div>
+        {/* The setup opens in whichever organization is active, so every
+            step names the one the connection is saved into. */}
+        <SsoOrganizationLine
+          className="ms-auto min-w-0 text-xs"
+          organizationName={organizationName}
+        />
       </div>
-      <div className="flex flex-col gap-8 md:flex-row">
-        <nav
-          aria-label={t("settings.organization.sso.wizard.stepsLabel")}
-          className="flex shrink-0 flex-col gap-3 md:w-60"
-        >
-          <div className="flex items-center gap-3 px-2">
-            {named !== undefined && <SsoBrandMark brand={named.brand} />}
-            <div className="flex min-w-0 flex-col">
-              {name !== null && (
-                <span className="text-foreground text-sm font-medium">
-                  {name}
-                </span>
-              )}
-              <span className="text-muted-foreground text-xs">
-                {SSO_PROTOCOL_NAMES[protocol]}
-              </span>
-            </div>
-          </div>
-          <ol className="flex flex-col gap-0.5">
-            {steps.map((entry, position) => {
-              const current = position === index;
-              const done = guideStepConfirmed(kind, position, connected);
-              const locked = !connected && stepNeedsConnection(kind, position);
-              return (
-                <li key={entry}>
-                  <Button
-                    aria-current={current ? "step" : undefined}
-                    className="w-full justify-start"
-                    disabled={locked}
-                    disabledReason={t(
-                      "settings.organization.sso.wizard.lockedStep",
-                    )}
-                    onClick={() => goTo(position)}
-                    selected={current}
-                    size="row"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "text-2xs flex size-5 shrink-0 items-center justify-center rounded-full border tabular-nums",
-                        STEP_MARK_CLASS[stepMarkState({ current, done })],
-                      )}
-                    >
-                      {done ? <CheckIcon className="size-3" /> : position + 1}
-                    </span>
-                    <span
-                      className={cn(
-                        "min-w-0 flex-1",
-                        !current && !done && "text-muted-foreground",
-                      )}
-                    >
-                      {t(guideStepLabels(kind, entry).rail)}
-                    </span>
-                  </Button>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
-        <section className="flex min-w-0 flex-1 flex-col gap-6">
-          <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-sm">
-              {t("common.stepCounter", {
-                current: String(index + 1),
-                total: String(steps.length),
-              })}
-            </span>
-            <h1 className="text-xl font-semibold">
-              {t(guideStepLabels(kind, step).title)}
-            </h1>
-          </div>
-          <WizardStepBody
-            goBack={goBack}
-            goNext={next}
-            kind={kind}
-            onChanged={onChanged}
-            onSavedAt={saveAndAdvance}
-            provider={provider}
-            providerId={providerId}
-            providerName={name}
-            step={step}
-            verifiedDomains={verifiedDomains}
-          />
-        </section>
-      </div>
+      <StepProgress
+        currentStep={index}
+        label={t("settings.organization.sso.wizard.stepsLabel")}
+        steps={steps.map((entry) => ({
+          key: entry,
+          label: t(guideStepLabels(kind, entry).rail),
+        }))}
+      />
+      <section className="flex min-w-0 flex-col gap-6">
+        <h1 className="text-xl font-semibold">
+          {t(guideStepLabels(kind, step).title)}
+        </h1>
+        <WizardStepBody
+          first={index === 0}
+          goNext={next}
+          kind={kind}
+          onChanged={onChanged}
+          onSavedAt={saveAndAdvance}
+          provider={provider}
+          providerId={providerId}
+          providerName={name}
+          settings={settings}
+          step={step}
+          verifiedDomains={verifiedDomains}
+        />
+      </section>
     </div>
   );
 };
 
 type WizardStepBodyProps = {
+  /** The guide's first step, where a missing domain is said first. */
+  first: boolean;
   kind: SsoSetupKind;
   step: SsoGuideStep;
   provider: OrganizationSsoProviderSummary | undefined;
   providerId: string | undefined;
   providerName: string | null;
   verifiedDomains: readonly string[];
-  goBack: () => void;
+  settings: OrganizationSsoSettingsResponse;
   goNext: ReactNode;
   onChanged: () => Promise<void>;
   /** After the connect step saved; carries the saved provider's id. */
   onSavedAt: (connection: string | undefined) => Promise<void>;
 };
 
-/** The open step's content and its footer. */
+/** The open step's content and its action, in the one step frame. */
 const WizardStepBody = ({
-  goBack,
+  first,
   goNext,
   kind,
+  onChanged,
   onSavedAt,
   provider,
   providerId,
   providerName,
+  settings,
   step,
   verifiedDomains,
 }: WizardStepBodyProps) => {
   const t = useTranslations();
+  // Saving the connection needs a verified domain; the guide says so on its
+  // first step, where DNS can start propagating while the provider is set up.
+  const domainsNeeded = first &&
+    provider === undefined &&
+    verifiedDomains.length === 0 && (
+      <SsoDomainsNeeded domains={settings.domains} onChanged={onChanged} />
+    );
   switch (step) {
     case "createApp":
     case "downloadMetadata":
     case "assign":
       return (
-        <>
+        <WizardStep primary={goNext}>
+          {domainsNeeded}
           <InstructionStep kind={kind} step={step} />
-          <WizardFooter onBack={goBack} primary={goNext} />
-        </>
+        </WizardStep>
       );
     case "spValues":
     case "attributes": {
@@ -373,31 +326,33 @@ const WizardStepBody = ({
         return null;
       }
       return (
-        <>
+        <WizardStep primary={goNext}>
           {step === "spValues" ? (
             <SpValuesStep kind={kind} urls={spUrlsFor(provider, providerId)} />
           ) : (
             <AttributesStep kind={kind} />
           )}
-          <WizardFooter onBack={goBack} primary={goNext} />
-        </>
+        </WizardStep>
       );
     }
     case "connect":
       if (provider !== undefined) {
         return (
-          <>
-            <p className="text-success text-sm">
-              {t("settings.organization.sso.wizard.connectionSaved")}
-            </p>
-            <WizardFooter onBack={goBack} primary={goNext} />
-          </>
+          <WizardStep primary={goNext}>
+            <SavedConnection
+              onChanged={onChanged}
+              provider={provider}
+              providerName={providerName}
+              settings={settings}
+            />
+          </WizardStep>
         );
       }
       if (kind === "oidc") {
         return (
           <OidcConnectStep
-            onBack={goBack}
+            domains={settings.domains}
+            onChanged={onChanged}
             onSaved={onSavedAt}
             verifiedDomains={verifiedDomains}
           />
@@ -408,27 +363,34 @@ const WizardStepBody = ({
       }
       return (
         <SamlConnectStep
+          domains={settings.domains}
           kind={kind}
-          onBack={goBack}
+          onChanged={onChanged}
           onSaved={onSavedAt}
           providerId={providerId}
+          serviceProviderUrls={spUrlsFor(provider, providerId)}
           verifiedDomains={verifiedDomains}
         />
       );
     case "redirect":
       return provider === undefined ? null : (
-        <>
+        <WizardStep primary={goNext}>
           <GuideIntro messageKey="settings.organization.sso.oidc.redirectIntro" />
           <CopyValueField
             label={t("settings.organization.sso.connect.redirectUriLabel")}
             value={provider.callbackUrl}
           />
-          <WizardFooter onBack={goBack} primary={goNext} />
-        </>
+        </WizardStep>
       );
     case "test":
       return provider === undefined ? null : (
-        <>
+        <WizardStep
+          primary={
+            <Button render={<Link to={SSO_SETTINGS_PATH} />}>
+              {t("settings.organization.sso.wizard.finish")}
+            </Button>
+          }
+        >
           <p className="text-muted-foreground text-sm">
             {t("settings.organization.sso.wizard.testBody", {
               provider: providerName ?? provider.displayName ?? provider.issuer,
@@ -449,18 +411,86 @@ const WizardStepBody = ({
               {t("settings.organization.sso.wizard.testAction")}
             </Button>
           </div>
-          <WizardFooter
-            onBack={goBack}
-            primary={
-              <Button render={<Link to={SSO_SETTINGS_PATH} />}>
-                {t("settings.organization.sso.wizard.finish")}
-              </Button>
-            }
-          />
-        </>
+        </WizardStep>
       );
     default:
       step satisfies never;
       return panic(`Unhandled SSO guide step ${String(step)}`);
   }
+};
+
+type SavedConnectionProps = {
+  provider: OrganizationSsoProviderSummary;
+  providerName: string | null;
+  settings: OrganizationSsoSettingsResponse;
+  onChanged: () => Promise<void>;
+};
+
+/**
+ * The connect step once its connection is saved: what was saved, how a first
+ * sign-in by someone new is handled, and what comes next.
+ */
+const SavedConnection = ({
+  onChanged,
+  provider,
+  providerName,
+  settings,
+}: SavedConnectionProps) => {
+  const t = useTranslations();
+  const brand = identifySsoBrand(provider.issuer);
+  return (
+    <div className="flex flex-col gap-6">
+      <p className="text-sm">
+        <span className="text-success">
+          {t("settings.organization.sso.wizard.connectionSaved")}
+        </span>{" "}
+        <span className="text-muted-foreground">
+          {t("settings.organization.sso.wizard.savedNext")}
+        </span>
+      </p>
+      <DetailsGrid labelWidth="lg" variant="list">
+        <DetailsItem
+          label={t("settings.organization.sso.wizard.savedProvider")}
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            {brand !== null && <SsoBrandMark brand={brand} />}
+            <span>
+              {provider.displayName ?? providerName ?? provider.providerId}
+              {" · "}
+              {SSO_PROTOCOL_NAMES[provider.protocol]}
+            </span>
+          </span>
+        </DetailsItem>
+        <DetailsItem
+          label={
+            provider.protocol === "saml"
+              ? t("settings.organization.sso.connect.idpEntityIdLabel")
+              : t("settings.organization.sso.connect.issuerLabel")
+          }
+        >
+          <bdi className="font-mono text-xs" dir="ltr">
+            {provider.issuer}
+          </bdi>
+        </DetailsItem>
+        <DetailsItem
+          label={t("settings.organization.sso.connect.domainsLabel")}
+        >
+          <bdi dir="ltr">{provider.domains.join(", ")}</bdi>
+        </DetailsItem>
+      </DetailsGrid>
+      <CopyValueField
+        label={t("settings.organization.sso.active.signInLink")}
+        value={provider.launchUrl}
+      />
+      <div className="flex flex-col gap-2">
+        <SsoProvisioningModeField
+          onChanged={onChanged}
+          provisioningMode={settings.provisioningMode}
+        />
+        <p className="text-muted-foreground text-sm">
+          {t("settings.organization.sso.active.provisioningDescription")}
+        </p>
+      </div>
+    </div>
+  );
 };

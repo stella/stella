@@ -163,6 +163,12 @@
     "scripts/ci-failure-digest.test.ts": ["**"],
     "scripts/ci-gate-classes.test.ts": ["**"],
     "scripts/ci-generated-sources.test.ts": ["**"],
+    "scripts/ci-install-network.test.ts": [
+      "packages/scripts/src/child-exit-status.ts",
+      "packages/sha256/src/**",
+      "scripts/ci-install-store.ts",
+      "scripts/ci-install.ts"
+    ],
     "scripts/ci-install-store.test.ts": ["**"],
     "scripts/ci-install.test.ts": ["**"],
     "scripts/ci-job-classification.test.ts": ["**"],
@@ -411,6 +417,7 @@
     "scripts/release-health-workflow.test.ts": ["**"],
     "scripts/release-health.test.ts": ["**"],
     "scripts/release-heavy-verdict.test.ts": ["**"],
+    "scripts/release-npm-catch-up.test.ts": ["**"],
     "scripts/release-pr-retry.test.ts": ["**"],
     "scripts/release-pull-request-refresh.test.ts": ["**"],
     "scripts/release-pull-requests.test.sh": ["**"],
@@ -446,6 +453,7 @@
     "scripts/scan-dependency-malware.test.ts": ["**"],
     "scripts/schema-import-changes.test.ts": ["**"],
     "scripts/schema-introspection.test.ts": ["**"],
+    "scripts/search-score-ratchet.test.ts": ["**"],
     "scripts/seed-test-determinism-baselines.test.ts": ["**"],
     "scripts/selfhost-contract.test.ts": ["**"],
     "scripts/sha256-migration-ledger.test.ts": ["**"],

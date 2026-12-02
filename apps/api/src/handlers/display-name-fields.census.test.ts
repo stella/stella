@@ -248,7 +248,7 @@ const fixtureRoute = (body: v.GenericSchema): RouteEntry => ({
   middleware: [],
   definition: {
     access: "member",
-    config: { description: "Create a widget.", body },
+    config: { effect: "write", description: "Create a widget.", body },
     run: async () => body,
   },
 });

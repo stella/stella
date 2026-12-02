@@ -85,6 +85,15 @@ const ConnectionsGroupPending = ({
   </ListGroup>
 );
 
+/** The stella desktop row, which every member has: a placeholder row. */
+const DesktopConnectionGroupPending = () => (
+  <ListGroup>
+    <List aria-hidden="true">
+      <ListItemSkeleton index={0} media trailing="text" />
+    </List>
+  </ListGroup>
+);
+
 /**
  * The groups in the page's order, by heading. Groups that show only when
  * something is there (SharePoint, browser sites, the browser extension's
@@ -120,6 +129,12 @@ const CONNECTION_GROUPS_PENDING = [
   key: string;
 })[];
 
+// The stella desktop row sits after the connected apps, as on the page.
+const CONNECTION_GROUPS_BEFORE_DESKTOP_PENDING =
+  CONNECTION_GROUPS_PENDING.slice(0, 2);
+const CONNECTION_GROUPS_AFTER_DESKTOP_PENDING =
+  CONNECTION_GROUPS_PENDING.slice(2);
+
 const ConnectionsPendingView = () => (
   <SettingsPagePending area="account">
     <ConnectionsPageShell
@@ -133,7 +148,11 @@ const ConnectionsPendingView = () => (
       }
     >
       <AssistantSetupPending />
-      {CONNECTION_GROUPS_PENDING.map(({ key, ...group }) => (
+      {CONNECTION_GROUPS_BEFORE_DESKTOP_PENDING.map(({ key, ...group }) => (
+        <ConnectionsGroupPending key={key} {...group} />
+      ))}
+      <DesktopConnectionGroupPending />
+      {CONNECTION_GROUPS_AFTER_DESKTOP_PENDING.map(({ key, ...group }) => (
         <ConnectionsGroupPending key={key} {...group} />
       ))}
     </ConnectionsPageShell>

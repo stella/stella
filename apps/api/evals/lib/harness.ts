@@ -6,6 +6,7 @@
  */
 import type { TokenUsage } from "@tanstack/ai";
 import { panic, Result, TaggedError } from "better-result";
+import { Console } from "node:console";
 import { parseArgs } from "node:util";
 
 import type { JsonValue } from "@/api/lib/json-value";
@@ -62,6 +63,10 @@ export type EvalDefinition<
   /** Flags only this eval takes, named without the leading dashes. Each
    *  takes one value. */
   flags?: readonly TFlag[];
+  /** Rejects a bad flag value once, before any run starts. */
+  checkFlags?: (
+    flags: EvalFlagValues<TFlag>,
+  ) => Promise<Result<void, EvalUsageError>> | Result<void, EvalUsageError>;
   resolveModels: (
     specs: readonly string[],
   ) => Promise<EvalModelTarget<TModel>[]> | EvalModelTarget<TModel>[];
@@ -109,6 +114,30 @@ type RunEvalArgs<
   log: (line: string) => void;
 };
 
+/** A `*` in the filter stands for any text, so `*@chat` selects a group of
+ *  scenarios; a filter without one names a single scenario. */
+const matchesScenarioFilter = (filter: string, id: string): boolean => {
+  const parts = filter.split("*");
+  if (parts.length === 1) {
+    return id === filter;
+  }
+  const first = parts.at(0) ?? "";
+  const last = parts.at(-1) ?? "";
+  const lastStart = id.length - last.length;
+  if (lastStart < first.length || !id.startsWith(first) || !id.endsWith(last)) {
+    return false;
+  }
+  let from = first.length;
+  for (const part of parts.slice(1, -1)) {
+    const at = id.indexOf(part, from);
+    if (at === -1 || at + part.length > lastStart) {
+      return false;
+    }
+    from = at + part.length;
+  }
+  return true;
+};
+
 export const runEval = async <
   TModel,
   TScenario extends { id: string },
@@ -121,18 +150,25 @@ export const runEval = async <
 }: RunEvalArgs<TModel, TScenario, TDetail, TFlag>): Promise<
   Result<EvalRunRecord<TDetail>[], EvalUsageError>
 > => {
-  const scenarios = definition.scenarios.filter(
-    (scenario) =>
-      options.scenarioFilter === null || scenario.id === options.scenarioFilter,
-  );
+  const { scenarioFilter } = options;
+  const scenarios =
+    scenarioFilter === null
+      ? definition.scenarios
+      : definition.scenarios.filter((scenario) =>
+          matchesScenarioFilter(scenarioFilter, scenario.id),
+        );
   if (scenarios.length === 0) {
     return Result.err(
       new EvalUsageError({
         message:
-          `Unknown scenario "${String(options.scenarioFilter)}" for ${definition.id}; ` +
+          `No scenario matches "${String(scenarioFilter)}" for ${definition.id}; ` +
           `known: ${definition.scenarios.map((scenario) => scenario.id).join(", ")}`,
       }),
     );
+  }
+  const flagCheck = await definition.checkFlags?.(options.flags);
+  if (flagCheck !== undefined && Result.isError(flagCheck)) {
+    return Result.err(flagCheck.error);
   }
   const targets = await definition.resolveModels(options.models);
   const records: EvalRunRecord<TDetail>[] = [];
@@ -236,7 +272,7 @@ export const summarizeEvalRuns = (
   });
 
 const tableCell = (text: string): string =>
-  text.replaceAll("|", "\\|").replaceAll("\n", " ");
+  text.replaceAll("|", "\\|").replaceAll(/\r\n|\r|\n/gu, " ");
 
 export const renderEvalReport = <TDetail extends JsonValue>(
   { columns, summarize }: EvalReportShape<TDetail>,
@@ -366,10 +402,44 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
   });
 };
 
+/** Route library diagnostics to stderr so stdout stays a Markdown report. */
+export const redirectEvalConsole = (
+  target: typeof console,
+  stderr: NodeJS.WritableStream,
+): void => {
+  const stderrConsole = new Console({ stdout: stderr, stderr });
+  target.log = stderrConsole.log.bind(stderrConsole);
+  target.info = stderrConsole.info.bind(stderrConsole);
+  target.debug = stderrConsole.debug.bind(stderrConsole);
+  target.dir = stderrConsole.dir.bind(stderrConsole);
+  target.dirxml = stderrConsole.dirxml.bind(stderrConsole);
+  target.table = stderrConsole.table.bind(stderrConsole);
+  target.group = stderrConsole.group.bind(stderrConsole);
+  target.groupCollapsed = stderrConsole.groupCollapsed.bind(stderrConsole);
+  target.groupEnd = stderrConsole.groupEnd.bind(stderrConsole);
+  target.write = (...data) => {
+    let size = 0;
+    for (const chunk of data) {
+      if (typeof chunk === "string") {
+        stderr.write(chunk);
+        size += Buffer.byteLength(chunk);
+        continue;
+      }
+      const bytes = ArrayBuffer.isView(chunk)
+        ? new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+        : new Uint8Array(chunk);
+      stderr.write(bytes);
+      size += bytes.byteLength;
+    }
+    return size;
+  };
+};
+
 /**
  * Entry point of an eval file: parses the command line, runs the eval,
  * prints the Markdown report, and writes the full record when `--json` is
- * given. Exits non-zero when a run could not be scored, so a run that
+ * given. Only the report goes to stdout; anything a library logs goes to
+ * stderr. Exits non-zero when a run could not be scored, so a run that
  * measured nothing does not read as a result.
  */
 export const runEvalCli = async <
@@ -381,6 +451,8 @@ export const runEvalCli = async <
   definition: EvalDefinition<TModel, TScenario, TDetail, TFlag>,
 ): Promise<void> => {
   const startedAt = new Date().toISOString();
+  // The eval is a one-shot script, so the console is not put back.
+  redirectEvalConsole(console, process.stderr);
   const outcome = await Result.gen(async function* () {
     const options = yield* parseEvalCliArgs(process.argv.slice(2), definition);
     const runs = yield* Result.await(

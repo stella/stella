@@ -25,6 +25,7 @@ import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard
 
 const publicFeedback = defineEndpoint.public(
   {
+    effect: "write",
     body: v.pipe(v.string(), v.maxLength(MAX_RAW_FEEDBACK_BODY_CHARS)),
     bodyMode: "text",
   },

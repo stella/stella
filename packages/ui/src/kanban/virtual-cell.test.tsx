@@ -43,6 +43,35 @@ describe("KanbanVirtualCell", () => {
     expect(cell).not.toContain("--kanban-cell-accent");
   });
 
+  test("keeps an empty drop target transparent until a drag is over it", () => {
+    const sortable = {
+      dropTarget: { id: "done", position: { column: 3, lane: 0 } },
+      getRowId: (row: string) => row,
+    };
+    const empty = { accent: "green", rows: [], sortable } satisfies Partial<
+      KanbanVirtualCellProps<string>
+    >;
+    const resting = renderCell(empty);
+    const active = renderCell({ ...empty, active: true });
+
+    expect(resting).toContain('data-kanban-cell="done"');
+    expect(resting).toContain("min-h-20");
+    expect(resting).not.toContain("bg-muted/20");
+    expect(resting).not.toContain("background-color");
+    expect(active).toContain('data-kanban-cell="done"');
+    expect(active).toContain("background-color:color-mix");
+    expect(active).toContain("box-shadow");
+  });
+
+  test("paints the neutral surface of an empty cell with an add action", () => {
+    expect(
+      renderCell({ rows: [], footer: <button type="button">Add card</button> }),
+    ).toContain("bg-muted/20");
+    expect(renderCell({ rows: [], footer: false })).not.toContain(
+      "bg-muted/20",
+    );
+  });
+
   test("keeps the generic drag-over highlight when active without an accent", () => {
     const cell = renderCell({ active: true });
 
@@ -51,20 +80,11 @@ describe("KanbanVirtualCell", () => {
     expect(cell).not.toContain("--kanban-cell-accent");
   });
 
-  test("layers a faint accent tint on the resting surface", () => {
-    const cell = renderCell({ accent: "blue" });
-
-    expect(cell).toContain('data-kanban-cell-accent="true"');
-    expect(cell).toContain("--kanban-cell-accent:var(--option-blue)");
-    expect(cell).toContain(
-      "background-color:color-mix(in srgb, var(--kanban-cell-accent) 12%, var(--background))",
-    );
-    // The resting tint never reaches for a ring or the generic highlight.
-    expect(cell).not.toContain("box-shadow");
-    expect(cell).not.toContain("ring-primary/50");
+  test("renders an accented cell on the neutral surface at rest", () => {
+    expect(renderCell({ accent: "blue" })).toBe(renderCell());
   });
 
-  test("strengthens the accent into an active wash and ring while a card is over the cell", () => {
+  test("uses the accent for the active wash and ring while a card is over the cell", () => {
     const cell = renderCell({ accent: "blue", active: true });
 
     expect(cell).toContain('data-kanban-cell-accent="true"');
@@ -124,15 +144,16 @@ describe("KanbanVirtualCell footer placement", () => {
     expect(markup.indexOf("Add card")).toBeLessThan(rowsAt(markup));
   });
 
-  test("repaints an accented cell's own surface behind the pinned action", () => {
+  test("repaints the active wash behind the pinned action", () => {
     const markup = renderMarkup({
       accent: "blue",
+      active: true,
       footer: action,
       footerPlacement: "sticky-start",
     });
 
     expect(readCell(markup)).toContain(
-      "--kanban-cell-surface:color-mix(in srgb, var(--kanban-cell-accent) 12%, var(--background))",
+      "--kanban-cell-surface:color-mix(in srgb, var(--kanban-cell-accent) 22%, var(--background))",
     );
     // The accent wash replaces the neutral surface over the opaque base.
     const { surface } = readPinned(markup);

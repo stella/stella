@@ -34,6 +34,7 @@ import {
 } from "@/api/lib/corpus-storage-mode";
 import { featureAccessGrantsEnvSchema } from "@/api/lib/feature-access/grants-schema";
 import { killSwitchesEnvSchema } from "@/api/lib/kill-switches/registry";
+import { CASE_LAW_CANDIDATE_ADMISSIONS } from "@/api/lib/legal-search/case-law-candidate-admission";
 import { CORPUS_INDEX_INGEST_TOPOLOGIES } from "@/api/lib/legal-search/corpus-index-ingest-topology";
 import { CORPUS_MEMBER_LAYOUTS } from "@/api/lib/legal-search/corpus-member-layout";
 import { CORPUS_INDEX_QUERY_VARIANTS } from "@/api/lib/legal-search/corpus-query-variant-policy";
@@ -224,6 +225,13 @@ export const envBaseServerSchema = {
   // Off unless the deployment opts in, so local, seeded and CI stacks never
   // reach a model when they serve a decision.
   CASE_LAW_DERIVED_AI: v.optional(v.picklist(CASE_LAW_DERIVED_AI_MODES), "off"),
+  // How case-law search admits its candidates: `lazy` probes them in rank
+  // order only until the page is settled, `eager` probes every one. Equal
+  // results; `eager` is the fallback while lazy admission is new.
+  CASE_LAW_CANDIDATE_ADMISSION: v.optional(
+    v.picklist(CASE_LAW_CANDIDATE_ADMISSIONS),
+    "lazy",
+  ),
   CORPUS_INDEX_Q09_SEARCH_ENDPOINT: v.optional(v.pipe(v.string(), v.url())),
   CORPUS_INDEX_Q09_ENDPOINT: v.optional(v.pipe(v.string(), v.url())),
   // Required by every process that appends to the corpus index; read when

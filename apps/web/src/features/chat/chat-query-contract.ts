@@ -419,6 +419,11 @@ export const chatKeys = {
     ...chatKeys.threadPrefix(activeOrganizationId, threadRef),
     "draftMeta",
   ],
+  /** Whom the owner shared one of their threads with. */
+  shares: (activeOrganizationId: string, threadRef: ChatThreadRef) => [
+    ...chatKeys.threadPrefix(activeOrganizationId, threadRef),
+    "shares",
+  ],
   recap: (
     activeOrganizationId: string,
     threadRef: ChatThreadRef,

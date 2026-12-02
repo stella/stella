@@ -6,6 +6,7 @@ import path from "node:path";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
+import { readLockedPackages } from "./check-standalone-lockfiles";
 import {
   addQuarantineExclusion,
   type Advisory,
@@ -21,6 +22,7 @@ import {
   remediationOutputs,
   runDependencyAuditCli,
   runReleaseCheck as executeReleaseAudit,
+  withQuarantineExclusions,
   writeBaseline,
 } from "./dependency-audit";
 import {
@@ -747,6 +749,31 @@ test("a quarantine exclusion goes onto its own line of a multi-line array", () =
   "existing",
 ]
 `);
+});
+
+test("a standalone bunfig gains only the exclusions its lockfile resolves", () => {
+  const exclusions = [
+    { package: "cross-spawn", quarantineExpires: "2026-12-03T00:00:00.000Z" },
+    { package: "unrelated", quarantineExpires: "2026-12-03T00:00:00.000Z" },
+  ];
+  const bunfig = "minimumReleaseAgeExcludes = [\n]\n";
+  expect(
+    withQuarantineExclusions({
+      bunfig,
+      exclusions,
+      lockedPackages: readLockedPackages(
+        '"cross-spawn": ["cross-spawn@7.0.6", "", {}, "sha512-x"],',
+      ),
+    }),
+  ).toBe(`minimumReleaseAgeExcludes = [
+  "cross-spawn", # quarantine-expires: 2026-12-03T00:00:00.000Z
+]
+`);
+  // The root takes every exclusion, and an existing entry is not repeated.
+  const root = withQuarantineExclusions({ bunfig, exclusions });
+  expect(root).toContain('"cross-spawn"');
+  expect(root).toContain('"unrelated"');
+  expect(withQuarantineExclusions({ bunfig: root, exclusions })).toBe(root);
 });
 
 test("a non-empty inline exclusion array is refused instead of rewritten", () => {

@@ -587,6 +587,7 @@ describe("chat thread list matter filter", () => {
     seededWorkspaceIds.push(matterId);
     await testDb.insert(workspaces).values({
       clientId: ids.contactA,
+      color: "--option-amber",
       id: matterId,
       name: "Filter matter",
       organizationId: ids.orgA,
@@ -624,8 +625,12 @@ describe("chat thread list matter filter", () => {
       workspaceIds: visible,
     });
     expect(first.global).toEqual([]);
-    expect(first.workspaces.map((group) => group.workspaceId)).toEqual([
-      matterId,
+    expect(first.workspaces).toEqual([
+      expect.objectContaining({
+        workspaceId: matterId,
+        workspaceName: "Filter matter",
+        workspaceColor: "--option-amber",
+      }),
     ]);
     expect(listedIds(first)).toEqual([newest, middle]);
     expect(first.nextCursor).not.toBeNull();

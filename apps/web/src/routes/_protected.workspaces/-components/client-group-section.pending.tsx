@@ -9,9 +9,12 @@ import {
   MatterCardSkeleton,
 } from "@/routes/_protected.workspaces/-components/matter-card.pending";
 
-/** One client's matters: a row of the grid that lays its cards on the grid. */
+/**
+ * One client's matters: a row of the grid that lays its cards on the grid.
+ * Below `md` it is one shrinkable column of its own, like the grid it sits in.
+ */
 export const CLIENT_GROUP_SECTION_CLASS =
-  "group/client-section col-span-full grid auto-rows-min gap-3 rounded-xl md:grid-cols-subgrid";
+  "group/client-section col-span-full grid auto-rows-min grid-cols-1 gap-3 rounded-xl md:grid-cols-subgrid";
 
 /** The group's header, a plain button across the grid, sticky over the cards. */
 const CLIENT_GROUP_HEADER_CLASS = "sticky top-0 z-10 col-span-full flex";

@@ -24,7 +24,18 @@ import type {
 } from "@/components/ai-config-role-models.logic";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
-import type { SectionFeedback } from "./ai-settings-section";
+import type {
+  SectionFeedback,
+  SectionSaveOutcome,
+} from "./ai-settings-section";
+
+/**
+ * Whether one Save click is reported as saved: something saved and no
+ * section failed. A failed section shows its own error beside it.
+ */
+export const savedEverySection = (
+  outcomes: readonly SectionSaveOutcome[],
+): boolean => outcomes.includes("saved") && !outcomes.includes("failed");
 
 export type AIConfigFeedback =
   | Exclude<SectionFeedback, { status: "error" }>

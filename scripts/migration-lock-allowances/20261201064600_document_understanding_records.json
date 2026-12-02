@@ -1,0 +1,5 @@
+{
+  "add-foreign-key": "The table is new and empty, so its foreign keys validate no existing rows. Each foreign key takes a SHARE ROW EXCLUSIVE lock on the referenced organization, workspaces, entities, entity_versions or fields table. The 1s lock_timeout bounds the wait to acquire each lock and the 5s statement_timeout bounds each statement, but neither bounds how long an acquired lock is held: every lock is kept until the migration transaction commits, blocking writes to those tables for the rest of this short, catalog-only migration.",
+  "row-level-security": "Row security is enabled and forced on the new empty table before application code can write it.",
+  "create-policy": "Policies are catalog-only additions to the new empty table and run under the migration's one-second lock timeout."
+}

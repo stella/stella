@@ -64,6 +64,7 @@ const submissionSchema = v.variant("decision", [
   }),
 ]);
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

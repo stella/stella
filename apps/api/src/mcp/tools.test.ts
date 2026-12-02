@@ -2292,6 +2292,41 @@ describe("OpenAI-compatible MCP tools", () => {
       },
     );
 
+    test("threads a Polish VAT as-of date and returns Ministry evidence", async () => {
+      const outcome = {
+        status: "not-registered",
+        kind: "pl-vat-status",
+        source: {
+          name: "Wykaz podatników VAT (WL2)",
+          authority: "Ministerstwo Finansów",
+          url: "https://www.gov.pl/web/kas/api-wykazu-podatnikow-vat",
+        },
+        subject: { type: "tax-id", value: "7740001454", derivedFrom: null },
+        checkedAt: "2026-12-02T10:00:00Z",
+        sourceDataAsOf: null,
+        vatRegistration: {
+          vatStatus: "not-listed",
+          publisherRequestId: "test-wl2-receipt",
+          requestedDate: "2026-12-02",
+        },
+      } satisfies EntityCheckResult;
+      const runEntityCheck = mock<typeof runEntityCheckForTest>(async () =>
+        Result.ok(outcome),
+      );
+      const result = await callWith(runEntityCheck, {
+        check: "pl-vat-status",
+        subject: { type: "tax-id", tax_id: "7740001454" },
+        as_of: "2026-12-02",
+      });
+      expect(runEntityCheck.mock.calls.at(0)?.at(0)).toMatchObject({
+        kind: "pl-vat-status",
+        subject: { type: "tax-id", value: "7740001454" },
+        asOf: "2026-12-02",
+      });
+      expect(result.isError).toBeUndefined();
+      expect(parseToolPayload(result)).toEqual(outcome);
+    });
+
     test("reads a person subject and a localized birth date", async () => {
       const runEntityCheck = mock<typeof runEntityCheckForTest>(async () =>
         Result.ok(clearOutcome),
@@ -2427,6 +2462,30 @@ describe("OpenAI-compatible MCP tools", () => {
         );
         expect(result.isError).toBeUndefined();
         expect(parseToolPayload(result)).toEqual(sanctionsResult);
+      });
+
+      test("retains the Polish sanctions coverage note after name resolution", async () => {
+        const runSanctionsCheck = mock<typeof runSanctionsCheckForTest>(
+          async () =>
+            Result.ok({
+              ...sanctionsResult,
+              coverageNote:
+                "Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
+            }),
+        );
+        const result = await callSanctions(runSanctionsCheck, {
+          type: "company-id",
+          company_id: "0000028860",
+          country: "Poland",
+        });
+        expect(runSanctionsCheck.mock.calls.at(0)?.at(0)?.subject).toEqual({
+          type: "company-id",
+          value: "0000028860",
+          country: "PL",
+        });
+        expect(parseToolPayload(result)).toMatchObject({
+          coverageNote: expect.stringContaining("MSWiA and GIIF"),
+        });
       });
 
       test("reads country and nationality spellings and a partial birth date", async () => {
@@ -2821,9 +2880,9 @@ describe("OpenAI-compatible MCP tools", () => {
       const requests: { query: string; aggs: Record<string, unknown> }[] = [];
       searchDecisionsHandlerMock.mockImplementation(
         async ({ body }: Parameters<typeof searchCorpusIndexDecisions>[0]) => {
-          // The handler reads no aggregation for a body that opts out
-          // (`search-describe-result-set.test.ts` pins that side).
-          if (body.describeResultSet === false) {
+          // The handler reads no aggregation for a body that names no
+          // facets (`search.test.ts` pins that side).
+          if (body.facets === undefined) {
             return {
               facets: null,
               hits: [],
@@ -2850,9 +2909,7 @@ describe("OpenAI-compatible MCP tools", () => {
             decisionCountField: "document_id",
             excludedSourceIds: [],
             queryFor: () => body.query,
-            ...(body.facets === undefined
-              ? {}
-              : { requestedFacets: body.facets }),
+            requestedFacets: body.facets,
             totalQuery: body.query,
           });
           if (Result.isError(read)) {
@@ -2860,7 +2917,7 @@ describe("OpenAI-compatible MCP tools", () => {
           }
           return {
             facets:
-              body.facets?.length === 0
+              body.facets.length === 0
                 ? null
                 : { ...read.value.facets, courtYear: read.value.courtYear },
             hits: [],
@@ -3037,19 +3094,18 @@ describe("OpenAI-compatible MCP tools", () => {
           court: "Nejvyšší soud",
           dateFrom: "2024-01-01",
           decisionType: "judgment",
-          describeResultSet: false,
           limit: 5,
           sentenceAlignedExcerpt: true,
           headnotePresentation: "expanded",
           query: "shareholder dispute",
-          facets: [],
+          termDecisionCounts: true,
           sort: "newest",
           sourceId: "11111111-1111-4111-8111-111111111111",
         },
         caseLawDb: caseLawPublicReadDb,
         observer,
         signal: expect.any(AbortSignal),
-        readFilterScope: expect.any(Function),
+        callScope: expect.any(Object),
       });
 
       expect(parseToolPayload(result)).toEqual({
@@ -3382,6 +3438,20 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  /**
+   * The contract tests read every ERROR line, so the continuation runs on an
+   * in-memory store: a store the environment cannot reach in time would log
+   * its own error beside the one under test.
+   */
+  const contractContext = () =>
+    createContext({
+      testDependencies: {
+        caseLawSearchContinuation: createCaseLawContinuation({
+          store: createFakeContinuationStore().store,
+        }),
+      },
+    });
+
   test("an output with an undeclared key is stripped, returned, and logged as a defect", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
@@ -3404,7 +3474,7 @@ describe("OpenAI-compatible MCP tools", () => {
     try {
       const result = await handleMcpToolCall({
         args: { country: "CZE", queries: ["contract"] },
-        context: createContext(),
+        context: contractContext(),
         toolName: "search_case_law",
       });
 
@@ -3457,7 +3527,7 @@ describe("OpenAI-compatible MCP tools", () => {
     try {
       const result = await handleMcpToolCall({
         args: { country: "CZE", queries: ["contract"] },
-        context: createContext(),
+        context: contractContext(),
         toolName: "search_case_law",
       });
 
@@ -4111,7 +4181,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
-      readFilterScope: expect.any(Function),
+      callScope: expect.any(Object),
     });
   });
 
@@ -5146,7 +5216,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
-      readFilterScope: expect.any(Function),
+      callScope: expect.any(Object),
     });
   });
 
@@ -6254,6 +6324,7 @@ describe("OpenAI-compatible MCP tools", () => {
             publisherId: relation.publisherId,
             duplicatePublisherIds: [],
             amendingEli: relation.amendingEli,
+            amendingHref: "/law/cze/statutes/510-2040-sb-stated-title",
             amendingTitle: relation.amendingTitle,
             affectedAnchor: relation.affectedAnchor,
             changeKind: relation.changeKind,
@@ -6297,24 +6368,53 @@ describe("OpenAI-compatible MCP tools", () => {
             : version,
         ),
       });
-      const result = await handleMcpToolCall({
-        args: { as_of: "2020-06-01", eli: STATUTE_ELI },
-        context: createContext(),
-        toolName: "read_statute",
-      });
-      expect(result.isError).toBeUndefined();
-      expect(parseToolPayload(result)).toMatchObject({
-        statute: {
-          pendingChanges,
-          versions: [{ amendedBy: pendingChanges }, { amendedBy: null }],
-        },
-      });
-      expect(result.structuredContent).toMatchObject({
-        statute: { pendingChanges },
-      });
-      expect(
-        deriveRefMediationEntry(READ_STATUTE_PROJECTION).passthroughIdPaths,
-      ).toContain("statute.documentId");
+      const expectedChanges = {
+        ...pendingChanges,
+        items: pendingChanges.items.map(
+          ({ amendingHref: _uiHref, ...item }) => item,
+        ),
+      };
+      const logs = installRecordingLogger();
+      try {
+        const result = await handleMcpToolCall({
+          args: { as_of: "2020-06-01", eli: STATUTE_ELI },
+          context: createContext(),
+          toolName: "read_statute",
+        });
+        expect(
+          logs
+            .at("ERROR")
+            .filter(
+              ({ message }) => message === "tool_output.contract_degraded",
+            ),
+        ).toEqual([]);
+        expect(result.isError).toBeUndefined();
+        expect(JSON.stringify(parseToolPayload(result))).not.toContain(
+          "amendingHref",
+        );
+        expect(parseToolPayload(result)).toHaveProperty(
+          "statute.pendingChanges",
+          expectedChanges,
+        );
+        expect(parseToolPayload(result)).toHaveProperty(
+          "statute.versions.0.amendedBy",
+          expectedChanges,
+        );
+        expect(parseToolPayload(result)).toMatchObject({
+          statute: {
+            pendingChanges: expectedChanges,
+            versions: [{ amendedBy: expectedChanges }, { amendedBy: null }],
+          },
+        });
+        expect(result.structuredContent).toMatchObject({
+          statute: { pendingChanges: expectedChanges },
+        });
+        expect(
+          deriveRefMediationEntry(READ_STATUTE_PROJECTION).passthroughIdPaths,
+        ).toContain("statute.documentId");
+      } finally {
+        logs.restore();
+      }
     },
   );
 
@@ -7410,7 +7510,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
-      readFilterScope: expect.any(Function),
+      callScope: expect.any(Object),
     });
   });
 
@@ -8600,6 +8700,7 @@ describe("OpenAI-compatible MCP tools", () => {
       citations?: unknown;
       matches?: {
         hitCount: number;
+        numbering: "court" | "none";
         paragraphs: {
           hit?: true;
           url?: string;
@@ -8988,6 +9089,7 @@ describe("OpenAI-compatible MCP tools", () => {
               textSource: "ast",
               matches: {
                 hitCount: 1,
+                numbering: "court",
                 paragraphs: [
                   {
                     position: 3,
@@ -9201,6 +9303,8 @@ describe("OpenAI-compatible MCP tools", () => {
               textSource: "fulltext",
               matches: {
                 hitCount: 1,
+                // A printed "23." is a label, but no structure numbers it.
+                numbering: "none",
                 paragraphs: [
                   {
                     position: 1,
@@ -9722,6 +9826,8 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expect(entry.decision?.matches).toEqual({
       hitCount: 1,
+      // No paragraph carries a court number: positions are not pinpoints.
+      numbering: "none",
       paragraphs: [
         {
           position: 1,

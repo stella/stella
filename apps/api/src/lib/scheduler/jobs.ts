@@ -42,6 +42,7 @@ import { CLEAN_AGENT_SKILL_ORIGINAL_OBJECTS_TASK } from "@/api/lib/scheduler/tas
 import { BACKFILL_HEARTBEAT_TASK } from "@/api/lib/scheduler/tasks/backfill-heartbeat";
 import { RECONCILE_BILINGUAL_RUNS_TASK } from "@/api/lib/scheduler/tasks/bilingual-run-reconcile";
 import { RECONCILE_BUFFER_INTENTS_TASK } from "@/api/lib/scheduler/tasks/buffer-intent-reconciliation";
+import { SEED_CASE_LAW_CALENDAR_COUNTS_TASK } from "@/api/lib/scheduler/tasks/case-law-calendar-seed";
 import { RECONCILE_CASE_LAW_CORPUS_UPLOAD_INTENTS_TASK } from "@/api/lib/scheduler/tasks/case-law-corpus-upload-cleanup";
 import { REFRESH_CASE_LAW_COVERAGE_TASK } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
 import { RECONCILE_CASE_LAW_DECISION_IDENTIFIERS_TASK } from "@/api/lib/scheduler/tasks/case-law-decision-identifier-reconciliation";
@@ -63,6 +64,7 @@ import {
 import { REFRESH_CASE_LAW_SITEMAP_SHARDS_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-shard-refresh";
 import { FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-touch-fold";
 import { REFRESH_CASE_LAW_SOURCE_ARRIVALS_TASK } from "@/api/lib/scheduler/tasks/case-law-source-arrivals-refresh";
+import { MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK } from "@/api/lib/scheduler/tasks/case-law-source-redistribution-mirror";
 import { SWEEP_CHAT_COMMAND_RECEIPTS_TASK } from "@/api/lib/scheduler/tasks/chat-command-receipt-retention";
 import { SEND_CHAT_LIMIT_REMINDERS_TASK } from "@/api/lib/scheduler/tasks/chat-limit-reminders";
 import { SWEEP_CHAT_RUN_LOGS_TASK } from "@/api/lib/scheduler/tasks/chat-run-log-retention";
@@ -514,6 +516,26 @@ export const DECLARED_SCHEDULER_JOBS = [
     mode: "recurring",
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: SEED_CASE_LAW_POPULATION_COUNTS_TASK,
+    reads: "load-governed",
+  },
+  {
+    description:
+      "Follow source redistribution changes into the decisions that mirror them",
+    id: SCHEDULER_BACKFILL_IDS.sourceRedistribution,
+    firstRun: "on-registration",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK,
+    reads: "load-governed",
+  },
+  {
+    description:
+      "Project the published decisions written before the calendar counts existed",
+    id: SCHEDULER_BACKFILL_IDS.calendarSeed,
+    firstRun: "on-registration",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: SEED_CASE_LAW_CALENDAR_COUNTS_TASK,
     reads: "load-governed",
   },
   {

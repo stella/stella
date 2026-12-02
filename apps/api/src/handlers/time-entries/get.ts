@@ -22,6 +22,7 @@ const readTimeEntryByIdParamsSchema = workspaceParams({
 
 const readTimeEntryById = createSafeHandler(
   {
+    effect: "unverified",
     moneyResponse: timeEntryMoneyResponse,
     contract: "patch",
     description:

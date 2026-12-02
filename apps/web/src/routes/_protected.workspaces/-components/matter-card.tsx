@@ -20,9 +20,11 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CHIP_TOUCH_TARGET_CLASS } from "@/components/chip-scale";
 import { DocumentIcon } from "@/components/document-icon";
 import { withDragAnnouncementData } from "@/components/drag-and-drop-live-region.logic";
 import { InlineEdit } from "@/components/inline-edit";
+import { MatterRef } from "@/components/matter-ref";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
@@ -184,17 +186,14 @@ export const MatterCard = ({
                     value={rename.draft}
                   />
                 ) : (
-                  <Link
+                  <MatterRef
                     className="after:absolute after:inset-0"
                     // The link covers the card; a draggable link would start a
                     // native link drag instead of the card drag.
                     draggable={drag === "none" ? undefined : false}
                     onClick={() => setPreviewOpen(false)}
-                    params={{ workspaceId: workspace.id }}
-                    to="/workspaces/$workspaceId"
-                  >
-                    <IdentityText>{workspace.name}</IdentityText>
-                  </Link>
+                    matter={workspace}
+                  />
                 )}
               </h2>
               {showMatterNumber &&
@@ -215,7 +214,16 @@ export const MatterCard = ({
             {!hideClientName &&
               (workspace.client ? (
                 <Link
-                  className="text-muted-foreground hover:text-foreground relative z-10 -mt-1 min-w-0 text-xs hover:underline"
+                  // Only the name opens the client: the link hugs its text,
+                  // so the rest of the line stays the card's, and a coarse
+                  // pointer gets the chips' centred 24px target. The line
+                  // keeps the card's 4px gap above it under a coarse pointer,
+                  // so the target ends where the title's line does and the
+                  // last line begins.
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground z-10 -mt-1 max-w-full min-w-0 self-start text-xs hover:underline pointer-coarse:mt-0",
+                    CHIP_TOUCH_TARGET_CLASS,
+                  )}
                   onClick={(e) => e.stopPropagation()}
                   params={{ contactId: workspace.client.id }}
                   to="/contacts/$contactId"
@@ -255,7 +263,10 @@ export const MatterCard = ({
                   </>
                 )}
               </div>
-              <div className="relative z-10 flex shrink-0 items-center gap-2">
+              {/* Raised so a mouse reaches the avatars' and the time's
+                  tooltips; a touch screen shows no tooltips, so a tap here
+                  falls through to the card and opens the matter. */}
+              <div className="relative z-10 flex shrink-0 items-center gap-2 pointer-coarse:pointer-events-none">
                 {workspace.members.length > 0 && (
                   <TeamAvatars
                     emptyFallback={null}

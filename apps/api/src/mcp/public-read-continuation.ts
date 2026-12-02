@@ -10,6 +10,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { env } from "@/api/env";
+import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import { runOutsideQueryCounter } from "@/api/lib/db-query-counter";
 import {
   ActionAdmissionError,
@@ -282,12 +283,12 @@ const observeStoreError = (
 const WORK_CORRELATION_LENGTH = 12;
 
 /**
- * Keyed with the deployment's secret: the work id is a plain function of the
+ * Keyed with a deployment key: the work id is a plain function of the
  * organization and the query, so an unkeyed hash would let anyone reading
  * the logs confirm a guessed query. Stable across tasks and days.
  */
-const workCorrelation = (workId: string): string =>
-  new Bun.CryptoHasher("sha256", env.BETTER_AUTH_SECRET)
+export const workCorrelation = (workId: string): string =>
+  new Bun.CryptoHasher("sha256", deriveSigningKey("continuationCorrelation"))
     .update(`public-read-continuation:${workId}`)
     .digest("hex")
     .slice(0, WORK_CORRELATION_LENGTH);

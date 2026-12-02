@@ -10,11 +10,16 @@ import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
+import {
+  corpusEngineAnswerOf,
+  reportCorpusEngineAnswer,
+} from "@/api/lib/legal-search/corpus-engine-answer";
 import type { QuickwitCluster } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
   type CorpusSearchAdmission,
   type CorpusSearchAdmissionGate,
   createCorpusSearchAdmission,
+  reportCorpusAdmissionWait,
 } from "@/api/lib/legal-search/corpus-index-admission";
 import {
   CORPUS_FINAL_INDEX_INDEXING_DEFAULT,
@@ -1098,6 +1103,7 @@ const withSearchAdmission = async <T>(
     maxWaitMs: waiting.timeoutMs,
     signal,
   });
+  reportCorpusAdmissionWait(admitted.waitedMs);
   if (admitted.type === "refused") {
     return Result.err(
       admissionRefusal(
@@ -2286,6 +2292,7 @@ const buildClient = (
                 message: "corpus index search returned an invalid response",
               });
             }
+            reportCorpusEngineAnswer(corpusEngineAnswerOf(response));
             return {
               numHits,
               hits,
@@ -2333,6 +2340,7 @@ const buildClient = (
                   "corpus index scored search returned an invalid response",
               });
             }
+            reportCorpusEngineAnswer(corpusEngineAnswerOf(response));
             return parsed;
           },
           catch: toCorpusIndexError,
@@ -2421,6 +2429,7 @@ const buildClient = (
                   "corpus index aggregation returned an invalid response",
               });
             }
+            reportCorpusEngineAnswer(corpusEngineAnswerOf(response));
             return response["aggregations"];
           },
           catch: toCorpusIndexError,
@@ -2557,6 +2566,19 @@ const searchAdmissions = new Map<QuickwitCluster, CorpusSearchAdmissionGate>();
  * The longest wait a corpus read arriving now should expect, across this
  * process's search queues; zero until a queue has seen enough reads to say.
  */
+/**
+ * Whether `reads` more search reads would each start at once on this
+ * process's engine queue for `cluster`, behind no one (`hasRoomFor` of its
+ * admission). Read from the queue's state; no request is made.
+ */
+export const corpusSearchHasRoomFor = (
+  cluster: QuickwitCluster,
+  reads: number,
+): boolean => {
+  getCorpusIndexClient(cluster);
+  return searchAdmissions.get(cluster)?.hasRoomFor(reads) ?? true;
+};
+
 export const estimatedCorpusSearchWaitMs = (): number =>
   Math.max(
     0,

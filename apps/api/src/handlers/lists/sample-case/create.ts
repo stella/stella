@@ -96,6 +96,7 @@ const SAMPLE_LOAD_FAILED = failureSink({
 const SAMPLE_DOCUMENT_NAME = "Whitfield witness statement (sample).docx";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Load the bundled AVT sample case into the current matter: one fact list " +

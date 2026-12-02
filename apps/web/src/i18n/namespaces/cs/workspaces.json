@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Přiřazené mně"
     },
-    "openMatter": "Otevřít spis",
     "origin": {
       "manual": "Kolega",
       "model": "AI",
@@ -287,9 +286,7 @@
     "snoozeTomorrow": "Do zítřka",
     "snoozedUntil": "Odloženo do {date}",
     "suggestion": {
-      "assign": "Přiřadit",
-      "createDeadline": "Vytvořit lhůtu",
-      "createTask": "Vytvořit úkol"
+      "assign": "Přiřadit"
     },
     "verdict": {
       "safe": "Bez rizika"
@@ -428,6 +425,7 @@
     "linkedEntities": "Propojené položky",
     "myTasksTitle": "Moje úkoly",
     "myWorkTitle": "Moje práce",
+    "newDeadline": "Nová lhůta",
     "newTask": "Nový úkol",
     "noActivity": "Zatím žádná aktivita",
     "noAssignees": "Žádní spolupracovníci",
@@ -438,6 +436,7 @@
     "notFound": "Úkol nenalezen",
     "openWorkflowRun": "Otevřít běh pracovního postupu",
     "overdue": "Po termínu",
+    "overdueDueDate": "<status>Po termínu</status> · {date}",
     "owner": "Řeší",
     "priority": "Priorita",
     "priorityValues": {
@@ -903,7 +902,6 @@
       "removeMemberConfirm": "Odebrat tohoto člena ze spisu?",
       "selectMemberToAdd": "Vyberte člena, kterého chcete přidat."
     },
-    "newDocument": "Nový dokument",
     "newFolder": "Nová složka",
     "noDocuments": "Zatím žádné dokumenty",
     "noGrouping": "Neseskupovat",
@@ -1311,7 +1309,8 @@
         "locked": "Zamčeno",
         "unlock": "Odemknout buňku"
       },
-      "portraitDescription": "Tabulky na mobilu potřebují širší zobrazení. Otočte zařízení na šířku a pokračujte.",
+      "portraitDescription": "Pro celou tabulku otočte zařízení na šířku, nebo si ji zobrazte i takto.",
+      "portraitReveal": "Přesto zobrazit",
       "portraitTitle": "Otočte zařízení na šířku",
       "tightContent": "Těsně",
       "wrapContent": "Obtékat text"
@@ -1323,6 +1322,7 @@
     "uploadDocuments": "Nahrát dokumenty",
     "views": {
       "addAdvancedFilter": "Přidat rozšířený filtr",
+      "addView": "Přidat zobrazení",
       "advancedFilterCount": "{count, plural, =0 {libovolné} one {# pravidlo} few {# pravidla} other {# pravidel} many {# pravidla}}",
       "aiGenerated": "Generováno AI",
       "calendar": {
@@ -1424,7 +1424,10 @@
         "week": "Týden"
       },
       "useTemplate": "Použít předvolbu…",
-      "viewSettings": "Nastavení zobrazení"
+      "viewSettings": "Nastavení zobrazení",
+      "viewSettingsFiltersActive": "Nastavení zobrazení, filtry jsou aktivní",
+      "viewSettingsFiltersAndSortActive": "Nastavení zobrazení, filtry a řazení jsou aktivní",
+      "viewSettingsSortActive": "Nastavení zobrazení, řazení je aktivní"
     },
     "visibility": {
       "adminsAndAssigned": "Administrátoři a přiřazení",

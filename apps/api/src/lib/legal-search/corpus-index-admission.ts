@@ -116,6 +116,36 @@ const SERVICE_EWMA_WEIGHT = 0.2;
 export const runInCorpusSearchLane = <T>(lane: number, fn: () => T): T =>
   searchLane.run(Math.min(Math.max(0, Math.trunc(lane)), LANES - 1), fn);
 
+const admissionWaitSink = new AsyncLocalStorage<(waitedMs: number) => void>();
+
+/**
+ * Run `fn` with the time each corpus read it makes waited for an engine slot
+ * reported to `sink`, so a search can say how much of its time was queueing
+ * rather than searching.
+ */
+export const runWithCorpusAdmissionWaitSink = <T>(
+  sink: (waitedMs: number) => void,
+  fn: () => T,
+): T => admissionWaitSink.run(sink, fn);
+
+/** Report one read's wait for an engine slot, admitted or refused. */
+export const reportCorpusAdmissionWait = (waitedMs: number): void => {
+  admissionWaitSink.getStore()?.(waitedMs);
+};
+
+const admissionEntrySink = new AsyncLocalStorage<() => void>();
+
+/**
+ * Run `fn` with `entered` called each time a corpus read it makes takes its
+ * place in the engine queue (before it waits for a slot), so a caller can
+ * submit a later read of its own behind it: within one caller, reads are
+ * admitted in the order they entered.
+ */
+export const runWithCorpusAdmissionEntrySink = <T>(
+  entered: () => void,
+  fn: () => T,
+): T => admissionEntrySink.run(entered, fn);
+
 /**
  * Run `fn` with the corpus reads it makes attributed to `caller`, so one
  * caller's backlog cannot starve another's next read. Absent, a read queues by
@@ -264,6 +294,7 @@ export const createCorpusSearchAdmission = ({
     const waitSignal =
       signal === undefined ? waitLimit : AbortSignal.any([signal, waitLimit]);
     const request = { signal: waitSignal, rank: admissionRank(virtualStart) };
+    admissionEntrySink.getStore()?.();
     if (patientCounts !== undefined) {
       startWaiting(patientCounts, startedAt);
     }
@@ -327,7 +358,17 @@ export const createCorpusSearchAdmission = ({
         };
   };
 
-  return { acquire, estimatedWaitMs, stats: budget.stats };
+  /**
+   * Whether `reads` more reads would each be admitted at once, queueing
+   * behind no one: that many slots are free and nothing is waiting. Read from
+   * the queue's state, never by entering it.
+   */
+  const hasRoomFor = (reads: number): boolean => {
+    const { inFlight, queued } = budget.stats();
+    return queued === 0 && slots - inFlight >= reads;
+  };
+
+  return { acquire, estimatedWaitMs, hasRoomFor, stats: budget.stats };
 };
 
 export type CorpusSearchAdmissionGate = ReturnType<

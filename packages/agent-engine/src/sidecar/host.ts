@@ -1,6 +1,8 @@
 import { EventType } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
@@ -23,6 +25,8 @@ import { antigravityDefinition } from "../harness/acp/antigravity";
 import type {
   HarnessAdapter,
   HarnessContinuationRequest,
+  HarnessInputFile,
+  HarnessInputFileType,
   HarnessInteractionResponse,
   HarnessLiveSession,
   HarnessProbe,
@@ -90,6 +94,7 @@ import {
 import {
   SIDECAR_MAX_BACKGROUND_TASKS,
   SIDECAR_RUN_SESSION,
+  type SidecarCompletionStart,
   type SidecarFolderRestore,
   type SidecarHarnessLaunchSettings,
   type SidecarHostMessage,
@@ -886,6 +891,9 @@ export class SidecarHost {
       case "run.start":
         this.start(message, config);
         return;
+      case "completion.start":
+        this.startCompletion(message, config);
+        return;
       case "run.input":
         this.withRun(message, (run) => {
           this.steer(run, message);
@@ -1119,6 +1127,321 @@ export class SidecarHost {
         message: "The harness reported more than the sidecar can relay.",
       });
     }
+  }
+
+  /**
+   * Hold a completion run like any run, so `run.cancel` and the shutdown
+   * stop it; it never keeps a process or a folder.
+   */
+  private startCompletion(message: SidecarCompletionStart, config: Config) {
+    if (this.runs.has(message.runId)) {
+      this.reject("duplicate_run", message.type, message.runId);
+      return;
+    }
+    const run: HeldRun = {
+      workspaceDir: "",
+      turn: null,
+      heldInputs: [],
+      stop: this.stopping ? RUN_STOP.cancel : RUN_STOP.none,
+      stopCopying: new AbortController(),
+      requests: new Map(),
+      answered: new Map(),
+      outputs: null,
+      outputSharing: new AbortController(),
+      checkpoint: null,
+      approvals: createActionApprovals(),
+      siteGrants: new Set(),
+      memberSiteGrants: new Set(),
+      siteGrantsRevision: null,
+      browserStop: new AbortController(),
+      live: null,
+      launch: null,
+    };
+    this.runs.set(message.runId, run);
+    this.track(
+      this.executeCompletion(message, config, run).finally(() => {
+        this.runs.delete(message.runId);
+      }),
+    );
+  }
+
+  /** Open a completion's turn in `workspaceDir`, or say why it could not open. */
+  private async openCompletion(
+    message: SidecarCompletionStart,
+    config: Config,
+    workspaceDir: string,
+    run: HeldRun,
+  ): Promise<Result<HarnessTurn, HarnessFailure>> {
+    const transcript = v.safeParse(harnessTranscriptSchema, message.messages);
+    if (!transcript.success) {
+      this.options.log("refused a completion whose messages cannot be read");
+      return Result.err({
+        type: "protocol_violation",
+        message: "The completion has a message stella cannot read.",
+      });
+    }
+    const adapter = this.adapter(
+      { ...message, clientVersion: config.appVersion },
+      message.runId,
+    );
+    if (Result.isError(adapter)) {
+      return Result.err({
+        type: "harness_exited",
+        message: adapter.error.message,
+        exitCode: null,
+        signal: null,
+      });
+    }
+    const { startCompletion } = adapter.value;
+    if (startCompletion === undefined) {
+      return Result.err({
+        type: "harness_exited",
+        message: "This harness does not answer completions.",
+        exitCode: null,
+        signal: null,
+      });
+    }
+    const inputFiles = await this.completionFiles(message, workspaceDir, {
+      accepts: adapter.value.inputFileTypes,
+      signal: run.stopCopying.signal,
+    });
+    if (Result.isError(inputFiles)) {
+      return Result.err({
+        type: "harness_exited",
+        message: inputFiles.error,
+        exitCode: null,
+        signal: null,
+      });
+    }
+    if (isStopped(run)) {
+      return Result.err({
+        type: "harness_exited",
+        message: "The run was stopped before it started.",
+        exitCode: null,
+        signal: null,
+      });
+    }
+    const started = await startCompletion({
+      runId: message.runId,
+      workspaceDir,
+      model: message.model,
+      reasoningEffort: message.reasoningEffort,
+      instructions: message.instructions,
+      transcript: transcript.output,
+      inputFiles: inputFiles.value,
+      outputSchema: message.outputSchema ?? null,
+    });
+    return Result.isOk(started)
+      ? Result.ok(started.value)
+      : Result.err(START_FAILURE[started.error.reason](started.error.message));
+  }
+
+  /**
+   * A completion's files, copied into its folder and read as model input,
+   * every one of them: a file the harness cannot hand its model fails the
+   * completion, whose caller then answers from elsewhere, rather than letting
+   * it answer without the file.
+   */
+  private async completionFiles(
+    message: SidecarCompletionStart,
+    workspaceDir: string,
+    {
+      accepts,
+      signal,
+    }: { accepts: readonly HarnessInputFileType[]; signal: AbortSignal },
+  ): Promise<Result<HarnessInputFile[], string>> {
+    const attachments = message.attachments ?? [];
+    if (attachments.length === 0) {
+      return Result.ok([]);
+    }
+    const copied = await copyAttachments(attachments, workspaceDir, {
+      signal,
+    });
+    if (Result.isError(copied)) {
+      this.options.log(
+        `a completion's attachment failed: ${copied.error.message}`,
+      );
+      return Result.err(
+        "An attached file could not be copied to this computer.",
+      );
+    }
+    // Every file is the model's input: the request names each one.
+    const input = await readInputFiles({
+      attachments,
+      workspaceDir,
+      request: {
+        role: "user",
+        content: attachments.map(({ path: named }) => named).join("\n"),
+      },
+      accepts,
+    });
+    if (input.skipped.length > 0 || input.files.length !== attachments.length) {
+      for (const reason of input.skipped) {
+        this.options.log(`a completion's file is not model input: ${reason}`);
+      }
+      return Result.err("An attached file cannot be handed to the model.");
+    }
+    return Result.ok(input.files);
+  }
+
+  /**
+   * Run a completion in a folder made for it and removed after: its events
+   * stream as a run's do and it ends with one `run.finished`. Nothing may be
+   * asked in a completion, so a question it raises anyway is refused, and
+   * the turn's process is never kept.
+   */
+  private async executeCompletion(
+    message: SidecarCompletionStart,
+    config: Config,
+    run: HeldRun,
+  ) {
+    const { runId } = message;
+    const outcome: RunEnd = {
+      value: "failed",
+      sessionId: null,
+      boundary: null,
+    };
+    const delivery = { broken: false };
+    const send = (runMessage: SidecarHostOutput) => {
+      if (!delivery.broken && !this.options.send(runMessage)) {
+        delivery.broken = true;
+        this.options.log(
+          `a completion's ${runMessage.type} message could not be written; stopping it`,
+        );
+        this.stop(run, RUN_STOP.interrupt);
+      }
+      return !delivery.broken;
+    };
+    const made = await Result.tryPromise(
+      async () => await mkdtemp(path.join(tmpdir(), "stella-completion-")),
+    );
+    let opened: Result<HarnessTurn, HarnessFailure>;
+    if (Result.isError(made)) {
+      this.options.log("a completion's folder could not be made");
+      opened = Result.err({
+        type: "harness_exited",
+        message: "The completion's folder could not be made on this computer.",
+        exitCode: null,
+        signal: null,
+      });
+    } else if (isStopped(run)) {
+      opened = Result.err({
+        type: "harness_exited",
+        message: "The run was stopped before it started.",
+        exitCode: null,
+        signal: null,
+      });
+    } else {
+      opened = await this.openCompletion(message, config, made.value, run);
+    }
+    const workspaceDir = Result.isOk(made) ? made.value : "";
+    let events: AsyncIterable<HarnessEvent>;
+    if (Result.isOk(opened)) {
+      run.turn = opened.value;
+      if (run.stop !== RUN_STOP.none) {
+        this.detached(opened.value.interrupt(), "sidecar.interrupt");
+      }
+      events = opened.value.events;
+    } else if (run.stop !== RUN_STOP.none) {
+      events = stoppedBeforeStart();
+    } else {
+      events = failedBeforeStart(opened.error);
+    }
+    const turn = run.turn;
+    const detached = this.detached.bind(this);
+    /**
+     * The turn's events, with its end recorded. A question is answered with
+     * a refusal; one that needs words, not a decision, stops the turn.
+     *
+     * @yields Each event of the turn.
+     */
+    async function* relayed(
+      source: AsyncIterable<HarnessEvent>,
+    ): AsyncGenerator<HarnessEvent> {
+      for await (const event of source) {
+        switch (event.type) {
+          case "approval.requested":
+            if (turn !== null) {
+              detached(
+                turn.respond({
+                  type: "approval",
+                  requestId: event.request.requestId,
+                  decision: "deny",
+                }),
+                "sidecar.completion.deny",
+              );
+            }
+            break;
+          case "question.requested":
+            if (turn !== null) {
+              detached(turn.interrupt(), "sidecar.completion.question");
+            }
+            break;
+          case "turn.completed":
+            outcome.value = "completed";
+            yield event;
+            break;
+          case "turn.interrupted":
+            outcome.value =
+              run.stop === RUN_STOP.cancel ? "cancelled" : "interrupted";
+            yield event;
+            break;
+          case "turn.failed":
+            outcome.value = HARNESS_FAILURE_OUTCOME[event.failure.type];
+            yield event;
+            break;
+          case "session.started":
+          case "interaction.resolved":
+          case "tool.completed":
+          case "text.delta":
+          case "text.completed":
+          case "reasoning.completed":
+          case "tool.started":
+          case "notice":
+          case "input.settled":
+          case "model.rerouted":
+            yield event;
+            break;
+          default:
+            event satisfies never;
+            panic("Unhandled harness event");
+        }
+      }
+    }
+    const chunks = harnessEventsToChunks(relayed(events), {
+      harness: message.harness,
+      model: message.model,
+      runId,
+      threadId: runId,
+      workspaceDir,
+      generateId: () => crypto.randomUUID(),
+      now: () => Temporal.Now.instant().epochMilliseconds,
+    });
+    const coalescer = createChunkCoalescer({
+      emit: (chunk) => {
+        send({ type: "run.event", runId, chunk: { ...chunk } });
+      },
+      schedule: scheduleTimeout,
+    });
+    for await (const chunk of chunks) {
+      coalescer.push(chunk);
+    }
+    coalescer.flush();
+    // Nothing of a completion is kept for a later turn.
+    const kept = (await run.turn?.release()) ?? null;
+    if (kept !== null) {
+      await kept.end();
+    }
+    if (Result.isOk(made)) {
+      await rm(made.value, { recursive: true, force: true });
+    }
+    // A completion keeps no session: its finish names none.
+    const finished = runFinishedMessage(
+      runId,
+      { ...outcome, sessionId: null, boundary: null },
+      delivery.broken,
+    );
+    this.options.send(finished);
   }
 
   private start(message: SidecarRunStart, config: Config) {

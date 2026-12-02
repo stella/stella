@@ -195,6 +195,19 @@ export type TanStackAIAnalyticsCallbacks = {
   ) => TanStackAIAnalyticsCallbacks;
   middleware: ChatMiddleware;
   captureError: (error: unknown) => void;
+  /**
+   * A generation a member's computer answered through its own harness
+   * subscription: recorded with provider `desktop:<harness>` and no managed
+   * provider cost. Absent where a caller supplies its own callbacks.
+   */
+  captureDesktopGeneration?: (generation: DesktopGeneration) => void;
+};
+
+/** One answer a member's computer produced for an AI action. */
+export type DesktopGeneration = {
+  harness: string;
+  model: string;
+  latencyMs: number;
 };
 
 type TanStackAIFeatureAnalytics = TanStackAIAnalyticsCallbacks & {
@@ -957,8 +970,32 @@ const createFamilyMember = (
     captureSuccessfulUsage(ctx, usage, run.iterationStartedAt);
   };
 
+  const captureDesktopGeneration = ({
+    harness,
+    model,
+    latencyMs,
+  }: DesktopGeneration) => {
+    // The same privacy contract as a cloud generation: model, latency and
+    // trace only, never the prompt or the answer. No cost: the member's own
+    // subscription served it.
+    analytics.capture({
+      distinctId,
+      ...groups,
+      event: SERVER_ANALYTICS_EVENTS.aiGeneration,
+      properties: {
+        $ai_latency: latencyMs / ONE_SECOND_MS,
+        $ai_model: model,
+        $ai_provider: `desktop:${harness}`,
+        $ai_trace_id: config.traceId,
+        feature: config.feature,
+        executor: "desktop",
+      },
+    });
+  };
+
   return {
     captureError: captureGenerationError,
+    captureDesktopGeneration,
     captureRefusal,
     forModel: (model) => createFamilyMember(family, config, model),
     usageMetering: config.usageMetering,

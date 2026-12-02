@@ -718,10 +718,7 @@ export function ChatIndexPage() {
                       <span className="min-w-0 flex-1">
                         <LandingItemText
                           icon={
-                            <MatterIcon
-                              className="size-4"
-                              matter={{ id: matter.id, color: matter.color }}
-                            />
+                            <MatterIcon className="size-4" matter={matter} />
                           }
                           iconTone="matter"
                           meta={formatRelativeTime(matter.lastActivityAt)}

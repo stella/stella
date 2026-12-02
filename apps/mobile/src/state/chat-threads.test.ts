@@ -85,6 +85,7 @@ describe("listing chat threads", () => {
           {
             workspaceId: "matter-1",
             workspaceName: "Novák v. Svoboda",
+            workspaceColor: "--option-amber",
             threads: [thread("m1", "2026-10-21T10:00:00.000Z")],
           },
         ],
@@ -105,6 +106,7 @@ describe("listing chat threads", () => {
           updatedAt: "2026-10-21T10:00:00.000Z",
           matterId: "matter-1",
           matterName: "Novák v. Svoboda",
+          matterColor: "--option-amber",
           pinState: "unpinned",
           readState: "unread",
         },
@@ -114,6 +116,7 @@ describe("listing chat threads", () => {
           updatedAt: "2026-10-20T10:00:00.000Z",
           matterId: undefined,
           matterName: undefined,
+          matterColor: null,
           pinState: "unpinned",
           readState: "unread",
         },
@@ -261,6 +264,7 @@ describe("sectioning threads by day", () => {
     updatedAt,
     matterId: undefined,
     matterName: undefined,
+    matterColor: null,
     pinState: CHAT_THREAD_PIN_STATE.unpinned,
     readState: CHAT_THREAD_READ_STATE.read,
   });

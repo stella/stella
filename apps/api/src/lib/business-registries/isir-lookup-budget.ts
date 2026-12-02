@@ -20,7 +20,7 @@ import {
   deployedPublisherGateClient,
   type PublisherGateClient,
   publisherGateReserves,
-} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+} from "@/api/lib/rate-limit/publisher-request-gate";
 import { coordinationKey } from "@/api/lib/redis-keys";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 

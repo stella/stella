@@ -1,24 +1,15 @@
 import * as v from "valibot";
 
+import {
+  SSO_SETUP_KIND,
+  SSO_SETUP_PICKER,
+} from "@/features/sso/sso-setup-kinds";
 import { routeSearchSchema } from "@/route-search-params";
 
 /*
  * The route file stays in the entry graph, so the search schema lives apart
  * from the setup guide it drives.
  */
-
-/** The identity providers the setup guide walks through. */
-export const SSO_SETUP_KIND = {
-  entra: "entra",
-  google: "google",
-  okta: "okta",
-  saml: "saml",
-  oidc: "oidc",
-} as const;
-export type SsoSetupKind = (typeof SSO_SETUP_KIND)[keyof typeof SSO_SETUP_KIND];
-
-/** `setup` value that opens the provider picker. */
-export const SSO_SETUP_PICKER = "picker";
 
 /**
  * The provider id a guide works with: the draft SAML id stella generates

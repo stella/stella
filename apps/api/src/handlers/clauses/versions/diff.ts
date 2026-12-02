@@ -15,6 +15,7 @@ const clauseVersionDiffParamsSchema = v.object({
 });
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Return a plain-text, line-level diff between one stored clause version " +

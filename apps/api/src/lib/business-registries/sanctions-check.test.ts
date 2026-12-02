@@ -105,6 +105,7 @@ describe("sanctions check", () => {
       },
       practiceJurisdictions: ["CZ"],
     });
+    expect(result.unwrap()).not.toHaveProperty("coverageNote");
     expect(result.unwrap()).toMatchObject({
       kind: "sanctions",
       status: "clear",
@@ -172,6 +173,61 @@ describe("sanctions check", () => {
     });
     expect(executeLookup.mock.calls.at(0)?.at(0)).toMatchObject({
       handler: { slug: "rpo" },
+    });
+  });
+
+  test("screens a Polish KRS number under the name and canonical identifier returned by KRS", async () => {
+    const executeLookup = mock<typeof executeRegistryLookup>(
+      async ({ handler }) => ({
+        type: "lookup",
+        registry: handler.slug,
+        hit: {
+          ...aresHit("0000028860", "ORLEN SPÓŁKA AKCYJNA"),
+          registry: "krs",
+        },
+      }),
+    );
+    const screen = mock<typeof screenSanctionsSubject>(async () =>
+      Result.ok(CLEAR_SCREENING),
+    );
+    const result = await runSanctionsCheck({
+      subject: { type: "company-id", value: "00000 28860", country: "PL" },
+      dependencies: dependencies({ executeLookup, screen }),
+    });
+    expect(executeLookup.mock.calls.at(0)?.at(0)).toMatchObject({
+      handler: { slug: "krs" },
+    });
+    expect(screen.mock.calls.at(0)?.at(0)?.subject).toEqual({
+      type: "organization",
+      name: "ORLEN SPÓŁKA AKCYJNA",
+      identifiers: ["0000028860"],
+    });
+    expect(result.unwrap().coverageNote).toContain("MSWiA and GIIF");
+    expect(result.unwrap().subject).toMatchObject({
+      resolvedFrom: {
+        type: "company-id",
+        value: "0000028860",
+        country: "PL",
+        registry: "krs",
+      },
+    });
+  });
+
+  test("names the Polish coverage gap on an unresolved KRS number", async () => {
+    const executeLookup = mock<typeof executeRegistryLookup>(
+      async ({ handler }) => ({
+        type: "lookup",
+        registry: handler.slug,
+        hit: null,
+      }),
+    );
+    const result = await runSanctionsCheck({
+      subject: { type: "company-id", value: "0000028860", country: "PL" },
+      dependencies: dependencies({ executeLookup }),
+    });
+    expect(result.unwrap()).toMatchObject({
+      status: "unavailable",
+      coverageNote: expect.stringContaining("MSWiA and GIIF"),
     });
   });
 

@@ -200,6 +200,53 @@ for (const key of ["Enter", "Space"] as const) {
   });
 }
 
+test.describe("on a coarse pointer", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+  });
+
+  for (const size of ["sm", "md"] as const) {
+    test(`keeps the ${size} chevron a slim full-height column`, async ({
+      page,
+    }) => {
+      await openFixture(page, `?size=${size}&content=icon`);
+      expect(
+        await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
+      ).toBe(true);
+      const primaryBox = await page
+        .getByRole("button", { name: primaryName })
+        .boundingBox();
+      const triggerBox = await page
+        .getByRole("button", { name: menuName })
+        .boundingBox();
+      if (!primaryBox || !triggerBox) {
+        throw new Error("Split button actions must have visible bounds");
+      }
+      expect(primaryBox.width).toBeGreaterThanOrEqual(44);
+      expect(primaryBox.height).toBeGreaterThanOrEqual(44);
+      expect(triggerBox.height).toBe(primaryBox.height);
+      expect(triggerBox.width).toBe(24);
+      // The primary glyph sits beside the chevron, not across a gap.
+      const primaryGlyph = await page
+        .getByRole("button", { name: primaryName })
+        .locator("svg")
+        .boundingBox();
+      const chevronGlyph = await page
+        .getByRole("button", { name: menuName })
+        .locator("svg")
+        .boundingBox();
+      if (!primaryGlyph || !chevronGlyph) {
+        throw new Error("Both split button glyphs must have visible bounds");
+      }
+      expect(
+        chevronGlyph.x - (primaryGlyph.x + primaryGlyph.width),
+      ).toBeLessThanOrEqual(12);
+    });
+  }
+});
+
 for (const size of ["sm", "md"] as const) {
   for (const dir of ["ltr", "rtl"] as const) {
     test(`keeps both ${size} actions joined in ${dir}`, async ({ page }) => {

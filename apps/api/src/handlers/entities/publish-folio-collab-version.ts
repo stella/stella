@@ -461,6 +461,7 @@ const publicationRejection = (
 
 const publishFolioCollabVersion = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     contentDelivery: {
       type: "none",

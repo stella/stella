@@ -4,19 +4,20 @@ import {
   ButtonFace,
   FaceLabelPending,
   SegmentedIconToggleFace,
-  SelectTriggerFace,
 } from "@stll/ui/control-face";
 import {
   AlignJustifyIcon,
   CalendarIcon,
   DownloadIcon,
   EyeIcon,
+  LanguagesIcon,
   PlayIcon,
   PlusIcon,
   Rows3Icon,
   SearchIcon,
   WrapTextIcon,
 } from "@stll/ui/icons";
+import { ViewToolbarChipFace } from "@stll/ui/view-toolbar-shell";
 import { SortChipsFace } from "@stll/workspace-ui/sorts-face";
 
 import { PendingText } from "@/components/pending-text";
@@ -53,9 +54,6 @@ export const CALENDAR_SHOW_BY_LABEL_CLASS = "text-muted-foreground shrink-0";
 
 /** "Start date" and "End date", before the timeline's selects. */
 export const TIMELINE_DATE_LABEL_CLASS = "text-muted-foreground";
-
-/** The select of a calendar's or timeline's date property. */
-const DATE_PROPERTY_TRIGGER_CLASS = "h-6 min-h-0 min-w-24";
 
 /** A row of buttons that pick one value (the calendar's mode, the zoom). */
 export const TOOLBAR_CHOICE_ROW_CLASS = "flex items-center gap-0.5 text-xs";
@@ -178,9 +176,9 @@ const DateChoiceFace = ({ id }: { id: string }) => {
 };
 
 const DatePropertySelectFace = ({ id }: { id: string }) => (
-  <SelectTriggerFace className={DATE_PROPERTY_TRIGGER_CLASS} size="sm">
+  <ViewToolbarChipFace className="min-w-24" showSelectIcon>
     <DateChoiceFace id={id} />
-  </SelectTriggerFace>
+  </ViewToolbarChipFace>
 );
 
 // One button per choice, in the label map's order, which is the order the
@@ -337,6 +335,9 @@ const LayoutControlsFace = ({ layout }: { layout: ViewLayout }) => {
             variant={TABLE_EXPORT_BUTTON.variant}
           >
             <DownloadIcon className={TABLE_EXPORT_ICON_CLASS} />
+          </ButtonFace>
+          <ButtonFace size="icon-xs" variant="ghost">
+            <LanguagesIcon className="size-3.5" />
           </ButtonFace>
           {/* The playbook runner and "New column" stand at the end for a
            * member with AI under the matter's column limit, which is nearly

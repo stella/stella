@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   useQuery,
@@ -17,7 +18,7 @@ import {
   type ChatMemberSendAction,
   type ChatThreadSendState,
   type ChatTurnSteering,
-  isChatQueueOffered,
+  isChatSendSteering,
 } from "@stll/api-contract/chat-send-intent";
 import { Button, buttonVariants } from "@stll/ui/button";
 import {
@@ -92,6 +93,18 @@ import {
   useThreadActiveSkill,
 } from "@/features/chat/thread-active-skill-store";
 import { useMarkChatThreadReadWhileOpen } from "@/features/chat/thread-reader-state";
+import {
+  ChatThreadReaderFooter,
+  ChatThreadReaderHeader,
+  ChatThreadShareEnded,
+} from "@/features/chat/thread-shares/chat-thread-reader";
+import { ChatThreadShareButton } from "@/features/chat/thread-shares/chat-thread-share-button";
+import { withOlderAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
+import {
+  type ChatThreadReaderAccess,
+  readerAccessOf,
+  sharedChatEnded,
+} from "@/features/chat/thread-shares/thread-share-reader.logic";
 import {
   useMakeSkillFromChat,
   useSaveDraftedSkill,
@@ -251,6 +264,17 @@ export const ChatThreadPage = ({
     context: { allowMissingThread: true },
   });
   const { data } = useSuspenseQuery(threadQueryOptions);
+  // Set when someone else shared this chat with the reader, who can only
+  // read it: the page then draws no control that would change it.
+  const reader = readerAccessOf(data.access);
+  // The page's one split by access: each slot takes the owner's control, or
+  // for a reader what stands in for it, so no control that would change the
+  // chat reaches a reader disabled.
+  const ownerOnly = <T,>(value: T): T | undefined =>
+    reader === null ? value : undefined;
+  const readerOnly = (
+    view: (access: ChatThreadReaderAccess) => ReactNode,
+  ): ReactNode => (reader === null ? null : view(reader));
   const selectedContextMatterIds = resolveChatContextMatterIds(
     threadRef,
     contextMatterIds ?? data.contextMatterIds,
@@ -308,6 +332,7 @@ export const ChatThreadPage = ({
     messages,
     refreshAnswers,
     loadOlder,
+    olderAuthors,
     olderCursor,
     isLoadingOlder,
     loadOlderError,
@@ -722,6 +747,10 @@ export const ChatThreadPage = ({
       await handleSubmit(CHAT_MEMBER_SEND_ACTION.queue, draft),
   );
 
+  if (sharedChatEnded(data)) {
+    return <ChatThreadShareEnded />;
+  }
+
   return (
     <RenderStormRegion name="chat-thread-page">
       <ChatMattersContext value={{ createDocumentMattersView }}>
@@ -759,10 +788,28 @@ export const ChatThreadPage = ({
               headerActions={
                 <ChromeHeaderActions>
                   <ChatThreadFilesButton attachedFiles={data.attachedFiles} />
-                  <MoveToSideButton
-                    className={CHAT_THREAD_MOVE_TO_SIDE_CLASS}
-                    onClick={moveToSide}
-                  />
+                  {ownerOnly(
+                    <>
+                      {/* The side pane hosts a chat with its composer, which
+                          only the owner has. */}
+                      <MoveToSideButton
+                        className={CHAT_THREAD_MOVE_TO_SIDE_CLASS}
+                        onClick={moveToSide}
+                      />
+                      <ChatThreadShareButton
+                        access={data.access}
+                        labelClassName={CHAT_THREAD_NEW_CHAT_LABEL_CLASS}
+                        threadExists={data.threadExists}
+                        threadRef={threadRef}
+                      />
+                    </>,
+                  )}
+                  {readerOnly((access) => (
+                    <ChatThreadReaderHeader
+                      access={access}
+                      threadRef={threadRef}
+                    />
+                  ))}
                   <NewChatButton
                     hasMessages={messages.length > 0}
                     threadRef={threadRef}
@@ -816,18 +863,22 @@ export const ChatThreadPage = ({
                         >
                           <ChatThreadMessages
                             activitySession={activitySession}
-                            onAnswerEdited={refreshAnswers}
+                            authorship={withOlderAuthors(
+                              data.authorship,
+                              olderAuthors,
+                            )}
+                            onAnswerEdited={ownerOnly(refreshAnswers)}
                             answerRewriteAvailability={
                               data.usedAnonymization
                                 ? "anonymized"
                                 : "available"
                             }
-                            branchSource={{
+                            branchSource={ownerOnly({
                               contextMatterIds: selectedContextMatterIds,
                               threadRef,
-                            }}
+                            })}
                             error={error}
-                            followUps={{
+                            followUps={ownerOnly({
                               analyticsSurface: "chat-thread",
                               messageId: lastMessageId,
                               onSelect: (prompt) => {
@@ -860,14 +911,16 @@ export const ChatThreadPage = ({
                               },
                               prompts: suggestedFollowupPrompts,
                               threadId: threadRef.threadId,
-                            }}
+                            })}
                             hasOlderMessages={olderCursor !== null}
                             isGenerating={isGenerating}
                             isLoadingOlder={isLoadingOlder}
                             loadOlderError={loadOlderError}
                             messages={messages}
                             onLoadOlder={loadOlder}
-                            onAskUserEditAndRerun={handleAskUserEditAndRerun}
+                            onAskUserEditAndRerun={ownerOnly(
+                              handleAskUserEditAndRerun,
+                            )}
                             onAskUserEditingChange={handleAskUserEditingChange}
                             onAskUserSubmit={handleAskUserSubmit}
                             onCreateDocumentResolve={
@@ -878,18 +931,21 @@ export const ChatThreadPage = ({
                             }
                             onOpenCreatedDocument={handleOpenCreatedDocument}
                             onOpenPlaybook={handleOpenPlaybook}
-                            onContinuePausedTurn={handleContinuePausedTurn}
-                            onResend={resendLatestMessage}
-                            onSendWithoutAnonymization={
-                              sendWithoutAnonymization
-                            }
-                            queue={queue}
+                            onContinuePausedTurn={ownerOnly(
+                              handleContinuePausedTurn,
+                            )}
+                            onResend={ownerOnly(resendLatestMessage)}
+                            onSendWithoutAnonymization={ownerOnly(
+                              sendWithoutAnonymization,
+                            )}
+                            queue={ownerOnly(queue)}
+                            readOnly={reader !== null}
                             stickyUserMessages
                             streamdownComponents={streamdownComponents}
                             computerWait={computerWait}
                             threadRef={threadRef}
                             turnSentAt={turnSentAt}
-                            userMessageEdit={userMessageEdit}
+                            userMessageEdit={ownerOnly(userMessageEdit)}
                             workspaceId={workspaceId}
                           />
                         </ChatLocalRunQuestionContext>
@@ -897,15 +953,17 @@ export const ChatThreadPage = ({
                           generationActive={isGenerating}
                           threadId={threadRef.threadId}
                         />
-                        <ChatThreadRecap
-                          activeOrganizationId={activeOrganizationId}
-                          isGenerating={isGenerating}
-                          lastActivityAt={data.lastActivityAt}
-                          lastMessageId={messages.at(-1)?.id ?? null}
-                          lastMessageRole={messages.at(-1)?.role ?? null}
-                          messageCount={messages.length}
-                          threadRef={threadRef}
-                        />
+                        {ownerOnly(
+                          <ChatThreadRecap
+                            activeOrganizationId={activeOrganizationId}
+                            isGenerating={isGenerating}
+                            lastActivityAt={data.lastActivityAt}
+                            lastMessageId={messages.at(-1)?.id ?? null}
+                            lastMessageRole={messages.at(-1)?.role ?? null}
+                            messageCount={messages.length}
+                            threadRef={threadRef}
+                          />,
+                        )}
                       </>
                     )}
                   </ConversationContent>
@@ -952,88 +1010,98 @@ export const ChatThreadPage = ({
               // height, so transcript clearance and the scroll button's
               // offset track the change automatically.
               composerBlockRef={observeComposerBlock}
-              fileDrop={{
+              fileDrop={ownerOnly({
                 onDragOver: controller.handleDragOver,
                 onDrop: controller.handleDrop,
-              }}
-              aboveComposer={
+              })}
+              aboveComposer={ownerOnly(
                 <>
                   {env.VITE_FEATURE_USAGE && <UsageFallbackNotice />}
                   <McpReconnectNotice editor={controller.editor} />
-                </>
-              }
+                </>,
+              )}
               composer={
-                <ChatInputSurface
-                  sendDisabled={availability !== "available"}
-                  anonymized={anonymized}
-                  autoFocus
-                  context={{ activeOrganizationId, threadRef }}
-                  controller={controller}
-                  guideAnchorsEnabled
-                  isGenerating={isGenerating}
-                  mcpOrganizationId={activeOrganizationId}
-                  models={composerModels.models}
-                  reservedCommands={{
-                    hasPersistedThread: messages.length > 0,
-                  }}
-                  skillChat={{
-                    contextMatterIds: selectedContextMatterIds,
-                    document: null,
-                    runTarget: composerModels.runTarget,
-                    threadRef,
-                    webSearch: {
-                      available: data.webSearchAvailable,
-                      enabled: data.webSearchEnabled,
-                    },
-                  }}
-                  skillsOrganizationId={activeOrganizationId}
-                  onNewThread={messages.length > 0 ? startNewThread : null}
-                  dock={
-                    <ChatComposerDock
-                      data={data}
-                      guideAnchorsEnabled
-                      models={composerModels.models}
-                      leadingContext={
-                        <>
-                          {activeSkill && (
-                            <ChatActiveSkillLabel skill={activeSkill} />
-                          )}
-                          <ChatMatterPicker
-                            matterIds={selectedContextMatterIds}
-                            onChange={(matterIds) =>
-                              setContextMatterIds(
-                                resolveChatContextMatterIds(
-                                  threadRef,
-                                  matterIds,
-                                ),
-                              )
-                            }
-                          />
-                        </>
-                      }
-                      // The header's labelled New chat is this page's one
-                      // way to start a chat; the bar under the composer
-                      // does not repeat it.
-                      onNewThread={null}
-                      status="ready"
+                // A reader of a shared chat gets no composer at all: nothing
+                // to send, stop, queue or attach, only what they can do here.
+                <>
+                  {readerOnly((access) => (
+                    <ChatThreadReaderFooter
+                      owner={access.owner}
                       threadRef={threadRef}
                     />
-                  }
-                  onStop={() => {
-                    stop();
-                  }}
-                  stopping={stopPending}
-                  onFocusChange={setComposerFocused}
-                  onSubmit={handleSend}
-                  onQueue={handleQueue}
-                  queueOffered={isChatQueueOffered(
-                    composerSendState({
-                      isGenerating,
-                      turnAwaitsMember,
-                      steering: turnSteering,
-                    }),
+                  ))}
+                  {ownerOnly(
+                    <ChatInputSurface
+                      sendDisabled={availability !== "available"}
+                      anonymized={anonymized}
+                      autoFocus
+                      context={{ activeOrganizationId, threadRef }}
+                      controller={controller}
+                      guideAnchorsEnabled
+                      isGenerating={isGenerating}
+                      mcpOrganizationId={activeOrganizationId}
+                      models={composerModels.models}
+                      reservedCommands={{
+                        hasPersistedThread: messages.length > 0,
+                      }}
+                      skillChat={{
+                        contextMatterIds: selectedContextMatterIds,
+                        document: null,
+                        runTarget: composerModels.runTarget,
+                        threadRef,
+                        webSearch: {
+                          available: data.webSearchAvailable,
+                          enabled: data.webSearchEnabled,
+                        },
+                      }}
+                      skillsOrganizationId={activeOrganizationId}
+                      onNewThread={messages.length > 0 ? startNewThread : null}
+                      dock={
+                        <ChatComposerDock
+                          data={data}
+                          guideAnchorsEnabled
+                          models={composerModels.models}
+                          leadingContext={
+                            <>
+                              {activeSkill && (
+                                <ChatActiveSkillLabel skill={activeSkill} />
+                              )}
+                              <ChatMatterPicker
+                                matterIds={selectedContextMatterIds}
+                                onChange={(matterIds) =>
+                                  setContextMatterIds(
+                                    resolveChatContextMatterIds(
+                                      threadRef,
+                                      matterIds,
+                                    ),
+                                  )
+                                }
+                              />
+                            </>
+                          }
+                          // The header's labelled New chat is this page's one
+                          // way to start a chat; the bar under the composer
+                          // does not repeat it.
+                          onNewThread={null}
+                          status="ready"
+                          threadRef={threadRef}
+                        />
+                      }
+                      onStop={() => {
+                        stop();
+                      }}
+                      stopping={stopPending}
+                      onFocusChange={setComposerFocused}
+                      onSubmit={handleSend}
+                      onQueue={handleQueue}
+                      sendSteers={composerSendSteers({
+                        isGenerating,
+                        turnAwaitsMember,
+                        steering: turnSteering,
+                      })}
+                    />,
                   )}
-                />
+                </>
               }
             />
           </ConversationScrollProvider>
@@ -1048,7 +1116,7 @@ export const ChatThreadPage = ({
 };
 
 /**
- * What the composer knows of the thread when it offers the queue action: a
+ * What the composer knows of the thread when it names its send: a
  * turn works or waits on the member, with whether it takes a message
  * mid-turn, or none does.
  */
@@ -1066,6 +1134,16 @@ const composerSendState = ({
   }
   return isGenerating ? { type: "working", steering } : { type: "idle" };
 };
+
+/**
+ * Whether the composer names its send as taking the running turn now. A turn
+ * waiting on the member holds a sent message in the queue until it runs
+ * again, so only a working turn is named as taking it.
+ */
+const composerSendSteers = (
+  state: Parameters<typeof composerSendState>[0],
+): boolean =>
+  !state.turnAwaitsMember && isChatSendSteering(composerSendState(state));
 
 type ChatWebSearchSeedProps = {
   threadRef: ChatThreadRef;

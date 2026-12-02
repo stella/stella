@@ -281,6 +281,7 @@
       "Install pinned harness CLIs",
       "Prepare environment",
       "Repeat changed tests",
+      "Report route effect proofs",
       "Runner resources",
       "Setup Bun",
       "Test .claude/mcp",
@@ -290,6 +291,7 @@
       "Upload API test timings",
       "Upload failed API or rest test output",
       "Upload quarantined test outcomes",
+      "Upload route effect proofs",
       "Upload test diagnostics",
       "Verify planned API test durations"
     ],
@@ -773,6 +775,7 @@
       "Login to GitHub Container Registry for browser images",
       "Prepare environment",
       "Prepare generated sources",
+      "Pull the pinned browser image",
       "Run Vite dependency canary",
       "Run lockless collaboration browser suite",
       "Setup Bun",
@@ -796,6 +799,7 @@
       "Post Install Playwright browsers",
       "Post Install dependencies",
       "Post Setup Bun",
+      "Pull the pinned browser image",
       "Setup Bun"
     ]
   },
@@ -907,10 +911,12 @@
     "declaredStepNames": [
       "Cache Rust dependencies and build artifacts",
       "Cancel merge group after failure in this job",
+      "Check the executable delay-loads the Vulkan loader",
       "Checkout",
       "Exercise Windows desktop release build",
       "Fetch Rust dependencies",
       "Install dependencies",
+      "Install the Vulkan SDK",
       "Look up successful queue dry-run receipt",
       "Resolve Windows build toolchain",
       "Setup Bun with install cache",
@@ -992,6 +998,7 @@
       "Install cargo-deny",
       "Install desktop transport smoke dependencies",
       "Install signing test certificates",
+      "Install the Vulkan SDK",
       "License audit",
       "Remove signing test certificates",
       "Setup Bun for the desktop transport smoke",
@@ -1019,6 +1026,7 @@
       "Checkout",
       "Clippy",
       "Fetch Rust dependencies",
+      "Install the Vulkan SDK",
       "Setup Rust"
     ],
     "steps": [

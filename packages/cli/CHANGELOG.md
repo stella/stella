@@ -1,5 +1,53 @@
 # @stll/cli
 
+## 8.11.1
+
+### Patch Changes
+
+- [#10045](https://github.com/stella/stella/pull/10045) [`d02281b`](https://github.com/stella/stella/commit/d02281bb115478918d454de35155e6e1d1d4243d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe the Národná banka Slovenska financial licence section available in full Slovak IČO lookups through RPO.
+
+  Expose the shared request observer through the RPO entry point for callers that enrich an RPO result.
+
+## 8.11.0
+
+### Minor Changes
+
+- [#10041](https://github.com/stella/stella/pull/10041) [`a8070e1`](https://github.com/stella/stella/commit/a8070e15f045592fac2e91c260c102b62103d017) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose shared registry result types and add Slovak VAT status, tax reliability, and published tax arrears to the counterparty tool.
+
+## 8.10.0
+
+### Minor Changes
+
+- [#9862](https://github.com/stella/stella/pull/9862) [`29f5d41`](https://github.com/stella/stella/commit/29f5d41b877f5e2416d76f4387eaf2ca1fa04556) Thanks [@NavpreetSSidhu](https://github.com/NavpreetSSidhu)! - Add the `matters cells-translate` capability command, which translates the text answers of a matter's AI columns into another language.
+
+## 8.9.5
+
+### Patch Changes
+
+- [#9963](https://github.com/stella/stella/pull/9963) [`c314c5e`](https://github.com/stella/stella/commit/c314c5e6aa30fd7ce2e60c94d25ae0610840eb11) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The chat fork command continues a thread shared with you in a private copy of your own, and keeps every answer when no boundary is given; the read and pin commands keep your own state of a shared thread, and message pages name who wrote each message of a shared thread.
+
+## 8.9.4
+
+### Patch Changes
+
+- [#9960](https://github.com/stella/stella/pull/9960) [`b6d8c20`](https://github.com/stella/stella/commit/b6d8c204f15953cd2bd3608cd537a376bc7e099e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Support empty task names in the task command and render unnamed tasks with a localized label in the shared UI.
+
+## 8.9.3
+
+### Patch Changes
+
+- [#9951](https://github.com/stella/stella/pull/9951) [`0681d3a`](https://github.com/stella/stella/commit/0681d3ab78de4611f57768041ec7618d04665bf0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The chat thread, message page and revision commands describe threads shared with you as well as your own, and the thread read says how you reach it.
+
+- [#9925](https://github.com/stella/stella/pull/9925) [`8b200c2`](https://github.com/stella/stella/commit/8b200c23cb49d7d20628a0d7008eba9bcf062d0c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe `desktopAIActions` in the organization settings reference: whether AI actions run on the acting member's connected computer when it can take them (`preferred`) or never on members' computers, chats run there included (`off`).
+
+- [#9612](https://github.com/stella/stella/pull/9612) [`900c0ea`](https://github.com/stella/stella/commit/900c0ea5758acc35fb69c1f2f8a45e31f770c194) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Case-law decision queries say whether the decision's paragraphs carry the court's own numbers (`matches.numbering`: `court` or `none`).
+
+## 8.9.2
+
+### Patch Changes
+
+- [#9784](https://github.com/stella/stella/pull/9784) [`dec2a07`](https://github.com/stella/stella/commit/dec2a0725bd636f300b9913b8f398725b5e4c32c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Invoice updates accept `advanceDeductions`, the paid advances a draft final invoice deducts.
+
 ## 8.9.1
 
 ### Patch Changes

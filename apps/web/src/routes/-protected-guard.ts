@@ -27,7 +27,7 @@ import {
 
 type ProtectedRouteArgs = {
   context: { queryClient: QueryClient };
-  location: { pathname: string; searchStr: string };
+  location: { hash: string; pathname: string; searchStr: string };
 };
 
 /**

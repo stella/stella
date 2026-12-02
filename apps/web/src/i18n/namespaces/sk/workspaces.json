@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Priradené mne"
     },
-    "openMatter": "Otvoriť spis",
     "origin": {
       "manual": "Kolega",
       "model": "AI",
@@ -287,9 +286,7 @@
     "snoozeTomorrow": "Do zajtra",
     "snoozedUntil": "Odložené do {date}",
     "suggestion": {
-      "assign": "Priradiť",
-      "createDeadline": "Vytvoriť lehotu",
-      "createTask": "Vytvoriť úlohu"
+      "assign": "Priradiť"
     },
     "verdict": {
       "safe": "Bez rizika"
@@ -428,6 +425,7 @@
     "linkedEntities": "Prepojené položky",
     "myTasksTitle": "Moje úlohy",
     "myWorkTitle": "Moja práca",
+    "newDeadline": "Nová lehota",
     "newTask": "Nová úloha",
     "noActivity": "Zatiaľ žiadna aktivita",
     "noAssignees": "Žiadni spolupracovníci",
@@ -438,6 +436,7 @@
     "notFound": "Úloha sa nenašla",
     "openWorkflowRun": "Otvoriť spustenie pracovného postupu",
     "overdue": "Po termíne",
+    "overdueDueDate": "<status>Po termíne</status> · {date}",
     "owner": "Rieši",
     "priority": "Priorita",
     "priorityValues": {
@@ -903,7 +902,6 @@
       "removeMemberConfirm": "Odstrániť tohto člena zo spisu?",
       "selectMemberToAdd": "Vyberte člena, ktorého chcete pridať."
     },
-    "newDocument": "Nový dokument",
     "newFolder": "Nový priečinok",
     "noDocuments": "Zatiaľ žiadne dokumenty",
     "noGrouping": "Nezoskupovať",
@@ -1311,7 +1309,8 @@
         "locked": "Uzamknuté",
         "unlock": "Odomknúť bunku"
       },
-      "portraitDescription": "Tabuľky na mobile potrebujú širšie zobrazenie. Otočte zariadenie na šírku a pokračujte.",
+      "portraitDescription": "Pre celú tabuľku otočte zariadenie na šírku, alebo si ju zobrazte aj takto.",
+      "portraitReveal": "Napriek tomu zobraziť",
       "portraitTitle": "Otočte na šírku",
       "tightContent": "Tesne",
       "wrapContent": "Zalomiť text"
@@ -1323,6 +1322,7 @@
     "uploadDocuments": "Nahrať dokumenty",
     "views": {
       "addAdvancedFilter": "Pridať rozšírený filter",
+      "addView": "Pridať zobrazenie",
       "advancedFilterCount": "{count, plural, =0 {ľubovoľné} one {# pravidlo} few {# pravidlá} other {# pravidiel} many {# pravidla}}",
       "aiGenerated": "Vygenerované AI",
       "calendar": {
@@ -1424,7 +1424,10 @@
         "week": "Týždeň"
       },
       "useTemplate": "Použiť predvoľbu…",
-      "viewSettings": "Nastavenia zobrazenia"
+      "viewSettings": "Nastavenia zobrazenia",
+      "viewSettingsFiltersActive": "Nastavenia zobrazenia, filtre sú aktívne",
+      "viewSettingsFiltersAndSortActive": "Nastavenia zobrazenia, filtre a zoradenie sú aktívne",
+      "viewSettingsSortActive": "Nastavenia zobrazenia, zoradenie je aktívne"
     },
     "visibility": {
       "adminsAndAssigned": "Administrátori a priradení",

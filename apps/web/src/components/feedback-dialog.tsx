@@ -244,7 +244,7 @@ const FeedbackReport = ({
     <Form
       dirty={dirty}
       onDiscard={() => form.reset()}
-      className="gap-0"
+      layout="sections"
       errors={formErrors}
       onSubmit={(event) => {
         event.preventDefault();
@@ -256,7 +256,7 @@ const FeedbackReport = ({
         <DialogDescription>{t("feedback.description")}</DialogDescription>
       </DialogHeader>
       <DialogPanel className="flex flex-col gap-4">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <form.Field name="kind">
             {(field) => (
               <Field name={field.name}>

@@ -999,8 +999,8 @@ const PlaybookEditorForm = ({
       stellaToast.add({
         title: t("knowledge.playbooks.positionRemoved"),
         timeout: POSITION_REMOVED_TOAST_TIMEOUT_MS,
-        actionProps: {
-          children: t("common.undo"),
+        action: {
+          label: t("common.undo"),
           onClick: () => {
             scheduleAutosaveFromEdit();
             setPositions((prev) =>

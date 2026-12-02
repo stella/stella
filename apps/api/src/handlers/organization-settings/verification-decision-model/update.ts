@@ -14,6 +14,7 @@ const VERIFICATION_DECISION_MODEL_UNAVAILABLE_ERROR_CODE =
   "verification_decision_model_unavailable";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Turn on or off asking the decision model for each claim's verdict in " +

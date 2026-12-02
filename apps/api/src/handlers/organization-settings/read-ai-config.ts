@@ -59,6 +59,7 @@ type AIConfigResult = {
   );
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

@@ -44,3 +44,6 @@ packages/ui/                                    @jan-kubica
 /DESIGN.md                                      @jan-kubica
 .oxlint-plugins/no-native-ui-exceptions.json    @jan-kubica
 .oxlint-plugins/ui-usage-ledger.json            @jan-kubica
+
+# The search scorecard's baseline: a raised number is a declared trade-off.
+apps/api/src/tests/query-perf/search-score.baseline.json @jan-kubica

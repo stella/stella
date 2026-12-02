@@ -31,6 +31,7 @@ const reviewSkillProposalBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Accept or reject a change proposal for an agent skill that its author " +

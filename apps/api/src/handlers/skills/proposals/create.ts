@@ -35,6 +35,7 @@ const createSkillProposalBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Open a draft change proposal against an agent skill, branched from its " +

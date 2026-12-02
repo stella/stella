@@ -11,6 +11,7 @@ import { webSearchKeysKeys } from "@/lib/web-search/queries";
 import type {
   KeySettingsDraft,
   SectionFeedback,
+  SectionSaveOutcome,
 } from "../-components/organization/ai-settings-section";
 import { useSettingsMutation } from "./use-settings-mutation";
 
@@ -84,7 +85,7 @@ const useKeySection = (section: KeySection) => {
     },
     onSuccess: () => {
       setDraft({ action: "untouched" });
-      setFeedback({ status: "saved" });
+      setFeedback({ status: "idle" });
     },
   });
   return {
@@ -105,9 +106,9 @@ const useKeySection = (section: KeySection) => {
       setDraft({ action: "cleared" });
       setFeedback({ status: "idle" });
     },
-    save: async () => {
+    save: async (): Promise<SectionSaveOutcome> => {
       if (draft.action === "untouched") {
-        return;
+        return "unchanged";
       }
       setFeedback({ status: "saving" });
       const result = await Result.tryPromise({
@@ -123,7 +124,9 @@ const useKeySection = (section: KeySection) => {
             ? (error.rawMessage ?? error.message)
             : t("somethingWentWrong"),
         });
+        return "failed";
       }
+      return "saved";
     },
   };
 };

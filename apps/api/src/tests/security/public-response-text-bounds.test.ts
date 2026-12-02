@@ -544,6 +544,7 @@ describe("anonymous response text bounds", () => {
   test("top-level unconstrained schemas are not mistaken for empty status maps", () => {
     const { handler } = createSafePublicHandler(
       {
+        effect: "read",
         contract: "patch",
         accountAccess: ACCOUNT_ACCESS.sandbox,
         mcp: { type: "internal", reason: "health_infra" },

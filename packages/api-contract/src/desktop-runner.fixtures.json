@@ -1,8 +1,8 @@
 {
   "vocabulary": {
     "protocol": {
-      "current": 3,
-      "minimum": 2
+      "current": 4,
+      "minimum": 3
     },
     "maxFrameBytes": 4194304,
     "runLimits": {
@@ -105,7 +105,9 @@
       "resume",
       "image_input",
       "steer",
-      "fork"
+      "fork",
+      "completion",
+      "completion_attachments"
     ],
     "harnessUnavailableReasons": [
       "harness_failed",
@@ -141,8 +143,9 @@
       "limit_reached",
       "needs_login"
     ],
-    "networkPolicies": ["open"],
-    "fsPolicies": ["workspace"],
+    "networkPolicies": ["open", "closed"],
+    "fsPolicies": ["workspace", "none"],
+    "runKinds": ["chat", "completion"],
     "approvalModes": ["plan", "ask", "auto", "full_auto"],
     "reasoningEfforts": [
       "none",
@@ -217,7 +220,7 @@
             "state": "offline"
           }
         ],
-        "protocol": 2,
+        "protocol": 3,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [
@@ -231,7 +234,9 @@
               "resume",
               "image_input",
               "steer",
-              "fork"
+              "fork",
+              "completion",
+              "completion_attachments"
             ],
             "approvalModes": ["ask", "auto", "full_auto"],
             "models": [
@@ -274,7 +279,7 @@
       {
         "type": "hello",
         "linkedFolders": [],
-        "protocol": 2,
+        "protocol": 3,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.61-beta.1",
         "harnesses": [
@@ -302,7 +307,7 @@
       {
         "type": "hello",
         "linkedFolders": [],
-        "protocol": 2,
+        "protocol": 3,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [],
@@ -612,7 +617,7 @@
     "server": [
       {
         "type": "welcome",
-        "protocol": 2,
+        "protocol": 3,
         "resume": [
           {
             "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
@@ -626,7 +631,7 @@
       },
       {
         "type": "welcome",
-        "protocol": 2,
+        "protocol": 3,
         "resume": []
       },
       {
@@ -731,6 +736,104 @@
         }
       },
       {
+        "type": "run.start",
+        "kind": "completion",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000003",
+        "harness": "claude-code",
+        "harnessVersion": "2.1.0",
+        "model": "model-large",
+        "reasoningEffort": "low",
+        "instructions": "Answer with the JSON the schema describes and nothing else.",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Name the parties to the lease of the office at Vinohradská 1754/12 and the day it was signed."
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "parties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "signedOn": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["parties", "signedOn"],
+          "additionalProperties": false
+        },
+        "policy": {
+          "network": "closed",
+          "fs": "none"
+        }
+      },
+      {
+        "type": "run.start",
+        "kind": "completion",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000005",
+        "harness": "claude-code",
+        "harnessVersion": "2.1.0",
+        "model": "model-large",
+        "reasoningEffort": "low",
+        "instructions": "Answer with the JSON the schema describes and nothing else.",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Name the parties to the lease of the office at Vinohradská 1754/12 and the day it was signed."
+          }
+        ],
+        "attachments": [
+          {
+            "path": "attachments/0192f3a0-6b1c-7d2e-8f30-0000000000f2/nájemní smlouva.pdf",
+            "url": "https://files.example.test/signed-lease"
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "parties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "signedOn": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["parties", "signedOn"],
+          "additionalProperties": false
+        },
+        "policy": {
+          "network": "closed",
+          "fs": "none"
+        }
+      },
+      {
+        "type": "run.start",
+        "kind": "completion",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000004",
+        "harness": "codex",
+        "harnessVersion": "0.48.0",
+        "model": "model-large",
+        "reasoningEffort": null,
+        "instructions": "",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Suggest a short title for this thread about the warehouse lease renewal."
+          }
+        ],
+        "policy": {
+          "network": "closed",
+          "fs": "none"
+        }
+      },
+      {
         "type": "run.input",
         "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
         "inputId": "0192f3a0-6b1c-7d2e-8f30-0000000000b1",
@@ -816,7 +919,7 @@
       "direction": "desktop",
       "input": {
         "type": "hello",
-        "protocol": 2,
+        "protocol": 3,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [
@@ -856,7 +959,7 @@
       "parsed": {
         "type": "hello",
         "linkedFolders": [],
-        "protocol": 2,
+        "protocol": 3,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [
@@ -1182,7 +1285,7 @@
         "reason": "invalid",
         "message": {
           "type": "hello",
-          "protocol": 2,
+          "protocol": 3,
           "appVersion": "0.9.60",
           "sidecarVersion": "0.9.61-beta.1",
           "harnesses": [
@@ -1809,6 +1912,262 @@
           "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
           "revision": "latest",
           "origins": ["https://fixture-library.test"]
+        }
+      },
+      {
+        "name": "completion run with an open network",
+        "message": {
+          "type": "run.start",
+          "kind": "completion",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000003",
+          "harness": "claude-code",
+          "harnessVersion": "2.1.0",
+          "model": "model-large",
+          "reasoningEffort": "low",
+          "instructions": "Answer with the JSON the schema describes and nothing else.",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Name the parties to the lease of the office at Vinohradská 1754/12 and the day it was signed."
+            }
+          ],
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "parties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "signedOn": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["parties", "signedOn"],
+            "additionalProperties": false
+          },
+          "policy": {
+            "network": "open",
+            "fs": "none"
+          }
+        }
+      },
+      {
+        "name": "completion run with a workspace filesystem",
+        "message": {
+          "type": "run.start",
+          "kind": "completion",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000003",
+          "harness": "claude-code",
+          "harnessVersion": "2.1.0",
+          "model": "model-large",
+          "reasoningEffort": "low",
+          "instructions": "Answer with the JSON the schema describes and nothing else.",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Name the parties to the lease of the office at Vinohradská 1754/12 and the day it was signed."
+            }
+          ],
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "parties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "signedOn": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["parties", "signedOn"],
+            "additionalProperties": false
+          },
+          "policy": {
+            "network": "closed",
+            "fs": "workspace"
+          }
+        }
+      },
+      {
+        "name": "completion run with an output schema that is not an object",
+        "message": {
+          "type": "run.start",
+          "kind": "completion",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000003",
+          "harness": "claude-code",
+          "harnessVersion": "2.1.0",
+          "model": "model-large",
+          "reasoningEffort": "low",
+          "instructions": "Answer with the JSON the schema describes and nothing else.",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Name the parties to the lease of the office at Vinohradská 1754/12 and the day it was signed."
+            }
+          ],
+          "outputSchema": [],
+          "policy": {
+            "network": "closed",
+            "fs": "none"
+          }
+        }
+      },
+      {
+        "name": "completion run without a policy",
+        "message": {
+          "type": "run.start",
+          "kind": "completion",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000003",
+          "harness": "claude-code",
+          "harnessVersion": "2.1.0",
+          "model": "model-large",
+          "reasoningEffort": "low",
+          "instructions": "Answer with the JSON the schema describes and nothing else.",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Name the parties to the lease of the office at Vinohradská 1754/12 and the day it was signed."
+            }
+          ],
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "parties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "signedOn": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["parties", "signedOn"],
+            "additionalProperties": false
+          }
+        }
+      },
+      {
+        "name": "chat run with a closed network",
+        "message": {
+          "type": "run.start",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
+          "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+          "linkedFolderId": null,
+          "attachments": [
+            {
+              "path": "attachments/0192f3a0-6b1c-7d2e-8f30-0000000000f1/smlouva o dílo.pdf",
+              "url": "https://files.example.test/signed"
+            }
+          ],
+          "harness": "codex",
+          "harnessVersion": "0.48.0",
+          "model": "model-large",
+          "reasoningEffort": "xhigh",
+          "harnessSessionId": null,
+          "harnessForkBoundary": null,
+          "instructions": "Use the stella MCP server for workspace actions.",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Summarise the lease."
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "toolCalls": [
+                {
+                  "id": "call-1",
+                  "type": "function",
+                  "function": {
+                    "name": "read_document",
+                    "arguments": "{}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "content": "Lease text",
+              "toolCallId": "call-1"
+            }
+          ],
+          "policy": {
+            "network": "closed",
+            "fs": "workspace",
+            "approvals": "ask",
+            "browserSiteGrants": ["https://example.com"]
+          },
+          "mcp": {
+            "serverName": "stella",
+            "url": "https://api.example.test/mcp",
+            "token": "run-token-1",
+            "expiresAt": "2026-10-28T09:15:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "unknown run kind",
+        "message": {
+          "type": "run.start",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
+          "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+          "linkedFolderId": null,
+          "attachments": [
+            {
+              "path": "attachments/0192f3a0-6b1c-7d2e-8f30-0000000000f1/smlouva o dílo.pdf",
+              "url": "https://files.example.test/signed"
+            }
+          ],
+          "harness": "codex",
+          "harnessVersion": "0.48.0",
+          "model": "model-large",
+          "reasoningEffort": "xhigh",
+          "harnessSessionId": null,
+          "harnessForkBoundary": null,
+          "instructions": "Use the stella MCP server for workspace actions.",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Summarise the lease."
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "toolCalls": [
+                {
+                  "id": "call-1",
+                  "type": "function",
+                  "function": {
+                    "name": "read_document",
+                    "arguments": "{}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "content": "Lease text",
+              "toolCallId": "call-1"
+            }
+          ],
+          "policy": {
+            "network": "open",
+            "fs": "workspace",
+            "approvals": "ask",
+            "browserSiteGrants": ["https://example.com"]
+          },
+          "mcp": {
+            "serverName": "stella",
+            "url": "https://api.example.test/mcp",
+            "token": "run-token-1",
+            "expiresAt": "2026-10-28T09:15:00.000Z"
+          },
+          "kind": "batch"
         }
       }
     ]

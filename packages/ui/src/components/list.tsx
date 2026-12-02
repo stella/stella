@@ -53,19 +53,42 @@ const ListGroupCount = ({
 );
 
 /**
+ * How a row lays its content and actions out.
+ * - `inline` (default): the text and the actions share one line; the actions
+ *   keep their width and the text truncates.
+ * - `wrap`: for a row with several actions (setup steps, downloads). When the
+ *   text and the actions do not fit side by side, the actions move under the
+ *   text and wrap among themselves, so none is cut off on a phone.
+ */
+type ListItemLayout = "inline" | "wrap";
+
+const LIST_ITEM_LAYOUT_CLASS = {
+  inline: "",
+  wrap: cn(
+    "flex-wrap",
+    "[&>[data-slot=list-item-content]]:min-w-48 [&>[data-slot=list-item-content]]:basis-48",
+    "[&>[data-slot=list-item-actions]]:ms-auto [&>[data-slot=list-item-actions]]:max-w-full [&>[data-slot=list-item-actions]]:flex-wrap [&>[data-slot=list-item-actions]]:justify-end",
+  ),
+} as const satisfies Record<ListItemLayout, string>;
+
+/**
  * One row. Pass `render` (a link or button element) to make the whole row the
  * target; then keep other interactive elements out of it. Rows with their own
  * trailing buttons stay a plain `li` and put the actions in `ListItemActions`.
  */
 const ListItem = ({
   className,
+  layout = "inline",
   render,
   children,
   ...props
-}: useRender.ComponentProps<"div">) => {
+}: useRender.ComponentProps<"div"> & {
+  layout?: ListItemLayout | undefined;
+}) => {
   const defaultProps = {
     className: cn(
       LIST_ITEM_ROW_CLASS,
+      LIST_ITEM_LAYOUT_CLASS[layout],
       render !== undefined &&
         "hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-ring cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset",
       className,
@@ -92,6 +115,14 @@ const ListItemContent = ({
     {...props}
   />
 );
+
+/**
+ * A row's lines take their direction from their own text (`dir="auto"`), so
+ * a left-to-right line (an English name, an address) in a right-to-left
+ * interface reads in its own order; it still aligns to its end there, which
+ * is the row's start, so every line starts at the row's leading edge.
+ */
+const LIST_ITEM_LINE_CLASS = "rtl:[&:dir(ltr)]:text-end";
 
 const listItemTitleVariants = cva("text-foreground text-sm font-medium", {
   defaultVariants: { variant: "name" },
@@ -122,7 +153,11 @@ const ListItemTitle = ({
 }: React.ComponentProps<"span"> &
   VariantProps<typeof listItemTitleVariants>) => (
   <TruncatedText
-    className={cn(listItemTitleVariants({ variant }), className)}
+    className={cn(
+      listItemTitleVariants({ variant }),
+      LIST_ITEM_LINE_CLASS,
+      className,
+    )}
     data-slot="list-item-title"
     dir="auto"
     lines={LIST_ITEM_TITLE_LINES[variant ?? "name"]}
@@ -158,7 +193,11 @@ const ListItemDescription = ({
     lines?: TruncatedTextLines;
   }) => (
   <TruncatedText
-    className={cn(listItemDescriptionVariants({ variant }), className)}
+    className={cn(
+      listItemDescriptionVariants({ variant }),
+      LIST_ITEM_LINE_CLASS,
+      className,
+    )}
     data-slot="list-item-description"
     dir={variant === "code" ? "ltr" : "auto"}
     lines={lines ?? (variant === "paragraph" ? 2 : 1)}
@@ -243,4 +282,4 @@ export {
   ListItemStatus,
   ListItemTitle,
 };
-export type { StatusTone };
+export type { ListItemLayout, StatusTone };

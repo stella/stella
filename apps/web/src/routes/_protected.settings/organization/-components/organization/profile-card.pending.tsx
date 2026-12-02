@@ -4,6 +4,7 @@ import {
   ButtonFace,
   FaceLabelPending,
   FieldFace,
+  FormFace,
   InputFace,
   LabelFace,
 } from "@stll/ui/control-face";
@@ -11,7 +12,6 @@ import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { Skeleton } from "@stll/ui/skeleton";
 
 import { PendingText } from "@/components/pending-text";
-import { FORM_STACK_CLASS } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
  * The organization's profile card (`./profile-card.tsx`): its logo row (the
@@ -51,7 +51,7 @@ export const ORGANIZATION_LOGO_CLASS = "size-12 text-sm";
 export const OrganizationProfileCardPending = () => (
   <OrganizationProfileCardFrame>
     {/* The live `Form`'s column. */}
-    <div className={FORM_STACK_CLASS}>
+    <FormFace>
       <OrganizationProfileLogoRow>
         <Skeleton className="size-12 shrink-0 rounded-full" />
         <ButtonFace size="sm" variant="outline">
@@ -72,6 +72,6 @@ export const OrganizationProfileCardPending = () => (
       <ButtonFace className="self-start" size="default" variant="default">
         <PendingText barClassName="w-24" id="common.saveChanges" />
       </ButtonFace>
-    </div>
+    </FormFace>
   </OrganizationProfileCardFrame>
 );

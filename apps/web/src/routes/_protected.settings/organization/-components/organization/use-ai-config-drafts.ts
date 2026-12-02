@@ -55,9 +55,7 @@ export const useAIConfigDrafts = ({
       setSavedRoles(initial.roles);
       setStoredDecision(initial.decision);
       setDecisionState({ kind: "untouched" });
-      if (feedback.status !== "saved") {
-        setFeedback({ status: "idle" });
-      }
+      setFeedback({ status: "idle" });
     }
   }
   const [prevIsReady, setPrevIsReady] = useState(isReady);

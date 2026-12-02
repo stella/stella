@@ -1,11 +1,12 @@
 import { panic } from "better-result";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 
 import {
   createCorpusSearchAdmission,
   noPatientCorpusReads,
   runAsCorpusSearchCaller,
   runInCorpusSearchLane,
+  runWithCorpusAdmissionWaitSink,
   runWithPatientCorpusReads,
 } from "@/api/lib/legal-search/corpus-index-admission";
 import {
@@ -455,5 +456,58 @@ test("a patient read waits out a full queue where another is refused", async () 
   expect(admittedPatient.type).toBe("admitted");
   if (admittedPatient.type === "admitted") {
     admittedPatient.release();
+  }
+});
+
+test("each search read reports its wait for an engine slot to the search it runs in", async () => {
+  let nowMs = 1000;
+  const clock = spyOn(performance, "now").mockImplementation(() => nowMs);
+  const gates: (() => void)[] = [];
+  const holding = Promise.withResolvers<undefined>();
+  let release = false;
+  testFetchState.set(
+    Object.assign(
+      async () => {
+        if (!release) {
+          const { promise, resolve } = Promise.withResolvers<undefined>();
+          gates.push(() => {
+            resolve(undefined);
+          });
+          if (gates.length === LIMITS.corpusIndexSearchConcurrency) {
+            holding.resolve(undefined);
+          }
+          await promise;
+        }
+        return Response.json({ num_hits: 0, hits: [], snippets: [] });
+      },
+      { preconnect: originalFetch.preconnect },
+    ),
+  );
+  const waitsOf = (waits: number[]) => async () =>
+    await runWithCorpusAdmissionWaitSink((waitedMs) => {
+      waits.push(waitedMs);
+    }, searchOnce);
+  try {
+    const holderWaits: number[] = [];
+    const holders = Array.from(
+      { length: LIMITS.corpusIndexSearchConcurrency },
+      waitsOf(holderWaits),
+    );
+    await holding.promise;
+    const queuedWaits: number[] = [];
+    const queued = waitsOf(queuedWaits)();
+    nowMs += 40;
+    release = true;
+    for (const open of gates) {
+      open();
+    }
+    await Promise.all([...holders, queued]);
+
+    expect(holderWaits).toEqual(
+      Array.from({ length: LIMITS.corpusIndexSearchConcurrency }, () => 0),
+    );
+    expect(queuedWaits).toEqual([40]);
+  } finally {
+    clock.mockRestore();
   }
 });

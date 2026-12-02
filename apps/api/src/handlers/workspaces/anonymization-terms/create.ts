@@ -24,6 +24,7 @@ const termSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   description:

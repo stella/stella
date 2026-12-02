@@ -23,7 +23,6 @@ import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { emailSchema, schemaFormOptions, toFormErrors } from "@/lib/schema";
 
-import { LastUsedFieldBadge } from "./last-used-sign-in";
 import { SIGN_IN_CREDENTIAL_INPUT_SIZE } from "./sign-in-panel-face.pending";
 import { SIGN_IN_METHOD, signInMethodVariant } from "./sign-in-panel.logic";
 import type { SignInMethod } from "./sign-in-panel.logic";
@@ -45,16 +44,13 @@ type TextFieldBinding = {
 export const EmailCredentialField = ({
   autoFocus,
   field,
-  lastUsed,
 }: {
   autoFocus: boolean;
   field: TextFieldBinding;
-  /** This form's method is the one this browser signed in with last. */
-  lastUsed: boolean;
 }) => {
   const t = useTranslations();
   return (
-    <Field className="relative" name={field.name}>
+    <Field name={field.name}>
       <Input
         autoComplete="email"
         autoFocus={autoFocus}
@@ -65,7 +61,6 @@ export const EmailCredentialField = ({
         type="email"
         value={field.state.value}
       />
-      {lastUsed && <LastUsedFieldBadge />}
       <FieldError />
     </Field>
   );
@@ -104,15 +99,26 @@ export const getOrganizationCallbackUrl = (redirectTo: string) => {
   return callbackURL.toString();
 };
 
+/**
+ * Where the address comes from: typed into this form (possibly prefilled), or
+ * already taken by the email step, when only the password is asked for and
+ * the address rides along as a hidden username for password managers.
+ */
+export type PasswordSignInEmail =
+  { type: "typed"; initial: string } | { type: "known"; address: string };
+
+/**
+ * Signs an address in with its password and moves on to the second factor or
+ * the organization step. A wrong address and a wrong password read the same.
+ */
 export const PasswordSignInForm = ({
   autoFocus,
-  defaultEmail,
+  email,
   lastUsed,
   redirectTo,
 }: {
   autoFocus: boolean;
-  /** An address already typed on this page; focus then starts at the password. */
-  defaultEmail: string;
+  email: PasswordSignInEmail;
   lastUsed: SignInMethod | null;
   redirectTo: string;
 }) => {
@@ -120,10 +126,14 @@ export const PasswordSignInForm = ({
   const analytics = useAnalytics();
   const navigate = useNavigate();
   const invalidateSession = useInvalidateSession();
+  const knownEmail = email.type === "known" ? email.address : null;
   const form = useForm(
     schemaFormOptions({
       schema: passwordFormSchema(t("validation.invalidEmail")),
-      defaultValues: { email: defaultEmail, password: "" },
+      defaultValues: {
+        email: knownEmail ?? (email.type === "typed" ? email.initial : ""),
+        password: "",
+      },
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
         const { data, error } = await authClient.signIn.email({
@@ -181,9 +191,15 @@ export const PasswordSignInForm = ({
     formErrors: toFormErrors(s.fieldMeta),
     dirty: !s.isDefaultValue,
   }));
+  const typedInitial = email.type === "typed" ? email.initial : "";
+  const missingInput =
+    knownEmail === null
+      ? t("auth.enterEmailAndPassword")
+      : t("common.enterPassword");
 
   return (
     <Form
+      density="snug"
       dirty={dirty}
       onDiscard={() => form.reset()}
       errors={formErrors}
@@ -192,20 +208,33 @@ export const PasswordSignInForm = ({
         detached(form.handleSubmit(), "sign-in-panel.submit");
       }}
     >
-      <form.Field name="email">
-        {(field) => (
-          <EmailCredentialField
-            autoFocus={autoFocus && defaultEmail === ""}
-            field={field}
-            lastUsed={lastUsed === SIGN_IN_METHOD.password}
-          />
-        )}
-      </form.Field>
+      {knownEmail === null ? (
+        <form.Field name="email">
+          {(field) => (
+            <EmailCredentialField
+              autoFocus={autoFocus && typedInitial === ""}
+              field={field}
+            />
+          )}
+        </form.Field>
+      ) : (
+        <Input
+          autoComplete="username"
+          // `hidden` reaches only the native field; the class hides its frame.
+          className="hidden"
+          hidden
+          readOnly
+          type="email"
+          value={knownEmail}
+        />
+      )}
       <form.Field name="password">
         {(field) => (
           <SecretCredentialField
             autoComplete="current-password"
-            autoFocus={autoFocus && defaultEmail !== ""}
+            autoFocus={
+              autoFocus && (knownEmail !== null || typedInitial !== "")
+            }
             field={field}
             placeholder={t("auth.password")}
           />
@@ -215,22 +244,20 @@ export const PasswordSignInForm = ({
         selector={(s) => ({
           isSubmitting: s.isSubmitting,
           canSubmit: s.canSubmit,
-          email: s.values.email,
+          address: s.values.email,
           password: s.values.password,
         })}
       >
-        {({ isSubmitting, canSubmit, email, password }) => (
+        {({ isSubmitting, canSubmit, address, password }) => (
           <Button
             className="w-full"
             disabled={
               !canSubmit ||
-              email.trim().length === 0 ||
+              address.trim().length === 0 ||
               password.trim().length === 0
             }
             disabledReason={
-              isSubmitting
-                ? t("auth.confirmingHandoff")
-                : t("auth.enterEmailAndPassword")
+              isSubmitting ? t("auth.confirmingHandoff") : missingInput
             }
             loading={isSubmitting}
             type="submit"
@@ -247,3 +274,19 @@ export const PasswordSignInForm = ({
     </Form>
   );
 };
+
+/** The password for an address the email step already took, in place of the code. */
+export const PasswordStepForm = ({
+  email,
+  redirectTo,
+}: {
+  email: string;
+  redirectTo: string;
+}) => (
+  <PasswordSignInForm
+    autoFocus
+    email={{ type: "known", address: email }}
+    lastUsed={null}
+    redirectTo={redirectTo}
+  />
+);

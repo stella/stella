@@ -311,6 +311,12 @@ export const NO_NATIVE_UI_REGISTRY = {
     inputTypes: ["number"],
   }),
   "option-color": notComponent("option colour tokens"),
+  "orientation-gate": noNative(
+    "a prompt to turn a phone sideways; HTML has no element or role for it",
+  ),
+  "orientation-gate-face": noNative(
+    "the orientation gate's first-paint layout for a loading view",
+  ),
   "outcome-screen-face": noNative(
     "the shared first-paint layout for a callback result",
   ),
@@ -430,6 +436,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   tabs: native("Tabs from @stll/ui/tabs", {
     roles: ["tablist", "tab", "tabpanel"],
   }),
+  "task-name": noNative("renders a task's name through BidiText"),
   text: noNative(
     "text in one of the design system's roles; a <span> or <p> is ordinary " +
       "markup on the web",
@@ -701,6 +708,12 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
     'React Native truncates a line natively (numberOfLines with ellipsizeMode "middle")',
   ),
   "number-input": webOnly("the app enters no numbers yet"),
+  "orientation-gate": webOnly(
+    "the web's prompt to turn a phone for a table; the app lays its lists out for the phone",
+  ),
+  "orientation-gate-face": webOnly(
+    "the web's loading face of that prompt; the app has no such prompt",
+  ),
   "outcome-screen-face": webOnly(
     "the browser renders the callback progress and result",
   ),
@@ -763,6 +776,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "table-chart": webOnly("the app draws no charts"),
   "table-shell": webOnly("a phone lists records in rows, not a table"),
   tabs: webOnly("a phone switches sections with the platform's tab bar"),
+  "task-name": renderer("TaskName from @stll/ui/task-name", []),
   text: renderer("Text from @stll/ui/text", ["Text"]),
   "text-mark": webOnly("the app highlights no text"),
   textarea: renderer("Textarea from @stll/ui/textarea", [

@@ -16,6 +16,7 @@ import { handoffCommittedRecordingTranscriptionRun } from "@/api/lib/recording-t
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   // The run is queued here; its worker takes a background slot.
   actionAdmission: {

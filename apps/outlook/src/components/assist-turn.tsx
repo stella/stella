@@ -2,6 +2,10 @@ import { useState } from "react";
 
 import { Result } from "better-result";
 
+import {
+  AGENT_HARNESS_NAMES,
+  type AIRanOn,
+} from "@stll/api-contract/ai-execution";
 import { Button } from "@stll/ui/components/button";
 import { Skeleton } from "@stll/ui/components/skeleton";
 import { Textarea } from "@stll/ui/components/textarea";
@@ -116,16 +120,45 @@ const TurnBody = ({
     );
   }
   if (turn.kind === "draft") {
-    return <DraftBody draft={state.text} snapshot={snapshot} t={t} />;
+    return (
+      <DraftBody
+        draft={state.text}
+        ranOn={state.ranOn}
+        snapshot={snapshot}
+        t={t}
+      />
+    );
   }
-  return <AnswerBody sources={state.sources} t={t} text={state.text} />;
+  return (
+    <AnswerBody
+      ranOn={state.ranOn}
+      sources={state.sources}
+      t={t}
+      text={state.text}
+    />
+  );
 };
 
+/**
+ * Where an answer ran, said under it when the member's computer gave it;
+ * an answer from stella's cloud says nothing.
+ */
+const RanOnLine = ({ ranOn, t }: { ranOn: AIRanOn; t: Translate }) =>
+  ranOn.target === "desktop" ? (
+    <p className="text-muted-foreground px-1 text-xs">
+      {t("ranOnYourComputer", {
+        harness: AGENT_HARNESS_NAMES[ranOn.harness],
+      })}
+    </p>
+  ) : null;
+
 const AnswerBody = ({
+  ranOn,
   sources,
   t,
   text,
 }: {
+  ranOn: AIRanOn;
   sources: AskEmailSource[];
   t: Translate;
   text: string;
@@ -138,6 +171,7 @@ const AnswerBody = ({
         </p>
       ))}
     </div>
+    <RanOnLine ranOn={ranOn} t={t} />
     {sources.length > 0 ? (
       <List aria-label={t("sources")}>
         {sources.map((source) => (
@@ -194,10 +228,12 @@ type Placement =
 
 const DraftBody = ({
   draft: initialDraft,
+  ranOn,
   snapshot,
   t,
 }: {
   draft: string;
+  ranOn: AIRanOn;
   snapshot: MailSnapshot;
   t: Translate;
 }) => {
@@ -254,6 +290,7 @@ const DraftBody = ({
         onChange={(event) => setDraft(event.currentTarget.value)}
         value={draft}
       />
+      <RanOnLine ranOn={ranOn} t={t} />
       {checks.length > 0 ? (
         <List aria-label={t("checked")}>
           {checks.map((check) => (

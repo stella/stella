@@ -41,7 +41,7 @@ export const OrganizerMatterFields = ({
           value={value.name}
         />
       </Field>
-      <Field className="gap-3">
+      <Field>
         <FieldLabel>{t("workspaces.parties.client")}</FieldLabel>
         {value.client ? (
           <SelectedClient

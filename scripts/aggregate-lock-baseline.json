@@ -1341,12 +1341,6 @@
     "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/legislation/ingestion.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/legislation/slug-backfill.ts",
-    "fingerprint": "81e886dfaec93032544ce162e2a11ea68402ae3fa8be9ec62e605a4b3a2c3b05",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/legislation/slug-backfill.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
     "file": "apps/api/src/handlers/legislation/withdrawal.ts",
     "fingerprint": "47249739147ed3b4a64497b2dfd731468879ef36d1d093abab74c2f93445ca57",
     "count": 1,
@@ -2094,7 +2088,7 @@
   },
   {
     "file": "apps/api/src/lib/confirmation-otp.ts",
-    "fingerprint": "9b33dce73b04603dfab29eb2fa9119276c4c6410a9613e5e9c63fc2135cacc84",
+    "fingerprint": "5af193b0566223362b875d993b153855632e847de1e4ba4e585b60dc11bfdc29",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/confirmation-otp.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
   },

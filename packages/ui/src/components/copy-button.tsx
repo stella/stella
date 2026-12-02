@@ -153,8 +153,12 @@ export const CopyFeedback = ({
       </span>
       {!iconOnly && (
         // Both labels share one grid cell, so the control keeps the wider
-        // label's width and nothing beside it shifts.
-        <span className={cn("grid", labelClassName)}>
+        // label's width and nothing beside it shifts. They sit at the cell's
+        // inline start, so the shorter one stays beside the glyph instead of
+        // centring in the wider one's width.
+        <span
+          className={cn("grid justify-items-start text-start", labelClassName)}
+        >
           <span
             aria-hidden={copied}
             className={cn(SWAP_CLASS, copied ? "opacity-0" : "opacity-100")}

@@ -134,8 +134,8 @@ Project: root
 - disposable-email-domains-js 2.2.0 — CC0-1.0
 - domhandler 6.0.1 — BSD-2-Clause
 - driver.js 1.14.0 — MIT
-- drizzle-kit 1.0.0-rc.5 — MIT
-- drizzle-orm 1.0.0-rc.5 — Apache-2.0
+- drizzle-kit 1.0.0-rc.6 — MIT
+- drizzle-orm 1.0.0-rc.6 — Apache-2.0
 - entities 9.0.0 — BSD-2-Clause
 - expo 58.0.26 — MIT
 - expo-audio 58.0.12 — MIT
@@ -199,6 +199,7 @@ Project: root
 - react-native-safe-area-context 5.11.1 — MIT
 - react-native-screens 4.30.1 — MIT
 - react-native-svg 15.16.0 — MIT
+- samlify 2.15.1 — MIT
 - saxes 6.0.0 — ISC
 - scslre 0.3.0 — MIT
 - sharp 0.35.5 — Apache-2.0

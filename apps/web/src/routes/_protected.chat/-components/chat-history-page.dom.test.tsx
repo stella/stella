@@ -71,6 +71,7 @@ const MATTER_B = {
 } satisfies WorkspaceNavigationItem;
 
 const thread = (id: string, title: string, updatedAt: string): ThreadSlice => ({
+  access: { type: "owner" as const, sharing: "private" as const },
   context: { fileCount: 0, files: [], matterCount: 0, matters: [] },
   createdAt: updatedAt,
   decision: null,
@@ -104,6 +105,7 @@ type Server = {
   workspaces: {
     workspaceId: string;
     workspaceName: string;
+    workspaceColor: string | null;
     threads: ThreadSlice[];
   }[];
 };
@@ -115,11 +117,13 @@ const fullServer = (): Server => ({
     {
       workspaceId: MATTER_A.id,
       workspaceName: MATTER_A.name,
+      workspaceColor: null,
       threads: [{ ...THIS_WEEK_IN_A }],
     },
     {
       workspaceId: MATTER_B.id,
       workspaceName: MATTER_B.name,
+      workspaceColor: "--option-amber",
       threads: [{ ...OLDER_IN_B }],
     },
   ],
@@ -142,7 +146,7 @@ const clients: InstanceType<typeof QueryClient>[] = [];
 
 type ServedThread = {
   slice: ThreadSlice;
-  workspace: { workspaceId: string; workspaceName: string } | null;
+  workspace: Omit<Server["workspaces"][number], "threads"> | null;
 };
 
 /**
@@ -887,5 +891,121 @@ describe("chat history page", () => {
     await testing.waitFor(() =>
       expect(threadLink(ui, TODAY_GLOBAL.title)).toBeDefined(),
     );
+  });
+});
+
+describe("chats shared with the reader", () => {
+  test("list in their own group, name who shared them and offer nothing only the owner can do", async () => {
+    const shared: ThreadSlice = {
+      ...thread(
+        "00000000-0000-7000-8000-000000000009",
+        "Due diligence findings for the share deal",
+        "2026-10-11T08:00:00.000Z",
+      ),
+      access: {
+        type: "participant",
+        role: "view",
+        owner: {
+          type: "member",
+          id: "00000000-0000-7000-8000-0000000000b1",
+          name: "Klára Dvořáková",
+          image: null,
+        },
+        via: "matter",
+      },
+    };
+    const server = fullServer();
+    server.global.push(shared);
+    serve(server);
+    const { ui } = await openHistory();
+
+    await testing.waitFor(() =>
+      expect(groupTitles(ui)).toEqual([
+        messages.chat.share.sharedWithMe,
+        messages.common.today,
+        messages.chat.history.previous7Days,
+        messages.chat.history.older,
+      ]),
+    );
+    const sharedGroup =
+      ui
+        .getAllByRole("heading", { level: 2 })
+        .find(
+          (heading) => heading.textContent === messages.chat.share.sharedWithMe,
+        )
+        ?.closest("section") ?? null;
+    if (!(sharedGroup instanceof HTMLElement)) {
+      throw new TypeError("Expected the shared group's section");
+    }
+    expect(
+      testing
+        .within(sharedGroup)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([`/chat/${shared.id}`]);
+    expect(sharedGroup.textContent).toContain(
+      messages.chat.share.sharedBy.replace("{name}", () => "Klára Dvořáková"),
+    );
+    // Deleting is the owner's; a matter-wide share is not the reader's to leave.
+    expect(
+      testing
+        .within(sharedGroup)
+        .queryAllByRole("button", { name: messages.chat.deleteThread }).length,
+    ).toBe(0);
+    expect(unexpected).toEqual([]);
+  });
+
+  test("a reader pins a shared chat for themself and can continue it in their own", async () => {
+    const shared: ThreadSlice = {
+      ...thread(
+        "00000000-0000-7000-8000-00000000000a",
+        "Share purchase agreement warranties",
+        "2026-10-11T08:00:00.000Z",
+      ),
+      access: {
+        type: "participant",
+        role: "view",
+        owner: {
+          type: "member",
+          id: "00000000-0000-7000-8000-0000000000b1",
+          name: "Klára Dvořáková",
+          image: null,
+        },
+        via: "member",
+      },
+    };
+    const server = fullServer();
+    server.global.push(shared);
+    serve(server);
+    const { ui } = await openHistory();
+    await testing.waitFor(() =>
+      expect(threadLink(ui, shared.title)).toBeDefined(),
+    );
+    const row = threadLink(ui, shared.title).closest("li") ?? ui.container;
+
+    await press(
+      testing
+        .within(row)
+        .getByRole("button", { name: messages.common.actions }),
+    );
+    const offered = (
+      await testing.waitFor(() => ui.getAllByRole("menuitem"))
+    ).map((item) => item.textContent);
+    expect(offered).toContain(messages.chat.share.continueInOwnChat);
+    expect(offered).toContain(messages.chat.share.leave);
+    expect(offered).not.toContain(messages.chat.deleteThread);
+    await press(ui.getByRole("menuitem", { name: messages.common.pin }));
+
+    await testing.waitFor(() =>
+      expect(markRequests).toEqual([
+        {
+          body: { pinState: "pinned" },
+          kind: "pin-state",
+          threadId: shared.id,
+          workspaceId: null,
+        },
+      ]),
+    );
+    expect(unexpected).toEqual([]);
   });
 });

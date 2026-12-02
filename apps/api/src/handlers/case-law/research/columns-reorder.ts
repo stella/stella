@@ -14,6 +14,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

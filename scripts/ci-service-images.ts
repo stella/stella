@@ -152,6 +152,41 @@ export const collectImageReferences = async (
 
 type MirrorImage = { source: string; name: string };
 
+// A pinned source: a registry host, a lowercase repository path, a tag AND a
+// digest. Docker Hub's other host names are refused, so one repository has
+// one spelling; repositoryIdentity folds them anyway before any comparison.
+const SOURCE_PATTERN =
+  /^(?<registry>[a-z0-9]+(?:[.-][a-z0-9]+)+)\/(?<path>[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:[a-f0-9]{64}$/u;
+const DOCKER_HUB_ALIASES = new Set([
+  "index.docker.io",
+  "registry-1.docker.io",
+  "registry.hub.docker.com",
+]);
+
+/** The upstream repository a pinned source copies, or undefined if invalid. */
+export const repositoryIdentity = (source: string) => {
+  const groups = SOURCE_PATTERN.exec(source)?.groups;
+  const registryName = groups?.["registry"];
+  const repositoryPath = groups?.["path"];
+  if (registryName === undefined || repositoryPath === undefined) {
+    return undefined;
+  }
+  const registry = DOCKER_HUB_ALIASES.has(registryName)
+    ? "docker.io"
+    : registryName;
+  return registry === "docker.io" && !repositoryPath.includes("/")
+    ? `${registry}/library/${repositoryPath}`
+    : `${registry}/${repositoryPath}`;
+};
+
+const isMirrorImage = (entry: unknown): entry is MirrorImage =>
+  typeof entry === "object" &&
+  entry !== null &&
+  "source" in entry &&
+  typeof entry.source === "string" &&
+  "name" in entry &&
+  typeof entry.name === "string";
+
 export const mirrorImageReference = ({ source, name }: MirrorImage) => {
   const separator = source.indexOf("@");
   assert.ok(separator !== -1, `Unpinned mirror source: ${source}`);
@@ -177,37 +212,284 @@ type ResolveImageOptions = {
   reference: string;
   enabled: boolean;
   available: (reference: string) => Promise<boolean>;
+  /** Called for a mirrored image when mirroring is disabled for the run. */
+  disabled?: (mirror: string) => void;
+  /** Called for a reference the inventory does not list. */
+  unlisted?: (reference: string) => void;
 };
 
+/**
+ * Mirror first: an inventory image resolves to its CI mirror copy when the
+ * mirror serves it, and to its own pinned source otherwise. A reference the
+ * inventory does not list passes through unchanged (the static inventory
+ * check keeps CI references listed).
+ */
 export const resolveImageReference = async ({
   reference,
   enabled,
   available,
+  disabled,
+  unlisted,
 }: ResolveImageOptions) => {
-  const canonical = canonicalImage(reference);
-  const image = mirrorImages.find(({ source }) => source === canonical);
-  if (!image || !enabled) {
+  const image = inventoryEntry(reference);
+  // Only the entry being resolved is validated here; the whole inventory is
+  // validated by the static check. An invalid entry is not used for the
+  // mirror, and its reference passes through as on main.
+  if (!image || validateInventory([image]).length > 0) {
+    unlisted?.(reference);
+    return reference;
+  }
+  if (!enabled) {
+    disabled?.(mirrorImageReference(image));
     return reference;
   }
   const mirror = mirrorImageReference(image);
   return (await available(mirror)) ? mirror : reference;
 };
 
-const mirrorAvailable = async (reference: string) => {
-  const child = Bun.spawn(
-    ["docker", "buildx", "imagetools", "inspect", reference],
-    {
-      stdout: "ignore",
-      stderr: "ignore",
-    },
+type InspectResult = { ok: boolean; detail: string };
+type MirrorLookup = {
+  state: "available" | "absent" | "unreachable";
+  detail: string;
+};
+
+// A registry answers "not found" for a digest it does not hold; that answer
+// does not change on retry. Other failures are retried before falling back.
+const MIRROR_RETRY_DELAYS_MS = [2000, 5000];
+
+/**
+ * The whole lookup, retries and waits included, ends within this time, so the
+ * fallback always has the rest of the step's time.
+ */
+export const MIRROR_LOOKUP_DEADLINE_MS = 45_000;
+
+/** Removes anything credential-like from registry output before it is logged. */
+export const redactDiagnostic = (text: string) =>
+  text
+    .replaceAll(/:\/\/[^\s/@]+@/gu, "://***@")
+    .replaceAll(/\b(bearer|basic)\s+\S+/giu, "$1 ***")
+    .replaceAll(
+      /\b(token|password|passwd|secret|authorization|auth)(["']?\s*[:=]\s*)\S+/giu,
+      "$1$2***",
+    )
+    .replaceAll(/\b(?:gh[opsur]_|github_pat_)[\w]+/gu, "***")
+    // Long opaque strings, except digests (hexadecimal).
+    .replaceAll(/\b(?![a-f0-9]{40,}\b)[\w+/=-]{40,}\b/gu, "***");
+
+export const inspectMirror = async (
+  reference: string,
+  inspect: (reference: string, timeoutMs: number) => Promise<InspectResult>,
+  wait: (milliseconds: number) => Promise<void>,
+  {
+    delays = MIRROR_RETRY_DELAYS_MS,
+    deadlineMs = MIRROR_LOOKUP_DEADLINE_MS,
+    now = Date.now,
+  }: {
+    delays?: readonly number[];
+    deadlineMs?: number;
+    now?: () => number;
+  } = {},
+): Promise<MirrorLookup> => {
+  const end = now() + deadlineMs;
+  for (let attempt = 0; ; attempt += 1) {
+    const remaining = end - now();
+    if (remaining <= 0) {
+      return { state: "unreachable", detail: "mirror lookup deadline reached" };
+    }
+    const result = await inspect(reference, remaining);
+    if (result.ok) {
+      return { state: "available", detail: "" };
+    }
+    const detail = redactDiagnostic(
+      result.detail
+        .split("\n")
+        .map((line) => line.trim())
+        .findLast(Boolean)
+        ?.slice(0, 300) ?? "no registry output",
+    );
+    if (/\bnot found\b/iu.test(detail)) {
+      return { state: "absent", detail };
+    }
+    const delay = delays.at(attempt);
+    if (delay === undefined || delay >= end - now()) {
+      return { state: "unreachable", detail };
+    }
+    await wait(delay);
+  }
+};
+
+const annotation = (text: string) =>
+  text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+
+/** The visible warning for a lookup that falls back to the pinned source. */
+export const fallbackWarning = (reference: string, lookup: MirrorLookup) =>
+  `::warning title=ci-mirror-fallback::${annotation(
+    `CI mirror ${lookup.state} (${lookup.detail}): ${reference}; using the pinned upstream image`,
+  )}`;
+
+export type LookupDecision =
+  "mirror" | "fallback" | "disabled" | "not-in-inventory";
+
+/**
+ * One line per lookup on stderr (stdout carries the resolved references), so
+ * scripts/ci-mirror-summary.ts can count, per job, how often the mirror
+ * served an image and how often its pinned source was pulled instead.
+ */
+export const lookupLine = (fields: {
+  workflow: string;
+  job: string;
+  image: string;
+  decision: LookupDecision;
+  reason?: string;
+}) => `ci-mirror-lookup ${JSON.stringify(fields)}`;
+
+/** Limits on a branch's pin list mirrored before it is queued. */
+export const BRANCH_PIN_LIMITS = {
+  bytes: 64 * 1024,
+  entries: 64,
+  newPins: 4,
+};
+
+/**
+ * The new pins a dispatched mirror run may copy from a branch's pin list
+ * before the branch is queued. main's own list is the allowlist: each mirror
+ * name keeps the upstream repository it has on main, and a repository main
+ * mirrors keeps its names. A new image family is not copied: it is pulled
+ * from its pinned source until the push trigger mirrors it after merge.
+ */
+export const branchPins = (
+  text: string,
+  main: readonly MirrorImage[],
+  limits = BRANCH_PIN_LIMITS,
+): { images: MirrorImage[]; problems: string[] } => {
+  const refuse = (problem: string) => ({ images: [], problems: [problem] });
+  if (new TextEncoder().encode(text).length > limits.bytes) {
+    return refuse(`The pin list exceeds ${limits.bytes} bytes`);
+  }
+  let inventory: unknown;
+  try {
+    inventory = JSON.parse(text);
+  } catch {
+    return refuse("The pin list is not valid JSON");
+  }
+  if (!Array.isArray(inventory) || !inventory.every(isMirrorImage)) {
+    return refuse("The pin list must list source and name strings");
+  }
+  if (inventory.length > limits.entries) {
+    return refuse(`The pin list has more than ${limits.entries} entries`);
+  }
+  const images = inventory.map(({ source, name }) => ({ source, name }));
+  const problems = compareMirrorImages(
+    images.map(({ source }) => source),
+    images,
   );
-  const available = (await child.exited) === 0;
-  if (!available) {
-    process.stderr.write(
-      `CI mirror unavailable: ${reference}; using the pinned upstream image\n`,
+  // Every entry's name-to-repository mapping is checked, unchanged ones
+  // included, so a rename never passes by keeping its source.
+  for (const problem of mappingProblems(images, main)) {
+    problems.push(problem);
+  }
+  const reviewed = new Set(main.map(({ source }) => source));
+  const baseNames = new Set(main.map(({ name }) => name));
+  // A new image family (a name and a repository main has neither of) is not
+  // mirrored before review; the push trigger mirrors it once merged.
+  const added = images.filter(
+    ({ source, name }) => !reviewed.has(source) && baseNames.has(name),
+  );
+  if (added.length > limits.newPins) {
+    problems.push(
+      `The pin list adds ${added.length} digests; at most ${limits.newPins} are mirrored before review`,
     );
   }
-  return available;
+  return problems.length > 0
+    ? { images: [], problems }
+    : { images: added, problems };
+};
+
+/**
+ * Names and repositories must keep their base mapping: a base name copies
+ * the repository it copies on the base, and a repository the base mirrors
+ * keeps the base's names. Repositories are compared as identities.
+ */
+export const mappingProblems = (
+  images: readonly MirrorImage[],
+  base: readonly MirrorImage[],
+) => {
+  const problems: string[] = [];
+  const repositories = new Map(
+    base.map(({ source, name }) => [name, repositoryIdentity(source)]),
+  );
+  const names = new Map<string, string[]>();
+  for (const { source, name } of base) {
+    const identity = repositoryIdentity(source);
+    if (identity !== undefined) {
+      names.set(identity, [...(names.get(identity) ?? []), name]);
+    }
+  }
+  for (const { source, name } of images) {
+    const identity = repositoryIdentity(source);
+    if (identity === undefined) {
+      problems.push(`Invalid mirror source: ${source}`);
+      continue;
+    }
+    const repository = repositories.get(name);
+    if (repository !== undefined && repository !== identity) {
+      problems.push(
+        `Mirror name ${name} copies ${repository} on main, not ${identity}`,
+      );
+    }
+    const existing = names.get(identity);
+    if (repository === undefined && existing !== undefined) {
+      problems.push(
+        `Mirror name ${name} copies ${identity}, which main mirrors as ${existing.join(", ")}; a renamed image merges through review first`,
+      );
+    }
+  }
+  return problems;
+};
+
+/** The inventory entry a pinned reference names, in any accepted spelling. */
+export const inventoryEntry = (reference: string) =>
+  mirrorImages.find(({ source }) => source === canonicalImage(reference));
+
+const logLookup = (
+  image: string,
+  decision: LookupDecision,
+  reason?: string,
+) => {
+  process.stderr.write(
+    `${lookupLine({
+      workflow: process.env["GITHUB_WORKFLOW_REF"] ?? "",
+      job: process.env["GITHUB_JOB"] ?? "",
+      image,
+      decision,
+      ...(reason === undefined ? {} : { reason }),
+    })}\n`,
+  );
+};
+
+const inspectWithDocker = async (reference: string, timeoutMs: number) => {
+  const child = Bun.spawn(
+    ["docker", "buildx", "imagetools", "inspect", reference],
+    { stdout: "ignore", stderr: "pipe", timeout: timeoutMs },
+  );
+  const detail = await new Response(child.stderr).text();
+  const exited = await child.exited;
+  return {
+    ok: exited === 0 && child.signalCode === null,
+    detail:
+      child.signalCode === null ? detail : "mirror lookup deadline reached",
+  };
+};
+
+const mirrorAvailable = async (reference: string) => {
+  const lookup = await inspectMirror(reference, inspectWithDocker, Bun.sleep);
+  if (lookup.state === "available") {
+    logLookup(reference, "mirror");
+    return true;
+  }
+  logLookup(reference, "fallback", lookup.state);
+  process.stderr.write(`${fallbackWarning(reference, lookup)}\n`);
+  return false;
 };
 
 /**
@@ -297,9 +579,8 @@ export const compareMirrorImages = (
   const names = new Set<string>();
   for (const { source, name } of images) {
     if (
-      !/^[a-z0-9]+(?:[.-][a-z0-9]+)+\/(?:[a-z0-9.-]+\/)*[a-z0-9.-]+:[A-Za-z0-9_.-]+@sha256:[a-f0-9]{64}$/u.test(
-        source,
-      ) ||
+      !SOURCE_PATTERN.test(source) ||
+      DOCKER_HUB_ALIASES.has(source.slice(0, source.indexOf("/"))) ||
       canonicalImage(source) !== source ||
       !needsMirror(source)
     ) {
@@ -329,6 +610,13 @@ export const compareMirrorImages = (
   }
   return problems;
 };
+
+/** Validates a pin list on its own: entries, spellings, names, duplicates. */
+export const validateInventory = (images: readonly MirrorImage[]) =>
+  compareMirrorImages(
+    images.map(({ source }) => source),
+    images,
+  );
 
 export const composeImageOverrides = async (
   text: string,
@@ -404,7 +692,17 @@ if (import.meta.main) {
   const mode = args.at(0);
   const enabled = process.env["CI_IMAGE_MIRROR_ENABLED"] === "true";
   const resolve = async (reference: string) =>
-    resolveImageReference({ reference, enabled, available: mirrorAvailable });
+    resolveImageReference({
+      reference,
+      enabled,
+      available: mirrorAvailable,
+      disabled: (mirror) => {
+        logLookup(mirror, "disabled");
+      },
+      unlisted: (unlistedReference) => {
+        logLookup(unlistedReference, "not-in-inventory");
+      },
+    });
   if (mode === "--image") {
     const reference = args.at(1);
     assert.ok(reference, "An image reference is required");
@@ -481,6 +779,22 @@ if (import.meta.main) {
       );
       await child.exited;
       process.exit(childExitStatus(child));
+    }
+  } else if (mode === "--list" && args.at(1) !== undefined) {
+    // An unreviewed pin list: main's list is the allowlist and the limits
+    // bound one run. Only the digests main does not have are listed.
+    const { images, problems } = branchPins(
+      await Bun.file(args.at(1) ?? "").text(),
+      mirrorImages,
+    );
+    if (problems.length > 0) {
+      process.stderr.write(
+        `${problems.map((problem) => `::error title=ci-mirror-refused::${annotation(problem)}`).join("\n")}\n`,
+      );
+      process.exit(1);
+    }
+    for (const { source, name } of images) {
+      process.stdout.write(`${source}\t${name}\n`);
     }
   } else {
     const references = await collectImageReferences(root);

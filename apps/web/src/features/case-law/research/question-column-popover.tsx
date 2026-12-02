@@ -15,7 +15,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import {
-  EyeOffIcon,
+  HideIcon,
   ListMinusIcon,
   PencilLineIcon,
   PlayIcon,
@@ -186,7 +186,7 @@ export const QuestionColumnPopover = ({
               size="sm"
               variant="ghost"
             >
-              <EyeOffIcon />
+              <HideIcon />
               {t("workspaces.kanban.hideColumn")}
             </Button>
           </div>

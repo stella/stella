@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { JSONContent } from "@tiptap/core";
 
 import { Button } from "@stll/ui/button";
+import { ComposerFrame } from "@stll/ui/composer-frame";
 import { useHasMounted, useMountEffect } from "@stll/ui/effects";
 
 import {
@@ -10,9 +11,13 @@ import {
   ChatEditorProvider,
   useChatEditor,
 } from "@/components/chat-editor-provider";
+import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import { ChatInputSurface } from "@/components/chat-input-surface";
 import { pastedTextChipContent } from "@/components/chat-pasted-text-extension";
+import { ChatDraftAttachmentChips } from "@/components/chat/chat-draft-attachment-chips";
+import { ThreadContextLine } from "@/components/chat/thread-context-line";
 import { InlinePill } from "@/components/inline-pill";
+import type { ChatHistoryItem } from "@/features/chat/queries";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
 import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
@@ -118,6 +123,44 @@ const DOCS = {
   JSONContent
 >;
 
+// Every matter the reader can open and two uploads: an "All matters" chip and
+// two file chips, none of which reads from the API.
+const HISTORY_CONTEXT = {
+  fileCount: 2,
+  files: [
+    {
+      id: "00000000-0000-4000-8000-000000000711",
+      kind: "document",
+      mimeType: "application/pdf",
+      name: "Podklady k nové smlouvě.pdf",
+      type: "upload",
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000712",
+      kind: "document",
+      mimeType: DOCX_MIME,
+      name: "TS final.docx",
+      type: "upload",
+    },
+  ],
+  matterCount: 1,
+  matters: [
+    {
+      color: null,
+      id: "00000000-0000-4000-8000-000000000713",
+      name: "Rámcová smlouva",
+    },
+  ],
+} satisfies ChatHistoryItem["context"];
+
+// Three pasted passages, each a chip with Expand and Remove; the tray is too
+// narrow for them on one row.
+const ATTACHMENT_TRAY = ["first", "second", "third"].map((id) => ({
+  type: "pasted_text" as const,
+  id,
+  text: `Excerpt ${id}\n${"A".repeat(40)}`,
+})) satisfies ChatDraftAttachment[];
+
 const threadRefFor = (state: string): ChatThreadRef => ({
   scope: "global",
   threadId: toChatThreadId(`visual-composer-reference-${state}`),
@@ -149,6 +192,7 @@ export const ChatComposerReferencePlayground = () => {
   // before the render this latch causes.
   const ready = useHasMounted();
   const [activations, setActivations] = useState(0);
+  const [lastChipAction, setLastChipAction] = useState("none");
   // Seed only the bench's threads before mounting the real editors.
   useMountEffect(() => {
     const store = useChatDraftStore.getState();
@@ -215,6 +259,41 @@ export const ChatComposerReferencePlayground = () => {
           <InlinePill>No hint or activation</InlinePill>
           <Button data-testid="hint-end">End hint navigation</Button>
           <output data-testid="hint-activations">{activations}</output>
+        </section>
+        {/* A composer's attachment tray, in the frame's own slot, narrower
+            than its chips, so they wrap into rows: each chip's title, Expand
+            and Remove keep their own
+            touch targets, and the output names the last action a tap ran. */}
+        <section
+          className="flex w-44 flex-col gap-2"
+          data-playground-section="attachment-chip-targets"
+        >
+          <ComposerFrame
+            attachments={
+              <ChatDraftAttachmentChips
+                files={ATTACHMENT_TRAY}
+                onExpand={(id) => setLastChipAction(`expand:${id}`)}
+                onRemove={(id) => setLastChipAction(`remove:${id}`)}
+              />
+            }
+            empty
+            ring="none"
+            stature="compact"
+            text={<span />}
+          />
+          <output data-testid="chip-action">{lastChipAction}</output>
+        </section>
+        {/* A chat history row's context line as wide as on a 390px phone:
+            each chip keeps the chip scale's height, and the narrow line
+            shrinks the chips, never stacks one over the next. */}
+        <section
+          className="text-muted-foreground flex w-36 min-w-0 items-center overflow-hidden text-xs whitespace-nowrap"
+          data-playground-section="history-context-line"
+        >
+          <ThreadContextLine
+            accessibleMatterCount={1}
+            context={HISTORY_CONTEXT}
+          />
         </section>
       </div>
     </ChatEditorProvider>

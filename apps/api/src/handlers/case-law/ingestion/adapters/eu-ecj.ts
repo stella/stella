@@ -2880,33 +2880,34 @@ const ecjSlicePageRange = (slice: string, page: number): EcjSliceRange => {
   };
 };
 
-/**
- * One page of what the publisher lists for a slice, with no manifestation
- * fetched.
- *
- * The crawl reaches a decision by walking its cursor to the publication date
- * and downloads every language variant it finds there, which is the wrong
- * shape for asking what a year contains. This is the same query, filters and
- * language mapping as the crawl, stopping at the listing, so what it says the
- * year holds cannot disagree with what a crawl of that year would store.
- */
+// parser-output-unchanged: [eu-ecj] Expose the existing date-range listing with the same query and variant projection; decision parsing is unchanged.
+/** The adapter's listing for one closed date window, without document reads. */
+export const listEcjWindowVariants = async ({
+  dateFrom,
+  dateTo,
+  signal,
+}: EcjSliceRange & { signal?: AbortSignal }): Promise<EcjCelexVariant[]> =>
+  distinctVariants(
+    await queryDecisions({
+      dateFrom,
+      dateTo,
+      timeoutMs: ECJ_LISTING_TIMEOUT_MS,
+      truncation: SPARQL_TRUNCATION.REFUSE,
+      signal: signal ?? AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
+    }),
+  );
+
+/** One complete calendar month of the annual reconciliation slice. */
 const listEcjSlicePage = async ({
   slice,
   page,
   signal,
 }: ReconciliationSlicePageOptions): Promise<ReconciliationSlicePage> => {
-  const { dateFrom, dateTo } = ecjSlicePageRange(slice, page);
-  // A request that times out throws out of here, which halts the unit and
-  // leaves the slice's previous ledger row standing. Never a short page: a
-  // partial listing banked as the whole slice reads as reconciled.
-  const bindings = await queryDecisions({
-    dateFrom,
-    dateTo,
-    timeoutMs: ECJ_LISTING_TIMEOUT_MS,
-    truncation: SPARQL_TRUNCATION.REFUSE,
-    signal: signal ?? AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
+  const ranges = ecjSlicePageRange(slice, page);
+  const variants = await listEcjWindowVariants({
+    ...ranges,
+    ...(signal === undefined ? {} : { signal }),
   });
-  const variants = distinctVariants(bindings);
   return {
     items: variants.map((variant) => ({
       identity: ecjListingIdentity(variant),

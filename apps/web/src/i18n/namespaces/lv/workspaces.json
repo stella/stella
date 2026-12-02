@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Man piešķirtās"
     },
-    "openMatter": "Atvērt lietu",
     "origin": {
       "manual": "Kolēģis",
       "model": "AI",
@@ -287,9 +286,7 @@
     "snoozeTomorrow": "Līdz rītdienai",
     "snoozedUntil": "Atlikts līdz {date}",
     "suggestion": {
-      "assign": "Piešķirt",
-      "createDeadline": "Izveidot termiņu",
-      "createTask": "Izveidot uzdevumu"
+      "assign": "Piešķirt"
     },
     "verdict": {
       "safe": "Droši"
@@ -428,6 +425,7 @@
     "linkedEntities": "Saistītie vienumi",
     "myTasksTitle": "Mani uzdevumi",
     "myWorkTitle": "Mans darbs",
+    "newDeadline": "Jauns termiņš",
     "newTask": "Jauns uzdevums",
     "noActivity": "Aktivitāšu vēl nav",
     "noAssignees": "Nav līdzstrādnieku",
@@ -438,6 +436,7 @@
     "notFound": "Uzdevums nav atrasts",
     "openWorkflowRun": "Atvērt darbplūsmas izpildi",
     "overdue": "Nokavēts",
+    "overdueDueDate": "<status>Termiņš nokavēts</status> · {date}",
     "owner": "Veic",
     "priority": "Prioritāte",
     "priorityValues": {
@@ -903,7 +902,6 @@
       "removeMemberConfirm": "Vai noņemt šo dalībnieku no lietas?",
       "selectMemberToAdd": "Atlasiet pievienojamo dalībnieku."
     },
-    "newDocument": "Jauns dokuments",
     "newFolder": "Jauna mape",
     "noDocuments": "Dokumentu vēl nav",
     "noGrouping": "Negrupēt",
@@ -1311,7 +1309,8 @@
         "locked": "Bloķēta",
         "unlock": "Atbloķēt šūnu"
       },
-      "portraitDescription": "Tabulām mobilajā ierīcē vajag platāku skatu. Pagrieziet ierīci sāniski, lai turpinātu.",
+      "portraitDescription": "Pagrieziet ierīci sāniski, lai redzētu visu tabulu, vai tomēr rādiet to šeit.",
+      "portraitReveal": "Tomēr rādīt",
       "portraitTitle": "Pagrieziet ainavas režīmā",
       "tightContent": "Kompakti",
       "wrapContent": "Aplauzt tekstu"
@@ -1323,6 +1322,7 @@
     "uploadDocuments": "Augšupielādēt dokumentus",
     "views": {
       "addAdvancedFilter": "Pievienot paplašināto filtru",
+      "addView": "Pievienot skatu",
       "advancedFilterCount": "{count, plural, =0 {jebkurš} zero {nav kārtulu} one {# kārtula} other {# kārtulas}}",
       "aiGenerated": "AI ģenerēts",
       "calendar": {
@@ -1424,7 +1424,10 @@
         "week": "Nedēļa"
       },
       "useTemplate": "Lietot iepriekšiestatījumu…",
-      "viewSettings": "Skata iestatījumi"
+      "viewSettings": "Skata iestatījumi",
+      "viewSettingsFiltersActive": "Skata iestatījumi, filtri ir aktīvi",
+      "viewSettingsFiltersAndSortActive": "Skata iestatījumi, filtri un kārtošana ir aktīvi",
+      "viewSettingsSortActive": "Skata iestatījumi, kārtošana ir aktīva"
     },
     "visibility": {
       "adminsAndAssigned": "Administratori un piešķirtie",

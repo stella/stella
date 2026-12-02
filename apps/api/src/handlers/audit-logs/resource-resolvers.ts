@@ -35,7 +35,10 @@ type ResolveOptions = {
   userId: SafeId<"user"> | null;
 };
 
-type ResourceNames = Map<string, string | null>;
+type ResourceNames = Map<
+  string,
+  { name: string | null; color?: string | null }
+>;
 type Resolver = (options: ResolveOptions) => Promise<ResourceNames>;
 type Unresolvable = { type: "unresolvable"; reason: string };
 /** A kind resolves exactly when the contract lists it as named. */
@@ -45,14 +48,19 @@ type Resolutions = {
     : Unresolvable;
 };
 
-const toNames = (rows: { id: string; name: string | null }[]) =>
-  new Map(rows.map(({ id, name }) => [id, name]));
+const toNames = (
+  rows: { id: string; name: string | null; color?: string | null }[],
+) => new Map(rows.map(({ id, ...resource }) => [id, resource]));
 
 const resolveWorkspace: Resolver = async (options) => {
   const { tx, ids, organizationId } = options;
   return toNames(
     await tx
-      .select({ id: workspaces.id, name: workspaces.name })
+      .select({
+        id: workspaces.id,
+        name: workspaces.name,
+        color: workspaces.color,
+      })
       .from(workspaces)
       .where(
         and(

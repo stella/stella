@@ -19,6 +19,7 @@ import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/org
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Start a full export of the organization's data: every matter with its " +

@@ -1,9 +1,9 @@
-//! Opt-in local window metadata. Browser details are withheld when privacy
-//! require separate browser consent: captions can omit private markers.
-use crate::{
-  activity::{ActivityDetailsAccess, MAX_DETAIL_BYTES},
-  foreground_app::{self, ForegroundApp},
-};
+//! Opt-in local window metadata. Browser titles and sites require separate
+//! consent and are withheld in recognized private windows.
+//!
+//! Ported from screenpipe's crates/screenpipe-a11y/src/incognito/titles.rs at commit 892199f7 (MIT, see NOTICE).
+//! Ported from screenpipe's crates/screenpipe-a11y/src/tree/macos.rs at commit 892199f7 (MIT, see NOTICE).
+use crate::{activity::ActivityDetailsAccess, foreground_app::ForegroundApp};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CapturedWindowPrivacy {
@@ -12,12 +12,44 @@ pub enum CapturedWindowPrivacy {
   Private,
 }
 
-#[derive(Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct WindowDetails {
   pub privacy: CapturedWindowPrivacy,
   pub window_title: Option<String>,
   pub document: Option<String>,
+  pub browser_host: Option<String>,
 }
+
+/// What kind of app owns a window, which decides what its title may say
+/// and whether it is kept at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowOwner {
+  /// Names its private windows in the browser's own language.
+  Browser,
+  /// Its window titles name vault entries: only the app name is kept.
+  PasswordManager,
+  /// Microsoft Word, which decorates its titles with its own name and the
+  /// mode an older document opens in.
+  Word,
+  Other,
+}
+
+impl WindowOwner {
+  pub fn of(identifier: &str, name: &str) -> Self {
+    if is_browser(identifier, name) {
+      Self::Browser
+    } else if is_password_manager(identifier) {
+      Self::PasswordManager
+    } else if listed(WORD_IDENTIFIERS, identifier) {
+      Self::Word
+    } else {
+      Self::Other
+    }
+  }
+}
+
+/// Microsoft Word: its macOS bundle identifier and Windows executable.
+const WORD_IDENTIFIERS: &[&str] = &["com.microsoft.word", "winword.exe"];
 
 const BROWSER_FAMILIES: &[&str] = &[
   "safari", "chrome", "chromium", "msedge", "edge", "firefox", "brave", "arc",
@@ -31,6 +63,39 @@ const BROWSER_IDENTIFIER_PREFIXES: &[&str] = &[
   "com.brave.browser",
   "company.thebrowser.browser",
 ];
+
+#[derive(serde::Deserialize)]
+struct PasswordManager {
+  identifiers: Vec<String>,
+}
+
+/// Password managers by bundle identifier (macOS) and executable (Windows),
+/// lowercased, never by their localized names. Their window titles name
+/// vault entries, which are never billable work. Settings reads the same
+/// catalogue to say why such an app records its name only.
+static PASSWORD_MANAGER_IDENTIFIERS: std::sync::LazyLock<Vec<String>> =
+  std::sync::LazyLock::new(|| {
+    serde_json::from_str::<Vec<PasswordManager>>(include_str!(
+      "../../src/activity/password-managers.json"
+    ))
+    .expect("The shared password manager catalogue must be valid")
+    .into_iter()
+    .flat_map(|manager| manager.identifiers)
+    .collect()
+  });
+
+/// The system's own lock, screen saver and sign-in screens: macOS bundle
+/// identifiers and Windows executables, lowercased. Input there is no work
+/// in any app.
+const LOCK_SCREEN_IDENTIFIERS: &[&str] = &[
+  "com.apple.loginwindow",
+  "com.apple.screensaver.engine",
+  "lockapp.exe",
+  "logonui.exe",
+];
+
+/// Private-window markers that never name an ordinary window, whatever app
+/// owns it. Lowercase.
 const PRIVATE_WINDOW_MARKERS: &[&str] = &[
   "private browsing",
   "incognito",
@@ -39,6 +104,92 @@ const PRIVATE_WINDOW_MARKERS: &[&str] = &[
   "private tab",
   "private mode",
 ];
+
+/// How browsers name their private windows in other languages. Some are
+/// ordinary words in a document's name ("anonymní", "anonym"), so they
+/// count only in a browser's own windows. Lowercase.
+///
+/// Chromium: `IDS_ACCESSIBLE_INCOGNITO_WINDOW_TITLE_FORMAT` ("<title>
+/// (Incognito)") in `chrome/app/resources/generated_resources_<locale>.xtb`.
+/// Firefox: `browser-main-private-window-title` and
+/// `browser-main-private-suffix-for-content` in `browser/browser/browser.ftl`.
+const BROWSER_PRIVATE_WINDOW_MARKERS: &[&str] = &[
+  // Czech.
+  "(anonymní režim)",
+  "anonymní prohlížení",
+  // Slovak; also Danish, Estonian, Lithuanian and Swedish Chromium.
+  "(inkognito)",
+  "súkromné prehliadanie",
+  // German.
+  "(anonym)",
+  "privater modus",
+  // Polish (Chromium says "(Incognito)").
+  "tryb prywatny",
+  // Hungarian.
+  "(inkognitó mód)",
+  "privát böngészés",
+  // French.
+  "navigation privée",
+  // Spanish.
+  "(incógnito)",
+  "navegación privada",
+  // Italian (Chromium says "(In incognito)").
+  "navigazione anonima",
+  // Portuguese.
+  "(modo anônimo)",
+  "navegação privativa",
+  "(navegação anónima)",
+  "navegação privada",
+  // Dutch (Chromium says "(Incognito)").
+  "privénavigatie",
+  // Romanian (Chromium says "(Incognito)").
+  "navigare privată",
+  // Croatian.
+  "(anonimno)",
+  "privatno pregledavanje",
+  // Slovenian.
+  "(anonimni način)",
+  "zasebno brskanje",
+  // Latvian.
+  "(inkognito režīms)",
+  "privātā pārlūkošana",
+  // Danish, Norwegian and Swedish Firefox.
+  "privat browsing",
+  "privat nettlesing",
+  "privat surfning",
+  // Finnish (Chromium says "(Incognito)").
+  "yksityinen selaus",
+  // Greek.
+  "(ανώνυμη περιήγηση)",
+  "ιδιωτική περιήγηση",
+  // Bulgarian; also Russian Chromium.
+  "(инкогнито)",
+  "поверително сърфиране",
+  // Russian.
+  "приватный просмотр",
+  // Ukrainian.
+  "(анонімний перегляд)",
+  "приватний перегляд",
+  // Turkish.
+  "(gizli mod)",
+  "gizli gezinti",
+  // Japanese.
+  "シークレット モード",
+  "プライベートブラウジング",
+  // Chinese.
+  "（无痕）",
+  "(無痕模式)",
+  "隐私浏览",
+  "隱私瀏覽模式",
+  // Korean.
+  "(시크릿 모드)",
+  "사생활 보호 모드",
+];
+
+/// What a browser window's own identifier says about it: Arc names its
+/// private windows there ("bigIncognitoBrowserWindow-…") and not in the
+/// title. Lowercase.
+const PRIVATE_WINDOW_IDENTIFIER_MARKERS: &[&str] = &["incognito", "private"];
 
 pub fn is_browser(identifier: &str, name: &str) -> bool {
   let identifier = identifier.to_lowercase();
@@ -54,70 +205,194 @@ pub fn is_browser(identifier: &str, name: &str) -> bool {
     })
 }
 
-fn is_private_window(title: &str) -> bool {
-  let title: String = title
+fn listed<T: AsRef<str>>(table: &[T], identifier: &str) -> bool {
+  let identifier = identifier.trim().to_lowercase();
+  table.iter().any(|listed| listed.as_ref() == identifier)
+}
+
+/// Whether an app is a password manager, by its bundle identifier or
+/// executable.
+pub fn is_password_manager(identifier: &str) -> bool {
+  listed(&PASSWORD_MANAGER_IDENTIFIERS, identifier)
+}
+
+/// Whether the frontmost app is the system's lock, screen saver or sign-in
+/// screen.
+pub fn is_lock_screen(identifier: &str) -> bool {
+  listed(LOCK_SCREEN_IDENTIFIERS, identifier)
+}
+
+fn lowercase_without_controls(value: &str) -> String {
+  value
     .chars()
     .filter(|character| !character.is_control())
     .flat_map(char::to_lowercase)
-    .collect();
+    .collect()
+}
+
+fn is_private_window(owner: WindowOwner, title: &str) -> bool {
+  let title = lowercase_without_controls(title);
+  let browser_markers = match owner {
+    WindowOwner::Browser => BROWSER_PRIVATE_WINDOW_MARKERS,
+    WindowOwner::PasswordManager | WindowOwner::Word | WindowOwner::Other => &[],
+  };
   PRIVATE_WINDOW_MARKERS
     .iter()
+    .chain(browser_markers)
     .any(|marker| title.contains(marker))
 }
 
+#[cfg_attr(
+  not(target_os = "macos"),
+  allow(dead_code, reason = "only macOS reads a window identifier")
+)]
+fn is_private_window_identifier(owner: WindowOwner, identifier: &str) -> bool {
+  let identifier = lowercase_without_controls(identifier);
+  owner == WindowOwner::Browser
+    && PRIVATE_WINDOW_IDENTIFIER_MARKERS
+      .iter()
+      .any(|marker| identifier.contains(marker))
+}
+
+const PRIVATE: WindowDetails = WindowDetails {
+  privacy: CapturedWindowPrivacy::Private,
+  window_title: None,
+  document: None,
+  browser_host: None,
+};
+
 pub(crate) fn sanitized_details(
+  owner: WindowOwner,
   title: Option<String>,
   document: Option<String>,
 ) -> WindowDetails {
+  if owner == WindowOwner::PasswordManager {
+    return WindowDetails::default();
+  }
   // Check the complete caption before truncating it: a privacy marker can be
   // beyond the storage limit. No URL is accepted as a document by the wrapper.
-  if title.as_deref().is_some_and(is_private_window) {
-    return WindowDetails {
-      privacy: CapturedWindowPrivacy::Private,
-      ..WindowDetails::default()
-    };
+  if title
+    .as_deref()
+    .is_some_and(|title| is_private_window(owner, title))
+  {
+    return PRIVATE;
   }
   WindowDetails {
     privacy: CapturedWindowPrivacy::Ordinary,
-    window_title: title
-      .as_deref()
-      .and_then(|value| foreground_app::bounded_metadata(value, MAX_DETAIL_BYTES)),
+    // Kept in the comparable form, so a changed unread count or unsaved
+    // marker neither splits the segment nor is stored, then scrubbed of
+    // credentials and account numbers before the storage limit, so none is
+    // cut into a part that no longer reads as one.
+    window_title: title.as_deref().and_then(|value| {
+      crate::activity_scrub::kept_title(&crate::activity_titles::normalized_title(
+        owner, value,
+      ))
+    }),
     document: document
       .as_deref()
-      .and_then(|value| foreground_app::bounded_metadata(value, MAX_DETAIL_BYTES)),
+      .and_then(crate::activity_scrub::kept_document),
+    browser_host: None,
   }
 }
 
-pub fn capture(
-  foreground: &ForegroundApp,
-  browser_titles_enabled: bool,
-) -> WindowDetails {
-  if !browser_titles_enabled
-    && is_browser(
-      foreground.identifier.as_deref().unwrap_or(""),
-      &foreground.name,
-    )
-  {
-    return WindowDetails::default();
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+fn browser_window_allows_page(title: Option<&str>, identifier: Option<&str>) -> bool {
+  title.is_some_and(|title| !is_private_window(WindowOwner::Browser, title))
+    && !identifier
+      .is_some_and(|id| is_private_window_identifier(WindowOwner::Browser, id))
+}
+
+/// The title and privacy classification for consumers such as dictation.
+pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetails {
+  read_window(owner, process_id, false).unwrap_or_default()
+}
+
+/// The window within bounded platform calls, or `None` if it did not answer.
+#[cfg_attr(
+  not(any(target_os = "macos", target_os = "windows")),
+  allow(unused_variables, reason = "no window details on this platform")
+)]
+#[cfg_attr(
+  not(target_os = "macos"),
+  allow(
+    clippy::unnecessary_wraps,
+    reason = "only the macOS read can fail to answer"
+  )
+)]
+fn read_window(
+  owner: WindowOwner,
+  process_id: i64,
+  read_document_metadata: bool,
+) -> Option<WindowDetails> {
+  if owner == WindowOwner::PasswordManager {
+    return Some(WindowDetails::default());
   }
   #[cfg(target_os = "macos")]
   {
-    let Some(details) =
-      stella_desktop_macos::focused_window_details(foreground.process_id)
-    else {
-      return WindowDetails::default();
+    // A process id macOS cannot have names no window.
+    let Ok(process_id) = i32::try_from(process_id) else {
+      return Some(WindowDetails::default());
     };
-    sanitized_details(details.window_title, details.document)
+    // Only a browser's identifier can name a private window, so no other
+    // app's window pays for the extra read.
+    let details = stella_desktop_macos::focused_window_details(
+      process_id,
+      read_document_metadata,
+      (owner == WindowOwner::Browser).then_some(browser_window_allows_page),
+    )?;
+    if details
+      .window_identifier
+      .as_deref()
+      .is_some_and(|identifier| is_private_window_identifier(owner, identifier))
+    {
+      return Some(PRIVATE);
+    }
+    let mut captured = sanitized_details(owner, details.window_title, details.document);
+    captured.browser_host = details.browser_host;
+    Some(captured)
   }
   #[cfg(target_os = "windows")]
   {
-    sanitized_details(
-      stella_desktop_macos::focused_window_title(foreground.process_id),
-      None,
-    )
+    // A Windows window has no identifier that names a private window, and
+    // UI Automation gives top-level browser windows none: the caption is
+    // all there is.
+    let Some(caption) = u32::try_from(process_id)
+      .ok()
+      .and_then(stella_desktop_macos::focused_window_title)
+    else {
+      return Some(WindowDetails::default());
+    };
+    let browser_host = (read_document_metadata
+      && owner == WindowOwner::Browser
+      && browser_window_allows_page(Some(&caption.title), None))
+    .then(|| caption.browser_host())
+    .flatten();
+    let mut captured = sanitized_details(owner, Some(caption.title), None);
+    captured.browser_host = browser_host;
+    Some(captured)
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-  WindowDetails::default()
+  Some(WindowDetails::default())
+}
+
+/// The foreground app's window details, or `None` when the read failed.
+pub fn capture(
+  foreground: &ForegroundApp,
+  browser_titles_enabled: bool,
+) -> Option<WindowDetails> {
+  let owner = WindowOwner::of(
+    foreground.identifier.as_deref().unwrap_or(""),
+    &foreground.name,
+  );
+  if !browser_titles_enabled && owner == WindowOwner::Browser {
+    return Some(WindowDetails::default());
+  }
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  {
+    read_window(owner, i64::from(foreground.process_id), true)
+  }
+  #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+  Some(WindowDetails::default())
 }
 
 pub fn access_status(enabled: bool) -> ActivityDetailsAccess {
@@ -168,6 +443,26 @@ pub fn open_accessibility_settings() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::activity::MAX_DETAIL_BYTES;
+
+  fn private(owner: WindowOwner, title: &str) -> bool {
+    sanitized_details(owner, Some(title.into()), Some("/private.docx".into()))
+      == PRIVATE
+  }
+
+  #[test]
+  fn page_reads_require_a_title_and_reject_private_titles_and_identifiers() {
+    assert!(browser_window_allows_page(Some("Matter list"), None));
+    assert!(!browser_window_allows_page(None, None));
+    assert!(!browser_window_allows_page(
+      Some("Matter list — Incognito"),
+      None
+    ));
+    assert!(!browser_window_allows_page(
+      Some("Matter list"),
+      Some("bigIncognitoBrowserWindow-2"),
+    ));
+  }
 
   #[test]
   fn private_browser_markers_and_browser_families_are_data_driven() {
@@ -184,21 +479,154 @@ mod tests {
         "company.thebrowser.Browser" => "Arc",
         _ => browser,
       };
-      assert!(is_browser(browser, name));
-      assert!(is_private_window(title));
-      assert!(
-        sanitized_details(Some(title.into()), Some("/private.docx".into()))
-          == WindowDetails {
-            privacy: CapturedWindowPrivacy::Private,
-            ..WindowDetails::default()
-          }
-      );
+      assert_eq!(WindowOwner::of(browser, name), WindowOwner::Browser);
+      assert!(private(WindowOwner::Browser, title));
     }
     assert!(is_browser("com.google.Chrome", "Chrome"));
     assert!(!is_browser("com.microsoft.Word", "Word"));
-    assert!(!is_private_window("Contract.docx — Word"));
-    assert!(is_private_window("Private Incog\u{0}nito window"));
-    assert!(is_private_window(&format!("{} Incognito", "x".repeat(600))));
+    assert!(!private(WindowOwner::Other, "Contract.docx — Word"));
+    assert!(private(WindowOwner::Other, "Private Incog\u{0}nito window"));
+    assert!(private(
+      WindowOwner::Other,
+      &format!("{} Incognito", "x".repeat(600))
+    ));
+  }
+
+  #[test]
+  fn localized_private_browser_windows_are_dropped() {
+    // Captions as the browsers build them from their own translations: on
+    // macOS and Windows, Chromium appends its accessible marker and Firefox
+    // its private-browsing suffix or title.
+    for title in [
+      // Czech.
+      "Nová karta - Google Chrome (Anonymní režim)",
+      "Nový panel — Anonymní prohlížení",
+      "Anonymní prohlížení Firefoxu",
+      // Slovak.
+      "Nová karta - Google Chrome (Inkognito)",
+      "Nová karta — Súkromné prehliadanie",
+      // German.
+      "Neuer Tab - Google Chrome (anonym)",
+      "Neuer Tab — Mozilla Firefox Privater Modus",
+      // Polish.
+      "Nowa karta - Google Chrome (Incognito)",
+      "Nowa karta — Mozilla Firefox — tryb prywatny",
+      // Hungarian.
+      "Új lap - Google Chrome (Inkognitó mód)",
+      "Új lap — Mozilla Firefox privát böngészés",
+      // French.
+      "Nouvel onglet - Google Chrome (Navigation privée)",
+      "Navigation privée de Firefox",
+      // Spanish.
+      "Nueva pestaña - Google Chrome (incógnito)",
+      "Nueva pestaña — Mozilla Firefox Navegación privada",
+      // Italian.
+      "Nuova scheda - Google Chrome (In incognito)",
+      "Nuova scheda — Mozilla Firefox Navigazione anonima",
+      // Japanese and Chinese, with full-width brackets.
+      "新しいタブ - Google Chrome（シークレット モード）",
+      "新标签页 - Google Chrome（无痕）",
+    ] {
+      assert!(private(WindowOwner::Browser, title), "{title}");
+    }
+  }
+
+  #[test]
+  fn localized_browser_words_keep_other_apps_titles() {
+    // The same words name ordinary documents: only a browser's window is
+    // private by them.
+    for (title, kept) in [
+      ("Anonymní udání.docx", "Anonymní udání.docx"),
+      ("Anonym Vertrag.docx - Word", "Anonym Vertrag.docx"),
+      ("Inkognito (Inkognito).pages", "Inkognito (Inkognito).pages"),
+      ("Tryb prywatny - umowa.docx", "Tryb prywatny - umowa.docx"),
+    ] {
+      let details = sanitized_details(
+        WindowOwner::of("com.microsoft.Word", "Microsoft Word"),
+        Some(title.into()),
+        Some("/Matters/Anonymní udání.docx".into()),
+      );
+      assert_eq!(details.privacy, CapturedWindowPrivacy::Ordinary, "{title}");
+      assert_eq!(details.window_title.as_deref(), Some(kept));
+      assert_eq!(
+        details.document.as_deref(),
+        Some("/Matters/Anonymní udání.docx")
+      );
+    }
+    // A browser's ordinary page about anonymity stays: the markers name the
+    // browser's own wording, not any mention of the word.
+    for title in [
+      "Anonymní oznámení - Google Chrome",
+      "Private API docs - Google Chrome",
+    ] {
+      assert!(!private(WindowOwner::Browser, title), "{title}");
+    }
+  }
+
+  #[test]
+  fn arc_private_windows_are_named_by_their_identifier() {
+    assert!(is_private_window_identifier(
+      WindowOwner::Browser,
+      "bigIncognitoBrowserWindow-5F2C"
+    ));
+    assert!(!is_private_window_identifier(
+      WindowOwner::Browser,
+      "bigBrowserWindow-5F2C"
+    ));
+    // Another app's identifier says nothing about private browsing.
+    assert!(!is_private_window_identifier(
+      WindowOwner::Other,
+      "privateNotesWindow"
+    ));
+  }
+
+  #[test]
+  fn password_managers_keep_only_their_app_name() {
+    for identifier in [
+      "com.1password.1password",
+      "1Password.exe",
+      "com.bitwarden.desktop",
+      "Bitwarden.exe",
+      "org.keepassxc.keepassxc",
+      "KeePassXC.exe",
+      "com.apple.keychainaccess",
+      "com.apple.Passwords",
+    ] {
+      let owner = WindowOwner::of(identifier, "Vault");
+      assert_eq!(owner, WindowOwner::PasswordManager, "{identifier}");
+      assert_eq!(
+        sanitized_details(
+          owner,
+          Some("Bank - login".into()),
+          Some("/Vaults/Personal.kdbx".into())
+        ),
+        WindowDetails::default()
+      );
+      assert_eq!(focused_window(owner, 1), WindowDetails::default());
+    }
+    // The shared catalogue is kept in the comparable form.
+    for identifier in PASSWORD_MANAGER_IDENTIFIERS.iter() {
+      assert_eq!(*identifier, identifier.trim().to_lowercase());
+    }
+    // By identifier only: a renamed or similarly named app is not one.
+    assert_eq!(
+      WindowOwner::of("com.example.notes", "1Password"),
+      WindowOwner::Other
+    );
+  }
+
+  #[test]
+  fn lock_screens_are_known_on_both_platforms() {
+    for identifier in [
+      "com.apple.loginwindow",
+      "com.apple.ScreenSaver.Engine",
+      "LockApp.exe",
+      "LogonUI.exe",
+    ] {
+      assert!(is_lock_screen(identifier), "{identifier}");
+    }
+    assert!(!is_lock_screen("com.apple.finder"));
+    assert!(!is_lock_screen("explorer.exe"));
   }
 
   #[test]
@@ -218,6 +646,7 @@ mod tests {
       "msedge.exe",
       "firefox.exe",
       "brave.exe",
+      "Arc.exe",
     ] {
       for name in ["Legal Browser", "Prohlížeč", "Private application"] {
         assert!(is_browser(identifier, name), "{identifier}");
@@ -226,8 +655,35 @@ mod tests {
   }
 
   #[test]
+  fn details_are_scrubbed_after_cleanup_and_before_the_cap() {
+    // The number straddles the cap: the cap alone would keep its first part.
+    let padding = "ž".repeat(250);
+    let title = format!("{padding} RČ 855210/1239.docx - Word");
+    assert!(title.find("855210").unwrap() < MAX_DETAIL_BYTES);
+    let details = sanitized_details(
+      WindowOwner::Word,
+      Some(title),
+      Some("/Spisy/2024-017 Dvořáková/Plna_moc_rc_855210-1239.docx".into()),
+    );
+    let kept = details.window_title.unwrap();
+    assert!(kept.len() <= MAX_DETAIL_BYTES);
+    assert!(kept.starts_with(&format!("{padding} RČ [")), "{kept}");
+    assert!(!kept.contains("8552"), "{kept}");
+    assert_eq!(
+      details.document.as_deref(),
+      Some("/Spisy/2024-017 Dvořáková/Plna_moc_rc_[redacted].docx")
+    );
+    // The private-window check reads the raw caption first.
+    assert!(private(
+      WindowOwner::Browser,
+      "RČ 855210/1239 - Google Chrome (Anonymní režim)"
+    ));
+  }
+
+  #[test]
   fn details_strip_controls_and_are_bounded_on_utf8_boundaries() {
     let details = sanitized_details(
+      WindowOwner::Other,
       Some(format!("\n{}\u{0} ", "ž".repeat(400))),
       Some(" /docs/contract\u{7}.docx ".into()),
     );

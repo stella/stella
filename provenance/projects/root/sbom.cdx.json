@@ -935,6 +935,9 @@
             "location": "apps/desktop/src/activity/ActivityApp.tsx#1"
           },
           {
+            "location": "apps/desktop/src/activity/ActivityApp.tsx#2"
+          },
+          {
             "location": "apps/desktop/src/activity/ActivityBrowserQuestion.tsx#1"
           },
           {
@@ -1074,6 +1077,12 @@
           },
           {
             "location": "apps/desktop/src/mainview/main.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/native-status-memory.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/native-status-memory.tsx#2"
           },
           {
             "location": "apps/desktop/src/mainview/settings-layout.tsx#1"
@@ -1622,7 +1631,13 @@
             "location": "apps/web/src/components/auth/otp-panel.tsx#1"
           },
           {
+            "location": "apps/web/src/components/auth/otp-panel.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/auth/sign-in-dialog.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/auth/sign-in-option-button.tsx#1"
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel-face.pending.tsx#1"
@@ -1632,6 +1647,12 @@
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-provider-mark.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-sign-in.tsx#1"
           },
           {
             "location": "apps/web/src/components/authenticated-decision-tools.tsx#1"
@@ -1919,6 +1940,9 @@
             "location": "apps/web/src/components/chat/streamdown-mention-link.tsx#2"
           },
           {
+            "location": "apps/web/src/components/chat/thread-context-line.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/tool-approval-card.tsx#1"
           },
           {
@@ -1989,6 +2013,9 @@
           },
           {
             "location": "apps/web/src/components/copy-control.tsx#7"
+          },
+          {
+            "location": "apps/web/src/components/desktop-download-buttons.tsx#1"
           },
           {
             "location": "apps/web/src/components/dev/public-law-connection-item.tsx#1"
@@ -2217,6 +2244,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/inspector-rail.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/inspector-rail.tsx#2"
           },
           {
             "location": "apps/web/src/components/inspector/inspector-tab-header-frame.tsx#1"
@@ -2705,6 +2735,9 @@
             "location": "apps/web/src/components/stella-wordmark.tsx#1"
           },
           {
+            "location": "apps/web/src/components/step-progress.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/templates/fill-clauses-section.tsx#1"
           },
           {
@@ -2871,6 +2904,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/table/metadata-popover.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/table/mobile-table-orientation-gate.pending.tsx#1"
           },
           {
             "location": "apps/web/src/components/workspaces/table/mobile-table-orientation-gate.tsx#1"
@@ -3141,9 +3177,6 @@
           },
           {
             "location": "apps/web/src/features/desktop/desktop-action-gate.tsx#1"
-          },
-          {
-            "location": "apps/web/src/features/desktop/desktop-connection-card.pending.tsx#1"
           },
           {
             "location": "apps/web/src/features/desktop/desktop-connection-card.tsx#1"
@@ -3575,9 +3608,6 @@
             "location": "apps/web/src/routes/_protected.chat/-components/chat-turn-announcer.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/_protected.chat/-components/thread-context-line.tsx#1"
-          },
-          {
             "location": "apps/web/src/routes/_protected.chat/workspaces/$workspaceId/new.tsx#1"
           },
           {
@@ -3663,9 +3693,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.connections.pending.tsx#1"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.settings/-account.desktop.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.memory.pending.tsx#1"
@@ -3875,6 +3902,9 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/data-boxes-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/desktop-ai-actions-card.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/dictation-import-sheet.tsx#1"
           },
           {
@@ -4058,6 +4088,9 @@
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-deduction-dialog.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog.tsx#1"
           },
           {
@@ -4071,6 +4104,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/expense-row.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-advance-deductions.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.tsx#1"
@@ -4146,9 +4182,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-subgroup-board.tsx#1"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx#1"
@@ -4358,7 +4391,13 @@
             "location": "apps/web/src/routes/auth/-components/dev-quick-start-button.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/auth/-components/sso-sign-in-section.tsx#1"
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#2"
           },
           {
             "location": "apps/web/src/routes/auth/-error.page.tsx#1"
@@ -4383,6 +4422,12 @@
           },
           {
             "location": "apps/web/src/routes/auth/-organization.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-otp.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-professional-use.page.tsx#1"
           },
           {
             "location": "apps/web/src/routes/auth/-professional-use.pending.tsx#1"
@@ -5183,7 +5228,13 @@
             "location": "packages/ui/src/components/fixtures/list-items.fixture.tsx#1"
           },
           {
+            "location": "packages/ui/src/components/fixtures/orientation-gate.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/outline-rail.fixture.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/phone-fields.fixture.tsx#1"
           },
           {
             "location": "packages/ui/src/components/fixtures/popover-resize.fixture.tsx#1"
@@ -5268,6 +5319,18 @@
           },
           {
             "location": "packages/ui/src/components/number-input.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate-face.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate-frame.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate.tsx#4"
           },
           {
             "location": "packages/ui/src/components/outcome-screen-core.tsx#1"
@@ -5387,6 +5450,12 @@
             "location": "packages/ui/src/components/tabs.tsx#3"
           },
           {
+            "location": "packages/ui/src/components/task-name.native.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/task-name.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/text.tsx#1"
           },
           {
@@ -5432,7 +5501,7 @@
             "location": "packages/ui/src/components/truncated-text.tsx#3"
           },
           {
-            "location": "packages/ui/src/components/view-toolbar-shell.tsx#1"
+            "location": "packages/ui/src/components/view-toolbar-shell.tsx#3"
           },
           {
             "location": "packages/ui/src/components/view-toolbar.tsx#1"
@@ -6471,7 +6540,10 @@
         ],
         "occurrences": [
           {
-            "location": "apps/api/src/lib/email/ses.ts#5"
+            "location": "apps/api/src/lib/email/ses.ts#6"
+          },
+          {
+            "location": "apps/api/src/lib/email/ses.ts#7"
           }
         ]
       },
@@ -7591,6 +7663,9 @@
             "location": "apps/desktop/src/activity/ActivityApp.tsx#1"
           },
           {
+            "location": "apps/desktop/src/activity/ActivityApp.tsx#2"
+          },
+          {
             "location": "apps/desktop/src/activity/ActivityBrowserQuestion.tsx#1"
           },
           {
@@ -7730,6 +7805,12 @@
           },
           {
             "location": "apps/desktop/src/mainview/main.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/native-status-memory.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/native-status-memory.tsx#2"
           },
           {
             "location": "apps/desktop/src/mainview/settings-layout.tsx#1"
@@ -8278,7 +8359,13 @@
             "location": "apps/web/src/components/auth/otp-panel.tsx#1"
           },
           {
+            "location": "apps/web/src/components/auth/otp-panel.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/auth/sign-in-dialog.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/auth/sign-in-option-button.tsx#1"
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel-face.pending.tsx#1"
@@ -8288,6 +8375,12 @@
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-provider-mark.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-sign-in.tsx#1"
           },
           {
             "location": "apps/web/src/components/authenticated-decision-tools.tsx#1"
@@ -8575,6 +8668,9 @@
             "location": "apps/web/src/components/chat/streamdown-mention-link.tsx#2"
           },
           {
+            "location": "apps/web/src/components/chat/thread-context-line.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/tool-approval-card.tsx#1"
           },
           {
@@ -8645,6 +8741,9 @@
           },
           {
             "location": "apps/web/src/components/copy-control.tsx#7"
+          },
+          {
+            "location": "apps/web/src/components/desktop-download-buttons.tsx#1"
           },
           {
             "location": "apps/web/src/components/dev/public-law-connection-item.tsx#1"
@@ -8873,6 +8972,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/inspector-rail.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/inspector-rail.tsx#2"
           },
           {
             "location": "apps/web/src/components/inspector/inspector-tab-header-frame.tsx#1"
@@ -9361,6 +9463,9 @@
             "location": "apps/web/src/components/stella-wordmark.tsx#1"
           },
           {
+            "location": "apps/web/src/components/step-progress.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/templates/fill-clauses-section.tsx#1"
           },
           {
@@ -9527,6 +9632,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/table/metadata-popover.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/table/mobile-table-orientation-gate.pending.tsx#1"
           },
           {
             "location": "apps/web/src/components/workspaces/table/mobile-table-orientation-gate.tsx#1"
@@ -9797,9 +9905,6 @@
           },
           {
             "location": "apps/web/src/features/desktop/desktop-action-gate.tsx#1"
-          },
-          {
-            "location": "apps/web/src/features/desktop/desktop-connection-card.pending.tsx#1"
           },
           {
             "location": "apps/web/src/features/desktop/desktop-connection-card.tsx#1"
@@ -10231,9 +10336,6 @@
             "location": "apps/web/src/routes/_protected.chat/-components/chat-turn-announcer.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/_protected.chat/-components/thread-context-line.tsx#1"
-          },
-          {
             "location": "apps/web/src/routes/_protected.chat/workspaces/$workspaceId/new.tsx#1"
           },
           {
@@ -10319,9 +10421,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.connections.pending.tsx#1"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.settings/-account.desktop.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.memory.pending.tsx#1"
@@ -10531,6 +10630,9 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/data-boxes-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/desktop-ai-actions-card.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/dictation-import-sheet.tsx#1"
           },
           {
@@ -10714,6 +10816,9 @@
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-deduction-dialog.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog.tsx#1"
           },
           {
@@ -10727,6 +10832,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/expense-row.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-advance-deductions.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.tsx#1"
@@ -10802,9 +10910,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-subgroup-board.tsx#1"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx#1"
@@ -11014,7 +11119,13 @@
             "location": "apps/web/src/routes/auth/-components/dev-quick-start-button.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/auth/-components/sso-sign-in-section.tsx#1"
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#2"
           },
           {
             "location": "apps/web/src/routes/auth/-error.page.tsx#1"
@@ -11039,6 +11150,12 @@
           },
           {
             "location": "apps/web/src/routes/auth/-organization.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-otp.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-professional-use.page.tsx#1"
           },
           {
             "location": "apps/web/src/routes/auth/-professional-use.pending.tsx#1"
@@ -11839,7 +11956,13 @@
             "location": "packages/ui/src/components/fixtures/list-items.fixture.tsx#1"
           },
           {
+            "location": "packages/ui/src/components/fixtures/orientation-gate.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/outline-rail.fixture.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/phone-fields.fixture.tsx#1"
           },
           {
             "location": "packages/ui/src/components/fixtures/popover-resize.fixture.tsx#1"
@@ -11924,6 +12047,18 @@
           },
           {
             "location": "packages/ui/src/components/number-input.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate-face.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate-frame.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate.tsx#4"
           },
           {
             "location": "packages/ui/src/components/outcome-screen-core.tsx#1"
@@ -12043,6 +12178,12 @@
             "location": "packages/ui/src/components/tabs.tsx#3"
           },
           {
+            "location": "packages/ui/src/components/task-name.native.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/task-name.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/text.tsx#1"
           },
           {
@@ -12088,7 +12229,7 @@
             "location": "packages/ui/src/components/truncated-text.tsx#3"
           },
           {
-            "location": "packages/ui/src/components/view-toolbar-shell.tsx#1"
+            "location": "packages/ui/src/components/view-toolbar-shell.tsx#3"
           },
           {
             "location": "packages/ui/src/components/view-toolbar.tsx#1"
@@ -12437,6 +12578,36 @@
         ],
         "occurrences": [
           {
+            "location": "apps/api/src/lib/auth/address-proof.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/auth/create-organization-in-transaction.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/auth/mcp-web-handoff-session.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/auth/oauth-registration-policy.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/auth/registration-adapter.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/auth/scim-provisioning.ts#5"
+          },
+          {
+            "location": "apps/api/src/lib/auth/session-lifetime.ts#4"
+          },
+          {
+            "location": "apps/api/src/lib/auth/social-token-exchange.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/auth/sso-sign-in.ts#7"
+          },
+          {
+            "location": "apps/api/src/lib/auth.ts#8"
+          },
+          {
             "location": "apps/api/src/lib/auth/agent-auth-user.ts#1"
           },
           {
@@ -12480,36 +12651,6 @@
           },
           {
             "location": "apps/api/src/lib/auth/sso-sign-in.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/auth/create-organization-in-transaction.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/auth/mcp-web-handoff-session.ts#2"
-          },
-          {
-            "location": "apps/api/src/lib/auth/oauth-registration-policy.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/auth/registration-adapter.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/auth/scim-provisioning.ts#5"
-          },
-          {
-            "location": "apps/api/src/lib/auth/session-lifetime.ts#4"
-          },
-          {
-            "location": "apps/api/src/lib/auth/social-link-hint.ts#5"
-          },
-          {
-            "location": "apps/api/src/lib/auth/social-token-exchange.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/auth/sso-sign-in.ts#7"
-          },
-          {
-            "location": "apps/api/src/lib/auth.ts#8"
           },
           {
             "location": "apps/api/src/lib/auth/email-otp-reset-confirmation.ts#1"
@@ -13349,6 +13490,9 @@
         ],
         "occurrences": [
           {
+            "location": "apps/api/src/lib/document-understanding/structure-reader.ts#8"
+          },
+          {
             "location": "apps/api/src/lib/search/extraction-worker.ts#20"
           }
         ]
@@ -13554,7 +13698,13 @@
             "location": "packages/ui/src/components/fixtures/middle-truncate.fixture.tsx#1"
           },
           {
+            "location": "packages/ui/src/components/fixtures/orientation-gate.fixture.tsx#2"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/outline-rail.fixture.tsx#2"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/phone-fields.fixture.tsx#2"
           },
           {
             "location": "packages/ui/src/components/fixtures/popover-resize.fixture.tsx#2"
@@ -13686,7 +13836,13 @@
             "location": "packages/ui/src/components/fixtures/middle-truncate.fixture.tsx#1"
           },
           {
+            "location": "packages/ui/src/components/fixtures/orientation-gate.fixture.tsx#2"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/outline-rail.fixture.tsx#2"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/phone-fields.fixture.tsx#2"
           },
           {
             "location": "packages/ui/src/components/fixtures/popover-resize.fixture.tsx#2"
@@ -17181,6 +17337,12 @@
             "location": "apps/api/src/handlers/chat/third-party-boundary.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/chat/thread-shares/reader-view.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/reader-view.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/chat/tool-json-key-order.ts#1"
           },
           {
@@ -17293,6 +17455,9 @@
           },
           {
             "location": "apps/api/src/lib/agent-skills/skill-tools.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/ai-execution/customer-completion.ts#1"
           },
           {
             "location": "apps/api/src/lib/analytics/tanstack-ai.ts#6"
@@ -18555,6 +18720,9 @@
             "location": "apps/web/src/features/sharepoint/sharepoint-queries.ts#5"
           },
           {
+            "location": "apps/web/src/features/sso/sso-sign-in.ts#1"
+          },
+          {
             "location": "apps/web/src/features/statutes/open-statute-match.ts#1"
           },
           {
@@ -19158,6 +19326,9 @@
             "location": "apps/web/src/routes/onboarding/-queries.ts#1"
           },
           {
+            "location": "apps/web/src/ssr-read-lifetime.ts#1"
+          },
+          {
             "location": "apps/web/src/testing/resource-query-actions.test-fixtures.ts#1"
           },
           {
@@ -19182,10 +19353,13 @@
             "location": "apps/web/src/components/app-sidebar.tsx#17"
           },
           {
-            "location": "apps/web/src/components/auth/otp-panel.tsx#3"
+            "location": "apps/web/src/components/auth/otp-panel.tsx#4"
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel.tsx#5"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-sign-in.tsx#3"
           },
           {
             "location": "apps/web/src/components/authenticated-decision-tools.tsx#4"
@@ -19419,7 +19593,7 @@
             "location": "apps/web/src/components/inspector/inspector-panel.tsx#9"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-rail.tsx#3"
+            "location": "apps/web/src/components/inspector/inspector-rail.tsx#4"
           },
           {
             "location": "apps/web/src/components/inspector/inspector-tab-presentation.tsx#3"
@@ -19887,6 +20061,9 @@
             "location": "apps/web/src/routes/-app-frame-host.tsx#4"
           },
           {
+            "location": "apps/web/src/routes/-auth-frame-note.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/-consent.page.tsx#4"
           },
           {
@@ -20028,6 +20205,9 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/deepl-key-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/desktop-ai-actions-card.tsx#3"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/dictation-import-sheet.tsx#3"
           },
           {
@@ -20125,6 +20305,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu.tsx#3"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-deduction-dialog.tsx#3"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog.tsx#7"
@@ -20274,7 +20457,7 @@
             "location": "apps/web/src/routes/auth/-components/dev-quick-start-button.tsx#3"
           },
           {
-            "location": "apps/web/src/routes/auth/-components/sso-sign-in-section.tsx#3"
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#4"
           },
           {
             "location": "apps/web/src/routes/auth/-error.page.tsx#4"
@@ -20286,7 +20469,7 @@
             "location": "apps/web/src/routes/auth/-organization.page.tsx#10"
           },
           {
-            "location": "apps/web/src/routes/auth/-professional-use.page.tsx#1"
+            "location": "apps/web/src/routes/auth/-professional-use.page.tsx#3"
           },
           {
             "location": "apps/web/src/routes/auth/-two-factor.page.tsx#3"
@@ -20778,6 +20961,9 @@
             "location": "apps/web/src/routes/tools/$slug_.download.ts#1"
           },
           {
+            "location": "apps/web/src/ssr-read-lifetime.ts#2"
+          },
+          {
             "location": "apps/web/src/ssr-renderer.ts#4"
           },
           {
@@ -20790,7 +20976,7 @@
             "location": "apps/web/src/components/app-sidebar.tsx#18"
           },
           {
-            "location": "apps/web/src/components/auth/otp-panel.tsx#4"
+            "location": "apps/web/src/components/auth/otp-panel.tsx#5"
           },
           {
             "location": "apps/web/src/components/auth/password-sign-in-form.tsx#2"
@@ -20841,6 +21027,9 @@
             "location": "apps/web/src/components/breadcrumbs/workspace-breadcrumb.tsx#5"
           },
           {
+            "location": "apps/web/src/components/chat/browser-extension-chip.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/chat-message-actions-menu.tsx#5"
           },
           {
@@ -20874,7 +21063,7 @@
             "location": "apps/web/src/components/inspector/inspector-panel.tsx#10"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-rail.tsx#4"
+            "location": "apps/web/src/components/inspector/inspector-rail.tsx#5"
           },
           {
             "location": "apps/web/src/components/inspector/playbook-facet.tsx#11"
@@ -21079,6 +21268,9 @@
           },
           {
             "location": "apps/web/src/routes/-app-frame-host.tsx#5"
+          },
+          {
+            "location": "apps/web/src/routes/-auth-frame-note.tsx#2"
           },
           {
             "location": "apps/web/src/routes/-consent.page.tsx#5"
@@ -21477,6 +21669,9 @@
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog.tsx#4"
           },
           {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-advance-deductions.tsx#3"
+          },
+          {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/matter-approval-view.tsx#2"
           },
           {
@@ -21627,6 +21822,9 @@
             "location": "apps/web/src/routes/auth/-components/dev-quick-start-button.tsx#4"
           },
           {
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#5"
+          },
+          {
             "location": "apps/web/src/routes/auth/-error.page.tsx#5"
           },
           {
@@ -21651,10 +21849,10 @@
             "location": "apps/web/src/routes/auth/-otp.page.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/auth/-otp.pending.tsx#1"
+            "location": "apps/web/src/routes/auth/-otp.pending.tsx#3"
           },
           {
-            "location": "apps/web/src/routes/auth/-professional-use.page.tsx#2"
+            "location": "apps/web/src/routes/auth/-professional-use.page.tsx#4"
           },
           {
             "location": "apps/web/src/routes/auth/-reauth.page.tsx#1"
@@ -21853,9 +22051,6 @@
           },
           {
             "location": "apps/web/src/routes/law/-case-detail.page.tsx#7"
-          },
-          {
-            "location": "apps/web/src/routes/law/-case-detail.pending.tsx#3"
           },
           {
             "location": "apps/web/src/routes/law/-components/public-decision-case-file.tsx#1"
@@ -22537,7 +22732,7 @@
             "location": "apps/desktop/src/transcribe/use-transcript-save-options.ts#1"
           },
           {
-            "location": "apps/desktop/src/activity/ActivityApp.tsx#3"
+            "location": "apps/desktop/src/activity/ActivityApp.tsx#4"
           },
           {
             "location": "apps/desktop/src/activity/ActivityCalendarEvents.tsx#3"
@@ -23510,6 +23705,9 @@
             "location": "apps/desktop/src/activity/ActivityApp.tsx#1"
           },
           {
+            "location": "apps/desktop/src/activity/ActivityApp.tsx#2"
+          },
+          {
             "location": "apps/desktop/src/activity/ActivityBrowserQuestion.tsx#1"
           },
           {
@@ -23649,6 +23847,12 @@
           },
           {
             "location": "apps/desktop/src/mainview/main.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/native-status-memory.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/native-status-memory.tsx#2"
           },
           {
             "location": "apps/desktop/src/mainview/settings-layout.tsx#1"
@@ -24197,7 +24401,13 @@
             "location": "apps/web/src/components/auth/otp-panel.tsx#1"
           },
           {
+            "location": "apps/web/src/components/auth/otp-panel.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/auth/sign-in-dialog.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/auth/sign-in-option-button.tsx#1"
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel-face.pending.tsx#1"
@@ -24207,6 +24417,12 @@
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-provider-mark.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-sign-in.tsx#1"
           },
           {
             "location": "apps/web/src/components/authenticated-decision-tools.tsx#1"
@@ -24494,6 +24710,9 @@
             "location": "apps/web/src/components/chat/streamdown-mention-link.tsx#2"
           },
           {
+            "location": "apps/web/src/components/chat/thread-context-line.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/tool-approval-card.tsx#1"
           },
           {
@@ -24564,6 +24783,9 @@
           },
           {
             "location": "apps/web/src/components/copy-control.tsx#7"
+          },
+          {
+            "location": "apps/web/src/components/desktop-download-buttons.tsx#1"
           },
           {
             "location": "apps/web/src/components/dev/public-law-connection-item.tsx#1"
@@ -24792,6 +25014,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/inspector-rail.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/inspector-rail.tsx#2"
           },
           {
             "location": "apps/web/src/components/inspector/inspector-tab-header-frame.tsx#1"
@@ -25280,6 +25505,9 @@
             "location": "apps/web/src/components/stella-wordmark.tsx#1"
           },
           {
+            "location": "apps/web/src/components/step-progress.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/templates/fill-clauses-section.tsx#1"
           },
           {
@@ -25446,6 +25674,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/table/metadata-popover.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/table/mobile-table-orientation-gate.pending.tsx#1"
           },
           {
             "location": "apps/web/src/components/workspaces/table/mobile-table-orientation-gate.tsx#1"
@@ -25716,9 +25947,6 @@
           },
           {
             "location": "apps/web/src/features/desktop/desktop-action-gate.tsx#1"
-          },
-          {
-            "location": "apps/web/src/features/desktop/desktop-connection-card.pending.tsx#1"
           },
           {
             "location": "apps/web/src/features/desktop/desktop-connection-card.tsx#1"
@@ -26150,9 +26378,6 @@
             "location": "apps/web/src/routes/_protected.chat/-components/chat-turn-announcer.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/_protected.chat/-components/thread-context-line.tsx#1"
-          },
-          {
             "location": "apps/web/src/routes/_protected.chat/workspaces/$workspaceId/new.tsx#1"
           },
           {
@@ -26238,9 +26463,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.connections.pending.tsx#1"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.settings/-account.desktop.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.memory.pending.tsx#1"
@@ -26450,6 +26672,9 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/data-boxes-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/desktop-ai-actions-card.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/dictation-import-sheet.tsx#1"
           },
           {
@@ -26633,6 +26858,9 @@
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-deduction-dialog.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog.tsx#1"
           },
           {
@@ -26646,6 +26874,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/expense-row.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-advance-deductions.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.tsx#1"
@@ -26721,9 +26952,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-subgroup-board.tsx#1"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx#1"
@@ -26933,7 +27161,13 @@
             "location": "apps/web/src/routes/auth/-components/dev-quick-start-button.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/auth/-components/sso-sign-in-section.tsx#1"
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#2"
           },
           {
             "location": "apps/web/src/routes/auth/-error.page.tsx#1"
@@ -26958,6 +27192,12 @@
           },
           {
             "location": "apps/web/src/routes/auth/-organization.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-otp.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-professional-use.page.tsx#1"
           },
           {
             "location": "apps/web/src/routes/auth/-professional-use.pending.tsx#1"
@@ -27758,7 +27998,13 @@
             "location": "packages/ui/src/components/fixtures/list-items.fixture.tsx#1"
           },
           {
+            "location": "packages/ui/src/components/fixtures/orientation-gate.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/outline-rail.fixture.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/phone-fields.fixture.tsx#1"
           },
           {
             "location": "packages/ui/src/components/fixtures/popover-resize.fixture.tsx#1"
@@ -27843,6 +28089,18 @@
           },
           {
             "location": "packages/ui/src/components/number-input.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate-face.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate-frame.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate.tsx#4"
           },
           {
             "location": "packages/ui/src/components/outcome-screen-core.tsx#1"
@@ -27962,6 +28220,12 @@
             "location": "packages/ui/src/components/tabs.tsx#3"
           },
           {
+            "location": "packages/ui/src/components/task-name.native.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/task-name.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/text.tsx#1"
           },
           {
@@ -28007,7 +28271,7 @@
             "location": "packages/ui/src/components/truncated-text.tsx#3"
           },
           {
-            "location": "packages/ui/src/components/view-toolbar-shell.tsx#1"
+            "location": "packages/ui/src/components/view-toolbar-shell.tsx#3"
           },
           {
             "location": "packages/ui/src/components/view-toolbar.tsx#1"
@@ -29931,6 +30195,9 @@
             "location": "apps/desktop/src/activity/ActivityApp.tsx#1"
           },
           {
+            "location": "apps/desktop/src/activity/ActivityApp.tsx#2"
+          },
+          {
             "location": "apps/desktop/src/activity/ActivityBrowserQuestion.tsx#1"
           },
           {
@@ -30070,6 +30337,12 @@
           },
           {
             "location": "apps/desktop/src/mainview/main.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/native-status-memory.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/native-status-memory.tsx#2"
           },
           {
             "location": "apps/desktop/src/mainview/settings-layout.tsx#1"
@@ -30618,7 +30891,13 @@
             "location": "apps/web/src/components/auth/otp-panel.tsx#1"
           },
           {
+            "location": "apps/web/src/components/auth/otp-panel.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/auth/sign-in-dialog.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/auth/sign-in-option-button.tsx#1"
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel-face.pending.tsx#1"
@@ -30628,6 +30907,12 @@
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-provider-mark.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-sign-in.tsx#1"
           },
           {
             "location": "apps/web/src/components/authenticated-decision-tools.tsx#1"
@@ -30915,6 +31200,9 @@
             "location": "apps/web/src/components/chat/streamdown-mention-link.tsx#2"
           },
           {
+            "location": "apps/web/src/components/chat/thread-context-line.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/tool-approval-card.tsx#1"
           },
           {
@@ -30985,6 +31273,9 @@
           },
           {
             "location": "apps/web/src/components/copy-control.tsx#7"
+          },
+          {
+            "location": "apps/web/src/components/desktop-download-buttons.tsx#1"
           },
           {
             "location": "apps/web/src/components/dev/public-law-connection-item.tsx#1"
@@ -31213,6 +31504,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/inspector-rail.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/inspector-rail.tsx#2"
           },
           {
             "location": "apps/web/src/components/inspector/inspector-tab-header-frame.tsx#1"
@@ -31701,6 +31995,9 @@
             "location": "apps/web/src/components/stella-wordmark.tsx#1"
           },
           {
+            "location": "apps/web/src/components/step-progress.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/templates/fill-clauses-section.tsx#1"
           },
           {
@@ -31867,6 +32164,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/table/metadata-popover.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/table/mobile-table-orientation-gate.pending.tsx#1"
           },
           {
             "location": "apps/web/src/components/workspaces/table/mobile-table-orientation-gate.tsx#1"
@@ -32137,9 +32437,6 @@
           },
           {
             "location": "apps/web/src/features/desktop/desktop-action-gate.tsx#1"
-          },
-          {
-            "location": "apps/web/src/features/desktop/desktop-connection-card.pending.tsx#1"
           },
           {
             "location": "apps/web/src/features/desktop/desktop-connection-card.tsx#1"
@@ -32571,9 +32868,6 @@
             "location": "apps/web/src/routes/_protected.chat/-components/chat-turn-announcer.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/_protected.chat/-components/thread-context-line.tsx#1"
-          },
-          {
             "location": "apps/web/src/routes/_protected.chat/workspaces/$workspaceId/new.tsx#1"
           },
           {
@@ -32659,9 +32953,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.connections.pending.tsx#1"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.settings/-account.desktop.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.memory.pending.tsx#1"
@@ -32871,6 +33162,9 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/data-boxes-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/desktop-ai-actions-card.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/dictation-import-sheet.tsx#1"
           },
           {
@@ -33054,6 +33348,9 @@
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-deduction-dialog.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog.tsx#1"
           },
           {
@@ -33067,6 +33364,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/expense-row.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-advance-deductions.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.tsx#1"
@@ -33142,9 +33442,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-subgroup-board.tsx#1"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx#1"
@@ -33354,7 +33651,13 @@
             "location": "apps/web/src/routes/auth/-components/dev-quick-start-button.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/auth/-components/sso-sign-in-section.tsx#1"
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#2"
           },
           {
             "location": "apps/web/src/routes/auth/-error.page.tsx#1"
@@ -33379,6 +33682,12 @@
           },
           {
             "location": "apps/web/src/routes/auth/-organization.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-otp.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-professional-use.page.tsx#1"
           },
           {
             "location": "apps/web/src/routes/auth/-professional-use.pending.tsx#1"
@@ -34179,7 +34488,13 @@
             "location": "packages/ui/src/components/fixtures/list-items.fixture.tsx#1"
           },
           {
+            "location": "packages/ui/src/components/fixtures/orientation-gate.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/outline-rail.fixture.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/phone-fields.fixture.tsx#1"
           },
           {
             "location": "packages/ui/src/components/fixtures/popover-resize.fixture.tsx#1"
@@ -34264,6 +34579,18 @@
           },
           {
             "location": "packages/ui/src/components/number-input.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate-face.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate-frame.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate.tsx#4"
           },
           {
             "location": "packages/ui/src/components/outcome-screen-core.tsx#1"
@@ -34383,6 +34710,12 @@
             "location": "packages/ui/src/components/tabs.tsx#3"
           },
           {
+            "location": "packages/ui/src/components/task-name.native.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/task-name.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/text.tsx#1"
           },
           {
@@ -34428,7 +34761,7 @@
             "location": "packages/ui/src/components/truncated-text.tsx#3"
           },
           {
-            "location": "packages/ui/src/components/view-toolbar-shell.tsx#1"
+            "location": "packages/ui/src/components/view-toolbar-shell.tsx#3"
           },
           {
             "location": "packages/ui/src/components/view-toolbar.tsx#1"
@@ -35402,10 +35735,10 @@
             "location": "apps/api/src/lib/auth/social-identity-policy.ts#2"
           },
           {
-            "location": "apps/api/src/lib/auth/social-link-hint.ts#6"
+            "location": "apps/api/src/lib/auth/social-link-hint.ts#5"
           },
           {
-            "location": "apps/api/src/lib/auth/social-link-hint.ts#7"
+            "location": "apps/api/src/lib/auth/social-link-hint.ts#6"
           },
           {
             "location": "apps/api/src/lib/auth/social-token-exchange.ts#2"
@@ -35576,7 +35909,7 @@
             "location": "apps/api/src/lib/auth/sign-in-account-provider.ts#2"
           },
           {
-            "location": "apps/api/src/lib/auth/social-link-hint.ts#7"
+            "location": "apps/api/src/lib/auth/social-link-hint.ts#6"
           },
           {
             "location": "apps/api/src/lib/auth/social-token-exchange.ts#3"
@@ -36631,6 +36964,9 @@
             "location": "apps/api/src/handlers/case-law/decisions/reader.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/case-law/decisions/search-call-shape.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/decisions/search-expand.ts#1"
           },
           {
@@ -36647,6 +36983,9 @@
           },
           {
             "location": "apps/api/src/handlers/case-law/decisions/search-response.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/decisions/search-shared-keyed-reads.ts#1"
           },
           {
             "location": "apps/api/src/handlers/case-law/decisions/search-telemetry.ts#1"
@@ -37579,6 +37918,30 @@
             "location": "apps/api/src/handlers/chat/thread-recap-window.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/chat/thread-shares/access.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/leave.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/list.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/matter-share-remove.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/matter-share-set.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/reader-view.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/remove.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/share.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/chat/threads/background-tasks.ts#1"
           },
           {
@@ -37595,6 +37958,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/threads/read-state/update.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/threads/reader-state.ts#1"
           },
           {
             "location": "apps/api/src/handlers/chat/threads/rename.ts#1"
@@ -39043,6 +39409,9 @@
             "location": "apps/api/src/handlers/me/send-otp.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/me/sso-sign-in.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/me/timer-activity-devices/act.ts#1"
           },
           {
@@ -39185,6 +39554,9 @@
           },
           {
             "location": "apps/api/src/handlers/organization-settings/delete-web-search-key.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/desktop-ai-actions/update.ts#1"
           },
           {
             "location": "apps/api/src/handlers/organization-settings/dictation-vocabulary/add.ts#1"
@@ -40603,6 +40975,9 @@
             "location": "apps/api/src/lib/ai-error.ts#1"
           },
           {
+            "location": "apps/api/src/lib/ai-execution/customer-completion.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/ai-generation/provenance.ts#1"
           },
           {
@@ -40631,6 +41006,12 @@
           },
           {
             "location": "apps/api/src/lib/audit-log-details.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/auth/access-reset-revocation.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/auth/address-proof.ts#2"
           },
           {
             "location": "apps/api/src/lib/auth/api-access-token.ts#19"
@@ -40756,7 +41137,10 @@
             "location": "apps/api/src/lib/auth/sign-in-code-delivery.ts#3"
           },
           {
-            "location": "apps/api/src/lib/auth/social-link-hint.ts#8"
+            "location": "apps/api/src/lib/auth/social-identity-policy.ts#3"
+          },
+          {
+            "location": "apps/api/src/lib/auth/social-link-hint.ts#7"
           },
           {
             "location": "apps/api/src/lib/auth/social-token-exchange.ts#4"
@@ -40826,6 +41210,9 @@
           },
           {
             "location": "apps/api/src/lib/billing/daily-target.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/billing/invoice-advance-deductions.ts#1"
           },
           {
             "location": "apps/api/src/lib/billing/invoice-arrangements.ts#1"
@@ -41669,6 +42056,21 @@
           },
           {
             "location": "apps/api/src/lib/document-translation/segments.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/native-structure.ts#8"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/read-record.ts#3"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/record-structure.ts#3"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/structure-reader.ts#9"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/structure-run.ts#8"
           },
           {
             "location": "apps/api/src/lib/docx/ai-field-generator.ts#13"
@@ -42544,13 +42946,13 @@
             "location": "apps/api/src/lib/legal-search/corpus-index-revision-clause.ts#1"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-route-proof-runner.ts#67"
+            "location": "apps/api/src/lib/legal-search/corpus-index-route-proof-runner.ts#76"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-route-proof-store.ts#48"
+            "location": "apps/api/src/lib/legal-search/corpus-index-route-proof-store.ts#62"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-route-proof.ts#42"
+            "location": "apps/api/src/lib/legal-search/corpus-index-route-proof.ts#46"
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-route-seeding.ts#52"
@@ -43357,7 +43759,13 @@
             "location": "apps/api/src/lib/scheduler/tasks/buffer-intent-reconciliation.ts#1"
           },
           {
+            "location": "apps/api/src/lib/scheduler/tasks/case-law-calendar-seed.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/scheduler/tasks/case-law-corpus-upload-cleanup.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/scheduler/tasks/case-law-count-seed.ts#1"
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/case-law-coverage-refresh.ts#1"
@@ -43397,6 +43805,9 @@
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/case-law-source-arrivals-refresh.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-mirror.ts#1"
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/chat-limit-reminders.ts#1"
@@ -44593,6 +45004,9 @@
             "location": "apps/desktop/src/activity/activity-outages.ts#1"
           },
           {
+            "location": "apps/desktop/src/activity/activity-types.ts#1"
+          },
+          {
             "location": "apps/desktop/src/activity/billing-draft-logic.ts#1"
           },
           {
@@ -45700,6 +46114,9 @@
             "location": "apps/web/src/features/case-law/decision-anchor-resolution.logic.ts#11"
           },
           {
+            "location": "apps/web/src/features/case-law/decision-filter-facets.logic.ts#1"
+          },
+          {
             "location": "apps/web/src/features/case-law/decision-find.logic.ts#12"
           },
           {
@@ -45928,6 +46345,9 @@
             "location": "apps/web/src/features/sso/sso-api.ts#1"
           },
           {
+            "location": "apps/web/src/features/sso/sso-sign-in.ts#2"
+          },
+          {
             "location": "apps/web/src/features/statutes/open-statute-match.ts#3"
           },
           {
@@ -45998,6 +46418,9 @@
           },
           {
             "location": "apps/web/src/lib/account/session-signal.ts#1"
+          },
+          {
+            "location": "apps/web/src/lib/account/ssr-api-headers.ts#3"
           },
           {
             "location": "apps/web/src/lib/account/storage-families.ts#1"
@@ -46145,6 +46568,9 @@
           },
           {
             "location": "apps/web/src/lib/folio-ui-components.ts#5"
+          },
+          {
+            "location": "apps/web/src/lib/hotkeys.ts#7"
           },
           {
             "location": "apps/web/src/lib/idempotency/idempotent-submit-fingerprint.ts#1"
@@ -46433,6 +46859,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/activity/activity-panel.logic.ts#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-deduction-dialog.logic.ts#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog.logic.ts#1"
@@ -46933,6 +47362,9 @@
             "location": "packages/api-contract/src/desktop-account-link.ts#1"
           },
           {
+            "location": "packages/api-contract/src/desktop-billing-drafts.ts#1"
+          },
+          {
             "location": "packages/api-contract/src/desktop-release.ts#1"
           },
           {
@@ -47260,10 +47692,10 @@
             "location": "packages/case-law-parsers/src/courtlistener/usability.ts#3"
           },
           {
-            "location": "packages/case-law-parsers/src/cz-isir.ts#29"
+            "location": "packages/case-law-parsers/src/cz-isir.ts#30"
           },
           {
-            "location": "packages/case-law-parsers/src/cz-ns-sbirka.ts#33"
+            "location": "packages/case-law-parsers/src/cz-ns-sbirka.ts#34"
           },
           {
             "location": "packages/case-law-parsers/src/cz-nss.ts#33"
@@ -47695,6 +48127,9 @@
             "location": "packages/infosoud/src/temporal.ts#1"
           },
           {
+            "location": "packages/invoicing/src/advance-deduction.ts#1"
+          },
+          {
             "location": "packages/invoicing/src/errors.ts#1"
           },
           {
@@ -47794,7 +48229,7 @@
             "location": "packages/legal-ast/src/stable-block-anchors.ts#24"
           },
           {
-            "location": "packages/legal-ast/src/statute-anchor-scheme.ts#20"
+            "location": "packages/legal-ast/src/statute-anchor-scheme.ts#21"
           },
           {
             "location": "packages/legal-ast/src/statute-compare.ts#1"
@@ -47818,6 +48253,9 @@
             "location": "packages/legal-atlas/src/eu-legal-identity.ts#1"
           },
           {
+            "location": "packages/legal-atlas/src/eu-provision-citations.ts#1"
+          },
+          {
             "location": "packages/legal-atlas/src/link-recall-reference.ts#1"
           },
           {
@@ -47827,10 +48265,19 @@
             "location": "packages/legal-atlas/src/provision-citation-grammars.ts#17"
           },
           {
-            "location": "packages/legal-atlas/src/provision-citation-resolve.ts#1"
+            "location": "packages/legal-atlas/src/provision-citation-profile.ts#1"
+          },
+          {
+            "location": "packages/legal-atlas/src/provision-citation-profiles.ts#1"
+          },
+          {
+            "location": "packages/legal-atlas/src/provision-citation-resolve-core.ts#1"
           },
           {
             "location": "packages/legal-atlas/src/provision-key.ts#1"
+          },
+          {
+            "location": "packages/legal-atlas/src/provision-readers-frozen.test-support.ts#9"
           },
           {
             "location": "packages/legal-atlas/src/provision-version-grammar.ts#2"
@@ -48964,7 +49411,7 @@
             "location": "apps/api/src/lib/email/email.tsx#1"
           },
           {
-            "location": "apps/desktop/src/activity/ActivityApp.tsx#4"
+            "location": "apps/desktop/src/activity/ActivityApp.tsx#5"
           },
           {
             "location": "apps/desktop/src/activity/ActivityCalendarEvents.tsx#4"
@@ -49381,13 +49828,16 @@
             "location": "apps/web/src/components/auth/otp-panel-text.tsx#3"
           },
           {
-            "location": "apps/web/src/components/auth/otp-panel.tsx#5"
+            "location": "apps/web/src/components/auth/otp-panel.tsx#6"
           },
           {
             "location": "apps/web/src/components/auth/password-sign-in-form.tsx#3"
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel.tsx#7"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-sign-in.tsx#4"
           },
           {
             "location": "apps/web/src/components/authenticated-decision-tools.tsx#5"
@@ -49423,7 +49873,7 @@
             "location": "apps/web/src/components/chat/attachment-chip.tsx#3"
           },
           {
-            "location": "apps/web/src/components/chat/browser-extension-chip.tsx#1"
+            "location": "apps/web/src/components/chat/browser-extension-chip.tsx#2"
           },
           {
             "location": "apps/web/src/components/chat/chat-approval-context.tsx#3"
@@ -49648,7 +50098,7 @@
             "location": "apps/web/src/components/inspector/inspector-pdf-error-fallback.tsx#1"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-rail.tsx#5"
+            "location": "apps/web/src/components/inspector/inspector-rail.tsx#6"
           },
           {
             "location": "apps/web/src/components/inspector/inspector-tab-presentation.tsx#4"
@@ -50086,6 +50536,9 @@
             "location": "apps/web/src/routes/-app-frame-host.tsx#6"
           },
           {
+            "location": "apps/web/src/routes/-auth-frame-note.tsx#3"
+          },
+          {
             "location": "apps/web/src/routes/-consent.page.tsx#6"
           },
           {
@@ -50233,6 +50686,9 @@
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog.tsx#9"
           },
           {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-advance-deductions.tsx#4"
+          },
+          {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-sends.tsx#8"
           },
           {
@@ -50302,10 +50758,13 @@
             "location": "apps/web/src/routes/auth/-components/dev-quick-start-button.tsx#5"
           },
           {
-            "location": "apps/web/src/routes/auth/-components/sso-sign-in-section.tsx#4"
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#6"
           },
           {
             "location": "apps/web/src/routes/auth/-error.page.tsx#6"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-index.page.tsx#4"
           },
           {
             "location": "apps/web/src/routes/auth/-organization.page.tsx#17"
@@ -50540,6 +50999,9 @@
           },
           {
             "location": "packages/ui/src/components/fixtures/outline-rail.fixture.tsx#4"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/phone-fields.fixture.tsx#4"
           },
           {
             "location": "packages/ui/src/components/fixtures/popover-resize.fixture.tsx#4"
@@ -51718,7 +52180,7 @@
           "name": "Drizzle Team"
         }
       ],
-      "bom-ref": "pkg:npm/drizzle-kit@1.0.0-rc.5",
+      "bom-ref": "pkg:npm/drizzle-kit@1.0.0-rc.6",
       "evidence": {
         "identity": [
           {
@@ -51773,10 +52235,10 @@
           "value": "apps/api/node_modules/drizzle-kit/package.json"
         }
       ],
-      "purl": "pkg:npm/drizzle-kit@1.0.0-rc.5",
+      "purl": "pkg:npm/drizzle-kit@1.0.0-rc.6",
       "scope": "required",
       "type": "library",
-      "version": "1.0.0-rc.5"
+      "version": "1.0.0-rc.6"
     },
     {
       "authors": [
@@ -51784,7 +52246,7 @@
           "name": "Drizzle Team"
         }
       ],
-      "bom-ref": "pkg:npm/drizzle-orm@1.0.0-rc.5",
+      "bom-ref": "pkg:npm/drizzle-orm@1.0.0-rc.6",
       "description": "Drizzle ORM package for SQL databases",
       "evidence": {
         "identity": [
@@ -52109,6 +52571,9 @@
             "location": "apps/api/src/db/schema/chat-secrets.ts#1"
           },
           {
+            "location": "apps/api/src/db/schema/chat-thread-shares.ts#1"
+          },
+          {
             "location": "apps/api/src/db/schema/chat-tool-grants.ts#1"
           },
           {
@@ -52152,6 +52617,9 @@
           },
           {
             "location": "apps/api/src/db/schema/document-translations.ts#1"
+          },
+          {
+            "location": "apps/api/src/db/schema/document-understanding.ts#1"
           },
           {
             "location": "apps/api/src/db/schema/docx-suggestions.ts#1"
@@ -52802,6 +53270,9 @@
             "location": "apps/api/src/handlers/chat/limit-reminder/shared.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/chat/local-run-step-content.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/chat/mcp-apps/call-tool.ts#2"
           },
           {
@@ -52809,6 +53280,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/message-page.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/messages/list.ts#2"
           },
           {
             "location": "apps/api/src/handlers/chat/messages/local-files-undo.ts#2"
@@ -52824,6 +53298,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/messages/revisions/revision-on-tx.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/older-messages/list.ts#2"
           },
           {
             "location": "apps/api/src/handlers/chat/persistent-compaction.ts#3"
@@ -52877,6 +53354,33 @@
             "location": "apps/api/src/handlers/chat/submit-secret.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/chat/thread-shares/access.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/access.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/access.ts#4"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/authorship.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/leave.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/list.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/matter-share-set.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/share.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/shared.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/chat/threads/background-tasks.ts#2"
           },
           {
@@ -52907,13 +53411,13 @@
             "location": "apps/api/src/handlers/chat/threads/read-state/update.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/chat/threads/reader-state.ts#1"
-          },
-          {
             "location": "apps/api/src/handlers/chat/threads/reader-state.ts#2"
           },
           {
             "location": "apps/api/src/handlers/chat/threads/reader-state.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/threads/reader-state.ts#4"
           },
           {
             "location": "apps/api/src/handlers/chat/threads/rename.ts#2"
@@ -54485,6 +54989,9 @@
             "location": "apps/api/src/lib/ai-config-loader.ts#14"
           },
           {
+            "location": "apps/api/src/lib/ai-execution/desktop-ai-actions.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/ai-generation/provenance.ts#2"
           },
           {
@@ -54585,6 +55092,9 @@
           },
           {
             "location": "apps/api/src/lib/billing/daily-target.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/billing/invoice-advance-deductions.ts#2"
           },
           {
             "location": "apps/api/src/lib/billing/invoice-arrangements.ts#2"
@@ -54977,7 +55487,7 @@
             "location": "apps/api/src/lib/case-law/publisher-summary.ts#3"
           },
           {
-            "location": "apps/api/src/lib/case-law/redistribution-sql.ts#1"
+            "location": "apps/api/src/lib/case-law/redistribution-sql.ts#2"
           },
           {
             "location": "apps/api/src/lib/case-law/replay-write.ts#2"
@@ -55370,10 +55880,10 @@
             "location": "apps/api/src/lib/document-processing-automatic-request.ts#1"
           },
           {
-            "location": "apps/api/src/lib/document-processing-queue.ts#17"
+            "location": "apps/api/src/lib/document-processing-queue.ts#19"
           },
           {
-            "location": "apps/api/src/lib/document-processing-queue.ts#18"
+            "location": "apps/api/src/lib/document-processing-queue.ts#20"
           },
           {
             "location": "apps/api/src/lib/document-processing-request.ts#1"
@@ -55452,6 +55962,24 @@
           },
           {
             "location": "apps/api/src/lib/document-translation/version-language.ts#3"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/read-record.ts#4"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/record-structure.ts#4"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/record-structure.ts#5"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/structure-census.ts#17"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/structure-census.ts#18"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/structure-run.ts#9"
           },
           {
             "location": "apps/api/src/lib/docx/resolve-clause-slots.ts#9"
@@ -55886,10 +56414,10 @@
             "location": "apps/api/src/lib/legal-search/corpus-index-provider.ts#2"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-route-proof-runner.ts#68"
+            "location": "apps/api/src/lib/legal-search/corpus-index-route-proof-runner.ts#77"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-route-proof-store.ts#49"
+            "location": "apps/api/src/lib/legal-search/corpus-index-route-proof-store.ts#63"
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-route-seeding.ts#53"
@@ -56291,7 +56819,13 @@
             "location": "apps/api/src/lib/observability/case-law-freshness-metrics.ts#2"
           },
           {
+            "location": "apps/api/src/lib/observability/data-invariants/case-law-calendar.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/observability/data-invariants/case-law-ingestion.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/observability/data-invariants/case-law-redistribution.ts#1"
           },
           {
             "location": "apps/api/src/lib/observability/data-invariants/sanctions.ts#2"
@@ -56417,6 +56951,9 @@
             "location": "apps/api/src/lib/scheduler/tasks/backfill-heartbeat.ts#1"
           },
           {
+            "location": "apps/api/src/lib/scheduler/tasks/case-law-calendar-seed.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/scheduler/tasks/case-law-coverage-refresh.ts#2"
           },
           {
@@ -56441,6 +56978,9 @@
             "location": "apps/api/src/lib/scheduler/tasks/case-law-sitemap-shard-refresh.ts#2"
           },
           {
+            "location": "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-mirror.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/scheduler/tasks/chat-command-receipt-retention.ts#1"
           },
           {
@@ -56460,6 +57000,9 @@
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/corpus-index-job-detail-backfill.ts#13"
+          },
+          {
+            "location": "apps/api/src/lib/scheduler/tasks/corpus-projection-revision-sweep.ts#2"
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/data-export-maintenance.ts#2"
@@ -57326,10 +57869,13 @@
             "location": "apps/api/src/handlers/chat/messages/revisions/list.ts#3"
           },
           {
+            "location": "apps/api/src/handlers/chat/thread-shares/access.ts#4"
+          },
+          {
             "location": "apps/api/src/handlers/chat/threads/list.ts#4"
           },
           {
-            "location": "apps/api/src/handlers/chat/threads/reader-state.ts#3"
+            "location": "apps/api/src/handlers/chat/threads/reader-state.ts#4"
           },
           {
             "location": "apps/api/src/handlers/data-exports/export-source.ts#24"
@@ -57464,10 +58010,16 @@
             "location": "apps/api/src/lib/desktop-runner/folder-restores.ts#16"
           },
           {
-            "location": "apps/api/src/lib/document-processing-queue.ts#18"
+            "location": "apps/api/src/lib/document-processing-queue.ts#20"
           },
           {
             "location": "apps/api/src/lib/document-review/carry-over-core.ts#23"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/record-structure.ts#5"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/structure-census.ts#18"
           },
           {
             "location": "apps/api/src/lib/entities/query-entities.ts#14"
@@ -57649,14 +58201,14 @@
           "value": "apps/api/node_modules/drizzle-orm/package.json"
         }
       ],
-      "purl": "pkg:npm/drizzle-orm@1.0.0-rc.5",
+      "purl": "pkg:npm/drizzle-orm@1.0.0-rc.6",
       "scope": "required",
       "tags": [
         "orm",
         "sql"
       ],
       "type": "library",
-      "version": "1.0.0-rc.5"
+      "version": "1.0.0-rc.6"
     },
     {
       "authors": [
@@ -59817,6 +60369,9 @@
         "occurrences": [
           {
             "location": "apps/web/src/ssr-renderer.ts#12"
+          },
+          {
+            "location": "apps/web/src/ssr-single-flight.ts#1"
           }
         ]
       },
@@ -62460,7 +63015,13 @@
             "location": "packages/ui/src/components/fixtures/middle-truncate.fixture.tsx#1"
           },
           {
+            "location": "packages/ui/src/components/fixtures/orientation-gate.fixture.tsx#2"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/outline-rail.fixture.tsx#2"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/phone-fields.fixture.tsx#2"
           },
           {
             "location": "packages/ui/src/components/fixtures/popover-resize.fixture.tsx#2"
@@ -62592,7 +63153,13 @@
             "location": "packages/ui/src/components/fixtures/middle-truncate.fixture.tsx#1"
           },
           {
+            "location": "packages/ui/src/components/fixtures/orientation-gate.fixture.tsx#2"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/outline-rail.fixture.tsx#2"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/phone-fields.fixture.tsx#2"
           },
           {
             "location": "packages/ui/src/components/fixtures/popover-resize.fixture.tsx#2"
@@ -64204,6 +64771,9 @@
             "location": "apps/desktop/src/activity/ActivityApp.tsx#1"
           },
           {
+            "location": "apps/desktop/src/activity/ActivityApp.tsx#2"
+          },
+          {
             "location": "apps/desktop/src/activity/ActivityBrowserQuestion.tsx#1"
           },
           {
@@ -64343,6 +64913,12 @@
           },
           {
             "location": "apps/desktop/src/mainview/main.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/native-status-memory.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/native-status-memory.tsx#2"
           },
           {
             "location": "apps/desktop/src/mainview/settings-layout.tsx#1"
@@ -64891,7 +65467,13 @@
             "location": "apps/web/src/components/auth/otp-panel.tsx#1"
           },
           {
+            "location": "apps/web/src/components/auth/otp-panel.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/auth/sign-in-dialog.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/auth/sign-in-option-button.tsx#1"
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel-face.pending.tsx#1"
@@ -64901,6 +65483,12 @@
           },
           {
             "location": "apps/web/src/components/auth/sign-in-panel.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-provider-mark.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-sign-in.tsx#1"
           },
           {
             "location": "apps/web/src/components/authenticated-decision-tools.tsx#1"
@@ -65188,6 +65776,9 @@
             "location": "apps/web/src/components/chat/streamdown-mention-link.tsx#2"
           },
           {
+            "location": "apps/web/src/components/chat/thread-context-line.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/tool-approval-card.tsx#1"
           },
           {
@@ -65258,6 +65849,9 @@
           },
           {
             "location": "apps/web/src/components/copy-control.tsx#7"
+          },
+          {
+            "location": "apps/web/src/components/desktop-download-buttons.tsx#1"
           },
           {
             "location": "apps/web/src/components/dev/public-law-connection-item.tsx#1"
@@ -65486,6 +66080,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/inspector-rail.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/inspector-rail.tsx#2"
           },
           {
             "location": "apps/web/src/components/inspector/inspector-tab-header-frame.tsx#1"
@@ -65974,6 +66571,9 @@
             "location": "apps/web/src/components/stella-wordmark.tsx#1"
           },
           {
+            "location": "apps/web/src/components/step-progress.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/templates/fill-clauses-section.tsx#1"
           },
           {
@@ -66140,6 +66740,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/table/metadata-popover.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/table/mobile-table-orientation-gate.pending.tsx#1"
           },
           {
             "location": "apps/web/src/components/workspaces/table/mobile-table-orientation-gate.tsx#1"
@@ -66410,9 +67013,6 @@
           },
           {
             "location": "apps/web/src/features/desktop/desktop-action-gate.tsx#1"
-          },
-          {
-            "location": "apps/web/src/features/desktop/desktop-connection-card.pending.tsx#1"
           },
           {
             "location": "apps/web/src/features/desktop/desktop-connection-card.tsx#1"
@@ -66844,9 +67444,6 @@
             "location": "apps/web/src/routes/_protected.chat/-components/chat-turn-announcer.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/_protected.chat/-components/thread-context-line.tsx#1"
-          },
-          {
             "location": "apps/web/src/routes/_protected.chat/workspaces/$workspaceId/new.tsx#1"
           },
           {
@@ -66932,9 +67529,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.connections.pending.tsx#1"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.settings/-account.desktop.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.memory.pending.tsx#1"
@@ -67144,6 +67738,9 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/data-boxes-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/desktop-ai-actions-card.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/dictation-import-sheet.tsx#1"
           },
           {
@@ -67327,6 +67924,9 @@
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-deduction-dialog.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog.tsx#1"
           },
           {
@@ -67340,6 +67940,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/expense-row.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-advance-deductions.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.tsx#1"
@@ -67415,9 +68018,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-subgroup-board.tsx#1"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx#1"
@@ -67627,7 +68227,13 @@
             "location": "apps/web/src/routes/auth/-components/dev-quick-start-button.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/auth/-components/sso-sign-in-section.tsx#1"
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#2"
           },
           {
             "location": "apps/web/src/routes/auth/-error.page.tsx#1"
@@ -67652,6 +68258,12 @@
           },
           {
             "location": "apps/web/src/routes/auth/-organization.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-otp.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-professional-use.page.tsx#1"
           },
           {
             "location": "apps/web/src/routes/auth/-professional-use.pending.tsx#1"
@@ -68452,7 +69064,13 @@
             "location": "packages/ui/src/components/fixtures/list-items.fixture.tsx#1"
           },
           {
+            "location": "packages/ui/src/components/fixtures/orientation-gate.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/outline-rail.fixture.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/phone-fields.fixture.tsx#1"
           },
           {
             "location": "packages/ui/src/components/fixtures/popover-resize.fixture.tsx#1"
@@ -68537,6 +69155,18 @@
           },
           {
             "location": "packages/ui/src/components/number-input.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate-face.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate-frame.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/orientation-gate.tsx#4"
           },
           {
             "location": "packages/ui/src/components/outcome-screen-core.tsx#1"
@@ -68656,6 +69286,12 @@
             "location": "packages/ui/src/components/tabs.tsx#3"
           },
           {
+            "location": "packages/ui/src/components/task-name.native.tsx#1"
+          },
+          {
+            "location": "packages/ui/src/components/task-name.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/text.tsx#1"
           },
           {
@@ -68701,7 +69337,7 @@
             "location": "packages/ui/src/components/truncated-text.tsx#3"
           },
           {
-            "location": "packages/ui/src/components/view-toolbar-shell.tsx#1"
+            "location": "packages/ui/src/components/view-toolbar-shell.tsx#3"
           },
           {
             "location": "packages/ui/src/components/view-toolbar.tsx#1"
@@ -68921,6 +69557,69 @@
       ],
       "type": "framework",
       "version": "19.3.1"
+    },
+    {
+      "authors": [
+        {
+          "name": "tngan"
+        }
+      ],
+      "bom-ref": "pkg:npm/samlify@2.15.1",
+      "description": "Node.js library for SAML SSO",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "apps/api/node_modules/samlify/package.json",
+            "confidence": 0.7,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.7,
+                "technique": "manifest-analysis",
+                "value": "apps/api/node_modules/samlify/package.json"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "apps/api/src/lib/auth/sso-sign-in.ts#19"
+          }
+        ]
+      },
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tngan/samlify"
+        }
+      ],
+      "group": "",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "url": "https://opensource.org/licenses/MIT"
+          }
+        }
+      ],
+      "name": "samlify",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "node_modules/samlify/package.json"
+        },
+        {
+          "name": "SrcFile",
+          "value": "apps/api/node_modules/samlify/package.json"
+        }
+      ],
+      "purl": "pkg:npm/samlify@2.15.1",
+      "scope": "required",
+      "tags": [
+        "saml"
+      ],
+      "type": "library",
+      "version": "2.15.1"
     },
     {
       "authors": [
@@ -69804,7 +70503,7 @@
             "location": "packages/agent-engine/src/sidecar/holder.ts#4"
           },
           {
-            "location": "packages/agent-engine/src/sidecar/host.ts#5"
+            "location": "packages/agent-engine/src/sidecar/host.ts#7"
           },
           {
             "location": "packages/agent-engine/src/sidecar/mcp-proxy.ts#3"
@@ -69987,7 +70686,7 @@
             "location": "packages/agent-engine/src/sidecar/holder.ts#4"
           },
           {
-            "location": "packages/agent-engine/src/sidecar/host.ts#5"
+            "location": "packages/agent-engine/src/sidecar/host.ts#7"
           },
           {
             "location": "packages/agent-engine/src/sidecar/mcp-proxy.ts#3"
@@ -70805,6 +71504,9 @@
             "location": "apps/web/src/components/app-sidebar.tsx#20"
           },
           {
+            "location": "apps/web/src/components/auth/sign-in-panel.tsx#8"
+          },
+          {
             "location": "apps/web/src/components/breadcrumbs/chat-switcher.tsx#5"
           },
           {
@@ -71207,10 +71909,16 @@
             "location": "apps/web/src/lib/workspaces/use-reference-conflict-message.ts#1"
           },
           {
+            "location": "apps/web/src/lib/workspaces/view-display-name.ts#1"
+          },
+          {
             "location": "apps/web/src/queries/feature-enrolments.ts#7"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/security/device-wording.ts#2"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/-components/account/sign-in-method-name.ts#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/use-ai-config-form.ts#5"
@@ -71243,7 +71951,10 @@
             "location": "packages/transactional/push/timer-activity-labels.ts#1"
           },
           {
-            "location": "apps/desktop/src/activity/ActivityApp.tsx#5"
+            "location": "packages/ui/src/components/task-name.shared.ts#1"
+          },
+          {
+            "location": "apps/desktop/src/activity/ActivityApp.tsx#6"
           },
           {
             "location": "apps/desktop/src/activity/ActivityBrowserQuestion.tsx#4"
@@ -71259,6 +71970,9 @@
           },
           {
             "location": "apps/desktop/src/activity/ActivityDisclosure.tsx#5"
+          },
+          {
+            "location": "apps/desktop/src/activity/ActivityRecordingControl.tsx#1"
           },
           {
             "location": "apps/desktop/src/activity/ActivitySettings.tsx#6"
@@ -71831,13 +72545,10 @@
             "location": "apps/web/src/components/auth/inbox-quick-jump-face.tsx#3"
           },
           {
-            "location": "apps/web/src/components/auth/last-used-sign-in.tsx#2"
-          },
-          {
             "location": "apps/web/src/components/auth/otp-panel-text.tsx#4"
           },
           {
-            "location": "apps/web/src/components/auth/otp-panel.tsx#6"
+            "location": "apps/web/src/components/auth/otp-panel.tsx#7"
           },
           {
             "location": "apps/web/src/components/auth/password-sign-in-form.tsx#4"
@@ -71849,7 +72560,10 @@
             "location": "apps/web/src/components/auth/sign-in-dialog.tsx#4"
           },
           {
-            "location": "apps/web/src/components/auth/sign-in-panel.tsx#8"
+            "location": "apps/web/src/components/auth/sign-in-panel.tsx#9"
+          },
+          {
+            "location": "apps/web/src/components/auth/sso-sign-in.tsx#5"
           },
           {
             "location": "apps/web/src/components/billing/billing-arrangement-editor.tsx#5"
@@ -71939,7 +72653,7 @@
             "location": "apps/web/src/components/chat/author-name-required-dialog.tsx#4"
           },
           {
-            "location": "apps/web/src/components/chat/browser-extension-chip.tsx#2"
+            "location": "apps/web/src/components/chat/browser-extension-chip.tsx#3"
           },
           {
             "location": "apps/web/src/components/chat/browser-extension-preview.tsx#3"
@@ -71957,7 +72671,7 @@
             "location": "apps/web/src/components/chat/chat-composer-dock.tsx#5"
           },
           {
-            "location": "apps/web/src/components/chat/chat-composer-queue-button.tsx#1"
+            "location": "apps/web/src/components/chat/chat-composer-send-while-working-button.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/chat-context-meter.tsx#4"
@@ -72098,6 +72812,9 @@
             "location": "apps/web/src/components/chat/streamdown-mention-link.tsx#6"
           },
           {
+            "location": "apps/web/src/components/chat/thread-context-line.tsx#3"
+          },
+          {
             "location": "apps/web/src/components/chat/tool-approval-card.tsx#6"
           },
           {
@@ -72161,7 +72878,7 @@
             "location": "apps/web/src/components/date-range-filter.tsx#1"
           },
           {
-            "location": "apps/web/src/components/desktop-download-buttons.tsx#1"
+            "location": "apps/web/src/components/desktop-download-buttons.tsx#3"
           },
           {
             "location": "apps/web/src/components/document-language-picker.tsx#6"
@@ -72317,7 +73034,7 @@
             "location": "apps/web/src/components/inspector/inspector-pdf-error-fallback.tsx#2"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-rail.tsx#6"
+            "location": "apps/web/src/components/inspector/inspector-rail.tsx#7"
           },
           {
             "location": "apps/web/src/components/inspector/inspector-tab-header-frame.tsx#3"
@@ -72851,6 +73568,9 @@
             "location": "apps/web/src/components/workspaces/table/workspace-table/header-cells.tsx#8"
           },
           {
+            "location": "apps/web/src/components/workspaces/tasks/due-date-display.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/workspaces/tasks/task-badges.tsx#1"
           },
           {
@@ -72861,9 +73581,6 @@
           },
           {
             "location": "apps/web/src/components/workspaces/tasks/task-metadata.tsx#4"
-          },
-          {
-            "location": "apps/web/src/components/workspaces/tasks/task-name-field.tsx#1"
           },
           {
             "location": "apps/web/src/components/workspaces/tasks/task-status-menu.tsx#3"
@@ -73388,6 +74105,9 @@
             "location": "apps/web/src/routes/-agent-claim.page.tsx#6"
           },
           {
+            "location": "apps/web/src/routes/-auth-frame-note.tsx#4"
+          },
+          {
             "location": "apps/web/src/routes/-consent-success.tsx#1"
           },
           {
@@ -73463,9 +74183,6 @@
             "location": "apps/web/src/routes/_protected.chat/-components/organization-setup-nudge.tsx#4"
           },
           {
-            "location": "apps/web/src/routes/_protected.chat/-components/thread-context-line.tsx#3"
-          },
-          {
             "location": "apps/web/src/routes/_protected.contacts/-components/add-contact-method-form.tsx#3"
           },
           {
@@ -73524,9 +74241,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.connections.page.tsx#4"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.settings/-account.desktop.page.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.profile.page.tsx#12"
@@ -73641,6 +74355,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/deepl-key-card.tsx#2"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/desktop-ai-actions-card.tsx#4"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/dictation-import-sheet.tsx#5"
@@ -73790,6 +74507,9 @@
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card.tsx#3"
           },
           {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-deduction-dialog.tsx#4"
+          },
+          {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog.tsx#10"
           },
           {
@@ -73803,6 +74523,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/expense-row.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-advance-deductions.tsx#5"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu.tsx#2"
@@ -74045,7 +74768,7 @@
             "location": "apps/web/src/routes/auth/-accept-invitation.page.tsx#6"
           },
           {
-            "location": "apps/web/src/routes/auth/-components/sso-sign-in-section.tsx#5"
+            "location": "apps/web/src/routes/auth/-components/sso-organization-screens.tsx#7"
           },
           {
             "location": "apps/web/src/routes/auth/-error.page.tsx#7"
@@ -74060,7 +74783,10 @@
             "location": "apps/web/src/routes/auth/-organization.page.tsx#18"
           },
           {
-            "location": "apps/web/src/routes/auth/-professional-use.page.tsx#3"
+            "location": "apps/web/src/routes/auth/-otp.page.tsx#2"
+          },
+          {
+            "location": "apps/web/src/routes/auth/-professional-use.page.tsx#5"
           },
           {
             "location": "apps/web/src/routes/auth/-reauth.page.tsx#2"
@@ -74442,6 +75168,10 @@
         {
           "name": "SrcFile",
           "value": "packages/workspace-ui/node_modules/use-intl/package.json"
+        },
+        {
+          "name": "SrcFile",
+          "value": "packages/ui/node_modules/use-intl/package.json"
         },
         {
           "name": "SrcFile",
@@ -74985,6 +75715,9 @@
             "location": "apps/api/src/handlers/case-law/decisions/read-response.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/case-law/decisions/search-call-shape.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/decisions/search-expand.ts#2"
           },
           {
@@ -75201,7 +75934,7 @@
             "location": "apps/api/src/handlers/chat/local-run-chunks.ts#11"
           },
           {
-            "location": "apps/api/src/handlers/chat/local-run-step-content.ts#2"
+            "location": "apps/api/src/handlers/chat/local-run-step-content.ts#3"
           },
           {
             "location": "apps/api/src/handlers/chat/mcp-apps/call-tool.ts#3"
@@ -75210,7 +75943,7 @@
             "location": "apps/api/src/handlers/chat/mcp-apps/read-bundle.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/chat/messages/list.ts#2"
+            "location": "apps/api/src/handlers/chat/messages/list.ts#3"
           },
           {
             "location": "apps/api/src/handlers/chat/messages/local-files-undo.ts#3"
@@ -75228,7 +75961,7 @@
             "location": "apps/api/src/handlers/chat/messages/revisions/span-edit.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/chat/older-messages/list.ts#2"
+            "location": "apps/api/src/handlers/chat/older-messages/list.ts#3"
           },
           {
             "location": "apps/api/src/handlers/chat/provider-history.ts#1"
@@ -75304,6 +76037,15 @@
           },
           {
             "location": "apps/api/src/handlers/chat/table-chart.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/matter-share-set.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/share.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/shared.ts#2"
           },
           {
             "location": "apps/api/src/handlers/chat/threads/background-tasks.ts#3"
@@ -75615,7 +76357,7 @@
             "location": "apps/api/src/handlers/data-exports/list.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/data-exports/manifest-schema.ts#7"
+            "location": "apps/api/src/handlers/data-exports/manifest-schema.ts#8"
           },
           {
             "location": "apps/api/src/handlers/desktop-feature-access/read.ts#2"
@@ -76381,6 +77123,9 @@
           },
           {
             "location": "apps/api/src/handlers/organization-settings/delete-web-search-key.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/desktop-ai-actions/update.ts#2"
           },
           {
             "location": "apps/api/src/handlers/organization-settings/dictation-vocabulary/delete.ts#3"
@@ -77241,6 +77986,9 @@
             "location": "apps/api/src/lib/ai-config-crypto.ts#11"
           },
           {
+            "location": "apps/api/src/lib/ai-execution/customer-completion.ts#3"
+          },
+          {
             "location": "apps/api/src/lib/ai-generation/provenance.ts#3"
           },
           {
@@ -77280,13 +78028,13 @@
             "location": "apps/api/src/lib/auth/sign-in-code-delivery.ts#4"
           },
           {
-            "location": "apps/api/src/lib/auth/social-link-hint.ts#9"
+            "location": "apps/api/src/lib/auth/social-link-hint.ts#8"
           },
           {
             "location": "apps/api/src/lib/auth/sso-discovery.ts#3"
           },
           {
-            "location": "apps/api/src/lib/auth/sso-sign-in.ts#19"
+            "location": "apps/api/src/lib/auth/sso-sign-in.ts#20"
           },
           {
             "location": "apps/api/src/lib/auth/unlink-account.ts#4"
@@ -77299,6 +78047,9 @@
           },
           {
             "location": "apps/api/src/lib/billing/daily-target.ts#3"
+          },
+          {
+            "location": "apps/api/src/lib/billing/invoice-advance-deductions.ts#3"
           },
           {
             "location": "apps/api/src/lib/billing/invoice-create-contract.ts#1"
@@ -77571,6 +78322,15 @@
             "location": "apps/api/src/lib/document-translation/ai.ts#1"
           },
           {
+            "location": "apps/api/src/lib/document-understanding/layers.ts#9"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/read-record.ts#5"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/structure-run.ts#10"
+          },
+          {
             "location": "apps/api/src/lib/docx/ai-field-generator.ts#14"
           },
           {
@@ -77835,6 +78595,12 @@
             "location": "apps/api/src/lib/mcp-upstream/oauth.ts#3"
           },
           {
+            "location": "apps/api/src/lib/observability/data-invariants/case-law-calendar.ts#3"
+          },
+          {
+            "location": "apps/api/src/lib/observability/data-invariants/case-law-redistribution.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/observability/data-invariants/config-schema.ts#1"
           },
           {
@@ -77880,6 +78646,9 @@
             "location": "apps/api/src/lib/scheduler/tasks/case-law-sitemap-shard-refresh.ts#3"
           },
           {
+            "location": "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-mirror.ts#4"
+          },
+          {
             "location": "apps/api/src/lib/scheduler/tasks/file-derivative-repair.ts#3"
           },
           {
@@ -77890,6 +78659,9 @@
           },
           {
             "location": "apps/api/src/lib/scouts/document-deadlines.logic.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/search/extract-content.ts#13"
           },
           {
             "location": "apps/api/src/lib/search/extraction-worker.ts#22"
@@ -78307,6 +79079,9 @@
           },
           {
             "location": "apps/desktop/src/activity/matter-learning-store.ts#2"
+          },
+          {
+            "location": "apps/desktop/src/activity/matter-rule-preview.logic.ts#1"
           },
           {
             "location": "apps/desktop/src/activity/matter-rules-store.ts#2"
@@ -78765,6 +79540,9 @@
             "location": "apps/web/src/routes/_protected.settings/-account.security-search.logic.ts#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/-components/account/sign-in-method-name.ts#2"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/-organization.sso-search.logic.ts#1"
           },
           {
@@ -78942,7 +79720,7 @@
             "location": "packages/agent-engine/src/sidecar/checkpoints.ts#21"
           },
           {
-            "location": "packages/agent-engine/src/sidecar/host.ts#6"
+            "location": "packages/agent-engine/src/sidecar/host.ts#8"
           },
           {
             "location": "packages/agent-engine/src/sidecar/outputs.ts#6"
@@ -78958,6 +79736,9 @@
           },
           {
             "location": "packages/anonymize-chat/src/index.ts#2"
+          },
+          {
+            "location": "packages/api-contract/src/ai-execution.ts#1"
           },
           {
             "location": "packages/api-contract/src/api-date.ts#1"
@@ -79098,7 +79879,7 @@
             "location": "packages/api-contract/src/decision-paragraph-range.ts#2"
           },
           {
-            "location": "packages/api-contract/src/desktop-billing-drafts.ts#1"
+            "location": "packages/api-contract/src/desktop-billing-drafts.ts#2"
           },
           {
             "location": "packages/api-contract/src/desktop-dictation-cleanup.ts#1"
@@ -79398,6 +80179,9 @@
             "location": "packages/legal-ast/src/provision-reference.ts#1"
           },
           {
+            "location": "packages/legal-atlas/src/provision-citation-profile.ts#2"
+          },
+          {
             "location": "packages/legal-atlas/src/provision-key.ts#2"
           },
           {
@@ -79677,6 +80461,9 @@
             "location": "apps/api/src/lib/email/email.tsx#2"
           },
           {
+            "location": "apps/desktop/src/activity/MatterRulesSettings.tsx#5"
+          },
+          {
             "location": "apps/desktop/src/mainview/DictationCleanupPreferences.tsx#6"
           },
           {
@@ -79692,7 +80479,7 @@
             "location": "apps/web/src/components/auth/password-sign-in-form.tsx#5"
           },
           {
-            "location": "apps/web/src/components/auth/sign-in-panel.tsx#9"
+            "location": "apps/web/src/components/auth/sign-in-panel.tsx#10"
           },
           {
             "location": "apps/web/src/components/billing/billing-arrangement-editor.tsx#6"
@@ -79756,9 +80543,6 @@
           },
           {
             "location": "apps/web/src/routes/_protected.contacts/-contacts.page.tsx#22"
-          },
-          {
-            "location": "apps/web/src/routes/_protected.settings/-components/account/security/security-summary.tsx#5"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/sign-in-methods.tsx#7"
@@ -80639,6 +81423,9 @@
           },
           {
             "location": "apps/web/src/lib/workspaces/mutations/entities.ts#5"
+          },
+          {
+            "location": "apps/web/src/lib/workspaces/portrait-reveal-store.ts#1"
           },
           {
             "location": "apps/web/src/lib/workspaces/quick-entry-store.ts#3"

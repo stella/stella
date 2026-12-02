@@ -1,3 +1,5 @@
+import { ssoLaunchUrl } from "@stll/api-contract/sso";
+
 import { env } from "@/api/env";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 
@@ -27,11 +29,8 @@ export const createSsoProviderUrls = ({
       authEndpointUrl(
         `sso/saml2/sp/metadata?providerId=${encodeURIComponent(providerId)}`,
       ),
-    launchUrlFor: (providerId: string): string => {
-      const launchUrl = new URL("/auth", frontendUrl);
-      launchUrl.searchParams.set("sso", providerId);
-      return launchUrl.toString();
-    },
+    launchUrlFor: (providerId: string): string =>
+      ssoLaunchUrl({ origin: frontendUrl, providerId }).toString(),
   }) as const;
 
 export const ssoProviderUrls = createSsoProviderUrls({

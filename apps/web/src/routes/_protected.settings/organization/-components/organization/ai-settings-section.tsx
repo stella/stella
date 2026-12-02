@@ -4,8 +4,13 @@ import { useTranslations } from "use-intl";
 export type SectionFeedback =
   | { status: "idle" }
   | { status: "saving" }
-  | { status: "saved" }
   | { status: "error"; message: string };
+
+/**
+ * What one section's save did. The Save action saves every dirty section at
+ * once and reports the click once, only when none of them failed.
+ */
+export type SectionSaveOutcome = "saved" | "unchanged" | "failed";
 
 export type KeySettingsDraft =
   | { action: "untouched" }
@@ -40,12 +45,6 @@ export const AISettingsSectionFeedback = ({
       return (
         <p role="status" className="text-muted-foreground text-xs">
           {t("loading")}
-        </p>
-      );
-    case "saved":
-      return (
-        <p role="status" className="text-muted-foreground text-xs">
-          {t("saved")}
         </p>
       );
     case "error":

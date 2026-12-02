@@ -36,6 +36,8 @@ import {
   SSR_STATUS_HEADER,
 } from "@/ssr-response-status";
 import { fetchBoundedSsrResponse } from "@/ssr-response-stream";
+import { createSingleFlight } from "@/ssr-single-flight";
+import type { SingleFlight } from "@/ssr-single-flight";
 
 // @stll/anonymize-wasm's native pipeline (2.0+) runs on a
 // wasm32-wasip1-threads binding (shared memory), which browsers only
@@ -76,16 +78,28 @@ const holdNothing: HoldRenderWork = async (work) => await work;
  * reaches it, so the gate sits before both branches of `serveRequest`.
  */
 export const createServerFetch =
-  (admission: SsrAdmission) =>
-  async (request: Request): Promise<Response> =>
-    isServerRenderRequest(request)
-      ? await admission.admit(
-          request,
-          async (hold) => await serveRequest(request, hold),
-        )
-      : await serveRequest(request, holdNothing);
+  (admission: SsrAdmission, flights: SingleFlight) =>
+  async (request: Request): Promise<Response> => {
+    if (!isServerRenderRequest(request)) {
+      return await serveRequest(request, holdNothing);
+    }
+    // Identical anonymous public documents share one admitted render.
+    return await flights.serve(
+      request,
+      async (admitted) =>
+        await admission.admit(
+          admitted,
+          async (hold) => await serveRequest(admitted, hold),
+        ),
+    );
+  };
 
-export default createServerEntry({ fetch: createServerFetch(ssrAdmission) });
+export default createServerEntry({
+  fetch: createServerFetch(
+    ssrAdmission,
+    createSingleFlight({ now: () => performance.now() }),
+  ),
+});
 
 const serveRequest = async (request: Request, hold: HoldRenderWork) =>
   await withRequestI18n(
@@ -117,8 +131,15 @@ const serveRequest = async (request: Request, hold: HoldRenderWork) =>
               setsCookie: headers.has("Set-Cookie"),
               routeCacheControl: headers.get("Cache-Control"),
             });
-          const response = isSsrDocumentRequest(request)
-            ? await fetchBoundedSsrResponse({
+          // A shared cache may store a document; it must never end as a
+          // complete transfer after the deadline cut its render short.
+          const deadlineEnding = (rendered: Response) =>
+            cachePolicy(rendered.headers, rendered.status).shared
+              ? ("error" as const)
+              : ("close" as const);
+          const fetchPageResponse = async (): Promise<Response> => {
+            if (isSsrDocumentRequest(request)) {
+              return await fetchBoundedSsrResponse({
                 request,
                 // The slot outlives an early answer: a request cut short
                 // by its viewer or the deadline keeps it until the start
@@ -181,14 +202,24 @@ const serveRequest = async (request: Request, hold: HoldRenderWork) =>
                     ),
                   ),
                 reportError: reportSsrError,
-                // A document a shared cache may store must never end as a
-                // complete transfer after the deadline cut its render short.
-                deadlineEnding: (rendered) =>
-                  cachePolicy(rendered.headers, rendered.status).shared
-                    ? "error"
-                    : "close",
-              })
-            : await handler.fetch(request);
+                deadlineEnding,
+              });
+            }
+            if (isServerRenderRequest(request)) {
+              // A page asked for without HTML is rendered by the default
+              // start handler; it gets the same lifetime, so its reads end
+              // with it and its slot returns.
+              return await fetchBoundedSsrResponse({
+                request,
+                fetchResponse: async (renderRequest) =>
+                  await hold(Promise.resolve(handler.fetch(renderRequest))),
+                reportError: reportSsrError,
+                deadlineEnding,
+              });
+            }
+            return await handler.fetch(request);
+          };
+          const response = await fetchPageResponse();
           const headers = new Headers(response.headers);
           if (new URL(request.url).pathname === "/invoice-link") {
             headers.set("Referrer-Policy", "no-referrer");

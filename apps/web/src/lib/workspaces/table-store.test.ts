@@ -84,12 +84,23 @@ const {
   installTableStoreReconcile,
   useTableStore,
 } = await import("@/lib/workspaces/table-store");
+const { usePortraitRevealStore } =
+  await import("@/lib/workspaces/portrait-reveal-store");
 
 const v1 = { workspaceId: "ws-1", viewId: "v1" };
 const v2 = { workspaceId: "ws-1", viewId: "v2" };
 const otherMatter = { workspaceId: "ws-2", viewId: "v1" };
 const findOf = ({ workspaceId, viewId }: typeof v1) =>
   useTableStore.getState().find[workspaceId]?.[viewId];
+
+// Every test starts from an empty store over empty storage, in whatever order
+// the runner shuffles them: the store is one module-wide instance, so a test
+// that seeds another matter's records would otherwise leak them into the next.
+beforeEach(() => {
+  useTableStore.setState(EMPTY_TABLE_VIEW_RECORDS);
+  usePortraitRevealStore.setState({ revealed: {} });
+  stored.clear();
+});
 
 test("the persisted key is written at the current version", () => {
   useTableStore.getState().setColumnSizing(v1, { col_a: 120 });
@@ -287,6 +298,24 @@ describe("reconciling the store against a matter's views", () => {
   beforeEach(() => {
     useTableStore.setState(EMPTY_TABLE_VIEW_RECORDS);
     stored.clear();
+  });
+
+  test("forgets the phone gate's choice with the views that go away", () => {
+    const portrait = usePortraitRevealStore.getState();
+    portrait.reveal(v1);
+    portrait.reveal(v2);
+    portrait.reveal(otherMatter);
+
+    useTableStore.getState().reconcileViews("ws-1", ["v2"]);
+    expect(usePortraitRevealStore.getState().revealed).toEqual({
+      "ws-1": { v2: true },
+      "ws-2": { v1: true },
+    });
+
+    useTableStore.getState().dropMatter("ws-1");
+    expect(usePortraitRevealStore.getState().revealed).toEqual({
+      "ws-2": { v1: true },
+    });
   });
 
   test("drops every record of a view the matter no longer lists", () => {

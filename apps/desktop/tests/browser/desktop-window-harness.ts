@@ -342,6 +342,7 @@ const openWindow = async (
         type: "stored",
         revision: 0,
         rules: [],
+        reviewRuleIds: [],
       }),
       // Activity as setup reads it before recording starts: the defaults,
       // app names only. Written out here, as the handlers run in the page.

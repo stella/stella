@@ -116,6 +116,36 @@ test("stores, audits and returns the name without format characters", async () =
   );
 });
 
+test("clears a task name without changing its attachment", async () => {
+  await fixture.testDb
+    .update(entities)
+    .set({ kind: "task" })
+    .where(eq(entities.id, fixture.ids.entityA1));
+  const before = await stored();
+  const result = await invocation(fixture.ids.entityA1, "").run();
+  if (result.isErr()) {
+    throw result.error;
+  }
+  const entity = await stored();
+  expect(result.value).toMatchObject({ name: "", file: null });
+  expect(entity?.name).toBe("");
+  expect(entity?.currentVersion?.fields).toEqual(
+    before?.currentVersion?.fields,
+  );
+});
+
+test("requires a name when renaming a document", async () => {
+  const result = await invocation(fixture.ids.entityA1, "").run();
+  expect(result.isErr()).toBe(true);
+  if (result.isErr()) {
+    expect(result.error).toMatchObject({
+      message: "Entity name is required",
+      status: 400,
+    });
+  }
+  expect((await stored())?.name).toBe("previous.md");
+});
+
 test("returns the same file metadata it commits without replacing field identity", async () => {
   const { run, enqueue, flush, audit } = invocation();
   const before = await stored();

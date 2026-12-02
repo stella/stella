@@ -6,7 +6,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { TASK_STATUS } from "@stll/api-contract/entity-options";
 import {
@@ -29,6 +29,7 @@ import {
   signals,
   WORK_OBLIGATION_STATUS,
   workObligations,
+  workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import listRows from "@/api/handlers/entity-views/rows/list";
@@ -398,9 +399,63 @@ describe("Inbox window: entities and signals in one result set", () => {
     ).toEqual(["task A1", "task A1 tied", "signal A1", "signal A1 deadline"]);
   });
 
+  test("tasks and proposals carry their matter's stored colour", async () => {
+    const workspaceId = createSafeId<"workspace">();
+    const name = "Přístav Logistics lease";
+    const color = "--option-teal";
+    await testDb.insert(workspaces).values({
+      id: workspaceId,
+      organizationId: ids.orgA,
+      name,
+      reference: workspaceId,
+      color,
+    });
+    try {
+      const taskId = await seedTask({
+        label: "Review lease term",
+        workspaceId,
+        dueDate: "2026-01-03",
+      });
+      const signalId = await seedSignal({
+        label: "Check break clause",
+        organizationId: ids.orgA,
+        workspaceId,
+        dueAt: "2026-01-04",
+      });
+      const page = await readInbox({
+        workspaceIds: [workspaceId],
+        body: { scope: { type: "matter", matterId: workspaceId } },
+      });
+      const matterRef = {
+        workspaceId,
+        workspaceName: name,
+        workspaceColor: color,
+      };
+      expect(page.items).toMatchObject([
+        {
+          kind: ENTITY_VIEW_ROW_KIND.ENTITY,
+          entity: { entityId: taskId, ...matterRef },
+        },
+        {
+          kind: ENTITY_VIEW_ROW_KIND.SIGNAL,
+          signal: { id: signalId, ...matterRef },
+        },
+      ]);
+    } finally {
+      await testDb.delete(signals).where(eq(signals.workspaceId, workspaceId));
+      await testDb.delete(workspaces).where(eq(workspaces.id, workspaceId));
+    }
+  });
+
   test("unscoped signals need triage and have no task kind", async () => {
     const all = await readInbox({ body: { filters: [] } });
-    expect(seededLabels(all)).toContain("signal unscoped");
+    const unscoped = all.items.find(
+      (row) => labels.get(rowId(row)) === "signal unscoped",
+    );
+    expect(unscoped).toMatchObject({
+      kind: ENTITY_VIEW_ROW_KIND.SIGNAL,
+      signal: { workspaceId: null, workspaceName: null, workspaceColor: null },
+    });
     expect(
       seededLabels(await readInbox({ body: { filters: [] }, role: "intern" })),
     ).not.toContain("signal unscoped");

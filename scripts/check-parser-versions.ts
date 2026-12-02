@@ -66,7 +66,13 @@ const SEARCH_ONLY_CASE_LAW_MODULES = new Set([
 const PARSER_DIRECTORIES = [
   "apps/api/src/handlers/case-law/ingestion/parsers/",
   "apps/api/src/lib/legal-search/parsers/",
+  "packages/case-law-parsers/src/",
 ];
+/**
+ * Table declarations. Parser closures stop here: a parser reads only the
+ * column widths `schemaReads` resolves, never the whole schema graph.
+ */
+const DATABASE_DIRECTORY = "apps/api/src/db/";
 /** The root manifest, whose `patchedDependencies` patch npm packages. */
 const ROOT_MANIFEST = "package.json";
 const PATCH_DIRECTORY = "patches";
@@ -211,6 +217,17 @@ type StaticValue =
       name: string;
       entries: ReadonlyMap<string, string>;
     };
+/** A declared varchar width a parser reads through `getColumns(table)`. */
+type ColumnWidthRead = {
+  /** The module the parser imports the table from. */
+  module: string;
+  /** The module declaring the table. */
+  file: string;
+  table: string;
+  column: string;
+  width: number;
+};
+
 type SourceOwner = {
   /** Module imported by a live entry in ADAPTER_REGISTRY or IMPORT_REGISTRY. */
   module: string;
@@ -219,6 +236,8 @@ type SourceOwner = {
   parsers: ReadonlySet<string>;
   /** npm packages imported anywhere in the module's closure. */
   packages: ReadonlySet<string>;
+  /** Schema declarations its parser files read, by declaration. */
+  schemaReads: ReadonlyMap<string, ColumnWidthRead>;
 };
 
 /**
@@ -282,6 +301,58 @@ type StaticTreeOptions = {
   purpose?: "parser-output" | "dependency-graph";
 };
 
+const CLOSING_BRACKETS = new Map([
+  ["(", ")"],
+  ["[", "]"],
+  ["{", "}"],
+]);
+
+/**
+ * The top-level, comma-separated parts between the bracket at `open` and its
+ * match in transpiled code. Text it cannot balance (a template literal
+ * substitution, a regular expression with brackets) resolves to nothing.
+ */
+const bracketParts = (
+  text: string,
+  open: number,
+): readonly string[] | undefined => {
+  if (!CLOSING_BRACKETS.has(text.charAt(open))) {
+    return undefined;
+  }
+  const stack: string[] = [];
+  const parts: string[] = [];
+  let start = open + 1;
+  for (let index = open; index < text.length; index += 1) {
+    const char = text.charAt(index);
+    if (char === '"' || char === "'" || char === "`") {
+      index += 1;
+      while (index < text.length && text.charAt(index) !== char) {
+        if (char === "`" && text.startsWith("${", index)) {
+          return undefined;
+        }
+        index += text.charAt(index) === "\\" ? 2 : 1;
+      }
+      continue;
+    }
+    const closing = CLOSING_BRACKETS.get(char);
+    if (closing !== undefined) {
+      stack.push(closing);
+    } else if (char === ")" || char === "]" || char === "}") {
+      if (stack.pop() !== char) {
+        return undefined;
+      }
+      if (stack.length === 0) {
+        parts.push(text.slice(start, index));
+        return parts.map((part) => part.trim()).filter(Boolean);
+      }
+    } else if (char === "," && stack.length === 1) {
+      parts.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  return undefined;
+};
+
 // Only source is read: no importing the registry, adapter initialization,
 // dependencies, fixtures, or publisher clients into this check.
 class StaticTree {
@@ -296,6 +367,12 @@ class StaticTree {
   private readonly closureCache = new Map<string, Set<string>>();
   private readonly outputBoundaries: ReadonlySet<string>;
   private readonly packageBoundaries: ReadonlySet<string>;
+  private readonly stopsAtDatabase: boolean;
+  private readonly schemaErrors = new Set<string>();
+  private readonly schemaReadCache = new Map<
+    string,
+    readonly ColumnWidthRead[]
+  >();
 
   readonly files: SourceTree;
 
@@ -315,6 +392,7 @@ class StaticTree {
     this.packageBoundaries = new Set(
       packageBoundaries.map(({ specifier }) => specifier),
     );
+    this.stopsAtDatabase = purpose === "parser-output";
   }
 
   code(file: string): string {
@@ -432,7 +510,8 @@ class StaticTree {
       if (
         current === undefined ||
         files.has(current) ||
-        this.outputBoundaries.has(current)
+        this.outputBoundaries.has(current) ||
+        (this.stopsAtDatabase && current.startsWith(DATABASE_DIRECTORY))
       ) {
         continue;
       }
@@ -551,6 +630,26 @@ class StaticTree {
     name: string,
     seen = new Set<string>(),
   ): StaticValue | undefined {
+    const found = this.declaration(file, name, seen);
+    if (found === undefined) {
+      return undefined;
+    }
+    const number = /^(\d+)\s*;/u.exec(found.expression)?.at(1);
+    if (number !== undefined) {
+      return { ...found, type: "number", value: Number(number) };
+    }
+    if (found.expression.startsWith("{")) {
+      return this.mapEntries({ ...found, seen });
+    }
+    return undefined;
+  }
+
+  /** The initializer a binding is declared with, through imports and re-exports. */
+  declaration(
+    file: string,
+    name: string,
+    seen = new Set<string>(),
+  ): { file: string; name: string; expression: string } | undefined {
     const identity = `${file}::${name}`;
     if (seen.has(identity)) {
       return undefined;
@@ -562,19 +661,15 @@ class StaticTree {
       "u",
     ).exec(code);
     if (declaration !== null) {
-      const expression = code.slice(declaration.index + declaration[0].length);
-      const number = /^(\d+)\s*;/u.exec(expression)?.at(1);
-      if (number !== undefined) {
-        return { type: "number", file, name, value: Number(number) };
-      }
-      if (expression.startsWith("{")) {
-        return this.mapEntries({ file, name, expression, seen });
-      }
-      return undefined;
+      return {
+        file,
+        name,
+        expression: code.slice(declaration.index + declaration[0].length),
+      };
     }
     const imported = this.namedImport(file, name);
     if (imported !== undefined) {
-      return this.value(imported.module, imported.name, seen);
+      return this.declaration(imported.module, imported.name, seen);
     }
     for (const match of code.matchAll(
       /export\s*(?:\*|\{([^}]+)\})\s*from\s*"([^"]+)"/gu,
@@ -597,9 +692,9 @@ class StaticTree {
       if (module === undefined) {
         continue;
       }
-      const value = this.value(module, exported, seen);
-      if (value !== undefined) {
-        return value;
+      const found = this.declaration(module, exported, seen);
+      if (found !== undefined) {
+        return found;
       }
     }
     return undefined;
@@ -713,6 +808,152 @@ class StaticTree {
   }
 
   /**
+   * The column widths a parser file reads from the database layer. Any other
+   * read of it fails closed: the guard cannot tell what that read shapes.
+   */
+  schemaReads(file: string): readonly ColumnWidthRead[] {
+    const cached = this.schemaReadCache.get(file);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const reads: ColumnWidthRead[] = [];
+    this.schemaReadCache.set(file, reads);
+    const source = this.files.get(file);
+    if (source === undefined || !SOURCE_MODULE.test(file)) {
+      return reads;
+    }
+    const modules = new Map<string, string>();
+    for (const { path: specifier } of (file.endsWith("x")
+      ? jsxTranspiler
+      : transpiler
+    ).scanImports(source)) {
+      const module = this.resolve(file, specifier);
+      if (module?.startsWith(DATABASE_DIRECTORY)) {
+        modules.set(specifier, module);
+      }
+    }
+    if (modules.size === 0) {
+      return reads;
+    }
+    const fail = (detail: string) => {
+      this.schemaErrors.add(
+        `${file} ${detail}; parser files may read the database layer only as getColumns(table).column.length`,
+      );
+    };
+    const code = this.code(file);
+    let body = code;
+    const bindings: { local: string; name: string; module: string }[] = [];
+    const getters: string[] = [];
+    for (const [statement, names = "", specifier = ""] of code.matchAll(
+      /import\s*\{([^}]+)\}\s*from\s*"([^"]+)"/gu,
+    )) {
+      const module = modules.get(specifier);
+      if (module === undefined && specifier !== "drizzle-orm") {
+        continue;
+      }
+      body = body.replace(statement, "");
+      for (const binding of names.split(",")) {
+        // The transpiler normalizes whitespace around import aliases.
+        const [name = "", alias] = binding.trim().split(" as ");
+        if (module !== undefined) {
+          bindings.push({ local: alias ?? name, name, module });
+        } else if (name === "getColumns") {
+          getters.push(alias ?? name);
+        }
+      }
+    }
+    for (const specifier of modules.keys()) {
+      if (body.includes(JSON.stringify(specifier))) {
+        fail(`imports ${specifier} in a form the guard cannot follow`);
+      }
+    }
+    for (const { local, name, module } of bindings) {
+      const read = new RegExp(
+        `\\b(?:${getters.join("|")})\\(\\s*${local}\\s*\\)\\.([$\\w]+)\\.length\\b`,
+        "gu",
+      );
+      for (const [, column = ""] of getters.length === 0
+        ? []
+        : body.matchAll(read)) {
+        const width = this.columnWidth(module, name, column);
+        if (width.type === "failed") {
+          fail(`reads ${name}.${column}.length, but ${width.detail}`);
+          continue;
+        }
+        reads.push(width.read);
+      }
+      const rest = getters.length === 0 ? body : body.replace(read, "");
+      if (new RegExp(`(?<![$\\w.])${local}(?![$\\w])`, "u").test(rest)) {
+        fail(`reads ${name} from ${module} in a form the guard cannot resolve`);
+      }
+    }
+    return reads;
+  }
+
+  /** The varchar or char width a table declaration gives one column. */
+  private columnWidth(
+    module: string,
+    table: string,
+    column: string,
+  ):
+    { type: "ok"; read: ColumnWidthRead } | { type: "failed"; detail: string } {
+    const declaration = this.declaration(module, table);
+    if (declaration === undefined) {
+      return { type: "failed", detail: `${module} declares no ${table}` };
+    }
+    const { file, expression } = declaration;
+    const call = /^(?:[$\w]+\.)?pgTable\(\s*"[^"]*"\s*,\s*/u.exec(expression);
+    const columns =
+      call === null ? undefined : bracketParts(expression, call[0].length);
+    if (
+      columns === undefined ||
+      expression.charAt(call?.[0].length ?? 0) !== "{"
+    ) {
+      return {
+        type: "failed",
+        detail: `${file} does not declare ${table} as pgTable(name, { columns })`,
+      };
+    }
+    const initializer = columns
+      .map((part) =>
+        new RegExp(`^(?:${column}|"${column}")\\s*:\\s*([\\s\\S]*)$`, "u")
+          .exec(part)
+          ?.at(1),
+      )
+      .find((value) => value !== undefined);
+    const builder =
+      initializer === undefined
+        ? null
+        : /^(?:[$\w]+\.)?(?:varchar|char)\(/u.exec(initializer);
+    const config =
+      initializer === undefined || builder === null
+        ? undefined
+        : bracketParts(initializer, builder[0].length - 1)?.find((part) =>
+            part.startsWith("{"),
+          );
+    const length = (config === undefined ? undefined : bracketParts(config, 0))
+      ?.map((part) => /^length\s*:\s*([$\w]+)$/u.exec(part)?.at(1))
+      .find((value) => value !== undefined);
+    if (length === undefined) {
+      return {
+        type: "failed",
+        detail: `${file} declares no literal varchar or char length for ${table}.${column}`,
+      };
+    }
+    const constant = /^\d+$/u.test(length)
+      ? { type: "number", value: Number(length) }
+      : this.value(file, length);
+    const width = constant?.type === "number" ? constant.value : Number.NaN;
+    if (!Number.isSafeInteger(width) || width < 1) {
+      return {
+        type: "failed",
+        detail: `the width ${length} of ${table}.${column} in ${file} is not a positive integer constant`,
+      };
+    }
+    return { type: "ok", read: { module, file, table, column, width } };
+  }
+
+  /**
    * The npm packages a module imports by name, at run time, except through a
    * reviewed package boundary specifier.
    */
@@ -738,8 +979,13 @@ class StaticTree {
       });
   }
 
-  /** What a module's output depends on: its output-shaping files and packages. */
-  outputOf(module: string): Pick<SourceOwner, "parsers" | "packages"> {
+  /**
+   * What a module's output depends on: its output-shaping files, packages
+   * and the schema declarations those files read.
+   */
+  outputOf(
+    module: string,
+  ): Pick<SourceOwner, "parsers" | "packages" | "schemaReads"> {
     const parsers = new Set<string>();
     const packages = new Set<string>();
     for (const file of this.closure(module)) {
@@ -747,11 +993,11 @@ class StaticTree {
         packages.add(name);
       }
       // Adapter-local assemblers, stored-raw decoders and case-law helpers
-      // determine output even when no dedicated parser module exists.
+      // determine output even when no dedicated parser module exists; the
+      // roots that boundaries may not enter are the roots that count.
       if (
-        ADAPTER_DIRECTORIES.some((directory) => file.startsWith(directory)) ||
-        (file.startsWith(CASE_LAW_DIRECTORY) &&
-          !SEARCH_ONLY_CASE_LAW_MODULES.has(file))
+        OUTPUT_SHAPING_ROOTS.some((root) => file.startsWith(root)) &&
+        !SEARCH_ONLY_CASE_LAW_MODULES.has(file)
       ) {
         parsers.add(file);
       }
@@ -761,7 +1007,15 @@ class StaticTree {
         }
       }
     }
-    return { parsers, packages };
+    const schemaReads = new Map<string, ColumnWidthRead>();
+    for (const file of parsers) {
+      for (const read of this.schemaReads(file)) {
+        // Keyed by what the parser imports, so moving a table between schema
+        // modules still compares its widths.
+        schemaReads.set(`${read.module}:${read.table}.${read.column}`, read);
+      }
+    }
+    return { parsers, packages, schemaReads };
   }
 
   /**
@@ -867,17 +1121,15 @@ class StaticTree {
       }
       // The declaration's own closure determines the record output; the
       // stamping modules identify which semantic stream owns that version.
-      const { parsers, packages } = this.outputOf(file);
       recordOwners.set(identity, {
         module: [...stampedIn].toSorted().join(", "),
         version,
-        parsers,
-        packages,
+        ...this.outputOf(file),
         name,
         file,
       });
     }
-    errors.push(...this.importErrors);
+    errors.push(...this.importErrors, ...this.schemaErrors);
     const registeredSources: RegisteredParserSource[] = [];
     const parserFiles = new Set<string>();
     const registryErrors: string[] = [];
@@ -1213,8 +1465,23 @@ export const checkParserVersions = ({
           ? []
           : [`${now?.file ?? was?.file ?? PATCH_DIRECTORY} (patches ${name})`];
       });
+    // A declaration parsers read in both trees. Adding or dropping a read
+    // edits a parser file, which counts on its own; no marker waives a
+    // changed declaration, as none waives a changed patch.
+    const changedReads = [...current.schemaReads].flatMap(
+      ([identity, read]) => {
+        const was = previous.schemaReads.get(identity);
+        return was === undefined || was.width === read.width
+          ? []
+          : [
+              `${read.file} (${read.table}.${read.column} width ${String(was.width)} -> ${String(read.width)})`,
+            ];
+      },
+    );
     if (
-      (changed.length === 0 && changedPatches.length === 0) ||
+      (changed.length === 0 &&
+        changedPatches.length === 0 &&
+        changedReads.length === 0) ||
       current.version > previous.version
     ) {
       return;
@@ -1284,7 +1551,7 @@ export const checkParserVersions = ({
         return marker !== null && (owner === undefined || owner === key);
       });
     });
-    const unexplained = [...unexempted, ...changedPatches];
+    const unexplained = [...unexempted, ...changedPatches, ...changedReads];
     if (unexplained.length > 0) {
       errors.push(
         `${label}: parser version ${current.version} must exceed base ${previous.version}; changed: ${unexplained.join(", ")}`,

@@ -11,6 +11,7 @@ const createVariantParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Add a variant, an alternative wording of a clause carrying its own " +

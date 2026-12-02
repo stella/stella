@@ -72,6 +72,7 @@ const querySchema = v.object({
 });
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "List the organization's dictation words in alphabetical order, a page " +

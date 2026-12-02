@@ -46,6 +46,7 @@ const paramsSchema = workspaceParams({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Tombstone one version of a document: it disappears from listings, " +

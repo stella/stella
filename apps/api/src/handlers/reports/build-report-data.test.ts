@@ -148,6 +148,7 @@ const makeEntity = (
   entityId,
   workspaceId: "workspace-1",
   workspaceName: "Test matter",
+  workspaceColor: null,
   kind: "document",
   name,
   parentId: null,

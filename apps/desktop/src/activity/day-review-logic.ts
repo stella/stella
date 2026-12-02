@@ -21,10 +21,10 @@ import type { ActivityManualAssignment } from "./activity-types";
 import {
   evidenceTokens,
   learnedMatter,
-  matchingRule,
   matchTokens,
   type MatterLearning,
   type MatterRule,
+  prepareMatterRuleMatcher,
   type SegmentEvidence,
 } from "./matter-learning";
 
@@ -238,6 +238,7 @@ type MatchSegmentOptions = {
   access: MatterAccess;
   captureDetails: boolean;
   assignment: ActivityManualAssignment | undefined;
+  matchRule: ReturnType<typeof prepareMatterRuleMatcher>;
   drafted: boolean;
   distinctiveTokens: ReturnType<typeof distinctiveTokenIndex>;
   learning: MatterLearning;
@@ -253,6 +254,7 @@ export const segmentEvidence = (
   app: segment.appName,
   title: captureDetails ? segment.windowTitle : null,
   documentPath: captureDetails ? segment.document : null,
+  browserHost: captureDetails ? segment.browserHost : null,
 });
 const matchSegment = ({
   segment,
@@ -261,6 +263,7 @@ const matchSegment = ({
   captureDetails,
   assignment,
   drafted,
+  matchRule,
   distinctiveTokens,
   learning,
   nowMs,
@@ -271,6 +274,7 @@ const matchSegment = ({
           [
             segment.document ? documentName(segment.document) : null,
             segment.windowTitle,
+            segment.browserHost,
           ].filter((detail): detail is string => Boolean(detail)),
         ),
       ]
@@ -305,14 +309,15 @@ const matchSegment = ({
   }
   const isOpen = (matterId: string) => access.open.has(matterId);
   const seen = segmentEvidence(segment, captureDetails);
-  const rule = matchingRule(learning.rules, seen, isOpen);
-  const ruleMatter = rule === null ? undefined : access.open.get(rule.matterId);
-  if (rule !== null && ruleMatter !== undefined) {
+  const match = matchRule(seen);
+  const ruleMatter =
+    match.type === "matched" ? access.open.get(match.rule.matterId) : undefined;
+  if (match.type === "matched" && ruleMatter !== undefined) {
     return {
       ...segment,
       matter: ruleMatter,
       confidence: "rule",
-      reason: { type: "rule", rule },
+      reason: { type: "rule", rule: match.rule },
       recordedMatter: "none",
       evidence,
       drafted,
@@ -604,6 +609,9 @@ export const matchDay = ({
   nowMs,
 }: MatchDayOptions) => {
   const access = matterAccess(candidates, resolved);
+  const matchRule = prepareMatterRuleMatcher(learning.rules, (id) =>
+    access.open.has(id),
+  );
   const orderedCandidates = [...access.open.values()].sort((left, right) =>
     left.id.localeCompare(right.id),
   );
@@ -666,6 +674,7 @@ export const matchDay = ({
           nowMs,
           captureDetails,
           assignment,
+          matchRule,
           drafted: drafted.some((range) => containsRange(range, segment)),
         }),
       );

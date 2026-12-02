@@ -18,6 +18,7 @@ const paramsSchema = v.object({
 });
 const MAX_MATTER_SCOPE_SIZE = 200;
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Allow an approved shared mailbox to file correspondence for one matter.",

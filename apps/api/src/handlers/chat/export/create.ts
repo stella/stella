@@ -96,6 +96,7 @@ const onlySourceDocumentTitle = (
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
   contentDelivery: { type: "audited" },

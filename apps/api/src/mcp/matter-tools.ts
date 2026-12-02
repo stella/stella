@@ -88,7 +88,10 @@ import {
 } from "@/api/lib/business-registries/entity-checks";
 import type { CounterpartyCheckSubject } from "@/api/lib/business-registries/entity-checks";
 import { lookupBusinessRegistryShared } from "@/api/lib/business-registries/registry-lookup";
-import { SANCTIONS_COMPANY_ID_COUNTRIES } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import {
+  POLISH_SANCTIONS_COVERAGE_NOTE,
+  SANCTIONS_COMPANY_ID_COUNTRIES,
+} from "@/api/lib/business-registries/sanctions-check-vocabulary";
 import {
   CHECK_COUNTERPARTY_PROJECTION,
   DELETED_TRUE_PROJECTION,
@@ -114,6 +117,7 @@ import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import type { FlowRunCompletionNotice } from "@/api/lib/flows/flow-run-actor";
 import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
+import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -1227,7 +1231,7 @@ const checkCounterpartySubjectSchema = v.variant("type", [
     ),
     country: v.optional(
       countryInputSchema(
-        "ID country: CZ (default) or SK; register checks cover CZ only.",
+        "ID country: CZ (default), SK or PL. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening.",
       ),
     ),
   }),
@@ -1290,13 +1294,23 @@ const checkCounterpartyInputSchema = v.strictObject({
     v.description(
       "cz-insolvency: ISIR proceedings, company ID or person with full birth date. " +
         "cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. " +
-        "sanctions: all EU, UN and national lists; company ID, organization name, " +
+        "pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. " +
+        "sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. " +
+        "sanctions: supported EU, UN and national lists; company ID, organization name, " +
         "or person with any known birth date and nationalities.",
     ),
   ),
   subject: v.pipe(
     checkCounterpartySubjectSchema,
     v.description("Subject to screen"),
+  ),
+  as_of: v.optional(
+    v.pipe(
+      boundedApiDateSchema,
+      v.description(
+        "Date (YYYY-MM-DD) for pl-vat-status only. Defaults to today in Poland.",
+      ),
+    ),
   ),
 });
 
@@ -1329,7 +1343,7 @@ export const toCounterpartyCheckSubject = (
           })
         : invalidCounterpartySubject(
             `Company IDs from ${country} are not read`,
-            "Send a CZ or SK company ID, or the company's name as an organization subject.",
+            "Send a CZ, SK or PL company ID, or the company's name as an organization subject.",
           );
     }
     case "tax-id": {
@@ -1397,6 +1411,7 @@ const handleCheckCounterpartyTool = withThirdPartyOutbound<
     permit,
     check: parsed.output.check,
     subject: subject.value,
+    asOf: parsed.output.as_of,
     runCheck: context.testDependencies?.runEntityCheck,
     sanctions: {
       scopedDb: context.scopedDb,
@@ -1751,7 +1766,7 @@ const saveTaskArgsSchema = nullAsAbsent(
       name: v.optional(
         v.pipe(
           taskNameSchema,
-          v.description("Task name; required when creating"),
+          v.description("Task name; use an empty string when unnamed"),
         ),
       ),
       status: v.optional(
@@ -2283,15 +2298,21 @@ const handleSaveTaskTool: TypedMcpToolHandler<
 
   const saved =
     hasTaskUpdate && assigneeUserId !== null
-      ? await abortableTx(context.safeDb, async (tx) => {
-          const result = await Result.gen(() =>
-            saveTaskAndAssignee(safeDbFromScoped(async (run) => await run(tx))),
-          );
-          if (result.isErr()) {
-            abortTransaction(result.error);
-          }
-          return result.value;
-        })
+      ? await withDeferredCommitEffects(
+          async () =>
+            await abortableTx(context.safeDb, async (tx) => {
+              const result = await Result.gen(() =>
+                saveTaskAndAssignee(
+                  safeDbFromScoped(async (run) => await run(tx)),
+                ),
+              );
+              if (result.isErr()) {
+                abortTransaction(result.error);
+              }
+              return result.value;
+            }),
+          (result) => result.isOk(),
+        )
       : await Result.gen(() => saveTaskAndAssignee(context.safeDb));
   if (saved.isErr()) {
     return internalFailureResult(
@@ -2794,6 +2815,7 @@ const MATTER_TOOL_DEFINITIONS = [
       "Look up a company in a public business register. Pass a canonical " +
       "identifier (company/registration number, VAT number) for an exact " +
       "match, or a company name to search where supported; KRS matches are verified. " +
+      "For KRS, full detail includes representation, filing mentions and recent history. " +
       "Result IDs belong to the external registry, not stella's contact " +
       "directory. Create a contact with save_contact before using " +
       "read_contact.",
@@ -2814,20 +2836,21 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: true,
     },
     description:
-      "Screen a company or person; `check` selects the source. Register outcomes " +
-      "are clear, found, not-registered (not a clearance), unavailable (not " +
-      "cleared), or not-covered. Sanctions returns each list's firm applicability " +
-      "and outcome: clear, possible-match requiring human review, incomplete " +
-      "(not cleared), or unavailable (not cleared). Only fully screened clear " +
-      "lists produce top-level clear. " +
-      "Verify person matches against name and birth date.",
+      "Unavailable and absent results give no clearance. Sanctions clears only when " +
+      "every list is fully screened and clear. Verify name and birth date. Slovak tax checks " +
+      "include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat." +
+      " For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date." +
+      ` ${POLISH_SANCTIONS_COVERAGE_NOTE}`,
     inputSchema: CHECK_COUNTERPARTY_ARGS_SCHEMA,
     inputNormalization: {
       check: { kind: AGENT_INPUT_NORMALIZATION_KIND.enum },
+      as_of: { kind: AGENT_INPUT_NORMALIZATION_KIND.date },
       "subject.birth_date": { kind: AGENT_INPUT_NORMALIZATION_KIND.date },
       "subject.country": countryNormalization({
         spelling: "alpha-2",
-        admitted: SANCTIONS_COMPANY_ID_COUNTRIES,
+        // Preserve the published spelling hints. The subject reader uses
+        // SANCTIONS_COMPANY_ID_COUNTRIES for the executable country set.
+        admitted: ["CZ", "SK"],
         tool: "check_counterparty",
       }),
       "subject.nationality_codes[]": countryNormalization({

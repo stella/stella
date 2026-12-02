@@ -52,6 +52,7 @@
     "eval:template-fill": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/template-fill.ts",
     "eval:template-authoring": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/template-authoring.ts",
     "eval:playbook-authoring": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/playbook-authoring.ts",
+    "eval:playbook-builder": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/playbook-builder.ts",
     "eval:extraction": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/extraction.ts",
     "eval:playbook-clause": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/playbook-clause-extraction.ts",
     "eval:avt-verification": "NODE_ENV=development STELLA_LOCAL_DEV=1 FEATURE_LEGAL_LISTS=true bun --env-file=.env evals/avt-verification.ts",
@@ -100,7 +101,8 @@
     "typecheck:scripts": "bun check --no-pretty --all --project=tsconfig.scripts.json",
     "typecheck:contracts": "bun check --no-pretty --all --project=tsconfig.contracts.json",
     "typecheck:visual-sandbox": "bun test scripts/visual-sandbox-tsconfig.test.ts && bun check --no-pretty --all --project=tsconfig.visual-sandbox.json",
-    "test:perf": "bun scripts/run-perf-tests.ts"
+    "test:perf": "bun scripts/run-perf-tests.ts",
+    "search:score": "bun scripts/search-score.ts"
   },
   "dependencies": {
     "@ag-ui/core": "1.0.5",
@@ -244,6 +246,7 @@
     "quickjs-emscripten-core": "^0.32.0",
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
+    "samlify": "2.15.1",
     "saxes": "catalog:",
     "slimdom": "^4.3.5",
     "ssf": "catalog:",
@@ -277,7 +280,6 @@
     "fast-check": "catalog:",
     "openai": "7.59.0",
     "pdfjs-dist": "^6.5.438",
-    "samlify": "2.15.1",
     "tsrs": "catalog:"
   },
   "ciGateTestRunners": {

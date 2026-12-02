@@ -8,7 +8,10 @@ import type { DecisionReviews } from "@stll/api-contract/case-law-reviews";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import en from "@/i18n/langs/en.json";
 
-import { DecisionAppealReviews } from "./decision-appeal-reviews";
+import {
+  DecisionAppealReviews,
+  DecisionAppealReviewsHeaderButton,
+} from "./decision-appeal-reviews";
 
 const reviews = {
   status: "unknown",
@@ -59,7 +62,43 @@ test("incomplete review evidence does not assert a publisher-opening disagreemen
   expect(renderReviews("SVK")).toBe("");
 });
 
-test("outgoing review targets do not imply this decision has been reviewed", () => {
+test("a decision with no appeal review has no row at all", () => {
+  expect(
+    renderReviews("CZE", {
+      status: "none_found",
+      reason: "no_link_in_corpus",
+      basis: "available_corpus",
+      reviewedBy: [],
+      reviewedByTruncated: false,
+      reviews: [],
+      reviewsTruncated: false,
+    }),
+  ).toBe("");
+});
+
+test("a decision another decision reviews shows the row with its outcome", () => {
+  const html = renderReviews("CZE", {
+    status: "upheld",
+    basis: "available_corpus",
+    reviewedBy: [
+      {
+        ...reviews.reviews[0],
+        reviewedDecisionId: "00000000-0000-4000-8000-000000000702",
+        outcome: "upheld",
+        evidenceStatus: "consistent",
+      },
+    ],
+    reviewedByTruncated: false,
+    reviews: [],
+    reviewsTruncated: false,
+  });
+  expect(html).toContain("Appeal review");
+  expect(html).toContain("Left standing");
+  expect(html).toContain("SYN 2/2026");
+  expect(html).toContain("href=");
+});
+
+test("a decision that only reviews another shows that review, with no claim about its own", () => {
   const html = renderReviews("CZE", {
     status: "none_found",
     reason: "no_link_in_corpus",
@@ -69,9 +108,47 @@ test("outgoing review targets do not imply this decision has been reviewed", () 
     reviews: reviews.reviews,
     reviewsTruncated: false,
   });
-  expect(html).toContain("No reviewing decision found");
-  expect(html).toContain(
-    "No decision reviewing this decision was found in the available corpus.",
-  );
+  expect(html).toContain("Appeal review");
   expect(html).toContain("SYN 1/2026");
+  expect(html).not.toContain("reviewing decision found");
+  expect(html).not.toContain("available corpus");
+});
+
+const renderHeaderButton = (
+  country: string,
+  evidence: DecisionReviews = reviews,
+) =>
+  renderToStaticMarkup(
+    <IntlProvider locale="en" messages={en} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <DecisionAppealReviewsHeaderButton
+          country={country}
+          reviews={evidence}
+        />
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+
+test("the top row names the review status and keeps the section for its popover", () => {
+  const html = renderHeaderButton("CZE");
+  expect(html).toContain('aria-label="Appeal review: Outcome unknown"');
+  expect(html).toContain("Outcome unknown");
+  // The section itself opens on demand, so the page holds no band for it.
+  expect(html).not.toContain("Synthetic regional court");
+});
+
+test("the top row shows the section's name when the decision has no status of its own", () => {
+  const html = renderHeaderButton("CZE", {
+    ...reviews,
+    status: "none_found",
+    reason: "no_link_in_corpus",
+  });
+  expect(html).toContain('aria-label="Appeal review"');
+});
+
+test("the top row holds nothing for a decision without reviews or outside the corpus", () => {
+  expect(renderHeaderButton("SVK")).toBe("");
+  expect(
+    renderHeaderButton("CZE", { ...reviews, reviews: [], reviewedBy: [] }),
+  ).toBe("");
 });

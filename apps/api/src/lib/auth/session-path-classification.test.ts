@@ -16,6 +16,7 @@ import {
   isNewDeviceNoticeAuthPath,
   isSessionCreatingAuthPath,
 } from "@/api/lib/auth/session-path-classification";
+import { isSelfhostLocalPasswordAuthEnabled } from "@/api/lib/selfhost-auth";
 
 const BASE_URL = "http://localhost:3001";
 
@@ -40,7 +41,9 @@ describe("auth session paths", () => {
   test("identifies only configured session-establishing endpoints", () => {
     const expectedSessionCreatingPaths = new Set([
       "/callback/:id",
-      "/email-otp/verify-email",
+      ...(isSelfhostLocalPasswordAuthEnabled()
+        ? ["/email-otp/verify-email"]
+        : []),
       "/mcp-handoff/redeem",
       "/sign-in/email",
       "/sign-in/email-otp",

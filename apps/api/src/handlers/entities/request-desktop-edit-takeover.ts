@@ -13,6 +13,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { broadcastSessionEvent } from "@/api/lib/sse";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

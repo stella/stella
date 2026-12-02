@@ -734,6 +734,14 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
   noLlmsTxt,
 ).concat(
   {
+    checkedAt: "2026-12-01T00:00:00.000Z",
+    dependency: "unicode-segmenter",
+    explanation:
+      "https://raw.githubusercontent.com/cometkim/unicode-segmenter/HEAD/llms.txt returns 404. See the grapheme API in the repository README at https://github.com/cometkim/unicode-segmenter.",
+    expiresAt: "2026-12-31T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
     checkedAt: "2026-11-30T00:00:00.000Z",
     dependency: "samlify",
     explanation:

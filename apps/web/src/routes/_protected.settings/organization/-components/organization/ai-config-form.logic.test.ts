@@ -15,6 +15,7 @@ import {
   providerModes,
   resolveProviderKeyNeed,
   sameProviderSet,
+  savedEverySection,
 } from "./ai-config-form.logic";
 
 test.each([
@@ -181,4 +182,13 @@ test("an organization on Azure deployments alone saves once each mode has a depl
       storedDecision: null,
     }),
   ).toBe(false);
+});
+
+test("one Save click reports saved only when a section saved and none failed", () => {
+  expect(savedEverySection(["saved"])).toBe(true);
+  expect(savedEverySection(["saved", "unchanged", "saved"])).toBe(true);
+  expect(savedEverySection(["saved", "failed"])).toBe(false);
+  expect(savedEverySection(["failed"])).toBe(false);
+  expect(savedEverySection(["unchanged"])).toBe(false);
+  expect(savedEverySection([])).toBe(false);
 });

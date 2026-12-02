@@ -2,10 +2,18 @@ import { Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
+import type { AIRanOn } from "@stll/api-contract/ai-execution";
 import { classifyFailure } from "@stll/errors";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import { aiHandlerError } from "@/api/lib/ai-error";
+import {
+  type CustomerCompletionDeps,
+  type CustomerTextDeps,
+  generateCustomerText,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import {
   generateArtefact,
   projectArtefactText,
@@ -215,8 +223,15 @@ export type EmailGenerationRequest = {
   failureMessage: string;
 };
 
+/** Where an email answer runs; the running service's own by default. */
+export type EmailCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps & Partial<Pick<CustomerTextDeps, "generateText">>;
+
 type GenerateEmailTextOptions = {
   request: EmailGenerationRequest;
+  /** Where the answer runs: the owner's collaborators for this request. */
+  completion: ReturnType<EmailCompletionDeps>;
   admission: ModelDispatchAdmission;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user"> | null;
@@ -255,7 +270,11 @@ export const generateEmailText = async ({
   abortSignal,
   tenantWorkspaceIds = [],
   resolveTextModel,
-}: GenerateEmailTextOptions): Promise<Result<string, HandlerError>> => {
+  completion,
+}: GenerateEmailTextOptions): Promise<
+  Result<{ text: string; ranOn: AIRanOn }, HandlerError>
+> => {
+  let ranOn: AIRanOn = { target: "cloud" };
   const generated = await Result.tryPromise({
     try: async () =>
       await generateArtefact({
@@ -263,29 +282,41 @@ export const generateEmailText = async ({
         // The email travels in the request, and a matter passage is authored
         // text; no case-law decision feeds the answer.
         sources: { decisionIds: [], inputs: [] },
-        generate: async () =>
-          await generateTanStackTextForTask({
-            admission,
-            organizationId,
-            userId,
-            dataClass: "customer",
-            managedAIResidency,
-            orgAIConfig,
-            task: EMAIL_GENERATION_TASK,
-            serviceTier: "standard",
-            caching,
-            analytics,
-            abortSignal,
-            deadlineMs: EMAIL_GENERATION_DEADLINE_MS,
-            maxOutputTokens: request.maxOutputTokens,
-            finishPolicy: EMAIL_GENERATION_FINISH_POLICY,
-            system: request.system,
-            systemPromptOrigin: "server-built",
-            messages: [{ role: "user", content: request.message }],
-            // Root-scoped unless the message carries a matter's content.
-            tenantWorkspaceIds,
-            resolveTextModel,
-          }),
+        // On the member's computer when it can take the answer, otherwise
+        // in the cloud with the same options.
+        generate: async () => {
+          const answered = await generateCustomerText(
+            {
+              admission,
+              organizationId,
+              userId,
+              dataClass: "customer",
+              managedAIResidency,
+              orgAIConfig,
+              task: EMAIL_GENERATION_TASK,
+              serviceTier: "standard",
+              caching,
+              analytics,
+              abortSignal,
+              deadlineMs: EMAIL_GENERATION_DEADLINE_MS,
+              maxOutputTokens: request.maxOutputTokens,
+              finishPolicy: EMAIL_GENERATION_FINISH_POLICY,
+              system: request.system,
+              systemPromptOrigin: "server-built",
+              messages: [{ role: "user", content: request.message }],
+              // Root-scoped unless the message carries a matter's content.
+              tenantWorkspaceIds,
+              resolveTextModel,
+            },
+            {
+              generateText: async (cloud) =>
+                await generateTanStackTextForTask(cloud),
+              ...completion,
+            },
+          );
+          ranOn = ranOnOf(answered.execution);
+          return answered.text;
+        },
       }),
     catch: (cause: unknown) => cause,
   });
@@ -298,7 +329,7 @@ export const generateEmailText = async ({
     ),
   );
   if (Result.isOk(text) && text.value.length > 0) {
-    return Result.ok(text.value);
+    return Result.ok({ text: text.value, ranOn });
   }
   const failure = Result.isError(text)
     ? aiHandlerError(text.error, {
