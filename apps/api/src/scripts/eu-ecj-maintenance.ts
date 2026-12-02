@@ -36,9 +36,11 @@ import {
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import {
   createMaintenanceBudget,
+  fetchTipAttempt,
   publisherStartHold,
 } from "@/api/scripts/eu-ecj-maintenance/budget";
 import {
+  fenceCaseLawSourceTransactions,
   recoverJournal,
   withTipAttemptJournal,
   writtenForTipSettlement,
@@ -256,6 +258,7 @@ type RunOptions = {
   maxVariants: number;
   budget: ReturnType<typeof createMaintenanceBudget>;
   journal: Journal;
+  onSettlementFailure: (error: MaintenanceJournalError) => void;
 };
 
 const readEuSource = async (ingestionDb: CaseLawScriptHandles["ingestionDb"]) =>
@@ -348,24 +351,18 @@ const runWithHandles = async (
       signal.throwIfAborted();
       return { type: "rejected", reason: "load" };
     }
-    const fetched = await Result.tryPromise(
+    const fetched = await fetchTipAttempt(
+      lease,
+      budget,
       async () =>
-        await lease.beforeRemoteEffect(
-          async () =>
-            await fetchDecisionsByCelex({
-              celexNumbers: [variant.celex],
-              languages: [variant.language],
-              signal,
-            }),
-        ),
+        await fetchDecisionsByCelex({
+          celexNumbers: [variant.celex],
+          languages: [variant.language],
+          signal,
+        }),
     );
-    budget.assertOpen();
-    const publisherError = budget.lastServerError();
-    if (publisherError !== undefined) {
-      return { type: "publisher-server-error", ...publisherError };
-    }
-    if (fetched.isErr()) {
-      throw fetched.error;
+    if (fetched.type === "publisher-server-error") {
+      return fetched;
     }
     const decisions = fetched.value;
     const [decision] = decisions;
@@ -403,7 +400,7 @@ const runWithHandles = async (
       {
         input: decision,
         sourceId,
-        scopedDb: ingestionDb,
+        scopedDb: fenceCaseLawSourceTransactions(ingestionDb, lease),
         observationOrder,
         signal,
         observedAt: new Date(),
@@ -420,10 +417,10 @@ const runWithHandles = async (
   const report = await withCaseLawSourceIngestionLease(
     { scopedDb: ingestionDb, releaseDb: cleanup.ingestionDb, sourceId },
     async (lease) => {
-      await refreshS3();
-      await refreshCorpusS3();
+      await refreshTipCredentials(signal);
       return await withTipAttemptJournal({
         journal,
+        onSettlementFailure: options.onSettlementFailure,
         readWritten: writtenForTipSettlement(cleanup.ingestionDb, lease),
         ingest: async (variant, identifyWrite) =>
           await ingest(variant, lease, identifyWrite),
@@ -433,8 +430,11 @@ const runWithHandles = async (
             mode: "apply",
             plan: command.plan,
             ingest: async (variant) => {
-              await attempt(variant);
-              budget.assertOpen();
+              const outcome = await attempt(variant);
+              if (outcome.type !== "pipeline-failed") {
+                budget.assertOpen();
+              }
+              return outcome;
             },
             recordProof: async (reading, digest, listed) => {
               await journal({ type: "proof-reading", reading, digest, listed });
@@ -479,6 +479,49 @@ const runMaintenance = async (options: RunOptions) => {
     },
   });
 };
+
+export const refreshTipCredentials = async (
+  signal: AbortSignal,
+  refreshSource = refreshS3,
+  refreshCorpus = refreshCorpusS3,
+) => {
+  signal.throwIfAborted();
+  await refreshSource({ signal });
+  signal.throwIfAborted();
+  await refreshCorpus({ signal });
+  signal.throwIfAborted();
+};
+
+export const summarizeMaintenance = <T extends { type: string }>(
+  result: Result<T, unknown>,
+  stop: ReturnType<ReturnType<typeof createMaintenanceBudget>["stopped"]>,
+  settlementFailure?: MaintenanceJournalError,
+) => {
+  const failure =
+    settlementFailure ??
+    (result.isErr() &&
+    MaintenanceJournalError.is(result.error) &&
+    result.error.reason === "settlement-write-failed"
+      ? result.error
+      : undefined);
+  if (failure !== undefined) {
+    return {
+      type: "failed",
+      step: "journal-settlement",
+      attemptId: failure.attemptId,
+      previousStop: stop,
+    } as const;
+  }
+  if (result.isOk() && result.value.type === "failed") {
+    return result.value;
+  }
+  return stop ?? (result.isOk() ? result.value : ({ type: "failed" } as const));
+};
+
+export const maintenanceExitCode = (type: string): number =>
+  type === "planned" || type === "complete" || type === "variant-budget"
+    ? 0
+    : 1;
 
 const runJournalRecovery = async (
   options: RecoveryOptions,
@@ -570,8 +613,9 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
           : {}),
       });
       const budget = createMaintenanceBudget(signal, options.maxRequests, now);
-      const result = await Result.tryPromise(
-        async () =>
+      let settlementFailure: MaintenanceJournalError | undefined;
+      const result = await Result.tryPromise({
+        try: async () =>
           await runMaintenance({
             command,
             signal,
@@ -580,25 +624,30 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
             overrideCooldown: options.overrideCooldown,
             budget,
             journal,
+            onSettlementFailure: (error) => {
+              settlementFailure = error;
+            },
           }),
+        catch: (error) => error,
+      });
+      const summary = summarizeMaintenance(
+        result,
+        budget.stopped(),
+        settlementFailure,
       );
-      const summary =
-        budget.stopped() ??
-        (result.isOk() ? result.value : { type: "failed" as const });
       const report = { ...summary, requests: budget.requests() };
-      await journal(report);
-      if (command.mode === "apply") {
-        await journal({ type: "journal-stop" });
+      try {
+        await journal(report);
+        if (command.mode === "apply") {
+          await journal({ type: "journal-stop" });
+        }
+      } finally {
+        console.log(JSON.stringify(report));
       }
-      console.log(JSON.stringify(report));
       if (result.isErr() && summary.type === "failed") {
         throw result.error;
       }
-      return summary.type === "planned" ||
-        summary.type === "complete" ||
-        summary.type === "variant-budget"
-        ? 0
-        : 1;
+      return maintenanceExitCode(summary.type);
     } finally {
       await file.close();
     }

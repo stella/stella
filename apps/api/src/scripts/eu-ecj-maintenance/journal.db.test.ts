@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -21,6 +21,7 @@ import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestio
 import { selectHeldIdentityKeys } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
+  fenceCaseLawSourceTransactions,
   withTipAttemptJournal,
   writtenForTipSettlement,
 } from "@/api/scripts/eu-ecj-maintenance/journal";
@@ -67,7 +68,7 @@ let db: ReturnType<typeof drizzle>;
 let scopedDb: ScopedDb;
 
 // timeout: The full case-law schema has to migrate in the isolated database.
-beforeAll(
+beforeEach(
   async () => {
     client = await createTestPglite();
     db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
@@ -77,7 +78,7 @@ beforeAll(
   { timeout: 120_000 },
 );
 
-afterAll(async () => {
+afterEach(async () => {
   await client.close();
 });
 
@@ -180,7 +181,10 @@ test("settles a committed write after cancellation and records the held skip", a
               const written = await processDecision({
                 input: frDecision,
                 sourceId: source.id,
-                scopedDb: interruptAfterCommit,
+                scopedDb: fenceCaseLawSourceTransactions(
+                  interruptAfterCommit,
+                  lease,
+                ),
                 observationOrder,
                 observedAt: new Date(clock.now()),
                 corpus,
@@ -232,4 +236,64 @@ test("settles a committed write after cancellation and records the held skip", a
   expect(stored).toEqual(
     new Set(["document:62021CJ0128:en", "document:62021CJ0128:fr"]),
   );
+});
+
+test("cannot commit a fixture decision after another writer takes over the source lease", async () => {
+  const [source] = await db
+    .insert(caseLawSources)
+    .values({
+      adapterKey: ADAPTER_KEYS.EU_ECJ,
+      name: "EU Court takeover fixture",
+    })
+    .returning({ id: caseLawSources.id });
+  if (source === undefined) {
+    panic("The fixture source must exist");
+  }
+  const decision = await recorded("en");
+  const run = await withCaseLawSourceIngestionLease(
+    { scopedDb, sourceId: source.id },
+    async (lease) => {
+      expect(
+        await selectHeldIdentityKeys(scopedDb, {
+          sourceId: source.id,
+          requireDetail: true,
+          identities: [ecjListingIdentity(english)],
+        }),
+      ).toEqual(new Set());
+      const order = await allocateSourceObservationOrder({
+        scopedDb,
+        sourceId: source.id,
+        leaseToken: lease.leaseToken,
+      });
+      await lease.release();
+      const takeover = await withCaseLawSourceIngestionLease(
+        { scopedDb, sourceId: source.id },
+        async (replacement) => {
+          expect(replacement.leaseToken).not.toBe(lease.leaseToken);
+          const attempt = await Result.tryPromise(
+            async () =>
+              await processDecision({
+                input: decision,
+                sourceId: source.id,
+                scopedDb: fenceCaseLawSourceTransactions(scopedDb, lease),
+                observationOrder: order,
+                observedAt: new Date(clock.now()),
+                corpus,
+              }),
+          );
+          if (attempt.isOk()) {
+            expect(attempt.value.isErr()).toBe(true);
+          }
+          const rows = await db
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, source.id));
+          expect(rows).toEqual([]);
+          return true;
+        },
+      );
+      return takeover;
+    },
+  );
+  expect(run).toBe(true);
 });

@@ -38,6 +38,27 @@ type WrittenReader = (
   observationOrder: bigint,
 ) => Promise<boolean>;
 
+/** Hold the shared source fence until each transaction commits. */
+export const fenceCaseLawSourceTransactions =
+  (
+    scopedDb: CaseLawIngestionHandle,
+    lease: CaseLawSourceIngestionLease,
+  ): CaseLawIngestionHandle =>
+  async (work) =>
+    await scopedDb(async (tx) => {
+      const owned = await lockCaseLawSourceIngestionLease({
+        tx,
+        sourceId: lease.source.id,
+        leaseToken: lease.leaseToken,
+      });
+      if (!owned) {
+        throw new ConcurrentModificationError({
+          message: "Case-law source ingestion lease was lost before write",
+        });
+      }
+      return await work(tx);
+    });
+
 /** A lease and the run's exact observation order attribute the committed row. */
 export const writtenForTipSettlement =
   (
@@ -49,18 +70,9 @@ export const writtenForTipSettlement =
     if (identity.type !== "document") {
       return false;
     }
-    return await cleanupDb(async (tx) => {
+    const fencedDb = fenceCaseLawSourceTransactions(cleanupDb, lease);
+    return await fencedDb(async (tx) => {
       const sourceId = lease.source.id;
-      const owned = await lockCaseLawSourceIngestionLease({
-        tx,
-        sourceId,
-        leaseToken: lease.leaseToken,
-      });
-      if (!owned) {
-        throw new ConcurrentModificationError({
-          message: "EU maintenance settlement lease was lost",
-        });
-      }
       const found = await tx
         .select({ id: caseLawDecisions.id })
         .from(caseLawDecisions)
@@ -78,12 +90,15 @@ export const writtenForTipSettlement =
 
 type TipAttemptJournal<T> = {
   journal: Journal;
+  onSettlementFailure?: (error: MaintenanceJournalError) => void;
   readWritten: WrittenReader;
   ingest: (
     variant: EcjCelexVariant,
     identifyWrite: (order: bigint) => void,
   ) => Promise<TipWriteOutcome>;
-  work: (attempt: (variant: EcjCelexVariant) => Promise<void>) => Promise<T>;
+  work: (
+    attempt: (variant: EcjCelexVariant) => Promise<TipWriteOutcome>,
+  ) => Promise<T>;
 };
 
 const settleAttempt = async (
@@ -108,6 +123,7 @@ const settleAttempt = async (
 /** A durable intent precedes each attempt. Its settlement precedes the next. */
 export const withTipAttemptJournal = async <T>({
   journal,
+  onSettlementFailure,
   readWritten,
   ingest,
   work,
@@ -116,34 +132,41 @@ export const withTipAttemptJournal = async <T>({
     const attemptId = Bun.randomUUIDv7();
     await journal({ type: "intent", variant, attemptId });
     let observationOrder: bigint | undefined;
-    let pipeline: AttemptOutcome | undefined;
-    try {
-      const result = await Result.tryPromise(
-        async () =>
-          await ingest(variant, (order) => {
-            observationOrder = order;
-          }),
-      );
-      if (result.isErr()) {
-        pipeline = { type: "interrupted", reason: errorTag(result.error) };
-        throw result.error;
-      }
-      pipeline = result.value;
-    } finally {
-      const outcome = await settleAttempt(
-        variant,
-        readWritten,
-        observationOrder,
-      );
-      await journal({
-        type: "settled",
-        variant,
+    const result = await Result.tryPromise(
+      async () =>
+        await ingest(variant, (order) => {
+          observationOrder = order;
+        }),
+    );
+    const pipeline: AttemptOutcome = result.isErr()
+      ? { type: "interrupted", reason: errorTag(result.error) }
+      : result.value;
+    const outcome = await settleAttempt(variant, readWritten, observationOrder);
+    const settled = await Result.tryPromise(
+      async () =>
+        await journal({
+          type: "settled",
+          variant,
+          attemptId,
+          outcome,
+          pipeline,
+          observationOrder: observationOrder?.toString(),
+        }),
+    );
+    if (settled.isErr()) {
+      const failure = new MaintenanceJournalError({
+        reason: "settlement-write-failed",
         attemptId,
-        outcome,
-        pipeline,
-        observationOrder: observationOrder?.toString(),
+        message: "Could not append the current attempt settlement",
+        cause: settled.error,
       });
+      onSettlementFailure?.(failure);
+      throw failure;
     }
+    if (result.isErr()) {
+      throw result.error;
+    }
+    return result.value;
   });
 
 const settleRecovery = async (

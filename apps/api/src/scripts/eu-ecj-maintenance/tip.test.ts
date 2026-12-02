@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -9,10 +10,16 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { EcjCelexVariant } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import {
+  maintenanceExitCode,
   parseTipOptions,
+  refreshTipCredentials,
   runEuEcjMaintenance,
+  summarizeMaintenance,
 } from "@/api/scripts/eu-ecj-maintenance";
-import { createMaintenanceBudget } from "@/api/scripts/eu-ecj-maintenance/budget";
+import {
+  createMaintenanceBudget,
+  fetchTipAttempt,
+} from "@/api/scripts/eu-ecj-maintenance/budget";
 import {
   recoverJournal,
   withTipAttemptJournal,
@@ -150,6 +157,7 @@ describe("EU tip maintenance", () => {
       maxVariants: 1,
       ingest: async ({ language }: EcjCelexVariant) => {
         writes.push(language);
+        return { type: "processed" } as const;
       },
       recordProof: async () => {},
       recordHeld: async () => {},
@@ -332,7 +340,7 @@ test("a failed settlement sync prevents the next attempt", async () => {
         },
       }),
     ),
-  ).toMatchObject({ message: "Journal sync failed" });
+  ).toMatchObject({ reason: "settlement-write-failed" });
   expect(events).toEqual(["intent", "ingest", "read"]);
 });
 
@@ -488,4 +496,140 @@ test("detects a deleted frame and a replayed settlement without suppressing a la
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("does not inherit a prior 5xx when the next variant loses its lease before sending", async () => {
+  const budget = createMaintenanceBudget(signal, 2);
+  const leased = {
+    beforeRemoteEffect: async <T>(effect: () => Promise<T>) => await effect(),
+  };
+  const error = new Error("lease lost");
+  const prior = await fetchTipAttempt(leased, budget, async () => {
+    const seen = await budget.controls.observeResponse({
+      status: 502,
+      fetchStage: "document",
+      retryAfter: null,
+      refused: false,
+    });
+    seen.unwrap("A single bare 5xx remains available as variant evidence");
+    return [];
+  });
+  expect(prior).toMatchObject({ type: "publisher-server-error", status: 502 });
+  expect(
+    await rejectionOf(
+      fetchTipAttempt(
+        {
+          beforeRemoteEffect: async () => {
+            throw error;
+          },
+        },
+        budget,
+        async () => {
+          throw new Error("must not fetch");
+        },
+      ),
+    ),
+  ).toBe(error);
+  expect(budget.lastServerError()).toBeUndefined();
+});
+
+test("ends a pipeline failure with a nonzero process-decision result", async () => {
+  const plan = await runTipWindow(planOptions);
+  if (plan.type !== "planned") {
+    throw new Error("Fixture requires a plan");
+  }
+  const report = await runTipWindow({
+    ...planOptions,
+    mode: "apply",
+    plan: plan.plan,
+    ingest: () =>
+      Promise.resolve({ type: "pipeline-failed", reason: "corpus-write" }),
+    recordProof: () => Promise.resolve(),
+    recordHeld: () => Promise.resolve(),
+  });
+  expect(report).toMatchObject({
+    type: "failed",
+    step: "process-decision",
+    reason: "corpus-write",
+    attempted: 1,
+  });
+  expect(
+    maintenanceExitCode(
+      summarizeMaintenance(Result.ok(report), undefined).type,
+    ),
+  ).toBe(1);
+});
+
+test("reports the unsettled intent before the publisher stop when both fail", async () => {
+  const stop = {
+    type: "publisher-transient",
+    status: 503,
+    retryAfter: "30",
+    fetchStage: "document",
+    retryAt: 30_000,
+  } as const;
+  const outcome = await Result.tryPromise({
+    try: async () =>
+      await withTipAttemptJournal({
+        journal: async (record) => {
+          if (
+            typeof record === "object" &&
+            record !== null &&
+            "type" in record &&
+            record.type === "settled"
+          ) {
+            throw new Error("Journal sync failed");
+          }
+        },
+        readWritten: () => Promise.resolve(false),
+        ingest: async () => {
+          throw new Error("Publisher stopped");
+        },
+        work: async (attempt) => await attempt(english),
+      }),
+    catch: (error) => error,
+  });
+  const summary = summarizeMaintenance(outcome, stop);
+  expect(summary).toMatchObject({
+    type: "failed",
+    step: "journal-settlement",
+    attemptId: expect.any(String),
+    previousStop: stop,
+  });
+  expect(maintenanceExitCode(summary.type)).toBe(1);
+});
+
+test("passes cancellation to both refreshes and stops between them", async () => {
+  const running = new AbortController();
+  const signals: AbortSignal[] = [];
+  await refreshTipCredentials(
+    running.signal,
+    (policy) => {
+      if (policy !== undefined) {
+        signals.push(policy.signal);
+      }
+      return Promise.resolve();
+    },
+    (policy) => {
+      if (policy !== undefined) {
+        signals.push(policy.signal);
+      }
+      return Promise.resolve();
+    },
+  );
+  expect(signals).toEqual([running.signal, running.signal]);
+  const stopped = new AbortController();
+  const error = new DOMException("fixture cancellation", "AbortError");
+  const attempt = refreshTipCredentials(
+    stopped.signal,
+    (policy) => {
+      expect(policy?.signal).toBe(stopped.signal);
+      stopped.abort(error);
+      return Promise.resolve();
+    },
+    () => {
+      throw new Error("second refresh must not start");
+    },
+  );
+  expect(await rejectionOf(attempt)).toBe(error);
 });

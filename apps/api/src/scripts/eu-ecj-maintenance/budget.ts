@@ -9,6 +9,7 @@ import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagno
 import { Temporal } from "@stll/time";
 
 import { errorTag } from "@/api/lib/errors/utils";
+import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 
 export const CONSECUTIVE_PUBLISHER_FAILURE_LIMIT = 3;
 const TRANSIENT_RETRY_MS = 60_000;
@@ -128,6 +129,9 @@ export const createMaintenanceBudget = (
       lastResponse !== undefined && lastResponse.status >= 500
         ? lastResponse
         : undefined,
+    resetResponse: () => {
+      lastResponse = undefined;
+    },
     controls: {
       retry: "durable" as const,
       check: () => Promise.resolve(check()),
@@ -173,4 +177,26 @@ export const createMaintenanceBudget = (
       },
     },
   };
+};
+
+export const fetchTipAttempt = async <T>(
+  lease: Pick<CaseLawSourceIngestionLease, "beforeRemoteEffect">,
+  budget: ReturnType<typeof createMaintenanceBudget>,
+  fetch: () => Promise<T>,
+) => {
+  budget.resetResponse();
+  // Only the transport exception belongs to the publisher. The lease's
+  // before/after checks propagate separately, even if a response was seen.
+  const result = await lease.beforeRemoteEffect(
+    async () => await Result.tryPromise(fetch),
+  );
+  budget.assertOpen();
+  const response = budget.lastServerError();
+  if (response !== undefined) {
+    return { type: "publisher-server-error", ...response } as const;
+  }
+  if (result.isErr()) {
+    throw result.error;
+  }
+  return { type: "fetched", value: result.value } as const;
 };

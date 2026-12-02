@@ -25,6 +25,7 @@ import { holdCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import { runEcjFormexRefresh } from "@/api/scripts/eu-ecj-formex-refresh";
 import { runEuEcjLanguageBackfill } from "@/api/scripts/eu-ecj-language-backfill";
+import { fenceCaseLawSourceTransactions } from "@/api/scripts/eu-ecj-maintenance/journal";
 import { operatorFlags } from "@/api/scripts/operator-flags";
 
 /**
@@ -382,6 +383,7 @@ const runCelexRefresh = async ({
     process.exit(1);
   }
   const sourceLease = held.lease;
+  const fencedDb = fenceCaseLawSourceTransactions(ingestionDb, sourceLease);
 
   // Object-held so the flag's cross-callback mutation is visible to
   // per-site flow analysis; a plain boolean reads as always-false.
@@ -455,7 +457,7 @@ const runCelexRefresh = async ({
             {
               input: result,
               sourceId: source.id,
-              scopedDb: ingestionDb,
+              scopedDb: fencedDb,
               observedAt: new Date(),
               observationOrder,
               refresh: DECISION_REFRESH.ALWAYS,
@@ -538,6 +540,21 @@ export const runEuEcjRefetch = async (
     const { runEuEcjMaintenance } =
       await import("@/api/scripts/eu-ecj-maintenance");
     return await runEuEcjMaintenance(argv.slice(1));
+  }
+  if (
+    argv.some(
+      (arg) => arg === "--maintenance" || arg.startsWith("--maintenance="),
+    )
+  ) {
+    console.error(
+      JSON.stringify({
+        type: "incompatible-mode",
+        flag: "--maintenance",
+        message:
+          "Use --maintenance as the first argument to enter bounded maintenance",
+      }),
+    );
+    return 2;
   }
   if (argv.includes(MISSING_LANGUAGES_FLAG)) {
     return await missingLanguages(

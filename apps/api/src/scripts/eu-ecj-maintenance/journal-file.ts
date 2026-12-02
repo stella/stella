@@ -13,7 +13,13 @@ export class MaintenanceJournalError extends TaggedError(
 )<{
   message: string;
   reason?:
-    "locked" | "owner-may-be-alive" | "locking-unavailable" | "not-a-journal";
+    | "locked"
+    | "owner-may-be-alive"
+    | "locking-unavailable"
+    | "not-a-journal"
+    | "settlement-write-failed";
+  attemptId?: string;
+  cause?: unknown;
 }> {
   static {
     declareFingerprintFields(this, ["reason"]);

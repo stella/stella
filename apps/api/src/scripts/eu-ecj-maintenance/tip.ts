@@ -77,7 +77,7 @@ type TipOptions = {
   | {
       mode: "apply";
       plan: TipPlan;
-      ingest: (variant: EcjCelexVariant) => Promise<void>;
+      ingest: (variant: EcjCelexVariant) => Promise<TipWriteOutcome>;
       recordProof: (
         reading: 1 | 2,
         digest: string,
@@ -174,7 +174,16 @@ export const runTipWindow = async (options: TipOptions) => {
     }
     signal.throwIfAborted();
     attempted++;
-    await options.ingest(variant);
+    const outcome = await options.ingest(variant);
+    if (outcome.type === "pipeline-failed") {
+      return {
+        type: "failed",
+        step: "process-decision",
+        variant,
+        reason: outcome.reason,
+        attempted,
+      } as const;
+    }
   }
   return { type: "complete", attempted } as const;
 };
