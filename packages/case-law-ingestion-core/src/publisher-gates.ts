@@ -48,6 +48,13 @@ const NALUS_REQUEST_BUDGET_SHARE = 0.96;
  * Austrian tribunals is one budget, not ten.
  */
 export const PUBLISHER_GATES = {
+  "gb-companies-house": {
+    publisher: "Companies House",
+    // The total API quota is 600 requests per five minutes. Leave at least
+    // half available for standard profile and name requests sharing the key.
+    intervalMs: 1000,
+    hosts: ["api.company-information.service.gov.uk"],
+  },
   /**
    * uoou.gov.cz states no limit. A full walk is about a thousand requests;
    * a 5 s gap keeps it under two hours across bounded runs.

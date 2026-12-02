@@ -37,9 +37,10 @@ import type { SanctionsSignedInUnavailableReason } from "@/api/lib/lists/sanctio
 // jurisdictions (which only label each list binding or informational), and
 // hands both to the shared screening service. Nothing here logs the subject.
 
-const COMPANY_ID_LABELS = {
-  CZ: "Czech",
-  SK: "Slovak",
+const COMPANY_ID_FORMATS = {
+  CZ: "Czech IČO (8 digits)",
+  SK: "Slovak IČO (8 digits)",
+  GB: "UK Companies House company number (CRN)",
 } as const satisfies Record<SanctionsCompanyIdCountry, string>;
 
 /** Who the caller asked to screen, as the counterparty check reads it. */
@@ -146,7 +147,7 @@ const resolveCompanyName = async ({
   dependencies: SanctionsCheckDependencies;
 }): Promise<Result<ResolvedName, HandlerError>> => {
   const registry = SANCTIONS_COMPANY_REGISTRY_BY_COUNTRY[country];
-  const label = COMPANY_ID_LABELS[country];
+  const format = COMPANY_ID_FORMATS[country];
   const companyId = value.trim();
   // The adapter validates through a native checksum binding; a throw there is
   // a register fault like any adapter error, not a malformed ID.
@@ -158,7 +159,7 @@ const resolveCompanyName = async ({
   }
   if (!canonical.value) {
     return invalidSubject(
-      `Company ID must be a valid ${label} IČO (8 digits)`,
+      `Company ID must be a valid ${format}`,
       "Pass the company's name as an organization subject if its ID is not known.",
     );
   }
@@ -173,12 +174,27 @@ const resolveCompanyName = async ({
     loadWebSearch: NO_REGISTRY_WEB_SEARCH,
   });
   if (lookup.isErr()) {
+    if (
+      country === "GB" &&
+      lookup.error.code === "registry_configuration_required"
+    ) {
+      return Result.ok({
+        type: "unresolved",
+        reason: "registry-not-configured",
+      });
+    }
+    if (
+      country === "GB" &&
+      lookup.error.code === "registry_credentials_rejected"
+    ) {
+      return Result.ok({ type: "unresolved", reason: "registry-unavailable" });
+    }
     // The register refusing the ID itself (a failed checksum) is the caller's
     // to correct; only a register that could not answer (down, timed out,
     // not configured) leaves the lists unscreened for want of a name.
     return isInputRejection(lookup.error)
       ? invalidSubject(
-          `Company ID must be a valid ${label} IČO (8 digits)`,
+          `Company ID must be a valid ${format}`,
           "Check the ID against the register, or pass the company's name as an organization subject.",
         )
       : Result.ok({ type: "unresolved", reason: "registry-unavailable" });
@@ -190,7 +206,7 @@ const resolveCompanyName = async ({
   if (response.hit === null) {
     return Result.ok({ type: "unresolved", reason: "company-not-found" });
   }
-  const identifiers = [companyId];
+  const identifiers = [country === "GB" ? response.hit.id : companyId];
   return Result.ok({
     type: "resolved",
     subject: { type: "organization", name: response.hit.name, identifiers },

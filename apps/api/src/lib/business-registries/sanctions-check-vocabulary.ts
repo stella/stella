@@ -2,9 +2,9 @@ import type { BusinessRegistrySlug } from "@stll/api-contract";
 
 /**
  * Countries whose company IDs the sanctions check resolves to a company name
- * through their business register (ARES for CZ, RPO for SK).
+ * through their business register.
  */
-export const SANCTIONS_COMPANY_ID_COUNTRIES = ["CZ", "SK"] as const;
+export const SANCTIONS_COMPANY_ID_COUNTRIES = ["CZ", "SK", "GB"] as const;
 
 export type SanctionsCompanyIdCountry =
   (typeof SANCTIONS_COMPANY_ID_COUNTRIES)[number];
@@ -13,6 +13,7 @@ export type SanctionsCompanyIdCountry =
 export const SANCTIONS_COMPANY_REGISTRIES = [
   "ares",
   "rpo",
+  "companies-house",
 ] as const satisfies readonly BusinessRegistrySlug[];
 
 export type SanctionsCompanyRegistry =
@@ -22,6 +23,7 @@ export type SanctionsCompanyRegistry =
 export const SANCTIONS_COMPANY_REGISTRY_BY_COUNTRY = {
   CZ: "ares",
   SK: "rpo",
+  GB: "companies-house",
 } as const satisfies Record<
   SanctionsCompanyIdCountry,
   SanctionsCompanyRegistry

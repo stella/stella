@@ -37,11 +37,11 @@ export const COUNTERPARTY_CHECK_TOOL_NAME =
 const MCP_TOOL_NAME = "check_counterparty";
 
 const TOOL_DESCRIPTION =
-  "Verify person matches. Absent, incomplete or unavailable gives no clearance. " +
+  "Verify person matches. Absent, incomplete or unavailable results give no clearance. " +
   "Sanctions clears only if all lists are fully screened and clear. " +
-  "Treat possible matches as tentative and send for human review. " +
-  "Name unchecked lists, cite editions and binding status, and flag pending updates. " +
-  "SK tax checks use company IČO. A found reliability grade can be unassessed.";
+  "Send possible matches for human review. Name unchecked lists, cite editions and " +
+  "binding status, and flag pending updates. SK tax checks use company IČO. " +
+  "A found reliability grade can be unassessed. Sanctions accepts GB CRNs.";
 
 type CreateCounterpartyCheckToolsArgs = {
   scopedDb: ScopedDb;
@@ -55,8 +55,8 @@ type CreateCounterpartyCheckToolsArgs = {
  * MCP tool's input through the same boundary: the MCP tool's declared schema
  * reads the agent's spellings (a country's name, a lower-case code, a null
  * placeholder) and the same parser reads the result, so a call either surface
- * accepts the other accepts too. Checks against public registers and lists
- * need no organization configuration, so the tool is always offered.
+ * accepts the other accepts too. Name screening is always available to
+ * callers with screening access, including those without registry credentials.
  */
 export const createCounterpartyCheckTools = ({
   scopedDb,

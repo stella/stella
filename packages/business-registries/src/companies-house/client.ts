@@ -14,6 +14,7 @@ import {
   parseOfficersResponse,
   parseSearchResponse,
 } from "./parse.js";
+import { buildAuthHeader, COMPANIES_HOUSE_BASE } from "./request.js";
 import type {
   CompaniesHouseCompany,
   CompaniesHouseOfficer,
@@ -24,7 +25,6 @@ import type {
 } from "./types.js";
 import { normalizeCompanyNumber, validateCompanyNumber } from "./validation.js";
 
-const COMPANIES_HOUSE_BASE = "https://api.company-information.service.gov.uk";
 const DEFAULT_SEARCH_LIMIT = 20;
 // Companies House caps each /search/companies page at 100; requesting
 // more returns 400. Clamp to keep the adapter useful even when callers
@@ -53,15 +53,6 @@ const assertApiKey = (apiKey: string): void => {
       "Companies House requires an API key. Get one at https://developer.company-information.service.gov.uk and set COMPANIES_HOUSE_API_KEY.",
     );
   }
-};
-
-const buildAuthHeader = (apiKey: string): string => {
-  // HTTP Basic: base64("<key>:"). Use the Web standard `btoa` so the
-  // package stays edge-runtime portable (Cloudflare Workers, Deno)
-  // — Companies House keys are ASCII, so the legacy-encoding caveat
-  // does not apply.
-  const token = btoa(`${apiKey}:`);
-  return `Basic ${token}`;
 };
 
 const isOptionalStringArray = (value: unknown): boolean =>
@@ -286,6 +277,13 @@ export const lookupByCompanyNumber = async (
   });
   if (!raw) {
     return null;
+  }
+  if (raw.company_number !== normalized) {
+    throw new CompaniesHouseAPIError({
+      message:
+        "Companies House response did not match the requested company number",
+      httpStatus: 200,
+    });
   }
   return parseCompanyProfile(raw);
 };

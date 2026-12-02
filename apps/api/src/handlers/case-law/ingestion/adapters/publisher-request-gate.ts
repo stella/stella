@@ -37,6 +37,7 @@ import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
 
 const PUBLISHER_GATE_COMMAND_TIMEOUT_MS = 5000;
 const PUBLISHER_GATE_TIMEOUT_LABEL = {
+  "gb-companies-house": "gb-companies-house publisher gate reservation",
   "uoou-cz": "uoou-cz publisher gate reservation",
   "uohs-cz": "uohs-cz publisher gate reservation",
   "edpb-eu": "edpb-eu publisher gate reservation",

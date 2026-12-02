@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import {
   AresAPIError,
@@ -47,6 +47,7 @@ import {
   type RegistryHandler,
 } from "@/api/lib/business-registries/dispatch";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { outboundRequests } from "@/api/lib/safe-outbound-fetch";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
@@ -430,6 +431,106 @@ describe("Companies House hit address", () => {
       );
     } finally {
       restore();
+    }
+  });
+});
+
+describe("Companies House full lookup", () => {
+  test("keeps the profile when individual sections are empty, unavailable or outside coverage", async () => {
+    testState.setEnv("COMPANIES_HOUSE_API_KEY", "instance-key");
+    const companyNumber = "00445790";
+    const original = globalThis.fetch;
+    const profileRequests: (string | null)[] = [];
+    const profileFetch = async (
+      _input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      profileRequests.push(new Headers(init?.headers).get("Authorization"));
+      return Response.json({
+        company_name: "TESCO PLC",
+        company_number: companyNumber,
+        company_status: "active",
+        type: "plc",
+      });
+    };
+    testFetchState.set(
+      Object.assign(profileFetch, { preconnect: original.preconnect }),
+    );
+    const sections = spyOn(outboundRequests, "bytes").mockImplementation(
+      async ({ url }) => {
+        const path = new URL(url).pathname;
+        const cases = {
+          officers: {
+            status: 200,
+            payload: { start_index: 0, total_results: 0 },
+          },
+          "persons-with-significant-control": { status: 429, payload: {} },
+          "persons-with-significant-control-statements": {
+            status: 404,
+            payload: {},
+          },
+          charges: {
+            status: 200,
+            payload: {
+              total_count: 1,
+              items: [{ charge_number: 1, status: "satisfied" }],
+            },
+          },
+        };
+        const resource = Object.entries(cases).find(([name]) =>
+          path.endsWith(`/${name}`),
+        )?.[1];
+        if (!resource) {
+          throw new Error("Unexpected Companies House request");
+        }
+        return Result.ok({
+          body: new TextEncoder().encode(JSON.stringify(resource.payload))
+            .buffer,
+          headers: new Headers(),
+          status: resource.status,
+          ok: resource.status === 200,
+        });
+      },
+    );
+    try {
+      const handler = BUSINESS_REGISTRY_DISPATCH["companies-house"];
+      const options = {
+        observer: "unobserved",
+        permit,
+        credential: "organization-key",
+      } as const;
+      const standard = await handler.lookup(companyNumber, options);
+      expect(standard?.details).not.toHaveProperty("full");
+      expect(sections).not.toHaveBeenCalled();
+
+      const full = await handler.lookup(companyNumber, {
+        ...options,
+        detail: "full",
+      });
+      expect(full?.name).toBe("TESCO PLC");
+      expect(full?.details).toMatchObject({
+        full: {
+          officers: { status: "not-registered" },
+          reportedControl: { status: "unavailable", reason: "rate-limited" },
+          pscStatements: { status: "not-covered" },
+          charges: {
+            status: "ok",
+            items: [{ chargeNumber: 1, status: "satisfied" }],
+          },
+        },
+      });
+      const auth = `Basic ${btoa("organization-key:")}`;
+      expect(profileRequests).toEqual([auth, auth]);
+      expect(sections).toHaveBeenCalledTimes(4);
+      for (const [request] of sections.mock.calls) {
+        expect(new Headers(request.headers).get("Authorization")).toBe(auth);
+        expect(new URL(request.url).origin).toBe(
+          "https://api.company-information.service.gov.uk",
+        );
+      }
+    } finally {
+      sections.mockRestore();
+      testFetchState.restore();
     }
   });
 });

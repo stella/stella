@@ -1228,7 +1228,7 @@ const checkCounterpartySubjectSchema = v.variant("type", [
     ),
     country: v.optional(
       countryInputSchema(
-        "ID country: CZ (default) or SK. Pass SK for Slovak tax checks.",
+        "Use CZ (default), SK for Slovak tax checks, or GB for CRN sanctions."
       ),
     ),
   }),
@@ -2802,6 +2802,7 @@ const MATTER_TOOL_DEFINITIONS = [
       "Look up a company in a public business register. Pass a canonical " +
       "identifier (company/registration number, VAT number) for an exact " +
       "match, or a company name to search where supported; KRS matches are verified. " +
+      "Companies House full detail adds officers, PSCs and charges. " +
       "Result IDs belong to the external registry, not stella's contact " +
       "directory. Create a contact with save_contact before using " +
       "read_contact.",

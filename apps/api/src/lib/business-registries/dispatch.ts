@@ -37,9 +37,15 @@ import {
   searchByName as searchBrregByName,
 } from "@stll/business-registries/brreg";
 import {
+  buildCompaniesHouseSectionRequest,
   CompaniesHouseAPIError,
   CompaniesHouseAuthError,
+  companiesHouseChargesPage,
   type CompaniesHouseCompany,
+  companiesHouseOfficersPage,
+  type CompaniesHousePage,
+  companiesHousePscPage,
+  companiesHousePscStatementsPage,
   CompaniesHouseRequestError,
   type CompaniesHouseSearchResult,
   CompaniesHouseValidationError,
@@ -142,10 +148,16 @@ import {
   type ViesValidation,
   ViesValidationError,
 } from "@stll/business-registries/vies";
+import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
 import type { CountryCode } from "@stll/country-codes";
 import { classifyFailure } from "@stll/errors";
 
+import {
+  createPublisherRequestSlot,
+  publisherGateReserves,
+} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { captureError } from "@/api/lib/analytics/capture";
+import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { normalizeRegisteredCompanyName } from "@/api/lib/business-registries/company-name";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -226,7 +238,11 @@ type NameSearchCandidateFailure = {
 type BusinessRegistryHitDetails =
   | { registry: "ares"; company: AresCompany }
   | { registry: "brreg"; entity: BrregEntity }
-  | { registry: "companies-house"; company: CompaniesHouseCompany }
+  | {
+      registry: "companies-house";
+      company: CompaniesHouseCompany;
+      full?: Awaited<ReturnType<typeof readCompaniesHouseFull>>;
+    }
   | { registry: "denue"; establishment: DenueEstablishment }
   | { registry: "edgar"; company: EdgarCompany }
   | { registry: "gcis"; company: GcisCompany }
@@ -283,7 +299,9 @@ export type RegistryLookupResponse =
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
   "full adds history, filings, and linked persons where the register " +
-  "keeps them (ORSR, RPO). Default: standard.";
+  "keeps them (ORSR, RPO). For Companies House, supply the company number " +
+  "to read officers, reported control and statements, and registered charges. " +
+  "Treat reported control as a registry disclosure and verify ownership separately. Default: standard.";
 
 type RegistryLookupOptions = {
   observer: RegistryRequestObservation;
@@ -644,6 +662,7 @@ const BRREG_HANDLER: RegistryHandler<"brreg"> = {
 
 const companiesHouseCompanyToHit = (
   company: CompaniesHouseCompany,
+  full?: Awaited<ReturnType<typeof readCompaniesHouseFull>>,
 ): BusinessRegistryHit => ({
   registry: "companies-house",
   id: company.companyNumber,
@@ -683,7 +702,7 @@ const companiesHouseCompanyToHit = (
   // Carry status discriminator, SIC codes, accounts / confirmation
   // statement timing, previous names, etc. so chat callers can answer
   // questions the baseline shape cannot.
-  details: { registry: "companies-house", company },
+  details: { registry: "companies-house", company, ...(full && { full }) },
 });
 
 const companiesHouseSearchResultToHit = (
@@ -764,6 +783,166 @@ const requireCompaniesHouseApiKey = (credential?: string): string => {
   return apiKey;
 };
 
+const COMPANIES_HOUSE_SECTION_TIMEOUT_MS = 4000;
+const COMPANIES_HOUSE_FULL_TIMEOUT_MS = 12_000;
+const COMPANIES_HOUSE_MAX_PAGE_BYTES = 1_048_576;
+const COMPANIES_HOUSE_MAX_PAGES_PER_SECTION = 4;
+
+const companiesHouseEnrichmentSlot = createPublisherRequestSlot({
+  ...PUBLISHER_GATES["gb-companies-house"],
+  key: "gb-companies-house-enrichment",
+  publisherCode: "gb-companies-house",
+  cooldown: "shared",
+});
+
+type CompaniesHouseSectionResult<T> = { sourceUrl: string } & (
+  | { status: "ok"; items: T[] }
+  | { status: "not-covered" | "not-registered" }
+  | {
+      status: "unavailable";
+      reason:
+        "request-failed" | "invalid-response" | "page-limit" | "rate-limited";
+    }
+);
+
+const readCompaniesHouseSection = async <T>({
+  resource,
+  company,
+  apiKey,
+  options,
+  signal,
+  sourceUrl,
+  distinctKey,
+}: {
+  resource: {
+    path: Parameters<typeof buildCompaniesHouseSectionRequest>[0]["path"];
+    parse: (value: unknown, offset: number) => CompaniesHousePage<T> | null;
+  };
+  company: CompaniesHouseCompany;
+  apiKey: string;
+  options: RegistryLookupOptions;
+  signal: AbortSignal;
+  sourceUrl: string;
+  distinctKey?: (item: T) => number;
+}): Promise<CompaniesHouseSectionResult<T>> => {
+  const items: T[] = [];
+  const keys = new Set<number>();
+  let total: number | undefined;
+  for (
+    let pageIndex = 0;
+    pageIndex < COMPANIES_HOUSE_MAX_PAGES_PER_SECTION;
+    pageIndex += 1
+  ) {
+    const response = await Result.tryPromise(async () => {
+      if (publisherGateReserves()) {
+        await companiesHouseEnrichmentSlot(signal);
+      }
+      signal.throwIfAborted();
+      const request = buildCompaniesHouseSectionRequest({
+        companyNumber: company.companyNumber,
+        path: resource.path,
+        offset: items.length,
+        apiKey,
+      });
+      if (options.observer !== "unobserved") {
+        options.observer.onRequest();
+      }
+      // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- Each offset depends on the preceding page, and the shared deadline and page cap bound the sequence.
+      return await safeOutboundFetchBytes({
+        ...request,
+        permit: options.permit,
+        signal,
+        maxBytes: COMPANIES_HOUSE_MAX_PAGE_BYTES,
+        timeoutMs: COMPANIES_HOUSE_SECTION_TIMEOUT_MS,
+      });
+    });
+    if (response.isErr() || response.value.isErr()) {
+      return { status: "unavailable", sourceUrl, reason: "request-failed" };
+    }
+    const { status, ok, body } = response.value.value;
+    if (status === 404 && pageIndex === 0) {
+      return { status: "not-covered", sourceUrl };
+    }
+    if (status === 429) {
+      if (publisherGateReserves()) {
+        await Result.tryPromise(() =>
+          companiesHouseEnrichmentSlot.defer(5 * 60_000, signal),
+        );
+      }
+      return { status: "unavailable", sourceUrl, reason: "rate-limited" };
+    }
+    if (!ok) {
+      return { status: "unavailable", sourceUrl, reason: "request-failed" };
+    }
+    const parsed = Result.try(() => {
+      const payload: unknown = JSON.parse(new TextDecoder().decode(body));
+      return resource.parse(payload, items.length);
+    }).unwrapOr(null);
+    if (!parsed || (total !== undefined && parsed.total !== total)) {
+      return { status: "unavailable", sourceUrl, reason: "invalid-response" };
+    }
+    if (distinctKey) {
+      for (const item of parsed.items) {
+        const key = distinctKey(item);
+        if (keys.has(key)) {
+          return {
+            status: "unavailable",
+            sourceUrl,
+            reason: "invalid-response",
+          };
+        }
+        keys.add(key);
+      }
+    }
+    total = parsed.total;
+    items.push(...parsed.items);
+    if (items.length === total) {
+      return total === 0
+        ? { status: "not-registered", sourceUrl }
+        : { status: "ok", items, sourceUrl };
+    }
+  }
+  return { status: "unavailable", sourceUrl, reason: "page-limit" };
+};
+
+const readCompaniesHouseFull = async (
+  company: CompaniesHouseCompany,
+  apiKey: string,
+  options: RegistryLookupOptions,
+) => {
+  const shared = {
+    company,
+    apiKey,
+    options,
+    signal: AbortSignal.timeout(COMPANIES_HOUSE_FULL_TIMEOUT_MS),
+  };
+  const registryUrl = company.registryUrl;
+  const [officers, psc, pscStatements, charges] = await Promise.all([
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHouseOfficersPage,
+      sourceUrl: `${registryUrl}/officers`,
+    }),
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHousePscPage,
+      sourceUrl: `${registryUrl}/persons-with-significant-control`,
+    }),
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHousePscStatementsPage,
+      sourceUrl: `${registryUrl}/persons-with-significant-control`,
+    }),
+    readCompaniesHouseSection({
+      ...shared,
+      resource: companiesHouseChargesPage,
+      sourceUrl: `${registryUrl}/charges`,
+      distinctKey: (charge) => charge.chargeNumber,
+    }),
+  ]);
+  return { officers, reportedControl: psc, pscStatements, charges };
+};
+
 const COMPANIES_HOUSE_HANDLER: RegistryHandler<"companies-house"> = {
   slug: "companies-house",
   displayName: "Companies House",
@@ -778,11 +957,19 @@ const COMPANIES_HOUSE_HANDLER: RegistryHandler<"companies-house"> = {
   isCanonicalId: (input) =>
     /^(?:R0\d{6}|[A-Z]{2}\d{6}|\d{8})$/u.test(normalizeCompanyNumber(input)),
   lookup: async (input, options) => {
+    const apiKey = requireCompaniesHouseApiKey(options.credential);
     const company = await lookupByCompanyNumber(input, {
       observer: options.observer,
-      apiKey: requireCompaniesHouseApiKey(options.credential),
+      apiKey,
     });
-    return company ? companiesHouseCompanyToHit(company) : null;
+    if (!company) {
+      return null;
+    }
+    const full =
+      options.detail === "full"
+        ? await readCompaniesHouseFull(company, apiKey, options)
+        : undefined;
+    return companiesHouseCompanyToHit(company, full);
   },
   search: async (input, options) => {
     const results = await searchCompaniesHouseByName(
