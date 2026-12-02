@@ -251,7 +251,20 @@ type SkTaxCheckOptions = {
 
 // Public tax exports include sole traders. RPO establishes a legal company
 // before returning tax information from any of the lists.
-const COMPANY_FORMS = new Set(["111", "112", "113", "121", "122", "205"]);
+// Slovak codebook 0056 covers domestic and EU company forms, cooperatives,
+// and state enterprises entered in the commercial register.
+const COMPANY_FORMS = new Set([
+  "111",
+  "112",
+  "113",
+  "121",
+  "122",
+  "123",
+  "124",
+  "125",
+  "205",
+  "301",
+]);
 
 const lookupCompany = async (
   ico: string,

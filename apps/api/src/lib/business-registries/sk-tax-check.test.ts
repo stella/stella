@@ -239,6 +239,38 @@ test("SK reliability does not retrieve grades for sole traders", async () => {
   expect(queried).toBe(false);
 });
 
+test.each([
+  ["123", "Európska spoločnosť"],
+  ["124", "Európske družstvo"],
+  ["125", "Jednoduchá spoločnosť na akcie"],
+  ["301", "Štátny podnik"],
+])("SK reliability covers commercial legal form %s", async (code, value) => {
+  const legalEntity = parseEntity({
+    id: 1,
+    identifiers: [{ value: ICO }],
+    fullNames: [{ value: "Fiktívna spoločnosť" }],
+    legalForms: [{ value: { code, value } }],
+  });
+  const result = await runSkTaxCheck({
+    ...args,
+    check: "sk-tax-reliability",
+    lookup: () => Promise.resolve(Result.ok(legalEntity)),
+    snapshots: createSkTaxSnapshotCache(() =>
+      Promise.resolve(
+        Result.ok({
+          asOf,
+          rows: new Map(),
+          vatRegistrationKeys: new Map(),
+        }),
+      ),
+    ),
+  });
+  expect(result.unwrap()).toMatchObject({
+    status: "not-registered",
+    sourceDataAsOf: asOf,
+  });
+});
+
 const vatSnapshot = (source: SkTaxExport, edition: string) => ({
   asOf: edition,
   rows: new Map(source === "vat" ? [[ICO, registered]] : []),
