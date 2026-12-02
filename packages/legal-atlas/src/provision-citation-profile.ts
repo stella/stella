@@ -199,11 +199,20 @@ export const ADMITTED_PROVISION_JURISDICTIONS: readonly AdmittedProvisionJurisdi
       PROVISION_CITATION_ADMISSION[jurisdiction].state === "admitted",
   );
 
+/**
+ * Where a term stands against its value: before it (`§ 366`, `odst. 2`),
+ * or after it (`366. §`, `(2) bekezdés`). A term printed after its value
+ * may follow an ordinal period on a section number (`366. §`).
+ */
+export type TermPosition = "before-value" | "after-value";
+
 /** `§`, `§§`, `čl.`, `Art.` — what introduces a provision number. */
 export type SectionTermSpec = {
   /** The literal spelling, as the source writes it. */
   text: string;
   unit: SectionUnit;
+  /** Before its value unless stated. */
+  position?: TermPosition;
 };
 
 /** `odst.`, `písm.`, `bod`, `veta` — what introduces a value below the section. */
@@ -217,6 +226,8 @@ export type SubdivisionTermSpec = {
    * `§` anywhere else opens a section.
    */
   after?: readonly SectionUnit[];
+  /** Before its value unless stated. */
+  position?: TermPosition;
 };
 
 /**
@@ -240,10 +251,17 @@ export type LevelValueShape =
  * any one of them or none, and whether a Roman numeral may stand for its
  * number (`II. mondata`). A Roman value is read only in capitals or with a
  * closer, never as a lone lower-case word of the running text (`bod v`).
+ *
+ * `wrappers` are the marks a value must carry, as opening and closing pairs
+ * (`(2)`, `/2/`, `[2]`); an empty opening mark is a closer the value must
+ * carry (`a)`, `a.)`). A value is read only with one whole pair, so a bare
+ * `a` (the article of `a pontja`) is never a value. A level states either
+ * optional `closers` or required `wrappers`, not both.
  */
 export type LevelValueSpec = {
   shape: LevelValueShape;
   closers?: readonly string[];
+  wrappers?: readonly (readonly [open: string, close: string])[];
   roman?: boolean;
 };
 
@@ -546,6 +564,11 @@ export const spellingLists = (
   levelValueClosers: Object.values(profile.levelValues ?? {}).flatMap(
     (spec) => spec.closers ?? [],
   ),
+  // An opening mark may be empty (a closer the value must carry); a closing
+  // mark may not.
+  levelValueWrapperCloses: Object.values(profile.levelValues ?? {}).flatMap(
+    (spec) => (spec.wrappers ?? []).map(([, close]) => close),
+  ),
 });
 
 /**
@@ -603,6 +626,31 @@ const designatorProblems = (profile: JurisdictionProfile): string[] => {
   }
   return problems;
 };
+
+/**
+ * Level values whose marks a reader would misread: optional closers and
+ * required wrappers on one level (whether a mark is required would be
+ * undecided), an opening mark of spaces only (it would require a space),
+ * or a level stating wrappers it then leaves empty.
+ */
+const wrapperProblems = (profile: JurisdictionProfile): string[] =>
+  Object.entries(profile.levelValues ?? {}).flatMap(([level, spec]) => {
+    const wrappers = spec.wrappers;
+    if (wrappers === undefined) {
+      return [];
+    }
+    return [
+      ...(spec.closers === undefined
+        ? []
+        : [`levelValues: ${level} states both closers and wrappers`]),
+      ...(wrappers.length === 0
+        ? [`levelValues: ${level} states no wrapper`]
+        : []),
+      ...(wrappers.some(([open]) => open !== "" && open.trim() === "")
+        ? [`levelValues: ${level} has a wrapper opening with spaces only`]
+        : []),
+    ];
+  });
 
 /** Spellings one reader cannot tell apart but the profile gives two meanings. */
 const termProblems = <Term extends { text: string }>(
@@ -680,7 +728,7 @@ export const provisionProfileProblems = (
       problems.push(`subdivisionTerms: "${term.text}" follows no unit`);
     }
   }
-  problems.push(...designatorProblems(profile));
+  problems.push(...designatorProblems(profile), ...wrapperProblems(profile));
   const levelKinds = ANCHORED_SUBDIVISION_LEVELS.flatMap((level) => {
     const kind = kinds[level];
     return kind === undefined ? [] : [kind];
@@ -705,11 +753,14 @@ export const provisionProfileProblems = (
 /** A type every part of which is read-only; a pattern stays a pattern. */
 export type DeepReadonly<T> = T extends RegExp
   ? T
-  : T extends readonly (infer Item)[]
-    ? readonly DeepReadonly<Item>[]
-    : T extends object
-      ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
-      : T;
+  : // A tuple stays a tuple (a wrapper's `[open, close]`).
+    T extends readonly [unknown, ...unknown[]]
+    ? { readonly [Index in keyof T]: DeepReadonly<T[Index]> }
+    : T extends readonly (infer Item)[]
+      ? readonly DeepReadonly<Item>[]
+      : T extends object
+        ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
+        : T;
 
 /** The profiles `readableProfile` made, by identity. */
 const READABLE = new WeakSet<object>();

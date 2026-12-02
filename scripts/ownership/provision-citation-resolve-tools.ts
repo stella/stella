@@ -19,6 +19,11 @@ export default {
     ],
     allowed: [
       {
+        path: "packages/legal-atlas/src/provision-profile-position.test.ts",
+        reason:
+          "Exercises terms after their values and wrapped values with a built Hungarian-style profile.",
+      },
+      {
         path: "packages/legal-atlas/src/provision-checked-path.test.ts",
         reason:
           "Checks that a profile-checked path is made only by a check and refused by another profile's renderer.",
