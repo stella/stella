@@ -73,6 +73,25 @@ test("rejects a glyph chosen in a switch on the contact type", async () => {
   ).toEqual([2]);
 });
 
+test("leaves a switch alone when one branch draws both glyphs", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      [
+        "export const Panel = ({ panel }) => {",
+        "  switch (panel) {",
+        '    case "person":',
+        "      return <Details />;",
+        '    case "both":',
+        "      return <><UserIcon /><BuildingIcon /></>;",
+        "  }",
+        "};",
+      ].join("\n"),
+      WEB,
+    ),
+  ).toEqual([]);
+});
+
 test("accepts the shared mark and a type chooser", async () => {
   expect(
     await lintSingleRule(

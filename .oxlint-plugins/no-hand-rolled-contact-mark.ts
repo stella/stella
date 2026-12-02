@@ -105,10 +105,17 @@ export default eslintCompatPlugin({
                 : null;
               return value !== null && CONTACT_TYPES.has(value);
             });
+            // The glyphs must sit in different cases: one case that draws
+            // both (a legend) is not a choice between them.
+            const person = cases.filter((branch) =>
+              draws(branch, PERSON_GLYPHS),
+            );
+            const organization = cases.filter((branch) =>
+              draws(branch, ORGANIZATION_GLYPHS),
+            );
             if (
               onContactType &&
-              draws(cases, PERSON_GLYPHS) &&
-              draws(cases, ORGANIZATION_GLYPHS)
+              person.some((one) => organization.some((other) => other !== one))
             ) {
               context.report({ node, messageId: "handRolled" });
             }
