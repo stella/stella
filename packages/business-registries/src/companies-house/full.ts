@@ -71,8 +71,52 @@ const parsePage = <T>(
   return { items, total };
 };
 
-export const companiesHouseOfficersPage = {
-  ...OFFICERS,
+type SectionPage<Path extends string, Item> = {
+  path: Path;
+  parse: (payload: unknown, offset: number) => CompaniesHousePage<Item> | null;
+};
+
+type Officer = {
+  name: string;
+  role: string;
+  appointedOn: string | null;
+  appointedBefore: string | null;
+  resignedOn: string | null;
+};
+
+type ReportedControlStatus = "active" | "ceased" | "unknown";
+
+type ReportedControl = {
+  kind: string;
+  name: string | null;
+  status: ReportedControlStatus;
+  naturesOfControl: string[];
+  notifiedOn: string | null;
+  ceasedOn: string | null;
+};
+
+type PscStatement = {
+  statement: string;
+  linkedPscName: string | null;
+  notifiedOn: string | null;
+  ceasedOn: string | null;
+  withdrawalReason: string | null;
+};
+
+type Charge = {
+  chargeNumber: number;
+  chargeCode: string | null;
+  status: string;
+  createdOn: string | null;
+  deliveredOn: string | null;
+  satisfiedOn: string | null;
+};
+
+export const companiesHouseOfficersPage: SectionPage<
+  typeof OFFICERS.path,
+  Officer
+> = {
+  path: OFFICERS.path,
   parse: (payload: unknown, offset: number) =>
     parsePage(OFFICERS, payload, offset, (row) => {
       const name = stringValue(row["name"]);
@@ -89,8 +133,11 @@ export const companiesHouseOfficersPage = {
     }),
 };
 
-export const companiesHousePscPage = {
-  ...PSC,
+export const companiesHousePscPage: SectionPage<
+  typeof PSC.path,
+  ReportedControl
+> = {
+  path: PSC.path,
   parse: (payload: unknown, offset: number) =>
     parsePage(PSC, payload, offset, (row) => {
       const kind = stringValue(row["kind"]);
@@ -113,7 +160,7 @@ export const companiesHousePscPage = {
       const ceasedOn = stringValue(row["ceased_on"]);
       const currentStatus: "active" | "unknown" =
         protectedIdentity && ceased === undefined ? "unknown" : "active";
-      const status: "active" | "ceased" | "unknown" =
+      const status: ReportedControlStatus =
         ceased === true || ceasedOn !== null ? "ceased" : currentStatus;
       return {
         kind,
@@ -126,8 +173,11 @@ export const companiesHousePscPage = {
     }),
 };
 
-export const companiesHousePscStatementsPage = {
-  ...PSC_STATEMENTS,
+export const companiesHousePscStatementsPage: SectionPage<
+  typeof PSC_STATEMENTS.path,
+  PscStatement
+> = {
+  path: PSC_STATEMENTS.path,
   parse: (payload: unknown, offset: number) =>
     parsePage(PSC_STATEMENTS, payload, offset, (row) => {
       const statement = stringValue(row["statement"]);
@@ -145,8 +195,11 @@ export const companiesHousePscStatementsPage = {
     }),
 };
 
-export const companiesHouseChargesPage = {
-  ...CHARGES,
+export const companiesHouseChargesPage: SectionPage<
+  typeof CHARGES.path,
+  Charge
+> = {
+  path: CHARGES.path,
   parse: (payload: unknown, offset: number) =>
     parsePage(CHARGES, payload, offset, (row) => {
       const status = stringValue(row["status"]);
@@ -181,7 +234,10 @@ export const buildCompaniesHouseSectionRequest = ({
   path: SectionPath;
   offset: number;
   apiKey: string;
-}) => {
+}): {
+  url: string;
+  headers: { Authorization: string; Accept: "application/json" };
+} => {
   const number = encodeRegistryComponent(normalizeCompanyNumber(companyNumber));
   const params = new URLSearchParams({
     items_per_page: String(COMPANIES_HOUSE_SECTION_PAGE_SIZE),
