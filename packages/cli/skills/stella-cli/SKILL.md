@@ -125,6 +125,7 @@ requires (request it at `stella auth login --scopes`).
 | document | `stella document list` | read | paginated |
 | document | `stella document properties list` | read | paginated |
 | document | `stella document read` | read |  |
+| document | `stella document read-delivery-text` | read |  |
 | document | `stella document save` | documents_write | destructive (needs `--yes` off a TTY) |
 | feedback | `stella feedback prepare` | feedback |  |
 | feedback | `stella feedback submit` | feedback |  |
@@ -256,13 +257,15 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella document compare`
   - `--base-tracked-changes` — Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text. (enum: keep, accept, reject)
   - `--target-tracked-changes` — Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text. (enum: keep, accept, reject)
-  - optional: --mode (strict|best-effort), --granularity (word|character), --include-text, --text-cursor, --output-mode (download|preview|version)
+  - optional: --mode (strict|best-effort), --granularity (word|character), --include-text, --output-mode (download|preview|version)
   - via `--input` only: source
   - source: type="versions": document_id:string, base_version_id:string, target_version_ids:string[]; type="previous": document_id:string, target_version_id:string; type="uploads": base_upload_id:string, target_upload_id:string. Example: `--input '{"source":{"type":"versions","document_id":"00000000-0000-4000-8000-000000000000","base_version_id":"00000000-0000-4000-8000-000000000000","target_version_ids":["00000000-0000-4000-8000-000000000000"]}}'`
 - `stella document compare-download`
-  - optional: --base-tracked-changes (keep|accept|reject), --target-tracked-changes (keep|accept|reject), --mode (strict|best-effort), --granularity (word|character), --include-text, --text-cursor
+  - `--base-tracked-changes` — Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text. (enum: keep, accept, reject)
+  - `--target-tracked-changes` — Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text. (enum: keep, accept, reject)
+  - optional: --mode (strict|best-effort), --granularity (word|character), --include-text
   - via `--input` only: source
-  - source: type="versions": document_id:string, base_version_id:string, target_version_ids:string[]; type="previous": document_id:string, target_version_id:string; type="uploads": base_upload_id:string, target_upload_id:string; type="delivery_text": download_url:string, text_cursor:integer. Example: `--input '{"source":{"type":"versions","document_id":"00000000-0000-4000-8000-000000000000","base_version_id":"00000000-0000-4000-8000-000000000000","target_version_ids":["00000000-0000-4000-8000-000000000000"]}}'`
+  - source: type="versions": document_id:string, base_version_id:string, target_version_ids:string[]; type="previous": document_id:string, target_version_id:string; type="uploads": base_upload_id:string, target_upload_id:string. Example: `--input '{"source":{"type":"versions","document_id":"00000000-0000-4000-8000-000000000000","base_version_id":"00000000-0000-4000-8000-000000000000","target_version_ids":["00000000-0000-4000-8000-000000000000"]}}'`
 - `stella document comparison prepare`
   - `--base.name` — File name to show the user, including the .docx suffix. (string)
   - `--base.size` — Exact byte length of the file, at most 200 MB. (int 1..209715200)
@@ -292,6 +295,9 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella document read`
   - `--entity-id` — Document entity ID (string)
   - optional: --version-id, --compare-with-version-id, --include-versions, --versions-cursor
+- `stella document read-delivery-text`
+  - `--download-url` — The downloadUrl returned by a stella file tool. Use it before expiresAt. (string)
+  - `--text-cursor` — Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning. (int 0..9007199254740991)
 - `stella document save`
   - optional: --download-url, --entity-id, --matter-id, --name, --parent-id, --kind (document|folder), --move-to-root, --version-id, --label, --description
 - `stella feedback prepare`
@@ -391,7 +397,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --template-id, --name, --docx-base64, --file.download-url, --file.file-id, --file.mime-type, --file.file-name, --file <path>
 - `stella template fill`
   - `--template-id` — Template id, as returned by list_templates (string)
-  - optional: --allow-unused-values, --completion-mode (require_complete|allow_partial), --include-text, --text-cursor, --output-mode (text|docx)
+  - optional: --allow-unused-values, --completion-mode (require_complete|allow_partial), --include-text, --output-mode (text|docx)
   - via `--input` only: values
 - `stella template list`
   - optional: --template-id
@@ -404,7 +410,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - via `--input` only: role_decisions
 - `stella template reformat-download`
   - `--entity-id` — Document entity ID to reformat (string)
-  - optional: --version-id, --template-id, --numbering (keep_source|house_scheme), --accept-suggested-decisions, --ask-role-questions, --tracked-changes (keep|accept|reject), --include-text, --text-cursor
+  - optional: --version-id, --template-id, --numbering (keep_source|house_scheme), --accept-suggested-decisions, --ask-role-questions, --tracked-changes (keep|accept|reject), --include-text
   - via `--input` only: role_decisions
 - `stella template save-filled new-document`
   - `--template-id` — Template id, as returned by list_templates (string)

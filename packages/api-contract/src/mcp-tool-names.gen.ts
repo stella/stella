@@ -34,6 +34,7 @@ export const STELLA_MCP_TOOL_NAMES = [
   "preview_template_conditions",
   "reformat_into_template_download",
   "reformat_into_template",
+  "read_file_delivery_text",
   "list_documents",
   "read_document",
   "save_document",

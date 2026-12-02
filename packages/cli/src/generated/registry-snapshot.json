@@ -5215,7 +5215,7 @@
       "scope": "templates"
     },
     "name": "fill_template",
-    "description": "Fill a template and return the rendered text; pass output_mode='docx' for an expiring download. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. To file the DOCX, pass download.downloadUrl as download_url to save_document.",
+    "description": "Fill a template and return the rendered text; pass output_mode='docx' for an expiring download. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. Use read_file_delivery_text for more text pages. To file the DOCX, pass download.downloadUrl as download_url to save_document.",
     "inputSchema": {
       "type": "object",
       "required": ["template_id", "values"],
@@ -5244,12 +5244,6 @@
         "include_text": {
           "type": "boolean",
           "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
-        },
-        "text_cursor": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "Pass the prior text.nextCursor with include_text to read the next window."
         },
         "output_mode": {
           "enum": ["text", "docx"],
@@ -6842,7 +6836,7 @@
       "scope": "read"
     },
     "name": "reformat_into_template_download",
-    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
+    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
     "inputSchema": {
       "type": "object",
       "required": ["entity_id"],
@@ -6923,12 +6917,6 @@
         "include_text": {
           "type": "boolean",
           "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
-        },
-        "text_cursor": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "Pass the prior text.nextCursor with include_text to read the next window."
         }
       }
     },
@@ -7426,6 +7414,75 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false
+    }
+  },
+  {
+    "cli": {
+      "command": ["document", "read-delivery-text"],
+      "scope": "read",
+      "paginationless": true
+    },
+    "name": "read_file_delivery_text",
+    "description": "Read a PDF or DOCX text page from a live file delivery you own. Pass the original downloadUrl as download_url and its text.nextCursor as text_cursor. This reads the original bytes without re-running the tool that made the file. To file the document, call save_document.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["download_url", "text_cursor"],
+      "additionalProperties": false,
+      "properties": {
+        "download_url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 9000,
+          "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
+        },
+        "text_cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "examples": [
+                "available",
+                "no_text_layer",
+                "unsupported_format",
+                "too_large",
+                "not_requested",
+                "extraction_failed",
+                "invalid_cursor"
+              ],
+              "type": "string"
+            },
+            "content": {
+              "type": "string"
+            },
+            "nextCursor": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "hint": {
+              "type": "string"
+            }
+          },
+          "required": ["status"]
+        }
+      },
+      "required": ["text"]
+    },
+    "annotations": {
+      "title": "Read delivered file text",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
     }
   },
   {
@@ -8114,7 +8171,7 @@
       "requestTimeoutMs": 600000
     },
     "name": "compare_documents",
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use output_mode version to save a derived version, or preview for just the summary. This tool is deprecated. Use compare_documents_download and call save_document to file its result.",
+    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. Use output_mode version to save a derived version, or preview for just the summary. This tool is deprecated. Use compare_documents_download and call save_document to file its result.",
     "inputSchema": {
       "type": "object",
       "required": ["source", "base_tracked_changes", "target_tracked_changes"],
@@ -8240,12 +8297,6 @@
         "include_text": {
           "type": "boolean",
           "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
-        },
-        "text_cursor": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "Pass the prior text.nextCursor with include_text for stored versions. For uploads, page the delivered redline with source.type delivery_text in compare_documents_download."
         },
         "output_mode": {
           "enum": ["download", "preview", "version"],
@@ -8382,46 +8433,14 @@
       "requestTimeoutMs": 600000
     },
     "name": "compare_documents_download",
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. To page text from an uploaded comparison, pass source delivery_text with the downloadUrl and text.nextCursor. To file a redline into a matter, call save_document with its downloadUrl.",
+    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. To file a redline into a matter, call save_document with its downloadUrl.",
     "inputSchema": {
       "type": "object",
-      "required": ["source"],
+      "required": ["source", "base_tracked_changes", "target_tracked_changes"],
       "additionalProperties": false,
       "properties": {
-        "base_tracked_changes": {
-          "enum": ["keep", "accept", "reject"],
-          "type": "string",
-          "description": "Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text.",
-          "default": "accept"
-        },
-        "target_tracked_changes": {
-          "enum": ["keep", "accept", "reject"],
-          "type": "string",
-          "description": "Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text.",
-          "default": "accept"
-        },
-        "mode": {
-          "enum": ["strict", "best-effort"],
-          "type": "string",
-          "description": "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks."
-        },
-        "granularity": {
-          "enum": ["word", "character"],
-          "type": "string",
-          "description": "Token size a change is marked at: word (default) or character."
-        },
-        "include_text": {
-          "type": "boolean",
-          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
-        },
-        "text_cursor": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "Pass the prior text.nextCursor with include_text for stored versions. For uploads, page the delivered redline with source.type delivery_text in compare_documents_download."
-        },
         "source": {
-          "description": "Which files to compare or which delivered redline to page.",
+          "description": "Which two files to compare.",
           "anyOf": [
             {
               "type": "object",
@@ -8514,32 +8533,32 @@
               },
               "required": ["type", "base_upload_id", "target_upload_id"],
               "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "type": {
-                  "enum": ["delivery_text"],
-                  "description": "Read another text page from a previously delivered redline.",
-                  "type": "string"
-                },
-                "download_url": {
-                  "type": "string",
-                  "format": "uri",
-                  "maxLength": 9000,
-                  "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
-                },
-                "text_cursor": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991,
-                  "description": "The prior result's text.nextCursor."
-                }
-              },
-              "required": ["type", "download_url", "text_cursor"],
-              "additionalProperties": false
             }
           ]
+        },
+        "base_tracked_changes": {
+          "enum": ["keep", "accept", "reject"],
+          "type": "string",
+          "description": "Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+        },
+        "target_tracked_changes": {
+          "enum": ["keep", "accept", "reject"],
+          "type": "string",
+          "description": "Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+        },
+        "mode": {
+          "enum": ["strict", "best-effort"],
+          "type": "string",
+          "description": "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks."
+        },
+        "granularity": {
+          "enum": ["word", "character"],
+          "type": "string",
+          "description": "Token size a change is marked at: word (default) or character."
+        },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
         }
       }
     },
@@ -8556,8 +8575,7 @@
                   "downloadable",
                   "failed",
                   "upload_downloadable",
-                  "upload_failed",
-                  "delivery_text"
+                  "upload_failed"
                 ],
                 "type": "string"
               },
@@ -8608,10 +8626,6 @@
                 "items": {
                   "type": "string"
                 }
-              },
-              "text": {
-                "type": "object",
-                "additionalProperties": true
               }
             },
             "required": ["status"]
