@@ -604,6 +604,76 @@ describe("MCP surface vocabulary", () => {
     });
   });
 
+  test("an echo entry keeps its target, and its read-only keys only shrink", () => {
+    const echo = (entry: Record<string, unknown>) => ({
+      exceptions: { echoedInputSubtrees: { "make_thing.fields": entry } },
+    });
+    const base = echo({
+      tool: "save_thing",
+      at: "fields",
+      readOnly: ["label", "hint"],
+      reason: "each field as save_thing takes it back",
+    });
+    // Rewording the reason and dropping a read-only key are not growth.
+    expect(
+      surfaceExceptionGrowth(
+        echo({
+          tool: "save_thing",
+          at: "fields",
+          readOnly: ["hint"],
+          reason: "the fields save_thing takes",
+        }),
+        base,
+      ),
+    ).toEqual([]);
+    // A read-only key the base did not excuse.
+    expect(
+      surfaceExceptionGrowth(
+        echo({
+          tool: "save_thing",
+          at: "fields",
+          readOnly: ["label", "hint", "visibleWhen"],
+          reason: "each field as save_thing takes it back",
+        }),
+        base,
+      ),
+    ).toEqual(["echoedInputSubtrees.make_thing.fields.readOnly.visibleWhen"]);
+    // The same key pointed at another tool, another input, or the whole call.
+    expect(
+      surfaceExceptionGrowth(
+        echo({
+          tool: "keep_thing",
+          at: "values",
+          readOnly: ["label", "hint"],
+          reason: "each field as save_thing takes it back",
+        }),
+        base,
+      ),
+    ).toEqual([
+      "echoedInputSubtrees.make_thing.fields.tool (save_thing to keep_thing)",
+      "echoedInputSubtrees.make_thing.fields.at (fields to values)",
+    ]);
+    expect(
+      surfaceExceptionGrowth(
+        echo({
+          tool: "save_thing",
+          readOnly: ["label", "hint"],
+          reason: "each field as save_thing takes it back",
+        }),
+        base,
+      ),
+    ).toEqual([
+      "echoedInputSubtrees.make_thing.fields.at (fields to undefined)",
+    ]);
+    // Read-only keys where the base listed none.
+    expect(
+      surfaceExceptionGrowth(
+        echo({ tool: "save_thing", readOnly: ["label"], reason: "kept" }),
+        echo({ tool: "save_thing", reason: "kept" }),
+      ),
+    ).toEqual(["echoedInputSubtrees.make_thing.fields.readOnly.label"]);
+  });
+
   test("a ceiling moves down, never up", () => {
     const base = {
       exceptions: { connectBudgetCeilings: { tokens: 500, tools: 10 } },

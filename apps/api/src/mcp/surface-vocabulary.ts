@@ -194,16 +194,59 @@ export const surfaceExceptionGrowth = (
   const tables = tablesOf(tablesOf(current).get(SHRINK_ONLY_SECTION));
   return [...tables].flatMap(([table, entries]) => {
     const prior = tablesOf(baseTables.get(table));
-    return [...tablesOf(entries)].flatMap(([key, value]) => {
-      if (!prior.has(key)) {
-        return [`${table}.${key}`];
-      }
-      const before = prior.get(key);
-      return typeof value === "number" &&
-        typeof before === "number" &&
-        value > before
-        ? [`${table}.${key} (${String(before)} to ${String(value)})`]
-        : [];
-    });
+    return [...tablesOf(entries)].flatMap(([key, value]) =>
+      prior.has(key)
+        ? entryGrowth(`${table}.${key}`, value, prior.get(key))
+        : [`${table}.${key}`],
+    );
+  });
+};
+
+/** The field of a structured entry that may be reworded freely. */
+const REASON_FIELD = "reason";
+
+const listOf = (value: unknown): readonly unknown[] =>
+  Array.isArray(value) ? value : [];
+
+/**
+ * How an entry both revisions hold has widened. A reason is prose and may be
+ * reworded; a ceiling may fall. Every other part of an entry says what it
+ * excuses, so it is compared field by field: a list may lose members and
+ * gain none, and anything else stays as it was, since pointing an entry at
+ * something new excuses something new under the old key.
+ */
+const entryGrowth = (at: string, value: unknown, before: unknown): string[] => {
+  if (typeof value === "string" && typeof before === "string") {
+    return [];
+  }
+  if (typeof value === "number" && typeof before === "number") {
+    return value > before
+      ? [`${at} (${String(before)} to ${String(value)})`]
+      : [];
+  }
+  const fields = tablesOf(value);
+  const priorFields = tablesOf(before);
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    typeof before !== "object" ||
+    before === null
+  ) {
+    return [`${at} (changed kind)`];
+  }
+  const names = new Set([...fields.keys(), ...priorFields.keys()]);
+  names.delete(REASON_FIELD);
+  return [...names].flatMap((name) => {
+    const now = fields.get(name);
+    const then = priorFields.get(name);
+    if (Array.isArray(now) || Array.isArray(then)) {
+      const known = new Set(listOf(then).map((item) => JSON.stringify(item)));
+      return listOf(now)
+        .filter((item) => !known.has(JSON.stringify(item)))
+        .map((item) => `${at}.${name}.${String(item)}`);
+    }
+    return JSON.stringify(now) === JSON.stringify(then)
+      ? []
+      : [`${at}.${name} (${String(then)} to ${String(now)})`];
   });
 };
