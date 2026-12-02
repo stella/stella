@@ -100,7 +100,6 @@ const surfaceVocabularySchema = v.strictObject({
 });
 
 export type SurfaceVocabulary = v.InferOutput<typeof surfaceVocabularySchema>;
-export type EchoedInputSubtree = v.InferOutput<typeof echoedSubtree>;
 
 /** A vocabulary file's tables, or what is wrong with the first bad entry. */
 export const parseSurfaceVocabulary = (

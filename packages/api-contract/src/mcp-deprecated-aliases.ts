@@ -41,12 +41,10 @@ import type { STELLA_MCP_TOOL_NAMES } from "./mcp-tool-names.gen";
  *   the either-name requirement sooner needs that comparison to read an
  *   `anyOf` of required alternatives over unchanged properties as a
  *   widening.
- * The exception lists in the API's `surface-consistency.test.ts` are meant
- * to only shrink; comparing them, the output-casing debt among them, with
- * the merge base belongs with the repository's other shrink-only lists, as
- * does checking each echoed subtree against the input that receives it.
  * Each of these removes or tightens something a listed client may still
- * send, which is why none of them ships beside the aliases.
+ * send, which is why none of them ships beside the aliases. Until then the
+ * names they leave are entries of the API's `surface-vocabulary.json`, the
+ * one list of exceptions to the surface's rules, which only shrinks.
  *
  * Removing an alias is deleting its row. Nothing else names an old spelling:
  * that test refuses a superseded name anywhere on the wire unless a row here

@@ -7,9 +7,11 @@
  * every tool, so a new tool cannot introduce a second spelling of something
  * the surface already named.
  *
- * Where the catalogue does not yet meet a rule, the gap is an exact list: the
- * list can only shrink, and an entry that no longer applies fails until it is
- * removed.
+ * Where the catalogue does not yet meet a rule, the gap is an exact list in
+ * `surface-vocabulary.json`: the list can only shrink, and an entry that no
+ * longer applies fails until it is removed. The rules themselves are the
+ * functions of `surface-rules.ts`, which `surface-rules.test.ts` runs over a
+ * tool that breaks each one.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -570,7 +572,7 @@ describe("MCP surface consistency", () => {
     );
     expect(
       unknown,
-      "An id input is named outside ID_INPUT_NAMES. A caller reuses the id name another tool taught it, so one concept has one name: reuse the listed name, or add the new concept with what it identifies.",
+      "An id input is named outside idInputNames (surface-vocabulary.json). A caller reuses the id name another tool taught it, so one concept has one name: reuse the listed name.",
     ).toEqual([]);
   });
 
