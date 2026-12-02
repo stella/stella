@@ -21,6 +21,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "./entity-fixture";
 
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
+const REDLINE_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
 
 /** Compare one fixed pair against both matter sizes, with object storage replaced in the fixture. */
 export const measureCompareDocumentsDownload = async ({
@@ -101,7 +102,7 @@ export const measureCompareDocumentsDownload = async ({
           fileName: options.fileName,
           contentType: DOCX_MIME_TYPE,
           downloadUrl: "https://files.example.org/scaling/Agreement.docx",
-          expiresAt: "2099-01-01T00:00:00.000Z",
+          expiresAt: REDLINE_FIXTURE_EXPIRY,
         }),
       ),
     resolveDocxEditAuthorName,
