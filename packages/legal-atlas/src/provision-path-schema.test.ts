@@ -1491,6 +1491,12 @@ describe("every profile-taking function of the entry refuses an unregistered pro
     "readCanonicalRoman",
     "encodeProvisionSelectionWire",
     "decodeProvisionSelectionWire",
+    // An EU path is checked against its own closed table, not a profile.
+    "checkEuSelection",
+    "encodeEuSelectionWire",
+    "decodeEuSelectionWire",
+    "euPathAnchor",
+    "parseEuPathAnchor",
   ];
 
   test("lists every exported function", () => {
