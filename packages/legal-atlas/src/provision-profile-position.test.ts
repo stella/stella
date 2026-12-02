@@ -581,8 +581,8 @@ describe("the constructed Hungarian-style profile", () => {
     expect(report.checked).toBeGreaterThan(100);
     expect(report.skipped.units).toEqual([]);
     expect(
-      report.skipped.refusedPaths /
-        (report.checked + report.skipped.refusedPaths),
+      report.skipped.refusedPaths.length /
+        (report.checked + report.skipped.refusedPaths.length),
     ).toBeLessThanOrEqual(0.25);
     expect(report.failures.slice(0, 10)).toEqual([]);
   });

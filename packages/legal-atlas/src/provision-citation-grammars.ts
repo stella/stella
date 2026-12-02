@@ -266,6 +266,12 @@ type ListedValue = { value: string; end: number; wrapped: boolean };
 /** How far before a chain an act standing before it is looked for. */
 const ACT_LOOKBACK = 160;
 
+/** How far after a chain its clause is searched for what the chain left unread. */
+const LEFTOVER_WINDOW = 120;
+
+/** Where a clause ends: a clause mark, a line break, or a sentence's end. */
+const CLAUSE_END = /[;:!?\n]|\.\s+\p{Lu}/u;
+
 /** An ordinal period straight after a value printed before its marker (`41.`). */
 const ORDINAL_PERIOD = /\./uy;
 
@@ -537,11 +543,79 @@ export const createProvisionCitationGrammar = <
     abbreviations.length === 0
       ? null
       : new RegExp(
+          // Spaces, tabs or a no-break space on one line, never a line or
+          // paragraph break: an act a line above does not cite this chain.
           `(?<![\\p{L}\\p{N}])(?<abbreviation>${abbreviations
             .map(({ patternSource }) => `(?:${patternSource})`)
-            .join("|")})\\s*$`,
+            .join("|")})[ \\t\\u00A0]*$`,
           "iu",
         );
+  // Another act joined to the one standing before a chain.
+  const actJoinedBefore =
+    abbreviations.length === 0
+      ? null
+      : new RegExp(
+          `(?<![\\p{L}\\p{N}])(?:${abbreviations
+            .map(({ patternSource }) => `(?:${patternSource})`)
+            .join(
+              "|",
+            )})\\s*(?:${connectors.map(withoutNamedGroups).join("|")})\\s*$`,
+          "iu",
+        );
+  // Whether the grammar reads markers after their values: only then is a
+  // citation held to reading its whole clause.
+  const heldToItsClause = levels.some(
+    ({ position }) => position === "after-value",
+  );
+  // A marker of any level, a value in one of its level's wrappers, or a
+  // range: what a clause may hold that a chain left unread.
+  const unreadMarker = new RegExp(
+    `(?<![\\p{L}\\p{N}])(?:${levels
+      .map(({ marker }) => withoutNamedGroups(marker))
+      .join("|")})`,
+    "iu",
+  );
+  const unreadValueAtStart = new RegExp(
+    `^\\s*(?:[-–—]|${levels
+      .flatMap(({ value, wrappers }) =>
+        wrappers === undefined
+          ? []
+          : [wrapperAlternatives(wrappers, `(?:${withoutNamedGroups(value)})`)],
+      )
+      .concat("(?!)")
+      .join("|")})`,
+    "iu",
+  );
+  const nextAct =
+    abbreviations.length === 0
+      ? null
+      : new RegExp(
+          `(?<![\\p{L}\\p{N}])(?:${abbreviations
+            .map(({ patternSource }) => `(?:${patternSource})`)
+            .join("|")})`,
+          "iu",
+        );
+
+  /**
+   * Whether the clause after a chain still names a level the chain did not
+   * read: a marker, a wrapped value or a range before the clause ends (or
+   * the next act begins, which opens a chain of its own). A chain that left
+   * part of its citation unread would name the provision above what is
+   * cited, so it is not read at all.
+   */
+  const leavesUnread = (text: string, from: number): boolean => {
+    if (!heldToItsClause) {
+      return false;
+    }
+    const window = text.slice(from, from + LEFTOVER_WINDOW);
+    const ends = [
+      CLAUSE_END.exec(window)?.index,
+      nextAct?.exec(window)?.index,
+    ].filter((at): at is number => at !== undefined);
+    const clause = window.slice(0, Math.min(window.length, ...ends));
+    return unreadMarker.test(clause) || unreadValueAtStart.test(clause);
+  };
+
   const matchers = abbreviations.map((entry) => ({
     entry,
     matcher: new RegExp(
@@ -859,22 +933,35 @@ export const createProvisionCitationGrammar = <
     if (abbreviationBefore === null) {
       return null;
     }
-    const lead = abbreviationBefore.exec(
-      text.slice(Math.max(0, index - ACT_LOOKBACK), index),
-    );
+    const lookbackStart = Math.max(0, index - ACT_LOOKBACK);
+    const before = text.slice(lookbackStart, index);
+    const lead = abbreviationBefore.exec(before);
     const abbreviation = lead?.groups?.["abbreviation"];
     const elements = readElements(text, index);
     const last = elements?.at(-1);
-    if (abbreviation === undefined || elements === null || last === undefined) {
+    if (
+      lead === null ||
+      abbreviation === undefined ||
+      elements === null ||
+      last === undefined
+    ) {
+      return null;
+    }
+    // Two acts joined before one chain (`Ptk. és Btk. 5. §`): which act the
+    // chain cites cannot be told, so it binds neither.
+    if (actJoinedBefore?.test(before.slice(0, lead.index)) === true) {
       return null;
     }
     const named = sentenceAfter?.(text, last.end) ?? null;
-    return {
-      abbreviation,
-      elements,
-      end: named?.end ?? last.end,
-      sentence: named?.sentence ?? null,
-    };
+    const end = named?.end ?? last.end;
+    return leavesUnread(text, end)
+      ? null
+      : {
+          abbreviation,
+          elements,
+          end,
+          sentence: named?.sentence ?? null,
+        };
   };
 
   /**

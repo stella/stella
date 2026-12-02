@@ -28,8 +28,8 @@ describe("every registered provision profile", () => {
       // Every unit the profile has terms for is read back with an act alias.
       expect(report.skipped.units).toEqual([]);
       expect(
-        report.skipped.refusedPaths /
-          (report.checked + report.skipped.refusedPaths),
+        report.skipped.refusedPaths.length /
+          (report.checked + report.skipped.refusedPaths.length),
       ).toBeLessThanOrEqual(MAX_REFUSED_SHARE);
       expect(report.failures.slice(0, 10)).toEqual([]);
     },

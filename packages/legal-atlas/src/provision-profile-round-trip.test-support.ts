@@ -41,7 +41,11 @@ export type RoundTripReport = {
    * own check refused (a level its anchors do not nest that way, a value
    * outside its shape).
    */
-  skipped: { units: readonly SectionUnit[]; refusedPaths: number };
+  skipped: {
+    units: readonly SectionUnit[];
+    /** Each refused path, as JSON, with the check's reason. */
+    refusedPaths: readonly { path: string; reason: string }[];
+  };
   failures: readonly RoundTripFailure[];
 };
 
@@ -165,7 +169,7 @@ export const roundTripReport = (
   const units: SectionUnit[] = [];
   const skippedUnits: SectionUnit[] = [];
   let checked = 0;
-  let refusedPaths = 0;
+  const refusedPaths: { path: string; reason: string }[] = [];
   for (const unit of ["section", "article"] as const) {
     if (!profile.sectionTerms.some((term) => term.unit === unit)) {
       continue;
@@ -194,7 +198,10 @@ export const roundTripReport = (
           };
           const checkedPath = checkProvisionPathWithProfile(profile, path);
           if (checkedPath.isErr()) {
-            refusedPaths += 1;
+            refusedPaths.push({
+              path: JSON.stringify(path),
+              reason: checkedPath.error.reason,
+            });
             continue;
           }
           checked += 1;
