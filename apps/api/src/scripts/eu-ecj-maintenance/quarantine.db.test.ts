@@ -338,6 +338,7 @@ const createReplayFixture = async (languages: ("en" | "fi" | "fr")[]) => {
         readStoredRaw?: typeof readStoredRawFromS3;
         signal?: AbortSignal;
         onMirrorReport?: (report: QuarantineMirrorReport) => void;
+        cleanupDb?: ScopedDb;
       } = {},
     ) => {
       const report = await withCaseLawSourceIngestionLease(
@@ -432,6 +433,7 @@ test("resume recognizes target content after a watermark and leaves an unplanned
       plannedCap: 2,
       maxVariants: 1,
       pendingMirrors: 0,
+      pendingMirrorsUnknown: 0,
     });
     const recover = mock(replayInDatabase);
     const newBeforeFirstApply = await fixture.addVariant("fi");
@@ -441,6 +443,7 @@ test("resume recognizes target content after a watermark and leaves an unplanned
       unplanned: 1,
       writes: 0,
       pendingMirrors: 0,
+      pendingMirrorsUnknown: 0,
     });
     expect(recover).not.toHaveBeenCalled();
     expect(await readDecisions()).toEqual(beforeFreshRefusal);
@@ -500,6 +503,7 @@ test("resume recognizes target content after a watermark and leaves an unplanned
       unplanned: 1,
       writes: 0,
       pendingMirrors: 0,
+      pendingMirrorsUnknown: 0,
     });
     expect(recover).toHaveBeenCalledTimes(1);
     expect(await readDecisions()).toEqual(beforeResume);
@@ -669,19 +673,24 @@ test("a readable row with the same content hash keeps its different converter me
 test("rechecks each candidate after the health gate before deciding whether to write", async () => {
   const fixture = await createReplayFixture(["en", "fr"]);
   try {
-    const { db, apply, readDecisions } = fixture;
+    const { db, apply, readDecisions, ids } = fixture;
     const plan = await fixture.plan();
-    const [target, changed] = plan.candidates;
-    if (target === undefined || changed === undefined) {
+    const [target] = plan.candidates;
+    const [targetId, changedId] = ids;
+    if (
+      target === undefined ||
+      targetId === undefined ||
+      changedId === undefined
+    ) {
       panic("Expected two fixture candidates");
     }
     const recover = mock(replayInDatabase);
-    let atTurn: Awaited<ReturnType<typeof readDecisions>> | undefined;
+    let atTurn: Awaited<ReturnType<typeof readDecisions>> = [];
     expect(
       await apply(plan, {
         recoverDecision: recover,
         healthy: async () => {
-          if (atTurn === undefined) {
+          if (atTurn.length === 0) {
             await db
               .update(caseLawDecisions)
               .set({
@@ -690,13 +699,13 @@ test("rechecks each candidate after the health gate before deciding whether to w
                 sourceHash: target.contentHash,
                 metadata: {},
               })
-              .where(eq(caseLawDecisions.id, target.id));
+              .where(eq(caseLawDecisions.id, targetId));
             await db
               .update(caseLawDecisions)
               .set({
                 sourceHash: "a".repeat(64),
               })
-              .where(eq(caseLawDecisions.id, changed.id));
+              .where(eq(caseLawDecisions.id, changedId));
             atTurn = await readDecisions();
           }
           return true;
@@ -710,6 +719,7 @@ test("rechecks each candidate after the health gate before deciding whether to w
       failed: 0,
     });
     expect(recover).not.toHaveBeenCalled();
+    expect(atTurn).toHaveLength(2);
     expect(await readDecisions()).toEqual(atTurn);
   } finally {
     await fixture.client.close();
@@ -831,11 +841,10 @@ test("a thrown Formex parse marks one variant inapplicable and the other two pro
   }
 }, 120_000);
 
-// timeout: Applies the embedded schema and interrupts a canonical write before its mirror enqueue.
-test("post-commit cancellation reports a pending mirror for the readable row written by this run", async () => {
+const checkPendingMirrorAccounting = async (failingReads: number) => {
   const fixture = await createReplayFixture(["en"]);
   try {
-    const { db, ids, apply } = fixture;
+    const { db, ids, apply, shared } = fixture;
     const [id] = ids;
     if (id === undefined) {
       panic("Expected one fixture row");
@@ -843,6 +852,13 @@ test("post-commit cancellation reports a pending mirror for the readable row wri
     const plan = await fixture.plan();
     const operation = new AbortController();
     const collect = mock((_report: QuarantineMirrorReport) => {});
+    let cleanupReads = 0;
+    const cleanupDb: ScopedDb = async (read) => {
+      if (++cleanupReads <= failingReads) {
+        throw new Error("Fixture cleanup read failed");
+      }
+      return await shared.ingestionDb(read);
+    };
     const readMirror = async () =>
       (
         await db
@@ -869,23 +885,44 @@ test("post-commit cancellation reports a pending mirror for the readable row wri
       return await processRecoveredDecision(
         {
           ...options,
-          input: { ...input, sourceRaw: undefined, sourceRawBytes: undefined },
+          signal: operation.signal,
+          input: {
+            ...input,
+            sourceRaw: undefined,
+            sourceRawBytes: undefined,
+          },
           scopedDb: interrupt,
           corpus: { ...corpus, mode: "canonical" },
         },
         resolve,
       );
     };
-    expect(
-      await rejectionOf(
-        apply(plan, {
-          signal: operation.signal,
-          recoverDecision: write,
-          onMirrorReport: collect,
+    const run = apply(plan, {
+      signal: failingReads === 0 ? operation.signal : shared.signal,
+      recoverDecision: write,
+      onMirrorReport: collect,
+      cleanupDb,
+    });
+    if (failingReads === 0) {
+      expect(await rejectionOf(run)).toMatchObject({ name: "AbortError" });
+      expect(collect).toHaveBeenCalledWith({
+        pendingMirrors: 1,
+        pendingMirrorsUnknown: 0,
+      });
+    } else {
+      expect(await run).toMatchObject({
+        type: "quarantine-incomplete",
+        pendingMirrors: failingReads === 1 ? 1 : 0,
+        pendingMirrorsUnknown: failingReads === 1 ? 0 : 1,
+      });
+      expect(shared.journal).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "settled",
+          outcome: { type: "unverified", reason: "UnhandledException" },
         }),
-      ),
-    ).toMatchObject({ name: "AbortError" });
-    expect(collect).toHaveBeenCalledWith({ pendingMirrors: 1 });
+      );
+    }
+    expect(cleanupReads).toBe(2);
     const stored = await readMirror();
     expect(stored?.status).toBe(CASE_LAW_CORPUS_MIRROR_STATUS.PENDING);
     expect(stored?.fulltext?.length ?? 0).toBeGreaterThan(0);
@@ -894,8 +931,30 @@ test("post-commit cancellation reports a pending mirror for the readable row wri
       promotedThisRun: 0,
       alreadyAtTarget: 1,
       pendingMirrors: 0,
+      pendingMirrorsUnknown: 0,
     });
   } finally {
     await fixture.client.close();
   }
-}, 120_000);
+};
+
+// timeout: Applies the embedded schema and interrupts a canonical write before its mirror enqueue.
+test.each([
+  [
+    "post-commit cancellation reports a pending mirror for the readable row written by this run",
+    0,
+  ],
+  [
+    "the final summary counts a pending mirror when settlement verification fails",
+    1,
+  ],
+  [
+    "the final summary reports an unknown mirror when both verification reads fail",
+    2,
+  ],
+] as const)(
+  "%s",
+  async (_name, failingReads) =>
+    await checkPendingMirrorAccounting(failingReads),
+  120_000,
+);

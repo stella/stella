@@ -91,6 +91,7 @@ Tip commands require --max-variants <1..500> --max-requests <2..3600>
     document. It can include failed and unplanned versions.
     Plans list thrown reparses under notApplicable. Those rows are skipped.
     pendingMirrors counts this run's writes still pending at the final read.
+    pendingMirrorsUnknown counts attempted writes whose mirror state could not be read.
   journal-recover --journal <inactive apply results file> --max-variants <1..500>
     --max-requests 0 --deadline-seconds <1..3600>
 Date windows are inclusive, within one UTC calendar month, and exclude today.

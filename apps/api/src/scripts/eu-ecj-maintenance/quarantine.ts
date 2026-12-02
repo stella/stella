@@ -84,9 +84,11 @@ export const quarantinePlanSchema = v.pipe(
 export type QuarantinePlan = v.InferOutput<typeof quarantinePlanSchema>;
 type QuarantineCandidate = QuarantinePlan["candidates"][number];
 type QuarantineReparseFailure = QuarantinePlan["notApplicable"][number];
-export type QuarantineMirrorReport =
-  | { pendingMirrors: number }
-  | { pendingMirrors: null; pendingMirrorReadError: string };
+export type QuarantineMirrorReport = {
+  pendingMirrors: number;
+  pendingMirrorsUnknown: number;
+  pendingMirrorReadError?: string;
+};
 export const quarantinePlanDigest = (plan: QuarantinePlan) =>
   sha256Hex(
     JSON.stringify([
@@ -139,11 +141,11 @@ const attemptQuarantineWrite = async (
   {
     input,
     fence,
-    recordWritten,
+    recordAttemptedOrder,
   }: {
     input: Parameters<typeof processRecoveredDecision>[0]["input"];
     fence: DecisionRecoveryFence;
-    recordWritten: (observationOrder: bigint) => void;
+    recordAttemptedOrder: (observationOrder: bigint) => void;
   },
 ) => {
   const { ingestionDb, journal, lease, signal, sourceId } = options;
@@ -156,9 +158,6 @@ const attemptQuarantineWrite = async (
     onSettlementFailure: options.onSettlementFailure,
     readWritten: async (target, order) => {
       written = await readWritten(target, order);
-      if (written) {
-        recordWritten(order);
-      }
       return written;
     },
     ingest: async (_variant, identifyWrite, evidence) => {
@@ -170,6 +169,9 @@ const attemptQuarantineWrite = async (
         leaseToken: lease.leaseToken,
       });
       identifyWrite(observationOrder);
+      // The pipeline can commit and throw before returning, so retain every
+      // submitted order independently of its return and journal settlement.
+      recordAttemptedOrder(observationOrder);
       return await runTipDecisionStep(
         signal,
         async () =>
@@ -450,12 +452,12 @@ const applyCandidate = async ({
   options,
   candidate,
   variant,
-  recordWritten,
+  recordAttemptedOrder,
 }: {
   options: QuarantineApplyOptions;
   candidate: QuarantineCandidate;
   variant: EcjCelexVariant;
-  recordWritten: (observationOrder: bigint) => void;
+  recordAttemptedOrder: (observationOrder: bigint) => void;
 }) => {
   const { signal } = options;
   const state = await readCandidateState(options, candidate);
@@ -489,7 +491,7 @@ const applyCandidate = async ({
       rowFingerprint: row.rowFingerprint,
       quarantineCaseNumber: row.caseNumber,
     },
-    recordWritten,
+    recordAttemptedOrder,
   });
   signal.throwIfAborted();
   const reason =
@@ -585,7 +587,7 @@ const attemptCandidate = async (
 const applyQuarantine = async (
   options: QuarantineApplyOptions,
   identities: ReadonlyMap<string, EcjCelexVariant["language"]>,
-  written: Map<string, bigint>,
+  attempted: Map<string, bigint>,
 ) => {
   const { celex, maxVariants, signal, plan, journal, resume } = options;
   const planned = plan.candidates.length;
@@ -644,8 +646,8 @@ const applyQuarantine = async (
         options,
         candidate,
         variant: { celex, language },
-        recordWritten: (observationOrder) => {
-          written.set(identity, observationOrder);
+        recordAttemptedOrder: (observationOrder) => {
+          attempted.set(identity, observationOrder);
         },
       });
     }
@@ -702,10 +704,10 @@ const applyQuarantine = async (
 
 const readPendingMirrors = async (
   { cleanupDb, sourceId }: QuarantineApplyOptions,
-  written: ReadonlyMap<string, bigint>,
+  attempted: ReadonlyMap<string, bigint>,
 ): Promise<QuarantineMirrorReport> => {
-  if (written.size === 0) {
-    return { pendingMirrors: 0 };
+  if (attempted.size === 0) {
+    return { pendingMirrors: 0, pendingMirrorsUnknown: 0 };
   }
   const pending = await Result.tryPromise({
     try: async () =>
@@ -720,7 +722,9 @@ const readPendingMirrors = async (
             .where(
               and(
                 eq(caseLawDecisions.sourceId, sourceId),
-                inArray(caseLawDecisions.sourceDocumentId, [...written.keys()]),
+                inArray(caseLawDecisions.sourceDocumentId, [
+                  ...attempted.keys(),
+                ]),
                 eq(
                   caseLawDecisions.corpusMirrorStatus,
                   CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
@@ -732,13 +736,18 @@ const readPendingMirrors = async (
     catch: (error) => errorTag(error),
   });
   if (pending.isErr()) {
-    return { pendingMirrors: null, pendingMirrorReadError: pending.error };
+    return {
+      pendingMirrors: 0,
+      pendingMirrorsUnknown: attempted.size,
+      pendingMirrorReadError: pending.error,
+    };
   }
   return {
     pendingMirrors: pending.value.filter(
       ({ identity, order }) =>
-        identity !== null && written.get(identity) === order,
+        identity !== null && attempted.get(identity) === order,
     ).length,
+    pendingMirrorsUnknown: 0,
   };
 };
 
@@ -754,14 +763,14 @@ export const runQuarantineReplay = async (options: QuarantineOptions) => {
   if (options.mode === "plan") {
     return await planQuarantine(options, [...identities.keys()]);
   }
-  const written = new Map<string, bigint>();
+  const attempted = new Map<string, bigint>();
   const result = await Result.tryPromise({
-    try: async () => await applyQuarantine(options, identities, written),
+    try: async () => await applyQuarantine(options, identities, attempted),
     catch: (error) => error,
   });
   // The cleanup reader is bounded independently so an abort after commit
   // still leaves mirror evidence in the operator summary.
-  const mirror = await readPendingMirrors(options, written);
+  const mirror = await readPendingMirrors(options, attempted);
   options.onMirrorReport?.(mirror);
   if (result.isErr()) {
     throw result.error;
