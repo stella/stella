@@ -21,7 +21,7 @@ if (( ${#services[@]} == 0 )); then
 fi
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-compose_file="$script_dir/test-services.yml"
+compose_file="$script_dir/../../.github/ci-test-services.yml"
 bun "$script_dir/../ci-service-images.ts" --pull-images "${images[@]}"
 docker compose -f "$compose_file" up --pull never --wait --wait-timeout 60 "${services[@]}"
 for service in "${services[@]}"; do

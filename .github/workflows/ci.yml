@@ -4591,7 +4591,7 @@ jobs:
             scripts/ci-service-images.ts
             scripts/ci-service-images.json
             scripts/ci/start-service-containers.sh
-            scripts/ci/test-services.yml
+            .github/ci-test-services.yml
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts
           sparse-checkout-cone-mode: false

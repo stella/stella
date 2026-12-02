@@ -211,7 +211,7 @@ describe("Postgres execution and owner parity", () => {
   });
   test("every workflow database is configured before its first consumer", async () => {
     const databases = testDatabases(
-      await readFile(path.join(root, "scripts/ci/test-services.yml"), "utf-8"),
+      await readFile(path.join(root, ".github/ci-test-services.yml"), "utf-8"),
     );
     const files = [
       ...new Bun.Glob(".github/workflows/*.{yml,yaml}").scanSync({

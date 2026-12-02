@@ -218,12 +218,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "marketing-screenshots": { class: "correctness" },
   "marketing-screenshots-cancel": { class: "advisory" },
   "e2e-report": { class: "advisory" },
-  "api-image-smoke": {
-    class: "correctness",
-    steps: {
-      "Log in to the CI image mirror": { class: "advisory", owner: "ci" },
-    },
-  },
+  "api-image-smoke": { class: "correctness" },
   "legal-atlas-image": {
     class: "correctness",
     steps: {

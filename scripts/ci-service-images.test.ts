@@ -2023,7 +2023,7 @@ case "$1" in
     fi
     ;;
   compose)
-    [[ "$2" == -f && "$3" == */scripts/ci/test-services.yml ]]
+    [[ "$2" == -f && "$3" == */.github/ci-test-services.yml ]]
     shift 3
     case "$1" in
       up)

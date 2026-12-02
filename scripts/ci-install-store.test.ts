@@ -850,7 +850,6 @@ test("every workflow ci-install caller is wired to the action's required key ide
   );
   expect(action.outputs.key.value).toBe(`\${{ steps.identity.outputs.key }}`);
   let callers = 0;
-  let containerCallers = 0;
   for (const relative of new Bun.Glob("*.yml").scanSync(
     path.join(import.meta.dir, "../.github/workflows"),
   )) {
@@ -859,7 +858,6 @@ test("every workflow ci-install caller is wired to the action's required key ide
         jobs: v.record(
           v.string(),
           v.looseObject({
-            container: v.optional(v.unknown()),
             steps: v.optional(v.array(v.unknown())),
           }),
         ),
@@ -892,13 +890,9 @@ test("every workflow ci-install caller is wired to the action's required key ide
           continue;
         }
         callers += 1;
-        if (job.container !== undefined) {
-          containerCallers += 1;
-        }
         expect(candidate.with?.["flags"]).toBeString();
       }
     }
   }
   expect(callers).toBeGreaterThan(0);
-  expect(containerCallers).toBeGreaterThan(0);
 });

@@ -5515,7 +5515,10 @@ test("split service suites preserve their scopes and independent verdicts", () =
       services: v.record(v.string(), v.object({ ports: v.array(v.string()) })),
     }),
     Bun.YAML.parse(
-      readFileSync(new URL("ci/test-services.yml", import.meta.url), "utf-8"),
+      readFileSync(
+        new URL("../.github/ci-test-services.yml", import.meta.url),
+        "utf-8",
+      ),
     ),
   );
   expect(compose.services["redis"]?.ports).toEqual([
