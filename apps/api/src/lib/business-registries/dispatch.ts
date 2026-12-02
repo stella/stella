@@ -77,14 +77,6 @@ import {
   searchByName as searchGcisByName,
 } from "@stll/business-registries/gcis";
 import {
-  type GleifCompany,
-  GleifUnavailableError,
-  GleifValidationError,
-  isGleifLei,
-  lookupGleifCompany,
-  searchGleifCompanies,
-} from "@stll/business-registries/gleif";
-import {
   KrsAPIError,
   type KrsEntity,
   KrsRequestError,
@@ -139,16 +131,7 @@ import {
   RpoValidationError,
   searchByName as searchRpoByName,
 } from "@stll/business-registries/rpo";
-import { RegistryRateLimitedError } from "@stll/business-registries/shared";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
-import {
-  type FdicInstitution,
-  FdicUnavailableError,
-  FdicValidationError,
-  isFdicCertificate,
-  lookupFdicInstitution,
-  searchFdicInstitutions,
-} from "@stll/business-registries/us-fdic";
 import {
   isKnownVatCountry,
   parseVatNumber,
@@ -160,11 +143,24 @@ import {
 } from "@stll/business-registries/vies";
 import type { CountryCode } from "@stll/country-codes";
 import { classifyFailure } from "@stll/errors";
+import {
+  type GleifCompany,
+  isGleifLei,
+  lookupGleifCompany,
+  searchGleifCompanies,
+} from "@stll/registry-protocols/gleif";
+import type { RegistryFailure } from "@stll/registry-protocols/transport";
+import {
+  type FdicInstitution,
+  isFdicCertificate,
+  lookupFdicInstitution,
+  searchFdicInstitutions,
+} from "@stll/registry-protocols/us-fdic";
 
 import { captureError } from "@/api/lib/analytics/capture";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { normalizeRegisteredCompanyName } from "@/api/lib/business-registries/company-name";
-import { publicRegistryRequestControls } from "@/api/lib/business-registries/public-registry-budget";
+import { authorizedRegistryTransport } from "@/api/lib/business-registries/public-registry-transport";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { searchWeb } from "@/api/lib/web-search/search";
@@ -339,7 +335,7 @@ type RegistryNameSearch = (
     searchFilters?: RegistryNameSearchFilters;
     credential?: string;
   },
-) => Promise<BusinessRegistryHit[]>;
+) => Promise<BusinessRegistryHit[] | HandlerError>;
 
 type RegistryNameSearchMembers<Slug extends BusinessRegistrySlug> =
   (typeof BUSINESS_REGISTRY_SEARCH_CAPABILITIES)[Slug]["nameSearch"] extends "native"
@@ -392,7 +388,7 @@ type RegistryHandlerBase<Slug extends BusinessRegistrySlug> = {
   lookup: (
     input: string,
     options: RegistryLookupOptions,
-  ) => Promise<BusinessRegistryHit | null>;
+  ) => Promise<BusinessRegistryHit | HandlerError | null>;
   /** Deployment-level gate for adapters that require server config. */
   isDeployAvailable: (credential?: string) => boolean;
   /**
@@ -429,35 +425,26 @@ export type RegistryHandler<Slug extends BusinessRegistrySlug = never> = [
 
 const isAlwaysDeployAvailable = (): boolean => true;
 
-const mapPublicRegistryError = (error: unknown): HandlerError | null => {
-  if (
-    error instanceof GleifValidationError ||
-    error instanceof FdicValidationError
-  ) {
-    return new HandlerError({
-      status: 400,
-      code: "validation_error",
-      message: error.message,
-    });
-  }
-  if (
-    error instanceof GleifUnavailableError ||
-    error instanceof FdicUnavailableError ||
-    error instanceof RegistryRateLimitedError
-  ) {
-    return new HandlerError({
-      status: 502,
-      code: "upstream_unavailable",
-      retryable: true,
-      ...(error instanceof RegistryRateLimitedError &&
-      error.retryAfterMs !== null
-        ? { retryAfterMs: error.retryAfterMs }
-        : {}),
-      message: error.message,
-    });
-  }
-  return null;
-};
+const publicRegistryHandlerError = (failure: RegistryFailure): HandlerError =>
+  failure.type === "validation"
+    ? new HandlerError({
+        status: 400,
+        code: "validation_error",
+        message: failure.message,
+      })
+    : new HandlerError({
+        status: 502,
+        code: "upstream_unavailable",
+        retryable: true,
+        ...(failure.type === "rate-limited" &&
+        failure.retryAfterMs !== undefined
+          ? { retryAfterMs: failure.retryAfterMs }
+          : {}),
+        message: failure.message,
+      });
+
+const mapPublicRegistryError = (error: unknown): HandlerError | null =>
+  HandlerError.is(error) ? error : null;
 
 const gleifCompanyToHit = (company: GleifCompany): BusinessRegistryHit => ({
   registry: "gleif",
@@ -479,23 +466,26 @@ const GLEIF_HANDLER: RegistryHandler<"gleif"> = {
   },
   nativeToolSlug: "gleif",
   isCanonicalId: isGleifLei,
-  lookup: async (input, { detail, observer }) => {
-    const company = await lookupGleifCompany(input, {
-      observer,
+  lookup: async (input, { detail, observer, permit }) => {
+    const result = await lookupGleifCompany(input, {
       ...(detail === undefined ? {} : { detail }),
-      ...publicRegistryRequestControls("gleif"),
+      transport: authorizedRegistryTransport("gleif", permit, observer),
     });
-    return company === null ? null : gleifCompanyToHit(company);
+    if (result.isErr()) {
+      return publicRegistryHandlerError(result.error);
+    }
+    return result.value === null ? null : gleifCompanyToHit(result.value);
   },
-  search: async (input, { observer, searchFilters, limit }) => {
+  search: async (input, { observer, searchFilters, limit, permit }) => {
     const jurisdiction = searchFilters?.legalJurisdiction;
-    const matches = await searchGleifCompanies(input, {
-      observer,
+    const result = await searchGleifCompanies(input, {
       ...(jurisdiction === undefined ? {} : { jurisdiction }),
       ...(limit === undefined ? {} : { limit }),
-      ...publicRegistryRequestControls("gleif"),
+      transport: authorizedRegistryTransport("gleif", permit, observer),
     });
-    return matches.map(gleifCompanyToHit);
+    return result.isErr()
+      ? publicRegistryHandlerError(result.error)
+      : result.value.map(gleifCompanyToHit);
   },
   isDeployAvailable: isAlwaysDeployAvailable,
   mapError: mapPublicRegistryError,
@@ -523,23 +513,26 @@ const FDIC_HANDLER: RegistryHandler<"us-fdic"> = {
   },
   nativeToolSlug: "us-fdic",
   isCanonicalId: isFdicCertificate,
-  lookup: async (input, { detail, observer }) => {
-    const institution = await lookupFdicInstitution(input, {
-      observer,
+  lookup: async (input, { detail, observer, permit }) => {
+    const result = await lookupFdicInstitution(input, {
       ...(detail === undefined ? {} : { detail }),
-      ...publicRegistryRequestControls("us-fdic"),
+      transport: authorizedRegistryTransport("us-fdic", permit, observer),
     });
-    return institution === null ? null : fdicInstitutionToHit(institution);
+    if (result.isErr()) {
+      return publicRegistryHandlerError(result.error);
+    }
+    return result.value === null ? null : fdicInstitutionToHit(result.value);
   },
-  search: async (input, { observer, searchFilters, limit }) => {
+  search: async (input, { observer, searchFilters, limit, permit }) => {
     const location = searchFilters?.location;
-    const matches = await searchFdicInstitutions(input, {
-      observer,
+    const result = await searchFdicInstitutions(input, {
       ...(location === undefined ? {} : { location }),
       ...(limit === undefined ? {} : { limit }),
-      ...publicRegistryRequestControls("us-fdic"),
+      transport: authorizedRegistryTransport("us-fdic", permit, observer),
     });
-    return matches.map(fdicInstitutionToHit);
+    return result.isErr()
+      ? publicRegistryHandlerError(result.error)
+      : result.value.map(fdicInstitutionToHit);
   },
   isDeployAvailable: isAlwaysDeployAvailable,
   mapError: mapPublicRegistryError,
@@ -2076,7 +2069,9 @@ export const executeRegistryLookup = async ({
     }
     if (canonicalId) {
       const hit = await handler.lookup(trimmed, { detail, observer, permit });
-      return { type: "lookup", registry: handler.slug, hit };
+      return HandlerError.is(hit)
+        ? hit
+        : { type: "lookup", registry: handler.slug, hit };
     }
     if (!searchFn && handler.webCandidateNameSearch) {
       const availability = await loadWebSearch();
@@ -2118,7 +2113,9 @@ export const executeRegistryLookup = async ({
       ...(limit === undefined ? {} : { limit }),
       ...(searchFilters === undefined ? {} : { searchFilters }),
     });
-    return { type: "search", registry: handler.slug, hits };
+    return HandlerError.is(hits)
+      ? hits
+      : { type: "search", registry: handler.slug, hits };
   } catch (error) {
     const mapped = handler.mapError(error);
     if (mapped) {
@@ -2205,6 +2202,9 @@ const searchRegistryByWebCandidates = async ({
   const candidates: NameSearchCandidateFailure[] = [];
   for (const id of candidateIds) {
     const hit = await handler.lookup(id, { observer, permit });
+    if (HandlerError.is(hit)) {
+      return hit;
+    }
     if (!hit) {
       candidates.push({ id, reason: "no-official-record" });
       continue;

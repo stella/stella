@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 
-import { RegistryRateLimitedError } from "@stll/business-registries/shared";
+import {
+  type RegistryFailure,
+  registryUnavailable,
+} from "@stll/registry-protocols/transport";
 import { Temporal } from "@stll/time";
 
 import { createAdmissionRedis } from "@/api/lib/admission-redis";
@@ -19,7 +22,7 @@ type PublicRegistrySource = keyof typeof REQUESTS_PER_MINUTE;
 type RegistryBudget = (
   source: PublicRegistrySource,
   cooldownMs?: number,
-) => Promise<number>;
+) => Result<number, RegistryFailure> | Promise<Result<number, RegistryFailure>>;
 
 // Return the earliest retry delay, or zero when a request may proceed.
 // A publisher's Retry-After can only extend an existing cooldown.
@@ -52,7 +55,7 @@ export const createLocalRegistryBudget = (
     PublicRegistrySource,
     { used: number; resetsAt: number; cooldownUntil: number }
   >();
-  return async (source, cooldownMs) => {
+  return (source, cooldownMs) => {
     const time = now();
     const entry = sources.get(source) ?? {
       used: 0,
@@ -62,20 +65,20 @@ export const createLocalRegistryBudget = (
     sources.set(source, entry);
     if (cooldownMs !== undefined) {
       entry.cooldownUntil = Math.max(entry.cooldownUntil, time + cooldownMs);
-      return entry.cooldownUntil - time;
+      return Result.ok(entry.cooldownUntil - time);
     }
     if (entry.cooldownUntil > time) {
-      return entry.cooldownUntil - time;
+      return Result.ok(entry.cooldownUntil - time);
     }
     if (entry.resetsAt <= time) {
       entry.resetsAt = time + RATE_WINDOW_MS;
       entry.used = 0;
     }
     if (entry.used >= REQUESTS_PER_MINUTE[source]) {
-      return entry.resetsAt - time;
+      return Result.ok(entry.resetsAt - time);
     }
     entry.used += 1;
-    return 0;
+    return Result.ok(0);
   };
 };
 
@@ -89,9 +92,9 @@ const sharedBudget: RegistryBudget = async (source, cooldownMs) => {
           redis ??= createAdmissionRedis();
           const client = await redis.ready();
           if (client.isErr()) {
-            throw client.error;
+            return Result.err(client.error);
           }
-          const reply = await client.value.send("EVAL", [
+          return await client.value.send("EVAL", [
             RESERVE_REQUEST_SCRIPT,
             "2",
             coordinationKey({
@@ -108,10 +111,6 @@ const sharedBudget: RegistryBudget = async (source, cooldownMs) => {
             String(RATE_WINDOW_MS),
             ...(cooldownMs === undefined ? [] : [String(cooldownMs)]),
           ]);
-          if (reply.isErr()) {
-            throw reply.error;
-          }
-          return reply.value;
         },
         {
           label: "public registry request budget",
@@ -120,19 +119,16 @@ const sharedBudget: RegistryBudget = async (source, cooldownMs) => {
       ),
     catch: (cause) => cause,
   });
-  if (result.isErr()) {
-    throw new RegistryRateLimitedError({
-      message: "Registry request capacity is temporarily unavailable.",
-      cause: result.error,
-    });
-  }
-  const delay = result.value;
+  const delay =
+    result.isOk() && result.value.isOk() ? result.value.value : undefined;
   if (typeof delay !== "number" || !Number.isSafeInteger(delay) || delay < 0) {
-    throw new RegistryRateLimitedError({
-      message: "Registry request capacity is temporarily unavailable.",
-    });
+    return Result.err(
+      registryUnavailable(
+        "Registry request capacity is temporarily unavailable.",
+      ),
+    );
   }
-  return delay;
+  return Result.ok(delay);
 };
 
 let localBudget: RegistryBudget | undefined;
@@ -147,16 +143,23 @@ export const publicRegistryRequestControls = (
   source: PublicRegistrySource,
   budget = getBudget(),
 ) => ({
-  beforeRequest: async () => {
-    const delay = await budget(source);
-    if (delay > 0) {
-      throw new RegistryRateLimitedError({
-        message: "Registry request budget is exhausted. Try again shortly.",
-        retryAfterMs: delay,
-      });
+  beforeRequest: async (): Promise<Result<void, RegistryFailure>> => {
+    const reservation = await budget(source);
+    if (reservation.isErr()) {
+      return Result.err(reservation.error);
     }
+    const delay = reservation.value;
+    return delay > 0
+      ? Result.err({
+          type: "rate-limited",
+          message: "Registry request budget is exhausted. Try again shortly.",
+          retryAfterMs: delay,
+        })
+      : Result.ok(undefined);
   },
-  onRateLimit: async (retryAfterMs: number | null): Promise<number> => {
+  onRateLimit: async (
+    retryAfterMs: number | null,
+  ): Promise<Result<number, RegistryFailure>> => {
     const delay = retryAfterMs ?? RATE_WINDOW_MS;
     const validDelay =
       Number.isSafeInteger(delay) && delay >= 0 ? delay : RATE_WINDOW_MS;

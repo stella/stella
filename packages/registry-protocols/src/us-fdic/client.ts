@@ -1,19 +1,18 @@
 import { Result } from "better-result";
 
-import { RegistryRateLimitedError } from "../shared/errors.js";
-import { hasOptionalNullableString, isRecord } from "../shared/guards.js";
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+
 import {
-  rateLimitedError,
-  type RegistryClientOptions,
-  registryFetch,
-} from "../shared/http.js";
-import { FdicUnavailableError, FdicValidationError } from "./errors.js";
+  type RegistryFailure,
+  type RegistryTransport,
+  registryUnavailable,
+  registryValidation,
+} from "../transport.js";
 import type { FdicHistory, FdicInstitution } from "./types.js";
 
 const BANKFIND_API = "https://api.fdic.gov/banks/";
 const BANKFIND_PUBLIC =
   "https://banks.data.fdic.gov/bankfind-suite/bankfind/details/";
-const TIMEOUT_MS = 5000;
 const SEARCH_LIMIT = 10;
 const HISTORY_LIMIT = 20;
 const CERTIFICATE_LIMIT = 2;
@@ -23,16 +22,13 @@ const INSTITUTION_FIELDS = "CERT,NAME,ACTIVE,ADDRESS,CITY,STALP,ZIP";
 const HISTORY_FIELDS =
   "TRANSNUM,CHANGECODE,CHANGECODE_DESC,EFFDATE,ORG_ROLE_CDE,CERT,ACQ_CERT,OUT_CERT";
 
-type FdicClientOptions = RegistryClientOptions & {
-  beforeRequest?: (() => Promise<void>) | undefined;
-  onRateLimit?: ((retryAfterMs: number | null) => Promise<number>) | undefined;
-};
-
-type FdicLookupOptions = FdicClientOptions & {
+type FdicLookupOptions = {
+  transport: RegistryTransport;
   detail?: "standard" | "full" | undefined;
 };
 
-type FdicSearchOptions = FdicClientOptions & {
+type FdicSearchOptions = {
+  transport: RegistryTransport;
   location?: string | undefined;
   limit?: number | undefined;
 };
@@ -70,6 +66,12 @@ const isNonnegativeInteger = (value: unknown): value is number =>
 const isPositiveInteger = (value: unknown): value is number =>
   isNonnegativeInteger(value) && value > 0;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isOptionalString = (value: unknown): boolean =>
+  value === undefined || value === null || typeof value === "string";
+
 const hasOptionalCertificate = (value: unknown): boolean =>
   value === undefined || value === null || isNonnegativeInteger(value);
 
@@ -83,15 +85,15 @@ const isInstitutionRow = (value: unknown): value is InstitutionRow =>
     value["ACTIVE"] === 0 ||
     value["ACTIVE"] === 1) &&
   ["ADDRESS", "CITY", "STALP", "ZIP"].every((key) =>
-    hasOptionalNullableString(value, key),
+    isOptionalString(value[key]),
   );
 
 const isHistoryRow = (value: unknown): value is HistoryRow =>
   isRecord(value) &&
   isPositiveInteger(value["TRANSNUM"]) &&
   isNonnegativeInteger(value["CHANGECODE"]) &&
-  hasOptionalNullableString(value, "CHANGECODE_DESC") &&
-  hasOptionalNullableString(value, "EFFDATE") &&
+  isOptionalString(value["CHANGECODE_DESC"]) &&
+  isOptionalString(value["EFFDATE"]) &&
   value["ORG_ROLE_CDE"] === "FI" &&
   hasOptionalCertificate(value["CERT"]) &&
   hasOptionalCertificate(value["ACQ_CERT"]) &&
@@ -113,8 +115,8 @@ const requestPage = async <Row>(
   endpoint: "institutions" | "history",
   query: { filters: string; fields: string; limit: number },
   isRow: (candidate: unknown) => candidate is Row,
-  options: FdicClientOptions,
-): Promise<BankFindPage<Row>> => {
+  transport: RegistryTransport,
+): Promise<Result<BankFindPage<Row>, RegistryFailure>> => {
   const url = new URL(endpoint, BANKFIND_API);
   url.search = new URLSearchParams({
     filters: query.filters,
@@ -127,60 +129,32 @@ const requestPage = async <Row>(
     url.searchParams.set("sort_order", "DESC");
   }
 
-  options.signal?.throwIfAborted();
-  await options.beforeRequest?.();
-  const response = await registryFetch({
-    url: url.href,
-    observer: options.observer,
-    signal: options.signal,
-    timeoutMs: TIMEOUT_MS,
-    init: { headers: { Accept: "application/json" }, redirect: "error" },
-    isExpectedShape: (value): value is BankFindPage<Row> =>
-      hasPageShape(value, isRow, query.limit),
-    wrapRequestError: () =>
-      new FdicUnavailableError("FDIC BankFind could not be reached."),
-    wrapParseError: () =>
-      new FdicUnavailableError("FDIC BankFind returned invalid JSON."),
-    wrapShapeError: () =>
-      new FdicUnavailableError(
-        "FDIC BankFind returned an unexpected response.",
-      ),
-    onRateLimited: async (rateLimitResponse) => {
-      const error = rateLimitedError({
-        response: rateLimitResponse,
-        message: "FDIC BankFind rate limit reached.",
-      });
-      const retryAfterMs = await options.onRateLimit?.(error.retryAfterMs);
-      throw retryAfterMs === undefined
-        ? error
-        : new RegistryRateLimitedError({
-            message: error.message,
-            retryAfterMs,
-          });
-    },
-    onErrorResponse: (errorResponse) => {
-      throw new FdicUnavailableError(
-        `FDIC BankFind returned HTTP ${errorResponse.status}.`,
-      );
-    },
-  });
-  if (response === null) {
-    throw new FdicUnavailableError("FDIC BankFind returned no response.");
+  const response = await transport(url);
+  if (Result.isError(response)) {
+    return Result.err(response.error);
   }
-  return response;
+  const { status, body } = response.value;
+  if (status < 200 || status >= 300) {
+    return Result.err(
+      registryUnavailable(`FDIC BankFind returned HTTP ${status}.`),
+    );
+  }
+  if (!hasPageShape(body, isRow, query.limit)) {
+    return Result.err(
+      registryUnavailable("FDIC BankFind returned an unexpected response."),
+    );
+  }
+  return Result.ok(body);
 };
 
 export const isFdicCertificate = (input: string): boolean =>
   /^[0-9]+$/u.test(input.trim());
 
-export const normalizeFdicCertificate = (input: string): string | null => {
-  if (!isFdicCertificate(input)) {
-    return null;
-  }
+const parseCertificate = (input: string) =>
+  parseIntegerToken(input.trim(), { sign: "unsigned", min: 1 });
 
-  const certificate = Number(input);
-  return isPositiveInteger(certificate) ? String(certificate) : null;
-};
+export const normalizeFdicCertificate = (input: string): string | null =>
+  parseCertificate(input).map(String).unwrapOr(null);
 
 const clean = (value: string | null | undefined): string | null =>
   value?.trim() || null;
@@ -241,27 +215,22 @@ const participantCertificate = (
 ): string | null => (isPositiveInteger(value) ? String(value) : null);
 
 const readHistory = async (
-  certificate: string,
-  options: FdicClientOptions,
+  certificate: number,
+  transport: RegistryTransport,
 ): Promise<FdicHistory> => {
-  const page = await Result.tryPromise({
-    try: () =>
-      requestPage(
-        "history",
-        {
-          filters: `ORG_ROLE_CDE:FI AND (CERT:${certificate} OR ACQ_CERT:${certificate} OR OUT_CERT:${certificate})`,
-          fields: HISTORY_FIELDS,
-          limit: HISTORY_LIMIT,
-        },
-        (row): row is HistoryRow =>
-          isHistoryRow(row) &&
-          [row.CERT, row.ACQ_CERT, row.OUT_CERT].includes(Number(certificate)),
-        options,
-      ),
-    catch: (cause: unknown) => cause,
-  });
+  const page = await requestPage(
+    "history",
+    {
+      filters: `ORG_ROLE_CDE:FI AND (CERT:${certificate} OR ACQ_CERT:${certificate} OR OUT_CERT:${certificate})`,
+      fields: HISTORY_FIELDS,
+      limit: HISTORY_LIMIT,
+    },
+    (row): row is HistoryRow =>
+      isHistoryRow(row) &&
+      [row.CERT, row.ACQ_CERT, row.OUT_CERT].includes(certificate),
+    transport,
+  );
   if (Result.isError(page)) {
-    options.signal?.throwIfAborted();
     return { status: "unavailable" };
   }
   if (page.value.meta.total === 0) {
@@ -285,16 +254,17 @@ const readHistory = async (
 
 export const lookupFdicInstitution = async (
   input: string,
-  options: FdicLookupOptions,
-): Promise<FdicInstitution | null> => {
-  const certificate = normalizeFdicCertificate(input);
-  if (!certificate) {
-    throw new FdicValidationError(
-      "Provide a positive FDIC certificate number.",
+  { detail, transport }: FdicLookupOptions,
+): Promise<Result<FdicInstitution | null, RegistryFailure>> => {
+  const parsed = parseCertificate(input);
+  if (Result.isError(parsed)) {
+    return Result.err(
+      registryValidation("Provide a positive FDIC certificate number."),
     );
   }
 
-  const full = options.detail === "full";
+  const certificate = parsed.value;
+  const full = detail === "full";
   const page = await requestPage(
     "institutions",
     {
@@ -303,28 +273,33 @@ export const lookupFdicInstitution = async (
       limit: CERTIFICATE_LIMIT,
     },
     isInstitutionRow,
-    options,
+    transport,
   );
-  const row = page.data[0]?.data;
-  if (!row) {
-    return null;
+  if (Result.isError(page)) {
+    return Result.err(page.error);
   }
-  if (page.meta.total !== 1 || String(row.CERT) !== certificate) {
-    throw new FdicUnavailableError(
-      "FDIC BankFind did not return a unique matching certificate.",
+  const row = page.value.data[0]?.data;
+  if (!row) {
+    return Result.ok(null);
+  }
+  if (page.value.meta.total !== 1 || row.CERT !== certificate) {
+    return Result.err(
+      registryUnavailable(
+        "FDIC BankFind did not return a unique matching certificate.",
+      ),
     );
   }
 
   const institution = parseInstitution(row);
   if (!full) {
-    return institution;
+    return Result.ok(institution);
   }
 
-  return {
+  return Result.ok({
     ...institution,
     regulator: parseRegulator(row.REGAGNT),
-    history: await readHistory(certificate, options),
-  };
+    history: await readHistory(certificate, transport),
+  });
 };
 
 const normalizedSearchText = (value: string): string =>
@@ -340,10 +315,12 @@ const escapeQueryTerm = (value: string): string =>
 const quoteCity = (city: string): string =>
   `CITY:"${city.replace(/["\\]/gu, "\\$&")}"`;
 
-const locationFilters = (input: string | undefined): string[] => {
+const locationFilters = (
+  input: string | undefined,
+): Result<string[], RegistryFailure> => {
   const location = normalizedSearchText(input ?? "");
   if (!location) {
-    return [];
+    return Result.ok([]);
   }
   const stateOrCityState = /^(?:(?<city>[^,]+),\s*)?(?<state>[a-z]{2})$/iu.exec(
     location,
@@ -351,26 +328,34 @@ const locationFilters = (input: string | undefined): string[] => {
   const state = stateOrCityState?.groups?.["state"];
   const city = stateOrCityState?.groups?.["city"]?.trim();
   if (!isSafeSearchText(location) || (!state && location.includes(","))) {
-    throw new FdicValidationError(
-      "Provide a city, a two-letter state code, or a city and state code separated by a comma.",
+    return Result.err(
+      registryValidation(
+        "Provide a city, a two-letter state code, or a city and state code separated by a comma.",
+      ),
     );
   }
   if (!state) {
-    return [quoteCity(location)];
+    return Result.ok([quoteCity(location)]);
   }
   const stateFilter = `STALP:${state.toUpperCase()}`;
-  return city ? [quoteCity(city), stateFilter] : [stateFilter];
+  return Result.ok(city ? [quoteCity(city), stateFilter] : [stateFilter]);
 };
 
 export const searchFdicInstitutions = async (
   name: string,
   options: FdicSearchOptions,
-): Promise<FdicInstitution[]> => {
+): Promise<Result<FdicInstitution[], RegistryFailure>> => {
   const normalizedName = normalizedSearchText(name);
   if (!normalizedName || !isSafeSearchText(normalizedName)) {
-    throw new FdicValidationError(
-      "Provide a bank name or name prefix to search FDIC BankFind.",
+    return Result.err(
+      registryValidation(
+        "Provide a bank name or name prefix to search FDIC BankFind.",
+      ),
     );
+  }
+  const location = locationFilters(options.location);
+  if (Result.isError(location)) {
+    return Result.err(location.error);
   }
   const limit = isPositiveInteger(options.limit)
     ? Math.min(options.limit, SEARCH_LIMIT)
@@ -380,13 +365,13 @@ export const searchFdicInstitutions = async (
     {
       filters: [
         `NAME:${escapeQueryTerm(normalizedName)}*`,
-        ...locationFilters(options.location),
+        ...location.value,
       ].join(" AND "),
       fields: INSTITUTION_FIELDS,
       limit,
     },
     isInstitutionRow,
-    options,
+    options.transport,
   );
-  return page.data.map(({ data }) => parseInstitution(data));
+  return page.map(({ data }) => data.map((row) => parseInstitution(row.data)));
 };

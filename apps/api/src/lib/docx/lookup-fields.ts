@@ -53,7 +53,6 @@ import {
 } from "@stll/business-registries/edgar/identifier-format";
 import { templateForTokens } from "@stll/business-registries/format-clauses";
 import { validateTaxId } from "@stll/business-registries/gcis";
-import { validateGleifLei } from "@stll/business-registries/gleif";
 import { validateKrsNumber } from "@stll/business-registries/krs";
 import {
   type OrsrCompany,
@@ -85,7 +84,6 @@ import {
 } from "@stll/business-registries/recherche-entreprises/identifier-format";
 import { isIcoShape as isRpoIcoShape } from "@stll/business-registries/rpo";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
-import { normalizeFdicCertificate } from "@stll/business-registries/us-fdic";
 import { validateVatFormat } from "@stll/business-registries/vies";
 import {
   mapRepeatablePath,
@@ -100,6 +98,8 @@ import type {
   RichPatchValue,
   RichRun,
 } from "@stll/docx-engine/types";
+import { validateGleifLei } from "@stll/registry-protocols/gleif";
+import { normalizeFdicCertificate } from "@stll/registry-protocols/us-fdic";
 import { assertNever, resolvePath } from "@stll/template-conditions";
 import { parseIsoDateLocal } from "@stll/time";
 
@@ -419,16 +419,11 @@ const orsrDetailTokens = (
   };
 };
 
-const baselineLookupTokens = (hit: BusinessRegistryHit) =>
-  new Map<string, string | null | undefined>([
-    ["company name", hit.name],
-    ["legal form", hit.legalForm],
-    ["seat", hit.address?.city ?? null],
-    ["address", hit.address?.textAddress ?? null],
-    ["registry number", hit.id],
-    ["postal code", hit.address?.postalCode ?? null],
-    ["country", hit.address?.country ?? null],
-  ]);
+const lookupTokenDetails = (details: BusinessRegistryHit["details"]) =>
+  details?.registry === "gleif" || details?.registry === "us-fdic"
+    ? undefined
+    : details;
+
 /** The [token] names the config UI offers, mapped onto hit fields. The
  *  baseline tokens come from the cross-registry hit (every registry); the
  *  switch adds and overrides per-registry tokens from the typed `details`
@@ -437,7 +432,15 @@ const baselineLookupTokens = (hit: BusinessRegistryHit) =>
 const lookupTemplateTokens = (
   hit: BusinessRegistryHit,
 ): Record<string, string | null | undefined> => {
-  const tokens = baselineLookupTokens(hit);
+  const tokens = new Map<string, string | null | undefined>([
+    ["company name", hit.name],
+    ["legal form", hit.legalForm],
+    ["seat", hit.address?.city ?? null],
+    ["address", hit.address?.textAddress ?? null],
+    ["registry number", hit.id],
+    ["postal code", hit.address?.postalCode ?? null],
+    ["country", hit.address?.country ?? null],
+  ]);
   // Derived from the hit itself, not from `details`: the built-in ARES default
   // uses this token and must still render for a hit carrying no particulars.
   if (hit.registry === "ares") {
@@ -464,7 +467,7 @@ const lookupTemplateTokens = (
   if (hit.registry === "companies-house") {
     tokens.set("legal form", companiesHouseLegalFormName(hit.legalForm));
   }
-  const details = hit.details;
+  const details = lookupTokenDetails(hit.details);
   if (details === undefined) {
     return Object.fromEntries(tokens);
   }
@@ -616,9 +619,6 @@ const lookupTemplateTokens = (
       tokens.set("registered on", company.setupDate);
       break;
     }
-    case "gleif":
-    case "us-fdic":
-      break;
     case "rpo": {
       tokens.set("registered on", details.entity.establishedAt);
       break;

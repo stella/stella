@@ -1,4 +1,4 @@
-export type FdicHistoryEvent = {
+type FdicHistoryEvent = {
   transactionNumber: string;
   changeCode: number;
   description: string | null;

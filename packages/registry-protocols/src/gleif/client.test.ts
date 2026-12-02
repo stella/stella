@@ -1,11 +1,13 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { Result } from "better-result";
+import { describe, expect, test } from "bun:test";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
-
-import { RegistryRateLimitedError } from "../shared/errors.js";
+import type {
+  RegistryFailure,
+  RegistryHttpResponse,
+  RegistryTransport,
+} from "../transport.js";
 import appleFixtures from "./__fixtures__/apple.json" with { type: "json" };
 import { lookupGleifCompany, searchGleifCompanies } from "./client.js";
-import { GleifUnavailableError, GleifValidationError } from "./errors.js";
 import { isGleifLei, validateGleifLei } from "./validation.js";
 
 const {
@@ -17,39 +19,30 @@ const {
 const APPLE_LEI = apple.data.id;
 const APPLE_SUBSIDIARY_LEI = appleSubsidiary.data.id;
 const API_BASE = "https://api.gleif.org/api/v1/lei-records";
-const OPTIONS = { observer: "unobserved" } as const;
+const http = (
+  body: unknown,
+  status = 200,
+): Result<RegistryHttpResponse, RegistryFailure> => Result.ok({ status, body });
 
-const originalFetch = globalThis.fetch;
-afterEach(() => {
-  globalThis.fetch = originalFetch;
-});
-
-const stubFetch = (response: (url: URL) => Response) => {
-  const calls: { url: string; redirect: RequestRedirect | undefined }[] = [];
-  globalThis.fetch = Object.assign(
-    async (input: string | Request | URL, init?: RequestInit) => {
-      const url = new URL(input instanceof Request ? input.url : input);
-      calls.push({ url: url.href, redirect: init?.redirect });
-      return response(url);
-    },
-    { preconnect: originalFetch.preconnect },
-  );
-  return calls;
+const stubTransport = (
+  response: (url: URL) => Result<RegistryHttpResponse, RegistryFailure>,
+) => {
+  const calls: string[] = [];
+  const transport: RegistryTransport = (url) => {
+    calls.push(url.href);
+    return Promise.resolve(response(url));
+  };
+  return { calls, transport };
 };
 
 describe("GLEIF lookup", () => {
   test("normalizes a valid LEI and keeps standard detail to one request", async () => {
-    const calls = stubFetch(() => Response.json(apple));
-    let budgetChecks = 0;
+    const { calls, transport } = stubTransport(() => http(apple));
     const result = await lookupGleifCompany("  hwupkr0mpou8fgxbt394  ", {
-      ...OPTIONS,
-      beforeRequest: () => {
-        budgetChecks += 1;
-        return Promise.resolve();
-      },
+      transport,
     });
 
-    expect(result).toEqual({
+    expect(result.unwrap()).toEqual({
       lei: APPLE_LEI,
       name: "Apple Inc.",
       legalForm: null,
@@ -71,55 +64,57 @@ describe("GLEIF lookup", () => {
       registrationAuthorityId: "RA000598",
       registrationAuthorityEntityId: "806592",
     });
-    expect(calls).toEqual([
-      { url: `${API_BASE}/${APPLE_LEI}`, redirect: "error" },
-    ]);
-    expect(budgetChecks).toBe(1);
+    expect(calls).toEqual([`${API_BASE}/${APPLE_LEI}`]);
   });
 
   test("rejects a bad checksum before requesting data", async () => {
-    const calls = stubFetch(() => Response.json(apple));
+    const { calls, transport } = stubTransport(() => http(apple));
     const invalid = "HWUPKR0MPOU8FGXBT395";
     expect(isGleifLei(invalid)).toBe(true);
     expect(validateGleifLei(invalid)).toBe(false);
     expect(validateGleifLei(APPLE_LEI)).toBe(true);
-    expect(
-      await rejectionOf(lookupGleifCompany(invalid, OPTIONS)),
-    ).toBeInstanceOf(GleifValidationError);
+    const result = await lookupGleifCompany(invalid, { transport });
+    expect(result).toMatchObject({ error: { type: "validation" } });
     expect(calls).toHaveLength(0);
   });
 
   test("keeps a genuine missing LEI distinct from unreadable data", async () => {
-    stubFetch(() => Response.json({ errors: [] }, { status: 404 }));
-    expect(await lookupGleifCompany(APPLE_LEI, OPTIONS)).toBeNull();
+    const missing = await lookupGleifCompany(
+      APPLE_LEI,
+      stubTransport(() => http({ errors: [] }, 404)),
+    );
+    expect(missing.unwrap()).toBeNull();
 
-    stubFetch(() => Response.json(appleSubsidiary));
-    expect(
-      await rejectionOf(lookupGleifCompany(APPLE_LEI, OPTIONS)),
-    ).toBeInstanceOf(GleifUnavailableError);
-
-    stubFetch(() => Response.json({ data: {} }));
-    expect(
-      await rejectionOf(lookupGleifCompany(APPLE_LEI, OPTIONS)),
-    ).toBeInstanceOf(GleifUnavailableError);
+    for (const body of [appleSubsidiary, { data: {} }]) {
+      const malformed = await lookupGleifCompany(
+        APPLE_LEI,
+        stubTransport(() => http(body)),
+      );
+      expect(malformed).toMatchObject({ error: { type: "unavailable" } });
+    }
   });
 
-  test("reports rate limiting as retryable with the publisher delay", async () => {
-    stubFetch(
-      () =>
-        new Response(null, { status: 429, headers: { "Retry-After": "30" } }),
+  test("preserves the transport's rate limiting failure", async () => {
+    const rateLimit = {
+      type: "rate-limited",
+      message: "GLEIF rate limit reached",
+      retryAfterMs: 30_000,
+    } satisfies RegistryFailure;
+    const failure = await lookupGleifCompany(
+      APPLE_LEI,
+      stubTransport(() => Result.err(rateLimit)),
     );
-    const failure = await rejectionOf(lookupGleifCompany(APPLE_LEI, OPTIONS));
-    expect(failure).toBeInstanceOf(RegistryRateLimitedError);
-    expect(failure).toMatchObject({ retryAfterMs: 30_000 });
+    expect(failure).toMatchObject({ error: rateLimit });
   });
 
   test("omits a sole proprietor's address and local identifier", async () => {
     const record = structuredClone(apple);
     record.data.attributes.entity.category = "SOLE_PROPRIETOR";
-    stubFetch(() => Response.json(record));
-    const result = await lookupGleifCompany(APPLE_LEI, OPTIONS);
-    expect(result).toMatchObject({
+    const result = await lookupGleifCompany(
+      APPLE_LEI,
+      stubTransport(() => http(record)),
+    );
+    expect(result.unwrap()).toMatchObject({
       address: null,
       registrationAuthorityEntityId: null,
     });
@@ -131,28 +126,25 @@ describe("GLEIF accounting consolidation parents", () => {
     const child = structuredClone(appleSubsidiary);
     child.data.relationships["ultimate-parent"].links["lei-record"] =
       "https://outside.invalid/ultimate-parent";
-    const requests = stubFetch((url) => {
+    const { calls, transport } = stubTransport((url) => {
       switch (url.pathname.split("/").at(-1)) {
         case APPLE_SUBSIDIARY_LEI:
-          return Response.json(child);
+          return http(child);
         case "ultimate-parent":
-          return Response.json(appleUltimateParent);
+          return http(appleUltimateParent);
         default:
-          return new Response(null, { status: 502 });
+          return http(null, 502);
       }
     });
-    let budgetChecks = 0;
     const result = await lookupGleifCompany(APPLE_SUBSIDIARY_LEI, {
-      ...OPTIONS,
+      transport,
       detail: "full",
-      beforeRequest: () => {
-        budgetChecks += 1;
-        return Promise.resolve();
-      },
     });
 
-    expect(result?.name).toBe("APPLE OPERATIONS INTERNATIONAL LIMITED");
-    expect(result?.parents).toEqual({
+    expect(result.unwrap()?.name).toBe(
+      "APPLE OPERATIONS INTERNATIONAL LIMITED",
+    );
+    expect(result.unwrap()?.parents).toEqual({
       status: "unavailable",
       direct: {
         status: "unavailable",
@@ -165,33 +157,32 @@ describe("GLEIF accounting consolidation parents", () => {
         sourceUrl: `${API_BASE}/${APPLE_SUBSIDIARY_LEI}/ultimate-parent`,
       },
     });
-    expect(requests.map(({ url }) => url)).toEqual([
+    expect(calls).toEqual([
       `${API_BASE}/${APPLE_SUBSIDIARY_LEI}`,
       `${API_BASE}/${APPLE_SUBSIDIARY_LEI}/direct-parent`,
       `${API_BASE}/${APPLE_SUBSIDIARY_LEI}/ultimate-parent`,
     ]);
-    expect(budgetChecks).toBe(3);
   });
 
   test("reports the publisher's reason when a named parent is outside coverage", async () => {
-    const requests = stubFetch((url) => {
+    const { calls, transport } = stubTransport((url) => {
       if (url.pathname.endsWith("/direct-parent-reporting-exception")) {
-        return Response.json(appleDirectParentException);
+        return http(appleDirectParentException);
       }
       if (url.pathname.endsWith("/ultimate-parent-reporting-exception")) {
         const ultimate = structuredClone(appleDirectParentException);
         ultimate.data.attributes.category =
           "ULTIMATE_ACCOUNTING_CONSOLIDATION_PARENT";
-        return Response.json(ultimate);
+        return http(ultimate);
       }
-      return Response.json(apple);
+      return http(apple);
     });
 
     const company = await lookupGleifCompany(APPLE_LEI, {
-      ...OPTIONS,
+      transport,
       detail: "full",
     });
-    expect(company?.parents).toEqual({
+    expect(company.unwrap()?.parents).toEqual({
       status: "not-covered",
       direct: {
         status: "not-covered",
@@ -204,7 +195,7 @@ describe("GLEIF accounting consolidation parents", () => {
         sourceUrl: `${API_BASE}/${APPLE_LEI}/ultimate-parent-reporting-exception`,
       },
     });
-    expect(requests).toHaveLength(3);
+    expect(calls).toHaveLength(3);
   });
 
   test("distinguishes a reported unregistered parent from absent coverage", async () => {
@@ -218,18 +209,18 @@ describe("GLEIF accounting consolidation parents", () => {
     };
     const exception = structuredClone(appleDirectParentException);
     exception.data.attributes.reason = "NO_LEI";
-    const calls = stubFetch((url) =>
-      Response.json(
+    const { calls, transport } = stubTransport((url) =>
+      http(
         url.pathname.endsWith("/direct-parent-reporting-exception")
           ? exception
           : company,
       ),
     );
     const result = await lookupGleifCompany(APPLE_LEI, {
-      ...OPTIONS,
+      transport,
       detail: "full",
     });
-    expect(result?.parents).toMatchObject({
+    expect(result.unwrap()?.parents).toMatchObject({
       status: "not-registered",
       direct: { status: "not-registered", reason: "NO_LEI" },
       ultimate: { status: "not-covered" },
@@ -240,32 +231,34 @@ describe("GLEIF accounting consolidation parents", () => {
 
 describe("GLEIF name search", () => {
   test("uses a bounded name filter and country-level formation jurisdiction", async () => {
-    const calls = stubFetch(() => Response.json({ data: [apple.data] }));
+    const { calls, transport } = stubTransport(() =>
+      http({ data: [apple.data] }),
+    );
     const companies = await searchGleifCompanies("Apple Inc.", {
-      ...OPTIONS,
+      transport,
       jurisdiction: "us",
       limit: 900,
     });
 
-    expect(companies.map(({ lei, name }) => ({ lei, name }))).toEqual([
+    expect(companies.unwrap().map(({ lei, name }) => ({ lei, name }))).toEqual([
       { lei: APPLE_LEI, name: "Apple Inc." },
     ]);
     expect(calls).toHaveLength(1);
-    const url = new URL(calls[0]?.url ?? API_BASE);
+    const url = new URL(calls[0] ?? API_BASE);
     expect(url.searchParams.get("filter[entity.legalName]")).toBe("Apple Inc.");
     expect(url.searchParams.get("filter[entity.jurisdiction]")).toBe("US*");
     expect(url.searchParams.get("page[size]")).toBe("20");
   });
 
   test("keeps an exact subdivision filter and treats an empty result as success", async () => {
-    const calls = stubFetch(() => Response.json({ data: [] }));
+    const { calls, transport } = stubTransport(() => http({ data: [] }));
     const results = await searchGleifCompanies("Apple Inc.", {
-      ...OPTIONS,
+      transport,
       jurisdiction: "us-ca",
       limit: 1,
     });
-    expect(results).toEqual([]);
-    const url = new URL(calls[0]?.url ?? API_BASE);
+    expect(results.unwrap()).toEqual([]);
+    const url = new URL(calls[0] ?? API_BASE);
     expect(url.searchParams.get("filter[entity.jurisdiction]")).toBe("US-CA");
     expect(url.searchParams.get("page[size]")).toBe("1");
   });

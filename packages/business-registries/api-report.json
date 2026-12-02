@@ -41,11 +41,6 @@
           "space": "value"
         },
         {
-          "name": "gleif",
-          "kind": "namespace",
-          "space": "value"
-        },
-        {
           "name": "krs",
           "kind": "namespace",
           "space": "value"
@@ -77,11 +72,6 @@
         },
         {
           "name": "sudreg",
-          "kind": "namespace",
-          "space": "value"
-        },
-        {
-          "name": "usFdic",
           "kind": "namespace",
           "space": "value"
         },
@@ -1376,57 +1366,6 @@
         }
       ]
     },
-    "./gleif": {
-      "type": "module",
-      "file": "./src/gleif/index.d.ts",
-      "exports": [
-        {
-          "name": "GleifCompany",
-          "kind": "type",
-          "space": "type"
-        },
-        {
-          "name": "GleifParent",
-          "kind": "type",
-          "space": "type"
-        },
-        {
-          "name": "GleifParents",
-          "kind": "type",
-          "space": "type"
-        },
-        {
-          "name": "GleifUnavailableError",
-          "kind": "class",
-          "space": "type+value"
-        },
-        {
-          "name": "GleifValidationError",
-          "kind": "class",
-          "space": "type+value"
-        },
-        {
-          "name": "isGleifLei",
-          "kind": "variable",
-          "space": "value"
-        },
-        {
-          "name": "lookupGleifCompany",
-          "kind": "variable",
-          "space": "value"
-        },
-        {
-          "name": "searchGleifCompanies",
-          "kind": "variable",
-          "space": "value"
-        },
-        {
-          "name": "validateGleifLei",
-          "kind": "variable",
-          "space": "value"
-        }
-      ]
-    },
     "./krs": {
       "type": "module",
       "file": "./src/krs/index.d.ts",
@@ -2685,47 +2624,6 @@
         }
       ]
     },
-    "./us-fdic": {
-      "type": "module",
-      "file": "./src/us-fdic/index.d.ts",
-      "exports": [
-        {
-          "name": "FdicInstitution",
-          "kind": "type",
-          "space": "type"
-        },
-        {
-          "name": "FdicUnavailableError",
-          "kind": "class",
-          "space": "type+value"
-        },
-        {
-          "name": "FdicValidationError",
-          "kind": "class",
-          "space": "type+value"
-        },
-        {
-          "name": "isFdicCertificate",
-          "kind": "variable",
-          "space": "value"
-        },
-        {
-          "name": "lookupFdicInstitution",
-          "kind": "variable",
-          "space": "value"
-        },
-        {
-          "name": "normalizeFdicCertificate",
-          "kind": "variable",
-          "space": "value"
-        },
-        {
-          "name": "searchFdicInstitutions",
-          "kind": "variable",
-          "space": "value"
-        }
-      ]
-    },
     "./vies": {
       "type": "module",
       "file": "./src/vies/index.d.ts",
@@ -3054,12 +2952,7 @@
     "./src/gcis/parse.d.ts": "import type { GcisCompany, GcisRawCompany, GcisSearchResult } from \"./types.js\";\nexport declare const parseCompany: (raw: GcisRawCompany, now?: Date) => GcisCompany;\nexport declare const parseSearchEntry: (raw: GcisRawCompany, now?: Date) => GcisSearchResult;\n",
     "./src/gcis/types.d.ts": "export type GcisRawCompany = {\n    Business_Accounting_NO: string;\n    Capital_Stock_Amount?: number;\n    Case_Status?: string;\n    Case_Status_Desc?: string;\n    Change_Of_Approval_Data?: string;\n    Company_Location?: string;\n    Company_Name?: string;\n    Company_Setup_Date?: string;\n    Company_Status?: string;\n    Company_Status_Desc?: string;\n    Paid_In_Capital_Amount?: number;\n    Register_Organization?: string;\n    Register_Organization_Desc?: string;\n    Responsible_Name?: string;\n    Revoke_App_Date?: string;\n    Sus_App_Date?: string;\n    Sus_Beg_Date?: string;\n    Sus_End_Date?: string;\n};\nexport type GcisResponse = GcisRawCompany[];\nexport type GcisCompanyStatus = {\n    type: \"active\";\n} | {\n    type: \"dissolved\";\n} | {\n    type: \"suspended\";\n} | {\n    type: \"unknown\";\n};\nexport type GcisCompany = {\n    capitalAmount: null | number;\n    lastChangeDate: null | string;\n    lastChangeDateRoc: null | string;\n    location: null | string;\n    name: string;\n    paidInCapitalAmount: null | number;\n    registerOrganization: null | string;\n    registryUrl: string;\n    responsibleName: null | string;\n    setupDate: null | string;\n    setupDateRoc: null | string;\n    status: GcisCompanyStatus;\n    statusDescription: null | string;\n    taxId: string;\n};\nexport type GcisSearchResult = {\n    location: null | string;\n    name: string;\n    status: GcisCompanyStatus;\n    taxId: string;\n};\n",
     "./src/gcis/validation.d.ts": "export declare const normalizeTaxId: (input: string) => string;\nexport declare const validateTaxId: (input: string) => boolean;\n",
-    "./src/gleif/client.d.ts": "import { type RegistryClientOptions } from \"../shared/http.js\";\nimport type { GleifCompany } from \"./types.js\";\ntype RequestOptions = RegistryClientOptions & {\n    beforeRequest?: (() => Promise<void>) | undefined;\n    onRateLimit?: ((retryAfterMs: null | number) => Promise<number>) | undefined;\n};\ntype LookupOptions = RequestOptions & {\n    detail?: \"full\" | \"standard\" | undefined;\n};\ntype SearchOptions = RequestOptions & {\n    jurisdiction?: string | undefined;\n    limit?: number | undefined;\n};\nexport declare const lookupGleifCompany: (input: string, options: LookupOptions) => Promise<GleifCompany | null>;\nexport declare const searchGleifCompanies: (input: string, options: SearchOptions) => Promise<GleifCompany[]>;\nexport {};\n",
-    "./src/gleif/errors.d.ts": "import { RegistryUnavailableError, RegistryValidationError } from \"../shared/errors.js\";\nexport declare class GleifValidationError extends RegistryValidationError {\n    constructor(field: \"GLEIF company name\" | \"GLEIF jurisdiction\" | \"LEI\");\n}\nexport declare class GleifUnavailableError extends RegistryUnavailableError {\n    readonly httpStatus: null | number;\n    constructor(httpStatus?: null | number);\n}\n",
-    "./src/gleif/index.d.ts": "export { lookupGleifCompany, searchGleifCompanies } from \"./client.js\";\nexport { GleifUnavailableError, GleifValidationError } from \"./errors.js\";\nexport type { GleifCompany, GleifParent, GleifParents } from \"./types.js\";\nexport { isGleifLei, validateGleifLei } from \"./validation.js\";\n",
-    "./src/gleif/types.d.ts": "type GleifAddress = {\n    city: null | string;\n    country: null | string;\n    line1: null | string;\n    line2: null | string;\n    postalCode: null | string;\n    region: null | string;\n    textAddress: null | string;\n};\nexport type GleifParent = {\n    lei: string;\n    name: string;\n    sourceUrl: string;\n    status: \"ok\";\n} | {\n    reason: string;\n    sourceUrl: string;\n    status: \"not-registered\";\n} | {\n    reason?: string;\n    sourceUrl?: string;\n    status: \"not-covered\";\n} | {\n    sourceUrl: string;\n    status: \"unavailable\";\n};\nexport type GleifParents = {\n    direct: GleifParent;\n    status: GleifParent[\"status\"];\n    ultimate: GleifParent;\n};\nexport type GleifCompany = {\n    address: GleifAddress | null;\n    entityStatus: null | string;\n    jurisdiction: null | string;\n    legalForm: null | string;\n    legalFormCode: null | string;\n    lei: string;\n    name: string;\n    parents?: GleifParents;\n    registrationAuthorityEntityId: null | string;\n    registrationAuthorityId: null | string;\n    registrationStatus: null | string;\n    registryUrl: string;\n};\nexport {};\n",
-    "./src/gleif/validation.d.ts": "export declare const isGleifLei: (value: string) => boolean;\nexport declare const validateGleifLei: (value: string) => boolean;\n",
-    "./src/index.d.ts": "export * as ares from \"./ares/index.js\";\nexport * as brreg from \"./brreg/index.js\";\nexport * as companiesHouse from \"./companies-house/index.js\";\nexport * as denue from \"./denue/index.js\";\nexport * as edgar from \"./edgar/index.js\";\nexport * as gleif from \"./gleif/index.js\";\nexport * as usFdic from \"./us-fdic/index.js\";\nexport * as entityChecks from \"./entity-checks/index.js\";\nexport * as gcis from \"./gcis/index.js\";\nexport * as krs from \"./krs/index.js\";\nexport * as orsr from \"./orsr/index.js\";\nexport * as prh from \"./prh/index.js\";\nexport * as rechercheEntreprises from \"./recherche-entreprises/index.js\";\nexport * as rpo from \"./rpo/index.js\";\nexport * as shared from \"./shared/index.js\";\nexport * as sudreg from \"./sudreg/index.js\";\nexport * as vies from \"./vies/index.js\";\nexport * as zefix from \"./zefix/index.js\";\n",
+    "./src/index.d.ts": "export * as ares from \"./ares/index.js\";\nexport * as brreg from \"./brreg/index.js\";\nexport * as companiesHouse from \"./companies-house/index.js\";\nexport * as denue from \"./denue/index.js\";\nexport * as edgar from \"./edgar/index.js\";\nexport * as entityChecks from \"./entity-checks/index.js\";\nexport * as gcis from \"./gcis/index.js\";\nexport * as krs from \"./krs/index.js\";\nexport * as orsr from \"./orsr/index.js\";\nexport * as prh from \"./prh/index.js\";\nexport * as rechercheEntreprises from \"./recherche-entreprises/index.js\";\nexport * as rpo from \"./rpo/index.js\";\nexport * as shared from \"./shared/index.js\";\nexport * as sudreg from \"./sudreg/index.js\";\nexport * as vies from \"./vies/index.js\";\nexport * as zefix from \"./zefix/index.js\";\n",
     "./src/krs/client.d.ts": "import { type RegistryClientOptions } from \"../shared/http.js\";\nimport { type KrsEntity, type KrsRegisterCode } from \"./types.js\";\nexport type LookupOptions = RegistryClientOptions & {\n    register?: KrsRegisterCode;\n};\nexport declare const lookupByKrsNumber: (krsNumber: string, options: LookupOptions) => Promise<KrsEntity | null>;\n",
     "./src/krs/default-format.d.ts": "import type { RegistryFormatClause } from \"../format-clauses.js\";\nexport declare const KRS_DEFAULT_FORMAT_CLAUSES: readonly RegistryFormatClause[];\nexport declare const KRS_DEFAULT_FORMAT: string;\n",
     "./src/krs/errors.d.ts": "import { RegistryError } from \"../shared/errors.js\";\nexport declare class KrsError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class KrsAPIError extends KrsError {\n    readonly httpStatus: number;\n    readonly upstreamTitle: null | string;\n    readonly upstreamDetail: null | string;\n    constructor({ cause, message, httpStatus, upstreamTitle, upstreamDetail, }: {\n        cause?: unknown;\n        httpStatus: number;\n        message: string;\n        upstreamDetail?: null | string;\n        upstreamTitle?: null | string;\n    });\n}\nexport declare class KrsValidationError extends KrsError {\n    constructor(message: string);\n}\nexport declare class KrsRequestError extends KrsError {\n    readonly url: string;\n    constructor(url: string, message: string, options?: ErrorOptions);\n}\n",
@@ -3120,10 +3013,6 @@
     "./src/sudreg/parse.d.ts": "import type { SudregAddress, SudregCompany, SudregWarning } from \"./types.js\";\nexport declare const parseAddress: (text: string) => {\n    address: SudregAddress | null;\n    warnings: SudregWarning[];\n};\nexport declare const parseCompanyPage: (html: string, requestedMbs: string) => SudregCompany | null;\n",
     "./src/sudreg/types.d.ts": "export type SudregAddress = {\n    houseNumber: null | string;\n    municipality: null | string;\n    municipalityPart: null | string;\n    orientationLetter: null | string;\n    orientationNumber: null | string;\n    street: null | string;\n    textAddress: string;\n};\nexport type SudregWarning = {\n    type: \"unexpected-address-format\";\n};\nexport type SudregCompany = {\n    address: SudregAddress | null;\n    legalForm: null | string;\n    mbs: string;\n    name: string;\n    registryUrl: string;\n    shareCapital: null | string;\n    warnings: SudregWarning[];\n};\n",
     "./src/sudreg/validation.d.ts": "export declare const normalizeMbs: (input: string) => string;\nexport declare const validateMbs: (input: string) => boolean;\n",
-    "./src/us-fdic/client.d.ts": "import { type RegistryClientOptions } from \"../shared/http.js\";\nimport type { FdicInstitution } from \"./types.js\";\ntype FdicClientOptions = RegistryClientOptions & {\n    beforeRequest?: (() => Promise<void>) | undefined;\n    onRateLimit?: ((retryAfterMs: null | number) => Promise<number>) | undefined;\n};\ntype FdicLookupOptions = FdicClientOptions & {\n    detail?: \"full\" | \"standard\" | undefined;\n};\ntype FdicSearchOptions = FdicClientOptions & {\n    limit?: number | undefined;\n    location?: string | undefined;\n};\nexport declare const isFdicCertificate: (input: string) => boolean;\nexport declare const normalizeFdicCertificate: (input: string) => null | string;\nexport declare const lookupFdicInstitution: (input: string, options: FdicLookupOptions) => Promise<FdicInstitution | null>;\nexport declare const searchFdicInstitutions: (name: string, options: FdicSearchOptions) => Promise<FdicInstitution[]>;\nexport {};\n",
-    "./src/us-fdic/errors.d.ts": "import { RegistryError, RegistryUnavailableError } from \"../shared/errors.js\";\nexport declare class FdicValidationError extends RegistryError {\n    constructor(message: string);\n}\nexport declare class FdicUnavailableError extends RegistryUnavailableError {\n    constructor(message: string);\n}\n",
-    "./src/us-fdic/index.d.ts": "export { isFdicCertificate, lookupFdicInstitution, normalizeFdicCertificate, searchFdicInstitutions, } from \"./client.js\";\nexport { FdicUnavailableError, FdicValidationError } from \"./errors.js\";\nexport type { FdicInstitution } from \"./types.js\";\n",
-    "./src/us-fdic/types.d.ts": "export type FdicHistoryEvent = {\n    acquiringCertificate: null | string;\n    certificate: null | string;\n    changeCode: number;\n    description: null | string;\n    effectiveDate: null | string;\n    outgoingCertificate: null | string;\n    transactionNumber: string;\n};\nexport type FdicHistory = {\n    events: FdicHistoryEvent[];\n    status: \"ok\";\n    total: number;\n} | {\n    status: \"not-registered\";\n} | {\n    status: \"unavailable\";\n};\nexport type FdicInstitution = {\n    address: null | {\n        city: null | string;\n        country: string;\n        line1: null | string;\n        line2: null;\n        postalCode: null | string;\n        region: null | string;\n        textAddress: null | string;\n    };\n    certificate: string;\n    history?: FdicHistory;\n    legalForm: null;\n    name: string;\n    registryUrl: string;\n    regulator?: {\n        code: string;\n        status: \"ok\";\n    } | {\n        status: \"not-covered\";\n    } | {\n        status: \"unavailable\";\n    };\n    status: \"active\" | \"inactive\" | \"unknown\";\n};\n",
     "./src/vies/client.d.ts": "import type { RegistryClientOptions } from \"../shared/http.js\";\nimport type { ViesValidation } from \"./types.js\";\nimport { normalizeVatNumber, validateVatFormat } from \"./validation.js\";\nexport declare const validateVat: (input: string, options: RegistryClientOptions) => Promise<ViesValidation>;\nexport { normalizeVatNumber, validateVatFormat };\n",
     "./src/vies/errors.d.ts": "import { RegistryError } from \"../shared/errors.js\";\nexport declare class ViesError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class ViesAPIError extends ViesError {\n    readonly httpStatus: number;\n    readonly upstreamUserError: null | string;\n    constructor({ cause, message, httpStatus, upstreamUserError, }: {\n        cause?: unknown;\n        httpStatus: number;\n        message: string;\n        upstreamUserError?: null | string;\n    });\n}\nexport declare class ViesValidationError extends ViesError {\n    constructor(message: string);\n}\nexport declare class ViesRequestError extends ViesError {\n    readonly url: string;\n    constructor(url: string, message: string, options?: ErrorOptions);\n}\n",
     "./src/vies/index.d.ts": "export { normalizeVatNumber, validateVat, validateVatFormat, } from \"./client.js\";\nexport { ViesAPIError, ViesError, ViesRequestError, ViesValidationError, } from \"./errors.js\";\nexport { parseValidation } from \"./parse.js\";\nexport type { ViesApproximate, ViesRawResponse, ViesUserError, ViesValidation, ViesValidationStatus, ViesVatNumber, } from \"./types.js\";\nexport { isKnownVatCountry, isViesParticipant, knownVatCountries, parseVatNumber, VAT_FORMAT_RULES, } from \"./validation.js\";\nexport type { ParsedVatNumber, VatFormatRule } from \"./validation.js\";\n",

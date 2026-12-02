@@ -14,7 +14,7 @@ export type GleifParent =
   | { status: "not-covered"; reason?: string; sourceUrl?: string }
   | { status: "unavailable"; sourceUrl: string };
 
-export type GleifParents = {
+type GleifParents = {
   status: GleifParent["status"];
   direct: GleifParent;
   ultimate: GleifParent;

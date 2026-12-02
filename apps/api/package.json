@@ -143,6 +143,7 @@
     "@stll/boe": "workspace:*",
     "@stll/brand": "workspace:*",
     "@stll/business-registries": "workspace:*",
+    "@stll/registry-protocols": "workspace:*",
     "@stll/calculations": "workspace:*",
     "@stll/case-law-adapters": "workspace:*",
     "@stll/case-law-ingestion-core": "workspace:*",

@@ -33,8 +33,9 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // list_invoices filters by document type (122 characters).
 // read_case_law_decision says a paragraph is cited by its #par=N link, the
 // court's own number, never by position (70).
+// GLEIF and FDIC lookup and search options add 710 characters.
 // These measured limits include that shape; lower them as tools shrink.
-const TOTAL_CONNECT_CHAR_BUDGET = 147_196;
+const TOTAL_CONNECT_CHAR_BUDGET = 147_906;
 const PER_TOOL_CONNECT_CHAR_CAP = 8179;
 
 describe("MCP connect-time tool budget", () => {
