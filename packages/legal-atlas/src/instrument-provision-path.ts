@@ -575,6 +575,32 @@ const prefixRange =
 const RELATIVE_CLAUSE_PROSE =
   /^(?:which|ktorej|ktorom|ktorých|které|kterém|kterých|níž|němž|której|którym|których|lequel|laquelle|lesquels|lesquelles|cui|quale|quali|der|dem|denen|deren|amely(?:ben|nek|et|ekben|eknek)?)[\t\p{Zs}]{1,16}\p{L}/iu;
 
+const PROSE_INTRODUCERS = new Set([
+  "the",
+  "a",
+  "an",
+  "az",
+  "la",
+  "le",
+  "les",
+  "il",
+  "lo",
+  "gli",
+  "un",
+  "une",
+  "una",
+  "im",
+  "am",
+  "nel",
+  "nella",
+  "do",
+  "z",
+  "na",
+  "under",
+]);
+
+// Values and unclassified preceding tokens keep the veto. Only a closed
+// prose introducer proves that the following level noun has no prior value.
 const hasPrecedingValue = (leading: string): boolean => {
   const match = /(\S{1,64})[\t\p{Zs}]{1,16}$/u.exec(leading.slice(-96));
   const token = match?.[1];
@@ -591,9 +617,18 @@ const hasPrecedingValue = (leading: string): boolean => {
   ) {
     return true;
   }
-  // Ordinary words and classified clause punctuation are not designators.
-  // Digits, explicit wrappers and opaque punctuation remain unread values.
-  return !/^\p{L}{1,63}[,;:.!?]{0,16}$/u.test(token);
+  const word = token.replace(/[,;:.!?]{1,16}$/u, "");
+  if (word !== word.toLowerCase() || !/^\p{L}{1,63}$/u.test(word)) {
+    return true;
+  }
+  if (PROSE_INTRODUCERS.has(word)) {
+    return false;
+  }
+  const spaced = `${word} `;
+  return (
+    RELATION.exec(spaced)?.[0] !== spaced &&
+    CONJUNCTION.exec(spaced)?.[0] !== spaced
+  );
 };
 
 // A value-free noun followed by a separator and an explicit relative clause
@@ -690,7 +725,14 @@ const pathPrefixConnectorEnd = new RegExp(
   "iu",
 );
 
-export const hasUnreadInstrumentPathPrefix = (leading: string): boolean => {
+export const hasUnreadInstrumentPathPrefix = (
+  leading: string,
+  context: string = leading,
+): boolean => {
+  if (!context.endsWith(leading)) {
+    return true;
+  }
+  const contextOffset = context.length - leading.length;
   const labelEnds = new Set(
     [...leading.matchAll(UNIT_START)].map(
       (match) => match.index + match[0].length,
@@ -718,12 +760,18 @@ export const hasUnreadInstrumentPathPrefix = (leading: string): boolean => {
     unit !== null &&
     unadmittedContainer.has(unit.unit) &&
     pathPrefixConnectorEnd.test(scope) &&
-    !missingValueClauseProse(unit.rest, leading.slice(0, boundary + unitStart))
+    !missingValueClauseProse(
+      unit.rest,
+      context.slice(0, contextOffset + boundary + unitStart),
+    )
   ) {
     return true;
   }
   return instrumentPathStarts(scope).some((start) =>
-    unreadPathPrefixAt(scope.slice(start), leading.slice(0, boundary + start)),
+    unreadPathPrefixAt(
+      scope.slice(start),
+      context.slice(0, contextOffset + boundary + start),
+    ),
   );
 };
 
