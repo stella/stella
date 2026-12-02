@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
@@ -11,6 +13,7 @@ import {
   customerCompletionDeps,
   type CustomerTextDeps,
   generateCustomerText,
+  ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
@@ -206,14 +209,10 @@ export const createPolishTimeEntryNarrative = (
         );
       }
 
-      const { execution } = generation;
       return Result.ok({
         narrative: polished,
-        ranOn:
-          execution.target === "desktop"
-            ? { target: "desktop" as const, harness: execution.harness }
-            : { target: "cloud" as const },
-      });
+        ranOn: ranOnOf(generation.execution),
+      } satisfies OwnedResult<{ narrative: string }>);
     },
   );
 

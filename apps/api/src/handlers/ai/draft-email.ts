@@ -5,6 +5,7 @@ import type { OutlookAIDraftResponse } from "@stll/api-contract/outlook-ai";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -17,6 +18,7 @@ import {
   buildEmailDraftMessage,
   EMAIL_DRAFT_SYSTEM_PROMPT,
   EMAIL_GENERATION_TASK,
+  type EmailCompletionDeps,
   generateEmailText,
 } from "./email-generation";
 import { draftEmailBodySchema } from "./schema";
@@ -44,68 +46,73 @@ const config = {
  * A plain-text reply body for the email in the request, written to the
  * user's reply instruction. Persists nothing; the add-in inserts the draft.
  */
-const draftEmail = createSafeRootHandler(
-  config,
-  async function* ({
-    actionSignal,
-    body,
-    managedAIResidency,
-    modelAdmission,
-    orgAIConfig,
-    orgAIConfigStatus,
-    promptCachingEnabled,
-    request,
-    safeDb,
-    session,
-    user,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
+export const createDraftEmail = (completionDeps?: EmailCompletionDeps) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      actionSignal,
+      body,
+      managedAIResidency,
+      modelAdmission,
+      orgAIConfig,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+      request,
+      safeDb,
+      session,
+      user,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
 
-    const organizationId = session.activeOrganizationId;
-    const admission = configuredModelAdmission({ modelAdmission });
-    const draft = yield* Result.await(
-      generateEmailText({
-        request: {
-          system: EMAIL_DRAFT_SYSTEM_PROMPT,
-          message: buildEmailDraftMessage(body),
-          maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
-          failureMessage: "Could not draft the email. Please try again.",
-        },
-        admission,
-        organizationId,
-        userId: user.id,
-        orgAIConfig,
-        managedAIResidency,
-        caching: resolveCaching({
-          promptCachingEnabled,
-          task: EMAIL_GENERATION_TASK,
-          scopeKey: null,
-        }),
-        analytics: createTanStackAIAnalyticsCallbacks({
-          dataClass: "customer",
-          usageMetering: {
-            actionType: "chat",
-            organizationId,
-            safeDb,
-            serviceTier: "standard",
-            userId: user.id,
-            workspaceId: null,
+      const organizationId = session.activeOrganizationId;
+      const admission = configuredModelAdmission({ modelAdmission });
+      const { text: draft, ranOn } = yield* Result.await(
+        generateEmailText({
+          completion: (completionDeps ?? customerCompletionDeps)(safeDb),
+          request: {
+            system: EMAIL_DRAFT_SYSTEM_PROMPT,
+            message: buildEmailDraftMessage(body),
+            maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
+            failureMessage: "Could not draft the email. Please try again.",
           },
-          feature: "email.draft_reply",
-          modelTask: EMAIL_GENERATION_TASK,
+          admission,
+          organizationId,
+          userId: user.id,
           orgAIConfig,
-          modelTier: admission.modelTier,
-          properties: { organization_id: organizationId },
-          traceId: Bun.randomUUIDv7(),
+          managedAIResidency,
+          caching: resolveCaching({
+            promptCachingEnabled,
+            task: EMAIL_GENERATION_TASK,
+            scopeKey: null,
+          }),
+          analytics: createTanStackAIAnalyticsCallbacks({
+            dataClass: "customer",
+            usageMetering: {
+              actionType: "chat",
+              organizationId,
+              safeDb,
+              serviceTier: "standard",
+              userId: user.id,
+              workspaceId: null,
+            },
+            feature: "email.draft_reply",
+            modelTask: EMAIL_GENERATION_TASK,
+            orgAIConfig,
+            modelTier: admission.modelTier,
+            properties: { organization_id: organizationId },
+            traceId: Bun.randomUUIDv7(),
+          }),
+          abortSignal: actionSignal ?? request.signal,
         }),
-        abortSignal: actionSignal ?? request.signal,
-      }),
-    );
+      );
 
-    return Result.ok({ draft } satisfies OutlookAIDraftResponse);
-  },
-);
+      return Result.ok({
+        draft,
+        ranOn,
+      } satisfies OutlookAIDraftResponse);
+    },
+  );
 
-export default draftEmail;
+export default createDraftEmail();
