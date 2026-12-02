@@ -150,6 +150,7 @@ import { classifyFailure } from "@stll/errors";
 
 import { captureError } from "@/api/lib/analytics/capture";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { reserveAresRzpRequest } from "@/api/lib/business-registries/ares-rzp-budget";
 import { normalizeRegisteredCompanyName } from "@/api/lib/business-registries/company-name";
 import {
   lookupNbsLicences,
@@ -291,7 +292,7 @@ export type RegistryLookupResponse =
 
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
-  "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard.";
+  "Full adds available history, filings and linked people, KRS representation, NBS licences for RPO IČO, or trade licences (RŽP) for ARES. Default: standard.";
 
 const RPO_REGISTRY_GUIDANCE = "Use rpo for ordinary Slovak company lookups.";
 const ORSR_REGISTRY_GUIDANCE =
@@ -503,10 +504,6 @@ const aresCompanyToHit = (company: AresCompany): BusinessRegistryHit => ({
   legalForm: company.legalForm,
   address: aresAddressToHit(company.address),
   registryUrl: company.registryUrl,
-  // Carry the VR-enriched payload (court file, statutory bodies,
-  // acting clause, NACE, …) so chat callers can answer questions the
-  // baseline shape cannot — the legacy `ares_lookup_company` tool
-  // exposed these directly and the dispatch path must not regress.
   details: { registry: "ares", company },
 });
 
@@ -570,6 +567,25 @@ const ARES_HANDLER: RegistryHandler<"ares"> = {
   lookup: async (input, options) => {
     const company = await lookupByIco(input, {
       observer: options.observer,
+      ...(options.detail === "full"
+        ? {
+            rzp: {
+              reserveRequest: reserveAresRzpRequest,
+              onError: (httpStatus) =>
+                captureError(
+                  new AresAPIError({
+                    message: "ARES trade-register enrichment unavailable",
+                    httpStatus: httpStatus ?? 0,
+                  }),
+                  handlerErrorContext("businessregistries.company", {
+                    operation: "rzp-enrichment",
+                    registry: "ares",
+                    source: "business-registry",
+                  }),
+                ),
+            },
+          }
+        : {}),
       onVrError: (error) =>
         captureError(
           error,

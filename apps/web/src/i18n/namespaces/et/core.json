@@ -748,7 +748,10 @@
     "registryCredentialUserAgent": "SEC-i kontaktandmed",
     "registryCredentialUserAgentHint": "Sisestage organisatsiooni nimi ja kontaktmeil. Andmed salvestatakse turvaliselt kõigile teie organisatsioonis.",
     "registryDetails": {
-      "enrichmentUnavailable": "Äriregistri andmed pole ajutiselt saadaval"
+      "enrichmentUnavailable": "Äriregistri andmed pole ajutiselt saadaval",
+      "tradeLicence": "Tegevusluba",
+      "tradeLicencesAbsent": "ARESi andmetes pole ühtegi tegevusluba.",
+      "tradeRegisterUnavailable": "Tegevuslubade registri andmed pole ajutiselt kättesaadavad."
     },
     "registryKrsHint": "KRS otsib registrinumbri, mitte ettevõtte nime järgi. Sisestage 10-kohaline KRS-number koos algusnullidega (nt 0000006865).",
     "registryNameSearchNotFound": "Ükski kontrollitud ettevõte ei vastanud sellele nimele. Järgmised kandidaadid lükati tagasi:",

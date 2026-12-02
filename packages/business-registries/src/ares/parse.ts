@@ -69,6 +69,7 @@ export const parseResRecord = (record: AresResRecord): AresCompany => ({
   shareCapital: null,
   statutoryBodies: [],
   actingClause: null,
+  rzp: { status: "not_requested" },
   vrEnrichmentStatus: "not_requested",
 });
 

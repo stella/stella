@@ -748,7 +748,10 @@
     "registryCredentialUserAgent": "Kontaktinformācija SEC vajadzībām",
     "registryCredentialUserAgentHint": "Ievadiet organizācijas nosaukumu un saziņas e-pasta adresi. Dati tiks droši saglabāti visiem jūsu organizācijā.",
     "registryDetails": {
-      "enrichmentUnavailable": "Uzņēmumu reģistra informācija īslaicīgi nav pieejama"
+      "enrichmentUnavailable": "Uzņēmumu reģistra informācija īslaicīgi nav pieejama",
+      "tradeLicence": "Darbības atļauja",
+      "tradeLicencesAbsent": "ARES nav norādīta neviena darbības atļauja.",
+      "tradeRegisterUnavailable": "Darbības atļauju reģistra dati pašlaik nav pieejami."
     },
     "registryKrsHint": "KRS meklē pēc reģistrācijas numura, nevis uzņēmuma nosaukuma. Ievadiet 10 ciparu KRS numuru, ieskaitot sākuma nulles (piem., 0000006865).",
     "registryNameSearchNotFound": "Neviens pārbaudīts uzņēmums neatbilda šim nosaukumam. Tika noraidīti šādi kandidāti:",

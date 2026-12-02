@@ -1,4 +1,8 @@
-export { lookupByIco, searchByName } from "./client.js";
+export {
+  lookupByIco,
+  RZP_REQUEST_RESERVATION,
+  searchByName,
+} from "./client.js";
 export { getAresCourtName } from "./court-names.js";
 export type { LookupOptions, SearchOptions } from "./client.js";
 export {
@@ -32,4 +36,9 @@ export type {
   AresVrResponse,
   AresVrStatutoryBody,
 } from "./types.js";
+export {
+  activeAresLicenceSubjects,
+  type AresTradeLicence,
+  RZP_LICENCE_STATUS,
+} from "./rzp.js";
 export { normalizeIco, validateIco } from "./validation.js";

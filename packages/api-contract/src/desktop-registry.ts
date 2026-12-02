@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 import type {
@@ -52,6 +54,15 @@ export type DesktopRegistryConfig = {
   defaultRegistryId: BusinessRegistrySlug | null;
 };
 
+export const desktopTradeRegisterPreviewSchema = v.variant("status", [
+  v.object({
+    status: v.literal("complete"),
+    activeLicences: v.array(v.string()),
+  }),
+  v.object({ status: v.literal("not_found") }),
+  v.object({ status: v.literal("unavailable") }),
+]);
+
 export type DesktopRegistrySearchResult = {
   id: string;
   name: string;
@@ -60,6 +71,8 @@ export type DesktopRegistrySearchResult = {
   /** Rendered output with its `**bold**` / `*italic*` markers intact.
    *  Absent only when a newer desktop is connected to an older API. */
   rendered?: string;
+  tradeRegister?:
+    v.InferOutput<typeof desktopTradeRegisterPreviewSchema> | undefined;
 };
 
 /** Whose default `defaultFormatId` is; `null` when there is none to own. */

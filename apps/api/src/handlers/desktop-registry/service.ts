@@ -11,6 +11,7 @@ import type {
   DesktopRegistrySearchResponse,
   DesktopRegistrySearchResult,
 } from "@stll/api-contract/desktop-registry";
+import { activeAresLicenceSubjects } from "@stll/business-registries/ares";
 import { BUSINESS_REGISTRY_FORMAT_CAPABILITIES } from "@stll/business-registries/default-formats";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { classifyFailure } from "@stll/errors";
@@ -232,6 +233,7 @@ export const searchDesktopRegistry = async (
     handler: configured.value,
     query,
     limit: SEARCH_LIMIT,
+    detail: registry === "ares" ? "full" : undefined,
   });
   if (lookup instanceof HandlerError) {
     return Result.err(lookup);
@@ -256,6 +258,17 @@ export const searchDesktopRegistry = async (
       0,
       DESKTOP_REGISTRY_RENDERED_TEXT_MAX_LENGTH,
     );
+    const rzp =
+      hit.details?.registry === "ares" ? hit.details.company.rzp : undefined;
+    let tradeRegister: DesktopRegistrySearchResult["tradeRegister"];
+    if (rzp?.status === "complete") {
+      tradeRegister = {
+        status: rzp.status,
+        activeLicences: activeAresLicenceSubjects(rzp.licences),
+      };
+    } else if (rzp?.status === "not_found" || rzp?.status === "unavailable") {
+      tradeRegister = { status: rzp.status };
+    }
     return {
       id: hit.id,
       name: hit.name,
@@ -264,6 +277,7 @@ export const searchDesktopRegistry = async (
         DESKTOP_REGISTRY_RENDERED_TEXT_MAX_LENGTH,
       ),
       rendered,
+      ...(tradeRegister && { tradeRegister }),
     };
   };
   if (lookup.type === "lookup") {
@@ -288,6 +302,7 @@ export const searchDesktopRegistry = async (
           permit: grantThirdPartyOutboundPermit(),
           handler: configured.value,
           query: hit.id,
+          detail: registry === "ares" ? "full" : undefined,
         });
         if (detail instanceof HandlerError) {
           return Result.err(detail);
@@ -453,6 +468,7 @@ export const formatDesktopRegistry = async (
     permit: grantThirdPartyOutboundPermit(),
     handler: configured.value,
     query: id,
+    detail: registry === "ares" ? "full" : undefined,
   });
   if (lookup instanceof HandlerError) {
     return Result.err(lookup);

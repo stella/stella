@@ -1,0 +1,50 @@
+import { Result } from "better-result";
+
+import { RZP_REQUEST_RESERVATION } from "@stll/business-registries/ares";
+
+import { captureError } from "@/api/lib/analytics/capture";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { InMemoryRateLimitContext } from "@/api/lib/rate-limit/rate-limit";
+import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
+import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
+
+const MINUTE_MS = 60_000;
+// ARES allows 500 requests per minute across all its services. Allocate
+// 100 to the optional endpoint, leaving capacity for base lookups and search.
+const RZP_REQUESTS_PER_MINUTE = 100;
+const RZP_QUOTA_KEY = "business-registry:ares:rzp";
+let counter: InMemoryRateLimitContext | RedisRateLimitContext | undefined;
+const getCounter = () =>
+  (counter ??= isLocalDevOpen()
+    ? new InMemoryRateLimitContext()
+    : new RedisRateLimitContext({ failurePolicy: "fail_closed" }));
+
+type RzpRateLimitCounter = Pick<
+  InMemoryRateLimitContext | RedisRateLimitContext,
+  "increment"
+>;
+
+export const reserveAresRzpRequest = async (
+  rateLimit?: RzpRateLimitCounter,
+) => {
+  if (rateLimit === undefined && isLocalDevOpen() && isLocalTestRun()) {
+    return RZP_REQUEST_RESERVATION.RESERVED;
+  }
+  const reservation = await Result.tryPromise(async () =>
+    (rateLimit ?? getCounter()).increment(RZP_QUOTA_KEY, MINUTE_MS),
+  );
+  if (reservation.isErr()) {
+    captureError(
+      reservation.error,
+      handlerErrorContext("businessregistries.company", {
+        operation: "rzp-budget",
+        registry: "ares",
+        source: "business-registry",
+      }),
+    );
+    return RZP_REQUEST_RESERVATION.BUDGET_UNAVAILABLE;
+  }
+  return reservation.value.count <= RZP_REQUESTS_PER_MINUTE
+    ? RZP_REQUEST_RESERVATION.RESERVED
+    : RZP_REQUEST_RESERVATION.LIMIT_REACHED;
+};

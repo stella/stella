@@ -2833,6 +2833,7 @@ const MATTER_TOOL_DEFINITIONS = [
     description:
       "Look up a company in a public business register. Returned IDs identify register records. " +
       "Full KRS records include representation, filing mentions and recent history. " +
+      "ARES includes statutory bodies (VR) when available; full detail adds trade licences (RŽP). " +
       "Use save_contact before read_contact.",
     inputSchema: lookupBusinessRegistryArgsSchema,
     access: "read",

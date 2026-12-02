@@ -1,3 +1,5 @@
+import { Temporal } from "temporal-polyfill/full";
+
 import { encodeRegistryComponent } from "../shared/encode-registry-component.js";
 import {
   hasOptionalNullableString,
@@ -18,6 +20,11 @@ import {
   AresValidationError,
 } from "./errors.js";
 import { enrichWithVr, parseResRecord, parseSearchEntry } from "./parse.js";
+import {
+  type AresRzpEnrichment,
+  isRzpResponse,
+  parseRzpResponse,
+} from "./rzp.js";
 import type {
   AresCompany,
   AresErrorResponse,
@@ -31,6 +38,8 @@ import { normalizeIco, validateIco } from "./validation.js";
 const BASE = "https://ares.gov.cz/ekonomicke-subjekty-v-be/rest";
 
 const RES_URL = `${BASE}/ekonomicke-subjekty-res`;
+const RZP_REQUEST_TIMEOUT_MS = 4000;
+const RZP_URL = `${BASE}/ekonomicke-subjekty-rzp`;
 const VR_URL = `${BASE}/ekonomicke-subjekty-vr`;
 const SEARCH_URL = `${BASE}/ekonomicke-subjekty/vyhledat`;
 
@@ -279,11 +288,13 @@ const readAresJson = async <T>(
 type AresGetOptions<T> = RegistryClientOptions & {
   url: string;
   isExpectedShape: (value: unknown) => value is T;
+  timeoutMs?: number;
 };
 
 const aresGet = async <T>({
   url,
   isExpectedShape,
+  timeoutMs,
   signal,
   observer,
 }: AresGetOptions<T>): Promise<T | null> => {
@@ -291,6 +302,7 @@ const aresGet = async <T>({
     url,
     observer,
     init: { headers: { Accept: "application/json" } },
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
     signal,
     wrapRequestError: (cause) =>
       new AresRequestError(url, "ARES request failed", { cause }),
@@ -360,6 +372,15 @@ const aresPost = async <T>({
 // Public API
 // ---------------------------------------------------------------------------
 
+export const RZP_REQUEST_RESERVATION = {
+  RESERVED: "reserved",
+  LIMIT_REACHED: "limit_reached",
+  BUDGET_UNAVAILABLE: "budget_unavailable",
+} as const;
+
+type RzpRequestReservation =
+  (typeof RZP_REQUEST_RESERVATION)[keyof typeof RZP_REQUEST_RESERVATION];
+
 export type LookupOptions = RegistryClientOptions & {
   /**
    * Whether to fetch VR (commercial register) data for enrichment.
@@ -369,6 +390,55 @@ export type LookupOptions = RegistryClientOptions & {
   includeVr?: boolean;
   /** Observe a recoverable failure of the optional VR enrichment request. */
   onVrError?: (error: AresAPIError | AresRequestError) => void;
+  /** Opt into trade-register enrichment with the caller's outbound budget. */
+  rzp?: {
+    reserveRequest: () => Promise<RzpRequestReservation>;
+    onError?: (httpStatus: number | null) => void;
+  };
+};
+
+type RzpLookupOptions = {
+  ico: string;
+  budget: NonNullable<LookupOptions["rzp"]>;
+  observer: LookupOptions["observer"];
+  signal: AbortSignal;
+};
+
+const lookupRzp = async ({
+  ico,
+  budget,
+  observer,
+  signal,
+}: RzpLookupOptions): Promise<AresRzpEnrichment> => {
+  signal.throwIfAborted();
+  if ((await budget.reserveRequest()) !== RZP_REQUEST_RESERVATION.RESERVED) {
+    return { status: "unavailable" };
+  }
+  try {
+    const response = await aresGet({
+      url: `${RZP_URL}/${encodeRegistryComponent(ico)}`,
+      isExpectedShape: isRzpResponse,
+      timeoutMs: RZP_REQUEST_TIMEOUT_MS,
+      signal,
+      observer,
+    });
+    if (response && response.icoId !== ico) {
+      budget.onError?.(null);
+      return { status: "unavailable" };
+    }
+    return parseRzpResponse(
+      response,
+      Temporal.Now.plainDateISO("Europe/Prague").toString(),
+    );
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof AresAPIError || error instanceof AresRequestError) {
+      // Upstream errors can echo response content. Report only the status.
+      budget.onError?.(error instanceof AresAPIError ? error.httpStatus : null);
+      return { status: "unavailable" };
+    }
+    throw error;
+  }
 };
 
 /**
@@ -393,10 +463,10 @@ export const lookupByIco = async (
   }
 
   const includeVr = options.includeVr ?? true;
-  const optionalVrController = new AbortController();
-  const optionalVrSignal = options.signal
-    ? AbortSignal.any([options.signal, optionalVrController.signal])
-    : optionalVrController.signal;
+  const enrichmentController = new AbortController();
+  const enrichmentSignal = options.signal
+    ? AbortSignal.any([options.signal, enrichmentController.signal])
+    : enrichmentController.signal;
 
   // Fetch RES (always) and VR (optionally, in parallel)
   const resPromise = aresGet({
@@ -409,7 +479,7 @@ export const lookupByIco = async (
     ? aresGet({
         url: `${VR_URL}/${encodeRegistryComponent(normalized)}`,
         isExpectedShape: isAresVrResponse,
-        signal: optionalVrSignal,
+        signal: enrichmentSignal,
         observer: options.observer,
       })
     : null;
@@ -432,38 +502,45 @@ export const lookupByIco = async (
       return null;
     }
 
-    const company = parseResRecord(primaryRecord);
-
-    if (!includeVr) {
-      return company;
-    }
-
-    const vrResult = await vrResultPromise;
-    if (vrResult.status === "rejected") {
-      // Cancellation remains caller control flow even when it arrives after
-      // VR headers and is wrapped while decoding the response body.
-      options.signal?.throwIfAborted();
-      if (
-        vrResult.reason instanceof AresAPIError ||
-        vrResult.reason instanceof AresRequestError
-      ) {
-        options.onVrError?.(vrResult.reason);
-        return { ...company, vrEnrichmentStatus: "unavailable" };
-      }
-      throw vrResult.reason;
-    }
-
-    if (!vrResult.value) {
-      return { ...company, vrEnrichmentStatus: "not_found" };
-    }
-
-    return enrichWithVr(company, vrResult.value);
+    const resCompany = parseResRecord(primaryRecord);
+    const [company, rzp] = await Promise.all([
+      vrResultPromise.then((vrResult) => {
+        if (!includeVr) {
+          return resCompany;
+        }
+        if (vrResult.status === "rejected") {
+          options.signal?.throwIfAborted();
+          if (
+            vrResult.reason instanceof AresAPIError ||
+            vrResult.reason instanceof AresRequestError
+          ) {
+            options.onVrError?.(vrResult.reason);
+            return {
+              ...resCompany,
+              vrEnrichmentStatus: "unavailable",
+            } as const;
+          }
+          throw vrResult.reason;
+        }
+        if (!vrResult.value) {
+          return { ...resCompany, vrEnrichmentStatus: "not_found" } as const;
+        }
+        return enrichWithVr(resCompany, vrResult.value);
+      }),
+      options.rzp
+        ? lookupRzp({
+            ico: normalized,
+            budget: options.rzp,
+            observer: options.observer,
+            signal: enrichmentSignal,
+          })
+        : resCompany.rzp,
+    ]);
+    options.signal?.throwIfAborted();
+    return { ...company, rzp };
   } finally {
-    // RES is authoritative. If it fails or has no usable record, stop the
-    // optional parallel enrichment request instead of leaving it in flight
-    // until the registry timeout. Aborting an already-settled VR request is a
-    // harmless no-op on the successful path.
-    optionalVrController.abort();
+    // Stop parallel enrichment if the required RES lookup fails.
+    enrichmentController.abort();
   }
 };
 

@@ -2,7 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { lookupByIco, searchByName } from "./client.js";
+import recordedRzp from "./__fixtures__/rzp-45274649.redacted.json";
+import {
+  lookupByIco,
+  RZP_REQUEST_RESERVATION,
+  searchByName,
+} from "./client.js";
 import { AresRequestError, AresValidationError } from "./errors.js";
 
 type SearchRequestCapture = {
@@ -407,4 +412,149 @@ describe("searchByName limit clamping", () => {
     expect(ctx.captured.signal?.aborted).toBe(true);
     await search;
   });
+});
+
+describe("lookupByIco optional RŽP enrichment", () => {
+  const originalFetch = globalThis.fetch;
+  const ico = recordedRzp.icoId;
+  const res = {
+    icoId: ico,
+    zaznamy: [{ ico, obchodniJmeno: "ČEZ, a. s.", primarniZaznam: true }],
+  };
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  test.each([
+    {
+      label: "registered",
+      upstream: recordedRzp,
+      httpStatus: 200,
+      status: "complete",
+      reported: [],
+    },
+    {
+      label: "missing",
+      upstream: { kod: "NENALEZENO", subKod: "VYSTUP_SUBJEKT_NENALEZEN" },
+      httpStatus: 404,
+      status: "not_found",
+      reported: [],
+    },
+    {
+      label: "upstream outage",
+      upstream: { popis: "Contains upstream text" },
+      httpStatus: 503,
+      status: "unavailable",
+      reported: [503],
+    },
+    {
+      label: "unexpected shape",
+      upstream: {
+        icoId: ico,
+        zaznamy: [{ primarniZaznam: true, zivnosti: "unexpected" }],
+      },
+      httpStatus: 200,
+      status: "unavailable",
+      reported: [200],
+    },
+    {
+      label: "mismatched entity",
+      upstream: { ...recordedRzp, icoId: "27082440" },
+      httpStatus: 200,
+      status: "unavailable",
+      reported: [null],
+    },
+  ])(
+    "returns RES with the RŽP outcome for $label",
+    async ({ upstream, httpStatus, status, reported }) => {
+      globalThis.fetch = Object.assign(
+        async (input: Parameters<typeof fetch>[0]) => {
+          const path = new URL(input instanceof Request ? input.url : input)
+            .pathname;
+          if (path.endsWith(`/ekonomicke-subjekty-rzp/${ico}`)) {
+            return Response.json(upstream, { status: httpStatus });
+          }
+          if (path.endsWith(`/ekonomicke-subjekty-res/${ico}`)) {
+            return Response.json(res);
+          }
+          throw new TypeError("Unexpected registry request");
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+
+      const errors: (number | null)[] = [];
+      const result = await lookupByIco(ico, {
+        observer: "unobserved",
+        includeVr: false,
+        rzp: {
+          reserveRequest: async () => RZP_REQUEST_RESERVATION.RESERVED,
+          onError: (statusCode) => errors.push(statusCode),
+        },
+      });
+
+      expect(result).toMatchObject({
+        ico,
+        name: "ČEZ, a. s.",
+        vrEnrichmentStatus: "not_requested",
+        rzp: { status },
+      });
+      expect(errors).toEqual([...reported]);
+      if (result?.rzp.status === "complete") {
+        expect(result.rzp.licences.map(({ subject }) => subject)).toEqual([
+          "Výroba, obchod a služby neuvedené v přílohách 1 až 3 živnostenského zákona",
+          "Obráběčství",
+          "Masérské služby",
+        ]);
+      }
+    },
+  );
+
+  test.each([
+    RZP_REQUEST_RESERVATION.LIMIT_REACHED,
+    RZP_REQUEST_RESERVATION.BUDGET_UNAVAILABLE,
+  ])(
+    "preserves VR and RES when the budget declines RŽP (%s)",
+    async (reservation) => {
+      const paths: string[] = [];
+      globalThis.fetch = Object.assign(
+        async (input: Parameters<typeof fetch>[0]) => {
+          const path = new URL(input instanceof Request ? input.url : input)
+            .pathname;
+          paths.push(path);
+          if (path.endsWith(`/ekonomicke-subjekty-vr/${ico}`)) {
+            return Response.json({
+              icoId: ico,
+              zaznamy: [
+                {
+                  primarniZaznam: true,
+                  spisovaZnacka: [{ soud: "MSPH", oddil: "B", vlozka: "1581" }],
+                },
+              ],
+            });
+          }
+          return Response.json(res);
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+
+      expect(
+        await lookupByIco(ico, {
+          observer: "unobserved",
+          rzp: {
+            reserveRequest: async () => reservation,
+          },
+        }),
+      ).toMatchObject({
+        ico,
+        vrEnrichmentStatus: "complete",
+        courtFile: { section: "B", insert: "1581" },
+        rzp: { status: "unavailable" },
+      });
+      expect(paths.map((path) => path.split("/").at(-2))).toEqual([
+        "ekonomicke-subjekty-res",
+        "ekonomicke-subjekty-vr",
+      ]);
+    },
+  );
 });

@@ -1,3 +1,5 @@
+import type { AresRzpEnrichment } from "./rzp.js";
+
 // ---------------------------------------------------------------------------
 // Raw ARES API response types (RES register)
 // ---------------------------------------------------------------------------
@@ -251,6 +253,8 @@ export type AresCompany = {
   shareCapital: string | null;
   statutoryBodies: AresStatutoryBody[];
   actingClause: string | null;
+  /** Availability and data of optional trade-register (RŽP) enrichment. */
+  rzp: AresRzpEnrichment;
   /** Availability of optional commercial-register (VR) enrichment. */
   vrEnrichmentStatus:
     "complete" | "not_found" | "unavailable" | "not_requested";

@@ -1,10 +1,11 @@
 import { lazy, Suspense, useState } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { normalizeIco, validateIco } from "@stll/business-registries/ares";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
@@ -130,9 +131,24 @@ const BillingAddress = ({
   );
 };
 
+const CZECH_BILLING_COUNTRIES = new Set([
+  "cz",
+  "česko",
+  "česká republika",
+  "czechia",
+  "czech republic",
+]);
+
 const BillingSection = ({ contact }: { contact: ContactData }) => {
   const t = useTranslations();
   const canReadBilling = usePermissions({ billing: ["read"] });
+  const billingCountry = contact.billingAddress?.country?.trim().toLowerCase();
+  const ico = normalizeIco(contact.registrationNumber ?? "");
+  const hasCzechRegistration =
+    contact.type === "organization" &&
+    billingCountry !== undefined &&
+    CZECH_BILLING_COUNTRIES.has(billingCountry) &&
+    validateIco(ico);
   return (
     <DetailSection title={t("contacts.billing.title")}>
       <DetailRows>
@@ -142,6 +158,21 @@ const BillingSection = ({ contact }: { contact: ContactData }) => {
           label={t("contacts.fields.registrationNumber")}
           value={contact.registrationNumber}
         />
+        {hasCzechRegistration ? (
+          <Button
+            className="self-start"
+            render={
+              <Link
+                to="/knowledge/company-formats/$registry/$companyId"
+                params={{ registry: "ares", companyId: ico }}
+              />
+            }
+            size="sm"
+            variant="outline"
+          >
+            {t("contacts.create.aresTitle")}
+          </Button>
+        ) : null}
         <EditableRow
           contact={contact}
           field="taxId"

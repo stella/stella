@@ -40,6 +40,7 @@ const company: AresCompany = {
     },
   ],
   actingClause: "Two members act jointly.",
+  rzp: { status: "not_requested" },
   vrEnrichmentStatus: "complete",
 };
 
