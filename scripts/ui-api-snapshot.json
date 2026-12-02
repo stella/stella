@@ -1993,6 +1993,7 @@
       "TabsTab",
       "TabsTrigger"
     ],
+    "./tap-targets": ["expectDisjointTapTargets", "findTapCollisions"],
     "./task-name": ["TaskName", "useTaskDisplayName"],
     "./text": ["Text"],
     "./text-mark": [
@@ -2028,6 +2029,11 @@
       "TooltipPopup",
       "TooltipProvider",
       "TooltipTrigger"
+    ],
+    "./touch-target": [
+      "TOUCH_TARGET_BEHIND_CLASS",
+      "TOUCH_TARGET_CLASS",
+      "TOUCH_TARGET_REACH_PX"
     ],
     "./truncated-text": ["TruncatedText", "isTextOverflowing"],
     "./truncated-text-face": [

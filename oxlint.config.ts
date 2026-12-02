@@ -2474,6 +2474,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-global-fetch-replacement.ts",
     "./.oxlint-plugins/no-shared-checkout-mutation.ts",
     "./.oxlint-plugins/no-centered-scroll-column.ts",
+    "./.oxlint-plugins/touch-target-owner.ts",
     "./.oxlint-plugins/responsive-grid-base-columns.ts",
     "./.oxlint-plugins/inspector-header-title.ts",
     "./.oxlint-plugins/no-raw-overflow-scroll.ts",
@@ -4546,6 +4547,23 @@ const config = defineConfig({
       ],
       rules: {
         "no-centered-scroll-column/no-centered-scroll-column": "error",
+      },
+    },
+    {
+      // A touch area's reach is owned by TOUCH_TARGET_CLASS
+      // (@stll/ui/touch-target): 2px past the control on every side, so no
+      // control's area covers its neighbour's face.
+      files: [
+        "apps/web/src/**/*.{ts,tsx}",
+        "apps/desktop/src/**/*.{ts,tsx}",
+        "packages/ui/src/**/*.{ts,tsx}",
+        "packages/chat/src/**/*.{ts,tsx}",
+        "packages/workspace-ui/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/touch-target-owner.fixture.tsx",
+      ],
+      excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
+      rules: {
+        "touch-target-owner/touch-target-owner": "error",
       },
     },
     {

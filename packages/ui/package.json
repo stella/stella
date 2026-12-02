@@ -32,6 +32,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./browser-clock": "./src/testing/browser-clock.ts",
+    "./tap-targets": "./src/testing/tap-targets.ts",
     "./toolbar-icon-action": "./src/components/toolbar-icon-action.tsx",
     "./view-toolbar": "./src/components/view-toolbar.tsx",
     "./view-toolbar-shell": "./src/components/view-toolbar-shell.tsx",
@@ -134,6 +135,7 @@
     "./overlay-layer": "./src/lib/overlay-layer.ts",
     "./scroll-edge-fade": "./src/lib/scroll-edge-fade.ts",
     "./panel-inset": "./src/lib/panel-inset.ts",
+    "./touch-target": "./src/lib/touch-target.ts",
     "./pagination": "./src/components/pagination.tsx",
     "./popover": "./src/components/popover.tsx",
     "./steps": "./src/components/steps.tsx",
