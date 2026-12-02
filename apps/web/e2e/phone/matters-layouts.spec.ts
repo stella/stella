@@ -6,6 +6,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { apiGet, apiPost, apiPut } from "../helpers/api";
+import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
 import {
   E2E_CLEANUP_TARGET_TYPE,
   registerDeferredE2eCleanup,
@@ -37,6 +38,10 @@ const createdSchema = v.object({ id: v.string() });
 
 /** A matter with a client, whose flat card names that client in a link. */
 type ClientCard = { matterId: string; contactId: string; clientName: string };
+
+// A matter opens on its overview, which is ready once its activity shows; a
+// contact's page is ready once its name is its heading.
+const MATTER_PAGE_HEADING = "Matter activity";
 
 /**
  * The client link on a flat card: its box against its text, and the target a
@@ -132,6 +137,8 @@ const expectTapOpens = async (
   tap: {
     point: "name" | "overName" | "beside" | "activity";
     opens: RegExp;
+    /** The destination is ready once this heading is shown. */
+    heading: string;
     what: string;
   },
 ) => {
@@ -139,6 +146,13 @@ const expectTapOpens = async (
   expect(points.onScreen, `${tap.what}: the card is on the screen`).toBe(true);
   await page.touchscreen.tap(points[tap.point].x, points[tap.point].y);
   await expect(page, tap.what).toHaveURL(tap.opens);
+  await expect(
+    page.getByRole("heading", { name: tap.heading, exact: true }).first(),
+    `${tap.what}: the page opened`,
+  ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+  await expect(
+    page.getByRole("heading", { name: ROUTE_ERROR_HEADING }),
+  ).toHaveCount(0);
   await page.goBack({ waitUntil: "commit" });
   await expect(
     page.getByRole("link", { name: card.clientName, exact: true }),
@@ -173,22 +187,26 @@ const expectClientLineTargets = async (page: Page, card: ClientCard) => {
   await expectTapOpens(page, card, {
     point: "beside",
     opens: opensMatter,
+    heading: MATTER_PAGE_HEADING,
     what: "a tap beside the client name opens the matter",
   });
   await expectTapOpens(page, card, {
     point: "activity",
     opens: opensMatter,
+    heading: MATTER_PAGE_HEADING,
     what: "a tap on the last activity opens the matter",
   });
   const opensClient = new RegExp(`/contacts/${card.contactId}(?:[/?#]|$)`, "u");
   await expectTapOpens(page, card, {
     point: "name",
     opens: opensClient,
+    heading: card.clientName,
     what: "a tap on the client name opens the client",
   });
   await expectTapOpens(page, card, {
     point: "overName",
     opens: opensClient,
+    heading: card.clientName,
     what: "a tap just above the client name opens the client",
   });
 };
