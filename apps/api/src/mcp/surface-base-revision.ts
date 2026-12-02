@@ -69,16 +69,11 @@ export const surfaceBaseRevision = ({
       : { ok: false, problem: `${name} is not a commit before HEAD` };
   };
 
-  // A base handed down by a caller is used only when it can be one. An
-  // inherited value that names this commit, or history this checkout lacks,
-  // is not a base, and the event decides instead.
-  const handed = env["RATCHET_BASE_REF"];
-  const handedBase = handed ? asBase(handed) : undefined;
-  if (handedBase?.ok === true) {
-    return handedBase;
-  }
-
   const eventName = env["GITHUB_EVENT_NAME"] ?? "";
+  // Where an event ran the test, the event says what the change grew out
+  // of, and nothing handed down in the environment is read: any older
+  // ancestor would pass for a base and compare the file with a commit from
+  // before an entry was removed, or from before the file existed.
   const fields = EVENT_BASE_FIELDS.get(eventName);
   // The workflow exports the queue's base for a merge group; elsewhere the
   // variable is empty.
@@ -111,9 +106,16 @@ export const surfaceBaseRevision = ({
     };
   }
 
-  // No event: where this branch left main. On main itself that is the tested
-  // commit, and the change under test is then that commit, compared with the
-  // one before it.
+  // No event at all is a run by hand, which may name the base it means. A
+  // name that cannot be a base fails rather than giving way to a guess.
+  const handed = env["RATCHET_BASE_REF"];
+  if (eventName === "" && handed) {
+    return asBase(handed);
+  }
+
+  // Otherwise: where this branch left main. On main itself that is the
+  // tested commit, and the change under test is then that commit, compared
+  // with the one before it.
   const fork = git(["merge-base", "origin/main", "HEAD"]);
   if (!fork.ok) {
     return { ok: false, problem: "no merge base with origin/main" };
@@ -124,3 +126,55 @@ export const surfaceBaseRevision = ({
     ? base
     : { ok: false, problem: "HEAD has no commit before it in this checkout" };
 };
+
+/**
+ * The file as the base revision holds it, parsed, or `null` where the change
+ * under test is the one that introduces it.
+ *
+ * A base without the file is only that change while main has no file either.
+ * Once main has one, every change grows out of a commit that holds it, and a
+ * base without it is a commit from before, against which nothing would count
+ * as added. The tested commit being main's own tip is the one case where
+ * main says nothing about what came before: the base is then main's earlier
+ * state itself.
+ */
+export const surfaceFileAtBase = ({
+  git,
+  revision,
+  path,
+}: {
+  git: GitRead;
+  revision: string;
+  path: string;
+}): { ok: true; file: unknown } | { ok: false; problem: string } => {
+  const listed = git(["ls-tree", "--name-only", revision, "--", path]);
+  if (!listed.ok) {
+    return { ok: false, problem: `${revision} cannot be read` };
+  }
+  if (listed.out !== "") {
+    const shown = git(["show", `${revision}:${path}`]);
+    return shown.ok
+      ? { ok: true, file: parsed(shown.out) }
+      : { ok: false, problem: `${path} cannot be read at ${revision}` };
+  }
+  const head = git(["rev-parse", "--verify", "HEAD^{commit}"]);
+  const main = git(["rev-parse", "--verify", "origin/main^{commit}"]);
+  if (!head.ok || !main.ok) {
+    return { ok: false, problem: "origin/main is not in this checkout" };
+  }
+  if (main.out === head.out) {
+    return { ok: true, file: null };
+  }
+  const onMain = git(["ls-tree", "--name-only", main.out, "--", path]);
+  if (!onMain.ok) {
+    return { ok: false, problem: "origin/main cannot be read" };
+  }
+  return onMain.out === ""
+    ? { ok: true, file: null }
+    : {
+        ok: false,
+        problem: `origin/main has ${path} and the base ${revision} does not`,
+      };
+};
+
+const parsed = (text: string): unknown => JSON.parse(text);

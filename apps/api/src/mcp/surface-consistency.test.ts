@@ -46,6 +46,7 @@ import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions"
 import {
   type GitRead,
   surfaceBaseRevision,
+  surfaceFileAtBase,
 } from "@/api/mcp/surface-base-revision";
 import {
   echoedSubtreeGaps,
@@ -541,20 +542,15 @@ describe("MCP surface vocabulary", () => {
     // A base that cannot be established is a failure, never a pass.
     expect(base).toMatchObject({ ok: true });
     const revision = base.ok ? base.revision : "";
-    const present = git([
-      "ls-tree",
-      "--name-only",
+    // A base without the file is the change that introduces it only while
+    // main has none either; anything else that cannot be read is a failure.
+    const prior = surfaceFileAtBase({
+      git,
       revision,
-      SURFACE_VOCABULARY_PATH,
-    ]);
-    expect(present.ok).toBe(true);
-    // A revision without the file is the change that introduces it.
-    const fileAt = (): unknown => {
-      const prior = git(["show", `${revision}:${SURFACE_VOCABULARY_PATH}`]);
-      expect(prior.ok).toBe(true);
-      return JSON.parse(prior.out);
-    };
-    const priorFile: unknown = present.out === "" ? null : fileAt();
+      path: SURFACE_VOCABULARY_PATH,
+    });
+    expect(prior).toMatchObject({ ok: true });
+    const priorFile: unknown = prior.ok ? prior.file : undefined;
     expect(
       surfaceExceptionGrowth(FILE, priorFile),
       `An entry was added to the exceptions of ${SURFACE_VOCABULARY_PATH}, or a ceiling in them rose. That section only shrinks and its ceilings only fall: bring the tool to the rule (reuse the settled name, or rename with an alias row; shorten a description or a schema) instead of listing it past the rule.`,

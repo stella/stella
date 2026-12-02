@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type GitRead,
   surfaceBaseRevision,
+  surfaceFileAtBase,
 } from "@/api/mcp/surface-base-revision";
 
 const sha = (letter: string) => letter.repeat(40);
@@ -187,30 +188,141 @@ describe("the revision the surface file is compared with", () => {
     ).toEqual({ ok: true, revision: MAIN_TIP });
   });
 
-  test("a handed-down base is used only when it is a commit before HEAD", () => {
+  test("an event's base stands whatever base is handed down beside it", () => {
     const git = checkout({ head: BRANCH_TIP, history: HISTORY });
-    const event = {
-      GITHUB_EVENT_NAME: "pull_request",
-    };
-    const readEvent = () => ({ pull_request: { base: { sha: MAIN_TIP } } });
-    expect(
-      surfaceBaseRevision({
-        env: { ...event, RATCHET_BASE_REF: MAIN_BEFORE },
-        git,
-        readEvent,
-      }),
-    ).toEqual({ ok: true, revision: MAIN_BEFORE });
-    // The tested commit itself, another history, a commit not fetched: the
-    // event decides instead.
-    for (const RATCHET_BASE_REF of [BRANCH_TIP, ELSEWHERE, ABSENT]) {
+    // An older ancestor is a commit before HEAD too, and may predate the
+    // file or an entry since removed: the event's base is the one compared.
+    for (const RATCHET_BASE_REF of [
+      MAIN_BEFORE,
+      BRANCH_TIP,
+      ELSEWHERE,
+      ABSENT,
+    ]) {
       expect(
         surfaceBaseRevision({
-          env: { ...event, RATCHET_BASE_REF },
+          env: { GITHUB_EVENT_NAME: "pull_request", RATCHET_BASE_REF },
           git,
-          readEvent,
+          readEvent: () => ({ pull_request: { base: { sha: MAIN_TIP } } }),
+        }),
+      ).toEqual({ ok: true, revision: MAIN_TIP });
+      expect(
+        surfaceBaseRevision({
+          env: { GITHUB_EVENT_NAME: "push", RATCHET_BASE_REF },
+          git,
+          readEvent: () => ({ before: MAIN_TIP }),
+        }),
+      ).toEqual({ ok: true, revision: MAIN_TIP });
+      expect(
+        surfaceBaseRevision({
+          env: {
+            GITHUB_EVENT_NAME: "merge_group",
+            MERGE_GROUP_BASE_SHA: MAIN_TIP,
+            RATCHET_BASE_REF,
+          },
+          git,
+          readEvent: noEvent,
+        }),
+      ).toEqual({ ok: true, revision: MAIN_TIP });
+      // An event that names no base of its own does not read it either.
+      expect(
+        surfaceBaseRevision({
+          env: { GITHUB_EVENT_NAME: "workflow_dispatch", RATCHET_BASE_REF },
+          git,
+          readEvent: noEvent,
         }),
       ).toEqual({ ok: true, revision: MAIN_TIP });
     }
+  });
+
+  test("a run with no event may name its base, which has to be one", () => {
+    const git = checkout({ head: BRANCH_TIP, history: HISTORY });
+    expect(
+      surfaceBaseRevision({
+        env: { RATCHET_BASE_REF: MAIN_BEFORE },
+        git,
+        readEvent: noEvent,
+      }),
+    ).toEqual({ ok: true, revision: MAIN_BEFORE });
+    for (const RATCHET_BASE_REF of [BRANCH_TIP, ELSEWHERE, ABSENT]) {
+      expect(
+        surfaceBaseRevision({
+          env: { RATCHET_BASE_REF },
+          git,
+          readEvent: noEvent,
+        }),
+      ).toEqual({
+        ok: false,
+        problem: `${RATCHET_BASE_REF} is not a commit before HEAD`,
+      });
+    }
+  });
+
+  describe("the file at the base", () => {
+    const PATH = "surface.json";
+    /** Which commits hold the file, with `HEAD` and `origin/main` named. */
+    const holding = ({
+      head = BRANCH_TIP,
+      main = MAIN_TIP,
+      files,
+    }: {
+      head?: string;
+      /** `null` where the checkout has no `origin/main`. */
+      main?: string | null;
+      files: Readonly<Record<string, string>>;
+    }): GitRead => {
+      const names = new Map([
+        ["HEAD^{commit}", head],
+        ...(main === null ? [] : ([["origin/main^{commit}", main]] as const)),
+      ]);
+      return ([command, ...rest]) => {
+        if (command === "rev-parse") {
+          const commit = names.get(rest.at(-1) ?? "");
+          return { ok: commit !== undefined, out: commit ?? "" };
+        }
+        const [, revision = ""] = rest;
+        if (command === "ls-tree") {
+          return revision === ABSENT
+            ? { ok: false, out: "" }
+            : { ok: true, out: Object.hasOwn(files, revision) ? PATH : "" };
+        }
+        const [at = ""] = (rest[0] ?? "").split(":");
+        return { ok: Object.hasOwn(files, at), out: files[at] ?? "" };
+      };
+    };
+    const at = (git: GitRead, revision = MAIN_TIP) =>
+      surfaceFileAtBase({ git, revision, path: PATH });
+
+    test("a base that holds the file is read", () => {
+      expect(
+        at(holding({ files: { [MAIN_TIP]: '{"exceptions":{}}' } })),
+      ).toEqual({ ok: true, file: { exceptions: {} } });
+    });
+
+    test("no file at the base and none on main is the change that adds it", () => {
+      expect(at(holding({ files: {} }))).toEqual({ ok: true, file: null });
+      // The tested commit is main's tip: main before it is the base itself.
+      expect(
+        at(
+          holding({ head: MAIN_TIP, files: { [MAIN_TIP]: "{}" } }),
+          MAIN_BEFORE,
+        ),
+      ).toEqual({ ok: true, file: null });
+    });
+
+    test("a base from before the file, once main has it, fails", () => {
+      expect(at(holding({ files: { [MAIN_TIP]: "{}" } }), MAIN_BEFORE)).toEqual(
+        {
+          ok: false,
+          problem: `origin/main has ${PATH} and the base ${MAIN_BEFORE} does not`,
+        },
+      );
+    });
+
+    test("a base or a main that cannot be read fails", () => {
+      expect(at(holding({ files: {} }), ABSENT).ok).toBe(false);
+      expect(at(holding({ main: null, files: {} })).ok).toBe(false);
+      expect(at(holding({ main: ABSENT, files: {} })).ok).toBe(false);
+    });
   });
 
   test("without an event, a branch is compared with where it left main", () => {
