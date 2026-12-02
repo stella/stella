@@ -228,7 +228,9 @@ const ChatMessageActions = ({
           onClick: () => {
             // A retry after a lost answer reuses the new chat's id, so it
             // never makes two copies.
-            pendingForkThreadId.current ??= createChatThreadId();
+            if (pendingForkThreadId.current === null) {
+              pendingForkThreadId.current = createChatThreadId();
+            }
             fork.mutate({
               destination,
               newThreadId: pendingForkThreadId.current,

@@ -60,7 +60,9 @@ export const useContinueInOwnChat = (threadRef: ChatThreadRef) => {
     /** Called from a click: a retry after a lost answer reuses the new
      * chat's id, so it never makes two copies. */
     mutate: () => {
-      pendingThreadId.current ??= createChatThreadId();
+      if (pendingThreadId.current === null) {
+        pendingThreadId.current = createChatThreadId();
+      }
       fork.mutate(pendingThreadId.current);
     },
   };
