@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setImmediate } from "node:timers/promises";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -618,11 +619,12 @@ test("silent extraction continues beyond the stall interval while files change",
   const store = path.join(root, "store");
   mkdirSync(store);
   const download = path.join(store, "download");
+  let sample = await installStoreProgress([store]);
   const messages: string[] = [];
   const stallMs = 300;
   let now = 0;
   let pollInterval = 0;
-  let poll: () => void | Promise<void> = () => undefined;
+  let poll: () => void = () => undefined;
   let exitCode: number | null = null;
   const exited = Promise.withResolvers<number>();
   const finish = (code: number) => {
@@ -636,6 +638,7 @@ test("silent extraction continues beyond the stall interval while files change",
     stallMs,
     progressRoots: [store],
     now: () => now,
+    sampleStore: async () => sample,
     scheduleInterval: (callback, milliseconds) => {
       poll = callback;
       pollInterval = milliseconds;
@@ -665,8 +668,10 @@ test("silent extraction continues beyond the stall interval while files change",
     // Real filesystem progress, with watchdog time advancing only after I/O.
     for (const bytes of [1, 2, 3, 4, 5]) {
       await Bun.write(download, "x".repeat(bytes));
+      sample = await installStoreProgress([store]);
       now += pollInterval;
-      await poll();
+      poll();
+      await setImmediate();
     }
   } finally {
     finish(0);
