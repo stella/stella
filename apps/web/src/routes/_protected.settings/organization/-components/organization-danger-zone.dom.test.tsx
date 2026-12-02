@@ -16,6 +16,7 @@ const { focusManager, QueryClient, QueryClientProvider } =
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { OrganizationDangerZone } = await import("./organization-danger-zone");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -51,6 +52,7 @@ const CURRENT_ARCHIVE = {
 } as const satisfies AuditArchive;
 
 afterEach(() => {
+  stellaToast.dismiss();
   cleanup();
   globalThis.fetch = originalFetch;
   focusManager.setFocused(undefined);
@@ -120,7 +122,9 @@ const mount = (
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider user={user}>
-            <RouterProvider router={router} />
+            <ToastProvider>
+              <RouterProvider router={router} />
+            </ToastProvider>
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -260,8 +264,10 @@ test("successful leave remains completed when destination refresh fails", async 
   fireEvent.click(confirmLeave);
   await waitFor(() =>
     expect(
-      screen.getByText(messages.admin.organizationLeft).getAttribute("role"),
-    ).toBe("status"),
+      [...document.querySelectorAll('[data-slot="toast-title"]')].map(
+        (node) => node.textContent,
+      ),
+    ).toContain(messages.admin.organizationLeft),
   );
   expect(completed()).toBe(1);
   expect(leave.getAttribute("aria-disabled")).toBe("true");
