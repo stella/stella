@@ -15,6 +15,9 @@ export const PHONE_OVERFLOW_WIDTH_PX = 360;
 
 // Layout positions are fractional; a pixel of slack absorbs rounding.
 const TOLERANCE_PX = 1;
+// After the resize, the page width must hold still this long to be measured.
+const RESIZE_STABLE_MS = 200;
+const RESIZE_SETTLE_TIMEOUT_MS = 3000;
 
 export const PHONE_OVERFLOW_BASELINE_RELATIVE =
   "apps/web/e2e/phone/phone-overflow-baseline.json";
@@ -97,40 +100,72 @@ const measureSidewaysOverflow = (): SidewaysOverflow => {
   };
 
   // A box that clips or scrolls sideways keeps its content from widening the
-  // page, and a fixed box is laid out against the screen, not the page.
-  const contained = new Map<Element, boolean>();
-  let widest: { element: Element; right: number } | null = null;
-  for (const element of document.body.querySelectorAll("*")) {
-    const parent = element.parentElement;
+  // page, and a fixed box is laid out against the screen, not the page. An
+  // absolutely positioned box escapes every clip below its containing block.
+  // The body's own overflow belongs to the screen, so it holds nothing.
+  const holdsContent = new Map<Element, boolean>();
+  const depths = new Map<Element, number>();
+  const containingBlock = (element: Element) => {
+    for (
+      let current = element.parentElement;
+      current !== null && current !== document.body;
+      current = current.parentElement
+    ) {
+      const style = getComputedStyle(current);
+      if (style.position !== "static" || style.transform !== "none") {
+        return current;
+      }
+    }
+    return null;
+  };
+  let widest: { element: Element; right: number; depth: number } | null = null;
+  for (const element of [
+    document.body,
+    ...document.body.querySelectorAll("*"),
+  ]) {
     const style = getComputedStyle(element);
-    const insideClip =
-      parent === null ? false : (contained.get(parent) ?? false);
-    contained.set(
+    const parent = element === document.body ? null : element.parentElement;
+    const holder =
+      style.position === "absolute" ? containingBlock(element) : parent;
+    const held = holder === null ? false : (holdsContent.get(holder) ?? false);
+    // Overflow does not apply to inline boxes.
+    const clips =
+      element !== document.body &&
+      style.overflowX !== "visible" &&
+      style.display !== "inline" &&
+      style.display !== "contents";
+    const depth = parent === null ? 0 : (depths.get(parent) ?? 0) + 1;
+    depths.set(element, depth);
+    holdsContent.set(
       element,
-      insideClip || style.position === "fixed" || style.overflowX !== "visible",
+      element !== document.body &&
+        (held || clips || style.position === "fixed"),
     );
-    if (insideClip || style.position === "fixed" || style.display === "none") {
+    if (held || style.position === "fixed" || style.display === "none") {
       continue;
     }
     const rect = element.getBoundingClientRect();
-    // Content that runs past a box it does not clip (an unbreakable word, a
-    // fixed-width child) counts at its own extent.
-    const contentRight =
-      style.overflowX === "visible"
-        ? rect.left + element.clientLeft + element.scrollWidth
-        : rect.right;
-    const right = Math.max(rect.right, contentRight) + window.scrollX;
     if (rect.width === 0 && element.scrollWidth === 0) {
       continue;
     }
+    // Content that runs past a box it does not clip (an unbreakable word, a
+    // fixed-width child) counts at its own extent. scrollWidth is in layout
+    // pixels, the rect is transformed: scale one to the other.
+    const layoutWidth =
+      element instanceof HTMLElement ? element.offsetWidth : rect.width;
+    const scale = layoutWidth > 0 ? rect.width / layoutWidth : 1;
+    const contentRight = clips
+      ? rect.right
+      : rect.left + (element.clientLeft + element.scrollWidth) * scale;
+    const right = Math.max(rect.right, contentRight) + window.scrollX;
     // Ancestors stretched by a wide child reach as far as it does; the
     // deepest element at that edge is the one to fix.
     if (
       widest === null ||
       right > widest.right + 0.5 ||
-      (right >= widest.right - 0.5 && widest.element.contains(element))
+      (right >= widest.right - 0.5 && depth > widest.depth)
     ) {
-      widest = { element, right };
+      widest = { element, right, depth };
     }
   }
   if (widest === null || widest.right <= viewportWidth + 1) {
@@ -181,16 +216,29 @@ export const measureSidewaysOverflowAt = async (
     width,
     { timeout: 5000 },
   );
-  // Resize observers and media queries re-render on the next frames.
+  // Resize observers, media queries and debounced resize handlers re-render
+  // over the next frames: wait until the page width holds still.
   await page.evaluate(
-    async () =>
+    async ({ stableMs, timeoutMs }) =>
       await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
+        const start = performance.now();
+        let pageWidth = document.documentElement.scrollWidth;
+        let since = start;
+        const frame = (now: number) => {
+          const current = document.documentElement.scrollWidth;
+          if (current !== pageWidth) {
+            pageWidth = current;
+            since = now;
+          }
+          if (now - since >= stableMs || now - start >= timeoutMs) {
             resolve();
-          });
-        });
+            return;
+          }
+          requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
       }),
+    { stableMs: RESIZE_STABLE_MS, timeoutMs: RESIZE_SETTLE_TIMEOUT_MS },
   );
   await waitForFiniteAnimations(page);
   return await page.evaluate(measureSidewaysOverflow);

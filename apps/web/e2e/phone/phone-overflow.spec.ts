@@ -93,6 +93,39 @@ test("an unbreakable word running past its box names that box", async ({
   expect(overflow.widest?.right).toBe(overflow.pageWidth);
 });
 
+test("an absolute box escapes a clip below its containing block", async ({
+  page,
+}) => {
+  // safe-html: static fixture markup.
+  await setPhoneContent(
+    page,
+    `${RESET}<div id="anchor" style="position: relative"><div style="overflow: hidden; height: 20px"><span data-testid="popover" style="position: absolute; left: 0; top: 0; width: 400px; height: 10px"></span></div></div>`,
+  );
+  const overflow = await measureSidewaysOverflowAt(
+    page,
+    PHONE_OVERFLOW_WIDTH_PX,
+  );
+  expect(overflows(overflow)).toBe(true);
+  expect(overflow.widest?.element).toBe('[data-testid="popover"]');
+  expect(overflow.widest?.right).toBe(400);
+});
+
+test("text running straight out of the body names the body", async ({
+  page,
+}) => {
+  // safe-html: static fixture markup.
+  await setPhoneContent(
+    page,
+    `${RESET}<style>body { font: 16px monospace; }</style>${"y".repeat(60)}`,
+  );
+  const overflow = await measureSidewaysOverflowAt(
+    page,
+    PHONE_OVERFLOW_WIDTH_PX,
+  );
+  expect(overflows(overflow)).toBe(true);
+  expect(overflow.widest?.element).toMatch(/^body /u);
+});
+
 test("a fixed sheet wider than the screen does not count as page overflow", async ({
   page,
 }) => {
