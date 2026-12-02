@@ -80,6 +80,26 @@ describe("EU quarantine replay", () => {
     expect(
       parseTipOptions([...args, "--max-requests", "0", "--override-cooldown"]),
     ).toBeUndefined();
+    const resume = ["--resume-journal", "prior.jsonl"];
+    expect(
+      parseTipOptions([...args, "--max-requests", "0", ...resume]),
+    ).toBeUndefined();
+    expect(
+      parseTipOptions([
+        ...args,
+        "--max-requests",
+        "0",
+        "--apply",
+        "--plan",
+        "plan.json",
+        ...resume,
+      ])?.command,
+    ).toEqual({
+      mode: "apply",
+      celex: "62021CJ0128",
+      path: "plan.json",
+      resumeJournal: "prior.jsonl",
+    });
   });
 
   test("recovers the exact publisher identity from the retained listing", () => {

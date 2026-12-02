@@ -43,6 +43,7 @@ import {
 import {
   fenceCaseLawSourceTransactions,
   maintenanceRawUploadAdmission,
+  readQuarantineResume,
   recoverJournal,
   runTipDecisionStep,
   type TipRawEvidence,
@@ -59,6 +60,7 @@ import {
 } from "@/api/scripts/eu-ecj-maintenance/journal-file";
 import {
   type QuarantinePlan,
+  quarantinePlanDigest,
   quarantinePlanSchema,
   runQuarantineReplay,
 } from "@/api/scripts/eu-ecj-maintenance/quarantine";
@@ -80,6 +82,7 @@ Tip commands require --max-variants <1..500> --max-requests <2..3600>
   quarantine-replay --celex <id> [--plan <quarantine results file> --apply]
     --max-variants <1..24> --max-requests 0 --deadline-seconds <1..3600>
     --results-out <new file>
+    Use --resume-journal <prior apply results file> to resume the same plan.
   journal-recover --journal <inactive apply results file> --max-variants <1..500>
     --max-requests 0 --deadline-seconds <1..3600>
 Date windows are inclusive, within one UTC calendar month, and exclude today.
@@ -101,7 +104,7 @@ export { runTipDecisionStep };
 
 type QuarantineCommand =
   | { mode: "plan"; celex: string }
-  | { mode: "apply"; celex: string; path: string };
+  | { mode: "apply"; celex: string; path: string; resumeJournal?: string };
 
 type MaintenanceCommand =
   | { mode: "plan"; window: TipPlan["window"] }
@@ -141,6 +144,7 @@ const parseQuarantineCommand = (
     from?: string | undefined;
     through?: string | undefined;
     plan?: string | undefined;
+    "resume-journal"?: string | undefined;
     "override-cooldown"?: boolean | undefined;
   },
   maxVariants: number,
@@ -158,12 +162,20 @@ const parseQuarantineCommand = (
   ) {
     return undefined;
   }
+  const resumeJournal = values["resume-journal"];
   if (values.apply === true) {
     return values.plan
-      ? { mode: "apply", celex, path: values.plan }
+      ? {
+          mode: "apply",
+          celex,
+          path: values.plan,
+          ...(resumeJournal === undefined ? {} : { resumeJournal }),
+        }
       : undefined;
   }
-  return values.plan === undefined ? { mode: "plan", celex } : undefined;
+  return values.plan === undefined && resumeJournal === undefined
+    ? { mode: "plan", celex }
+    : undefined;
 };
 
 const parseTipCommand = (
@@ -214,6 +226,7 @@ export const parseTipOptions = (
         through: { type: "string" },
         plan: { type: "string" },
         journal: { type: "string" },
+        "resume-journal": { type: "string" },
         "max-variants": { type: "string" },
         "max-requests": { type: "string" },
         "deadline-seconds": { type: "string" },
@@ -239,6 +252,7 @@ export const parseTipOptions = (
       values.from === undefined &&
       values.through === undefined &&
       values.plan === undefined &&
+      values["resume-journal"] === undefined &&
       values["results-out"] === undefined
       ? {
           command: { mode: "recover", path: values.journal },
@@ -267,7 +281,11 @@ export const parseTipOptions = (
     const command = parseQuarantineCommand(values, maxVariants, maxRequests);
     return command === undefined ? undefined : { ...budgets, command };
   }
-  if (values.celex !== undefined || maxRequests < 2) {
+  if (
+    values.celex !== undefined ||
+    values["resume-journal"] !== undefined ||
+    maxRequests < 2
+  ) {
     return undefined;
   }
   const command = parseTipCommand(mode, values);
@@ -337,7 +355,12 @@ type RunCommand =
   | { mode: "plan"; window: TipPlan["window"] }
   | { mode: "apply"; window: TipPlan["window"]; plan: TipPlan }
   | { mode: "plan"; celex: string }
-  | { mode: "apply"; celex: string; plan: QuarantinePlan };
+  | {
+      mode: "apply";
+      celex: string;
+      plan: QuarantinePlan;
+      resumeJournal?: string;
+    };
 
 type RunOptions = {
   command: RunCommand;
@@ -393,6 +416,24 @@ const runQuarantineWithHandles = async (
   if (command.mode === "plan") {
     return await runQuarantineReplay({ ...inputs, mode: "plan" });
   }
+  if (maxVariants !== command.plan.maxVariants) {
+    return {
+      type: "quarantine-plan-cap-changed",
+      plannedCap: command.plan.maxVariants,
+      maxVariants,
+    } as const;
+  }
+  const priorWritten =
+    command.resumeJournal === undefined
+      ? undefined
+      : await readQuarantineResume(command.resumeJournal, {
+          celex: command.celex,
+          planDigest: quarantinePlanDigest(command.plan),
+          identities: new Set(
+            command.plan.candidates.map(({ identity }) => identity),
+          ),
+        });
+  signal.throwIfAborted();
   const cleanup = await createCaseLawMaintenanceCleanupHandles({
     timeoutMs: 30_000,
     queryTimeoutMs: QUERY_TIMEOUT_MS,
@@ -412,6 +453,7 @@ const runQuarantineWithHandles = async (
         lease,
         cleanupDb: cleanup.ingestionDb,
         onSettlementFailure,
+        ...(priorWritten === undefined ? {} : { priorWritten }),
       });
     },
   );
@@ -678,7 +720,7 @@ export const summarizeMaintenance = <T extends { type: string }>(
     stop?.type === "held" &&
     result.isOk() &&
     result.value.type === "held" &&
-    "alreadyPromoted" in result.value
+    "alreadyAtTarget" in result.value
   ) {
     return result.value;
   }
@@ -771,7 +813,14 @@ const resolveRunCommand = async (
       value.type === "quarantine-planned" &&
       value.plan.celex === command.celex
     ) {
-      return { mode: "apply", celex: command.celex, plan: value.plan };
+      return {
+        mode: "apply",
+        celex: command.celex,
+        plan: value.plan,
+        ...(command.resumeJournal === undefined
+          ? {}
+          : { resumeJournal: command.resumeJournal }),
+      };
     }
     throw new MaintenanceJournalError({
       message: "Expected a quarantine plan for the requested CELEX",
@@ -792,7 +841,11 @@ const journalScope = (command: RunCommand, overrideCooldown: boolean) => {
           : "quarantine-plan-scope",
       celex: command.celex,
       ...(command.mode === "apply"
-        ? { candidates: command.plan.candidates, owner: journalOwner() }
+        ? {
+            candidates: command.plan.candidates,
+            owner: journalOwner(),
+            planDigest: quarantinePlanDigest(command.plan),
+          }
         : {}),
     };
   }

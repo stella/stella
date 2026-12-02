@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import { expect, mock, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
@@ -17,18 +20,33 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { decisionRecordQuery } from "@/api/handlers/case-law/decisions/get";
 import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
+  maintenanceExitCode,
   reportMaintenance,
   summarizeMaintenance,
 } from "@/api/scripts/eu-ecj-maintenance";
-import { runQuarantineReplay } from "@/api/scripts/eu-ecj-maintenance/quarantine";
+import { readQuarantineResume } from "@/api/scripts/eu-ecj-maintenance/journal";
+import {
+  appendJournal,
+  createJournal,
+  journalOwner,
+} from "@/api/scripts/eu-ecj-maintenance/journal-file";
+import {
+  type QuarantinePlan,
+  quarantinePlanDigest,
+  runQuarantineReplay,
+} from "@/api/scripts/eu-ecj-maintenance/quarantine";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  createTestPglite,
+  withPublicLawReaderRole,
+} from "@/api/tests/pglite-test-db";
 
 import listing from "./__fixtures__/cellar-listing.json";
 
@@ -41,15 +59,26 @@ const corpus = {
   },
 } satisfies CaseLawCorpusDependencies;
 
-const readFixture = async (language: "en" | "fr" = "en") => {
+const readFixture = async (language: "en" | "fi" | "fr" = "en") => {
   const filename =
     language === "en" ? "cellar-item.html.gz" : "cellar-item-fr.html.gz";
   const file = Bun.file(new URL(`__fixtures__/${filename}`, import.meta.url));
   const document = new TextDecoder().decode(Bun.gunzipSync(await file.bytes()));
+  const binding = listing.results.bindings[language === "en" ? 0 : 1];
+  // The failure-only third row uses a test language in the recorded binding.
+  const storedBinding =
+    language === "fi"
+      ? {
+          ...binding,
+          language: {
+            type: "uri",
+            value:
+              "http://publications.europa.eu/resource/authority/language/FIN",
+          },
+        }
+      : binding;
   return encodeSourceRawEnvelope({
-    listing: JSON.stringify(
-      listing.results.bindings[language === "en" ? 0 : 1],
-    ),
+    listing: JSON.stringify(storedBinding),
     document,
   });
 };
@@ -169,8 +198,8 @@ test("stored replay promotes only the reviewed quarantine and refuses an observa
           },
         });
         expect(refused).toMatchObject({
-          type: "quarantine-incomplete",
-          processed: 0,
+          type: "quarantine-remaining",
+          promoted: 0,
           planChanged: 1,
         });
         return await runQuarantineReplay({
@@ -182,8 +211,8 @@ test("stored replay promotes only the reviewed quarantine and refuses an observa
     );
     expect(applied).toMatchObject({
       type: "quarantine-complete",
-      attempted: 1,
-      processed: 1,
+      planned: 1,
+      promoted: 1,
     });
     expect(records.at(-1)).toMatchObject({
       type: "quarantine-candidate",
@@ -211,6 +240,11 @@ test("stored replay promotes only the reviewed quarantine and refuses an observa
       ecli: null,
       court: "Court of Justice",
     });
+    const publicRow = await withPublicLawReaderRole(db, async (tx) =>
+      (await decisionRecordQuery(asTestRaw(tx), decisionId)).at(0),
+    );
+    expect(publicRow?.metadata).toMatchObject({ celex });
+    expect(publicRow?.metadata).not.toHaveProperty("_stellaQuarantineReplay");
     expect(fetch).not.toHaveBeenCalled();
   } finally {
     publisher.restore();
@@ -218,57 +252,91 @@ test("stored replay promotes only the reviewed quarantine and refuses an observa
   }
 }, 120_000);
 
-// timeout: Applies the case-law schema and exercises interrupted, resumed, and repeated applies.
-test("refuses an over-cap decision and resumes an interrupted plan without repeating writes", async () => {
+const celex = "62021CJ0128";
+const quarantineCaseNumber = `plaintext-quarantine:${"a".repeat(64)}`;
+
+const createReplayFixture = async (languages: ("en" | "fi" | "fr")[]) => {
   const client = await createTestPglite();
-  try {
-    const db = drizzle({
-      client,
-      relations: { ...relations, ...authRelationsPart },
+  const db = drizzle({
+    client,
+    relations: { ...relations, ...authRelationsPart },
+  });
+  const scopedDb: ScopedDb = async (work) =>
+    await db.transaction(async (tx) => await work(asTestRaw(tx)));
+  const sourceId = createSafeId<"caseLawSource">();
+  const addVariant = async (language: "en" | "fi" | "fr") => {
+    const id = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      id,
+      sourceId,
+      sourceDocumentId: `${celex}:${language}`,
+      language,
+      caseNumber: quarantineCaseNumber,
+      court: "",
+      country: "EU",
+      decisionDate: "2024-01-18",
+      metadata: { _stellaPartialObservation: { isListingOnly: true } },
+      sourceRaw: await readFixture(language),
+      sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
     });
-    const scopedDb: ScopedDb = async (work) =>
-      await db.transaction(async (tx) => await work(asTestRaw(tx)));
-    const sourceId = createSafeId<"caseLawSource">();
-    const celex = "62021CJ0128";
-    const caseNumber = `plaintext-quarantine:${"a".repeat(64)}`;
-    const variants = await Promise.all(
-      (["en", "fr"] as const).map(async (language) => ({
-        id: createSafeId<"caseLawDecision">(),
-        sourceId,
-        sourceDocumentId: `${celex}:${language}`,
-        language,
-        caseNumber,
-        court: "",
-        country: "EU",
-        decisionDate: "2024-01-18",
-        metadata: { _stellaPartialObservation: { isListingOnly: true } },
-        sourceRaw: await readFixture(language),
-        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-      })),
-    );
+    return id;
+  };
+  try {
     await db.insert(caseLawSources).values({
       id: sourceId,
       adapterKey: ADAPTER_KEYS.EU_ECJ,
       name: "Recorded EU source",
     });
-    await db.insert(caseLawDecisions).values(variants);
-    const records: unknown[] = [];
+    const ids = await Promise.all(languages.map(addVariant));
+    const journal = mock(async (_record: unknown) => {});
     const shared = {
       celex,
       sourceId,
       ingestionDb: scopedDb,
-      maxVariants: 2,
+      maxVariants: languages.length,
       signal: new AbortController().signal,
       healthy: async () => true,
-      journal: async (record: unknown) => {
-        records.push(record);
-      },
+      journal,
     };
+    const plan = async () => {
+      const report = await runQuarantineReplay({ ...shared, mode: "plan" });
+      if (report.type !== "quarantine-planned") {
+        return panic("Expected recorded fixture plan");
+      }
+      return report.plan;
+    };
+    const apply = async (
+      reviewedPlan: QuarantinePlan,
+      overrides: {
+        maxVariants?: number;
+        healthy?: () => Promise<boolean>;
+        priorWritten?: ReadonlySet<string>;
+        journal?: (record: unknown) => Promise<void>;
+        recoverDecision?: typeof processRecoveredDecision;
+      } = {},
+    ) =>
+      await withCaseLawSourceIngestionLease(
+        { scopedDb, sourceId },
+        async (lease) =>
+          await runQuarantineReplay({
+            ...shared,
+            mode: "apply",
+            lease,
+            plan: reviewedPlan,
+            cleanupDb: scopedDb,
+            onSettlementFailure: (error) => {
+              throw error;
+            },
+            recoverDecision: replayInDatabase,
+            ...overrides,
+          }),
+      );
     const readDecisions = async () =>
       await db
         .select({
           id: caseLawDecisions.id,
           caseNumber: caseLawDecisions.caseNumber,
+          sourceHash: caseLawDecisions.sourceHash,
           observationOrder: caseLawDecisions.sourceObservationOrder,
         })
         .from(caseLawDecisions)
@@ -281,14 +349,32 @@ test("refuses an over-cap decision and resumes an interrupted plan without repea
           citing: caseLawCitations.citingDecisionId,
         })
         .from(caseLawCitations)
-        .where(
-          inArray(
-            caseLawCitations.citingDecisionId,
-            variants.map(({ id }) => id),
-          ),
-        )
+        .where(inArray(caseLawCitations.citingDecisionId, ids))
         .orderBy(caseLawCitations.id);
+    return {
+      client,
+      db,
+      ids,
+      shared,
+      addVariant,
+      plan,
+      apply,
+      readDecisions,
+      readEdges,
+    };
+  } catch (error) {
+    await client.close();
+    throw error;
+  }
+};
 
+// timeout: Applies the schema and tests interruption, a watermark, and a newly quarantined language.
+test("resume recognizes target content after a watermark and leaves an unplanned quarantine", async () => {
+  const fixture = await createReplayFixture(["en", "fr"]);
+  const directory = await mkdtemp(path.join(tmpdir(), "quarantine-replay-"));
+  const priorPath = path.join(directory, "prior.jsonl");
+  try {
+    const { shared, db, apply, readDecisions, readEdges } = fixture;
     const before = await readDecisions();
     const overCap = await runQuarantineReplay({
       ...shared,
@@ -309,87 +395,189 @@ test("refuses an over-cap decision and resumes an interrupted plan without repea
         false,
       ),
     ).toBe(1);
-    expect(records).toEqual([report]);
+    expect(shared.journal).toHaveBeenCalledWith(report);
     expect(await readDecisions()).toEqual(before);
     expect(await readEdges()).toEqual([]);
 
-    const planned = await runQuarantineReplay({ ...shared, mode: "plan" });
-    if (planned.type !== "quarantine-planned") {
-      panic("Expected both retained versions in the reviewed plan");
-    }
-    expect(planned.plan.candidates).toHaveLength(2);
-    expect(planned.failures).toEqual([]);
-    const recover = mock(replayInDatabase);
-    const apply = async (pauseAfterFirst: boolean) =>
-      await withCaseLawSourceIngestionLease(
-        { scopedDb, sourceId },
-        async (lease) =>
-          await runQuarantineReplay({
-            ...shared,
-            mode: "apply",
-            lease,
-            plan: planned.plan,
-            cleanupDb: scopedDb,
-            onSettlementFailure: (error) => {
-              throw error;
-            },
-            recoverDecision: recover,
-            healthy: async () =>
-              !pauseAfterFirst || recover.mock.calls.length === 0,
-          }),
-      );
-    const paused = await apply(true);
-    if (paused === undefined) {
-      panic("Expected the replay to hold a source lease");
-    }
-    expect(
-      summarizeMaintenance(Result.ok(paused), { type: "held", reason: "load" }),
-    ).toMatchObject({
-      type: "held",
-      processed: 1,
-      alreadyPromoted: 0,
-      planChanged: 0,
+    const plan = await fixture.plan();
+    expect(await apply(plan, { maxVariants: 1 })).toEqual({
+      type: "quarantine-plan-cap-changed",
+      plannedCap: 2,
+      maxVariants: 1,
     });
+    const recover = mock(replayInDatabase);
+    const newBeforeFirstApply = await fixture.addVariant("fi");
+    const beforeFreshRefusal = await readDecisions();
+    expect(await apply(plan, { recoverDecision: recover })).toEqual({
+      type: "quarantine-plan-changed",
+      unplanned: 1,
+      writes: 0,
+    });
+    expect(recover).not.toHaveBeenCalled();
+    expect(await readDecisions()).toEqual(beforeFreshRefusal);
+    await db
+      .delete(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, newBeforeFirstApply));
+    const prior = await createJournal(priorPath);
+    try {
+      const journal = appendJournal(prior);
+      await journal({
+        type: "quarantine-apply-scope",
+        celex,
+        planDigest: quarantinePlanDigest(plan),
+        owner: journalOwner(),
+      });
+      const paused = await apply(plan, {
+        journal,
+        recoverDecision: recover,
+        healthy: async () => recover.mock.calls.length === 0,
+      });
+      if (paused === undefined) {
+        panic("Expected the replay to hold a source lease");
+      }
+      expect(
+        summarizeMaintenance(Result.ok(paused), {
+          type: "held",
+          reason: "load",
+        }),
+      ).toMatchObject({
+        type: "held",
+        planned: 2,
+        promoted: 1,
+        alreadyAtTarget: 0,
+        planChanged: 0,
+        failed: 1,
+      });
+      await journal({ type: "journal-stop" });
+    } finally {
+      await prior.close();
+    }
+
     const [first, pending] = await readDecisions();
-    expect(first?.caseNumber).toBe("C-128/21");
-    expect(pending?.caseNumber).toBe(caseNumber);
+    if (first === undefined) {
+      panic("Expected the first promoted row");
+    }
+    expect(first.caseNumber).toBe("C-128/21");
+    expect(pending?.caseNumber).toBe(quarantineCaseNumber);
     const firstEdges = await readEdges();
     expect(firstEdges.length).toBeGreaterThan(0);
-
-    expect(await apply(false)).toMatchObject({
-      type: "quarantine-complete",
-      processed: 1,
-      alreadyPromoted: 1,
-      planChanged: 0,
+    await db
+      .update(caseLawDecisions)
+      .set({
+        sourceObservationOrder: sql`${caseLawDecisions.sourceObservationOrder} + 1`,
+      })
+      .where(eq(caseLawDecisions.id, first.id));
+    const unplannedId = await fixture.addVariant("fi");
+    const beforeResume = await readDecisions();
+    expect(await apply(plan, { recoverDecision: recover })).toEqual({
+      type: "quarantine-plan-changed",
+      unplanned: 1,
+      writes: 0,
     });
-    const promoted = await readDecisions();
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(await readDecisions()).toEqual(beforeResume);
+
+    const written = await readQuarantineResume(priorPath, {
+      celex,
+      planDigest: quarantinePlanDigest(plan),
+      identities: new Set(plan.candidates.map(({ identity }) => identity)),
+    });
+    expect(written).toEqual(new Set([`${celex}:en`]));
+    expect(
+      await apply(plan, { priorWritten: written, recoverDecision: recover }),
+    ).toMatchObject({
+      type: "quarantine-remaining",
+      remaining: 1,
+      planned: 2,
+      promoted: 1,
+      alreadyAtTarget: 1,
+      planChanged: 0,
+      failed: 0,
+      promotedByThisPlan: 2,
+      foundAlreadyAtTarget: 0,
+    });
     const edges = await readEdges();
-    expect(promoted.map(({ id }) => id)).toEqual(variants.map(({ id }) => id));
-    expect(promoted.map((row) => row.caseNumber)).toEqual([
-      "C-128/21",
-      "C-128/21",
-    ]);
-    expect(promoted[0]).toEqual(first);
-    expect(edges.filter((edge) => edge.citing === first?.id)).toEqual(
+    expect(edges.filter((edge) => edge.citing === first.id)).toEqual(
       firstEdges,
     );
     expect(edges.length).toBeGreaterThan(firstEdges.length);
-    expect(records).toContainEqual({
-      type: "quarantine-candidate",
-      identity: `${celex}:en`,
-      outcome: { type: "already-promoted" },
-    });
-
-    expect(await apply(false)).toMatchObject({
+    await db
+      .delete(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, unplannedId));
+    const promoted = await readDecisions();
+    expect(promoted.map(({ id }) => id)).toEqual(fixture.ids);
+    expect(promoted.map(({ sourceHash }) => sourceHash)).toEqual(
+      plan.candidates.map(({ payloadDigest }) => payloadDigest),
+    );
+    expect(await apply(plan, { recoverDecision: recover })).toMatchObject({
       type: "quarantine-complete",
-      processed: 0,
-      alreadyPromoted: 2,
+      promoted: 0,
+      alreadyAtTarget: 2,
       planChanged: 0,
+      failed: 0,
+      promotedByThisPlan: 0,
+      foundAlreadyAtTarget: 2,
     });
     expect(recover).toHaveBeenCalledTimes(2);
     expect(await readDecisions()).toEqual(promoted);
     expect(await readEdges()).toEqual(edges);
+
+    await db
+      .update(caseLawDecisions)
+      .set({
+        sourceHash: "b".repeat(64),
+        sourceObservationOrder: sql`${caseLawDecisions.sourceObservationOrder} + 1`,
+      })
+      .where(eq(caseLawDecisions.id, first.id));
+    const newerContent = await readDecisions();
+    expect(await apply(plan, { recoverDecision: recover })).toMatchObject({
+      type: "quarantine-incomplete",
+      promoted: 0,
+      alreadyAtTarget: 1,
+      planChanged: 1,
+      failed: 0,
+    });
+    expect(recover).toHaveBeenCalledTimes(2);
+    expect(await readDecisions()).toEqual(newerContent);
   } finally {
-    await client.close();
+    await rm(directory, { recursive: true, force: true });
+    await fixture.client.close();
+  }
+}, 120_000);
+
+// timeout: Three separately fenced transactions run after applying the embedded schema.
+test("a failed middle language leaves it quarantined and still promotes the third language", async () => {
+  const fixture = await createReplayFixture(["en", "fi", "fr"]);
+  try {
+    const plan = await fixture.plan();
+    const result = await fixture.apply(plan, {
+      recoverDecision: async (options, resolve) =>
+        options.input.sourceDocumentId === `${celex}:fi`
+          ? Result.err(new Error("Fixture pipeline failure"))
+          : await replayInDatabase(options, resolve),
+    });
+    if (result === undefined) {
+      panic("Expected the replay to hold a source lease");
+    }
+    expect(result).toMatchObject({
+      type: "quarantine-remaining",
+      planned: 3,
+      promoted: 2,
+      alreadyAtTarget: 0,
+      planChanged: 0,
+      failed: 1,
+      remaining: 1,
+    });
+    expect(maintenanceExitCode(result.type)).toBe(1);
+    expect(
+      (await fixture.readDecisions()).map(({ caseNumber }) => caseNumber),
+    ).toEqual(["C-128/21", quarantineCaseNumber, "C-128/21"]);
+    expect(fixture.shared.journal).toHaveBeenCalledWith({
+      type: "quarantine-candidate",
+      identity: `${celex}:fi`,
+      outcome: { type: "failed", reason: "Error" },
+    });
+  } finally {
+    await fixture.client.close();
   }
 }, 120_000);
