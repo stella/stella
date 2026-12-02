@@ -13,7 +13,6 @@ import {
   runLegislationIngestion,
 } from "@/api/handlers/legislation/ingestion";
 import type { ProcessLegislationResult } from "@/api/handlers/legislation/ingestion";
-import * as capture from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -28,6 +27,7 @@ import type {
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type { WriteRawSourcePayload } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
+import * as failureObservation from "@/api/lib/observability/observe-failure";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -70,6 +70,7 @@ beforeAll(
       },
       {
         id: countryRefusalSourceId,
+        expressionNamespace: "test-runner",
         adapterKey: "test-runner-country-refusal",
         name: "Country refusal runner",
         syncCursor: "country-page-1",
@@ -716,9 +717,10 @@ test("a decided country refusal advances past A, B and C without revisiting the 
     .select()
     .from(legislationDocuments)
     .where(eq(legislationDocuments.eli, b.eli));
-  const reported = spyOn(capture, "captureError").mockImplementation(
-    () => undefined,
-  );
+  const reported = spyOn(
+    failureObservation,
+    "observeFailure",
+  ).mockImplementation(() => undefined);
   try {
     let rawWrites = 0;
     const visited: (string | null)[] = [];
@@ -783,7 +785,7 @@ test("a decided country refusal advances past A, B and C without revisiting the 
       inserted: 2,
       nextCursor: "country-page-2",
       countryRefreshRefused: 1,
-      coverage: [],
+      coverage: [{ slice: "country-page-1", reported: 3, collected: 3 }],
     });
     expect(second).toMatchObject({ inserted: 0, countryRefreshRefused: 0 });
     expect(third).toMatchObject({ inserted: 0, countryRefreshRefused: 0 });
@@ -797,11 +799,9 @@ test("a decided country refusal advances past A, B and C without revisiting the 
     expect(reported).toHaveBeenCalledWith(
       expect.objectContaining({ _tag: "LegislationCountryChangeRefused" }),
       expect.objectContaining({
-        context: expect.objectContaining({
-          sourceId: countryRefusalSourceId,
-          publisherIdentity: b.expression.publisherId,
-          storedCountry: "SVK",
-          requestedCountry: "CZE",
+        ctx: expect.objectContaining({
+          source: countryRefusalSourceId,
+          stage: "country-refresh",
         }),
       }),
     );
@@ -810,7 +810,19 @@ test("a decided country refusal advances past A, B and C without revisiting the 
         .select()
         .from(legislationDocuments)
         .where(eq(legislationDocuments.eli, b.eli)),
-    ).toEqual(before);
+    ).toEqual(
+      before.map((row) => ({
+        ...row,
+        metadata: {
+          ...row.metadata,
+          countryDisagreement: expect.objectContaining({
+            type: "country-disagreement",
+            requestedCountry: "CZE",
+            publisherIdentity: b.expression.publisherId,
+          }),
+        },
+      })),
+    );
     expect(
       (
         await db
@@ -833,6 +845,11 @@ test("a real raw-object failure on B still visits C and holds its page for retry
     name: "Object failure control",
     syncCursor: "object-page-1",
   });
+  const refusedInput = {
+    ...runnerDocument("SVK/object/D", `${PUBLISHER_ORIGIN}/object/D`),
+    sourceId: sourceIdForFailure,
+  };
+  await processLegislationDocument(refusedInput, scopedDb);
   const result = await runLegislationIngestion({
     adapter: runnerAdapter({
       documents: [
@@ -842,6 +859,7 @@ test("a real raw-object failure on B still visits C and holds its page for retry
           sourceRaw: "unstorable",
         },
         runnerDocument("SVK/object/C", `${PUBLISHER_ORIGIN}/object/C`),
+        { ...refusedInput, country: "CZE" },
       ],
       nextCursor: "object-page-2",
     }),
@@ -855,7 +873,7 @@ test("a real raw-object failure on B still visits C and holds its page for retry
   expect(result).toMatchObject({
     inserted: 2,
     nextCursor: "object-page-1",
-    countryRefreshRefused: 0,
+    countryRefreshRefused: 1,
   });
   expect(
     (
@@ -865,7 +883,7 @@ test("a real raw-object failure on B still visits C and holds its page for retry
         .where(eq(legislationDocuments.sourceId, sourceIdForFailure))
         .orderBy(legislationDocuments.eli)
     ).map((row) => row.eli),
-  ).toEqual(["SVK/object/A", "SVK/object/C"]);
+  ).toEqual(["SVK/object/A", "SVK/object/C", "SVK/object/D"]);
   expect(
     (
       await db
