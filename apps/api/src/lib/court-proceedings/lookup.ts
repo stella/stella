@@ -16,23 +16,34 @@ import { INFO_SOUD_LOOKUP_OUTPUT } from "@/api/lib/infosoud/result";
 
 export const COURT_PROCEEDING_TOOL = "lookup_court_proceeding";
 
-export const COURT_PROCEEDING_DESCRIPTION =
+const INFO_SOUD_LOOKUP_DESCRIPTION =
   "Look up a specific Czech court proceeding by file number. " +
-  "Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Give the court code or full Czech court name. " +
+  "Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Give the court code or full Czech court name.";
+
+export const COURT_PROCEEDING_DESCRIPTION =
+  `${INFO_SOUD_LOOKUP_DESCRIPTION} ` +
   "Use cz-isir for a specific insolvency proceeding. Include the court prefix in the file number or supply its court code separately. " +
   "For published decision texts use search_case_law. To screen a person or company use check_counterparty.";
+
+export const CASE_LAW_COURT_PROCEEDING_DESCRIPTION = `${INFO_SOUD_LOOKUP_DESCRIPTION} For published decision texts use search_case_law.`;
+
+const infoSoudProceedingSource = v.strictObject({
+  type: v.pipe(
+    v.literal("cz-infosoud"),
+    v.description("Czech courts (InfoSoud)"),
+  ),
+  court: infoSoudCourtSchema,
+  file_number: infoSoudFileNumberSchema,
+});
+
+export const caseLawCourtProceedingInput = v.strictObject({
+  source: infoSoudProceedingSource,
+});
 
 export const courtProceedingInput = v.strictObject({
   source: v.pipe(
     v.variant("type", [
-      v.strictObject({
-        type: v.pipe(
-          v.literal("cz-infosoud"),
-          v.description("Czech courts (InfoSoud)"),
-        ),
-        court: infoSoudCourtSchema,
-        file_number: infoSoudFileNumberSchema,
-      }),
+      infoSoudProceedingSource,
       v.strictObject({
         type: v.pipe(
           v.literal("cz-isir"),

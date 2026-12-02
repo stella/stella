@@ -1,3 +1,4 @@
+import { convertSchemaToJsonSchema } from "@tanstack/ai";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
@@ -59,6 +60,31 @@ test("an explicit case-law source refuses ISIR before lookup", async () => {
   const { lookup_court_proceeding } = createCourtProceedingTools("unobserved", {
     sourceScope: "case-law",
   });
+  const { description, inputSchema } = lookup_court_proceeding;
+  if (!isStandardSchemaInput(inputSchema)) {
+    return panic("Expected a chat tool input validator");
+  }
+  const standard = inputSchema["~standard"];
+  const input = { source: { type: "cz-isir", file_number: "invalid" } };
+  expect(description).not.toContain("cz-isir");
+  expect(convertSchemaToJsonSchema(inputSchema)).toMatchObject({
+    properties: {
+      source: { properties: { type: { enum: ["cz-infosoud"] } } },
+    },
+  });
+  expect((await standard.validate(input)).issues).toBeDefined();
+  expect(
+    (
+      await standard.validate({
+        source: {
+          type: "cz-infosoud",
+          court: "NS",
+          file_number: "30 Cdo 161/2024",
+        },
+      })
+    ).issues,
+  ).toBeUndefined();
+
   const execute =
     lookup_court_proceeding.execute ?? panic("Expected an executable tool");
   const failure = await rejectionOf(

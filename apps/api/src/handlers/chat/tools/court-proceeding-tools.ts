@@ -7,6 +7,8 @@ import { toRegistryChatToolError } from "@/api/handlers/chat/tools/registry-adap
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import {
+  CASE_LAW_COURT_PROCEEDING_DESCRIPTION,
+  caseLawCourtProceedingInput,
   COURT_PROCEEDING_DESCRIPTION,
   COURT_PROCEEDING_TOOL,
   courtProceedingInput,
@@ -14,6 +16,7 @@ import {
 } from "@/api/lib/court-proceedings/lookup";
 
 const standard = toTanStackToolSchema(courtProceedingInput)["~standard"];
+const caseLawSchema = toTanStackToolSchema(caseLawCourtProceedingInput);
 const declaredInput = standard.jsonSchema.input({ target: "draft-07" });
 const chatInputSchema = {
   "~standard": {
@@ -35,10 +38,10 @@ export const createCourtProceedingTools = (
   [COURT_PROCEEDING_TOOL]: toolDefinition({
     name: COURT_PROCEEDING_TOOL,
     description:
-      sourceScope === "case-law"
-        ? `${COURT_PROCEEDING_DESCRIPTION} The selected case-law source allows cz-infosoud only.`
-        : COURT_PROCEEDING_DESCRIPTION,
-    inputSchema: chatInputSchema,
+      sourceScope === "unscoped"
+        ? COURT_PROCEEDING_DESCRIPTION
+        : CASE_LAW_COURT_PROCEEDING_DESCRIPTION,
+    inputSchema: sourceScope === "unscoped" ? chatInputSchema : caseLawSchema,
   }).server(async ({ source }) => {
     if (sourceScope === "case-law" && source.type === "cz-isir") {
       return raiseChatToolError(
