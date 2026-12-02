@@ -29,7 +29,7 @@
 
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
-import { classBaseName, classTokens, classVariants } from "./utils.ts";
+import { classTokens } from "./utils.ts";
 
 // Min-width screen and container breakpoints: the variants that leave the
 // layout below them to the base classes.
@@ -75,15 +75,18 @@ const variantSegments = (chain: string): string[] => {
 };
 
 // The variants of a token that sets the column template, or null for a token
-// that does not. An arbitrary property keeps its own colon inside the
-// brackets, so its variants are what precedes the bracket.
+// that does not. The utility is the last segment, so a bracket in a variant
+// (`supports-[grid-template-columns:subgrid]:`) is not read as one; a token
+// an interpolation touches is unknown and sets nothing.
 const columnTemplateVariants = (token: string): string[] | null => {
-  const arbitrary = token.indexOf(ARBITRARY_COLUMNS);
-  if (arbitrary !== -1) {
-    return variantSegments(token.slice(0, arbitrary).replace(/!$/u, ""));
+  if (token.includes(INTERPOLATION)) {
+    return null;
   }
-  return withoutImportant(classBaseName(token)).startsWith("grid-cols-")
-    ? variantSegments(classVariants(token))
+  const segments = variantSegments(token);
+  const utility = withoutImportant(segments.at(-1) ?? "");
+  return utility.startsWith("grid-cols-") ||
+    utility.startsWith(ARBITRARY_COLUMNS)
+    ? segments.slice(0, -1)
     : null;
 };
 

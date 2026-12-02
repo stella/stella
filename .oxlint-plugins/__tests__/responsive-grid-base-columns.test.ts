@@ -55,7 +55,19 @@ test("reads interpolations as opaque, not as separators", async () => {
   expect(
     await lintSingleRule(
       RULE,
-      `const classes = \`grid\${suffix} md:grid-cols-2\`;`,
+      [
+        `const a = \`grid\${suffix} md:grid-cols-2\`;`,
+        `const b = \`grid grid-cols-1\${suffix} md:grid-cols-2\`;`,
+      ].join("\n"),
+    ),
+  ).toEqual([2]);
+});
+
+test("reads only the utility, not a bracket inside a variant", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      'const a = "grid md:supports-[grid-template-columns:subgrid]:block";',
     ),
   ).toEqual([]);
 });

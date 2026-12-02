@@ -55,23 +55,41 @@ const findSidewaysScrollers = async (page: Page): Promise<string[]> =>
   });
 
 /**
- * How far the box the long name scrolls in (the matters region, or the
- * table's own scroller) reaches past either side of the screen, in px.
+ * The boxes the long name scrolls in (the matters region and, in the table,
+ * the table's own scroller), each with how far it reaches past either side of
+ * the screen in px.
  */
-const nameScrollerOverhang = async (page: Page) =>
+const nameScrollerOverhangs = async (page: Page) =>
   await page
     .getByText(LONG_MATTER_NAME, { exact: true })
     .first()
     .evaluate((name) => {
-      let box = name.parentElement;
-      while (box !== null) {
+      const overhangs: { box: string; start: number; end: number }[] = [];
+      for (
+        let box = name.parentElement;
+        box !== null && box !== document.body;
+        box = box.parentElement
+      ) {
         const { overflowX } = getComputedStyle(box);
         if (overflowX === "auto" || overflowX === "scroll") {
-          break;
+          const rect = box.getBoundingClientRect();
+          overhangs.push({
+            box: String(box.getAttribute("class") ?? box.tagName),
+            start: Math.max(0, Math.round(-rect.left)),
+            end: Math.max(0, Math.round(rect.right - window.innerWidth)),
+          });
         }
-        box = box.parentElement;
       }
-      const rect = (box ?? document.documentElement).getBoundingClientRect();
+      return overhangs;
+    });
+
+/** How far an element reaches past either side of the screen, in px. */
+const screenOverhang = async (page: Page, text: string) =>
+  await page
+    .getByText(text, { exact: true })
+    .first()
+    .evaluate((element) => {
+      const rect = element.getBoundingClientRect();
       return {
         start: Math.max(0, Math.round(-rect.left)),
         end: Math.max(0, Math.round(rect.right - window.innerWidth)),
@@ -86,9 +104,24 @@ const expectNoSidewaysScroll = async (page: Page, layout: string) => {
     await findSidewaysScrollers(page),
     `${layout}: the matters scroll sideways`,
   ).toEqual([]);
+  const scrollers = await nameScrollerOverhangs(page);
+  expect(scrollers, `${layout}: the matters scroll in no box`).not.toEqual([]);
   expect(
-    await nameScrollerOverhang(page),
-    `${layout}: the matters' scroller runs past the screen`,
+    scrollers.filter(({ start, end }) => start > 0 || end > 0),
+    `${layout}: a box the matters scroll in runs past the screen`,
+  ).toEqual([]);
+};
+
+/** The card's reference badge, beside the name, stays on the screen. */
+const expectBadgeOnScreen = async (
+  page: Page,
+  layout: string,
+  reference: string,
+) => {
+  await expect(page.getByText(reference, { exact: true })).toBeVisible();
+  expect(
+    await screenOverhang(page, reference),
+    `${layout}: the reference badge runs past the screen`,
   ).toEqual({ start: 0, end: 0 });
 };
 
@@ -152,11 +185,11 @@ test.describe("the matters never scroll sideways on a phone", () => {
     await chooseGrouping(page, "Client");
     await expect(page.getByRole("button", { name: "Table" })).toBeVisible();
     await expectNoSidewaysScroll(page, "cards grouped by client");
-    // The card's badge sits beside the name and is part of what must fit.
-    await expect(page.getByText(reference, { exact: true })).toBeVisible();
+    await expectBadgeOnScreen(page, "cards grouped by client", reference);
 
     await chooseGrouping(page, "No grouping");
     await expectNoSidewaysScroll(page, "cards");
+    await expectBadgeOnScreen(page, "cards", reference);
 
     await page.getByRole("button", { name: "Table" }).click();
     await expect(page.getByRole("button", { name: "Grid" })).toBeVisible();
