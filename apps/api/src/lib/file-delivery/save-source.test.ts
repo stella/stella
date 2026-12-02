@@ -1,0 +1,80 @@
+import { expect, test } from "bun:test";
+
+import { Temporal } from "@stll/time";
+
+import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { Transaction } from "@/api/db/types";
+import { envBase } from "@/api/env-base";
+import { toSafeId } from "@/api/lib/branded-types";
+import { deliverFile } from "@/api/lib/file-delivery/delivery";
+import { readDeliveryForSave } from "@/api/lib/file-delivery/save-source";
+import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
+
+test("reads only the caller's live delivery directly from scoped storage", async () => {
+  const store = startFakeS3();
+  try {
+    const organizationId = toSafeId<"organization">("org_1");
+    const userId = toSafeId<"user">("user_1");
+    const uploadId = toSafeId<"fileComparisonUpload">(
+      "00000000-0000-4000-8000-000000000001",
+    );
+    const key = fileComparisonObjectKey({ organizationId, uploadId });
+    const bytes = new TextEncoder().encode("abc");
+    const delivery = await deliverFile({
+      bytes,
+      contentType: "text/plain",
+      fileName: "artifact.txt",
+      downloadUrl: "https://storage.example.test/file",
+      expiresAt: "2026-12-02T09:10:00.000Z",
+      owner: {
+        organizationId,
+        userId,
+        source: { type: "temporary", uploadId },
+      },
+    });
+    const scopedDb: ScopedDb = async (run) =>
+      await run(
+        asTestRaw<Transaction>({
+          query: {
+            fileComparisonUploads: {
+              findFirst: async () => ({ id: uploadId }),
+            },
+          },
+        }),
+      );
+    const safeDb = toSafeDbMock(scopedDb);
+    const options = {
+      accessibleWorkspaceIds: new Set<string>(),
+      now: () =>
+        Temporal.Instant.from("2026-12-02T09:00:00Z").epochMilliseconds,
+      organizationId,
+      safeDb,
+      signal: AbortSignal.timeout(10_000),
+      url: delivery.downloadUrl,
+      userId,
+    };
+    store.put(envBase.S3_BUCKET, key, "abc");
+    const refused = await readDeliveryForSave({
+      ...options,
+      userId: toSafeId<"user">("user_2"),
+    });
+    expect(refused.isErr()).toBe(true);
+    expect(store.requests).toEqual([]);
+
+    const saved = (await readDeliveryForSave(options)).unwrap();
+    expect(saved).toEqual({
+      bytes: bytes.buffer,
+      contentType: "text/plain",
+      fileName: "artifact.txt",
+    });
+    expect(store.requests.map(({ method }) => method)).toEqual(["HEAD", "GET"]);
+
+    store.put(envBase.S3_BUCKET, key, "def");
+    expect((await readDeliveryForSave(options)).isErr()).toBe(true);
+  } finally {
+    store.stop();
+  }
+});

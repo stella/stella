@@ -47,6 +47,11 @@ import {
   DOCUMENT_PROCESSING_KIND,
   DOCUMENT_PROCESSING_REQUIRED_STATUS,
 } from "@/api/lib/document-processing-contract";
+import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
+import {
+  createEntityFromBufferOnce,
+  SameBytesFiledError,
+} from "@/api/lib/entities/create-from-buffer";
 import {
   entityListCursorCondition,
   entityListTimestampCursorExpr,
@@ -56,9 +61,20 @@ import {
   writeFieldValue,
 } from "@/api/lib/fields/write-field";
 import type { FieldWriteContent } from "@/api/lib/fields/write-field";
-import { ENCRYPTED_CONTENT_MESSAGE } from "@/api/lib/files/detect-file-encryption";
+import { fileDeliverySaveInput } from "@/api/lib/file-delivery/delivery";
+import {
+  FileDeliverySourceUnavailable,
+  readDeliveryForSave,
+} from "@/api/lib/file-delivery/save-source";
+import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
+import {
+  detectFileEncryption,
+  ENCRYPTED_CONTENT_MESSAGE,
+  uploadFileEncryption,
+} from "@/api/lib/files/detect-file-encryption";
 import { shouldGeneratePdfDerivative } from "@/api/lib/files/pdf-derivative-policy";
 import { LIMITS } from "@/api/lib/limits";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   createCursorPage,
   decodePaginationCursor,
@@ -71,12 +87,16 @@ import {
   brandPersistedEntityVersionId,
   brandPersistedPropertyId,
 } from "@/api/lib/safe-id-boundaries";
+import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { resolveExtractionMimeType } from "@/api/lib/search/extract-content";
 import { canExtractMimeType } from "@/api/lib/search/extractable-mime-types";
 import { buildLineDiffSegments } from "@/api/lib/text-diff";
 import {
+  COMPARE_DOCUMENTS_DOWNLOAD_OUTPUT_CONTRACT,
+  COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION,
   COMPARE_DOCUMENTS_OUTPUT_CONTRACT,
   COMPARE_DOCUMENTS_TOOL_DEFINITION,
+  handleCompareDocumentsDownloadTool,
   handleCompareDocumentsTool,
 } from "@/api/mcp/document-compare-tool";
 import {
@@ -1221,6 +1241,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
 const saveDocumentArgsSchema = nullAsAbsent(
   v.pipe(
     v.strictObject({
+      ...fileDeliverySaveInput,
       entity_id: v.optional(
         uuidInputSchema("Document entity ID to update; omit to create"),
       ),
@@ -1295,11 +1316,24 @@ const saveDocumentArgsSchema = nullAsAbsent(
     ),
     v.forward(
       v.partialCheck(
-        [["entity_id"], ["name"]],
-        ({ entity_id, name }) => entity_id !== undefined || name !== undefined,
-        "name is required to create a document",
+        [["entity_id"], ["name"], ["download_url"]],
+        ({ entity_id, name, download_url }) =>
+          entity_id !== undefined ||
+          name !== undefined ||
+          download_url !== undefined,
+        "name is required to create an empty document",
       ),
       ["name"],
+    ),
+    v.forward(
+      v.partialCheck(
+        [["entity_id"], ["kind"], ["download_url"]],
+        ({ entity_id, kind, download_url }) =>
+          download_url === undefined ||
+          (entity_id === undefined && kind !== "folder"),
+        "download_url creates a document in matter_id. Omit entity_id and use document kind.",
+      ),
+      ["download_url"],
     ),
     // matter_id and kind describe the entity to create; neither applies to an
     // update.
@@ -1390,8 +1424,97 @@ const saveDocumentArgsSchema = nullAsAbsent(
 
 type SaveDocumentInput = v.InferOutput<typeof saveDocumentArgsSchema>;
 
-// Create branch of save_document: a new empty document or folder. Reused from
-// the former create_document tool.
+const fileDeliveredDocument = async ({
+  context,
+  input,
+  workspaceId,
+  url,
+}: {
+  context: AuthorizedMcpRequestContext;
+  input: SaveDocumentInput;
+  workspaceId: SafeId<"workspace">;
+  url: string;
+}): Promise<
+  InternalToolResult<v.InferInput<typeof SAVE_DOCUMENT_PROJECTION>>
+> => {
+  const { organizationId, userId } = context;
+  const signal = context.request?.signal ?? AbortSignal.any([]);
+  const source = await readDeliveryForSave({
+    url,
+    organizationId,
+    userId,
+    accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
+    safeDb: context.safeDb,
+    signal,
+  });
+  if (Result.isError(source)) {
+    return FileDeliverySourceUnavailable.is(source.error)
+      ? structuredErrorResult({
+          code: "validation_error",
+          message: source.error.message,
+          hint: "Request a fresh download from the file tool in this organization, then pass its downloadUrl.",
+        })
+      : internalFailureResult(source.error, "mcp.saveDocument.deliveryRead");
+  }
+  const { bytes, contentType, fileName } = source.value;
+  const safeName = sanitizeFilenamePreservingExtension(input.name ?? fileName);
+  const scanned = await scanUploadForHandler({
+    bytes,
+    declaredMimeType: contentType,
+    fileName: safeName,
+  });
+  if (Result.isError(scanned)) {
+    return internalFailureResult(scanned.error, "mcp.saveDocument.scan");
+  }
+  const encryption = uploadFileEncryption(
+    await detectFileEncryption({
+      mimeType: contentType,
+      scanned: scanned.value,
+    }),
+    handlerErrorContext("mcp.saveDocument.detectEncryption", {
+      mimeType: contentType,
+    }),
+  );
+  if (encryption === null) {
+    return errorResult("The delivered file could not be opened.");
+  }
+  if (signal.aborted) {
+    return errorResult("Request cancelled before saving the document.");
+  }
+  const created = await createEntityFromBufferOnce({
+    authority: CALLER_AUTHORIZED,
+    scopedDb: context.scopedDb,
+    organizationId,
+    workspaceId,
+    userId,
+    recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
+    buffer: scanned.value.bytes,
+    fileName: safeName,
+    mimeType: contentType,
+    encryption,
+    scanWarnings: scanned.value.scanWarnings ?? undefined,
+    parentId:
+      input.parent_id === undefined
+        ? null
+        : brandPersistedEntityId(input.parent_id),
+  });
+  if (Result.isError(created)) {
+    return SameBytesFiledError.is(created.error)
+      ? toolDataResult(
+          projectionPayload(SAVE_DOCUMENT_CREATE_PROJECTION, {
+            entityId: created.error.entityId,
+          }),
+        )
+      : internalFailureResult(created.error, "mcp.saveDocument.deliveryCreate");
+  }
+  return toolDataResult(
+    projectionPayload(SAVE_DOCUMENT_CREATE_PROJECTION, {
+      entityId: created.value.entityId,
+    }),
+  );
+};
+
+// Create an empty document or folder, or file an owned temporary delivery.
 const createDocumentEntity = async ({
   context,
   input,
@@ -1411,6 +1534,14 @@ const createDocumentEntity = async ({
   });
   if (typeof workspaceId !== "string") {
     return workspaceId;
+  }
+  if (input.download_url !== undefined) {
+    return await fileDeliveredDocument({
+      context,
+      input,
+      workspaceId,
+      url: input.download_url,
+    });
   }
 
   const created = await Result.gen(() =>
@@ -2188,8 +2319,9 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
     description:
       "Create a document or folder, or update an existing one. Omit entity_id " +
       "to create: pass matter_id and name, optionally a parent_id folder " +
-      "and kind ('document' by default, or 'folder'). Creating makes an empty named " +
-      "entity; uploading file content is a separate step. Pass entity_id to " +
+      "and kind ('document' by default, or 'folder'). To file a tool's delivered file, " +
+      "pass its downloadUrl as download_url with matter_id and optional parent_id. " +
+      "The delivered filename is used when name is omitted. Pass entity_id to " +
       "update: set name to rename; parent_id to move it into a folder or " +
       "move_to_root to move it to the matter root; version_id with label " +
       "and/or description to annotate a version. An update needs at least one change. " +
@@ -2222,6 +2354,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
   UPLOAD_DOCUMENT_VERSION_TOOL_DEFINITION,
   OPEN_DOCUMENT_VERSION_UPLOAD_TOOL_DEFINITION,
   COMPARE_DOCUMENTS_TOOL_DEFINITION,
+  COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION,
   PREPARE_FILE_COMPARISON_TOOL_DEFINITION,
   PREPARE_FILE_COMPARISON_FROM_LINKS_TOOL_DEFINITION,
   OPEN_FILE_COMPARISON_TOOL_DEFINITION,
@@ -2309,6 +2442,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
 
 export const DOCUMENT_TOOL_HANDLERS = {
   compare_documents: handleCompareDocumentsTool,
+  compare_documents_download: handleCompareDocumentsDownloadTool,
   prepare_file_comparison: handlePrepareFileComparisonTool,
   prepare_file_comparison_from_links: handlePrepareFileComparisonFromLinksTool,
   open_file_comparison: handleOpenFileComparisonTool,
@@ -2331,6 +2465,7 @@ export const DOCUMENT_TOOL_SET = defineMcpToolSet(
   DOCUMENT_TOOL_HANDLERS,
   {
     compare_documents: COMPARE_DOCUMENTS_OUTPUT_CONTRACT,
+    compare_documents_download: COMPARE_DOCUMENTS_DOWNLOAD_OUTPUT_CONTRACT,
     prepare_file_comparison: PREPARE_FILE_COMPARISON_OUTPUT_CONTRACT,
     prepare_file_comparison_from_links:
       PREPARE_FILE_COMPARISON_FROM_LINKS_OUTPUT_CONTRACT,
