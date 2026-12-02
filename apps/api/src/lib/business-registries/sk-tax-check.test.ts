@@ -35,7 +35,7 @@ const company = parseEntity({
   ],
 });
 const args = {
-  lookup: () => Promise.resolve(Result.ok(company)),
+  lookup: async () => Result.ok(company),
   observer: "unobserved",
   observeSnapshotRequest: () => {},
   permit: grantThirdPartyOutboundPermit(),
@@ -57,18 +57,16 @@ const checkVat = async (
   await runSkTaxCheck({
     ...args,
     check: "sk-vat-status",
-    snapshots: createSkTaxSnapshotCache((source) => {
+    snapshots: createSkTaxSnapshotCache(async (source) => {
       if (source === missing) {
-        return Promise.resolve(Result.err("malformed-response"));
+        return Result.err("malformed-response");
       }
       const fact = rows.get(source);
-      return Promise.resolve(
-        Result.ok({
-          asOf,
-          rows: new Map(fact ? [[ICO, fact]] : []),
-          vatRegistrationKeys: new Map([[ICO, vatId]]),
-        }),
-      );
+      return Result.ok({
+        asOf,
+        rows: new Map(fact ? [[ICO, fact]] : []),
+        vatRegistrationKeys: new Map([[ICO, vatId]]),
+      });
     }),
   });
 
@@ -78,12 +76,13 @@ test("SK VAT outcome preserves the registration type and projects a cancellation
     publishedOn: "2026-07-07",
     groundsYear: "2026",
   } as const;
-  const [year, month, day] = asOf.split("-");
+  const publicationDate =
+    asOf.slice(8, 10) + asOf.slice(5, 7) + asOf.slice(0, 4);
   const zip = new ZipArchive();
   zip.set(
     SK_TAX_EXPORTS.vatCancellation.path,
     `<ZoznamPlatitelovDPHsDovodomNaZrusenieRegistracie>
-    <DatumAktualizacieZoznamu>${day}${month}${year}</DatumAktualizacieZoznamu>
+    <DatumAktualizacieZoznamu>${publicationDate}</DatumAktualizacieZoznamu>
     <DS_DPHZ><ITEM><IC_DPH>${VAT_NUMBER}</IC_DPH><ROK_PORUSENIA>2026</ROK_PORUSENIA>
       <DAT_ZVEREJNENIA>07.07.2026</DAT_ZVEREJNENIA>
     </ITEM></DS_DPHZ>
@@ -97,17 +96,15 @@ test("SK VAT outcome preserves the registration type and projects a cancellation
   const result = await runSkTaxCheck({
     ...args,
     check: "sk-vat-status",
-    snapshots: createSkTaxSnapshotCache((source) =>
-      Promise.resolve(
-        Result.ok(
-          source === "vat"
-            ? {
-                asOf,
-                rows: new Map([[ICO, registered]]),
-                vatRegistrationKeys: new Map([[ICO, vatId]]),
-              }
-            : cancellation.unwrap(),
-        ),
+    snapshots: createSkTaxSnapshotCache(async (source) =>
+      Result.ok(
+        source === "vat"
+          ? {
+              asOf,
+              rows: new Map([[ICO, registered]]),
+              vatRegistrationKeys: new Map([[ICO, vatId]]),
+            }
+          : cancellation.unwrap(),
       ),
     ),
   });
@@ -139,14 +136,12 @@ test("SK reliability preserves a published grade and rejects ambiguous rows", as
     await runSkTaxCheck({
       ...args,
       check: "sk-tax-reliability",
-      snapshots: createSkTaxSnapshotCache(() =>
-        Promise.resolve(
-          Result.ok({
-            asOf,
-            rows: new Map([[ICO, fact]]),
-            vatRegistrationKeys: new Map(),
-          }),
-        ),
+      snapshots: createSkTaxSnapshotCache(async () =>
+        Result.ok({
+          asOf,
+          rows: new Map([[ICO, fact]]),
+          vatRegistrationKeys: new Map(),
+        }),
       ),
     });
   const result = (await read(grade)).unwrap();
@@ -168,9 +163,9 @@ test("SK tax checks reject a foreign company identifier before any source read",
     ...args,
     check: "sk-tax-arrears",
     subject: { ...args.subject, country: "CZ" },
-    snapshots: createSkTaxSnapshotCache(() => {
+    snapshots: createSkTaxSnapshotCache(async () => {
       queried = true;
-      return Promise.resolve(Result.err("source-error"));
+      return Result.err("source-error");
     }),
   });
   expect(result.isErr()).toBe(true);
@@ -195,15 +190,13 @@ test("SK arrears requires the RPO company seat and projects only the published a
     ...args,
     check: "sk-tax-arrears",
     subject: { ...args.subject, value: "00000000" },
-    lookup: () => Promise.resolve(Result.ok(exactCompany)),
-    snapshots: createSkTaxSnapshotCache(() =>
-      Promise.resolve(
-        Result.ok({
-          asOf,
-          rows: new Map([[match, { type: "arrears", amountEur: "925.20" }]]),
-          vatRegistrationKeys: new Map(),
-        }),
-      ),
+    lookup: async () => Result.ok(exactCompany),
+    snapshots: createSkTaxSnapshotCache(async () =>
+      Result.ok({
+        asOf,
+        rows: new Map([[match, { type: "arrears", amountEur: "925.20" }]]),
+        vatRegistrationKeys: new Map(),
+      }),
     ),
   });
   const value = result.unwrap();
@@ -227,10 +220,10 @@ test("SK reliability does not retrieve grades for sole traders", async () => {
   const result = await runSkTaxCheck({
     ...args,
     check: "sk-tax-reliability",
-    lookup: () => Promise.resolve(Result.ok(soleTrader)),
-    snapshots: createSkTaxSnapshotCache(() => {
+    lookup: async () => Result.ok(soleTrader),
+    snapshots: createSkTaxSnapshotCache(async () => {
       queried = true;
-      return Promise.resolve(Result.err("source-error"));
+      return Result.err("source-error");
     }),
   });
   const value = result.unwrap();
@@ -254,15 +247,13 @@ test.each([
   const result = await runSkTaxCheck({
     ...args,
     check: "sk-tax-reliability",
-    lookup: () => Promise.resolve(Result.ok(legalEntity)),
-    snapshots: createSkTaxSnapshotCache(() =>
-      Promise.resolve(
-        Result.ok({
-          asOf,
-          rows: new Map(),
-          vatRegistrationKeys: new Map(),
-        }),
-      ),
+    lookup: async () => Result.ok(legalEntity),
+    snapshots: createSkTaxSnapshotCache(async () =>
+      Result.ok({
+        asOf,
+        rows: new Map(),
+        vatRegistrationKeys: new Map(),
+      }),
     ),
   });
   expect(result.unwrap()).toMatchObject({
@@ -287,16 +278,16 @@ test.each(["vat", "vatCancellation"] as const)(
     let publisherAligned = false;
     const loads: SkTaxExport[] = [];
     const snapshots = createSkTaxSnapshotCache(
-      (source) => {
+      async (source) => {
         loads.push(source);
         const edition =
           source === older && !publisherAligned ? yesterday : asOf;
-        return Promise.resolve(Result.ok(vatSnapshot(source, edition)));
+        return Result.ok(vatSnapshot(source, edition));
       },
       () => now,
     );
-    const check = () =>
-      runSkTaxCheck({ ...args, check: "sk-vat-status", snapshots });
+    const check = async () =>
+      await runSkTaxCheck({ ...args, check: "sk-vat-status", snapshots });
 
     expect((await check()).unwrap()).toMatchObject({
       status: "unavailable",
@@ -318,14 +309,14 @@ test("a late VAT invalidation preserves the replacement", async () => {
   let now = 0;
   let loads = 0;
   const snapshots = createSkTaxSnapshotCache(
-    (source) => {
+    async (source) => {
       loads += 1;
-      return Promise.resolve(Result.ok(vatSnapshot(source, asOf)));
+      return Result.ok(vatSnapshot(source, asOf));
     },
     () => now,
   );
-  const read = () =>
-    snapshots.read("vat", args.permit, args.observeSnapshotRequest);
+  const read = async () =>
+    await snapshots.read("vat", args.permit, args.observeSnapshotRequest);
   const previous = (await read()).unwrap();
   snapshots.expire("vat", previous);
   now = 60_001;

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { ok } from "node:assert/strict";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -21,8 +22,8 @@ const zipXml = async (
   return await zip.generate();
 };
 
-const recordedXml = (fixture: "ds_dphs" | "ds_iz_ran") =>
-  Bun.file(
+const recordedXml = async (fixture: "ds_dphs" | "ds_iz_ran") =>
+  await Bun.file(
     new URL(`__fixtures__/sk-tax-${fixture}-tatra-banka.xml`, import.meta.url),
   ).text();
 
@@ -36,12 +37,12 @@ const parseXml = async (source: SkTaxExport, xml: string) =>
 describe("Slovak tax exports", () => {
   test("projects the published VAT registration and operative payer date", async () => {
     const result = await parseXml("vat", await recordedXml("ds_dphs"));
+    const vatKey = skTaxVatKey("SK7020000944");
+    ok(vatKey !== null);
 
     expect(result.unwrap()).toEqual({
       asOf: "2026-12-02",
-      vatRegistrationKeys: new Map([
-        [COMPANY_ICO, skTaxVatKey("SK7020000944")],
-      ]),
+      vatRegistrationKeys: new Map([[COMPANY_ICO, vatKey]]),
       rows: new Map([
         [
           COMPANY_ICO,
@@ -95,7 +96,7 @@ describe("Slovak tax exports", () => {
     });
 
     expect(result.unwrap().asOf).toBe("2026-10-31");
-    expect(key).not.toBeNull();
+    ok(key !== null);
     expect([...result.unwrap().rows]).toEqual([
       [key, { type: "arrears", amountEur: "275.43" }],
     ]);
@@ -104,6 +105,7 @@ describe("Slovak tax exports", () => {
       street: "Topoľová 16",
       postalCode: "94901",
     });
+    ok(otherSeat !== null);
     expect([...result.unwrap().rows.keys()]).not.toContain(otherSeat);
     expect(
       skTaxArrearsKey({ name, street: null, postalCode: "94901" }),
@@ -146,7 +148,7 @@ describe("Slovak tax exports", () => {
 
   test("marks duplicate or malformed matched rows unavailable", async () => {
     const xml = await recordedXml("ds_dphs");
-    const row = xml.match(/<ITEM>[\s\S]*?<\/ITEM>/u)?.[0] ?? "";
+    const row = /<ITEM>[\s\S]*?<\/ITEM>/u.exec(xml)?.[0] ?? "";
     expect(row).toContain(COMPANY_ICO);
     const duplicate = await parseXml(
       "vat",
@@ -174,15 +176,17 @@ describe("Slovak tax exports", () => {
     ];
     for (const variant of variants) {
       expect(variant).not.toBe(xml);
-      expect((await parseXml("vat", variant)).isErr()).toBe(true);
+      const result = await parseXml("vat", variant);
+      ok(result.isErr());
+      expect(result.error).toBe("invalid-snapshot");
     }
   });
 
   test("rejects snapshots already aborted before inflation", async () => {
     const bytes = await zipXml("vat", await recordedXml("ds_dphs"));
 
-    expect(
-      (await parseSkTaxSnapshot("vat", bytes, AbortSignal.abort())).isErr(),
-    ).toBe(true);
+    const result = await parseSkTaxSnapshot("vat", bytes, AbortSignal.abort());
+    ok(result.isErr());
+    expect(result.error).toBe("aborted");
   });
 });

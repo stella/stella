@@ -1,4 +1,4 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result } from "better-result";
 import { SaxesParser } from "saxes";
 
 import { createEventLoopSlicer } from "@stll/concurrency/event-loop";
@@ -76,12 +76,10 @@ export type SkTaxSnapshot = {
   vatRegistrationKeys: ReadonlyMap<string, string>;
 };
 
-class SkTaxSnapshotError extends TaggedError("SkTaxSnapshotError")<{
-  message: string;
-}> {}
+type SkTaxSnapshotFailure = "aborted" | "invalid-snapshot";
+type ReadSkTaxSnapshot = Result<SkTaxSnapshot, SkTaxSnapshotFailure>;
 
-const invalidSnapshot = () =>
-  new SkTaxSnapshotError({ message: "Invalid Slovak tax export snapshot" });
+const invalidSnapshot = () => "invalid-snapshot" as const;
 
 const normalizedIdentityField = (field: string | null): string =>
   normalizeUnicode(field ?? "", "NFC")
@@ -122,7 +120,7 @@ const sourceDate = (raw: string, separator: "" | ".") => {
   if (!match) {
     return null;
   }
-  const [, day, month, year] = match;
+  const [, day = "", month = "", year = ""] = match;
   const iso = `${year}-${month}-${day}`;
   const parsed = new Date(`${iso}T00:00:00Z`);
   return Number.isNaN(parsed.getTime()) || !parsed.toISOString().startsWith(iso)
@@ -166,6 +164,10 @@ const projectFact = (
         ? { type: "arrears", amountEur }
         : null;
     }
+    default: {
+      source satisfies never;
+      return panic("Unhandled Slovak tax export");
+    }
   }
 };
 
@@ -173,7 +175,7 @@ const readSnapshotXml = async (
   source: SkTaxExport,
   bytes: Uint8Array,
   signal: AbortSignal,
-): Promise<SkTaxSnapshot> => {
+): Promise<ReadSkTaxSnapshot> => {
   const spec = SK_TAX_EXPORTS[source];
   const fields = new Set<string>(spec.fields);
   const identityFields = new Set<string>(spec.identityFields);
@@ -183,15 +185,15 @@ const readSnapshotXml = async (
   const row = new Map<string, string>();
   const metadata = new Map<string, string>();
   let depth = 0;
-  let containerSeen = false;
+  // SAX callbacks mutate these flags between writes.
+  const state = { invalid: false, containerSeen: false };
   let inContainer = false;
-  let invalid = false;
   let rowIdentitySeen = false;
   let capture: string | null = null;
   let value = "";
 
   const fail = () => {
-    invalid = true;
+    state.invalid = true;
   };
 
   parser.on("doctype", fail);
@@ -199,28 +201,28 @@ const readSnapshotXml = async (
   parser.on("opentag", ({ name }) => {
     depth += 1;
     if (depth === 1) {
-      invalid ||= name !== spec.root;
+      state.invalid ||= name !== spec.root;
     } else if (depth === 2) {
       if (name === spec.container) {
-        invalid ||= containerSeen;
-        containerSeen = true;
+        state.invalid ||= state.containerSeen;
+        state.containerSeen = true;
         inContainer = true;
       } else if (
         name === PUBLICATION_DATE ||
         (source === "reliability" &&
           (name === "Licencia" || name === "PopisLicencie"))
       ) {
-        invalid ||= metadata.has(name);
+        state.invalid ||= metadata.has(name);
         capture = name;
       } else {
         fail();
       }
     } else if (depth === 3) {
-      invalid ||= !inContainer || name !== ITEM;
+      state.invalid ||= !inContainer || name !== ITEM;
     } else if (depth === 4 && inContainer) {
       rowIdentitySeen ||= identityFields.has(name);
       if (fields.has(name)) {
-        invalid ||= row.has(name);
+        state.invalid ||= row.has(name);
         capture = name;
       }
     } else {
@@ -248,7 +250,7 @@ const readSnapshotXml = async (
       capture = null;
       value = "";
     } else if (depth === 3) {
-      invalid ||= !rowIdentitySeen;
+      state.invalid ||= !rowIdentitySeen;
       const read = (field: string) => row.get(field) ?? "";
       const ico = read("ICO");
       let key = /^\d{8}$/u.test(ico) ? ico : null;
@@ -285,40 +287,60 @@ const readSnapshotXml = async (
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const yieldToEventLoop = createEventLoopSlicer();
   for (let offset = 0; offset < bytes.length; offset += XML_SLICE_BYTES) {
-    if (invalid || signal.aborted) {
-      throw invalidSnapshot();
+    if (signal.aborted) {
+      return Result.err("aborted");
     }
-    parser.write(
-      decoder.decode(bytes.subarray(offset, offset + XML_SLICE_BYTES), {
-        stream: true,
-      }),
-    );
+    if (state.invalid) {
+      return Result.err(invalidSnapshot());
+    }
+    const written = Result.try({
+      try: () =>
+        parser.write(
+          decoder.decode(bytes.subarray(offset, offset + XML_SLICE_BYTES), {
+            stream: true,
+          }),
+        ),
+      // Decoder or SAX errors can carry source-controlled XML fragments.
+      catch: invalidSnapshot,
+    });
+    if (written.isErr()) {
+      return Result.err(written.error);
+    }
     await yieldToEventLoop();
   }
-  parser.write(decoder.decode()).close();
+  if (signal.aborted) {
+    return Result.err("aborted");
+  }
+  const finished = Result.try({
+    try: () => parser.write(decoder.decode()).close(),
+    catch: invalidSnapshot,
+  });
+  if (finished.isErr()) {
+    return Result.err(finished.error);
+  }
   const asOf = sourceDate(metadata.get(PUBLICATION_DATE) ?? "", "");
   if (
-    invalid ||
-    signal.aborted ||
-    !containerSeen ||
+    state.invalid ||
+    !state.containerSeen ||
     asOf === null ||
     (source === "reliability" && metadata.get("Licencia") !== "CC0")
   ) {
-    throw invalidSnapshot();
+    return Result.err(invalidSnapshot());
   }
-  return { asOf, rows, vatRegistrationKeys };
+  return Result.ok({ asOf, rows, vatRegistrationKeys });
 };
 
 export const parseSkTaxSnapshot = async (
   source: SkTaxExport,
   bytes: Uint8Array,
   signal: AbortSignal,
-): Promise<Result<SkTaxSnapshot, SkTaxSnapshotError>> =>
-  await Result.tryPromise({
+): Promise<ReadSkTaxSnapshot> => {
+  const aborted = () => signal.aborted;
+  if (aborted()) {
+    return Result.err("aborted");
+  }
+  const member = await Result.tryPromise({
     try: async () => {
-      if (signal.aborted) {
-        throw invalidSnapshot();
-      }
       const archive = await ZipArchive.read(bytes, {
         limits: {
           maxEntries: 2,
@@ -327,11 +349,19 @@ export const parseSkTaxSnapshot = async (
         },
       });
       const entry = archive.entry(SK_TAX_EXPORTS[source].path);
-      if (!entry || signal.aborted) {
-        throw invalidSnapshot();
-      }
-      return await readSnapshotXml(source, await entry.bytes(), signal);
+      return entry && !aborted() ? await entry.bytes() : undefined;
     },
-    // ZIP and SAX errors can carry source-controlled names and XML fragments.
+    // ZIP errors can carry source-controlled names.
     catch: invalidSnapshot,
   });
+  if (aborted()) {
+    return Result.err("aborted");
+  }
+  if (member.isErr()) {
+    return Result.err(member.error);
+  }
+  if (member.value === undefined) {
+    return Result.err(invalidSnapshot());
+  }
+  return await readSnapshotXml(source, member.value, signal);
+};

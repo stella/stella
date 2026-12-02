@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import type {
   EntityCheckOutcome,
@@ -132,12 +132,12 @@ const reserve = async (
     })
   ).andThen((reserved) => reserved);
 
-const refresh = async (
+const readSnapshot = async (
   source: SkTaxExport,
   permit: ThirdPartyOutboundPermit,
   observeRequest: () => void,
+  signal: AbortSignal,
 ): Promise<ReadSnapshot> => {
-  const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
   if (!isLocalDevOpen()) {
     const budget = await reserve(source, RETRY_INTERVAL_MS, signal);
     if (budget.isErr() || !budget.value) {
@@ -149,7 +149,7 @@ const refresh = async (
     permit,
     url: SK_TAX_EXPORTS[source].url,
     signal,
-    timeoutMs: DOWNLOAD_TIMEOUT_MS,
+    timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
     maxBytes: MAX_ZIP_BYTES,
     redirect: "error",
   });
@@ -164,10 +164,30 @@ const refresh = async (
     new Uint8Array(response.value.body),
     signal,
   );
-  return parsed.isOk()
-    ? parsed
-    : Result.err(signal.aborted ? "timeout" : "malformed-response");
+  return parsed.mapError((reason) =>
+    reason === "aborted" ? "timeout" : "malformed-response",
+  );
 };
+
+const refresh = async (
+  source: SkTaxExport,
+  permit: ThirdPartyOutboundPermit,
+  observeRequest: () => void,
+): Promise<ReadSnapshot> =>
+  (
+    await Result.tryPromise({
+      try: async () =>
+        await withTimeout(
+          async (signal) =>
+            await readSnapshot(source, permit, observeRequest, signal),
+          { label: "Slovak tax snapshot", timeoutMs: READ_TIMEOUT_MS },
+        ),
+      catch: (error) =>
+        TimeoutError.is(error)
+          ? ("timeout" as const)
+          : ("source-error" as const),
+    })
+  ).andThen((snapshot) => snapshot);
 
 export const createSkTaxSnapshotCache = (
   load: typeof refresh,
@@ -488,6 +508,8 @@ const screenCompany = async ({
         ? found(row, null, sourceDataAsOf)
         : absent;
   }
+  list satisfies never;
+  return panic("Unhandled Slovak tax export");
 };
 
 export const runSkTaxCheck = async ({
