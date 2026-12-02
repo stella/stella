@@ -1,11 +1,37 @@
 /**
  * What a colleague may do in a chat thread its owner shared. `view` reads the
- * thread. A person covered by more than one share of a thread (named and
- * matter-wide) gets the role `effectiveShareRole` derives from them.
+ * thread live and continues in a private copy. `cowork` also sends messages
+ * into it; each of their messages runs as them (their permissions, matters,
+ * tool approvals and usage), never as the owner. A person covered by more
+ * than one share of a thread (named and matter-wide) holds the stronger role.
+ * Listed weakest first.
  */
-export const CHAT_THREAD_PARTICIPANT_ROLES = ["view"] as const;
+export const CHAT_THREAD_PARTICIPANT_ROLES = ["view", "cowork"] as const;
 export type ChatThreadParticipantRole =
   (typeof CHAT_THREAD_PARTICIPANT_ROLES)[number];
+
+export const CHAT_THREAD_PARTICIPANT_ROLE = {
+  view: "view",
+  cowork: "cowork",
+} as const satisfies Record<
+  ChatThreadParticipantRole,
+  ChatThreadParticipantRole
+>;
+
+/**
+ * What a turn of a thread may draw on beyond the thread and its matters.
+ * `private`: the thread is shared with no one, so a turn reads its sender's
+ * personal context (personal memory, browser sign-ins and site notes,
+ * personal connectors). `shared`: the thread is shared with someone, so no
+ * turn reads anyone's personal context, the owner's included, and nothing in
+ * it becomes personal memory.
+ */
+export const CHAT_THREAD_CONTEXT_MODE = {
+  private: "private",
+  shared: "shared",
+} as const;
+export type ChatThreadContextMode =
+  (typeof CHAT_THREAD_CONTEXT_MODE)[keyof typeof CHAT_THREAD_CONTEXT_MODE];
 
 /**
  * Whom one share of a thread covers: one named member of the organization, or
@@ -101,6 +127,35 @@ export const CHAT_THREAD_SHARE_REFUSAL_CODE = {
   matterShareCannotBeLeft: "chat_share_matter_share_cannot_be_left",
   /** Only the thread's owner may do this; a participant may only read or leave. */
   ownerOnly: "chat_share_owner_only",
+  /**
+   * The caller reads the thread but may not send into it: their share is
+   * `view`. Continue in a private copy, or ask the owner for `cowork`.
+   */
+  viewOnly: "chat_share_view_only",
+  /**
+   * The thread runs on its owner's computer, so it can be shared to `view`
+   * only. Run it in the cloud first.
+   */
+  coworkUnavailableForLocalRun: "chat_share_cowork_unavailable_for_local_run",
+  /**
+   * The thread is shared to `cowork`, so it cannot run on a member's
+   * computer. Change those shares to `view` first, or continue in a private
+   * copy.
+   */
+  localRunUnavailableWhileCoworking:
+    "chat_share_local_run_unavailable_while_coworking",
+  /**
+   * The turn would bring a matter into a shared thread that someone it is
+   * shared with cannot open. The refusal names the matters in `matters` (id
+   * and name). Remove the people who cannot open them from the thread (or
+   * end its matter share), or continue in a private copy.
+   */
+  scopeLocked: "chat_share_scope_locked",
+  /**
+   * Only the person who queued the message may change it; they or the
+   * thread's owner may remove it.
+   */
+  notQueuedMessageSender: "chat_share_not_queued_message_sender",
 } as const;
 
 export type ChatThreadShareRefusalCode =

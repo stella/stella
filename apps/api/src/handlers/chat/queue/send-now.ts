@@ -6,12 +6,13 @@ import { stopChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import { stopLocalChatTurnRun } from "@/api/handlers/chat/chat-turn-run";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import {
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
   moveQueuedChatMessageOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   chatQueuedMessageParams,
   chatThreadNotFound,
+  notQueuedMessageSender,
   queuedMessageNotFound,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
@@ -60,7 +61,7 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
       withChatRunPings(
         async (pings) =>
           await safeDb(async (tx) => {
-            const thread = await lockOwnQueueThreadOnTx({
+            const thread = await lockQueueThreadOnTx({
               organizationId: session.activeOrganizationId,
               threadId,
               tx,
@@ -70,7 +71,10 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
               return { type: "no-thread" } as const;
             }
             const queued = await tx
-              .select({ id: chatQueuedMessages.id })
+              .select({
+                id: chatQueuedMessages.id,
+                userId: chatQueuedMessages.userId,
+              })
               .from(chatQueuedMessages)
               .where(
                 and(
@@ -83,6 +87,11 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
               return (await wasSentOnTx({ id: messageId, threadId, tx }))
                 ? ({ type: "sent" } as const)
                 : ({ type: "not-found" } as const);
+            }
+            // Only its sender sends a queued message ahead: it stops the
+            // running turn, which may be someone else's.
+            if (queued.at(0)?.userId !== user.id) {
+              return { type: "not-sender" } as const;
             }
             const first = (
               await tx
@@ -144,6 +153,8 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
         return Result.err(queuedMessageNotFound());
       case "sent":
         return Result.err(queuedMessageSent());
+      case "not-sender":
+        return Result.err(notQueuedMessageSender());
       case "planned":
         break;
       default:

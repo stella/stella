@@ -6,6 +6,10 @@ import {
 } from "@stll/api-contract";
 import { DOCX_SUGGESTION_SURFACE } from "@stll/api-contract/chat-docx-suggestions";
 import type { DocxSuggestionSurface } from "@stll/api-contract/chat-docx-suggestions";
+import {
+  CHAT_THREAD_CONTEXT_MODE,
+  type ChatThreadContextMode,
+} from "@stll/api-contract/chat-thread-shares";
 import { readSkillRequiredTools } from "@stll/skills";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -130,6 +134,10 @@ import type {
   ChatUIToolsFor,
 } from "@/api/lib/chat/chat-tool-types";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import {
+  personalContextAllowed,
+  type PersonalContextInput,
+} from "@/api/lib/chat/thread-context-mode";
 import type { ChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { authorizeDocumentWriteAccess } from "@/api/lib/entities/authorize-document-write";
 import type {
@@ -486,6 +494,12 @@ export type GetChatToolsProps = {
     Pick<Parameters<typeof createShowAppTool>[0], "origin"> | undefined;
   featureAccessSnapshot?: FeatureAccessSnapshot | undefined;
   testDependencies?: ChatRegistryContextDeps["testDependencies"] | undefined;
+  /**
+   * What the turn may draw on that is one person's own
+   * (`personalContextAllowed`); the sender's thread decides it. Omitted
+   * for tool sets built outside a thread's turn, which are private.
+   */
+  contextMode?: ChatThreadContextMode | undefined;
   /** Deployment gate; injectable so both disabled and enabled toolsets test. */
   memoryEnabled?: boolean | undefined;
   calendarTools?: ReturnType<typeof createCalendarTools> | undefined;
@@ -969,6 +983,53 @@ const createSecretToolsForTurn = ({
   });
 };
 
+/**
+ * What a turn offers of the tools that act with one person's own context
+ * (`personalContextAllowed`): all of them in a private thread, none of them
+ * in a shared one. Validation registers every tool a stored call may name.
+ */
+const personalToolsForTurn = (
+  props: GetChatToolsProps,
+  forValidation: boolean,
+) => {
+  const allowed = (input: PersonalContextInput): boolean =>
+    forValidation ||
+    personalContextAllowed(
+      props.contextMode ?? CHAT_THREAD_CONTEXT_MODE.private,
+      input,
+    );
+  const { purpose = CHAT_TOOL_SET_PURPOSE.run } = props;
+  return {
+    browserExtension: allowed("browser") ? props.browserExtension : undefined,
+    calendarTools: allowed("calendar") ? props.calendarTools : undefined,
+    connectorTools: allowed("externalConnectors")
+      ? createConnectorToolsForTurn({
+          safeDb: props.safeDb,
+          organizationId: props.organizationId,
+          userId: props.userId,
+          delegationDepth: props.delegationDepth,
+          memberRole: props.memberRole,
+          purpose,
+        })
+      : {},
+    memoryEnabled: allowed("memoryWrites") && resolveMemoryEnabled(props),
+    pastChats: allowed("pastChats"),
+    secretTools: allowed("secrets")
+      ? createSecretToolsForTurn({
+          delegationDepth: props.delegationDepth,
+          memberRole: props.memberRole,
+          organizationId: props.organizationId,
+          purpose,
+          recordAuditEvent: props.recordAuditEvent,
+          safeDb: props.safeDb,
+          threadId: props.threadId,
+          thirdPartyBoundary: props.thirdPartyBoundary,
+          userId: props.userId,
+        })
+      : {},
+  };
+};
+
 const resolveMemoryEnabled = (props: GetChatToolsProps) => {
   if (props.memoryEnabled !== undefined) {
     return props.memoryEnabled;
@@ -1093,7 +1154,6 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     hasActiveDocxEditClient,
     hasActiveDocxFileClient,
     docxSuggestionSurface,
-    browserExtension,
     webSearchEnabled,
     webSearchProviders,
     externalTools = {},
@@ -1117,8 +1177,9 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     promptCachingEnabled = false,
     usageLane,
   } = props;
-  const memoryEnabled = resolveMemoryEnabled(props);
   const forValidation = purpose === CHAT_TOOL_SET_PURPOSE.validation;
+  const personal = personalToolsForTurn(props, forValidation);
+  const { memoryEnabled } = personal;
   const skillDeclarations = honouredSkillDeclarations({
     activeSkillContext,
     forValidation,
@@ -1128,25 +1189,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     organizationId,
     scopedDb,
   });
-  const secretTools = createSecretToolsForTurn({
-    delegationDepth: props.delegationDepth,
-    memberRole,
-    organizationId,
-    purpose,
-    recordAuditEvent,
-    safeDb,
-    threadId,
-    thirdPartyBoundary,
-    userId,
-  });
-  const connectorTools = createConnectorToolsForTurn({
-    safeDb,
-    organizationId,
-    userId,
-    delegationDepth: props.delegationDepth,
-    memberRole,
-    purpose,
-  });
+  const { connectorTools, secretTools } = personal;
   // The nested review request sends the selected documents to the configured
   // model. Until that request accepts the chat anonymization boundary, do not
   // advertise a tool whose raw file reads would contradict anonymized mode.
@@ -1271,7 +1314,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     disabledNativeToolSlugs,
   );
   const { browserControlTools, browserSiteNotesTools } = browserToolsForTurn({
-    browserExtension,
+    browserExtension: personal.browserExtension,
     forValidation,
     organizationId,
     recordAuditEvent,
@@ -1408,12 +1451,14 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   // The approval-gated widening only exists when the default search is
   // narrower than all chats. Validation registers it regardless, since a
   // persisted call may come from a turn with a different scope.
-  const pastChatTools = {
-    [SEARCH_PAST_CHATS_TOOL_NAME]: searchPastChatsTool,
-    ...(pastChatScope.type === PAST_CHAT_SCOPE_TYPE.matters || forValidation
-      ? { [SEARCH_ALL_PAST_CHATS_TOOL_NAME]: searchAllPastChatsTool }
-      : {}),
-  };
+  const pastChatTools = personal.pastChats
+    ? {
+        [SEARCH_PAST_CHATS_TOOL_NAME]: searchPastChatsTool,
+        ...(pastChatScope.type === PAST_CHAT_SCOPE_TYPE.matters || forValidation
+          ? { [SEARCH_ALL_PAST_CHATS_TOOL_NAME]: searchAllPastChatsTool }
+          : {}),
+      }
+    : {};
   // Memory writes audit like the REST memories handlers, so the tool
   // needs a recorder and explicit provenance; callers without either
   // (schema-only construction) get no remember tool rather than an
@@ -1595,7 +1640,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
         : createShowVisualTools(props.visualTools)),
       ...turnApps.tools,
       ...orgTools,
-      ...props.calendarTools,
+      ...personal.calendarTools,
       ...secretTools,
       ...connectorTools,
       ...executionTools,

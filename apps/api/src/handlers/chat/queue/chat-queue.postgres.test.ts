@@ -30,7 +30,7 @@ import {
 } from "@/api/handlers/chat/chat-turn-persistence";
 import {
   enqueueChatMessageOnTx,
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
   moveQueuedChatMessageOnTx,
   readChatQueueOnTx,
   replaceQueuedChatMessageOnTx,
@@ -407,7 +407,7 @@ const suite = (
     run: (tx: Transaction) => Promise<T>,
   ): Promise<T> =>
     await database.transaction(async (tx) => {
-      const thread = await lockOwnQueueThreadOnTx({
+      const thread = await lockQueueThreadOnTx({
         organizationId: owner.organizationId,
         threadId,
         tx,
@@ -524,6 +524,7 @@ const suite = (
             await enqueueChatMessageOnTx({
               id,
               send: sendOf(id, op.text),
+              senderUserId: owner.userId,
               threadId,
               tx,
               uploadedFileIds: [],
@@ -834,6 +835,7 @@ const suite = (
         await enqueueChatMessageOnTx({
           id,
           send: sendOf(id, "next"),
+          senderUserId: owner.userId,
           threadId,
           tx,
           uploadedFileIds: [],
@@ -878,6 +880,7 @@ const suite = (
           await enqueueChatMessageOnTx({
             id,
             send: rawSendOf(id, "steer me"),
+            senderUserId: owner.userId,
             threadId,
             tx,
             uploadedFileIds: [],
@@ -1000,6 +1003,7 @@ const suite = (
         await enqueueChatMessageOnTx({
           id: anonymized,
           send: sendOf(anonymized, "keep me anonymized"),
+          senderUserId: owner.userId,
           threadId,
           tx,
           uploadedFileIds: [],
@@ -1007,6 +1011,7 @@ const suite = (
         await enqueueChatMessageOnTx({
           id: switched,
           send: rawSendOf(switched, "switched on another device"),
+          senderUserId: owner.userId,
           threadId,
           tx,
           uploadedFileIds: [],
@@ -1066,6 +1071,7 @@ const suite = (
       await withLock(threadId, owner, async (tx) => {
         await enqueueChatMessageOnTx({
           id,
+          senderUserId: owner.userId,
           send: {
             ...plain,
             message: {
@@ -1127,6 +1133,7 @@ const suite = (
         await enqueueChatMessageOnTx({
           id,
           send: sendOf(id, "next"),
+          senderUserId: owner.userId,
           threadId,
           tx,
           uploadedFileIds: [],
@@ -1180,6 +1187,7 @@ const suite = (
           await enqueueChatMessageOnTx({
             id,
             send: sendOf(id, "waiting"),
+            senderUserId: owner.userId,
             threadId,
             tx,
             uploadedFileIds: [],
@@ -1239,6 +1247,7 @@ const suite = (
         await enqueueChatMessageOnTx({
           id: queuedId,
           send: sendOf(queuedId, "with files"),
+          senderUserId: owner.userId,
           threadId,
           tx,
           uploadedFileIds: [stored],
@@ -1300,6 +1309,7 @@ const suite = (
           await enqueueChatMessageOnTx({
             id,
             send: sendOf(id, "waiting ".repeat(100)),
+            senderUserId: owner.userId,
             threadId,
             tx,
             uploadedFileIds: [],
@@ -1342,6 +1352,7 @@ const suite = (
           await enqueueChatMessageOnTx({
             id,
             send: sendOf(id, "next"),
+            senderUserId: owner.userId,
             threadId,
             tx,
             uploadedFileIds: [],

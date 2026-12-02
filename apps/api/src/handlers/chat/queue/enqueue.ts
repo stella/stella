@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
+import {
+  CHAT_QUEUE_ERROR_CODE,
+  CHAT_QUEUE_PER_SENDER_LIMIT,
+} from "@stll/api-contract/chat-queue";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -16,7 +19,7 @@ import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import {
   enqueueChatMessageOnTx,
   hasOnlyStoredAttachments,
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   chatQueueThreadParams,
@@ -75,6 +78,13 @@ const chatQueueFull = () =>
     message: "This chat already has as many queued messages as it can hold",
   });
 
+const chatQueueSenderFull = () =>
+  new HandlerError({
+    status: 409,
+    code: CHAT_QUEUE_ERROR_CODE.senderFull,
+    message: `You already have ${CHAT_QUEUE_PER_SENDER_LIMIT} messages waiting in this chat; send or remove one first`,
+  });
+
 /**
  * The send with its inline files stored as the member's chat files, through
  * the send's own upload (`uploadMessageFiles`: the same scan, size, type and
@@ -111,7 +121,7 @@ const storeInlineFiles = async ({
   }
   const thread = await safeDb(
     async (tx) =>
-      await lockOwnQueueThreadOnTx({ organizationId, threadId, tx, userId }),
+      await lockQueueThreadOnTx({ organizationId, threadId, tx, userId }),
   );
   if (Result.isError(thread)) {
     return Result.err(thread.error);
@@ -173,7 +183,7 @@ const enqueueChatMessage = createSafeRootHandler(
       }),
     );
     const written = await safeDb(async (tx) => {
-      const thread = await lockOwnQueueThreadOnTx({
+      const thread = await lockQueueThreadOnTx({
         organizationId: session.activeOrganizationId,
         threadId,
         tx,
@@ -185,6 +195,7 @@ const enqueueChatMessage = createSafeRootHandler(
       const enqueued = await enqueueChatMessageOnTx({
         id: send.message.id,
         send: stored.send,
+        senderUserId: user.id,
         threadId,
         tx,
         uploadedFileIds: stored.uploadedFiles.map(({ id }) => id),
@@ -235,6 +246,8 @@ const enqueueChatMessage = createSafeRootHandler(
         return Result.ok({ item: outcome.item });
       case "full":
         return Result.err(chatQueueFull());
+      case "sender-full":
+        return Result.err(chatQueueSenderFull());
       case "sent":
         return Result.err(queuedMessageSent());
       default:

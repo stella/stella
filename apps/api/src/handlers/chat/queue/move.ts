@@ -3,12 +3,14 @@ import * as v from "valibot";
 
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import {
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
   moveQueuedChatMessageOnTx,
+  queuedMessageSenderOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   chatQueuedMessageParams,
   chatThreadNotFound,
+  notQueuedMessageSender,
   queuedMessageNotFound,
 } from "@/api/handlers/chat/queue/shared";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -45,20 +47,34 @@ const moveQueuedChatMessage = createSafeRootHandler(
   }) {
     const moved = yield* Result.await(
       safeDb(async (tx) => {
-        const thread = await lockOwnQueueThreadOnTx({
+        const thread = await lockQueueThreadOnTx({
           organizationId: session.activeOrganizationId,
           threadId,
           tx,
           userId: user.id,
         });
-        return thread === undefined
-          ? undefined
-          : await moveQueuedChatMessageOnTx({
-              beforeId,
-              id: messageId,
-              threadId,
-              tx,
-            });
+        if (thread === undefined) {
+          return undefined;
+        }
+        // Its sender or the thread's owner moves a queued message.
+        const sender = await queuedMessageSenderOnTx({
+          id: messageId,
+          threadId,
+          tx,
+        });
+        if (
+          sender !== undefined &&
+          sender !== user.id &&
+          thread.ownerUserId !== user.id
+        ) {
+          return "not-sender" as const;
+        }
+        return await moveQueuedChatMessageOnTx({
+          beforeId,
+          id: messageId,
+          threadId,
+          tx,
+        });
       }),
     );
     if (moved === undefined) {
@@ -66,6 +82,9 @@ const moveQueuedChatMessage = createSafeRootHandler(
     }
     if (moved === "not-found") {
       return Result.err(queuedMessageNotFound());
+    }
+    if (moved === "not-sender") {
+      return Result.err(notQueuedMessageSender());
     }
     announceChatQueueChange({
       organizationId: session.activeOrganizationId,

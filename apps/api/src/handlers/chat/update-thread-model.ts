@@ -6,11 +6,17 @@ import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract";
 import { chatRunTargetSchema } from "@stll/api-contract/chat-run-target";
 
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { chatThreads } from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
+import {
+  chatThreadCoworkSharedColumn,
+  localRunUnavailableWhileCoworkingError,
+} from "@/api/handlers/chat/thread-shares/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   decodeChatModelSelection,
   isChatModelReasoningEffortAvailable,
@@ -22,6 +28,36 @@ import {
 } from "@/api/lib/chat/run-target";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+
+/**
+ * A thread someone co-works in runs only in the cloud; the shared scope trigger
+ * refuses the write too, this answers it as the typed refusal.
+ */
+const refuseCoworkedComputer = async (
+  threadId: SafeId<"chatThread">,
+  runTarget: ReturnType<typeof storedChatRunTarget> | undefined,
+  safeDb: SafeDb,
+) => {
+  if (runTarget === undefined || runTarget.chatLocalRunTarget === null) {
+    return Result.ok(undefined);
+  }
+  const coworked = await safeDb(
+    async (tx) =>
+      (
+        await tx
+          .select({ coworkShared: chatThreadCoworkSharedColumn() })
+          .from(chatThreads)
+          .where(eq(chatThreads.id, threadId))
+          .limit(1)
+      ).at(0)?.coworkShared === true,
+  );
+  if (Result.isError(coworked)) {
+    return Result.err(coworked.error);
+  }
+  return coworked.value
+    ? Result.err(localRunUnavailableWhileCoworkingError())
+    : Result.ok(undefined);
+};
 
 const config = {
   effect: "write",
@@ -127,6 +163,7 @@ const updateThreadModel = createSafeRootHandler(
       workspaceId,
     });
 
+    yield* await refuseCoworkedComputer(params.threadId, runTarget, safeDb);
     const result = yield* Result.await(
       safeDb(async (tx) => {
         const threadPredicate = () =>

@@ -1,0 +1,5 @@
+{
+  "add-constraint": "The share role check is re-added NOT VALID on chat_thread_shares, a small table created the day before, so it scans no rows; its ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short, catalog-only migration commits.",
+  "create-trigger": "CREATE TRIGGER on chat_threads and chat_thread_shares is a catalog-only change that rewrites no rows; its SHARE ROW EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits.",
+  "alter-policy": "ALTER POLICY on chat_threads, chat_messages, chat_turns, chat_queued_messages, chat_queue_holds, chat_command_receipts, user_files, outbound_actions, chat_thread_compactions and chat_thread_names is a catalog-only change that rewrites no rows; its ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits."
+}

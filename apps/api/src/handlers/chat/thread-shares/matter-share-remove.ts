@@ -9,6 +9,7 @@ import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { chatThreadShares } from "@/api/db/schema";
 import {
   CHAT_THREAD_SHARE_EVENT,
+  endInFlightCoworkOnTx,
   lockOwnedThreadOnTx,
   matterShareOf,
   shareAuditEvent,
@@ -16,6 +17,7 @@ import {
 } from "@/api/handlers/chat/thread-shares/shared";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
@@ -47,39 +49,48 @@ const removeChatThreadMatterShare = createSafeRootHandler(
   }) {
     const organizationId = session.activeOrganizationId;
     yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        const owned = await lockOwnedThreadOnTx({
-          tx,
-          threadId,
-          organizationId,
-          userId: user.id,
-        });
-        const deleted = (
-          await tx
-            .delete(chatThreadShares)
-            .where(matterShareOf({ threadId, organizationId }))
-            .returning({ role: chatThreadShares.role })
-        ).at(0);
-        if (deleted === undefined) {
-          abortTransaction(
-            new HandlerError({
-              status: 404,
-              code: CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter,
-              message: "This chat is not shared with its matter.",
+      withChatRunPings(async (pings) =>
+        abortableTx(safeDb, async (tx) => {
+          const owned = await lockOwnedThreadOnTx({
+            tx,
+            threadId,
+            organizationId,
+            userId: user.id,
+          });
+          const deleted = (
+            await tx
+              .delete(chatThreadShares)
+              .where(matterShareOf({ threadId, organizationId }))
+              .returning({ role: chatThreadShares.role })
+          ).at(0);
+          if (deleted === undefined) {
+            abortTransaction(
+              new HandlerError({
+                status: 404,
+                code: CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter,
+                message: "This chat is not shared with its matter.",
+              }),
+            );
+          }
+          const ended = await endInFlightCoworkOnTx({
+            of: { type: "lost-cowork" },
+            pings,
+            threadId,
+            tx,
+          });
+          await recordAuditEvent(
+            tx,
+            shareAuditEvent({
+              threadId,
+              workspaceId: owned.workspaceId,
+              target: { type: CHAT_THREAD_SHARE_TARGET.matter },
+              event: CHAT_THREAD_SHARE_EVENT.removed,
+              role: { old: deleted.role, new: null },
+              ended,
             }),
           );
-        }
-        await recordAuditEvent(
-          tx,
-          shareAuditEvent({
-            threadId,
-            workspaceId: owned.workspaceId,
-            target: { type: CHAT_THREAD_SHARE_TARGET.matter },
-            event: CHAT_THREAD_SHARE_EVENT.removed,
-            role: { old: deleted.role, new: null },
-          }),
-        );
-      }),
+        }),
+      ),
     );
     return Result.ok({ removed: true });
   },

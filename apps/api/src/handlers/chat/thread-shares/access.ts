@@ -1,30 +1,41 @@
-import { panic } from "better-result";
-import { and, eq, exists, ne, or, sql } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { and, eq, exists, inArray, ne, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import {
+  CHAT_RUN_TARGET_KIND,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
+import {
   CHAT_THREAD_ACCESS_TYPE,
+  CHAT_THREAD_CONTEXT_MODE,
+  CHAT_THREAD_PARTICIPANT_ROLE,
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   CHAT_THREAD_SHARE_TARGET,
   CHAT_THREAD_SHARING,
   type ChatThreadAccess,
+  type ChatThreadContextMode,
   type ChatThreadParticipantRole,
   type ChatThreadShareTarget,
 } from "@stll/api-contract/chat-thread-shares";
 
 import { member, user as authUser } from "@/api/db/auth-schema";
-import { chatThreads, chatThreadShares } from "@/api/db/schema";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import { chatThreads, chatThreadShares, workspaces } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { authorizedWorkspaceIdSubquery } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 // The one owner of "may this caller read this chat thread": its owner, a
 // member a share names, or anyone who can open the thread's matter when the
 // thread is shared with that matter. Row security enforces the same rule
 // (`chat_thread_select`); read handlers repeat it in their query so the
-// tenant boundary holds in both layers. Writes stay owner-only and keep
-// filtering on `chat_threads.user_id`.
+// tenant boundary holds in both layers. Managing, renaming and deleting stay
+// owner-only and keep filtering on `chat_threads.user_id`; sending is the
+// owner's or a co-worker's (`chatThreadWriterOf`).
 
 type ChatThreadReader = {
   organizationId: SafeId<"organization">;
@@ -50,19 +61,27 @@ const coveringShares = ({ organizationId, userId }: ChatThreadReader): SQL =>
   ) ?? sql`false`;
 
 /**
- * The one place that decides which covering share applies to the reader: one
- * naming them before the matter share, so `via` names the share they can
- * leave. Every share carries the only role there is
- * (`CHAT_THREAD_PARTICIPANT_ROLES`); a second role decides here too.
+ * The one place that decides what the reader's covering shares give them:
+ * their role is the strongest any covering share holds (`cowork` over
+ * `view`), and `via` is a share naming them before the matter share, so it
+ * names the share they can leave. Row security asks the same of a writer
+ * (`chatThreadCoworkShareCheck` in `rls.ts`: any covering `cowork` share).
  */
-const effectiveShare = (reader: ChatThreadReader, column: SQLWrapper) =>
+const EFFECTIVE_SHARE_ORDER = {
+  role: sql`${chatThreadShares.role} = ${CHAT_THREAD_PARTICIPANT_ROLE.cowork} DESC`,
+  via: sql`${chatThreadShares.targetKind} = ${CHAT_THREAD_SHARE_TARGET.member} DESC`,
+} as const;
+
+const effectiveShare = (
+  reader: ChatThreadReader,
+  column: SQLWrapper,
+  order: keyof typeof EFFECTIVE_SHARE_ORDER,
+) =>
   new QueryBuilder()
     .select({ value: sql`${column}`.as("value") })
     .from(chatThreadShares)
     .where(coveringShares(reader))
-    .orderBy(
-      sql`${chatThreadShares.targetKind} = ${CHAT_THREAD_SHARE_TARGET.member} DESC`,
-    )
+    .orderBy(EFFECTIVE_SHARE_ORDER[order])
     .limit(1);
 
 /** One column of the thread owner's user row, while they are a member of its organization. */
@@ -130,8 +149,8 @@ export const sharedWithReaderPredicate = (reader: ChatThreadReader): SQL =>
  */
 export const chatThreadAccessColumns = (reader: ChatThreadReader) => ({
   ownerUserId: chatThreads.userId,
-  sharedRole: sql<ChatThreadParticipantRole | null>`(${effectiveShare(reader, chatThreadShares.role)})`,
-  sharedVia: sql<ChatThreadShareTarget | null>`(${effectiveShare(reader, chatThreadShares.targetKind)})`,
+  sharedRole: sql<ChatThreadParticipantRole | null>`(${effectiveShare(reader, chatThreadShares.role, "role")})`,
+  sharedVia: sql<ChatThreadShareTarget | null>`(${effectiveShare(reader, chatThreadShares.targetKind, "via")})`,
   shared: chatThreadSharedColumn(),
   ownerName: sql<
     string | null
@@ -195,6 +214,188 @@ export const chatThreadAccessOf = (
           },
     via: row.sharedVia,
   };
+};
+
+/**
+ * Columns from which {@link chatThreadWriterOf} derives whether the reader
+ * may send into a thread they can read, and its context mode; select them
+ * beside the thread's own columns in the statement that reads it.
+ */
+export const chatThreadWriterColumns = (reader: ChatThreadReader) => ({
+  ownerUserId: chatThreads.userId,
+  sharedRole: sql<ChatThreadParticipantRole | null>`(${effectiveShare(reader, chatThreadShares.role, "role")})`,
+  shared: chatThreadSharedColumn(),
+  coworkShared: chatThreadCoworkSharedColumn(),
+});
+
+/**
+ * Whether any share of the `chat_threads` row in the enclosing statement is
+ * `cowork`, whoever it covers; a probe of the thread's shares by
+ * `chat_thread_shares_target_key`. A co-worker sees only the share naming
+ * them, which is `cowork` whenever they write, so the answer is theirs too.
+ */
+export const chatThreadCoworkSharedColumn = () =>
+  sql<boolean>`${exists(
+    new QueryBuilder()
+      .select({ one: sql`1` })
+      .from(chatThreadShares)
+      .where(
+        and(
+          eq(chatThreadShares.threadId, chatThreads.id),
+          eq(chatThreadShares.role, CHAT_THREAD_PARTICIPANT_ROLE.cowork),
+        ),
+      ),
+  )}`;
+
+/**
+ * Who sends into a thread: its owner, or a co-worker (a covering share's
+ * strongest role is `cowork`). Either way the turn runs as the sender.
+ */
+export type ChatThreadWriter =
+  { type: "owner" } | { type: "coworker"; ownerUserId: SafeId<"user"> };
+
+/**
+ * Where a thread's turns may run: `any` target, or `cloud_only` while a
+ * share lets someone co-work in it (a computer is one member's own).
+ */
+export const CHAT_THREAD_RUN_TARGETS = {
+  any: "any",
+  cloudOnly: "cloud_only",
+} as const;
+
+export type ChatThreadWriteAccess = {
+  writer: ChatThreadWriter;
+  contextMode: ChatThreadContextMode;
+  runTargets: (typeof CHAT_THREAD_RUN_TARGETS)[keyof typeof CHAT_THREAD_RUN_TARGETS];
+};
+
+/** The refusal for running a turn of a co-worked thread on a computer. */
+export const localRunUnavailableWhileCoworkingError = () =>
+  new HandlerError({
+    status: 409,
+    code: CHAT_THREAD_SHARE_REFUSAL_CODE.localRunUnavailableWhileCoworking,
+    message:
+      "This chat is shared to work in together, so it runs in the cloud. Change those shares to view, or continue in your own copy, to run it on a computer.",
+  });
+
+/** The refusal a `view` reader gets for sending into a thread. */
+export const viewOnlyChatThreadError = () =>
+  new HandlerError({
+    status: 403,
+    code: CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly,
+    message:
+      "This chat is shared with you to view. Continue in your own copy, or ask its owner to let you work in it.",
+  });
+
+/**
+ * Refuses a turn on a member's computer in a thread someone co-works in: a
+ * computer is one member's own, with their files and sign-ins.
+ */
+export const refuseComputerWhileCoworking = (
+  runTarget: ChatRunTarget,
+  { runTargets }: ChatThreadWriteAccess,
+): Result<void, HandlerError<409>> =>
+  runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud &&
+  runTargets === CHAT_THREAD_RUN_TARGETS.cloudOnly
+    ? Result.err(localRunUnavailableWhileCoworkingError())
+    : Result.ok(undefined);
+
+/**
+ * Whether the reader may write a thread a readable-thread query returned, and
+ * what its turns may draw on: `shared` from the moment any share exists, for
+ * the owner too.
+ */
+export const chatThreadWriterOf = (
+  row: {
+    ownerUserId: string;
+    sharedRole: ChatThreadParticipantRole | null;
+    shared: boolean;
+    coworkShared: boolean;
+  },
+  userId: SafeId<"user">,
+): Result<ChatThreadWriteAccess, HandlerError<403>> => {
+  const contextMode = row.shared
+    ? CHAT_THREAD_CONTEXT_MODE.shared
+    : CHAT_THREAD_CONTEXT_MODE.private;
+  const runTargets = row.coworkShared
+    ? CHAT_THREAD_RUN_TARGETS.cloudOnly
+    : CHAT_THREAD_RUN_TARGETS.any;
+  if (row.ownerUserId === userId) {
+    return Result.ok({ writer: { type: "owner" }, contextMode, runTargets });
+  }
+  switch (row.sharedRole) {
+    case CHAT_THREAD_PARTICIPANT_ROLE.cowork:
+      return Result.ok({
+        writer: {
+          type: "coworker",
+          ownerUserId: brandPersistedUserId(row.ownerUserId),
+        },
+        contextMode,
+        runTargets,
+      });
+    case CHAT_THREAD_PARTICIPANT_ROLE.view:
+      return Result.err(viewOnlyChatThreadError());
+    case null:
+      return panic("A readable chat thread is neither owned nor shared");
+    default:
+      row.sharedRole satisfies never;
+      return panic("Unhandled chat thread participant role");
+  }
+};
+
+/**
+ * The database's refusal of a write that would bring a matter into a shared
+ * thread someone it is shared with cannot open (`chat_threads_shared_scope_lock`,
+ * the one place every widening of a thread's data scope or pins passes).
+ */
+const SHARED_SCOPE_LOCK_CONSTRAINT = "chat_threads_shared_scope_lock";
+
+type SharedScopeRefusalOptions = {
+  /** The matters the refused write would have added; the writer can open each. */
+  addedMatterIds: readonly SafeId<"workspace">[];
+  safeDb: SafeDb;
+};
+
+/**
+ * A write's failure as the sender is told it: the shared scope lock becomes
+ * the typed `scopeLocked` refusal, naming the matters the turn would have
+ * brought in (the sender may open each, so their names are theirs to read);
+ * any other failure passes as it came. The refusal does not name the people
+ * who cannot open them: a co-worker does not see the thread's other shares.
+ */
+export const sharedScopeRefusalOf = async <E>(
+  error: E,
+  { addedMatterIds, safeDb }: SharedScopeRefusalOptions,
+): Promise<E | HandlerError<409> | SafeDbError> => {
+  if (
+    !isPgConstraintError(
+      error,
+      PG_ERROR.CHECK_VIOLATION,
+      SHARED_SCOPE_LOCK_CONSTRAINT,
+    )
+  ) {
+    return error;
+  }
+  const ids = [...new Set(addedMatterIds)];
+  const matters = await safeDb(
+    async (tx) =>
+      await tx
+        .select({ id: workspaces.id, name: workspaces.name })
+        .from(workspaces)
+        .where(inArray(workspaces.id, ids))
+        .orderBy(workspaces.name)
+        .limit(ids.length),
+  );
+  if (Result.isError(matters)) {
+    return matters.error;
+  }
+  const names = matters.value.map(({ name }) => name).join(", ");
+  return new HandlerError({
+    status: 409,
+    code: CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked,
+    message: `Someone this chat is shared with cannot open ${names === "" ? "a matter this message brings in" : names}. Remove them from the chat, or continue in your own copy.`,
+    matters: matters.value,
+  });
 };
 
 /**

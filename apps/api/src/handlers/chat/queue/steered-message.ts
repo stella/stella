@@ -9,7 +9,7 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatQueuedMessages } from "@/api/db/schema";
 import { isChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
 import {
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
   parseQueuedChatSend,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -206,7 +206,7 @@ export const createSteeredQueue = ({
   ): Promise<Result<void, SafeDbError>> => {
     const id = steeredMessageIdOf(inputId);
     const settled = await safeDb(async (tx) => {
-      const thread = await lockOwnQueueThreadOnTx({
+      const thread = await lockQueueThreadOnTx({
         organizationId,
         threadId,
         tx,

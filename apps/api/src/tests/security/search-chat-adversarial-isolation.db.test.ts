@@ -1277,6 +1277,7 @@ describe("1. Cross-tenant isolation (Org A owner -> Org B)", () => {
     expect(expandB?.messages).toEqual([]);
 
     const memoryRes = await buildMemoryPromptParts({
+      contextMode: "private",
       featureAccessSnapshot: aiMemorySnapshotFor(fx.ownerA),
       hydrateRefs: refRegistry.hydrateAssistantTextRefs,
       organizationId: fx.ownerA.organizationId,
@@ -1344,6 +1345,7 @@ describe("1. Cross-tenant isolation (Org A owner -> Org B)", () => {
       expect(ownerBDraft.value).toBe(true);
     }
     const ownerBMem = await buildMemoryPromptParts({
+      contextMode: "private",
       featureAccessSnapshot: aiMemorySnapshotFor(fx.ownerB),
       hydrateRefs: createChatRefRegistry().hydrateAssistantTextRefs,
       organizationId: fx.ownerB.organizationId,
@@ -1707,6 +1709,7 @@ describe("2. Intra-org ethical wall & user privacy (memberA)", () => {
     const snapshot = aiMemorySnapshotFor(fx.memberA);
 
     const memoryRes = await buildMemoryPromptParts({
+      contextMode: "private",
       featureAccessSnapshot: snapshot,
       hydrateRefs: refRegistry.hydrateAssistantTextRefs,
       organizationId: fx.memberA.organizationId,
@@ -2244,6 +2247,7 @@ describe("5. Live membership revocation", () => {
       expect(expandAfter?.messages).toEqual([]);
 
       const memoryAfter = await buildMemoryPromptParts({
+        contextMode: "private",
         featureAccessSnapshot: aiMemorySnapshotFor(fx.memberA),
         hydrateRefs: refRegistry.hydrateAssistantTextRefs,
         organizationId: fx.memberA.organizationId,
