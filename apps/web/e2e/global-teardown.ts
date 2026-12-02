@@ -82,11 +82,12 @@ const globalTeardown = async (config: FullConfig): Promise<void> => {
   const apiRequest = await apiRequestFactory.newContext({
     storageState: STORAGE_STATE,
   });
+  // Matters first: a contact that is still a matter's client is kept.
   failures.push(
     ...(await cleanupTargets(
       apiRequest,
       targets.filter(
-        (target) => target.type === E2E_CLEANUP_TARGET_TYPE.CONTACT,
+        (target) => target.type === E2E_CLEANUP_TARGET_TYPE.WORKSPACE,
       ),
     )),
   );
@@ -94,7 +95,7 @@ const globalTeardown = async (config: FullConfig): Promise<void> => {
     ...(await cleanupTargets(
       apiRequest,
       targets.filter(
-        (target) => target.type === E2E_CLEANUP_TARGET_TYPE.WORKSPACE,
+        (target) => target.type === E2E_CLEANUP_TARGET_TYPE.CONTACT,
       ),
     )),
   );
