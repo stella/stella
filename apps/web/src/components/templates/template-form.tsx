@@ -1233,7 +1233,15 @@ const RegistryAutofillControl = ({
   onApply: (updates: { path: string; value: string }[]) => void;
 }) => {
   const t = useTranslations();
-  const [registry, setRegistry] = useState<LookupRegistry>("krs");
+  const [selectedRegistry, setRegistry] = useState<LookupRegistry>("krs");
+  const needsShareCapital = groupSupportsRegistryAutofill(
+    groupFields,
+    "shareCapital",
+  );
+  const registry =
+    selectedRegistry === "orsr" && !needsShareCapital
+      ? "rpo"
+      : selectedRegistry;
   const [companyId, setCompanyId] = useState("");
   const [loading, setLoading] = useState(false);
   // Monotonic id for the in-flight lookup: a newer lookup supersedes older
@@ -1320,7 +1328,9 @@ const RegistryAutofillControl = ({
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
-          {LOOKUP_REGISTRY_OPTIONS.map((option) => (
+          {LOOKUP_REGISTRY_OPTIONS.filter(
+            ({ slug }) => slug !== "orsr" || needsShareCapital,
+          ).map((option) => (
             <SelectItem key={option.slug} value={option.slug}>
               {option.label}
             </SelectItem>

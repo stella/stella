@@ -162,10 +162,15 @@ const suffixOf = (path: string): string | undefined =>
 /** True when at least one field in the group can be registry-filled. */
 export const groupSupportsRegistryAutofill = (
   groupFields: readonly { path: string }[],
+  attribute?: CanonicalKey,
 ): boolean =>
   groupFields.some((field) => {
     const suffix = suffixOf(field.path);
-    return suffix !== undefined && isRegistryAutofillSuffix(suffix);
+    return (
+      suffix !== undefined &&
+      isRegistryAutofillSuffix(suffix) &&
+      (attribute === undefined || SUFFIX_MAP[suffix] === attribute)
+    );
   });
 
 /** Resolve which field paths to set, and to what, from a hit. */

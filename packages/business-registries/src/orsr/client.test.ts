@@ -522,44 +522,107 @@ describe("lookupFullRecordByIco", () => {
     expect(record?.related).toEqual({ status: "loaded", value: [] });
   });
 
-  test("a failed supplementary part is reported, not fatal", async () => {
+  test.each([200, 503])(
+    "reports a part with a failed body read as unavailable (status %i)",
+    async (status) => {
+      const fixtures = await eset();
+      restore = installPathStub(async (url) => {
+        switch (url.pathname) {
+          case "/api/legal-person/extract":
+            return jsonResponse(fixtures.extract);
+          case "/api/legal-person/extract-full":
+            return jsonResponse(fixtures.full);
+          case "/api/legal-person/documents":
+            return new Response("Bad Gateway", { status: 502 });
+          case "/api/legal-person/related":
+            return new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.error(new TypeError("body connection lost"));
+                },
+              }),
+              { status },
+            );
+          default:
+            return jsonResponse(fixtures.search);
+        }
+      });
+
+      const record = await lookupFullRecordByIco("31333532", {
+        observer: "unobserved",
+      });
+
+      expect(record?.company.ico).toBe("31333532");
+      expect(record?.history).toMatchObject({ status: "loaded" });
+      expect(record?.documents).toMatchObject({
+        status: "unavailable",
+        reason: expect.stringContaining("ORSR 502"),
+      });
+      expect(record?.related).toEqual({
+        status: "unavailable",
+        reason: "ORSR request failed",
+      });
+    },
+  );
+
+  test("blocks each supplementary request whose admission is denied", async () => {
     const fixtures = await eset();
+    const requests: string[] = [];
     restore = installPathStub(async (url) => {
-      switch (url.pathname) {
-        case "/api/legal-person/extract":
-          return jsonResponse(fixtures.extract);
-        case "/api/legal-person/extract-full":
-          return new Response("<html>Služba nedostupná</html>", {
-            status: 200,
-            headers: { "Content-Type": "text/html" },
-          });
-        case "/api/legal-person/documents":
-          return new Response("Bad Gateway", { status: 502 });
-        case "/api/legal-person/related":
-          throw new TypeError("fetch failed");
-        default:
-          return jsonResponse(fixtures.search);
-      }
+      requests.push(url.pathname);
+      return jsonResponse(
+        url.pathname === "/api/legal-person/extract"
+          ? fixtures.extract
+          : fixtures.search,
+      );
     });
-
-    const record = await lookupFullRecordByIco("31333532", {
-      observer: "unobserved",
-    });
-
-    expect(record?.company.ico).toBe("31333532");
-    expect(record?.history).toEqual({
-      status: "unavailable",
-      reason: "ORSR 200: invalid JSON payload",
-    });
-    expect(record?.documents).toMatchObject({
-      status: "unavailable",
-      reason: expect.stringContaining("ORSR 502"),
-    });
-    expect(record?.related).toEqual({
-      status: "unavailable",
-      reason: "ORSR request failed",
-    });
+    let admits = 0;
+    const denied = new Error("request admission refused");
+    expect(
+      await rejectionOf(
+        lookupFullRecordByIco("31333532", {
+          observer: "unobserved",
+          beforeRequest: async () => {
+            admits += 1;
+            if (admits > 2) {
+              throw denied;
+            }
+          },
+        }),
+      ),
+    ).toBe(denied);
+    expect(requests).toEqual([
+      "/api/legal-person",
+      "/api/legal-person/extract",
+    ]);
+    expect(admits).toBe(5);
   });
+
+  test.each([403, 429, 200, 503])(
+    "refuses the full lookup when a supplementary response is blocked (%i)",
+    async (status) => {
+      const fixtures = await eset();
+      restore = installPathStub(async (url) => {
+        switch (url.pathname) {
+          case "/api/legal-person/extract":
+            return jsonResponse(fixtures.extract);
+          case "/api/legal-person/extract-full":
+            return jsonResponse(fixtures.full);
+          case "/api/legal-person/documents":
+            return new Response("<html>Verify access</html>", { status });
+          case "/api/legal-person/related":
+            return jsonResponse(fixtures.related);
+          default:
+            return jsonResponse(fixtures.search);
+        }
+      });
+      expect(
+        await rejectionOf(
+          lookupFullRecordByIco("31333532", { observer: "unobserved" }),
+        ),
+      ).toMatchObject({ name: "OrsrSourceRefusedError", httpStatus: status });
+    },
+  );
 
   test("a malformed document row marks the documents unavailable", async () => {
     const fixtures = await eset();
@@ -630,8 +693,8 @@ describe("lookupFullRecordByIco", () => {
         lookupFullRecordByIco("31333532", { observer: "unobserved" }),
       ),
     ).toMatchObject({
-      name: "OrsrAPIError",
-      message: "ORSR 200: invalid JSON payload",
+      name: "OrsrSourceRefusedError",
+      httpStatus: 200,
     });
   });
 

@@ -80,7 +80,9 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/business-registries/court-proceedings";
 import {
   BUSINESS_REGISTRY_SLUGS,
+  describeRegistrySelection,
   LOOKUP_DETAIL_DESCRIPTION,
+  validateAgentRegistrySelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
   COUNTERPARTY_CHECK_KINDS,
@@ -1147,7 +1149,7 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
   v.strictObject({
     registry: v.pipe(
       v.picklist(BUSINESS_REGISTRY_SLUGS),
-      v.description("Business register to query"),
+      v.description(describeRegistrySelection(BUSINESS_REGISTRY_SLUGS)),
     ),
     query: v.pipe(
       businessRegistryQuerySchema,
@@ -1176,6 +1178,17 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     return validationErrorResult(parsed.issues);
   }
 
+  const invalidRegistrySelection = validateAgentRegistrySelection(
+    parsed.output.registry,
+    parsed.output.detail,
+    parsed.output.query,
+  );
+  if (invalidRegistrySelection) {
+    return internalFailureResult(
+      invalidRegistrySelection,
+      "mcp.handleLookupBusinessRegistryTool.result_error",
+    );
+  }
   const observer = actionRequestObserver(
     context.organizationId,
     ACTION_COST_CALL_KIND.registryRequest,

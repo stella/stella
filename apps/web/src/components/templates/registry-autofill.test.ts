@@ -112,6 +112,17 @@ describe("buildAutofillUpdates", () => {
 });
 
 describe("groupSupportsRegistryAutofill", () => {
+  test("detects when a group can use the ORSR share capital field", () => {
+    expect(
+      groupSupportsRegistryAutofill(
+        [{ path: "party.capital" }],
+        "shareCapital",
+      ),
+    ).toBe(true);
+    expect(
+      groupSupportsRegistryAutofill([{ path: "party.name" }], "shareCapital"),
+    ).toBe(false);
+  });
   test("true when any field is registry-mappable", () => {
     expect(
       groupSupportsRegistryAutofill([
