@@ -5,9 +5,15 @@ import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-s
 
 import { readChatQueueAudience } from "@/api/db/root";
 import type { SafeId } from "@/api/lib/branded-types";
-import { errorTag } from "@/api/lib/errors/utils";
-import { logger } from "@/api/lib/observability/logger";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { broadcastToUser } from "@/api/lib/sse";
+
+/** Who reads a changed queue could not be read; only its changer is told. */
+const audienceUnavailable = failureSink({
+  event: "chat.queue.audience_unavailable",
+  expected: [],
+});
 
 /**
  * Tell everyone who reads the queues of `threadIds` (each thread's owner and
@@ -40,8 +46,9 @@ export const announceChatQueueChange = async ({
       await readChatQueueAudience({ organizationId, roles, threadIds }),
   );
   if (audience.isErr()) {
-    logger.warn("chat_queue.audience_unavailable", {
-      "error.type": errorTag(audience.error),
+    observeFailure(audience.error, {
+      sink: audienceUnavailable,
+      ctx: { feature: "chat.queue", step: "audience" },
     });
   }
   const recipients = new Set([userId, ...audience.unwrapOr([])]);
