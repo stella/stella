@@ -592,39 +592,80 @@ export const createProvisionCitationGrammar = <
     .concat("(?!)")
     .join("|");
   // A value printed before its marker, bare or with stray wrapper marks
-  // (`12`, `(12`, `12))`): it still names a level the chain did not read.
-  const strayMarks = `[${RegExp.escape(
+  // (`12`, `(12`, `12))`, `/ /2/`), or a marker after a stray mark
+  // (`b,. pont`): it still names a level the chain did not read.
+  const markClass = `[${RegExp.escape(
     [
       ...new Set(
         levels.flatMap(({ wrappers = [] }) => wrappers.flat().join("")),
       ),
     ].join(""),
-  )}]*`;
+  )}]`;
+  const strayMarks = `(?:${markClass}[ \\t\\u00A0]*)*`;
   const bareSource = levels
     .filter(({ position }) => position === "after-value")
     .map(
       ({ value }) =>
-        `${strayMarks}(?:${withoutNamedGroups(value)})${strayMarks}`,
+        `${strayMarks}(?:${withoutNamedGroups(value)})${markClass}*`,
     )
     .concat("(?!)")
     .join("|");
   const jointSource = `[,:;${DASHES}]|(?:${connectors
     .map(withoutNamedGroups)
     .join("|")})`;
-  const markerAt = sticky(`(?:${markerSource})`);
-  const wrappedAt = sticky(`(?:${wrappedSource})`);
+  const markerAt = sticky(`${strayMarks}(?:${markerSource})`);
+  // A value ends where a word goes on, or a year (`44/2004.` is an act's
+  // number, not a value wrapped in `/`; `b/2)` is a value).
+  const wrappedAt = sticky(
+    `(?:${wrappedSource})(?!\\p{L}|\\p{N}{4}(?!\\p{N}))`,
+  );
   const bareAt = sticky(`(?:${bareSource})\\.?(?![\\p{L}\\p{N}])`);
   const jointAt = sticky(`\\s*(?:${jointSource})\\s*`);
-  const dash = new RegExp(`[${DASHES}]`, "u");
-  // A level the chain did not read, standing directly before it: through
-  // whitespace, connectors and an article only.
+  // A dash on one line, directly after the chain, prints a range; after a
+  // comma or across a line break it starts an item of a list.
+  const rangeDash = sticky(`[ \\t\\u00A0]*[${DASHES}]`);
+  // An inflection written after a term (`bek.-ének`, `§ -ban`): the term
+  // goes on, so what follows the inflection is still next to the chain.
+  const inflectionAt = sticky(
+    `[ \\t\\u00A0]?[${DASHES}]\\p{L}{2,6}(?=[\\s,;:)\\]]|$)`,
+  );
+  // A short token before a level term (`31/a. pont`, `G ) pontjának`): a
+  // value in a form no level states, still a level the chain did not read.
+  const tokenAt = sticky(`(\\S{1,8})[ \\t\\u00A0]+`);
+  const valueLike = (token: string): boolean =>
+    /\p{N}/u.test(token) || /^\P{L}*\p{L}{1,2}\P{L}*$/u.test(token);
+  // A level term the chain did not read, standing directly before it on
+  // its line: through spaces, connectors and an article only.
   const unreadBefore = new RegExp(
-    `(?:${markerSource}|${wrappedSource})(?:\\s*(?:${jointSource}|${articles
-      .map((article) => `${RegExp.escape(article)}(?=\\s)`)
+    `(?<!\\p{L})(?:${markerSource})(?:[ \\t\\u00A0]*(?:${jointSource}|${articles
+      .map((article) => `${RegExp.escape(article)}(?=[ \\t\\u00A0])`)
       .concat("(?!)")
-      .join("|")}))*\\s*$`,
+      .join("|")}))*[ \\t\\u00A0]*$`,
     "iu",
   );
+  // The top level's term: a run of levels that holds one (`5. § (2)
+  // bekezdése, Ptk.`, `40-41. §, Btk.`) is a citation of its own, not a part
+  // this chain left unread.
+  const topMarker = new RegExp(
+    `(?<!\\p{L})(?:${withoutNamedGroups(levels[0]?.marker ?? "(?!)")})`,
+    "iu",
+  );
+  const unreadPartBefore = (window: string): boolean => {
+    const line = window.slice(
+      Math.max(window.lastIndexOf("\n"), window.lastIndexOf("\r")) + 1,
+    );
+    // The run ends where the chain starts, so the whole line holds it.
+    return unreadBefore.test(line) && !topMarker.test(line);
+  };
+
+  /**
+   * Whether a period at `end` closes a sentence: what follows it on its line
+   * is nothing or a capital letter, as after `… bekezdésére is.`. A short
+   * word there reads like a value closed by a period, but it is a word.
+   */
+  const endsSentence = (text: string, end: number): boolean =>
+    text[end - 1] === "." &&
+    /^[ \t\u00A0]*(?:$|[\r\n]|\p{Lu})/u.test(text.slice(end, end + 8));
 
   /**
    * Whether what follows a chain directly, through whitespace and
@@ -634,19 +675,34 @@ export const createProvisionCitationGrammar = <
    * no value after it) ends the citation, whatever the clause holds later.
    */
   const continuesAfter = (text: string, from: number, depth = 0): boolean => {
-    let position = afterWhitespace(text, from);
-    let ranged = false;
+    const inflection = matchAt(inflectionAt, text, from);
+    const start =
+      inflection === null ? from : inflection.index + inflection[0].length;
+    let position = afterWhitespace(text, start);
+    const ranged = matchAt(rangeDash, text, start) !== null;
     for (
       let joint = matchAt(jointAt, text, position);
       joint !== null && joint[0].trim() !== "";
       joint = matchAt(jointAt, text, position)
     ) {
-      ranged ||= dash.test(joint[0]);
       position = joint.index + joint[0].length;
     }
+    if (actStartsAt(text, position)) {
+      return false;
+    }
+    const wrapped = matchAt(wrappedAt, text, position);
     if (
       matchAt(markerAt, text, position) !== null ||
-      matchAt(wrappedAt, text, position) !== null
+      (wrapped !== null &&
+        !endsSentence(text, wrapped.index + wrapped[0].length))
+    ) {
+      return true;
+    }
+    const token = matchAt(tokenAt, text, position);
+    if (
+      token !== null &&
+      valueLike(token[1] ?? "") &&
+      matchAt(markerAt, text, token.index + token[0].length) !== null
     ) {
       return true;
     }
@@ -684,7 +740,7 @@ export const createProvisionCitationGrammar = <
   ): boolean =>
     heldToItsNeighbours &&
     (continuesAfter(text, end) ||
-      unreadBefore.test(
+      unreadPartBefore(
         text.slice(Math.max(readUntil, start - ADJACENT_LOOKBACK), start),
       ));
 
@@ -695,6 +751,14 @@ export const createProvisionCitationGrammar = <
       entry.caseSensitive === true ? "u" : "iu",
     ),
   }));
+  // An act starts another citation, whatever its letters could read as
+  // (`Be.`, `Btk.83.§`).
+  const actStartsAt = (text: string, position: number): boolean => {
+    const word = /^[^\s\p{N}]{1,24}/u.exec(text.slice(position, position + 24));
+    return (
+      word !== null && matchers.some(({ matcher }) => matcher.test(word[0]))
+    );
+  };
   const gazettePattern = new RegExp(gazette.source, "giu");
   const sentenceAfter =
     sentence === undefined ? null : compileSentence(sentence);

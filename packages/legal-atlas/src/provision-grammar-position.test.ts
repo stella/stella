@@ -206,6 +206,51 @@ describe("values printed before one marker", () => {
   });
 
   test.each([
+    // An inflection written after a term, then a deeper level.
+    "Ptk. 5. § (1) bekezdés-ének a) pontja",
+    // A value with a slash sub-point, or in a form no level states.
+    "Ptk. 5. § (1) bekezdés b/2) pontja",
+    "Ptk. 5. § 31/a. pont szerinti",
+    "Ptk. 5. § G ) pontjának",
+    // Stray marks around a value.
+    "Ptk. 5. § / /2/ bekezdése",
+  ])("refuses %s, whose neighbour is a level in a loose form", (text) => {
+    expect(located(text)).toEqual([]);
+  });
+
+  test.each([
+    // A short word closing a sentence is a word, not a value.
+    ["a Ptk. 5. § (1) bekezdése is. A bíróság", ["Ptk. 5 1"]],
+    // A sentence end, an abbreviation or a word ending like a term before
+    // the act is no level.
+    ["lehetőség. A Ptk. 5. § (1) bekezdése szerint", ["Ptk. 5 1"]],
+    ["3 rb. a Btk. 5. §-a szerint", ["Btk. 5"]],
+    ["az időpontja a Ptk. 5. §-a szerint", ["Ptk. 5"]],
+    // An inflection and then a word.
+    ["a Ptk. 5. § -ra alapított", ["Ptk. 5"]],
+    // Items of a list, each after a dash on its own line.
+    [
+      "Btk. 5. § (1) bekezdés,\n-\tBtk. 6. §,\n-\tPtk. 7. § (2) bekezdés",
+      ["Btk. 5 1", "Btk. 6", "Ptk. 7 2"],
+    ],
+    // An act's number after the chain is no value wrapped in a slash.
+    ["Ptk. 5. § (1) bekezdés, 44/2004. (XII. 20.) rendelet", ["Ptk. 5 1"]],
+  ])("binds %s", (text, expected) => {
+    expect(located(text)).toEqual(expected);
+  });
+
+  test.each([
+    // A citation of another act, with its own section, before the act.
+    ["Btk. 85. § (1)-(3) bekezdése, Ptk. 6. §-a szerint", ["Ptk. 6"]],
+    ["Btk. 5. § (2) bekezdés b), Btk. 6. § (7) bekezdés", ["Btk. 6 7"]],
+    // A level on the line above.
+    ["(2) bekezdése\nA Ptk. 5. §-a szerint", ["Ptk. 5"]],
+    ["(PK 479)\nA Ptk. 200. § (2) bekezdése szerint", ["Ptk. 200 2"]],
+  ])("binds %s past a level that is not its own", (text, expected) => {
+    expect(located(text)).toEqual(expected);
+  });
+
+  test.each([
     // Lists at two levels at once: refused, a recall loss kept on purpose.
     "Ptk. 5. § (1) és (2) bekezdés a) és b) pontja",
   ])("refuses nested lists in %s", (text) => {
