@@ -557,6 +557,8 @@ export const TAGGED_FAILURE_REASON = {
   StructuredOutputBudgetError: "tagged_failure",
   StyleSetPackageCleanupRequeueError: "tagged_failure",
   SubprocessError: "tagged_failure",
+  // The sweep handles statement timeouts before they can escape as failures.
+  SweepDeleteCanceledError: "tagged_failure",
   SystemOneError: "tagged_failure",
   TableChartDecisionError: "tagged_failure",
   TelemetryError: "tagged_failure",
