@@ -45,7 +45,8 @@
     "./reference-peek-layering": "./src/reference-peek-layering.ts",
     "./reference-peek.logic": "./src/reference-peek.logic.ts",
     "./sanitize-href": "./src/sanitize-href.ts",
-    "./source-link-policy": "./src/source-link-policy.tsx"
+    "./source-link-policy": "./src/source-link-policy.tsx",
+    "./reference-blob-coordinates.logic": "./src/reference-blob-coordinates.logic.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
@@ -58,6 +59,7 @@
   "dependencies": {
     "@fontsource-variable/source-serif-4": "^5.3.1",
     "@stll/api-contract": "workspace:*",
+    "@stll/errors": "workspace:*",
     "@stll/legal-ast": "workspace:*",
     "@stll/legal-atlas": "workspace:*",
     "@stll/text-normalize": "workspace:*",

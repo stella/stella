@@ -1,7 +1,11 @@
+// parser-output-unchanged: exports the revision of the existing reader normalization contract; parsed output is unchanged.
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
 import { caseLawSectionHeading, romanItemNumber } from "./case-law-heading.js";
 import type { Block, DocumentAst } from "./document-ast.js";
+
+/** Bump with changes to normalization behavior; reference coordinate snapshots bind this revision. */
+export const CASE_LAW_NORMALIZER_REVISION = 1;
 
 const REASONING_HEADING = /^Odůvodnění\s*:?$/iu;
 /** A sentence introducing a quoted ruling: the Roman items after it are its content. */

@@ -34,6 +34,7 @@ import {
   ReaderPresentationProvider,
 } from "./reader-adapters";
 import type { DecisionReaderAdapters } from "./reader-adapters";
+import { decisionReaderProjection } from "./reader-text-pieces.logic";
 import type {
   CitedProvisionTarget,
   DecisionProvisionAnchor,
@@ -1383,5 +1384,64 @@ test("a legal sentence the publisher numbered and joined into one text shows one
     expect(rowsOf(plain)).toEqual({ text: plain, rows: [] });
   } finally {
     await GlobalRegistrator.unregister();
+  }
+});
+
+test("rendered publisher anchors follow the shared plan for lifted, fallback and supplement-only text", () => {
+  const bodyBlock = {
+    id: "body-block",
+    anchorId: "body-anchor",
+    type: "paragraph",
+    inlines: [{ type: "text", text: "Soud návrh odmítl." }],
+    plainText: "Soud návrh odmítl.",
+  } satisfies DocumentAst["blocks"][number];
+  const headnote = {
+    id: "late-headnote",
+    anchorId: "headnote-anchor",
+    type: "paragraph",
+    role: "headnotes",
+    inlines: [{ type: "text", text: "Právní věta soudu." }],
+    plainText: "Právní věta soudu.",
+  } satisfies DocumentAst["blocks"][number];
+  const decisions: ReaderDecision[] = [
+    { ...decision, documentAst: { ...ast, blocks: [bodyBlock, headnote] } },
+    {
+      ...decision,
+      documentAst: null,
+      fulltext: "Výrok soudu.\n\nOdůvodnění zůstává.",
+      textFields: {
+        ...decision.textFields,
+        legalSentence: { type: "present", text: "Právní věta soudu." },
+      },
+    },
+    {
+      ...decision,
+      documentAst: null,
+      textFields: {
+        ...decision.textFields,
+        legalSentence: {
+          type: "present",
+          text: "Právní věta soudu.\n\nDalší právní závěr.",
+        },
+      },
+    },
+  ];
+  for (const current of decisions) {
+    const plan = decisionReaderProjection(current);
+    expect(plan.pieces.length).toBeGreaterThan(0);
+    const markup = renderReaderFixture(
+      <DecisionText
+        decision={current}
+        decisionId={current.id}
+        placements={{
+          anchorsByPieceId: {},
+          provisionsByAnchorId: new Map(),
+          failures: [],
+        }}
+      />,
+    );
+    expect(
+      [...markup.matchAll(/data-anchor="([^"]+)"/gu)].map((match) => match[1]),
+    ).toEqual(plan.pieces.map((piece) => piece.anchorId));
   }
 });

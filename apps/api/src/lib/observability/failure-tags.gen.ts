@@ -451,6 +451,8 @@ export const FAILURE_TAGS = [
   "RedisClientClosedError",
   "RedisConfigurationError",
   "RedisRateLimitReplyError",
+  "ReferenceBlobError",
+  "ReferenceCoordinateError",
   "ReferenceFieldError",
   "ReformatRefusedError",
   "RepeatedQueryFingerprintError",
