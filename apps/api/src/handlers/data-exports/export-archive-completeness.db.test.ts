@@ -321,7 +321,6 @@ const TABLE_CLASSIFICATIONS = {
   entityDeletionCleanupRequests: FORMAT_SCOPE_EXCLUSION,
   entityDeletionEffectChunks: FORMAT_SCOPE_EXCLUSION,
   entityLinks: FORMAT_SCOPE_EXCLUSION,
-  entityVersionAiSummaries: FORMAT_SCOPE_EXCLUSION,
   entityVersionMinhashBands: FORMAT_SCOPE_EXCLUSION,
   entityVersionMinhashSignatures: FORMAT_SCOPE_EXCLUSION,
   entityVersions: "included",

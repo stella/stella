@@ -140,7 +140,6 @@ export type SafeIdType =
   | "documentTranslationUnit"
   | "documentType"
   | "entity"
-  | "entityVersionAiSummary"
   | "entityVersion"
   | "expense"
   | "extractionRun"

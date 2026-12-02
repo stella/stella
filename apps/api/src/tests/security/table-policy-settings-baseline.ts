@@ -102,7 +102,6 @@ export const TABLE_POLICY_SETTINGS_BASELINE: readonly string[] = [
   "entity_deletion_cleanup_requests",
   "entity_deletion_effect_chunks",
   "entity_links",
-  "entity_version_ai_summaries",
   "entity_versions",
   "entity_views",
   "expenses",

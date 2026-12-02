@@ -192,7 +192,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     reason: "subresource",
   },
   // Detected parties are recomputed from the entity version and its prompt
-  // version, like `entityVersionAiSummary`: nothing addresses one directly.
+  // version, like `documentUnderstandingRecord`: nothing addresses one directly.
   documentReviewParty: { type: "non_resource", reason: "projection" },
   // The words of a reference block, keyed by the version and block they were
   // read from; the document itself is the resource.
@@ -208,7 +208,6 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     resourceType: RESOURCE_TYPE.DOCUMENT_TYPE,
   },
   entity: { type: "resource", resourceType: RESOURCE_TYPE.ENTITY },
-  entityVersionAiSummary: { type: "non_resource", reason: "projection" },
   entityVersion: {
     type: "resource",
     resourceType: RESOURCE_TYPE.ENTITY_VERSION,

@@ -490,61 +490,6 @@ export const entityVersions = p.pgTable(
   ],
 );
 
-export const entityVersionAiSummaries = p.pgTable(
-  "entity_version_ai_summaries",
-  {
-    ...entityFeatureGateColumns(),
-    ...entityFeatureWorkspaceGateColumns(),
-    id: pUuid<"entityVersionAiSummary">().primaryKey(),
-    organizationId: safeOrganizationId("organization_id")
-      .notNull()
-      .references(() => organization.id, { onDelete: "cascade" }),
-    workspaceId: safeWorkspaceId("workspace_id").notNull(),
-    entityId: safeUuid<"entity">("entity_id").notNull(),
-    entityVersionId: safeUuid<"entityVersion">("entity_version_id")
-      .notNull()
-      .references(() => entityVersions.id, { onDelete: "cascade" }),
-    promptVersion: p.smallint("prompt_version").notNull(),
-    sourceTextHash: p.varchar("source_text_hash", { length: 64 }).notNull(),
-    summary: p.text().notNull(),
-    language: p.varchar("language", { length: 10 }),
-    modelProvider: p.varchar("model_provider", { length: 64 }).notNull(),
-    modelId: p.varchar("model_id", { length: 256 }).notNull(),
-    generatedAt: timestamptz("generated_at").notNull().defaultNow(),
-  },
-  (table) => [
-    ...entityFeatureGateChecks(table),
-    p.index("entity_version_ai_summaries_workspace_idx").on(table.workspaceId),
-    p.index("entity_version_ai_summaries_entity_idx").on(table.entityId),
-    p
-      .uniqueIndex("entity_version_ai_summaries_version_prompt_uidx")
-      .on(table.entityVersionId, table.promptVersion),
-    p
-      .foreignKey({
-        columns: [table.entityId, table.workspaceId],
-        foreignColumns: [entities.id, entities.workspaceId],
-      })
-      .onDelete("cascade"),
-    p
-      .foreignKey({
-        columns: [table.workspaceId, table.organizationId],
-        foreignColumns: [workspaces.id, workspaces.organizationId],
-        name: "entity_version_ai_summaries_workspace_organization_fk",
-      })
-      .onDelete("cascade"),
-    ...wsOrganizationPolicies("entity_version_ai_summaries", {
-      columns: table,
-      references: new Map([
-        [
-          table.entityVersionId,
-          { target: "entity_versions", kind: "owned-content" },
-        ],
-        [table.entityId, { target: "entities", kind: "owned-content" }],
-      ]),
-    }),
-  ],
-);
-
 export const DESKTOP_EDIT_SESSION_STATUSES = [
   "open",
   "finalized",
