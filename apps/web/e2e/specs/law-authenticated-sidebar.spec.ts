@@ -168,7 +168,9 @@ test("authenticated law pages retain and center recent matters in the rail", asy
       return x + width / 2;
     };
     const navCenterX = await navIcon.evaluate(centerX);
-    await expect.poll(() => tile.evaluate(centerX)).toBeCloseTo(navCenterX, 0);
+    await expect
+      .poll(async () => await tile.evaluate(centerX))
+      .toBeCloseTo(navCenterX, 0);
     await toggle.click();
     await expect(sidebar).toHaveAttribute("data-state", "expanded");
   } finally {
