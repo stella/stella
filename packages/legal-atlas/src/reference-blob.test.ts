@@ -1815,6 +1815,7 @@ test("raw scanner refuses oversized arrays before native parsing allocates their
         text = `{"occurrences":[{"targets":[{"path":{${field},"reason":"path-unsupported","type":"unsupported"}}]}]}`;
         break;
     }
+    text = `{"formatVersion":1,${text.slice(1, -1)},"scope":"piece-local"}`;
     expect(text.length).toBeLessThan(REFERENCE_BLOB_MAX_BYTES);
     const parsing = spyOn(JSON, "parse");
     try {
@@ -2356,7 +2357,7 @@ test("known candidate and fragment locations retain their own array limits", asy
   const candidate =
     target.identity.candidates.at(0) ?? panic("Missing candidate");
   const span = occurrence.mention.at(0) ?? panic("Missing span");
-  for (const entry of [
+  const entries: ReferenceOccurrence[] = [
     {
       ...occurrence,
       targets: [
@@ -2394,15 +2395,20 @@ test("known candidate and fragment locations retain their own array limits", asy
         },
       ],
     },
-  ]) {
+  ];
+  const writerOutcomes: string[] = [];
+  const decoderOutcomes: string[] = [];
+  for (const entry of entries) {
     const raw = { ...known, occurrences: [entry] };
     const wire = JSON.stringify(raw);
     // These are current-schema locations, unlike arrays inside future path data.
+    const encoded = await encodeDecisionReferenceBlob(raw);
+    writerOutcomes.push(encoded.isErr() ? encoded.error.reason : "accepted");
     const decoded = await decodeDecisionReferenceBlob(wire);
-    expect(decoded.isErr() ? decoded.error.reason : null).toBe("oversized");
-    const encoded = await writerRefuses(encodeDecisionReferenceBlob, raw);
-    expect(encoded).toBe(true);
+    decoderOutcomes.push(decoded.isErr() ? decoded.error.reason : "accepted");
   }
+  expect(writerOutcomes).toEqual(["oversized", "oversized", "oversized"]);
+  expect(decoderOutcomes).toEqual(["oversized", "oversized", "oversized"]);
 });
 
 test("known path-kind compatibility is unchanged by selector validity", async () => {
@@ -2477,5 +2483,93 @@ test("known path-kind compatibility is unchanged by selector validity", async ()
         ).toBe(true);
       }
     }
+  }
+});
+
+test("root version and scope dispatch precede owned fragment caps while global limits remain first", async () => {
+  const f = await fixture();
+  const occurrence = f.occurrence(0, 0, printed.length);
+  const target = occurrence.targets.at(0) ?? panic("Missing target");
+  target.kind = "instrument";
+  target.path = {
+    type: "unsupported",
+    reason: "path-unsupported",
+    printedSpanRefs: occurrence.mention,
+  };
+  f.input.occurrences.push(occurrence);
+  const known = await built(f.input);
+  const path = known.occurrences.at(0)?.targets.at(0)?.path;
+  if (path?.type !== "unsupported") {
+    panic("Missing unsupported path");
+  }
+  const fragment = path.printedSpanRefs.at(0) ?? panic("Missing fragment");
+  const original = valueOf(canonicalReferenceJson(known));
+  const excessive = valueOf(
+    canonicalReferenceJson({
+      ...path,
+      printedSpanRefs: Array.from(
+        { length: REFERENCE_BLOB_LIMITS.fragments + 1 },
+        () => fragment,
+      ),
+    }),
+  );
+  const wire = original.replace(
+    `"path":${valueOf(canonicalReferenceJson(path))}`,
+    () => `"path":${excessive}`,
+  );
+  expect(wire).not.toBe(original);
+  const futureVersion = wire.replace('"formatVersion":1', '"formatVersion":2');
+  const joinedScope = wire.replace(
+    '"scope":"piece-local"',
+    '"scope":"joined-body"',
+  );
+  expect(futureVersion).not.toBe(wire);
+  expect(joinedScope).not.toBe(wire);
+  for (const coordinates of [undefined, f.coordinates]) {
+    for (const [text, expected] of [
+      [futureVersion, "format-version-unknown"],
+      [joinedScope, "scope-unknown"],
+      [wire, "oversized"],
+    ] as const) {
+      const decoded = await decodeDecisionReferenceBlob(text, coordinates);
+      expect(decoded.isErr() ? decoded.error.reason : "accepted").toBe(
+        expected,
+      );
+    }
+  }
+  const excessiveNodes = `[${"null,".repeat(REFERENCE_BLOB_LIMITS.nodes)}null]`;
+  for (const text of [futureVersion, joinedScope]) {
+    const byteLimited = await decodeDecisionReferenceBlob(
+      `${text}${" ".repeat(REFERENCE_BLOB_MAX_BYTES)}`,
+    );
+    expect(byteLimited.isErr() ? byteLimited.error.reason : null).toBe(
+      "oversized",
+    );
+    const nodeLimited = await decodeDecisionReferenceBlob(
+      text.replace(`"path":${excessive}`, () => `"path":${excessiveNodes}`),
+    );
+    expect(nodeLimited.isErr() ? nodeLimited.error.reason : null).toBe(
+      "oversized",
+    );
+    const duplicate = text.replace(
+      '"formatVersion":',
+      '"formatVersion":2,"formatVersion":',
+    );
+    const refusedDuplicate = await decodeDecisionReferenceBlob(duplicate);
+    expect(
+      refusedDuplicate.isErr() ? refusedDuplicate.error.reason : null,
+    ).toBe("canonical");
+    let nested: object = {};
+    for (let at = 0; at <= REFERENCE_BLOB_LIMITS.depth; at += 1) {
+      nested = { nested };
+    }
+    const deep = text.replace(
+      `"path":${excessive}`,
+      () => `"path":${JSON.stringify(nested)}`,
+    );
+    const refusedDepth = await decodeDecisionReferenceBlob(deep);
+    expect(refusedDepth.isErr() ? refusedDepth.error.reason : null).toBe(
+      "oversized",
+    );
   }
 });

@@ -416,9 +416,13 @@ const canonicalJson = (
 ): Result<string, ReferenceBlobError> => {
   const operation = Result.try({
     try: () => {
-      const preflight = preflightJson(value, {
-        remaining: REFERENCE_BLOB_LIMITS.workUnits,
-      });
+      // Raw envelopes have not been dispatched to a known version/scope yet.
+      const preflight = preflightJson(
+        value,
+        { remaining: REFERENCE_BLOB_LIMITS.workUnits },
+        undefined,
+        { rootLocation: numberMode === "opaque" ? "opaque" : "root" },
+      );
       if (preflight.isErr()) {
         return Result.err(preflight.error);
       }
@@ -677,6 +681,9 @@ const jsonArrayLimit = (location: JsonLocation): number => {
     case "target-placement":
     case "target-version":
       return REFERENCE_BLOB_LIMITS.nodes;
+    default:
+      location satisfies never;
+      return panic("Unhandled JSON admission location");
   }
 };
 const jsonElementLocation = (location: JsonLocation): JsonLocation => {
@@ -707,6 +714,9 @@ const jsonElementLocation = (location: JsonLocation): JsonLocation => {
     case "target-placement":
     case "target-version":
       return "opaque";
+    default:
+      location satisfies never;
+      return panic("Unhandled JSON admission location");
   }
 };
 const jsonRootLocation = (key: string): JsonLocation => {
@@ -800,6 +810,9 @@ const jsonChildLocation = (
     case "strings":
     case "targets":
       return "opaque";
+    default:
+      location satisfies never;
+      return panic("Unhandled JSON admission location");
   }
 };
 /** Checks enumerable metadata; indexed array values are visited separately. */
@@ -865,8 +878,9 @@ const preflightJson = (
   value: unknown,
   budget: WorkBudget,
   omittedRootKey?: string,
-  sizeMode: JsonSizeMode = "exact",
+  options: { sizeMode?: JsonSizeMode; rootLocation?: JsonLocation } = {},
 ): Result<JsonPlan, ReferenceBlobError> => {
+  const { sizeMode = "exact", rootLocation = "root" } = options;
   let bytes = 0;
   let nodes = 0;
   const ancestors = new Set<object>();
@@ -1005,7 +1019,7 @@ const preflightJson = (
     ancestors.delete(item);
     return undefined;
   };
-  const failed = visit(value, 0, "root");
+  const failed = visit(value, 0, rootLocation);
   return failed === undefined
     ? Result.ok({ bytes, nodes })
     : Result.err(failure(failed));
@@ -1146,8 +1160,10 @@ const preflightSnapshot = (
   }
   return Result.ok(undefined);
 };
+type JsonEnvelope = { currentVersion: boolean; currentScope: boolean };
 type JsonObjectFrame = {
   type: "object";
+  envelopeRoot: boolean;
   keys: Set<string>;
   key: boolean;
   field?: string;
@@ -1203,10 +1219,25 @@ const beginJsonArrayElement = (
   }
   return undefined;
 };
+const jsonStringMatches = (
+  text: string,
+  start: number,
+  end: number,
+  expected: string,
+): Result<boolean, ReferenceBlobError> => {
+  if (end + 1 - start > expected.length * 6 + 2) {
+    return Result.ok(false);
+  }
+  return Result.try({
+    try: (): unknown => JSON.parse(text.slice(start, end + 1)),
+    catch: () => failure("syntax"),
+  }).map((value) => value === expected);
+};
 const scanJsonString = (
   text: string,
   start: number,
   frame: JsonFrame | undefined,
+  envelope: JsonEnvelope,
 ): Result<number, ReferenceBlobError> => {
   let at = start + 1;
   while (at < text.length && text.charAt(at) !== '"') {
@@ -1232,30 +1263,60 @@ const scanJsonString = (
     frame.field = key;
   } else if (
     frame?.type === "object" &&
+    frame.envelopeRoot &&
+    frame.field === "scope"
+  ) {
+    const matched = jsonStringMatches(text, start, at, "piece-local");
+    if (matched.isErr()) {
+      return Result.err(matched.error);
+    }
+    envelope.currentScope = matched.value;
+  } else if (
+    frame?.type === "object" &&
     frame.location === "path" &&
     frame.field === "type"
   ) {
-    // Canonical key order places printedSpanRefs before type. Defer that one
-    // owned cap until the discriminator is available, still before root parse.
-    const maximum = "unsupported".length * 6 + 2;
-    if (at + 1 - start > maximum) {
-      frame.pathVariant = "other";
-    } else {
-      const parsed = Result.try({
-        try: (): unknown => JSON.parse(text.slice(start, at + 1)),
-        catch: () => failure("syntax"),
-      });
-      if (parsed.isErr()) {
-        return Result.err(parsed.error);
-      }
-      frame.pathVariant =
-        parsed.value === "unsupported" ? "unsupported" : "other";
+    // Canonical key order places printedSpanRefs before the path discriminator.
+    const matched = jsonStringMatches(text, start, at, "unsupported");
+    if (matched.isErr()) {
+      return Result.err(matched.error);
     }
+    frame.pathVariant = matched.value ? "unsupported" : "other";
+  }
+  return Result.ok(at);
+};
+const scanJsonPrimitive = (
+  text: string,
+  start: number,
+  frame: JsonFrame | undefined,
+  envelope: JsonEnvelope,
+): Result<number, ReferenceBlobError> => {
+  let at = start;
+  while (at + 1 < text.length && !/[\s,}\]]/u.test(text.charAt(at + 1))) {
+    at += 1;
+  }
+  if (
+    frame?.type === "object" &&
+    frame.envelopeRoot &&
+    frame.field === "formatVersion"
+  ) {
+    const parsed = Result.try({
+      try: (): unknown => JSON.parse(text.slice(start, at + 1)),
+      catch: () => failure("syntax"),
+    });
+    if (parsed.isErr()) {
+      return Result.err(parsed.error);
+    }
+    envelope.currentVersion = parsed.value === REFERENCE_BLOB_VERSION;
   }
   return Result.ok(at);
 };
 /** Reject duplicates and count arrays before native parsing can discard/allocate them. */
-const scanJsonMembers = (text: string): Result<void, ReferenceBlobError> => {
+const scanJsonMembers = (
+  text: string,
+  ownedCaps = false,
+): Result<JsonEnvelope, ReferenceBlobError> => {
+  const envelope = { currentVersion: false, currentScope: false };
   const stack: JsonFrame[] = [];
   const totals = { targets: 0 };
   let nodes = 0;
@@ -1273,14 +1334,15 @@ const scanJsonMembers = (text: string): Result<void, ReferenceBlobError> => {
       case "{":
         stack.push({
           type: "object",
+          envelopeRoot: stack.length === 0,
           keys: new Set(),
           key: true,
-          location: jsonValueLocation(parent),
+          location: ownedCaps ? jsonValueLocation(parent) : "opaque",
         });
         nodes += 1;
         break;
       case "[": {
-        const location = jsonValueLocation(parent);
+        const location = ownedCaps ? jsonValueLocation(parent) : "opaque";
         stack.push({
           type: "array",
           location,
@@ -1323,7 +1385,7 @@ const scanJsonMembers = (text: string): Result<void, ReferenceBlobError> => {
         }
         break;
       case '"': {
-        const parsed = scanJsonString(text, at, parent);
+        const parsed = scanJsonString(text, at, parent, envelope);
         if (parsed.isErr()) {
           return Result.err(parsed.error);
         }
@@ -1331,11 +1393,14 @@ const scanJsonMembers = (text: string): Result<void, ReferenceBlobError> => {
         nodes += 1;
         break;
       }
-      default:
-        while (at + 1 < text.length && !/[\s,}\]]/u.test(text.charAt(at + 1))) {
-          at += 1;
+      default: {
+        const parsed = scanJsonPrimitive(text, at, parent, envelope);
+        if (parsed.isErr()) {
+          return Result.err(parsed.error);
         }
+        at = parsed.value;
         nodes += 1;
+      }
     }
     if (
       stack.length > REFERENCE_BLOB_LIMITS.depth ||
@@ -1345,7 +1410,7 @@ const scanJsonMembers = (text: string): Result<void, ReferenceBlobError> => {
     }
   }
   return stack.length === 0
-    ? Result.ok(undefined)
+    ? Result.ok(envelope)
     : Result.err(failure("syntax"));
 };
 
@@ -2316,12 +2381,9 @@ const validateKnownBlob = (
   if (tablePlan.isErr()) {
     return Result.err(tablePlan.error);
   }
-  const bytePlan = preflightJson(
-    value,
-    source.budget,
-    undefined,
-    source.type === "writer" ? "construction-lower-bound" : "exact",
-  );
+  const bytePlan = preflightJson(value, source.budget, undefined, {
+    sizeMode: source.type === "writer" ? "construction-lower-bound" : "exact",
+  });
   if (bytePlan.isErr()) {
     return Result.err(bytePlan.error);
   }
@@ -2443,7 +2505,7 @@ const preflightWriterSize = (
       { field: piece.field, id, utf16Length: piece.text.length },
       budget,
       undefined,
-      "construction-lower-bound",
+      { sizeMode: "construction-lower-bound" },
     );
     if (piecePlan.isErr()) {
       return Result.err(piecePlan.error);
@@ -2464,7 +2526,7 @@ const preflightWriterSize = (
     },
     budget,
     undefined,
-    "construction-lower-bound",
+    { sizeMode: "construction-lower-bound" },
   );
   if (header.isErr()) {
     return Result.err(header.error);
@@ -2767,7 +2829,7 @@ export const createDecisionReferenceBlob = async (
       input,
       constructionBudget,
       "coordinates",
-      "construction-lower-bound",
+      { sizeMode: "construction-lower-bound" },
     );
     if (initialBytes.isErr()) {
       return Result.err(initialBytes.error);
@@ -2980,6 +3042,14 @@ export const decodeDecisionReferenceBlob = async (
     const scanned = scanJsonMembers(originalJson);
     if (scanned.isErr()) {
       return Result.err(scanned.error);
+    }
+    // Only the independent global limits and duplicate check run before root
+    // dispatch. Apply owned limits before allocating a recognized known object.
+    if (scanned.value.currentVersion && scanned.value.currentScope) {
+      const owned = scanJsonMembers(originalJson, true);
+      if (owned.isErr()) {
+        return Result.err(owned.error);
+      }
     }
     const raw: unknown = JSON.parse(originalJson);
     const canonicalRaw = canonicalJson(raw, "opaque");
