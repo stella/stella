@@ -1,13 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { envApiServerSchema } from "@/api/env-schema";
-
 import {
+  envApiServerSchema,
   extractSenderMailboxAddress,
-  formatTransactionalEmailFrom,
-  resolveSecurityEmailFrom,
-} from "./from";
+} from "@/api/env-schema";
+
+import { formatTransactionalEmailFrom, resolveSecurityEmailFrom } from "./from";
 
 describe("extractSenderMailboxAddress", () => {
   test("accepts a single bare address or Display Name <addr> header", () => {

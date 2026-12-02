@@ -26,7 +26,6 @@ import {
   type EmailEventsInput,
   resolveEmailEvents,
 } from "@/api/lib/email/deliverability-config";
-import { extractSenderMailboxAddress } from "@/api/lib/email/from";
 import {
   type InboundMailReceivingInput,
   resolveInboundMailReceiving,
@@ -108,6 +107,44 @@ const originVerifyValue = v.pipe(
   v.minLength(32, "must be at least 32 characters"),
   v.check((value) => !value.includes(","), "must be a single value"),
 );
+
+const SENDER_HEADER_CONTROL_CHAR_RE = /[\r\n\0]/u;
+const senderMailboxEmailSchema = v.pipe(v.string(), v.email());
+
+/**
+ * Extracts a single bare email address from either `user@example.com` or
+ * `Display Name <user@example.com>`, returning `null` if the input contains
+ * header control characters or does not hold a valid single mailbox.
+ */
+export const extractSenderMailboxAddress = (
+  fromAddress: string,
+): string | null => {
+  if (SENDER_HEADER_CONTROL_CHAR_RE.test(fromAddress)) {
+    return null;
+  }
+  const trimmed = fromAddress.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  let candidate = trimmed;
+  if (trimmed.includes("<") || trimmed.includes(">")) {
+    const start = trimmed.indexOf("<");
+    const lastStart = trimmed.lastIndexOf("<");
+    const end = trimmed.indexOf(">");
+    if (
+      start === -1 ||
+      start !== lastStart ||
+      end !== trimmed.length - 1 ||
+      end <= start + 1
+    ) {
+      return null;
+    }
+    candidate = trimmed.slice(start + 1, end).trim();
+  }
+  return v.safeParse(senderMailboxEmailSchema, candidate).success
+    ? candidate
+    : null;
+};
 
 export const envApiServerSchema = {
   DEPLOY_ENVIRONMENT: envBaseServerSchema.DEPLOY_ENVIRONMENT,
