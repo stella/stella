@@ -42,6 +42,11 @@ const grammar = createProvisionCitationGrammar({
     String.raw`illetve(?=\s)`,
     String.raw`valamint(?=\s)`,
   ],
+  modifiers: [
+    String.raw`új(?=\s)`,
+    String.raw`hatályos(?=\s)`,
+    String.raw`\d{4}\.\s*(?:január|február|március|április|május|június|július|augusztus|szeptember|október|november|december)\s+\d{1,2}-t[óő]l(?=\s)`,
+  ],
   gazette: {
     eli: () => "act",
     identifier: () => "act",
@@ -219,6 +224,16 @@ describe("values printed before one marker", () => {
   });
 
   test.each([
+    // A modifier or an article between a level and the next value.
+    "Ptk. 5. § új (5) bekezdésének",
+    "Ptk. 5. § 2023. január 1-től hatályos (5) bekezdésében",
+    "Ptk. 5. §-a (1) bekezdésében az a/ pontjára",
+    "Ptk. 5. §-ában az (1) bekezdése alapján",
+  ])("refuses %s rather than read the provision above it", (text) => {
+    expect(located(text)).toEqual([]);
+  });
+
+  test.each([
     // A short word closing a sentence is a word, not a value.
     ["a Ptk. 5. § (1) bekezdése is. A bíróság", ["Ptk. 5 1"]],
     // A sentence end, an abbreviation or a word ending like a term before
@@ -226,6 +241,8 @@ describe("values printed before one marker", () => {
     ["lehetőség. A Ptk. 5. § (1) bekezdése szerint", ["Ptk. 5 1"]],
     ["3 rb. a Btk. 5. §-a szerint", ["Btk. 5"]],
     ["az időpontja a Ptk. 5. §-a szerint", ["Ptk. 5"]],
+    // After a connector an article starts a citation of its own.
+    ["a Ptk. 5. § (1) bekezdése és a 6. § (2) bekezdése alapján", ["Ptk. 5 1"]],
     // An inflection and then a word.
     ["a Ptk. 5. § -ra alapított", ["Ptk. 5"]],
     // Items of a list, each after a dash on its own line.

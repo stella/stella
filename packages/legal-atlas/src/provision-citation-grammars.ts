@@ -187,11 +187,20 @@ type ProvisionCitationGrammarSpec<TJurisdiction extends CaseLawJurisdiction> = {
    */
   actPosition?: "after-chain" | "before-chain";
   /**
-   * Words read through between an act and what stands before it, when
-   * looking for a level the chain did not read (`a) pontja a Ptk. 5. §`:
-   * the article `a`). Only for a grammar that reads markers after values.
+   * Articles, read through when looking for a level the chain did not read:
+   * before the act (`a) pontja a Ptk. 5. §`) and before a value after the
+   * chain (`bekezdésének az a/ pontjára`). Only for a grammar that reads
+   * markers after values.
    */
   articles?: readonly string[];
+  /**
+   * Pattern sources of the modifiers that can stand between a level and
+   * the next value (`104. § új (5) bekezdése`), read through like the
+   * connectors when looking for a level the chain did not read, so such a
+   * citation is never read as the provision above it. A closed list taken
+   * from decisions. Only for a grammar that reads markers after values.
+   */
+  modifiers?: readonly string[];
   /**
    * The sentence a citation may name between its path and the act
    * (`§ 18 ods. 2 prvá veta SSP`, `odst. 1 věta druhá s. ř. s.`). It refines
@@ -475,6 +484,7 @@ export const createProvisionCitationGrammar = <
   anchors,
   articles = [],
   connectors,
+  modifiers = [],
   gazette,
   jurisdiction,
   levels,
@@ -620,7 +630,24 @@ export const createProvisionCitationGrammar = <
     `(?:${wrappedSource})(?!\\p{L}|\\p{N}{4}(?!\\p{N}))`,
   );
   const bareAt = sticky(`(?:${bareSource})\\.?(?![\\p{L}\\p{N}])`);
-  const jointAt = sticky(`\\s*(?:${jointSource})\\s*`);
+  // After the chain, a modifier is read through like a connector
+  // (`104. § új (5) bekezdése`). An article is read through only directly
+  // after what the chain read, where the value after it is a level of
+  // this citation (`§-ának az (1) bekezdése`); after a connector it starts
+  // a citation of its own (`b) pontjában és a 25. §`).
+  const modifierSources = modifiers.map(
+    (modifier) => `(?:${withoutNamedGroups(modifier)})`,
+  );
+  const forwardJointAt = sticky(
+    `\\s*(?:${[jointSource, ...modifierSources].join("|")})\\s*`,
+  );
+  const leadAt = sticky(
+    `\\s*(?:${[
+      ...articles.map((article) => `${RegExp.escape(article)}(?=\\s)`),
+      ...modifierSources,
+      "(?!)",
+    ].join("|")})\\s*`,
+  );
   // A dash on one line, directly after the chain, prints a range; after a
   // comma or across a line break it starts an item of a list.
   const rangeDash = sticky(`[ \\t\\u00A0]*[${DASHES}]`);
@@ -681,9 +708,16 @@ export const createProvisionCitationGrammar = <
     let position = afterWhitespace(text, start);
     const ranged = matchAt(rangeDash, text, start) !== null;
     for (
-      let joint = matchAt(jointAt, text, position);
+      let lead = matchAt(leadAt, text, position);
+      lead !== null && lead[0].trim() !== "";
+      lead = matchAt(leadAt, text, position)
+    ) {
+      position = lead.index + lead[0].length;
+    }
+    for (
+      let joint = matchAt(forwardJointAt, text, position);
       joint !== null && joint[0].trim() !== "";
-      joint = matchAt(jointAt, text, position)
+      joint = matchAt(forwardJointAt, text, position)
     ) {
       position = joint.index + joint[0].length;
     }
@@ -717,7 +751,7 @@ export const createProvisionCitationGrammar = <
     if (matchAt(markerAt, text, afterWhitespace(text, after)) !== null) {
       return true;
     }
-    const joint = matchAt(jointAt, text, after);
+    const joint = matchAt(forwardJointAt, text, after);
     return (
       joint !== null &&
       joint[0].trim() !== "" &&
