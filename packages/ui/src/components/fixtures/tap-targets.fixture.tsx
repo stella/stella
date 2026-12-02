@@ -64,6 +64,7 @@ const TapTargetsFixture = () => {
           }
           menuLabel="More document actions"
           onOpenChange={setOpen}
+          onPrimaryClick={() => undefined}
           open={open}
           primaryContent="icon"
           primaryLabel="Create document"
