@@ -5,7 +5,6 @@ import { Skeleton } from "@stll/ui/skeleton";
 
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { PersonalDataExportCardPending } from "@/routes/_protected.settings/-components/account/personal-data-export-card.pending";
-import { SecurityEmailsCardPending } from "@/routes/_protected.settings/-components/account/security/security-emails-card.pending";
 import { SignInMethodsPending } from "@/routes/_protected.settings/-components/account/sign-in-methods.pending";
 import { TwoFactorCardPending } from "@/routes/_protected.settings/-components/account/two-factor-card.pending";
 import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
@@ -38,7 +37,8 @@ type SecurityPageShellProps = {
   devices: ReactNode;
   signInMethods: ReactNode;
   twoFactor: ReactNode;
-  securityEmails: ReactNode;
+  /** Recent security emails log, live phase only. */
+  securityEmails?: ReactNode;
   dataExport: ReactNode;
 };
 
@@ -99,7 +99,6 @@ const SecurityPendingView = () => (
     <SecurityPageShell
       dataExport={<PersonalDataExportCardPending />}
       devices={<SignedInDevicesPending />}
-      securityEmails={<SecurityEmailsCardPending />}
       signInMethods={<SignInMethodsPending />}
       summary={<SecuritySummaryPending />}
       twoFactor={<TwoFactorCardPending />}

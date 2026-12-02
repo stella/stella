@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract/security-email-log";
 import { Badge, type BadgeTone } from "@stll/ui/badge";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
+import { SettingsSection } from "@stll/ui/settings";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -18,8 +19,8 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { SECURITY_EMAILS_PENDING_ROWS } from "@/routes/_protected.settings/-components/account/security/security-emails-card.pending";
-import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
+
+const SECURITY_EMAILS_PENDING_ROWS = [{ key: "a" }, { key: "b" }];
 
 const SECURITY_EMAIL_KIND_KEY = {
   new_device_sign_in: "settings.account.security.emails.kind.newDeviceSignIn",
@@ -108,11 +109,11 @@ export const SecurityEmailsCard = () => {
   };
 
   return (
-    <SettingsSectionPending
-      description="settings.account.security.emails.description"
-      title="settings.account.security.emails.title"
+    <SettingsSection
+      description={t("settings.account.security.emails.description")}
+      title={t("settings.account.security.emails.title")}
     >
       {renderContent()}
-    </SettingsSectionPending>
+    </SettingsSection>
   );
 };

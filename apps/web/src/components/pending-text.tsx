@@ -470,8 +470,6 @@ type PendingTextMessageKey =
   | "settings.account.security.description"
   | "settings.account.security.devicesDescription"
   | "settings.account.security.devicesTitle"
-  | "settings.account.security.emails.description"
-  | "settings.account.security.emails.title"
   | "settings.account.security.thisDevice"
   | "settings.account.security.title"
   | "settings.account.signInMethods.description"
