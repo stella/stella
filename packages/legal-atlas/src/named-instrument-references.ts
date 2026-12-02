@@ -152,26 +152,39 @@ type ConventionQualifier = {
   reason?: "instrument-continuation" | "contradicted-number";
 };
 const NAMED_INSTRUMENT_CLAUSE_END = new RegExp(
-  String.raw`^(?:postupom|uznesením|boli|napadnut(?:ým|ou)${GAP}uznesen\p{L}{0,6}|since(?=[\t\p{Zs}]{0,16},)|a${GAP}výhrady${GAP}s${GAP}ním${GAP}spojené${GAP}(?:jsou|sú))(?![\p{L}\p{N}])`,
+  String.raw`^(?:(?:dále|ďalej)${GAP}(?:jen|len)|postupom|uznesením|boli|napadnut(?:ým|ou)${GAP}uznesen\p{L}{0,6}|since(?=[\t\p{Zs}]{0,16},)|a${GAP}výhrady${GAP}s${GAP}ním${GAP}spojené${GAP}(?:jsou|sú))(?![\p{L}\p{N}])`,
   "iu",
 );
-// These forms close the name without selecting another instrument or edition.
+// These forms qualify the same name without selecting an instrument or edition.
 const SAME_INSTRUMENT_PUBLICATION = new RegExp(
   String.raw`^(?:(?:publikované|vyhlášené)${GAP}pod${GAP}č\.?${GAP}\d{1,4}/\d{2,4}${GAP}(?:Sb|Zb)\.(?!\p{L})|\(č\.?${GAP}\d{1,4}/\d{2,4}${GAP}(?:Sb|Zb)\.\))`,
   "iu",
 );
-const NAMED_INSTRUMENT_COORDINATED_CLAUSE = new RegExp(
-  String.raw`^(?:resp\.${GAP}č\.?l\.${GAP}\d|jakož${GAP}i(?!\p{L})|a${GAP}(?:princíp|práva)(?!\p{L}))`,
-  "iu",
-);
 const NAMED_INSTRUMENT_CLAUSE_LINK = new RegExp(
-  String.raw`^(?:and|or|a|nebo|alebo|či|lub|i|et|ou|und|oder|e|o|és|vagy)${GAP}`,
+  String.raw`^(?:resp\.|jakož${GAP}i|and|or|a|nebo|alebo|či|lub|i|et|ou|und|oder|e|o|és|vagy)${GAP}`,
   "iu",
 );
+const COORDINATED_COMMON_CLAUSE = /^(?:práv|práva|princíp)(?!\p{L})/iu;
+const PUBLICATION_SEPARATOR = /^[\t\p{Zs}]{0,16}(?:,[\t\p{Zs}]{0,16})?/u;
+
+/** Publications qualify the same name; they cannot hide a following title. */
+const transparentPublicationPrefix = (tail: string): number => {
+  let length = 0;
+  while (length < tail.length) {
+    const separator = PUBLICATION_SEPARATOR.exec(tail.slice(length));
+    const start = length + (separator?.[0].length ?? 0);
+    const publication = SAME_INSTRUMENT_PUBLICATION.exec(tail.slice(start));
+    if (publication === null) {
+      break;
+    }
+    length = start + publication[0].length;
+  }
+  return length;
+};
 
 /** A name ends at a delimiter, a next citation, or a read procedural clause. */
 const namedInstrumentTitleEnds = (tail: string): boolean => {
-  let rest = tail.trimStart();
+  let rest = tail.slice(transparentPublicationPrefix(tail)).trimStart();
   if (rest.startsWith(",")) {
     rest = rest.slice(1).trimStart();
   }
@@ -186,15 +199,21 @@ const namedInstrumentTitleEnds = (tail: string): boolean => {
     rest === "" ||
     /^[.;:!?()[\]”’"']/u.test(rest) ||
     instrumentPathStarts(rest).includes(0) ||
-    NAMED_INSTRUMENT_CLAUSE_END.test(rest) ||
-    SAME_INSTRUMENT_PUBLICATION.test(rest) ||
-    NAMED_INSTRUMENT_COORDINATED_CLAUSE.test(rest)
+    NAMED_INSTRUMENT_CLAUSE_END.test(rest)
   ) {
     return true;
   }
   const link = NAMED_INSTRUMENT_CLAUSE_LINK.exec(rest);
+  if (link === null) {
+    return false;
+  }
+  const next = rest.slice(link[0].length);
+  // Only a new provision or a read common-noun clause closes coordination.
+  // Another instrument head, including a genitive protocol, stays ambiguous.
   return (
-    link !== null && startsInstrumentProvisionPath(rest.slice(link[0].length))
+    startsInstrumentProvisionPath(next) ||
+    /^č\.l\.[\t\p{Zs}]{1,16}\d/iu.test(next) ||
+    COORDINATED_COMMON_CLAUSE.test(next)
   );
 };
 
@@ -203,16 +222,20 @@ const PROTOCOL_SUBJECT_TITLE = new RegExp(
   "iu",
 );
 const conventionQualifier = (tail: string): ConventionQualifier => {
-  if (SAME_INSTRUMENT_PUBLICATION.test(tail.trimStart())) {
-    return { length: 0 };
-  }
-  const title = PROTOCOL_SUBJECT_TITLE.exec(tail);
-  let length = title?.[0].length ?? 0;
+  const publicationLength = transparentPublicationPrefix(tail);
+  const title = PROTOCOL_SUBJECT_TITLE.exec(tail.slice(publicationLength));
+  let length = publicationLength + (title?.[0].length ?? 0);
+  let identityEnd = title === null ? 0 : length;
+  length += transparentPublicationPrefix(tail.slice(length));
   const numbered =
     /^[\t\p{Zs}]{0,16}(?:,[\t\p{Zs}]{0,16})?\(Protocol[\t\p{Zs}]{1,16}(?:No\.?|number)[\t\p{Zs}]{1,16}(?<number>\d{1,4})\)/iu.exec(
       tail.slice(length),
     );
   length += numbered?.[0].length ?? 0;
+  if (numbered !== null) {
+    identityEnd = length;
+  }
+  length += transparentPublicationPrefix(tail.slice(length));
   let titleNumber: string | undefined;
   if (title !== null) {
     titleNumber = title.groups?.["all"] ? "13" : "6";
@@ -230,6 +253,9 @@ const conventionQualifier = (tail: string): ConventionQualifier => {
       tail.slice(length),
     );
   length += series?.[0].length ?? 0;
+  if (series !== null) {
+    identityEnd = length;
+  }
   if (
     (title !== null || numbered !== null) &&
     !namedInstrumentTitleEnds(tail.slice(length))
@@ -239,7 +265,11 @@ const conventionQualifier = (tail: string): ConventionQualifier => {
       reason: "instrument-continuation",
     };
   }
-  const result: ConventionQualifier = { length };
+  // A publication alone does not enlarge the identity-proof occurrence. If an
+  // identity-bearing qualifier follows it, retain the whole intervening span.
+  const result: ConventionQualifier = {
+    length: identityEnd,
+  };
   const protocol = printedNumber ?? titleNumber;
   const seriesNumber = series?.groups?.["series"];
   if (protocol !== undefined) {

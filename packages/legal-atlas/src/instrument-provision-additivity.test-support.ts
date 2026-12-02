@@ -8,11 +8,21 @@ import {
   locateInstrumentProvisionCitations,
 } from "./eu-provision-citations";
 
+type InputRecorder = (text: string, citedOn: string | null) => void;
+let recordInput: InputRecorder | undefined;
+
+export const setInstrumentAdditivityRecorder = (
+  recorder: InputRecorder,
+): void => {
+  recordInput = recorder;
+};
+
 /** Applied to every locating fixture and generated language-matrix input. */
 export const assertInstrumentAdditivity = (
   text: string,
   options: EuCitationOptions = {},
 ): void => {
+  recordInput?.(text, options.citedOn ?? null);
   const legacy = locateEuProvisionCitations(text, options);
   const off = locateInstrumentProvisionCitations(text, {
     ...options,

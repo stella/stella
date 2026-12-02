@@ -4,24 +4,41 @@ import * as v from "valibot";
 import {
   euOrInternationalInstrumentIdentitySchema,
   formatInstrumentProvisionReference,
-  inspectInstrumentProvisionCitations,
+  inspectInstrumentProvisionCitations as inspectRawInstrumentProvisions,
   inspectInstrumentReferences,
   instrumentProvisionCitationDetails,
   instrumentProvisionReferenceSchema,
   instrumentProvisionSource,
   instrumentReferenceFromLegacy,
   instrumentReferenceToLegacy,
-  locateEuProvisionCitations,
-  locateInstrumentProvisionCitations as locateInstrumentResults,
+  locateEuProvisionCitations as locateLegacyProvisions,
+  locateInstrumentProvisionCitations as locateRawInstrumentResults,
   readInstrumentProvisionPaths,
 } from "./eu-provision-citations";
 import { assertInstrumentAdditivity } from "./instrument-provision-additivity.test-support";
 import { instrumentSpanIndex } from "./instrument-span-index";
 
-const locateInstrumentProvisionCitations = (text: string) => {
-  assertInstrumentAdditivity(text);
-  return locateInstrumentResults(text).map(instrumentProvisionCitationDetails);
+const locateEuProvisionCitations: typeof locateLegacyProvisions = (
+  text,
+  options,
+) => {
+  assertInstrumentAdditivity(text, options);
+  return locateLegacyProvisions(text, options);
 };
+const locateInstrumentResults: typeof locateRawInstrumentResults = (
+  text,
+  options,
+) => {
+  assertInstrumentAdditivity(text, options);
+  return locateRawInstrumentResults(text, options);
+};
+const inspectInstrumentProvisionCitations: typeof inspectRawInstrumentProvisions =
+  (text, options) => {
+    assertInstrumentAdditivity(text, options);
+    return inspectRawInstrumentProvisions(text, options);
+  };
+const locateInstrumentProvisionCitations = (text: string) =>
+  locateInstrumentResults(text).map(instrumentProvisionCitationDetails);
 
 const CONVENTION =
   "Convention for the Protection of Human Rights and Fundamental Freedoms";
@@ -526,6 +543,74 @@ describe("direct instrument identity and path evidence", () => {
       ).toBe(true);
     },
   );
+
+  test.each([
+    ["6", "concerning the abolition of the death penalty", "ets-114"],
+    [
+      "13",
+      "concerning the abolition of the death penalty in all circumstances",
+      "ets-187",
+    ],
+  ])(
+    "publication is transparent before the protocol %s title",
+    (number, title, work) => {
+      const text = `Article 1 of Protocol to the ${CONVENTION} (č. 209/1992 Sb.) ${title} (Protocol No. ${number})`;
+      expect(
+        locateInstrumentProvisionCitations(text).at(0)?.identity,
+      ).toMatchObject({
+        namespace: "international",
+        work,
+      });
+    },
+  );
+
+  test.each([
+    ", publikované pod č. 209/1992 Sb., Protokolu č. 1 k této Úmluvě",
+    ", jakož i Protokolu č. 1 k této Úmluvě",
+    ", jakož i Smlouvy o fungování Evropské unie",
+  ])(
+    "a coordinator cannot silently choose between instrument heads: %s",
+    (tail) => {
+      const text = `čl. 1 Úmluvy o ochraně lidských práv a základních svobod${tail}`;
+      expect(locateInstrumentProvisionCitations(text)).toEqual([]);
+      expect(
+        inspectInstrumentReferences(text).some(
+          (row) =>
+            row.status === "unbound" &&
+            row.reason === "instrument-continuation",
+        ),
+      ).toBe(true);
+    },
+  );
+
+  test.each([
+    [
+      "Čl. 1 Úmluvy o ochraně lidských práv a základních svobod, publikované pod č. 209/1992 Sb., Protokolu č. 1",
+      "instrument-continuation",
+    ],
+    [
+      "Čl. 6 Úmluvy o ochraně lidských práv a základních svobod (č. 209/1992 Sb.) No. 117",
+      "contradicted-number",
+    ],
+  ])("publication retains the continuation check in %s", (text, reason) => {
+    expect(locateInstrumentProvisionCitations(text)).toEqual([]);
+    expect(
+      inspectInstrumentReferences(text).some(
+        (row) => row.status === "unbound" && row.reason === reason,
+      ),
+    ).toBe(true);
+  });
+
+  test("publication cannot hide a contradictory protocol number", () => {
+    const text = `Article 1 of Protocol to the ${CONVENTION} (č. 209/1992 Sb.) concerning the abolition of the death penalty (Protocol No. 117)`;
+    expect(locateInstrumentProvisionCitations(text)).toEqual([]);
+    expect(
+      inspectInstrumentReferences(text).some(
+        (row) =>
+          row.status === "unbound" && row.reason === "contradicted-number",
+      ),
+    ).toBe(true);
+  });
 
   test.each([
     `Article 6 of the ${CONVENTION} Declaration`,
