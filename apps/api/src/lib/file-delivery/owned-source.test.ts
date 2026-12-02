@@ -7,7 +7,10 @@ import type { Transaction } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
-import { readOwnedFileDelivery } from "@/api/lib/file-delivery/owned-source";
+import {
+  FileDeliverySourceTooLarge,
+  readOwnedFileDelivery,
+} from "@/api/lib/file-delivery/owned-source";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -62,6 +65,10 @@ test("reads only the caller's live delivery directly from scoped storage", async
       userId: toSafeId<"user">("user_2"),
     });
     expect(refused.isErr()).toBe(true);
+    const oversized = await readOwnedFileDelivery({ ...options, maxBytes: 2 });
+    expect(
+      oversized.isErr() && FileDeliverySourceTooLarge.is(oversized.error),
+    ).toBe(true);
     expect(store.requests).toEqual([]);
 
     const saved = (await readOwnedFileDelivery(options)).unwrap();

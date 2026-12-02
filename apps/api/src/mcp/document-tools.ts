@@ -63,6 +63,7 @@ import {
 import type { FieldWriteContent } from "@/api/lib/fields/write-field";
 import { fileDeliverySaveInput } from "@/api/lib/file-delivery/delivery";
 import {
+  FileDeliverySourceTooLarge,
   FileDeliverySourceUnavailable,
   readOwnedFileDelivery,
 } from "@/api/lib/file-delivery/owned-source";
@@ -1453,7 +1454,8 @@ const fileDeliveredDocument = async ({
     signal,
   });
   if (Result.isError(source)) {
-    return FileDeliverySourceUnavailable.is(source.error)
+    return FileDeliverySourceUnavailable.is(source.error) ||
+      FileDeliverySourceTooLarge.is(source.error)
       ? structuredErrorResult({
           code: "validation_error",
           message: source.error.message,

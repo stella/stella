@@ -21,6 +21,12 @@ export class FileDeliverySourceUnavailable extends TaggedError(
   message: string;
 }> {}
 
+export class FileDeliverySourceTooLarge extends TaggedError(
+  "FileDeliverySourceTooLarge",
+)<{
+  message: string;
+}> {}
+
 const unavailable = () =>
   new FileDeliverySourceUnavailable({
     message:
@@ -59,11 +65,17 @@ export const readOwnedFileDelivery = async ({
     if (file === null) {
       return Result.err(unavailable());
     }
-    if (file.sizeBytes === 0 || file.sizeBytes > maxBytes) {
+    if (file.sizeBytes === 0) {
       return Result.err(
         new FileDeliverySourceUnavailable({
-          message:
-            "The delivered file is empty or exceeds this operation's size limit.",
+          message: "The delivered file is empty.",
+        }),
+      );
+    }
+    if (file.sizeBytes > maxBytes) {
+      return Result.err(
+        new FileDeliverySourceTooLarge({
+          message: "The delivered file exceeds this operation's size limit.",
         }),
       );
     }

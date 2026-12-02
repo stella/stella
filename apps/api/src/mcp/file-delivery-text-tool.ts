@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { READ_FILE_DELIVERY_TEXT_PROJECTION } from "@/api/lib/chat/projections";
 import { fileDeliveryUrlSchema } from "@/api/lib/file-delivery/delivery";
 import {
+  FileDeliverySourceTooLarge,
   FileDeliverySourceUnavailable,
   readOwnedFileDelivery,
 } from "@/api/lib/file-delivery/owned-source";
@@ -85,6 +86,13 @@ export const handleReadFileDeliveryText = (async (
     maxBytes: FILE_DELIVERY_TEXT_MAX_BYTES,
   });
   if (Result.isError(file)) {
+    if (FileDeliverySourceTooLarge.is(file.error)) {
+      return toolDataResult(
+        projectionPayload(READ_FILE_DELIVERY_TEXT_PROJECTION, {
+          text: { status: "too_large" },
+        }),
+      );
+    }
     return FileDeliverySourceUnavailable.is(file.error)
       ? notFoundResult(
           file.error.message,
