@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
@@ -34,6 +36,7 @@ export const EntityRow = ({
   depth,
   entity,
   folder,
+  leadingIcon,
   onPress,
 }: {
   /** The matter the row sits in, where the list spans matters. */
@@ -41,6 +44,7 @@ export const EntityRow = ({
   depth: number;
   entity: MatterEntity;
   folder: { open: boolean } | null;
+  leadingIcon?: ReactNode;
   onPress: () => void;
 }) => {
   const t = useTranslations("matter");
@@ -84,11 +88,13 @@ export const EntityRow = ({
         style={{ paddingStart: depth * DEPTH_INDENT }}
       >
         <View className="pt-0.5">
-          <EntityKindIcon
-            color={ui.mutedForeground}
-            format={entity.format}
-            kind={entity.kind}
-          />
+          {leadingIcon ?? (
+            <EntityKindIcon
+              color={ui.mutedForeground}
+              format={entity.format}
+              kind={entity.kind}
+            />
+          )}
         </View>
         <View className="flex-1 gap-0.5">
           {entity.kind === "task" ? (

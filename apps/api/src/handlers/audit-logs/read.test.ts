@@ -140,8 +140,12 @@ describe("queryAuditLogPage", () => {
         return {
           from: () => ({
             where: async () => [
-              { id: "workspace_test", name: "Northwind acquisition" },
-              { id: "workspace_second", name: "Contoso dispute" },
+              {
+                id: "workspace_test",
+                name: "Northwind acquisition",
+                color: "indigo",
+              },
+              { id: "workspace_second", name: "Contoso dispute", color: null },
             ],
           }),
         };
@@ -179,6 +183,7 @@ describe("queryAuditLogPage", () => {
           kind: "workspace",
           id: "workspace_test",
           name: "Northwind acquisition",
+          color: "indigo",
           available: true,
         },
         changes: null,
@@ -197,6 +202,7 @@ describe("queryAuditLogPage", () => {
           kind: "workspace",
           id: "workspace_deleted",
           name: null,
+          color: null,
           available: false,
         },
         changes: null,
@@ -215,6 +221,7 @@ describe("queryAuditLogPage", () => {
           kind: "workspace",
           id: "workspace_denied",
           name: null,
+          color: null,
           available: false,
         },
         changes: null,
@@ -252,6 +259,7 @@ describe("queryAuditLogPage", () => {
           kind: "workspace",
           id: "workspace_second",
           name: "Contoso dispute",
+          color: null,
           available: true,
         },
         changes: { status: { old: "active", new: "archived" } },

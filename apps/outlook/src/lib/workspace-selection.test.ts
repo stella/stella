@@ -13,6 +13,7 @@ const workspaces: WorkspaceSummary[] = [
   {
     clientName: "Acme GmbH",
     id: toSafeId<"workspace">("matter-acme"),
+    color: null,
     lastActivityAt: null,
     name: "Acme acquisition",
     reference: "M-2026-041",
@@ -20,6 +21,7 @@ const workspaces: WorkspaceSummary[] = [
   {
     clientName: "Globex",
     id: toSafeId<"workspace">("matter-globex"),
+    color: null,
     lastActivityAt: null,
     name: "Globex financing",
     reference: "M-2026-099",

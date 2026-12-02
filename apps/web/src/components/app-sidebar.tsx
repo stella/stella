@@ -553,12 +553,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const recentMatterAction = (ws: MatterIdentity): ContextAction => ({
     id: ws.id,
     label: ws.name,
-    icon: (
-      <MatterIcon
-        className="size-4 shrink-0"
-        matter={{ id: ws.id, color: ws.color }}
-      />
-    ),
+    icon: <MatterIcon className="size-4 shrink-0" matter={ws} />,
     onClick: () => {
       detached(
         navigate(resolveMatterNavigationTarget(ws)),
@@ -1399,10 +1394,7 @@ export const MatterItem = ({
     return (
       <SidebarMenuItem>
         <div className="flex h-8 w-full items-center gap-2 rounded-md px-2">
-          <MatterIcon
-            className="size-4 shrink-0"
-            matter={{ id: ws.id, color: ws.color }}
-          />
+          <MatterIcon className="size-4 shrink-0" matter={ws} />
           <InlineRenameInput
             className="text-sm"
             maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
@@ -1472,10 +1464,7 @@ export const MatterItem = ({
             label={t("common.changeColor")}
             matter={ws}
           >
-            <MatterIcon
-              className="size-4 shrink-0"
-              matter={{ id: ws.id, color: ws.color }}
-            />
+            <MatterIcon className="size-4 shrink-0" matter={ws} />
           </MatterColorContextPicker>
         )}
         <SidebarMenuButton
@@ -1513,10 +1502,7 @@ export const MatterItem = ({
                 matter={ws}
                 trigger="contextmenu"
               >
-                <MatterIcon
-                  className="size-4 shrink-0"
-                  matter={{ id: ws.id, color: ws.color }}
-                />
+                <MatterIcon className="size-4 shrink-0" matter={ws} />
               </MatterColorContextPicker>
             )}
             <span className="relative flex min-w-0 flex-col">

@@ -1716,7 +1716,11 @@
       "resolveMatterColor",
       "toStoredMatterColor"
     ],
-    "./matter-icon": ["MatterIcon", "MattersNavIcon"],
+    "./matter-icon": [
+      "MatterIcon",
+      "MatterIconLocaleProvider",
+      "MattersNavIcon"
+    ],
     "./menu": [
       "DropdownMenu",
       "DropdownMenuCheckboxItem",

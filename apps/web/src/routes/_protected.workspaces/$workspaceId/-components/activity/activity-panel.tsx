@@ -1954,7 +1954,11 @@ const targetIcon = (item: MatterActivityItem) => {
       return (
         <MatterIcon
           className="size-3.5"
-          matter={{ color: item.target.color, id: item.target.id }}
+          matter={{
+            id: item.target.id,
+            color: item.target.color,
+            name: item.target.name ?? "",
+          }}
         />
       );
     case "team":

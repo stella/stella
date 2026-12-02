@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Assigned to me"
     },
-    "openMatter": "Open matter",
     "origin": {
       "manual": "Colleague",
       "model": "AI",

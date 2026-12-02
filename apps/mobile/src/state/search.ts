@@ -66,6 +66,7 @@ const hitSchema = v.object({
   id: v.pipe(v.string(), v.minLength(1)),
   type: v.string(),
   title: v.nullish(v.string()),
+  color: v.nullish(v.string()),
   headline: v.nullish(v.string()),
   updatedAt: v.string(),
   /** A document's file type, which picks its mark. */
@@ -119,6 +120,7 @@ export type SearchResult =
     }
   | {
       readonly kind: "matter";
+      readonly color: string | null;
       readonly key: string;
       readonly workspaceId: string;
       readonly title: string;
@@ -243,6 +245,7 @@ const toSearchResult = (hit: SearchHit): SearchResult | null => {
     return present(hit.workspaceId)
       ? {
           kind: "matter",
+          color: hit.color ?? null,
           key: hit.id,
           workspaceId: hit.workspaceId,
           title,

@@ -726,7 +726,11 @@ const ItemsStep = ({
                 />
                 <MatterIcon
                   className="size-5"
-                  matter={{ id: matter.workspaceId, color: matter.color }}
+                  matter={{
+                    id: matter.workspaceId,
+                    color: matter.color,
+                    name: matter.name,
+                  }}
                 />
                 <h2 className="min-w-0 flex-1 text-sm font-semibold">
                   <bdi>{matter.name}</bdi>

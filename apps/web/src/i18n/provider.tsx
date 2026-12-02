@@ -4,6 +4,7 @@ import { IntlProvider, useTranslations } from "use-intl";
 
 import { DialogProvider } from "@stll/ui/dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { MatterIconLocaleProvider } from "@stll/ui/matter-icon";
 
 import { PendingTextIntlScope } from "@/components/pending-text";
 import { FormattingProvider } from "@/i18n/formatting-context";
@@ -80,11 +81,13 @@ export const I18nProvider = ({ children }: PropsWithChildren) => {
       messages={messages}
       timeZone={timeZone}
     >
-      <FormattingProvider locale={formattingLocale} timeZone={timeZone}>
-        <PendingTextIntlScope formattingLocale={formattingLocale}>
-          <DialogTranslations>{children}</DialogTranslations>
-        </PendingTextIntlScope>
-      </FormattingProvider>
+      <MatterIconLocaleProvider locale={locale}>
+        <FormattingProvider locale={formattingLocale} timeZone={timeZone}>
+          <PendingTextIntlScope formattingLocale={formattingLocale}>
+            <DialogTranslations>{children}</DialogTranslations>
+          </PendingTextIntlScope>
+        </FormattingProvider>
+      </MatterIconLocaleProvider>
     </IntlProvider>
   );
 };

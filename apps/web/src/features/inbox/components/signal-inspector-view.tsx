@@ -18,7 +18,7 @@ import { openEntityInInspector } from "@/components/chat/entity-open";
 import { InspectorTabHeader } from "@/components/inspector/inspector-tab-header";
 import { InspectorTitle } from "@/components/inspector/inspector-title";
 import type { InspectorViewRenderProps } from "@/components/inspector/view-registry";
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import type { InboxSignalViewPayload } from "@/features/inbox/signal-inspector.logic";
 import {
@@ -134,13 +134,15 @@ const SignalHeader = ({ signal }: { signal: InboxSignal }) => {
       <UserText as="p" className="text-muted-foreground text-sm text-pretty">
         {signal.summary}
       </UserText>
-      {signal.workspaceId !== null && (
-        <MatterRefLink
+      {signal.workspaceId !== null && signal.workspaceName !== null && (
+        <MatterRef
           className="text-foreground text-xs underline-offset-2 hover:underline"
-          workspaceId={signal.workspaceId}
-        >
-          {t("inbox.openMatter")}
-        </MatterRefLink>
+          matter={{
+            id: signal.workspaceId,
+            name: signal.workspaceName,
+            color: signal.workspaceColor,
+          }}
+        />
       )}
     </header>
   );

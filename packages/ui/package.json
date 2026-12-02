@@ -347,7 +347,8 @@
     "input-otp": "^1.5.0",
     "lucide-react": "catalog:",
     "tailwind-merge": "^3.7.1",
-    "temporal-polyfill": "catalog:"
+    "temporal-polyfill": "catalog:",
+    "unicode-segmenter": "0.14.4"
   },
   "devDependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",

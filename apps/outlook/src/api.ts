@@ -44,6 +44,7 @@ export const readWorkspaces = async (): Promise<WorkspaceSummary[]> => {
   });
   return response.workspaces.map((workspace) => ({
     clientName: workspace.client?.displayName ?? null,
+    color: workspace.color,
     id: toSafeId<"workspace">(workspace.id),
     lastActivityAt: workspace.lastActivityAt,
     name: workspace.name,
@@ -97,7 +98,10 @@ const defaultDependencies: FileEmailDependencies = {
 
 const withDefaults = (
   overrides: Partial<FileEmailDependencies>,
-): FileEmailDependencies => ({ ...defaultDependencies, ...overrides });
+): FileEmailDependencies => ({
+  ...defaultDependencies,
+  ...overrides,
+});
 
 /** Lowercase hex SHA-256, the form the presign request declares. */
 export const sha256Hex = async (bytes: Uint8Array): Promise<string> =>

@@ -25,6 +25,7 @@ const entityRows = idRows.map(({ id }, index) => ({
   id,
   workspaceId,
   workspaceName: "Test matter",
+  workspaceColor: null,
   kind: "document" as const,
   name: `Document ${index + 1}`,
   parentId: null,

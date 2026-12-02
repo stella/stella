@@ -16,6 +16,7 @@
  */
 @import "./inline-rename.css";
 @import "./collapsible.css";
+@import "./matter-tile.css";
 @import "../components/animated-preview.css";
 
 @custom-variant dark (&:is(.dark *));
