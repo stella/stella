@@ -16,7 +16,7 @@ import {
   readableChatThreadPredicate,
 } from "@/api/handlers/chat/thread-shares/access";
 import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
-import { readerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
+import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -146,10 +146,11 @@ const getOlderMessages = createSafeRootHandler(
     return Result.ok({
       /** Who wrote the page, for a shared thread (`ChatThreadAuthorship`). */
       authorship,
-      messages:
-        ownerUserId === user.id
-          ? page.messages
-          : readerVisibleMessages(page.messages),
+      messages: callerVisibleMessages({
+        authorship,
+        callerId: user.id,
+        messages: page.messages,
+      }),
       olderCursor: page.olderCursor,
     });
   },

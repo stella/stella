@@ -1289,7 +1289,25 @@ describe("1. Cross-tenant isolation (Org A owner -> Org B)", () => {
     expect(memoryRes.isOk()).toBe(true);
     if (memoryRes.isOk()) {
       expect(memoryRes.value).toContain("ALPHA_FIRM_WIDE_MEMORY");
+      expect(memoryRes.value).toContain("ALPHA_OWNER_PRIVATE_MEMORY");
       expect(memoryRes.value).not.toContain("BETA_FOREIGN_ORG_MEMORY");
+    }
+    // In a shared thread the same turn reads the firm's memories but none of
+    // the owner's own.
+    const sharedMemoryRes = await buildMemoryPromptParts({
+      contextMode: "shared",
+      featureAccessSnapshot: aiMemorySnapshotFor(fx.ownerA),
+      hydrateRefs: refRegistry.hydrateAssistantTextRefs,
+      organizationId: fx.ownerA.organizationId,
+      userId: fx.ownerA.userId,
+      contextMatterIds: [fx.matterB],
+      workspaceId: fx.matterA_accessible,
+      safeDb: ownerSafe,
+    });
+    expect(sharedMemoryRes.isOk()).toBe(true);
+    if (sharedMemoryRes.isOk()) {
+      expect(sharedMemoryRes.value).toContain("ALPHA_FIRM_WIDE_MEMORY");
+      expect(sharedMemoryRes.value).not.toContain("ALPHA_OWNER_PRIVATE_MEMORY");
     }
 
     // Positive authorized control: ownerB CAN read own thread, revision, file mapping, active draft, and memory

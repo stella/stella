@@ -5,6 +5,11 @@ import * as v from "valibot";
 import { isGrantableChatTool } from "@stll/api-contract/chat-tool-grants";
 
 import { chatThreads, chatToolGrants } from "@/api/db/schema";
+import {
+  chatThreadWriterColumns,
+  chatThreadWriterOf,
+  readableChatThreadPredicate,
+} from "@/api/handlers/chat/thread-shares/access";
 import { resolveStoredGrantSubject } from "@/api/handlers/chat/tools/chat-tool-grants";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -12,6 +17,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 const config = {
   effect: "write",
@@ -61,30 +67,39 @@ const createChatToolGrant = createSafeRootHandler(
 
     const stored = yield* Result.await(
       safeDb(async (tx) => {
-        await withAggregateLock({
-          tx,
-          aggregate: "chatThread",
-          id: { id: threadId, organizationId, userId: user.id },
-          mode: "update",
-        });
+        // A grant is the caller's own, in a thread they own or co-work in:
+        // it covers only the turns they send.
+        const reader = { organizationId, userId: user.id };
         const thread = (
           await tx
-            .select({ id: chatThreads.id })
+            .select(chatThreadWriterColumns(reader))
             .from(chatThreads)
             .where(
               and(
                 eq(chatThreads.id, threadId),
-                eq(chatThreads.organizationId, organizationId),
-                eq(chatThreads.userId, user.id),
+                readableChatThreadPredicate(reader),
               ),
             )
             .limit(1)
         ).at(0);
-        if (!thread) {
+        if (
+          thread === undefined ||
+          Result.isError(chatThreadWriterOf(thread, user.id))
+        ) {
           return Result.err(
             new HandlerError({ status: 404, message: "Chat thread not found" }),
           );
         }
+        await withAggregateLock({
+          tx,
+          aggregate: "chatThread",
+          id: {
+            id: threadId,
+            organizationId,
+            userId: brandPersistedUserId(thread.ownerUserId),
+          },
+          mode: "update",
+        });
 
         await withAggregateLock({
           tx,

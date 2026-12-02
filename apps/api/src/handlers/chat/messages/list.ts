@@ -43,7 +43,7 @@ import {
   readableChatThreadPredicate,
 } from "@/api/handlers/chat/thread-shares/access";
 import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
-import { readerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
+import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
   EMPTY_CHAT_THREAD_ATTACHED_FILES,
   readChatThreadAttachedFiles,
@@ -656,9 +656,11 @@ const getMessages = createSafeRootHandler(
         forkedFromMessageId: thread.forkedFromMessageId,
         parent,
       }),
-      messages: readerView
-        ? readerVisibleMessages(page.messages)
-        : page.messages,
+      messages: callerVisibleMessages({
+        authorship,
+        callerId: user.id,
+        messages: page.messages,
+      }),
       olderCursor: page.olderCursor,
       contextMatterIds: thread.contextMatterIds,
       lastActivityAt: page.lastActivityAt,

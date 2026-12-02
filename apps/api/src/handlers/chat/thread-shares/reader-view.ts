@@ -2,6 +2,8 @@ import { EventType } from "@tanstack/ai";
 import type { StreamChunk, StreamDurability } from "@tanstack/ai";
 import { panic } from "better-result";
 
+import type { ChatThreadAuthorship } from "@stll/api-contract/chat-thread-shares";
+
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
 import type { ChatMessageMetadata } from "@/api/handlers/chat/persisted-chat-types";
 
@@ -191,6 +193,45 @@ const readerMetadata = (source: ChatMessageMetadata): ChatMessageMetadata => {
     copyMetadata(picked, source, key);
   }
   return picked;
+};
+
+/**
+ * A page's messages as the caller sees them. In a shared thread each message
+ * is whole only for its author (who sent it, or for an answer who asked for
+ * it): a turn's approval prompts, resume state and spend are its sender's,
+ * so everyone else, the owner included, sees it as a reader does. A thread
+ * shared with no one is read by its owner alone, who wrote all of it.
+ */
+export const callerVisibleMessages = ({
+  authorship,
+  callerId,
+  messages,
+}: {
+  authorship: ChatThreadAuthorship;
+  callerId: string;
+  messages: readonly ClientMessage[];
+}): ClientMessage[] => {
+  switch (authorship.type) {
+    case "private":
+      return [...messages];
+    case "shared": {
+      const authorOf = new Map(
+        authorship.authors.map(({ messageId, author }) => [
+          messageId,
+          author.id,
+        ]),
+      );
+      return messages.map((message) =>
+        authorOf.get(message.id) === callerId
+          ? message
+          : (readerVisibleMessages([message]).at(0) ??
+            panic("A reader's view of a message is missing")),
+      );
+    }
+    default:
+      authorship satisfies never;
+      return panic("Unhandled chat thread authorship");
+  }
 };
 
 /**

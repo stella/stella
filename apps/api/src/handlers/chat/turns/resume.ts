@@ -151,7 +151,7 @@ const createResumeHandler = (
       safeDb(async (tx) => {
         const [storedTurn] = await tx
           .select({
-            ownerUserId: chatThreads.userId,
+            senderUserId: chatTurns.userId,
             workspaceId: chatThreads.workspaceId,
             runId: chatTurns.runId,
             status: chatTurns.status,
@@ -203,9 +203,10 @@ const createResumeHandler = (
       persistedWorkspaceId: record.workspaceId,
       scope,
     });
-    // A reader follows the answer; what the owner's session resumes or
-    // answers (pending approvals, owner-only events) stays the owner's.
-    const readerView = record.ownerUserId !== user.id;
+    // A reader follows the answer; what the turn's sender resumes or answers
+    // (pending approvals, sender-only events) stays theirs: the owner too
+    // follows a co-worker's turn as a reader.
+    const readerView = record.senderUserId !== user.id;
     if (
       record.status === "accepted" ||
       (record.status === "running" && record.runId === null)
