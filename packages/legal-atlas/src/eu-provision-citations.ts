@@ -7,6 +7,11 @@ import { Temporal } from "@stll/time";
 
 import { normalizeEuLegalIdentifier } from "./eu-legal-identity";
 
+/** The most digits an EU article number is read and identified with. */
+export const EU_ARTICLE_DIGITS = 5;
+/** The most digits an EU paragraph or numbered point is read and identified with. */
+export const EU_SUBDIVISION_DIGITS = 4;
+
 export const EU_PROVISION_CITATION_LANGUAGES = [
   "cs",
   "sk",
@@ -277,14 +282,18 @@ const PATH_WINDOW = 512;
 const flexibleSpaces = (source: string, whitespace = SPACE): string =>
   source.replaceAll(" ", () => whitespace).replace(/’|\\u2019/gu, "[’']");
 const WORD_END = String.raw`(?![\p{L}\p{N}])`;
-const ARTICLE = String.raw`(?<![\p{L}\d])(?:${labelSource(EU_PROVISION_ARTICLE_LABELS)})${WS}(?<article>\d{1,5}[a-zA-Z]?)${WORD_END}`;
+// The digits an article number and a paragraph or numbered point are read
+// with: what an EU citation identity can hold, shared with the EU path.
+const ARTICLE_NUMBER = String.raw`\d{1,${EU_ARTICLE_DIGITS}}`;
+const SUBDIVISION_NUMBER = String.raw`\d{1,${EU_SUBDIVISION_DIGITS}}`;
+const ARTICLE = String.raw`(?<![\p{L}\d])(?:${labelSource(EU_PROVISION_ARTICLE_LABELS)})${WS}(?<article>${ARTICLE_NUMBER}[a-zA-Z]?)${WORD_END}`;
 const SEP = String.raw`(?:${WS},${WS}|${SPACE})`;
-const PARAGRAPH = String.raw`(?:${WS}\(${WS}(?<parenParagraph>\d{1,4})${WS}\)|${SEP}(?:${labelSource(EU_PROVISION_PARAGRAPH_LABELS)})${WS}(?<wordParagraph>\d{1,4})${WORD_END})?`;
+const PARAGRAPH = String.raw`(?:${WS}\(${WS}(?<parenParagraph>${SUBDIVISION_NUMBER})${WS}\)|${SEP}(?:${labelSource(EU_PROVISION_PARAGRAPH_LABELS)})${WS}(?<wordParagraph>${SUBDIVISION_NUMBER})${WORD_END})?`;
 const LETTER_LABEL = labelSource(EU_PROVISION_POINT_LABELS);
 const NUMERIC_LABEL = String.raw`(?:point|pkt\.?|bod(?:u)?|Nr\.?|numero|numéro)`;
-const POINT = String.raw`(?:${WS}\(${WS}(?<parenthesizedPoint>[a-z])${WS}\)|${SEP}(?:(?:${LETTER_LABEL})${WS}(?<point>[a-z])(?:\)|${WORD_END})|${NUMERIC_LABEL}${SPACE}(?<numericPoint>\d{1,4})${WORD_END}|(?<barePoint>[a-z])\)))?`;
+const POINT = String.raw`(?:${WS}\(${WS}(?<parenthesizedPoint>[a-z])${WS}\)|${SEP}(?:(?:${LETTER_LABEL})${WS}(?<point>[a-z])(?:\)|${WORD_END})|${NUMERIC_LABEL}${SPACE}(?<numericPoint>${SUBDIVISION_NUMBER})${WORD_END}|(?<barePoint>[a-z])\)))?`;
 const REFERENCE = String.raw`${ARTICLE}${PARAGRAPH}${POINT}`;
-const HUNGARIAN_REFERENCE = String.raw`(?<![\p{L}\d])(?<article>\d{1,5}[a-zA-Z]?)\.${WS}cikk(?:ének|e|ét|ben)?${WORD_END}(?:${SPACE}\(${WS}(?<parenParagraph>\d{1,4})${WS}\)${SPACE}bekezd(?:és(?:ének|ében|ét|e)?|\.)?${WORD_END})?(?:${SPACE}(?<point>[a-z])\)${SPACE}pont(?:jának|jában|ját|ja|ban)?${WORD_END})?`;
+const HUNGARIAN_REFERENCE = String.raw`(?<![\p{L}\d])(?<article>${ARTICLE_NUMBER}[a-zA-Z]?)\.${WS}cikk(?:ének|e|ét|ben)?${WORD_END}(?:${SPACE}\(${WS}(?<parenParagraph>${SUBDIVISION_NUMBER})${WS}\)${SPACE}bekezd(?:és(?:ének|ében|ét|e)?|\.)?${WORD_END})?(?:${SPACE}(?<point>[a-z])\)${SPACE}pont(?:jának|jában|ját|ja|ban)?${WORD_END})?`;
 const PREPOSITION = String.raw`(?:(?:of(?:${SPACE}the)?|de(?:${SPACE}la)?|du|der|des|del|della|dello)${SPACE}|(?:dell|de${SPACE}l)[’']${WS})`;
 // A comma may introduce a preposition, never an independent instrument clause.
 const LINK = String.raw`(?:${WS}(?:${PREPOSITION})?|${WS},${WS}${PREPOSITION})`;
@@ -887,7 +896,7 @@ const COORDINATED_ARTICLE_SUFFIX = new RegExp(
   "iu",
 );
 const PREVIOUS_ARTICLE_MARKER = new RegExp(
-  String.raw`(?<![\p{L}\d])(?:(?:${labelSource(EU_PROVISION_ARTICLE_LABELS)}|artykuł\p{L}{0,8})${WS}\d{1,5}[a-z]?${WORD_END}|\d{1,5}[a-z]?\.${WS}cikk\p{L}{0,12}${WORD_END})`,
+  String.raw`(?<![\p{L}\d])(?:(?:${labelSource(EU_PROVISION_ARTICLE_LABELS)}|artykuł\p{L}{0,8})${WS}${ARTICLE_NUMBER}[a-z]?${WORD_END}|${ARTICLE_NUMBER}[a-z]?\.${WS}cikk\p{L}{0,12}${WORD_END})`,
   "giu",
 );
 const UNIT_LABEL_AT_END = new RegExp(

@@ -6,6 +6,8 @@ import { panic, type Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
+  EU_ARTICLE_DIGITS,
+  EU_SUBDIVISION_DIGITS,
   euProvisionAnchor,
   parseEuProvisionAnchor,
 } from "./eu-provision-citations";
@@ -13,6 +15,14 @@ import {
   checkEuSelection,
   euPathAnchor,
   type EuSelectionData,
+  MAX_ARTICLE_SUFFIX,
+  MAX_EU_ANCHOR_LENGTH,
+  MAX_EU_ANCHOR_SEGMENTS,
+  MAX_EU_LABEL_LENGTH,
+  MAX_EU_PATH_DEPTH,
+  MAX_NESTED_POINTS,
+  MAX_POINT_LETTERS,
+  MAX_SUBDIVISION_SUFFIX,
   parseEuPathAnchor,
 } from "./eu-provision-path";
 import {
@@ -59,7 +69,7 @@ describe("the conventions decided for every EU path", () => {
 
   test("an article's suffix is part of its label", () => {
     expect(anchorOf(selection("article", "369za"))).toBe("art_369za");
-    expect(parseEuPathAnchor("art_369za")).toEqual(
+    expect(valueOf(parseEuPathAnchor("art_369za"))).toEqual(
       selection("article", "369za"),
     );
     expect(parseEuProvisionAnchor("art_369za")).toBeNull();
@@ -123,7 +133,11 @@ describe("the closed table", () => {
       ),
       "nesting",
     ],
-    ["a label with the anchor's separator", selection("annex", "I-A"), "label"],
+    [
+      "a label with the anchor's separator",
+      selection("annex", "I-A"),
+      "unsupported-label",
+    ],
   ])("%s", (_name, input, reason) => {
     const problem = errorOf(checkEuSelection(input));
     const read: string = problem === "accepted" ? problem : problem.reason;
@@ -178,9 +192,7 @@ describe("anchors EU citations have always had", () => {
       openEnded: false,
     };
     const anchor = euProvisionAnchor(reference);
-    const path = parseEuPathAnchor(anchor);
-    expect(path).not.toBeNull();
-    expect(path === null ? null : anchorOf(path)).toBe(anchor);
+    expect(anchorOf(valueOf(parseEuPathAnchor(anchor)))).toBe(anchor);
   });
 });
 
@@ -239,5 +251,337 @@ describe("the stored form", () => {
       reason: "malformed",
       problem: { reason: "not-canonical-bytes" },
     });
+  });
+});
+
+/** The anchor segment of each level, as the printer writes it. */
+const SEGMENT: Readonly<Record<string, string>> = {
+  article: "art",
+  recital: "rec",
+  annex: "anx",
+  appendix: "apx",
+  part: "prt",
+  title: "tit",
+  chapter: "chp",
+  section: "sec",
+  table: "tbl",
+  paragraph: "par",
+  subparagraph: "sub",
+  indent: "ind",
+};
+
+/** The anchor text a selection would print, written without the printer. */
+const anchorText = (input: EuSelectionData): string =>
+  [
+    `${SEGMENT[input.root] ?? ""}_${input.label}`,
+    ...input.children.map(({ level, label }) =>
+      level === "point"
+        ? `${/^\d+$/u.test(label) ? "num" : "pt"}_${label}`
+        : `${SEGMENT[level] ?? ""}_${label}`,
+    ),
+    ...(input.sentence === null ? [] : [`sen_${input.sentence}`]),
+  ].join("-");
+
+/** The stored bytes a selection would have, written without the encoder. */
+const bytesOf = (input: EuSelectionData): string =>
+  JSON.stringify({
+    version: 1,
+    kind: "eu-path",
+    selection: {
+      root: input.root,
+      label: input.label,
+      children: input.children,
+      sentence: input.sentence,
+      openEnded: input.openEnded,
+    },
+  });
+
+/**
+ * The bounds as specified, written out here rather than read from the
+ * code, so a bound moved by one in the code fails below.
+ */
+const SPECIFIED = {
+  depth: 8,
+  nestedPoints: 4,
+  labelLength: 16,
+  articleDigits: 5,
+  articleSuffix: 3,
+  subdivisionDigits: 4,
+  subdivisionSuffix: 2,
+  pointLetters: 4,
+  anchorSegments: 10,
+  anchorLength: 209,
+} as const;
+
+const nine = (count: number) => "9".repeat(count);
+const one = (count: number) => `1${"0".repeat(count)}`;
+const letters = (count: number) => "abcdefgh".slice(0, count);
+
+const deepest = (extra: number): EuSelectionData["children"] => [
+  { level: "part", label: "A" },
+  { level: "title", label: "II" },
+  { level: "chapter", label: "1" },
+  { level: "section", label: "2" },
+  { level: "article", label: "1" },
+  { level: "paragraph", label: "1" },
+  ...["a", "i", "aa", "b", "c"].slice(0, extra).map((label) => ({
+    level: "point" as const,
+    label,
+  })),
+];
+
+const pointsNested = (count: number): EuSelectionData["children"] =>
+  ["1", "a", "i", "aa", "b", "c"]
+    .slice(0, count)
+    .map((label) => ({ level: "point" as const, label }));
+
+/** The reason a refusal names, or `accepted`. */
+const reasonOf = (problem: "accepted" | { reason: string }): string =>
+  problem === "accepted" ? problem : problem.reason;
+
+const encodeReason = (input: EuSelectionData): string => {
+  const problem = errorOf(encodeEuSelectionWire(input));
+  return reasonOf(problem === "accepted" ? problem : problem.problem);
+};
+
+const decodeReason = (raw: string): string => {
+  const problem = errorOf(decodeEuSelectionWire(raw));
+  if (problem === "accepted" || problem.reason !== "malformed") {
+    return reasonOf(problem);
+  }
+  return problem.problem.reason;
+};
+
+/**
+ * Each bound: the value at it, which reads back, and one past it, which
+ * the check, the printer, the encoder, the decoder and the anchor parser
+ * refuse with the same reason. A bound moved by one fails one of them.
+ */
+const BOUNDS: readonly [
+  name: string,
+  atBound: EuSelectionData,
+  pastBound: EuSelectionData,
+  reason: string,
+][] = [
+  [
+    "levels below a root",
+    selection("annex", "I", deepest(SPECIFIED.depth - 6)),
+    selection("annex", "I", deepest(SPECIFIED.depth - 5)),
+    "schema",
+  ],
+  [
+    "points nested",
+    selection("article", "1", pointsNested(SPECIFIED.nestedPoints)),
+    selection("article", "1", pointsNested(SPECIFIED.nestedPoints + 1)),
+    "nesting",
+  ],
+  [
+    "points nested past another level",
+    selection("article", "1", pointsNested(SPECIFIED.nestedPoints)),
+    selection("article", "1", [
+      ...pointsNested(SPECIFIED.nestedPoints),
+      { level: "subparagraph", label: "1" },
+      { level: "point", label: "b" },
+    ]),
+    "nesting",
+  ],
+  [
+    "a label's length",
+    selection("annex", "A".repeat(SPECIFIED.labelLength)),
+    selection("annex", "A".repeat(SPECIFIED.labelLength + 1)),
+    "schema",
+  ],
+  [
+    "an article's digits",
+    selection("article", nine(SPECIFIED.articleDigits)),
+    selection("article", one(SPECIFIED.articleDigits)),
+    "label",
+  ],
+  [
+    "an article's suffix",
+    selection("article", `1${letters(SPECIFIED.articleSuffix)}`),
+    selection("article", `1${letters(SPECIFIED.articleSuffix + 1)}`),
+    "label",
+  ],
+  [
+    "a paragraph's digits",
+    selection("article", "1", [
+      { level: "paragraph", label: nine(SPECIFIED.subdivisionDigits) },
+    ]),
+    selection("article", "1", [
+      { level: "paragraph", label: one(SPECIFIED.subdivisionDigits) },
+    ]),
+    "label",
+  ],
+  [
+    "a paragraph's suffix",
+    selection("article", "1", [
+      { level: "paragraph", label: `1${letters(SPECIFIED.subdivisionSuffix)}` },
+    ]),
+    selection("article", "1", [
+      {
+        level: "paragraph",
+        label: `1${letters(SPECIFIED.subdivisionSuffix + 1)}`,
+      },
+    ]),
+    "label",
+  ],
+  [
+    "a numbered point's digits",
+    selection("article", "1", [
+      { level: "point", label: nine(SPECIFIED.subdivisionDigits) },
+    ]),
+    selection("article", "1", [
+      { level: "point", label: one(SPECIFIED.subdivisionDigits) },
+    ]),
+    "label",
+  ],
+  [
+    "a lettered point's letters",
+    selection("article", "1", [
+      { level: "point", label: letters(SPECIFIED.pointLetters) },
+    ]),
+    selection("article", "1", [
+      { level: "point", label: letters(SPECIFIED.pointLetters + 1) },
+    ]),
+    "label",
+  ],
+  [
+    "a recital's digits",
+    selection("recital", nine(SPECIFIED.subdivisionDigits)),
+    selection("recital", one(SPECIFIED.subdivisionDigits)),
+    "label",
+  ],
+  [
+    "an indent's digits",
+    selection("article", "1", [
+      { level: "indent", label: nine(SPECIFIED.subdivisionDigits) },
+    ]),
+    selection("article", "1", [
+      { level: "indent", label: one(SPECIFIED.subdivisionDigits) },
+    ]),
+    "label",
+  ],
+  [
+    "a sentence's digits",
+    selection("article", "1", [], nine(SPECIFIED.subdivisionDigits)),
+    selection("article", "1", [], one(SPECIFIED.subdivisionDigits)),
+    "schema",
+  ],
+  // Version 1 labels: one provision, one label.
+  [
+    "a compatibility form of a Roman numeral",
+    selection("annex", "IV"),
+    selection("annex", "\u2163"),
+    "unsupported-label",
+  ],
+  [
+    "a leading zero",
+    selection("annex", "1"),
+    selection("annex", "01"),
+    "unsupported-label",
+  ],
+  [
+    "a leading zero in a later group",
+    selection("annex", "II.5"),
+    selection("annex", "II.05"),
+    "unsupported-label",
+  ],
+  [
+    "periods between groups only",
+    selection("annex", "I.A"),
+    selection("annex", "I..A"),
+    "unsupported-label",
+  ],
+  [
+    "a letter outside ASCII",
+    selection("annex", "A"),
+    selection("annex", "\u00c4"),
+    "unsupported-label",
+  ],
+  [
+    "a digit outside ASCII",
+    selection("annex", "3"),
+    selection("annex", "\u0663"),
+    "unsupported-label",
+  ],
+];
+
+describe("every bound, at it and one past it", () => {
+  test("the code's bounds are the ones specified", () => {
+    expect({
+      depth: MAX_EU_PATH_DEPTH,
+      nestedPoints: MAX_NESTED_POINTS,
+      labelLength: MAX_EU_LABEL_LENGTH,
+      articleDigits: EU_ARTICLE_DIGITS,
+      articleSuffix: MAX_ARTICLE_SUFFIX,
+      subdivisionDigits: EU_SUBDIVISION_DIGITS,
+      subdivisionSuffix: MAX_SUBDIVISION_SUFFIX,
+      pointLetters: MAX_POINT_LETTERS,
+      anchorSegments: MAX_EU_ANCHOR_SEGMENTS,
+      anchorLength: MAX_EU_ANCHOR_LENGTH,
+    }).toEqual(SPECIFIED);
+  });
+
+  test.each(BOUNDS)("%s", (_name, atBound, pastBound, reason) => {
+    // At the bound: every writer and reader accepts it, the same bytes.
+    const stored = valueOf(encodeEuSelectionWire(atBound));
+    expect(stored).toBe(bytesOf(atBound));
+    expect(valueOf(decodeEuSelectionWire(stored))).toEqual(atBound);
+    expect(anchorOf(atBound)).toBe(anchorText(atBound));
+    expect(valueOf(parseEuPathAnchor(anchorText(atBound)))).toEqual(atBound);
+
+    // One past it: each refuses it, with the same reason.
+    const reasons = [
+      reasonOf(errorOf(checkEuSelection(pastBound))),
+      reasonOf(errorOf(euPathAnchor(pastBound))),
+      encodeReason(pastBound),
+      decodeReason(bytesOf(pastBound)),
+      reasonOf(errorOf(parseEuPathAnchor(anchorText(pastBound)))),
+    ];
+    expect(reasons).toEqual([reason, reason, reason, reason, reason]);
+  });
+
+  test("an anchor's length is refused before it is split, one past the bound", () => {
+    expect(
+      errorOf(parseEuPathAnchor("x".repeat(SPECIFIED.anchorLength))),
+    ).toEqual({
+      reason: "not-an-anchor",
+    });
+    expect(
+      errorOf(parseEuPathAnchor("x".repeat(SPECIFIED.anchorLength + 1))),
+    ).toEqual({ reason: "schema" });
+    // A hostile anchor far past the bound is refused the same way.
+    expect(
+      errorOf(parseEuPathAnchor(`art_1${"-pt_a".repeat(100_000)}`)),
+    ).toEqual({ reason: "schema" });
+  });
+
+  test("an anchor's segments are counted before they are read, one past the bound", () => {
+    expect(
+      errorOf(
+        parseEuPathAnchor(
+          Array.from({ length: SPECIFIED.anchorSegments }, () => "x").join("-"),
+        ),
+      ),
+    ).toEqual({ reason: "not-an-anchor" });
+    expect(
+      errorOf(
+        parseEuPathAnchor(
+          Array.from({ length: SPECIFIED.anchorSegments + 1 }, () => "x").join(
+            "-",
+          ),
+        ),
+      ),
+    ).toEqual({ reason: "schema" });
+  });
+
+  test("a child list past the bound is refused before its children are read", () => {
+    const many = Array.from({ length: 100_000 }, () => ({ nothing: true }));
+    expect(
+      errorOf(
+        checkEuSelection({ ...selection("article", "1"), children: many }),
+      ),
+    ).toEqual({ reason: "schema" });
   });
 });

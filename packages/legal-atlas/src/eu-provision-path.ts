@@ -22,6 +22,12 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { provisionDesignatorSchema } from "@stll/legal-ast/provision-reference";
+import { normalizeUnicode } from "@stll/text-normalize";
+
+import {
+  EU_ARTICLE_DIGITS,
+  EU_SUBDIVISION_DIGITS,
+} from "./eu-provision-citations";
 
 export const EU_PATH_ROOTS = ["article", "recital", "annex"] as const;
 export type EuPathRoot = (typeof EU_PATH_ROOTS)[number];
@@ -84,23 +90,52 @@ const CHILDREN: Readonly<
   table: [],
 };
 
-/** At most this many levels below a root, and this many points nested. */
+/** At most this many levels below a root. */
 export const MAX_EU_PATH_DEPTH = 8;
-const MAX_NESTED_POINTS = 4;
+/** At most this many points in one path, every one an ancestor of the next. */
+export const MAX_NESTED_POINTS = 4;
+/** At most this many characters in one label. */
+export const MAX_EU_LABEL_LENGTH = 16;
+/** At most this many letters in an article's suffix (`369za`). */
+export const MAX_ARTICLE_SUFFIX = 3;
+/** At most this many letters in a paragraph's or a numbered point's suffix. */
+export const MAX_SUBDIVISION_SUFFIX = 2;
+/** At most this many letters in a lettered point (`a`, `aa`, `iv`). */
+export const MAX_POINT_LETTERS = 4;
+
+// The digits an EU citation identity has always held (an article up to
+// five, a paragraph or a numbered point up to four) are the citation
+// reader's, so every provision it can name has a path.
+const digits = (most: number) => String.raw`[1-9]\d{0,${most - 1}}`;
 
 /** An article's label: its number and any suffix (`5`, `1a`, `369za`). */
-const ARTICLE_LABEL = /^[1-9]\d{0,3}[a-z]{0,3}$/u;
-/** A number as printed for a recital, a paragraph or an ordinal. */
-const NUMBER_LABEL = /^[1-9]\d{0,3}$/u;
+const ARTICLE_LABEL = new RegExp(
+  `^${digits(EU_ARTICLE_DIGITS)}[a-z]{0,${MAX_ARTICLE_SUFFIX}}$`,
+  "u",
+);
+/** A number as printed for a recital or an ordinal. */
+const NUMBER_LABEL = new RegExp(`^${digits(EU_SUBDIVISION_DIGITS)}$`, "u");
 /** A paragraph's number, with a suffix an amendment inserted (`1a`). */
-const PARAGRAPH_LABEL = /^[1-9]\d{0,2}[a-z]{0,2}$/u;
+const PARAGRAPH_LABEL = new RegExp(
+  `^${digits(EU_SUBDIVISION_DIGITS)}[a-z]{0,${MAX_SUBDIVISION_SUFFIX}}$`,
+  "u",
+);
 /** A point's label: a number, lower-case letters or a lower-case Roman numeral. */
-const POINT_LABEL = /^(?:[1-9]\d{0,2}[a-z]{0,2}|[a-z]{1,4})$/u;
+const POINT_LABEL = new RegExp(
+  `^(?:${digits(EU_SUBDIVISION_DIGITS)}[a-z]{0,${MAX_SUBDIVISION_SUFFIX}}|[a-z]{1,${MAX_POINT_LETTERS}})$`,
+  "u",
+);
 /**
- * A label kept as printed (an annex, an appendix, a division, a table):
- * letters, digits and inner periods, never the separator of an anchor.
+ * Every label of version 1: ASCII letters and digits, case kept as
+ * printed, with a period only between two groups (`IV`, `II.A`). One
+ * provision has one label: no other script, no compatibility form, no
+ * leading zero, never the separator of an anchor.
  */
-const PRINTED_LABEL = /^[\p{L}\p{N}](?:[\p{L}\p{N}.]{0,14}[\p{L}\p{N}])?$/u;
+const VERSION_1_LABEL = /^[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*$/u;
+/** A group that starts with a zero (`01`, `II.05`). */
+const LEADING_ZERO = /(?:^|\.)0/u;
+/** A label kept as printed (an annex, an appendix, a division, a table). */
+const PRINTED_LABEL = VERSION_1_LABEL;
 
 const LABELS: Readonly<Record<EuPathRoot | EuPathLevel, RegExp>> = {
   article: ARTICLE_LABEL,
@@ -118,7 +153,12 @@ const LABELS: Readonly<Record<EuPathRoot | EuPathLevel, RegExp>> = {
   point: POINT_LABEL,
 };
 
-const labelSchema = v.pipe(provisionDesignatorSchema, v.maxLength(16));
+// The length first, so an oversized value is refused before any other work.
+const labelSchema = v.pipe(
+  v.string(),
+  v.maxLength(MAX_EU_LABEL_LENGTH),
+  provisionDesignatorSchema,
+);
 
 const childSchema = v.strictObject({
   level: v.picklist(EU_PATH_LEVELS),
@@ -126,12 +166,18 @@ const childSchema = v.strictObject({
 });
 
 /** An EU path as stored, before its labels and steps are checked. */
-export const euPathSchema = v.strictObject({
+const euPathSchema = v.strictObject({
   root: v.picklist(EU_PATH_ROOTS),
   // Empty only where the publisher prints none: an anonymous annex, refused
   // with its own reason rather than as a damaged path.
   label: v.union([v.literal(""), labelSchema]),
-  children: v.pipe(v.array(childSchema), v.maxLength(MAX_EU_PATH_DEPTH)),
+  // The count first, so no child of an oversized list is read.
+  children: v.pipe(
+    v.custom<unknown[]>(
+      (value) => Array.isArray(value) && value.length <= MAX_EU_PATH_DEPTH,
+    ),
+    v.array(childSchema),
+  ),
 });
 
 /** An EU path with what a citation adds: the sentence it names and `and following`. */
@@ -141,7 +187,6 @@ export const euSelectionSchema = v.strictObject({
   openEnded: v.boolean(),
 });
 
-export type EuPathData = v.InferOutput<typeof euPathSchema>;
 export type EuSelectionData = v.InferOutput<typeof euSelectionSchema>;
 
 /** Why a value is no EU path. */
@@ -150,6 +195,15 @@ export type EuPathProblem =
   | { reason: "schema" }
   /** An annex printed without a label: it has no legal path. */
   | { reason: "anonymous-annex" }
+  /**
+   * A label outside version 1's labels: another script, a compatibility
+   * form (`Ⅳ`), a leading zero, or periods not between two groups.
+   */
+  | {
+      reason: "unsupported-label";
+      level: EuPathRoot | EuPathLevel;
+      label: string;
+    }
   /** A label its level does not print in this form. */
   | { reason: "label"; level: EuPathRoot | EuPathLevel; label: string }
   /** A level its parent cannot hold. */
@@ -160,8 +214,18 @@ export type EuPathProblem =
 const labelProblem = (
   level: EuPathRoot | EuPathLevel,
   label: string,
-): EuPathProblem | null =>
-  LABELS[level].test(label) ? null : { reason: "label", level, label };
+): EuPathProblem | null => {
+  // Compatibility normalisation only detects: a label it would change is
+  // refused, never folded, so stored bytes are always the encoder's.
+  if (
+    normalizeUnicode(label, "NFKC") !== label ||
+    !VERSION_1_LABEL.test(label) ||
+    LEADING_ZERO.test(label)
+  ) {
+    return { reason: "unsupported-label", level, label };
+  }
+  return LABELS[level].test(label) ? null : { reason: "label", level, label };
+};
 
 /** The one check every reader and writer of an EU path makes. */
 export const checkEuSelection = (
@@ -184,6 +248,8 @@ export const checkEuSelection = (
     return Result.err(rootLabel);
   }
   let parent: EuPathRoot | EuPathLevel = selection.root;
+  // Every point in a path is an ancestor of what follows it, whatever
+  // level stands between (`point 1 / … / subparagraph 1 / point b`).
   let points = 0;
   for (const { level, label } of selection.children) {
     if (!CHILDREN[parent].includes(level)) {
@@ -193,7 +259,7 @@ export const checkEuSelection = (
     if (problem !== null) {
       return Result.err(problem);
     }
-    points = level === "point" ? points + 1 : 0;
+    points += level === "point" ? 1 : 0;
     if (points > MAX_NESTED_POINTS) {
       return Result.err({ reason: "nesting" });
     }
@@ -261,13 +327,37 @@ const ROOT_OF_SEGMENT: ReadonlyMap<string, EuPathRoot> = new Map([
   ["anx", "annex"],
 ]);
 
+/** At most this many segments in an anchor: the root, every level and a sentence. */
+export const MAX_EU_ANCHOR_SEGMENTS = MAX_EU_PATH_DEPTH + 2;
+/** At most this many characters in an anchor: each segment's name, label and separator. */
+export const MAX_EU_ANCHOR_LENGTH =
+  MAX_EU_ANCHOR_SEGMENTS * ("xxx_".length + MAX_EU_LABEL_LENGTH + 1) - 1;
+
+/** Why an anchor names no EU selection. */
+export type EuAnchorProblem =
+  | EuPathProblem
+  /** Not an anchor this printer prints: an unknown or misplaced segment. */
+  | { reason: "not-an-anchor" };
+
+const NOT_AN_ANCHOR: EuAnchorProblem = { reason: "not-an-anchor" };
+
 /**
  * The selection an anchor names, read back exactly: an anchor that is not
- * the one its selection prints is none (`openEnded` is false, since the
- * anchor never carries it).
+ * the one its selection prints names none (`openEnded` is false, since the
+ * anchor never carries it). Its size is refused before it is split, with
+ * the reason the check gives a path too long to hold.
  */
-export const parseEuPathAnchor = (raw: string): EuSelectionData | null => {
-  const segments = raw.split(SEPARATOR).map((segment) => {
+export const parseEuPathAnchor = (
+  raw: string,
+): Result<EuSelectionData, EuAnchorProblem> => {
+  if (raw.length > MAX_EU_ANCHOR_LENGTH) {
+    return Result.err({ reason: "schema" });
+  }
+  const pieces = raw.split(SEPARATOR, MAX_EU_ANCHOR_SEGMENTS + 1);
+  if (pieces.length > MAX_EU_ANCHOR_SEGMENTS) {
+    return Result.err({ reason: "schema" });
+  }
+  const segments = pieces.map((segment) => {
     const at = segment.indexOf("_");
     return at < 1
       ? null
@@ -276,7 +366,7 @@ export const parseEuPathAnchor = (raw: string): EuSelectionData | null => {
   const [first, ...rest] = segments;
   const root = first ? ROOT_OF_SEGMENT.get(first.name) : undefined;
   if (!first || root === undefined) {
-    return null;
+    return Result.err(NOT_AN_ANCHOR);
   }
   const last = rest.at(-1);
   const sentence = last?.name === "sen" ? last.label : null;
@@ -285,7 +375,7 @@ export const parseEuPathAnchor = (raw: string): EuSelectionData | null => {
     const level =
       segment === null ? undefined : LEVEL_OF_SEGMENT.get(segment.name);
     if (segment === null || level === undefined) {
-      return null;
+      return Result.err(NOT_AN_ANCHOR);
     }
     children.push({ level, label: segment.label });
   }
@@ -296,8 +386,9 @@ export const parseEuPathAnchor = (raw: string): EuSelectionData | null => {
     sentence,
     openEnded: false,
   };
-  const printed = euPathAnchor(selection);
-  return printed.isOk() && printed.value === raw ? selection : null;
+  return euPathAnchor(selection).andThen((printed) =>
+    printed === raw ? Result.ok(selection) : Result.err(NOT_AN_ANCHOR),
+  );
 };
 
 /** A path structure the per-profile self-check enumerates: its roots and its closed table. */

@@ -8,6 +8,7 @@
  */
 import { isDeepStrictEqual } from "node:util";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { ProvisionReference } from "@stll/legal-ast/provision-reference";
 
 import {
@@ -27,12 +28,15 @@ import {
   encodeEuSelectionWire,
 } from "./provision-path-schema";
 
-/** Labels each root and level is printed with, the first used below depth one. */
+/**
+ * Labels each root and level is printed with, the first used below depth
+ * one; the last numbers are the largest an EU citation identity has held.
+ */
 export const SAMPLE_LABELS: Readonly<
   Record<string, Readonly<Record<EuPathRoot | EuPathLevel, readonly string[]>>>
 > = {
   EU: {
-    article: ["1", "5a", "369za"],
+    article: ["1", "5a", "369za", "99999"],
     recital: ["1", "12"],
     annex: ["I", "IV", "IA"],
     appendix: ["1", "A"],
@@ -41,10 +45,10 @@ export const SAMPLE_LABELS: Readonly<
     chapter: ["1"],
     section: ["2"],
     table: ["1"],
-    paragraph: ["1", "2a"],
+    paragraph: ["1", "2a", "9999"],
     subparagraph: ["2"],
     indent: ["3"],
-    point: ["1", "a", "iv"],
+    point: ["1", "a", "iv", "9999"],
   },
 };
 
@@ -111,17 +115,18 @@ const legacyKindOf = (
  * paragraph, a lettered point, and a numbered point (under the lettered
  * one when both are printed); `null` for any other path.
  */
-export const legacyReferenceOf = (
+const legacyReferenceOf = (
   selection: EuSelectionData,
 ): ProvisionReference | null => {
   const article = /^(?<number>\d+)(?<suffix>[a-z]?)$/u.exec(selection.label);
   const groups = article?.groups;
-  if (selection.root !== "article" || groups === undefined) {
+  const section = parseIntegerToken(groups?.["number"], { sign: "unsigned" });
+  if (selection.root !== "article" || groups === undefined || section.isErr()) {
     return null;
   }
   const reference: ProvisionReference = {
     unit: "article",
-    section: Number(groups["number"]),
+    section: section.value,
     sectionSuffix: groups["suffix"] || null,
     subsection: null,
     letter: null,
@@ -149,7 +154,7 @@ export const legacyReferenceOf = (
   return selection.sentence === null ? reference : null;
 };
 
-export type PathRoundTripFailure = {
+type PathRoundTripFailure = {
   selection: EuSelectionData;
   problem: string;
 };
@@ -165,7 +170,8 @@ const failureOf = (selection: EuSelectionData): string | null => {
   if (anchor.isErr()) {
     return `unprintable: ${anchor.error.reason}`;
   }
-  if (!isDeepStrictEqual(parseEuPathAnchor(anchor.value), selection)) {
+  const read = parseEuPathAnchor(anchor.value);
+  if (read.isErr() || !isDeepStrictEqual(read.value, selection)) {
     return `anchor ${anchor.value} does not read back`;
   }
   const stored = encodeEuSelectionWire(selection);
