@@ -23,6 +23,10 @@ export default {
         reason: "Shared concurrency lease commands and store lifecycle.",
       },
       {
+        path: "apps/api/src/lib/business-registries/nbs-licences.ts",
+        reason: "Shared on-demand NBS snapshot download spacing.",
+      },
+      {
         path: "apps/api/src/lib/rate-limit/action-admission.ts",
         reason:
           "Shared concurrency leases, period reservations, and service budgets.",

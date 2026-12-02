@@ -281,9 +281,9 @@
       "name": "lookup_business_registry",
       "nameChars": 24,
       "descriptionChars": 347,
-      "inputSchemaChars": 735,
-      "totalChars": 1106,
-      "estimatedTokens": 430
+      "inputSchemaChars": 626,
+      "totalChars": 997,
+      "estimatedTokens": 385
     },
     {
       "name": "mint_web_handoff",
@@ -687,7 +687,7 @@
     }
   ],
   "totals": {
-    "characters": 147249,
-    "estimatedTokens": 58485
+    "characters": 147140,
+    "estimatedTokens": 58440
   }
 }

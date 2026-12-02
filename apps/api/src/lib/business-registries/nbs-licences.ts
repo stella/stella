@@ -6,7 +6,7 @@ import { withTimeout } from "@stll/concurrency/with-timeout";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { Temporal } from "@stll/time";
 
-import { deployedPublisherGateClient } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import { createAdmissionRedis } from "@/api/lib/admission-redis";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
@@ -187,31 +187,41 @@ type LookupOptions = {
   observer: RegistryRequestObservation;
 };
 
-const reserveDownload = async () =>
-  await Result.tryPromise({
+const admissionStore = createAdmissionRedis();
+
+const reserveDownload = async (): Promise<
+  Result<boolean, "upstream-unavailable">
+> => {
+  const reservation = await Result.tryPromise({
     try: async () =>
       await withTimeout(
         async () => {
-          const client = await deployedPublisherGateClient();
-          return (
-            (await client.send(
-              "SET",
-              coordinationSetArguments({
-                key: coordinationKey({
-                  scope: "api-ratelimit",
-                  slot: "nbs-licences",
-                }),
-                value: "1",
-                ttl: { unit: "milliseconds", value: RETRY_INTERVAL_MS },
-                onlyIfAbsent: true,
+          const client = await admissionStore.ready();
+          if (client.isErr()) {
+            return Result.err("upstream-unavailable" as const);
+          }
+          const reply = await client.value.send(
+            "SET",
+            coordinationSetArguments({
+              key: coordinationKey({
+                scope: "api-ratelimit",
+                slot: "nbs-licences",
               }),
-            )) === "OK"
+              value: "1",
+              ttl: { unit: "milliseconds", value: RETRY_INTERVAL_MS },
+              onlyIfAbsent: true,
+            }),
           );
+          return reply.isOk()
+            ? Result.ok(reply.value === "OK")
+            : Result.err("upstream-unavailable" as const);
         },
         { label: "NBS download budget", timeoutMs: BUDGET_TIMEOUT_MS },
       ),
     catch: () => "upstream-unavailable" as const,
   });
+  return reservation.isOk() ? reservation.value : reservation;
+};
 
 const reserveDeploymentDownload = async () =>
   isLocalDevOpen() ? Result.ok(true) : await reserveDownload();

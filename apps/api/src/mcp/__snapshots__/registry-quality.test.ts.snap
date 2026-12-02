@@ -4723,7 +4723,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Full RPO IČO lookups also include the Slovak financial licence snapshot from Národná banka Slovenska. Default: standard."
+          "description": "Full adds available history, filings, linked people, and NBS licences for RPO IČO. Default: standard."
         }
       }
     }
@@ -12676,7 +12676,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Full RPO IČO lookups also include the Slovak financial licence snapshot from Národná banka Slovenska. Default: standard."
+          "description": "Full adds available history, filings, linked people, and NBS licences for RPO IČO. Default: standard."
         }
       }
     }
@@ -18531,7 +18531,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Full RPO IČO lookups also include the Slovak financial licence snapshot from Národná banka Slovenska. Default: standard."
+          "description": "Full adds available history, filings, linked people, and NBS licences for RPO IČO. Default: standard."
         }
       }
     }

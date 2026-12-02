@@ -363,6 +363,13 @@ const DETAIL_LABELS = {
     predecessors: "Právni predchodcovia",
     successors: "Právni nástupcovia",
     registryUrl: "Zdroj",
+    asOf: "Stav k dátumu",
+    attribution: "Uvedenie zdroja",
+    jurisdiction: "Štát výkonu činnosti",
+    licences: "Povolenia",
+    originalFileUrl: "Pôvodný súbor NBS",
+    reason: "Dôvod nedostupnosti",
+    source: "Zdroj",
   },
   vies: {
     vatNumber: "VAT number",

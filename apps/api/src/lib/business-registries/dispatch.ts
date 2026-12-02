@@ -286,9 +286,7 @@ export type RegistryLookupResponse =
 
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
-  "full adds history, filings, and linked persons where the register " +
-  "keeps them (ORSR, RPO). Full RPO IČO lookups also include the Slovak " +
-  "financial licence snapshot from Národná banka Slovenska. Default: standard.";
+  "Full adds available history, filings, linked people, and NBS licences for RPO IČO. Default: standard.";
 
 type RegistryLookupOptions = {
   observer: RegistryRequestObservation;
