@@ -96,7 +96,7 @@ const licenceAsOf = (
   ...validityAsOf(licence, asOf),
   activities: licence.licenses.map((activity) => ({
     name: activity.scope,
-    country: activity.country ?? null,
+    jurisdiction: activity.country ?? null,
     ...validityAsOf(activity, asOf),
   })),
 });
@@ -115,7 +115,8 @@ type UnavailableReason =
 
 export type NbsLicenceSection = { source: typeof SOURCE } & (
   | { status: "ok"; asOf: string; licences: NbsLicence[] }
-  | { status: "not-listed"; asOf: string }
+  /** The current NBS edition has no entry under this exact IČO. */
+  | { status: "not-registered"; asOf: string }
   | { status: "not-covered" }
   | { status: "unavailable"; reason: UnavailableReason }
 );
@@ -351,7 +352,7 @@ export const createNbsLicenceLookup = ({
       };
     }
     return licences === undefined
-      ? { status: "not-listed", source: SOURCE, asOf }
+      ? { status: "not-registered", source: SOURCE, asOf }
       : { status: "ok", source: SOURCE, asOf, licences };
   };
 };

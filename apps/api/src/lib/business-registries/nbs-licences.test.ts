@@ -102,14 +102,14 @@ test("projects the NBS factual fields and coalesces one publisher download", asy
         activities: [
           {
             name: "poskytovanie investičných služieb",
-            country: null,
+            jurisdiction: null,
             validFrom: "1990-10-01",
             validTo: null,
             status: "active",
           },
           {
             name: "voľné cezhraničné pôsobenie",
-            country: "HR",
+            jurisdiction: "HR",
             validFrom: "2019-09-01",
             validTo: null,
             status: "active",
@@ -124,7 +124,7 @@ test("projects the NBS factual fields and coalesces one publisher download", asy
         activities: [
           {
             name: "sektor prijímania vkladov",
-            country: null,
+            jurisdiction: null,
             validFrom: null,
             validTo: null,
             status: "not-stated",
@@ -134,7 +134,7 @@ test("projects the NBS factual fields and coalesces one publisher download", asy
     ],
   });
   expect(absent).toMatchObject({
-    status: "not-listed",
+    status: "not-registered",
     asOf: "2026-12-01",
   });
   expect(notCovered).toMatchObject({ status: "not-covered" });
