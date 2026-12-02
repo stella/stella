@@ -56,7 +56,6 @@ import {
   startDocumentFetchBudget,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
-import { extendPublisherRefusalHold } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   RECONCILIATION_INGEST_BUDGET_MS,
@@ -68,6 +67,7 @@ import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
   setSourceReportedTotal,
+  withSourceTotalProbeLease,
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { backfillLegislationSearchIndex } from "@/api/handlers/legislation/search-index";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -1678,23 +1678,14 @@ export const runCaseLawIngest = async (
           now,
           probe,
           withLease: async (work) =>
-            await withCaseLawSourceIngestionLease(
-              { scopedDb: ingestionDb, sourceId: source.id },
-              async (lease) =>
-                lease.source.enabled && !isDraining()
-                  ? await work({
-                      config: lease.source.config,
-                      beforeRemoteEffect: lease.beforeRemoteEffect,
-                      extendHold: async (error, nowMs) =>
-                        await extendPublisherRefusalHold({
-                          error,
-                          lease,
-                          minimumHoldMs,
-                          nowMs,
-                          scopedDb: ingestionDb,
-                        }),
-                    })
-                  : null,
+            await withSourceTotalProbeLease(
+              {
+                isDraining,
+                minimumHoldMs,
+                scopedDb: ingestionDb,
+                sourceId: source.id,
+              },
+              work,
             ),
         });
       },

@@ -5,23 +5,22 @@ import {
   PublisherRateLimitRefusalError,
 } from "@stll/case-law-adapters/retry";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
+  PUBLISHER_REFUSAL_UNTIL,
+  publisherRefusalHoldUntil,
+} from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
+import { createSafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
-const REFUSAL_UNTIL = "reconciliationPublisherRefusedUntil";
 const MAX_DATE_EPOCH_MS = 8_640_000_000_000_000;
 
-export const publisherRefusalHoldUntil = (
-  config: Record<string, unknown> | null | undefined,
-  nowMs: number,
-): number | undefined => {
-  const until = config?.[REFUSAL_UNTIL];
-  return typeof until === "number" && until > nowMs ? until : undefined;
-};
+export { publisherRefusalHoldUntil };
 
 export const isPublisherRefusalHeld = (
   config: Record<string, unknown> | null | undefined,
@@ -79,15 +78,14 @@ export const extendPublisherRefusalHold = async ({
   );
   await lease.beforeDatabaseMark();
   await scopedDb(async (tx) => {
-    const stored = sql`${caseLawSources.config} -> ${REFUSAL_UNTIL}::text`;
+    const stored = sql`${caseLawSources.config} -> ${PUBLISHER_REFUSAL_UNTIL}::text`;
     const write = replayWrite(caseLawSources, {
       config: sql`coalesce(${caseLawSources.config}, '{}'::jsonb) || jsonb_build_object(
-          ${REFUSAL_UNTIL}::text,
+          ${PUBLISHER_REFUSAL_UNTIL}::text,
           greatest(${deadline}::bigint, case when jsonb_typeof(${stored}) = 'number' then (${stored})::numeric end)
         )`,
     });
-    // audit: skip — publisher retry bookkeeping for public ingestion
-    await tx
+    const updated = await tx
       .update(caseLawSources)
       .set(write.set)
       .where(
@@ -96,6 +94,11 @@ export const extendPublisherRefusalHold = async ({
           eq(caseLawSources.ingestionLeaseToken, lease.leaseToken),
           write.setWhere,
         ),
-      );
+      )
+      .returning({ id: caseLawSources.id });
+    await recordSystemAudit(tx, "system:case-law-publisher-refusal", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: { updatedSources: updated.length },
+    });
   });
 };

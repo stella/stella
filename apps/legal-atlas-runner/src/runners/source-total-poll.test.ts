@@ -9,6 +9,7 @@
  * between sweeps, never individual sleeps.
  */
 
+import { TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
@@ -20,7 +21,6 @@ import {
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
-import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 
 import {
   probeSourceTotalUnderPublisherHold,
@@ -41,6 +41,10 @@ const TIMING = {
 
 const NOW = Date.UTC(2026, 7, 11, 12, 0, 0);
 const MINIMUM_HOLD_MS = 7 * DAY_IN_MS;
+
+class LeaseClaimError extends TaggedError("ConcurrentModificationError")<{
+  message: string;
+}> {}
 
 const adapter = (
   key: SourceAdapter["key"],
@@ -186,7 +190,7 @@ describe("runSourceTotalPoll", () => {
       probeHeldTotal: async (_adapterKey, _minimumHoldMs, probe) => {
         leaseAttempts += 1;
         if (leaseAttempts === 1) {
-          throw new ConcurrentModificationError({
+          throw new LeaseClaimError({
             message: "Source lease claim failed",
           });
         }

@@ -28,12 +28,14 @@ import type {
   SourceAdapter,
   SourceTotalCount,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { publisherRefusalHoldUntil } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
-import { publisherRefusalHoldUntil } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
-import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
+import type {
+  SourceReportedTotal,
+  SourceTotalProbeLease,
+} from "@/api/handlers/case-law/ingestion/source-totals";
 import { errorTag } from "@/api/lib/errors/error-tag";
-import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 
 import { DRAIN_CHECK_SLICE_MS } from "./sk-document-drain";
 import {
@@ -81,19 +83,11 @@ export type RecordSourceTotalOptions = {
 
 type Probe = () => Promise<SourceTotalCount>;
 
-type TotalProbeLease = Pick<
-  CaseLawSourceIngestionLease,
-  "beforeRemoteEffect"
-> & {
-  config: CaseLawSourceIngestionLease["source"]["config"];
-  extendHold: (error: unknown, nowMs: number) => Promise<void>;
-};
-
 type HeldProbeOptions = {
   now: () => number;
   probe: Probe;
   withLease: (
-    work: (lease: TotalProbeLease) => Promise<SourceTotalCount | null>,
+    work: (lease: SourceTotalProbeLease) => Promise<SourceTotalCount | null>,
   ) => Promise<SourceTotalCount | null>;
 };
 
@@ -174,22 +168,26 @@ const probeSourceTotal = async ({
   probeHeldTotal,
   timeoutMs,
 }: ProbeSourceTotalOptions): Promise<SourceTotalProbeResult> => {
-  let asked = false;
-  const probe = () => {
-    asked = true;
+  const probeState = { asked: false };
+  const startProbe = () => {
+    probeState.asked = true;
     markAsked();
-    return adapter.getTotalCount(AbortSignal.timeout(timeoutMs));
+    return AbortSignal.timeout(timeoutMs);
   };
   const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
   try {
     const count =
       minimumHoldMs === undefined
-        ? await probe()
-        : await probeHeldTotal(adapter.key, minimumHoldMs, probe);
+        ? await adapter.getTotalCount(startProbe())
+        : await probeHeldTotal(
+            adapter.key,
+            minimumHoldMs,
+            async () => await adapter.getTotalCount(startProbe()),
+          );
     return count === null ? null : { type: "probed", adapter, count };
   } catch (error) {
     const tag = errorTag(error);
-    if (!asked) {
+    if (!probeState.asked) {
       return { type: "admission-failed", errorTag: tag };
     }
     return {

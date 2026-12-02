@@ -5,6 +5,7 @@ import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
 import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
+import type { SourceTotalCount } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { HealthConfig, Signal } from "@stll/db-load-gate/health";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Bytes } from "@stll/sha256/bun";
@@ -32,6 +33,10 @@ import {
 import { lockCaseLawReplaySource } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
+import {
+  type CaseLawSourceIngestionLease,
+  withCaseLawSourceIngestionLease,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { remainingCycleMs } from "@/api/lib/legal-search/cycle-deadline";
 import type { CycleDeadline } from "@/api/lib/legal-search/cycle-deadline";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -40,6 +45,7 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { pgErrorFields } from "@/api/lib/pg-error";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
+import { extendPublisherRefusalHold } from "./publisher-refusal-hold";
 import { createSourceStoredTotalAdmission } from "./source-total-admission";
 import { emitSourceStoredTotalHoldHeartbeats } from "./source-total-hold";
 
@@ -819,6 +825,50 @@ export const pollActiveSourceTotals = <T>(
     keys
       .filter((key) => !isOptInAdapterInactive(key, activation))
       .map((key) => poll(key)),
+  );
+
+export type SourceTotalProbeLease = Pick<
+  CaseLawSourceIngestionLease,
+  "beforeRemoteEffect"
+> & {
+  config: CaseLawSourceIngestionLease["source"]["config"];
+  extendHold: (error: unknown, nowMs: number) => Promise<void>;
+};
+
+type SourceTotalProbeLeaseOptions = {
+  isDraining: () => boolean;
+  minimumHoldMs: number;
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+};
+
+/** Bind the scheduled count to the same leased source configuration as ingestion. */
+export const withSourceTotalProbeLease = async (
+  {
+    isDraining,
+    minimumHoldMs,
+    scopedDb,
+    sourceId,
+  }: SourceTotalProbeLeaseOptions,
+  work: (lease: SourceTotalProbeLease) => Promise<SourceTotalCount | null>,
+): Promise<SourceTotalCount | null> =>
+  await withCaseLawSourceIngestionLease(
+    { scopedDb, sourceId },
+    async (lease) =>
+      lease.source.enabled && !isDraining()
+        ? await work({
+            config: lease.source.config,
+            beforeRemoteEffect: lease.beforeRemoteEffect,
+            extendHold: async (error, nowMs) =>
+              await extendPublisherRefusalHold({
+                error,
+                lease,
+                minimumHoldMs,
+                nowMs,
+                scopedDb,
+              }),
+          })
+        : null,
   );
 
 const sourceStoredTotalHeartbeatFailure = failureSink({

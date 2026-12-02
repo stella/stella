@@ -111,6 +111,10 @@
       "types": "./src/publisher-gates.ts",
       "import": "./src/publisher-gates.ts"
     },
+    "./publisher-refusal-hold": {
+      "types": "./src/publisher-refusal-hold.ts",
+      "import": "./src/publisher-refusal-hold.ts"
+    },
     "./publisher-request-gate-hook": {
       "types": "./src/publisher-request-gate-hook.ts",
       "import": "./src/publisher-request-gate-hook.ts"
