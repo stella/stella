@@ -30,8 +30,8 @@ import {
   ChevronRightIcon,
   ClipboardCheckIcon,
   EyeIcon,
-  EyeOffIcon,
   FlagIcon,
+  HideIcon,
   InfoIcon,
   MessageSquareIcon,
   PanelLeftIcon,
@@ -5050,7 +5050,7 @@ const ReviewQueueControls = ({
         }
       >
         {hideAccepted ? (
-          <EyeOffIcon className="size-3.5" />
+          <HideIcon className="size-3.5" />
         ) : (
           <EyeIcon className="size-3.5" />
         )}

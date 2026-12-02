@@ -19,7 +19,11 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { useObservedValue } from "@stll/ui/effects-dom";
 import { Form } from "@stll/ui/form";
-import { Building2Icon, PenIcon, Trash2Icon } from "@stll/ui/icons";
+import {
+  PenIcon,
+  SharedWithOrganizationIcon,
+  Trash2Icon,
+} from "@stll/ui/icons";
 import { Textarea } from "@stll/ui/textarea";
 import { containedHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
@@ -957,7 +961,7 @@ const CommentNote = ({
               />
             }
           >
-            <Building2Icon className="size-3" />
+            <SharedWithOrganizationIcon className="size-3" />
           </Tooltip>
         )}
         {commentWasEdited(item) && <EditedMark updatedAt={item.updatedAt} />}

@@ -11,6 +11,7 @@ import { loadMatterSearchContexts } from "@/api/handlers/search/ai";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -29,9 +30,10 @@ import {
   citedPassageNumbers,
   EMAIL_ASK_SYSTEM_PROMPT,
   EMAIL_GENERATION_TASK,
+  type EmailAskPassage,
+  type EmailCompletionDeps,
   generateEmailText,
 } from "./email-generation";
-import type { EmailAskPassage } from "./email-generation";
 import { askEmailBodySchema } from "./schema";
 
 const ASK_MAX_OUTPUT_TOKENS = 1024;
@@ -108,102 +110,106 @@ export const citedSources = (
  * through the search summary's own retrieval and the caller's access, travel
  * with the email and the answer cites them. Persists nothing.
  */
-const askEmail = createSafeRootHandler(
-  config,
-  async function* ({
-    actionSignal,
-    body,
-    getWorkspaceAccess,
-    managedAIResidency,
-    modelAdmission,
-    orgAIConfig,
-    orgAIConfigStatus,
-    promptCachingEnabled,
-    request,
-    safeDb,
-    scopedDb,
-    session,
-    user,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
-
-    const organizationId = session.activeOrganizationId;
-    // A matter is read, never written, so an archived one still answers.
-    const scope = yield* resolveChatScope({
-      admitted: "active-or-archived",
+export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      actionSignal,
+      body,
       getWorkspaceAccess,
-      workspaceId: body.workspaceId,
-    });
-    const workspaceId = scope.scope === "workspace" ? scope.workspaceId : null;
-    let passages: AskPassage[] = [];
-    if (workspaceId !== null) {
-      // The search applies the caller's token scopes: a token without matter
-      // read access finds no documents, and the answer reads the email alone.
-      const contexts = yield* Result.await(
-        loadMatterSearchContexts({
-          accessibleWorkspaceIds: [workspaceId],
-          grantedScopes: session.grantedScopes,
-          organizationId,
-          query: body.question,
-          scopedDb,
-          userId: user.id,
-          workspaceId,
-        }),
-      );
-      passages = toAskPassages(contexts, workspaceId);
-    }
+      managedAIResidency,
+      modelAdmission,
+      orgAIConfig,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+      request,
+      safeDb,
+      scopedDb,
+      session,
+      user,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
 
-    const admission = configuredModelAdmission({ modelAdmission });
-    const answer = yield* Result.await(
-      generateEmailText({
-        request: {
-          system: EMAIL_ASK_SYSTEM_PROMPT,
-          message: buildEmailAskMessage({ body, passages }),
-          maxOutputTokens: ASK_MAX_OUTPUT_TOKENS,
-          failureMessage: "Could not answer the question. Please try again.",
-        },
-        admission,
-        organizationId,
-        userId: user.id,
-        orgAIConfig,
-        managedAIResidency,
-        caching: resolveCaching({
-          promptCachingEnabled,
-          task: EMAIL_GENERATION_TASK,
-          scopeKey: null,
-        }),
-        analytics: createTanStackAIAnalyticsCallbacks({
-          dataClass: "customer",
-          usageMetering: {
-            actionType: "chat",
+      const organizationId = session.activeOrganizationId;
+      // A matter is read, never written, so an archived one still answers.
+      const scope = yield* resolveChatScope({
+        admitted: "active-or-archived",
+        getWorkspaceAccess,
+        workspaceId: body.workspaceId,
+      });
+      const workspaceId =
+        scope.scope === "workspace" ? scope.workspaceId : null;
+      let passages: AskPassage[] = [];
+      if (workspaceId !== null) {
+        // The search applies the caller's token scopes: a token without matter
+        // read access finds no documents, and the answer reads the email alone.
+        const contexts = yield* Result.await(
+          loadMatterSearchContexts({
+            accessibleWorkspaceIds: [workspaceId],
+            grantedScopes: session.grantedScopes,
             organizationId,
-            safeDb,
-            serviceTier: "standard",
+            query: body.question,
+            scopedDb,
             userId: user.id,
             workspaceId,
+          }),
+        );
+        passages = toAskPassages(contexts, workspaceId);
+      }
+
+      const admission = configuredModelAdmission({ modelAdmission });
+      const { text: answer, ranOn } = yield* Result.await(
+        generateEmailText({
+          completion: (completionDeps ?? customerCompletionDeps)(safeDb),
+          request: {
+            system: EMAIL_ASK_SYSTEM_PROMPT,
+            message: buildEmailAskMessage({ body, passages }),
+            maxOutputTokens: ASK_MAX_OUTPUT_TOKENS,
+            failureMessage: "Could not answer the question. Please try again.",
           },
-          feature: "email.ask",
-          modelTask: EMAIL_GENERATION_TASK,
+          admission,
+          organizationId,
+          userId: user.id,
           orgAIConfig,
-          modelTier: admission.modelTier,
-          properties: {
-            organization_id: organizationId,
-            passage_count: String(passages.length),
-          },
-          traceId: Bun.randomUUIDv7(),
+          managedAIResidency,
+          caching: resolveCaching({
+            promptCachingEnabled,
+            task: EMAIL_GENERATION_TASK,
+            scopeKey: null,
+          }),
+          analytics: createTanStackAIAnalyticsCallbacks({
+            dataClass: "customer",
+            usageMetering: {
+              actionType: "chat",
+              organizationId,
+              safeDb,
+              serviceTier: "standard",
+              userId: user.id,
+              workspaceId,
+            },
+            feature: "email.ask",
+            modelTask: EMAIL_GENERATION_TASK,
+            orgAIConfig,
+            modelTier: admission.modelTier,
+            properties: {
+              organization_id: organizationId,
+              passage_count: String(passages.length),
+            },
+            traceId: Bun.randomUUIDv7(),
+          }),
+          abortSignal: actionSignal ?? request.signal,
+          tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],
         }),
-        abortSignal: actionSignal ?? request.signal,
-        tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],
-      }),
-    );
+      );
 
-    return Result.ok({
-      answer,
-      sources: citedSources(answer, passages),
-    } satisfies OutlookAIAskResponse);
-  },
-);
+      return Result.ok({
+        answer,
+        sources: citedSources(answer, passages),
+        ranOn,
+      } satisfies OutlookAIAskResponse);
+    },
+  );
 
-export default askEmail;
+export default createAskEmail();

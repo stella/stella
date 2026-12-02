@@ -9,6 +9,7 @@ import deleteWorkspaceAnonymizationTerm from "@/api/handlers/workspaces/anonymiz
 import readWorkspaceAnonymizationTerms from "@/api/handlers/workspaces/anonymization-terms/list";
 import archiveWorkspace from "@/api/handlers/workspaces/archive";
 import cellRetry from "@/api/handlers/workspaces/cells/retry";
+import cellsTranslate from "@/api/handlers/workspaces/cells/translate";
 import createWorkspaceContact from "@/api/handlers/workspaces/contacts/create";
 import deleteWorkspaceContact from "@/api/handlers/workspaces/contacts/delete";
 import readWorkspaceContacts from "@/api/handlers/workspaces/contacts/list";
@@ -101,6 +102,7 @@ export const workspacesRoute = mount(
         "/workflow/start": { POST: workflowStart },
         "/workflow/target-count": { POST: workflowTargetCount },
         "/cell-retry": { POST: cellRetry },
+        "/cells/translate": { POST: cellsTranslate },
         "/justifications/query": { POST: readJustifications },
         "/bounding-boxes": { POST: generateBoundingBoxes },
         "/infosoud/courts": { GET: infosoudCourts },

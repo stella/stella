@@ -238,6 +238,7 @@
     "matterRulePreviewProtected": "As atribuições e os registros existentes são preservados",
     "matterRulePreviewRemoved": "Tempo que esta regra deixa de atribuir",
     "matterRulePreviewTitle": "Prévia para {date}",
+    "matterRuleReview": "Esta regra contém uma senha, um token de acesso ou um número de conta, de cartão ou de identificação pessoal, que o stella não registra mais, então ela não lança mais nada. Altere ou exclua a regra.",
     "matterRuleValue": "Texto a procurar",
     "matterRulesDescription": "As regras que você aceitou lançam a atividade correspondente em um caso. Elas, e o que o stella aprende com seus lançamentos confirmados, ficam neste computador.",
     "matterRulesEmpty": "Nenhuma regra ainda. Quando você confirmar a mesma janela ou pasta em um caso duas vezes, o stella sugere uma.",

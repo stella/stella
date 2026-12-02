@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "Aucune notification pour l’instant",
+    "emptyUnread": "Aucune notification non lue",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Le flux de travail <bdi>{flowName}</bdi> attend votre approbation",
@@ -830,6 +831,7 @@
           "requireConfirm": "Imposer le SSO",
           "requireConfirmBody": "Les membres ne pourront accéder à l'organisation qu'après s'être connectés via le fournisseur d'identité. Le SSO peut être imposé dès que chaque membre s'est connecté au moins une fois via SSO.",
           "requireConfirmTitle": "Imposer le SSO ?",
+          "requiredBlocked": "Membres qui ne se sont pas encore connectés via le SSO : {count}. Chacun doit se connecter une fois via le SSO avant qu’il puisse être exigé.",
           "requiredDescription": "L'accès à l'organisation nécessite une connexion via le fournisseur d'identité. Un membre dont le compte est désactivé chez le fournisseur perd l'accès à la fin de la session en cours, ou immédiatement avec la gestion automatique des membres (SCIM).",
           "requiredTitle": "SSO uniquement",
           "requirementDescription": "S'applique à tous les membres de l'organisation.",
@@ -860,11 +862,14 @@
           "certificateLoaded": "Chargé",
           "clientIdLabel": "ID client",
           "clientSecretLabel": "Secret client",
+          "connectionCheck": "Votre fournisseur d’identité doit avoir exactement ces valeurs. Elles contiennent l’ID de cette connexion, conservé par une configuration reprise depuis le lien d’un autre administrateur.",
+          "connectionIdLabel": "ID de connexion",
           "discoveryEndpointLabel": "Point de terminaison de découverte (facultatif)",
           "discoveryFailed": "Impossible de vérifier le document de découverte OpenID Connect",
           "discoverySuccess": "Document de découverte OpenID Connect vérifié",
           "discoveryVerifiedDetail": "Émetteur vérifié : {issuer}",
           "domainMissing": "Sélectionnez au moins un domaine.",
+          "domainNotVerified": "Vérifiez un domaine pour enregistrer la connexion.",
           "domainsDescription": "Les membres dont l'adresse e-mail appartient à ces domaines vérifiés se connectent via ce fournisseur.",
           "domainsLabel": "Domaines",
           "entityId": "Entity ID",
@@ -992,6 +997,7 @@
           "spValuesRail": "Copier les valeurs dans Okta",
           "spValuesTitle": "Copier les valeurs de stella dans Okta"
         },
+        "organizationLine": "Organisation : <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Choisir un fournisseur",
           "domainDescription": "La vérification prouve que votre organisation gère les adresses e-mail du domaine. Le SSO n'est disponible que pour les domaines vérifiés.",
@@ -1009,6 +1015,10 @@
         },
         "picker": {
           "back": "Retour au SSO",
+          "continueAction": "Ouvrir la configuration",
+          "continueInvalid": "Collez un lien de configuration stella ou un ID de connexion commençant par sso_.",
+          "continueLabel": "Vous reprenez une configuration qu’on vous a envoyée ? Collez son lien ou l’ID de connexion",
+          "continueWithId": "Choisissez ci-dessous le fournisseur d’identité. Sa configuration reprend avec la connexion {connection}.",
           "description": "Choisissez le service dans lequel votre organisation gère les comptes utilisateur. Pour Microsoft 365, il s'agit de Microsoft Entra ID.",
           "entraHint": "Microsoft 365, anciennement Azure Active Directory",
           "googleHint": "Comptes Google gérés par votre organisation",

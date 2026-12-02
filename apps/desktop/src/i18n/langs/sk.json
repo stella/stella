@@ -238,6 +238,7 @@
     "matterRulePreviewProtected": "Existujúce priradenia a záznamy bez zmeny",
     "matterRulePreviewRemoved": "Čas, ktorý už toto pravidlo nepriradí",
     "matterRulePreviewTitle": "Náhľad pre {date}",
+    "matterRuleReview": "Toto pravidlo obsahuje heslo, prístupový token alebo číslo účtu, karty či rodné číslo, ktoré stella už nezaznamenáva, takže už nič nezaradí. Upravte ho alebo ho odstráňte.",
     "matterRuleValue": "Hľadaný text",
     "matterRulesDescription": "Pravidlá, ktoré ste prijali, zaraďujú zodpovedajúcu aktivitu do spisu. Tie aj to, čo sa stella naučí z vašich potvrdených záznamov, zostávajú v tomto počítači.",
     "matterRulesEmpty": "Zatiaľ žiadne pravidlá. Keď rovnaké okno alebo priečinok dvakrát potvrdíte pri jednom spise, stella pravidlo ponúkne.",

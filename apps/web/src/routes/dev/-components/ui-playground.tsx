@@ -97,7 +97,7 @@ import {
   Rows2Icon,
   Rows3Icon,
   SearchIcon,
-  ShieldIcon,
+  SecurityIcon,
   Trash2Icon,
   UserIcon,
   WrapTextIcon,
@@ -1234,7 +1234,11 @@ export function UiPlayground() {
                   </FrameHeader>
                   <FramePanel>
                     <div className="grid gap-3 sm:grid-cols-3">
-                      <Metric icon={<ShieldIcon />} label="Access" value="24" />
+                      <Metric
+                        icon={<SecurityIcon />}
+                        label="Access"
+                        value="24"
+                      />
                       <Metric icon={<ClockIcon />} label="Due" value="7" />
                       <Metric icon={<MailIcon />} label="Unread" value="12" />
                     </div>

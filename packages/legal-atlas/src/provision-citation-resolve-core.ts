@@ -1,6 +1,7 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import {
   statuteGazetteAbbreviation,
   statuteGazetteEliCollection,
@@ -14,6 +15,10 @@ import {
 } from "@stll/legal-ast/statute-anchor-scheme";
 import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
 
+import {
+  PROVISION_CITATION_GRAMMARS,
+  type ProvisionCitationGrammar,
+} from "./provision-citation-grammars";
 import {
   type ActTitleSpec,
   ANCHORED_SUBDIVISION_LEVELS,
@@ -31,6 +36,7 @@ import {
   type WorkIdentifier,
 } from "./provision-citation-profile";
 import { provisionCitationProfileFor } from "./provision-citation-profiles";
+import { readCanonicalRoman, ROMAN_NUMERAL_SOURCE } from "./roman-numeral";
 
 /**
  * A run of ASCII digits the grammar matched, as a number; NaN where there is
@@ -113,6 +119,9 @@ const SUPERSCRIPT_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
  * A section designator in the shapes the profile reads. A suffix is written
  * on the number (`§ 1a`); `§ 316 a § 317` is two sections.
  */
+/** The most digits a section number the resolver reads may have. */
+const SECTION_DIGITS = 5;
+
 const sectionValueSource = (profile: JurisdictionProfile): string => {
   const shapes = new Set(profile.sectionNumberShapes);
   const book = shapes.has("book-colon")
@@ -126,7 +135,7 @@ const sectionValueSource = (profile: JurisdictionProfile): string => {
   const superscript = shapes.has("superscript")
     ? String.raw`(?:(?<superscript>[${SUPERSCRIPT_DIGITS}]{1,2})|\[(?<bracketed>\d{1,2})\]|\^(?<caret>\d{1,2}))?`
     : "";
-  return String.raw`${book}(?<number>\d{1,5})${suffix}${superscript}(?![\p{L}\p{N}])`;
+  return String.raw`${book}(?<number>\d{1,${String(SECTION_DIGITS)}})${suffix}${superscript}(?![\p{L}\p{N}])`;
 };
 
 /** What a level's value looks like in one shape. */
@@ -137,13 +146,6 @@ const SHAPE_VALUES = {
   "letters-or-digits": String.raw`${LETTER}|\d{1,3}`,
   "digits-or-words": String.raw`\d{1,2}|\p{L}+`,
 } as const satisfies Record<LevelValueShape, string>;
-
-/**
- * The Roman numerals a level may use, 1 to 399: canonical only (`iv`, never
- * `iiv`, `il` or `vx`). The pattern and `romanNumber` read the same letters.
- */
-const ROMAN_NUMERAL = String.raw`(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})`;
-const ROMAN_ONLY = new RegExp(String.raw`^(?:${ROMAN_NUMERAL})$`, "iu");
 
 /** The closers a lettered item may carry: `)` unless the profile says otherwise. */
 const letterClosers = (profile: JurisdictionProfile): readonly string[] =>
@@ -167,36 +169,19 @@ const levelValueSource = (
   level: SubdivisionLevel,
 ): string => {
   const { shape, closers = [], roman = false } = levelValueOf(profile, level);
-  const value = `(?<value>${roman ? `${ROMAN_NUMERAL}|` : ""}${SHAPE_VALUES[shape]})`;
+  const value = `(?<value>${roman ? `${ROMAN_NUMERAL_SOURCE}|` : ""}${SHAPE_VALUES[shape]})`;
   return closers.length === 0
     ? value
     : `${value}(?<closer>${closers.map((closer) => RegExp.escape(closer)).join("|")})?`;
 };
 
-const ROMAN_DIGITS: Readonly<Record<string, number>> = {
-  i: 1,
-  v: 5,
-  x: 10,
-  l: 50,
-  c: 100,
-};
-
 /**
- * A canonical Roman numeral's number (`iv` is 4), or null where it is not
- * one. The value pattern admits canonical numerals only.
+ * A printed value as the reader stores it: lower case, no leading zeros
+ * (`01` is `1`, `A` is `a`). A stored path holds only this form, so one
+ * provision has one spelling.
  */
-const romanNumber = (numeral: string): number | null => {
-  let total = 0;
-  for (const [index, digit] of numeral.split("").entries()) {
-    const value = ROMAN_DIGITS[digit];
-    const next = ROMAN_DIGITS[numeral.charAt(index + 1)] ?? 0;
-    if (value === undefined) {
-      return null;
-    }
-    total += value < next ? -value : value;
-  }
-  return total;
-};
+const plainValue = (value: string): string =>
+  value.toLowerCase().replace(/^0+(?=\d)/u, "");
 
 const normalize = (text: string) =>
   normalizeUnicode(text, "NFC").replace(SPACES, " ").trim();
@@ -757,6 +742,210 @@ const readsDesignator = (
   );
 };
 
+/** Why a profile cannot spell a path: the path is refused, never coerced. */
+export type ProvisionPathRefusal =
+  | { reason: "undeclared-book" }
+  | { reason: "undeclared-superscript" }
+  | { reason: "suffix-case" }
+  | { reason: "undeclared-paragraph" }
+  | { reason: "value-shape"; part: ProvisionPathPart }
+  | { reason: "not-canonical"; part: ProvisionPathPart }
+  | { reason: "anchor-round-trip" };
+
+/** The parts of a path a refusal can name. */
+export type ProvisionPathPart =
+  | "section"
+  | "sectionSuffix"
+  | "book"
+  | "sectionSuperscript"
+  | AnchoredSubdivisionLevel;
+
+/** A book or a superscript as the reader stores it: no leading zeros. */
+const CANONICAL_SMALL_NUMBER = /^(?:0|[1-9]\d?)$/u;
+
+/**
+ * The first part of a path not in the form the readers store it, or null:
+ * a whole section number, a one-letter suffix (lower case, or a capital
+ * after a slash), and every other value in `plainValue` form.
+ */
+const nonCanonicalPart = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): ProvisionPathPart | null => {
+  if (!Number.isSafeInteger(path.section) || path.section < 0) {
+    return "section";
+  }
+  const capital = new Set(profile.sectionNumberShapes).has("slash-capital");
+  if (
+    path.sectionSuffix !== null &&
+    !(capital ? /^[A-Z]$/u : /^[a-z]$/u).test(path.sectionSuffix)
+  ) {
+    return "sectionSuffix";
+  }
+  for (const part of ["book", "sectionSuperscript"] as const) {
+    const value = path[part];
+    if (value !== undefined && !CANONICAL_SMALL_NUMBER.test(value)) {
+      return part;
+    }
+  }
+  for (const level of ANCHORED_SUBDIVISION_LEVELS) {
+    const value = valueAt(path, level);
+    if (value !== null && value !== plainValue(value)) {
+      return level;
+    }
+  }
+  return null;
+};
+
+/** The path's designator parts the profile would not read, as a refusal. */
+const designatorRefusal = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): ProvisionPathRefusal | null => {
+  const shapes = new Set(profile.sectionNumberShapes);
+  if (path.book !== undefined && !shapes.has("book-colon")) {
+    return { reason: "undeclared-book" };
+  }
+  if (path.sectionSuperscript !== undefined && !shapes.has("superscript")) {
+    return { reason: "undeclared-superscript" };
+  }
+  return readsDesignator(profile, {
+    section: path.section,
+    suffix: path.sectionSuffix ?? undefined,
+  })
+    ? null
+    : { reason: "suffix-case" };
+};
+
+const sameValue = (left: unknown, right: unknown) =>
+  (left ?? null) === (right ?? null);
+
+/** Whether two paths name the same provision, absent and null alike. */
+const samePath = (left: ProvisionPath, right: ProvisionPath): boolean =>
+  (
+    [
+      "unit",
+      "section",
+      "sectionSuffix",
+      "book",
+      "sectionSuperscript",
+      "paragraph",
+      "subsection",
+      "letter",
+      "point",
+    ] as const
+  ).every((key) => sameValue(left[key], right[key]));
+
+/** A stored level value as the profile spells it: Roman levels store digits. */
+const storedValuePattern = (
+  profile: ReadableProfile,
+  level: AnchoredSubdivisionLevel,
+): RegExp =>
+  new RegExp(
+    String.raw`^(?:${SHAPE_VALUES[levelValueOf(profile, level).shape]})$`,
+    "u",
+  );
+
+/**
+ * The first part whose value the profile's resolver would never emit, or
+ * null: a section number past its digits, or a level value outside the
+ * level's shape in the profile.
+ */
+const outsideResolver = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): ProvisionPathPart | null => {
+  if (String(path.section).length > SECTION_DIGITS) {
+    return "section";
+  }
+  for (const level of ANCHORED_SUBDIVISION_LEVELS) {
+    const value = valueAt(path, level);
+    if (value !== null && !storedValuePattern(profile, level).test(value)) {
+      return level;
+    }
+  }
+  return null;
+};
+
+/**
+ * The extraction grammar of a jurisdiction, as any grammar: one profiled
+ * later may have none yet.
+ */
+const grammarOf = (
+  jurisdiction: CaseLawJurisdiction,
+): ProvisionCitationGrammar => PROVISION_CITATION_GRAMMARS[jurisdiction];
+
+/**
+ * Whether the extraction grammar of the profile's jurisdiction emits this
+ * path, by the grammar's own level patterns: a path it reads normalises to
+ * itself. A grammar names no book, superscript or paragraph.
+ */
+const emittedByGrammar = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): boolean => {
+  const grammar = grammarOf(profile.jurisdiction);
+  if (
+    grammar.status !== "supported" ||
+    grammar.unit !== path.unit ||
+    path.book !== undefined ||
+    path.sectionSuperscript !== undefined ||
+    path.paragraph !== undefined
+  ) {
+    return false;
+  }
+  const normalized = grammar.normalizeReference({
+    unit: path.unit,
+    section: path.section,
+    sectionSuffix: path.sectionSuffix,
+    subsection: path.subsection,
+    letter: path.letter,
+    point: path.point,
+    sentence: null,
+    openEnded: false,
+  });
+  return normalized !== null && samePath(normalized, path);
+};
+
+/**
+ * The path, where the profile can spell it, or why not: every part it
+ * names must be one the profile states, in the one form the readers store
+ * (`1`, never `01`); its values must be ones the profile's resolver or its
+ * jurisdiction's extraction grammar emits, each by its own patterns; and
+ * the path must come back unchanged from its anchor.
+ */
+export const checkProvisionPathWithProfile = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): Result<ProvisionPath, ProvisionPathRefusal> => {
+  checked(profile);
+  const designator = designatorRefusal(profile, path);
+  if (designator !== null) {
+    return Result.err(designator);
+  }
+  const nonCanonical = nonCanonicalPart(profile, path);
+  if (nonCanonical !== null) {
+    return Result.err({ reason: "not-canonical", part: nonCanonical });
+  }
+  if (
+    path.paragraph !== undefined &&
+    (optionalStatuteAnchorKindPrefix(profile.anchor, "paragraph") === null ||
+      !profile.subdivisionTerms.some(({ level }) => level === "paragraph"))
+  ) {
+    return Result.err({ reason: "undeclared-paragraph" });
+  }
+  // A path either of the profile's readers emits: the resolver, or the
+  // extraction grammar of its jurisdiction, each by its own patterns.
+  const outside = outsideResolver(profile, path);
+  if (outside !== null && !emittedByGrammar(profile, path)) {
+    return Result.err({ reason: "value-shape", part: outside });
+  }
+  const read = parseAnchor(profile, renderProvisionAnchor(profile, path));
+  return read !== null && samePath(read, path)
+    ? Result.ok(path)
+    : Result.err({ reason: "anchor-round-trip" });
+};
+
 /**
  * The provision path a publisher anchor names, read through the same scheme
  * that minted it. Only an anchor that renders back to itself is read, so
@@ -901,12 +1090,13 @@ const valueReading = (
   level: SubdivisionLevel,
 ): string | null => {
   const spec = levelValueOf(profile, level);
-  const plain = value.toLowerCase().replace(/^0+(?=\d)/u, "");
-  if (spec.roman !== true || !ROMAN_ONLY.test(value)) {
+  const plain = plainValue(value);
+  const roman = readCanonicalRoman(value);
+  if (spec.roman !== true || roman === null) {
     return plain;
   }
   if (value === value.toUpperCase() || (closer ?? "") !== "") {
-    return String(romanNumber(plain) ?? plain);
+    return String(roman);
   }
   return new RegExp(String.raw`^(?:${SHAPE_VALUES[spec.shape]})$`, "iu").test(
     value,
@@ -940,7 +1130,7 @@ const readSubdivisionPath = (
   if (slash !== null && slashValue !== undefined) {
     path = {
       ...path,
-      subsection: slashValue.toLowerCase().replace(/^0+(?=\d)/u, ""),
+      subsection: plainValue(slashValue),
     };
     cursor += slash[0].length;
   }
@@ -1038,8 +1228,13 @@ const footnoteLike = (
 const designatorParts = (
   groups: Readonly<Record<string, string | undefined>>,
 ) => {
-  const book = groups["book"];
-  const superscript = superscriptOf(groups);
+  const printedBook = groups["book"];
+  const book = printedBook === undefined ? undefined : plainValue(printedBook);
+  const printedSuperscript = superscriptOf(groups);
+  const superscript =
+    printedSuperscript === undefined
+      ? undefined
+      : plainValue(printedSuperscript);
   return {
     sectionSuffix:
       groups["capital"]?.toUpperCase() ??

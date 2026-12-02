@@ -57,7 +57,11 @@ import {
   SHAREPOINT_REFUSAL_CODE,
   type SharepointRefusalCode,
 } from "@stll/api-contract/sharepoint";
-import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
+import {
+  SSO_SETTINGS_REFUSAL_CODE,
+  SSO_SIGN_IN_REQUIRED_CODE,
+} from "@stll/api-contract/sso";
+import type { SsoSettingsRefusalCode } from "@stll/api-contract/sso";
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-contacts";
 
@@ -336,6 +340,50 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.sharepointFileTooLarge",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
+/** Why the organization's SSO settings refused a change, in plain words. */
+const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
+  [SSO_SETTINGS_REFUSAL_CODE.invalidConfig]: "errors.apiCodes.ssoInvalidConfig",
+  [SSO_SETTINGS_REFUSAL_CODE.lastProviderWhileRequired]:
+    "errors.apiCodes.ssoLastProviderWhileRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.providerRequired]:
+    "errors.apiCodes.ssoProviderRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.membersNotSignedIn]:
+    "errors.apiCodes.ssoMembersNotSignedIn",
+  [SSO_SETTINGS_REFUSAL_CODE.providerNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.domainNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.domainAlreadyExists]:
+    "errors.apiCodes.ssoDomainAlreadyExists",
+  [SSO_SETTINGS_REFUSAL_CODE.domainVerifiedElsewhere]:
+    "errors.apiCodes.ssoDomainVerifiedElsewhere",
+  [SSO_SETTINGS_REFUSAL_CODE.domainDnsFailed]:
+    "errors.apiCodes.ssoDomainDnsFailed",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcInvalidUrl]: "errors.apiCodes.ssoInvalidUrl",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcInvalidDocument]:
+    "errors.apiCodes.ssoOidcInvalidDocument",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcIssuerMismatch]:
+    "errors.apiCodes.ssoOidcIssuerMismatch",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcUnsupportedIssuer]:
+    "errors.apiCodes.ssoOidcUnsupportedIssuer",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcFetchFailed]:
+    "errors.apiCodes.ssoProviderUnreachable",
+  [SSO_SETTINGS_REFUSAL_CODE.samlMetadataInvalidUrl]:
+    "errors.apiCodes.ssoInvalidUrl",
+  [SSO_SETTINGS_REFUSAL_CODE.samlMetadataInvalidDocument]:
+    "errors.apiCodes.ssoSamlMetadataInvalidDocument",
+  [SSO_SETTINGS_REFUSAL_CODE.samlMetadataFetchFailed]:
+    "errors.apiCodes.ssoProviderUnreachable",
+  [SSO_SETTINGS_REFUSAL_CODE.pendingNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.seatLimitReached]:
+    "errors.apiCodes.ssoSeatLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.alreadyReviewed]:
+    "errors.apiCodes.ssoAlreadyReviewed",
+  [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.scimTokenLimitReached]:
+    "errors.apiCodes.scimTokenLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.scimOperationFailed]:
+    "errors.apiCodes.scimOperationFailed",
+} as const satisfies Record<SsoSettingsRefusalCode, TranslationKey>;
+
 const CODE_ERROR_KEYS = {
   [TIME_ENTRY_RATE_REQUIRED_CODE]: "billing.rates.effectiveRateRequired",
   [IDEMPOTENCY_IN_PROGRESS_CODE]: "errors.apiCodes.idempotencyInProgress",
@@ -346,6 +394,7 @@ const CODE_ERROR_KEYS = {
   ...MODEL_RUN_CAP_ERROR_KEYS,
   ...INVOICE_ISSUE_ERROR_KEYS,
   ...SHAREPOINT_REFUSAL_ERROR_KEYS,
+  ...SSO_SETTINGS_REFUSAL_ERROR_KEYS,
   [FILE_PROPERTY_TYPE_IMMUTABLE_CODE]:
     "errors.apiCodes.filePropertyTypeImmutable",
   [MATTER_CONTACT_CAPACITY_CODE.reached]:

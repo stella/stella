@@ -213,6 +213,20 @@ pub struct ActivitySegment {
   pub end: DateTime<Utc>,
 }
 
+impl ActivitySegment {
+  /// Whether `next` is the same stretch going on: the same app, details,
+  /// matter and call, starting where this one ends.
+  pub(crate) fn continues_into(&self, next: &Self) -> bool {
+    self.app_identifier == next.app_identifier
+      && self.window_title == next.window_title
+      && self.document == next.document
+      && self.browser_host == next.browser_host
+      && self.matter_id == next.matter_id
+      && self.call == next.call
+      && self.end == next.start
+  }
+}
+
 macro_rules! define_gap_kinds {
   (
     $(#[$display_meta:meta])* $display:ident { $($(#[$dv_meta:meta])* $dv:ident),+ $(,)? }
@@ -1222,18 +1236,20 @@ fn push_merged(segments: &mut Vec<ActivitySegment>, mut segment: ActivitySegment
     return;
   }
   if let Some(last) = segments.last_mut()
-    && last.app_identifier == segment.app_identifier
-    && last.window_title == segment.window_title
-    && last.document == segment.document
-    && last.browser_host == segment.browser_host
-    && last.matter_id == segment.matter_id
-    && last.call == segment.call
-    && last.end == segment.start
+    && last.continues_into(&segment)
   {
     last.end = segment.end;
     return;
   }
   segments.push(segment);
+}
+
+/// Scrubs what the store kept before the current detectors. History that
+/// cannot be read now is scrubbed when it is read, or by a later sweep.
+fn scrub_history(store: &ActivityStore) {
+  if store.scrub_history().is_err() {
+    tracing::warn!("activity history could not be scrubbed");
+  }
 }
 
 struct UnreadableRecoveryOptions {
@@ -1329,7 +1345,10 @@ impl ActivityManager {
           })
           .and_then(|_| store.recorded_until(earliest))
         {
-          Ok(floor) => (ActivityPersistence::Encrypted(store), settings, floor),
+          Ok(floor) => {
+            scrub_history(&store);
+            (ActivityPersistence::Encrypted(store), settings, floor)
+          }
           Err(error) => {
             tracing::warn!("activity recording boundary could not be loaded");
             (
@@ -2582,7 +2601,11 @@ impl ActivityManager {
     }
     let earliest = self.earliest_date(local_date(now));
     let deleted = match &self.persistence {
-      ActivityPersistence::Encrypted(store) => store.delete_days_before(earliest)?,
+      ActivityPersistence::Encrypted(store) => {
+        let deleted = store.delete_days_before(earliest)?;
+        scrub_history(store);
+        deleted
+      }
       _ => 0,
     };
     let Ok(pending_dates) = self.pending_dates() else {
@@ -4130,6 +4153,19 @@ fn capture_permitted(app: &AppHandle, manager: &ActivityManager) -> bool {
     .is_some_and(|binding| manager.require_account_binding(&binding).is_ok())
 }
 
+/// The detector counts polls to confirm a call. A switch sample reuses
+/// what the last poll settled on.
+fn call_for_trigger(
+  calls: &mut CallDetector,
+  trigger: SampleTrigger,
+  poll: impl FnOnce(&mut CallDetector) -> Option<Call>,
+) -> Option<Call> {
+  match trigger {
+    SampleTrigger::Poll => poll(calls),
+    SampleTrigger::AppSwitch => calls.current(),
+  }
+}
+
 fn reconcile_timed_pause(app: &AppHandle, state: &ActivityAppState) {
   let Some(gates) = app.try_state::<FeatureGates>() else {
     return;
@@ -4232,13 +4268,8 @@ fn sample(
     calls.reset();
     None
   } else {
-    // The detector counts polls to confirm a call; a switch sample reuses
-    // what the last poll settled on.
-    match trigger {
-      SampleTrigger::Poll => calls.sample(),
-      SampleTrigger::AppSwitch => calls.current(),
-    }
-    .filter(|call| !is_excluded(&settings.excluded_apps, &call.identifier))
+    call_for_trigger(calls, trigger, CallDetector::sample)
+      .filter(|call| !is_excluded(&settings.excluded_apps, &call.identifier))
   };
   // Time on a call is never idle.
   let (idle, observation) = match call {
@@ -4442,6 +4473,9 @@ pub(crate) fn start(
 }
 
 #[cfg(test)]
+mod call_replay;
+
+#[cfg(test)]
 #[allow(
   clippy::disallowed_methods,
   reason = "tests construct local file fixtures"
@@ -4449,14 +4483,14 @@ pub(crate) fn start(
 mod tests {
   use super::*;
 
-  fn at(seconds: i64) -> DateTime<Utc> {
+  pub(super) fn at(seconds: i64) -> DateTime<Utc> {
     // Local noon keeps every test segment inside one local day.
     local_midnight(NaiveDate::from_ymd_opt(2026, 3, 10).unwrap())
       + chrono::Duration::hours(12)
       + chrono::Duration::seconds(seconds)
   }
 
-  fn active(identifier: &str) -> Observation {
+  pub(super) fn active(identifier: &str) -> Observation {
     Observation::Active {
       identifier: identifier.to_string(),
       name: identifier.to_uppercase(),
@@ -4482,7 +4516,7 @@ mod tests {
     }
   }
 
-  fn recording_manager() -> ActivityManager {
+  pub(super) fn recording_manager() -> ActivityManager {
     let mut manager = ActivityManager::new();
     manager.install(
       ActivityPersistence::MemoryOnly,
@@ -8914,7 +8948,7 @@ mod tests {
     );
   }
 
-  fn call(identifier: &str, window_title: Option<&str>) -> Observation {
+  pub(super) fn call(identifier: &str, window_title: Option<&str>) -> Observation {
     Observation::Call {
       identifier: identifier.to_string(),
       name: identifier.to_uppercase(),

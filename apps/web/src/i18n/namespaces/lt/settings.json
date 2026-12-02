@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "Pranešimų kol kas nėra",
+    "emptyUnread": "Neskaitytų pranešimų nėra",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Darbo eiga <bdi>{flowName}</bdi> laukia jūsų patvirtinimo",
@@ -830,6 +831,7 @@
           "requireConfirm": "Reikalauti SSO",
           "requireConfirmBody": "Nariai galės pasiekti organizaciją tik prisijungę per tapatybės teikėją. SSO galima reikalauti, kai kiekvienas narys bent kartą prisijungė per SSO.",
           "requireConfirmTitle": "Reikalauti SSO?",
+          "requiredBlocked": "Nariai, dar neprisijungę per SSO: {count}. Kad SSO būtų galima reikalauti, kiekvienas turi bent kartą per jį prisijungti.",
           "requiredDescription": "Norint pasiekti organizaciją, būtina prisijungti per tapatybės teikėją. Teikėjui išjungus nario paskyrą, prieiga baigiasi pasibaigus dabartinei sesijai, o naudojant automatinį narių valdymą (SCIM) iškart.",
           "requiredTitle": "Tik SSO",
           "requirementDescription": "Taikoma visiems organizacijos nariams.",
@@ -860,11 +862,14 @@
           "certificateLoaded": "Įkeltas",
           "clientIdLabel": "Kliento ID",
           "clientSecretLabel": "Kliento slaptasis raktas",
+          "connectionCheck": "Jūsų tapatybės teikėjas turi turėti būtent šias reikšmes. Jose yra šio ryšio ID, kurį išlaiko iš kito administratoriaus nuorodos tęsiama sąranka.",
+          "connectionIdLabel": "Ryšio ID",
           "discoveryEndpointLabel": "Discovery adresas (neprivaloma)",
           "discoveryFailed": "Nepavyko patvirtinti OpenID Connect discovery dokumento",
           "discoverySuccess": "OpenID Connect discovery dokumentas patvirtintas",
           "discoveryVerifiedDetail": "Patvirtintas išdavėjas: {issuer}",
           "domainMissing": "Pasirinkite bent vieną domeną.",
+          "domainNotVerified": "Patvirtinkite domeną, kad išsaugotumėte ryšį.",
           "domainsDescription": "Nariai, kurių el. pašto adresas priklauso šiems patvirtintiems domenams, prisijungia per šį teikėją.",
           "domainsLabel": "Domenai",
           "entityId": "Entity ID",
@@ -992,6 +997,7 @@
           "spValuesRail": "Reikšmių kopijavimas į Okta",
           "spValuesTitle": "Nukopijuokite programos stella reikšmes į Okta"
         },
+        "organizationLine": "Organizacija: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Pasirinkti teikėją",
           "domainDescription": "Patvirtinimas įrodo, kad jūsų organizacija valdo domeno el. pašto adresus. SSO galima naudoti tik patvirtintiems domenams.",
@@ -1009,6 +1015,10 @@
         },
         "picker": {
           "back": "Atgal į SSO",
+          "continueAction": "Atidaryti sąranką",
+          "continueInvalid": "Įklijuokite sąrankos nuorodą iš programos stella arba ryšio ID, prasidedantį sso_.",
+          "continueLabel": "Tęsiate jums atsiųstą sąranką? Įklijuokite jos nuorodą arba ryšio ID",
+          "continueWithId": "Žemiau pasirinkite tapatybės teikėją. Jo sąranka tęsis su ryšiu {connection}.",
           "description": "Pasirinkite paslaugą, kurioje jūsų organizacija valdo naudotojų paskyras. Naudojant Microsoft 365, tai yra Microsoft Entra ID.",
           "entraHint": "Microsoft 365, anksčiau Azure Active Directory",
           "googleHint": "Jūsų organizacijos valdomos Google paskyros",

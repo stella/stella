@@ -988,6 +988,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/workspaces/:workspaceId/bilingual-translations/runs": "crud",
   "POST /v1/workspaces/:workspaceId/bounding-boxes": "crud",
   "POST /v1/workspaces/:workspaceId/cell-retry": "crud",
+  "POST /v1/workspaces/:workspaceId/cells/translate": "ai",
   "POST /v1/workspaces/:workspaceId/correspondence/address": "crud",
   "POST /v1/workspaces/:workspaceId/document-reviews/parties": "crud",
   "POST /v1/workspaces/:workspaceId/document-reviews/positions": "crud",

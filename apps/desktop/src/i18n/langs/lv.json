@@ -238,6 +238,7 @@
     "matterRulePreviewProtected": "Esošie piešķīrumi un laika ieraksti paliek nemainīgi",
     "matterRulePreviewRemoved": "Laiks, kuru šis noteikums vairs nepiešķir",
     "matterRulePreviewTitle": "Priekšskatījums par {date}",
+    "matterRuleReview": "Šis noteikums satur paroli, piekļuves pilnvaru, konta vai kartes numuru vai personas kodu, ko stella vairs neieraksta, tāpēc tas vairs neko nepiesaista. Mainiet vai dzēsiet to.",
     "matterRuleValue": "Meklējamais teksts",
     "matterRulesDescription": "Jūsu pieņemtie noteikumi piesaista atbilstošo aktivitāti lietai. Tie un tas, ko stella apgūst no jūsu apstiprinātajiem ierakstiem, paliek šajā datorā.",
     "matterRulesEmpty": "Noteikumu vēl nav. Kad to pašu logu vai mapi divreiz apstiprināsiet vienai lietai, stella piedāvās noteikumu.",

@@ -1,5 +1,17 @@
 # @stll/ui
 
+## 0.99.0
+
+### Minor Changes
+
+- [#9958](https://github.com/stella/stella/pull/9958) [`f22e2ae`](https://github.com/stella/stella/commit/f22e2aed49bd883e1bad88a7b9e90cbfffcc1529) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Share toolbar chip styling across filter, select and sort controls. Keep the add-view control next to the last visible view tab while reserving space for it when the strip overflows.
+
+- [#9962](https://github.com/stella/stella/pull/9962) [`01c7b7d`](https://github.com/stella/stella/commit/01c7b7d9fdb8662d5171e682b90c535c9d3f4c68) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show matters as accessible letter tiles on web and native. Pass the matter name alongside its ID and colour when rendering a specific matter with `MatterIcon`.
+
+### Patch Changes
+
+- [#9991](https://github.com/stella/stella/pull/9991) [`6119d04`](https://github.com/stella/stella/commit/6119d043a07862e068e3dc10d90b07a25c4aabbb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let a text field's typing surface stretch across its control instead of taking a percentage height, so the text stays centred when the control grows to its coarse-pointer height. A `size="sm"` `SearchField` keeps its compact height on narrow screens, so it sits in a toolbar row beside `xs` buttons; the default size still grows to 44px there.
+
 ## 0.98.0
 
 ### Minor Changes

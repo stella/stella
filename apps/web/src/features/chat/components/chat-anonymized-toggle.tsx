@@ -3,7 +3,7 @@ import type { ComponentProps } from "react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { ShieldCheckIcon, ShieldIcon } from "@stll/ui/icons";
+import { AnonymizationIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 /**
@@ -28,7 +28,6 @@ export const ChatAnonymizedToggle = ({
   ...props
 }: ChatAnonymizedToggleProps) => {
   const t = useTranslations();
-  const Icon = enabled ? ShieldCheckIcon : ShieldIcon;
 
   return (
     <Button
@@ -54,7 +53,7 @@ export const ChatAnonymizedToggle = ({
       }
       variant={enabled ? "secondary" : "ghost"}
     >
-      <Icon
+      <AnonymizationIcon
         className={cn(
           size === "icon-xs" ? "size-3.5" : "size-4",
           enabled && "text-info",

@@ -238,6 +238,7 @@
     "matterRulePreviewProtected": "Las asignaciones y los registros existentes se mantienen",
     "matterRulePreviewRemoved": "Tiempo que esta regla deja de asignar",
     "matterRulePreviewTitle": "Vista previa del {date}",
+    "matterRuleReview": "Esta regla contiene una contraseña, un token de acceso o un número de cuenta, de tarjeta o de identificación personal, que stella ya no registra, por lo que ya no asigna nada. Modifíquela o elimínela.",
     "matterRuleValue": "Texto que buscar",
     "matterRulesDescription": "Las reglas que aceptó asignan la actividad correspondiente a un asunto. Ellas, y lo que stella aprende de sus registros confirmados, permanecen en este equipo.",
     "matterRulesEmpty": "Aún no hay reglas. Cuando confirme dos veces la misma ventana o carpeta en un asunto, stella le propondrá una.",

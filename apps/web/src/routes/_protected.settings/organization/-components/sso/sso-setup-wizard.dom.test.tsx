@@ -61,6 +61,7 @@ const settingsWith = (
   provisioningMode: "invite_only",
   seatLimit: null,
   activeSeatCount: 1,
+  membersWithoutSsoCount: 0,
   providers,
   domains: [],
   pendingMembers: [],
@@ -98,6 +99,7 @@ const mount = async ({
         connectionId={connectionId}
         kind="entra"
         onChanged={async () => {}}
+        organizationName="Northwind Legal"
         requestedStep={step}
         settings={settings}
       />
@@ -165,4 +167,70 @@ test("a saved connection shows what was saved and how new people join", async ()
     screen.getByRole("combobox", { name: copy.active.firstSignIn }),
   ).toBeDefined();
   expect(screen.getByRole("button", { name: copy.wizard.next })).toBeDefined();
+});
+
+test("every step names the organization the connection is saved into", async () => {
+  await mount({
+    connectionId: "sso_saml_draft",
+    settings: settingsWith([]),
+    step: 1,
+  });
+
+  const name = await screen.findByText("Northwind Legal", {
+    selector: "strong",
+  });
+  expect(name.closest("p")?.textContent).toBe(
+    t.markup("settings.organization.sso.organizationLine", {
+      organization: "Northwind Legal",
+      b: (chunks: string) => chunks,
+    }),
+  );
+});
+
+test("with no verified domain, the guide offers verifying one in place and its save says why it waits", async () => {
+  await mount({
+    connectionId: "sso_saml_draft",
+    settings: settingsWith([]),
+    step: CONNECT_STEP,
+  });
+
+  const copy = messages.settings.organization.sso;
+  await screen.findByText(copy.overview.domainTitle);
+  expect(screen.getByText(copy.overview.domainDescription)).toBeDefined();
+  expect(
+    screen.getByRole("textbox", { name: copy.domains.inputLabel }),
+  ).toBeDefined();
+  // The first unmet condition is written beside Save, not only in its tooltip.
+  expect(
+    screen
+      .getAllByText(copy.connect.metadataMissing)
+      .filter((node) => node.tagName === "P" && !node.hidden),
+  ).toHaveLength(1);
+  const save = screen.getByRole("button", {
+    name: copy.wizard.saveAndContinue,
+  });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  // The metadata alternatives sit together in one row under the field.
+  const upload = screen.getByRole("button", {
+    name: copy.connect.uploadXmlInstead,
+  });
+  const manual = screen.getByRole("button", { name: copy.connect.manual });
+  expect(upload.parentElement).toBe(manual.parentElement);
+});
+
+test("the save step shows the connection id it saves under, before saving", async () => {
+  await mount({
+    connectionId: "sso_saml_agreed01",
+    settings: settingsWith([]),
+    step: CONNECT_STEP,
+  });
+
+  const copy = messages.settings.organization.sso.connect;
+  await screen.findByText(copy.connectionCheck);
+  expect(screen.getByText(copy.connectionIdLabel)).toBeDefined();
+  expect(screen.getByText("sso_saml_agreed01")).toBeDefined();
+  // The identity provider's Reply URL is built from that same id.
+  expect(
+    screen.getAllByText(/sso_saml_agreed01/u, { selector: "code" }).length,
+  ).toBeGreaterThan(1);
 });

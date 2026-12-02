@@ -38,7 +38,7 @@ import {
   ChevronRightIcon as ChevronRight,
   DownloadIcon as Download,
   ExternalLinkIcon,
-  EyeOffIcon as EyeOff,
+  HideIcon,
   RotateCcwIcon as RotateCcw,
   Trash2Icon as Trash2,
 } from "@stll/ui/icons";
@@ -1194,7 +1194,10 @@ export const AnonymizationFacet = ({
                                 </MenuPopup>
                               }
                             >
-                              <EyeOff aria-hidden="true" className="size-3.5" />
+                              <HideIcon
+                                aria-hidden="true"
+                                className="size-3.5"
+                              />
                             </SplitButton>
                           )}
                         </div>

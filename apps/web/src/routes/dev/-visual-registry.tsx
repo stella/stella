@@ -31,6 +31,13 @@ const visualLoaders = {
       return { default: McpReconnectPlayground };
     },
   },
+  "notification-panel": {
+    load: async () => {
+      const { NotificationPanelPlayground } =
+        await import("./-components/notification-panel-playground");
+      return { default: NotificationPanelPlayground };
+    },
+  },
   "task-metadata": {
     load: async () => {
       const { TaskMetadataPlayground } =

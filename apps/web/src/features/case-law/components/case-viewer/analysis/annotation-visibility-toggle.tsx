@@ -5,7 +5,7 @@ import type {
   ReaderAnnotationVisibility,
 } from "@stll/api-contract/legal-reader-annotations";
 import { Button } from "@stll/ui/button";
-import { Building2Icon, LockIcon } from "@stll/ui/icons";
+import { LockIcon, SharedWithOrganizationIcon } from "@stll/ui/icons";
 
 /**
  * Who a shared mark reaches: on public law, the reader's organization; on a
@@ -54,7 +54,7 @@ export const AnnotationVisibilityToggle = ({
       {/* A glyph in the note's margin: muted, a full 44px target. */}
       <span className="text-muted-foreground group-hover/plain:text-foreground flex min-h-11 min-w-11 items-center gap-1 rounded-sm p-1">
         {shared ? (
-          <Building2Icon className="size-3.5" />
+          <SharedWithOrganizationIcon className="size-3.5" />
         ) : (
           <LockIcon className="size-3.5" />
         )}

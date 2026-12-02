@@ -4520,6 +4520,12 @@
       }
     },
     {
+      "id": "POST /v1/workspaces/:workspaceId/cells/translate",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/workspaces/:workspaceId/correspondence/address",
       "reason": {
         "type": "awaits-write-harness"

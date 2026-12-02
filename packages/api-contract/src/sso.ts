@@ -12,6 +12,44 @@ import { displayNameSchema } from "./display-name";
 export const SSO_SIGN_IN_REQUIRED_CODE = "sso_sign_in_required";
 
 /** Supported SSO protocols. */
+/**
+ * Every refusal the organization's SSO settings answer with. Each one names
+ * its own case, so the page can say what happened and what to do next.
+ */
+export const SSO_SETTINGS_REFUSAL_CODE = {
+  /** The submitted provider settings are not valid. */
+  invalidConfig: "invalid_config",
+  /** Removing the last provider while the organization requires SSO. */
+  lastProviderWhileRequired: "last_provider_while_required",
+  /** Requiring SSO before any identity provider is connected. */
+  providerRequired: "sso_provider_required",
+  /** Requiring SSO while some member has never signed in through it. */
+  membersNotSignedIn: "sso_members_not_signed_in",
+  providerNotFound: "provider_not_found",
+  domainNotFound: "domain_not_found",
+  domainAlreadyExists: "domain_already_exists",
+  /** Another organization has verified the domain. */
+  domainVerifiedElsewhere: "domain_verified_elsewhere",
+  domainDnsFailed: "sso_domain_dns_failed",
+  oidcInvalidUrl: "sso_oidc_invalid_url",
+  oidcInvalidDocument: "sso_oidc_invalid_document",
+  oidcIssuerMismatch: "sso_oidc_issuer_mismatch",
+  oidcUnsupportedIssuer: "sso_oidc_unsupported_issuer",
+  oidcFetchFailed: "sso_oidc_fetch_failed",
+  samlMetadataInvalidUrl: "sso_saml_metadata_invalid_url",
+  samlMetadataInvalidDocument: "sso_saml_metadata_invalid_document",
+  samlMetadataFetchFailed: "sso_saml_metadata_fetch_failed",
+  pendingNotFound: "pending_not_found",
+  seatLimitReached: "seat_limit_reached",
+  /** Another administrator already approved or declined the request. */
+  alreadyReviewed: "already_reviewed",
+  scimTokenNotFound: "scim_token_not_found",
+  scimTokenLimitReached: "scim_token_limit_reached",
+  scimOperationFailed: "scim_operation_failed",
+} as const;
+export type SsoSettingsRefusalCode =
+  (typeof SSO_SETTINGS_REFUSAL_CODE)[keyof typeof SSO_SETTINGS_REFUSAL_CODE];
+
 export const SSO_PROTOCOLS = ["oidc", "saml"] as const;
 export type SsoProtocol = (typeof SSO_PROTOCOLS)[number];
 
@@ -407,6 +445,8 @@ export const organizationSsoSettingsResponseSchema = v.object({
   provisioningMode: v.picklist(ORGANIZATION_SSO_PROVISIONING_MODES),
   seatLimit: v.nullable(v.number()),
   activeSeatCount: v.number(),
+  /** Members with no account bound to the organization's providers yet. */
+  membersWithoutSsoCount: v.number(),
   providers: v.array(organizationSsoProviderSummarySchema),
   domains: v.array(organizationSsoDomainSummarySchema),
   pendingMembers: v.array(organizationSsoPendingMemberSummarySchema),

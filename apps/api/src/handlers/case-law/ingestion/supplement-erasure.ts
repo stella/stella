@@ -22,7 +22,7 @@ import { panic, Result } from "better-result";
  * again under the docket's supplement lock once the row is tombstoned, which
  * finds a judgment that composed the row while the redaction ran.
  */
-import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 
 import type {
   SourceAdapter,
@@ -51,9 +51,9 @@ import { rebuildStoredJudgment } from "@/api/handlers/case-law/ingestion/pipelin
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { runWithReplayLease } from "@/api/handlers/case-law/ingestion/replay";
 import {
-  DOCUMENT_SUPPLEMENTS_METADATA_KEY,
-  lockSupplementTarget,
-} from "@/api/handlers/case-law/ingestion/supplement-composition";
+  discoverDecisionSupplementHolders,
+  type SupplementHolder,
+} from "@/api/handlers/case-law/ingestion/supplement-holder-discovery";
 import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -98,69 +98,17 @@ type RedactWithSupplementHoldersOptions = {
   withdrawDocument?: typeof withdrawCaseLawDecisionDocument;
 };
 
-type SupplementHolder = {
-  id: SafeId<"caseLawDecision">;
-  sourceId: SafeId<"caseLawSource">;
-};
-
 /** Holder work follows the same canonical group the erasure owner fenced. */
 const discoverClaimHolders = async (claim: CaseLawRedactionClaim) => {
-  /** Live judgments whose composed document still holds the given row. */
-  const selectHolders = async (
-    decisionId: SafeId<"caseLawDecision">,
-  ): Promise<SupplementHolder[]> =>
-    await claim.scopedDb(async (tx) => {
-      const erased = (
-        await tx
-          .select({
-            sourceId: caseLawDecisions.sourceId,
-            sourceDocumentId: caseLawDecisions.sourceDocumentId,
-            caseNumber: caseLawDecisions.caseNumber,
-            court: caseLawDecisions.court,
-            language: caseLawDecisions.language,
-          })
-          .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.id, decisionId))
-          .limit(1)
-      ).at(0);
-      if (erased === undefined) {
-        return [];
-      }
-      if (erased.sourceDocumentId === null) {
-        return [];
-      }
-      // The accepted claim has tombstoned the source. Drain preceding writes
-      // under the docket fence before any holder or source erasure is completed.
-      await lockSupplementTarget(tx, {
-        sourceId: erased.sourceId,
-        court: erased.court,
-        caseNumber: erased.caseNumber,
-        language: erased.language,
-      });
-      const composed = JSON.stringify([
-        { sourceDocumentId: erased.sourceDocumentId },
-      ]);
-      return await tx
-        .select({
-          id: caseLawDecisions.id,
-          sourceId: caseLawDecisions.sourceId,
-        })
-        .from(caseLawDecisions)
-        .where(
-          and(
-            eq(caseLawDecisions.sourceId, erased.sourceId),
-            eq(caseLawDecisions.caseNumber, erased.caseNumber),
-            ne(caseLawDecisions.id, decisionId),
-            isNull(caseLawDecisions.redactedAt),
-            sql`${caseLawDecisions.metadata} -> ${DOCUMENT_SUPPLEMENTS_METADATA_KEY} @> ${composed}::text::jsonb`,
-          ),
-        );
-    });
-
   const groups = await mapWithConcurrency({
     items: claim.decisionIds,
     limit: 1,
-    operation: async (id) => await selectHolders(id),
+    operation: async (id) =>
+      await discoverDecisionSupplementHolders({
+        decisionId: id,
+        scopedDb: claim.scopedDb,
+        consistency: "docket-fenced",
+      }),
   });
   const holders = new Map<SafeId<"caseLawDecision">, SupplementHolder>();
   for (const holder of groups.flat()) {

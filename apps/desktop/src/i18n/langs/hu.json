@@ -238,6 +238,7 @@
     "matterRulePreviewProtected": "A meglévő hozzárendelések és időbejegyzések változatlanok",
     "matterRulePreviewRemoved": "A szabály által már nem hozzárendelt idő",
     "matterRulePreviewTitle": "Előnézet erre a napra: {date}",
+    "matterRuleReview": "Ez a szabály jelszót, hozzáférési tokent, illetve bankszámla-, kártya- vagy személyi azonosító számot tartalmaz, amelyet a stella már nem rögzít, ezért már semmit sem sorol ügyhöz. Módosítsa vagy törölje.",
     "matterRuleValue": "Keresett szöveg",
     "matterRulesDescription": "Az elfogadott szabályok a megfelelő tevékenységet egy ügyhöz sorolják. Ezek, és amit a stella a megerősített bejegyzéseiből tanul, ezen a számítógépen maradnak.",
     "matterRulesEmpty": "Még nincs szabály. Ha ugyanazt az ablakot vagy mappát kétszer megerősíti egy ügyhöz, a stella felajánl egyet.",

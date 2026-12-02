@@ -18,7 +18,7 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import {
-  Building2Icon,
+  BusinessRegistryIcon,
   ChevronDownIcon,
   CircleAlertIcon,
   PlusIcon,
@@ -630,7 +630,7 @@ export const RegistrySearch = ({
             }
             aria-label={t("registrySelect")}
           >
-            <Building2Icon aria-hidden="true" className="size-4" />
+            <BusinessRegistryIcon aria-hidden="true" className="size-4" />
             <TruncatedText hint={false}>
               {connected
                 ? (connection.registries.find(({ id }) => id === registryId)

@@ -1,5 +1,16 @@
 # @stll/workspace-ui
 
+## 0.26.0
+
+### Minor Changes
+
+- [#9958](https://github.com/stella/stella/pull/9958) [`f22e2ae`](https://github.com/stella/stella/commit/f22e2aed49bd883e1bad88a7b9e90cbfffcc1529) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Share toolbar chip styling across filter, select and sort controls. Keep the add-view control next to the last visible view tab while reserving space for it when the strip overflows.
+
+### Patch Changes
+
+- Updated dependencies [[`f22e2ae`](https://github.com/stella/stella/commit/f22e2aed49bd883e1bad88a7b9e90cbfffcc1529), [`6119d04`](https://github.com/stella/stella/commit/6119d043a07862e068e3dc10d90b07a25c4aabbb), [`01c7b7d`](https://github.com/stella/stella/commit/01c7b7d9fdb8662d5171e682b90c535c9d3f4c68)]:
+  - @stll/ui@0.99.0
+
 ## 0.25.1
 
 ### Patch Changes

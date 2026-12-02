@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "No notifications yet",
+    "emptyUnread": "No unread notifications",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> is waiting for your approval",
@@ -830,6 +831,7 @@
           "requireConfirm": "Require SSO",
           "requireConfirmBody": "Members will be able to access the organization only after signing in through the identity provider. SSO can be required once every member has signed in through SSO at least once.",
           "requireConfirmTitle": "Require SSO?",
+          "requiredBlocked": "Members who have not signed in through SSO yet: {count}. Everyone must sign in through SSO once before it can be required.",
           "requiredDescription": "Access to the organization requires signing in through the identity provider. A member whose account is deactivated at the provider loses access when the current session ends, or at once with SCIM provisioning.",
           "requiredTitle": "SSO only",
           "requirementDescription": "Applies to every member of the organization.",
@@ -860,11 +862,14 @@
           "certificateLoaded": "Loaded",
           "clientIdLabel": "Client ID",
           "clientSecretLabel": "Client secret",
+          "connectionCheck": "Your identity provider must have exactly these values. They contain this connection’s ID, which a setup continued from another administrator’s link keeps.",
+          "connectionIdLabel": "Connection ID",
           "discoveryEndpointLabel": "Discovery endpoint (optional)",
           "discoveryFailed": "Could not verify the OpenID Connect discovery document",
           "discoverySuccess": "OpenID Connect discovery document verified",
           "discoveryVerifiedDetail": "Verified issuer: {issuer}",
           "domainMissing": "Select at least one domain.",
+          "domainNotVerified": "Verify a domain to save the connection.",
           "domainsDescription": "Members with an email address on these verified domains sign in through this provider.",
           "domainsLabel": "Domains",
           "entityId": "Entity ID",
@@ -992,6 +997,7 @@
           "spValuesRail": "Copy values into Okta",
           "spValuesTitle": "Copy the stella values into Okta"
         },
+        "organizationLine": "Organization: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Choose provider",
           "domainDescription": "Verification proves that your organization manages the email addresses in the domain. SSO can be used only for verified domains.",
@@ -1009,6 +1015,10 @@
         },
         "picker": {
           "back": "Back to SSO",
+          "continueAction": "Open setup",
+          "continueInvalid": "Paste a setup link from stella or a connection ID that starts with sso_.",
+          "continueLabel": "Continuing a setup you were sent? Paste its link or connection ID",
+          "continueWithId": "Choose the identity provider below. Its setup continues with connection {connection}.",
           "description": "Choose the service in which your organization manages user accounts. For Microsoft 365, this is Microsoft Entra ID.",
           "entraHint": "Microsoft 365, formerly Azure Active Directory",
           "googleHint": "Google accounts managed by your organization",

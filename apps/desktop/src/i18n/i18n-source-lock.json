@@ -223,6 +223,7 @@
   "activity.matterRulePreviewProtected": "Existing assignments and entries left untouched",
   "activity.matterRulePreviewRemoved": "No longer assigned by this rule",
   "activity.matterRulePreviewTitle": "Preview for {date}",
+  "activity.matterRuleReview": "This rule contains a password, access token, or an account, card or personal ID number, which stella no longer records, so it no longer files anything. Change or delete it.",
   "activity.matterRuleValue": "Text to match",
   "activity.matterRulesDescription": "Rules you accepted file matching activity under a matter. They, and what stella learns from your confirmed entries, stay on this computer.",
   "activity.matterRulesEmpty": "No rules yet. After you confirm the same window or folder under one matter twice, stella offers one.",

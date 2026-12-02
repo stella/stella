@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "Noch keine Benachrichtigungen",
+    "emptyUnread": "Keine ungelesenen Benachrichtigungen",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> wartet auf Ihre Freigabe",
@@ -830,6 +831,7 @@
           "requireConfirm": "SSO erzwingen",
           "requireConfirmBody": "Mitglieder können erst nach der Anmeldung über den Identitätsanbieter auf die Organisation zugreifen. SSO kann erzwungen werden, sobald sich jedes Mitglied mindestens einmal über SSO angemeldet hat.",
           "requireConfirmTitle": "SSO erzwingen?",
+          "requiredBlocked": "Mitglieder, die sich noch nicht über SSO angemeldet haben: {count}. Alle müssen sich einmal über SSO anmelden, bevor es verpflichtend werden kann.",
           "requiredDescription": "Der Zugriff auf die Organisation erfordert die Anmeldung über den Identitätsanbieter. Wird ein Konto beim Anbieter deaktiviert, endet der Zugriff mit der aktuellen Sitzung, mit automatischer Mitgliederverwaltung (SCIM) sofort.",
           "requiredTitle": "Nur SSO",
           "requirementDescription": "Gilt für alle Mitglieder der Organisation.",
@@ -860,11 +862,14 @@
           "certificateLoaded": "Geladen",
           "clientIdLabel": "Client-ID",
           "clientSecretLabel": "Client-Secret",
+          "connectionCheck": "Ihr Identitätsanbieter muss genau diese Werte haben. Sie enthalten die ID dieser Verbindung, die eine über den Link eines anderen Administrators fortgesetzte Einrichtung beibehält.",
+          "connectionIdLabel": "Verbindungs-ID",
           "discoveryEndpointLabel": "Discovery-Endpunkt (optional)",
           "discoveryFailed": "Das OpenID Connect-Discovery-Dokument konnte nicht überprüft werden",
           "discoverySuccess": "OpenID Connect-Discovery-Dokument überprüft",
           "discoveryVerifiedDetail": "Überprüfter Aussteller: {issuer}",
           "domainMissing": "Wählen Sie mindestens eine Domain aus.",
+          "domainNotVerified": "Bestätigen Sie eine Domain, um die Verbindung zu speichern.",
           "domainsDescription": "Mitglieder mit einer E-Mail-Adresse auf diesen verifizierten Domains melden sich über diesen Anbieter an.",
           "domainsLabel": "Domains",
           "entityId": "Entity ID",
@@ -992,6 +997,7 @@
           "spValuesRail": "Werte in Okta übernehmen",
           "spValuesTitle": "Werte von stella in Okta übernehmen"
         },
+        "organizationLine": "Organisation: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Anbieter auswählen",
           "domainDescription": "Die Verifizierung belegt, dass Ihre Organisation die E-Mail-Adressen der Domain verwaltet. SSO ist nur für verifizierte Domains verfügbar.",
@@ -1009,6 +1015,10 @@
         },
         "picker": {
           "back": "Zurück zu SSO",
+          "continueAction": "Einrichtung öffnen",
+          "continueInvalid": "Fügen Sie einen Einrichtungslink aus stella oder eine Verbindungs-ID ein, die mit sso_ beginnt.",
+          "continueLabel": "Setzen Sie eine Einrichtung fort, die Ihnen geschickt wurde? Fügen Sie ihren Link oder die Verbindungs-ID ein",
+          "continueWithId": "Wählen Sie unten den Identitätsanbieter. Seine Einrichtung wird mit der Verbindung {connection} fortgesetzt.",
           "description": "Wählen Sie den Dienst, in dem Ihre Organisation Benutzerkonten verwaltet. Bei Microsoft 365 ist das Microsoft Entra ID.",
           "entraHint": "Microsoft 365, früher Azure Active Directory",
           "googleHint": "Von Ihrer Organisation verwaltete Google-Konten",
