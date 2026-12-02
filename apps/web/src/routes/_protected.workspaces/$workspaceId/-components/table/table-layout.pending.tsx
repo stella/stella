@@ -40,7 +40,10 @@ const PENDING_TABLE_ROWS = 12;
  * instead of after a table's skeleton.
  */
 export const TableViewPending = (props: TableViewPendingProps) => (
-  <MobileTableOrientationGateFace fit="container">
+  <MobileTableOrientationGateFace
+    fit="container"
+    view={{ workspaceId: props.workspaceId, viewId: props.view.id }}
+  >
     <TableViewPendingBody {...props} />
   </MobileTableOrientationGateFace>
 );
