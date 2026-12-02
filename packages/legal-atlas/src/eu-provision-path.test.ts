@@ -678,5 +678,7 @@ describe("dotted points", () => {
     expect(valueOf(parseEuPathAnchor("anx_I-num_1.1"))).toEqual(dottedPoint);
     // The existing parser reads neither as anything.
     expect(parseEuProvisionAnchor("art_1-num_1.1")).toBeNull();
+    expect(parseEuProvisionAnchor("anx_I-num_1.1")).toBeNull();
+    expect(parseEuProvisionAnchor("anx_I-num_1-num_1")).toBeNull();
   });
 });
