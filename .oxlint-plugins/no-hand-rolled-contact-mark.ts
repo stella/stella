@@ -97,6 +97,22 @@ export default eslintCompatPlugin({
               context.report({ node, messageId: "handRolled" });
             }
           },
+          SwitchStatement(node) {
+            const cases = Array.isArray(node.cases) ? node.cases : [];
+            const onContactType = cases.some((branch) => {
+              const value = isAstNode(branch)
+                ? staticStringValue(branch.test)
+                : null;
+              return value !== null && CONTACT_TYPES.has(value);
+            });
+            if (
+              onContactType &&
+              draws(cases, PERSON_GLYPHS) &&
+              draws(cases, ORGANIZATION_GLYPHS)
+            ) {
+              context.report({ node, messageId: "handRolled" });
+            }
+          },
         };
       },
     },

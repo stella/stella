@@ -54,6 +54,25 @@ test("rejects a glyph component chosen on the contact type", async () => {
   ).toEqual([2]);
 });
 
+test("rejects a glyph chosen in a switch on the contact type", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      [
+        "export const Mark = ({ contact }) => {",
+        "  switch (contact.type) {",
+        '    case "person":',
+        "      return <UserIcon />;",
+        '    case "organization":',
+        "      return <BuildingIcon />;",
+        "  }",
+        "};",
+      ].join("\n"),
+      WEB,
+    ),
+  ).toEqual([2]);
+});
+
 test("accepts the shared mark and a type chooser", async () => {
   expect(
     await lintSingleRule(

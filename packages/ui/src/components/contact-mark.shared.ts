@@ -125,9 +125,10 @@ const PERSON_SUFFIXES: ReadonlySet<string> = new Set([
 const normalize = (token: string) =>
   token.toLowerCase().replaceAll(/[.,]/gu, "");
 
-/** "JUDr.", "Ph.D." or "Jr.", but not the bare initial "J.". */
+/** "JUDr.", "Ph.D." or "Jr.", but not the initials "J." or "A.J.". */
 const isDottedTitle = (token: string) =>
-  token.endsWith(".") && (token.match(LETTER)?.length ?? 0) >= 2;
+  token.endsWith(".") &&
+  token.split(".").some((part) => (part.match(LETTER)?.length ?? 0) >= 2);
 
 const withoutLegalForm = (tokens: readonly string[]): readonly string[] => {
   let rest = tokens;

@@ -21,6 +21,7 @@ describe("contactMarkInitials", () => {
     { name: "JUDr. Tomáš Havelka, Ph.D.", initials: "TH" },
     { name: "Tomáš Havelka MBA", initials: "TH" },
     { name: "T. Havelka", initials: "TH" },
+    { name: "A.J. Cook", initials: "AC" },
     { name: "ilse brandt", initials: "IB" },
     { name: "Madonna", initials: "M" },
     { name: "Émile Zola", initials: "ÉZ" },
