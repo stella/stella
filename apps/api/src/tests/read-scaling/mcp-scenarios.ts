@@ -14,6 +14,8 @@ import {
 
 import { measureCourtCatalogTool } from "./case-law-courts";
 import { measureInfoSoudLookup } from "./infosoud";
+import { measureCompareDocumentsDownload } from "./mcp-compare-download";
+import { measureReformatDownloadTool } from "./mcp-reformat-download";
 import { measureCreateOrganizationTool } from "./organization-create";
 import { measureReadSiteNotesTool } from "./site-notes";
 import { measureReadGuidanceTool, measureSearchGuidanceTool } from "./soft-law";
@@ -36,6 +38,11 @@ export const mcpScalingScenarios = [
     name: "verify_quote" satisfies McpToolName,
     kind: "stored-decision" as const,
     measure: measureVerifyQuote,
+  },
+  {
+    name: "compare_documents_download" satisfies McpToolName,
+    kind: "database-read" as const,
+    measure: measureCompareDocumentsDownload,
   },
   {
     name: "list_documents" satisfies McpToolName,
@@ -95,6 +102,11 @@ export const mcpScalingScenarios = [
     name: "list_case_law_courts" satisfies McpToolName,
     kind: "database-page" as const,
     measure: measureCourtCatalogTool,
+  },
+  {
+    name: "reformat_into_template_download" satisfies McpToolName,
+    kind: "database-read" as const,
+    measure: measureReformatDownloadTool,
   },
   {
     name: "mint_web_handoff" satisfies McpToolName,
