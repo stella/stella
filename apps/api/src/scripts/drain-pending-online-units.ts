@@ -11,6 +11,7 @@ import {
 } from "../db/online-index-observer";
 import {
   ONLINE_MIGRATION_REPAIRS,
+  onlineMaintenanceExitCode,
   runNextPendingOnlineUnit,
   runSelectedOnlineMaintenance,
 } from "../db/online-migrations";
@@ -101,8 +102,8 @@ const runMaintenance = async () => {
   );
   if (terminal.type === "failed-step") {
     printError("[online-maintenance] failed:", terminal.cause);
-    process.exitCode = 1;
   }
+  process.exitCode = onlineMaintenanceExitCode(terminal);
 };
 
 await runScriptWithErrorOutput(async () => {

@@ -976,6 +976,7 @@ const fixtureRuleOverrides = [
     "result-boundary/no-throw-outside-boundary",
     "result-boundary/no-try-catch-outside-boundary",
     "result-boundary/no-rejected-result-error",
+    "result-boundary/no-wrapped-rejection-type-test",
   ]),
 ];
 
@@ -8251,6 +8252,18 @@ const config = defineConfig({
       files: ["apps/web/src/**/*.{ts,tsx}"],
       rules: {
         "result-boundary/no-rejected-result-error": "error",
+      },
+    },
+    {
+      // better-result boundary lint, part 1c: `Result.try(fn)` and
+      // `Result.tryPromise(fn)` without a `catch` mapper wrap every failure
+      // in `UnhandledException`, so a type test on that error never matches
+      // what the callback threw. Test the cause instead, or map the failure.
+      // Every file in scope, tests and scripts included: none is a boundary
+      // for this.
+      files: ["apps/api/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
+      rules: {
+        "result-boundary/no-wrapped-rejection-type-test": "error",
       },
     },
     {

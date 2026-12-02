@@ -14,6 +14,7 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { compareCodeUnit } from "@stll/collation";
 import type { Verdict } from "@stll/db-load-gate/health";
 import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
+import { rejectionCause } from "@stll/errors/rejection-cause";
 import { DAY_IN_MS } from "@stll/time";
 
 import { CASE_LAW_REPLAY_PENDING_INDEX } from "@/api/db/case-law-parsed-input-state";
@@ -3168,10 +3169,9 @@ if (!databaseUrl || !enabled) {
       );
       expect(Result.isError(rolledBack)).toBe(true);
       if (Result.isError(rolledBack)) {
+        const cause = rejectionCause(rolledBack.error);
         expect(
-          rolledBack.error instanceof Error
-            ? rolledBack.error.message
-            : JSON.stringify(rolledBack.error),
+          cause instanceof Error ? cause.message : JSON.stringify(cause),
         ).toContain("restore compaction statistics");
       }
     });
@@ -3341,10 +3341,9 @@ if (!databaseUrl || !enabled) {
       );
       expect(Result.isError(rolledBack)).toBe(true);
       if (Result.isError(rolledBack)) {
+        const cause = rejectionCause(rolledBack.error);
         expect(
-          rolledBack.error instanceof Error
-            ? rolledBack.error.message
-            : JSON.stringify(rolledBack.error),
+          cause instanceof Error ? cause.message : JSON.stringify(cause),
         ).toContain("restore synthetic plan statistics");
       }
     });

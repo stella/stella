@@ -67,17 +67,36 @@
 // Allowed:
 //   return readQueryResult(result);
 //   return result;
+//
+// `no-wrapped-rejection-type-test` flags a type test applied directly to the
+// error of a `Result.tryPromise(fn)` or `Result.try(fn)` result built without
+// a `{ try, catch }` mapper. Such an error is always an `UnhandledException`
+// carrying the rejection as its `cause`, so `instanceof SomeError` or
+// `SomeError.is(...)` on it never matches; test the unwrapped cause instead.
+//
+// Flagged:
+//   const read = await Result.tryPromise(load);
+//   if (read.isErr() && read.error instanceof NotFoundError) { ... }
+//   if (Result.isError(read) && NotFoundError.is(read.error)) { ... }
+//
+// Allowed:
+//   read.error instanceof UnhandledException ? read.error.cause : read.error;
+//   UnhandledException.is(read.error);
+//   const mapped = await Result.tryPromise({ try: load, catch: toLoadError });
+//   mapped.error instanceof LoadError;
 
 import { eslintCompatPlugin, type Scope } from "@oxlint/plugins";
 
 import type { AstNode, ImportedFromOptions, ScopeContext } from "./utils.ts";
 import {
+  getPropertyName,
   isAstNode,
   isIdentifier,
   isIdentifierReference,
   isImportedFrom,
   memberPropertyName,
   resolveVariable,
+  unwrapExpression,
 } from "./utils.ts";
 
 const PANIC_NAMES: ReadonlySet<string> = new Set(["panic"]);
@@ -138,6 +157,89 @@ const isErrorRead = (node: unknown): boolean =>
     "error",
   );
 
+const RESULT_NAMES: ReadonlySet<string> = new Set(["Result"]);
+const WRAPPING_TRY_METHODS: ReadonlySet<string> = new Set([
+  "try",
+  "tryPromise",
+]);
+const WRAPPER_NAME = "UnhandledException";
+
+const hasCatchMapper = (argument: unknown): boolean =>
+  isAstNode(argument) &&
+  argument.type === "ObjectExpression" &&
+  Array.isArray(argument.properties) &&
+  argument.properties.some(
+    (property: unknown) =>
+      isAstNode(property) &&
+      property.type === "Property" &&
+      property.computed !== true &&
+      getPropertyName(property.key) === "catch",
+  );
+
+// `Result.tryPromise(fn)` / `Result.try(fn)` from better-result, awaited or
+// not, whose failure is an `UnhandledException` because no `catch` maps it.
+const isUnmappedTryCall = (
+  context: ImportedFromOptions["context"],
+  node: unknown,
+): boolean => {
+  let call = unwrapExpression(node);
+  if (call?.type === "AwaitExpression") {
+    call = unwrapExpression(call.argument);
+  }
+  if (call?.type !== "CallExpression" || !Array.isArray(call.arguments)) {
+    return false;
+  }
+  const callee = unwrapExpression(call.callee);
+  const method = memberPropertyName(callee);
+  return (
+    callee?.type === "MemberExpression" &&
+    method !== null &&
+    WRAPPING_TRY_METHODS.has(method) &&
+    isImportedFrom({
+      context,
+      node: callee.object,
+      modules: ["better-result"],
+      names: RESULT_NAMES,
+    }) &&
+    !hasCatchMapper(call.arguments.at(0))
+  );
+};
+
+// Whether `node` reads `.error` from a binding whose only value is an
+// unmapped try result: `read.error`, `read?.error`, `read["error"]`.
+const isWrappedRejectionRead = (
+  context: ImportedFromOptions["context"] & ScopeContext,
+  node: unknown,
+): boolean => {
+  const member = unwrapExpression(node);
+  if (
+    member?.type !== "MemberExpression" ||
+    memberPropertyName(member) !== "error"
+  ) {
+    return false;
+  }
+  const object = unwrapExpression(member.object);
+  if (!isIdentifierReference(object)) {
+    return false;
+  }
+  const variable = resolveVariable(context, object);
+  const definition = variable?.defs.length === 1 ? variable.defs.at(0) : null;
+  if (
+    variable === null ||
+    variable === undefined ||
+    definition?.type !== "Variable" ||
+    !isAstNode(definition.node) ||
+    definition.node.type !== "VariableDeclarator"
+  ) {
+    return false;
+  }
+  const writes = variable.references.filter((reference) => reference.isWrite());
+  return writes.length <= 1 && isUnmappedTryCall(context, definition.node.init);
+};
+
+const isWrapperName = (node: unknown): boolean =>
+  isIdentifier(unwrapExpression(node), WRAPPER_NAME);
+
 export default eslintCompatPlugin({
   meta: { name: "result-boundary" },
   rules: {
@@ -193,6 +295,49 @@ export default eslintCompatPlugin({
               return;
             }
             context.report({ node, messageId: "noRejectedResultError" });
+          },
+        };
+      },
+    },
+    "no-wrapped-rejection-type-test": {
+      meta: {
+        type: "problem",
+        messages: {
+          noWrappedRejectionTypeTest:
+            "This error is the `UnhandledException` that " +
+            "`Result.tryPromise(fn)` / `Result.try(fn)` wraps every " +
+            "rejection in, so a type test on it never matches. Test " +
+            "`rejectionCause(error)` from `@stll/errors/rejection-cause`, " +
+            "or map the failure with `{ try, catch }`.",
+        },
+      },
+      createOnce(context) {
+        return {
+          BinaryExpression(node: unknown) {
+            if (
+              !isAstNode(node) ||
+              node.operator !== "instanceof" ||
+              isWrapperName(node.right) ||
+              !isWrappedRejectionRead(context, node.left)
+            ) {
+              return;
+            }
+            context.report({ node, messageId: "noWrappedRejectionTypeTest" });
+          },
+          CallExpression(node: unknown) {
+            if (!isAstNode(node) || !Array.isArray(node.arguments)) {
+              return;
+            }
+            const callee = unwrapExpression(node.callee);
+            if (
+              callee?.type !== "MemberExpression" ||
+              memberPropertyName(callee) !== "is" ||
+              isWrapperName(callee.object) ||
+              !isWrappedRejectionRead(context, node.arguments.at(0))
+            ) {
+              return;
+            }
+            context.report({ node, messageId: "noWrappedRejectionTypeTest" });
           },
         };
       },

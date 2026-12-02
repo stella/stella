@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { settledWithin } from "@stll/test-kit";
 
+import { onlineMaintenanceExitCode } from "../db/online-migrations";
 import { HAPPY_PATH_TIMEOUT_MS } from "../tests/test-timeouts";
 
 test("the maintenance writer window and migration runner load without application environment", () => {
@@ -86,3 +87,21 @@ test.each([
     }
   },
 );
+
+test("the drain exits 0 for a deferral and 1 only for a failed step", () => {
+  expect(
+    onlineMaintenanceExitCode({
+      type: "deferred-busy",
+      step: "baseline",
+      reason: "writer-window-expired",
+    }),
+  ).toBe(0);
+  expect(onlineMaintenanceExitCode({ type: "done", step: "receipt" })).toBe(0);
+  expect(
+    onlineMaintenanceExitCode({
+      type: "failed-step",
+      step: "baseline",
+      cause: new Error("canceling statement due to user request"),
+    }),
+  ).toBe(1);
+});

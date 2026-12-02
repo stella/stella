@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { rejectionCause } from "@stll/errors/rejection-cause";
+
 import { tryHoldCorpusProjectionWritersForMaintenance } from "../lib/db/aggregate-lock";
 import { abortTransaction } from "../lib/db/transaction-abort";
 import { errorTag } from "../lib/errors/error-tag";
@@ -16,6 +18,20 @@ import type { OnlineMigrationConnection } from "./online-migration-connection";
 // The observer requests termination before the server transaction deadline.
 export const MAX_MAINTENANCE_WRITER_WAIT_MS = 1500;
 const TERMINATION_WAIT_MS = 500;
+
+/**
+ * The window's own statement backstop fired. Postgres reports a cancel by
+ * request with the same SQLSTATE, so the message tells the two apart; it is
+ * read from the database error, not from the `Result.tryPromise` wrapper.
+ */
+const isStatementTimeout = (error: unknown): boolean => {
+  const cause = rejectionCause(error);
+  return (
+    isPgError(error, PG_ERROR.QUERY_CANCELED) &&
+    cause instanceof Error &&
+    cause.message === "canceling statement due to statement timeout"
+  );
+};
 
 type WriterWindowDiagnostic = {
   event:
@@ -138,10 +154,7 @@ export const createMaintenanceWriterWindow =
       if (
         isPgError(result.error, PG_ERROR.TRANSACTION_TIMEOUT) ||
         isPgError(result.error, PG_ERROR.LOCK_NOT_AVAILABLE) ||
-        (isPgError(result.error, PG_ERROR.QUERY_CANCELED) &&
-          result.error instanceof Error &&
-          result.error.message ===
-            "canceling statement due to statement timeout")
+        isStatementTimeout(result.error)
       ) {
         return { type: "deferred", reason: "writer-window-expired" };
       }
