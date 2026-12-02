@@ -8388,6 +8388,38 @@
       "required": ["source"],
       "additionalProperties": false,
       "properties": {
+        "base_tracked_changes": {
+          "enum": ["keep", "accept", "reject"],
+          "type": "string",
+          "description": "Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text.",
+          "default": "accept"
+        },
+        "target_tracked_changes": {
+          "enum": ["keep", "accept", "reject"],
+          "type": "string",
+          "description": "Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text.",
+          "default": "accept"
+        },
+        "mode": {
+          "enum": ["strict", "best-effort"],
+          "type": "string",
+          "description": "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks."
+        },
+        "granularity": {
+          "enum": ["word", "character"],
+          "type": "string",
+          "description": "Token size a change is marked at: word (default) or character."
+        },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        },
+        "text_cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Pass the prior text.nextCursor with include_text for stored versions. For uploads, page the delivered redline with source.type delivery_text in compare_documents_download."
+        },
         "source": {
           "description": "Which files to compare or which delivered redline to page.",
           "anyOf": [
@@ -8508,38 +8540,6 @@
               "additionalProperties": false
             }
           ]
-        },
-        "base_tracked_changes": {
-          "enum": ["keep", "accept", "reject"],
-          "type": "string",
-          "description": "Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text.",
-          "default": "accept"
-        },
-        "target_tracked_changes": {
-          "enum": ["keep", "accept", "reject"],
-          "type": "string",
-          "description": "Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text.",
-          "default": "accept"
-        },
-        "mode": {
-          "enum": ["strict", "best-effort"],
-          "type": "string",
-          "description": "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks."
-        },
-        "granularity": {
-          "enum": ["word", "character"],
-          "type": "string",
-          "description": "Token size a change is marked at: word (default) or character."
-        },
-        "include_text": {
-          "type": "boolean",
-          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
-        },
-        "text_cursor": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "Pass the prior text.nextCursor with include_text for stored versions. For uploads, page the delivered redline with source.type delivery_text in compare_documents_download."
         }
       }
     },
