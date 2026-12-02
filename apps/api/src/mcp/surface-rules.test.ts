@@ -578,8 +578,10 @@ describe("reading a schema", () => {
         ...closed({ list: { type: "array", items: text } }),
         propertyNames: { pattern: "^[a-z]+$" },
         unevaluatedProperties: false,
+        dependentRequired: { list: ["page_token"] },
       }).blind,
     ).toEqual([
+      "thing (unread dependentRequired)",
       "thing (unread propertyNames)",
       "thing (unread unevaluatedProperties)",
     ]);

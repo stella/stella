@@ -184,6 +184,9 @@ const UNREAD_SCHEMA_KEYWORDS = [
   "$dynamicRef",
   "$recursiveRef",
   "additionalItems",
+  // Names keys by string alone, and its older spelling may hold schemas.
+  "dependencies",
+  "dependentRequired",
   "propertyNames",
   "unevaluatedItems",
   "unevaluatedProperties",
