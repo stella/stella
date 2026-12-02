@@ -588,14 +588,14 @@ const runDecisionAttempt = async (
     return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
   }
 
-  if (!storedInputMatchesDecision(inputProvenance, existing)) {
-    return Result.ok(RECONCILE_CONTENTION);
-  }
   const prepared = prepareAttemptObservation(
     { datePolicy, metadataUrlSchema, refresh, inputProvenance },
     identity,
     incomingObservation,
   );
+  if (!storedInputMatchesDecision(inputProvenance, existing)) {
+    return Result.ok(RECONCILE_CONTENTION);
+  }
 
   const rawOptions = {
     ...(signal === undefined ? {} : { signal }),

@@ -7,19 +7,23 @@
  */
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 import * as v from "valibot";
 
 import { directoryCourtIdentities } from "@stll/api-contract/court-identity";
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@stll/case-law-ingestion-core/decision-text";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createSha256 } from "@stll/sha256/node";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -27,6 +31,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
+  caseLawDecisionSupplements,
   caseLawHeldDecisionAttachments,
   caseLawIngestionFailureEvidence,
   caseLawIngestionFailures,
@@ -760,6 +765,78 @@ describe("a record that declares a held-decision attachment", () => {
   });
 });
 
+test("supplement composition errors precede a stale stored-raw pointer for an undeclared source", async () => {
+  const source = await createSource("date-default-precedence");
+  const sourceDocumentId = `precedence-${source.id}`;
+  const initial = observation({ sourceDocumentId });
+  await store({ sourceId: source.id, input: initial, order: HOST_ORDER });
+  const before = await onlyRow(source.id);
+  await db.insert(caseLawDecisionSupplements).values({
+    sourceId: source.id,
+    sourceDocumentId: "precedence-reasons",
+    kind: "reasons",
+    caseNumber: DOCKET,
+    court: COURT,
+    language: "cs",
+    judgmentDecisionTypes: ["judgment"],
+    fulltext: "Supplement text.",
+    documentAst: EMPTY_AST,
+    sourceHash: "precedence-reasons",
+    metadata: {},
+    observedAt: new Date("2026-11-02T10:00:00Z"),
+  });
+  // Retained historical JSON can contain a block the current composer cannot handle.
+  const documentAst = {
+    version: 1,
+    source: {
+      system: "synthetic",
+      documentId: "precedence",
+      webUrl: "",
+      printUrl: "",
+    },
+    metadata: {
+      caseNumber: DOCKET,
+      ecli: null,
+      court: COURT,
+      decisionDate: DECISION_DATE,
+      decisionType: "judgment",
+      keywords: [],
+      statutes: [],
+    },
+    blocks: [{ type: "unsupported-retained-block" }],
+  };
+  await db.execute(sql`UPDATE case_law_decision_supplements
+    SET document_ast = ${JSON.stringify(documentAst)}::text::jsonb
+    WHERE source_id = ${source.id}::uuid`);
+  const input = {
+    ...initial,
+    documentAst: {
+      ...documentAst,
+      version: 1,
+      blocks: buildFulltextParagraphBlocks("Judgment text."),
+    } satisfies DocumentAst,
+  };
+  const compositionError = await rejectionOf(
+    processStoredDecision(
+      {
+        sourceId: source.id,
+        input,
+        scopedDb,
+        corpus,
+        decisionId: before.id,
+        sourceRawS3Key: "case-law/raw/stale-pointer",
+        observationOrder: 20n,
+        observedAt: new Date("2026-11-02T11:00:00Z"),
+      },
+      async () => sourceContractForAdapter("cz-ns"),
+    ),
+  );
+  expect(compositionError).toMatchObject({
+    message: expect.stringContaining("Unhandled block"),
+  });
+  expect(await onlyRow(source.id)).toEqual(before);
+});
+
 describe("source-declared date observations", () => {
   const dateContract = async () => sourceContractForAdapter("hu-bhgy");
   const candidateDate = "2025-09-18";
@@ -829,10 +906,11 @@ describe("source-declared date observations", () => {
       expect(outcome.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
       const after = await onlyRow(source.id);
       expect(after.decisionDate).toBe(DECISION_DATE);
-      expect(after.metadata?.["decisionDateObservation"]).toMatchObject({
+      expect(
+        after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+      ).toMatchObject({
         type: "stored-date-disagrees",
         candidateDate,
-        observationKind: kind,
         closingClass: "not-projected",
         boundDocket: null,
       });
@@ -882,7 +960,9 @@ describe("source-declared date observations", () => {
     );
     const signalled = await onlyRow(source.id);
     expect(signalled.decisionDate).toBe(DECISION_DATE);
-    expect(signalled.metadata?.["decisionDateObservation"]).toMatchObject({
+    expect(
+      signalled.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+    ).toMatchObject({
       type: "stored-date-disagrees",
       candidateDate,
     });
@@ -898,6 +978,47 @@ describe("source-declared date observations", () => {
     expect(repeated.metadata).toEqual(signalled.metadata);
     expect(repeated.updatedAt).toEqual(signalled.updatedAt);
     expect(repeated.sourceObservationOrder).toBe(21n);
+    const sourceRawS3Key = "case-law/raw/date-policy/repeat";
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRawS3Key, updatedAt: repeated.updatedAt })
+      .where(eq(caseLawDecisions.id, repeated.id));
+    expect(
+      (
+        await processStoredDecision(
+          {
+            ...options,
+            sourceRawS3Key,
+            decisionId: repeated.id,
+            observationOrder: 22n,
+            observedAt: new Date("2026-11-02T11:00:00Z"),
+          },
+          dateContract,
+        )
+      ).unwrap().status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const replayed = await onlyRow(source.id);
+    expect(replayed.metadata).toEqual(signalled.metadata);
+    expect(replayed.updatedAt).toEqual(signalled.updatedAt);
+    expect(replayed.sourceObservationOrder).toBe(22n);
+    expect(replayed.sourceObservedAt).toEqual(new Date("2026-11-02T11:00:00Z"));
+    expect(
+      (
+        await processDecision(
+          {
+            ...options,
+            observationOrder: 23n,
+            observedAt: new Date("2026-11-02T12:00:00Z"),
+          },
+          dateContract,
+        )
+      ).unwrap().status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const crawled = await onlyRow(source.id);
+    expect(crawled.metadata).toEqual(signalled.metadata);
+    expect(crawled.updatedAt).toEqual(signalled.updatedAt);
+    expect(crawled.sourceObservationOrder).toBe(23n);
+    expect(crawled.sourceObservedAt).toEqual(new Date("2026-11-02T12:00:00Z"));
     // The same bytes now yield the stored date: retire the prior candidate
     // projection instead of leaving a stale disagreement behind a raw skip.
     expect(
@@ -906,7 +1027,7 @@ describe("source-declared date observations", () => {
           {
             ...options,
             input: initial,
-            observationOrder: 22n,
+            observationOrder: 24n,
           },
           dateContract,
         )
@@ -914,7 +1035,9 @@ describe("source-declared date observations", () => {
     ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
     const matching = await onlyRow(source.id);
     expect(matching.decisionDate).toBe(DECISION_DATE);
-    expect(matching.metadata?.["decisionDateObservation"]).toBeUndefined();
+    expect(
+      matching.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+    ).toBeUndefined();
   });
 
   test("a recovered observation uses the same source policy after its fence", async () => {
@@ -956,10 +1079,11 @@ describe("source-declared date observations", () => {
     expect(outcome.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
     const after = await onlyRow(source.id);
     expect(after.decisionDate).toBe(DECISION_DATE);
-    expect(after.metadata?.["decisionDateObservation"]).toMatchObject({
+    expect(
+      after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+    ).toMatchObject({
       type: "stored-date-disagrees",
       candidateDate,
-      observationKind: "fresh-fetch",
     });
   });
 
@@ -996,7 +1120,9 @@ describe("source-declared date observations", () => {
     expect(turns).toBe(2);
     const after = await onlyRow(source.id);
     expect(after.decisionDate).toBe(concurrentDate);
-    expect(after.metadata?.["decisionDateObservation"]).toMatchObject({
+    expect(
+      after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+    ).toMatchObject({
       type: "stored-date-disagrees",
       candidateDate,
     });
@@ -1063,9 +1189,13 @@ describe("source-declared date observations", () => {
       const after = await onlyRow(source.id);
       expect(after.decisionDate).toBe(expectedDate);
       if (changedDate === null) {
-        expect(after.metadata?.["decisionDateObservation"]).toBeUndefined();
+        expect(
+          after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+        ).toBeUndefined();
       } else {
-        expect(after.metadata?.["decisionDateObservation"]).toMatchObject({
+        expect(
+          after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+        ).toMatchObject({
           type: "stored-date-disagrees",
           candidateDate,
         });

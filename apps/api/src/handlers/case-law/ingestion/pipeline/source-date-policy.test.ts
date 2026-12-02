@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@stll/case-law-ingestion-core/decision-text";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -130,7 +131,9 @@ describe("source date policy", () => {
     });
     expect(kept.persistedDecisionDate).toBeUndefined();
     expect(kept.observed.decisionDate).toBe(storedDate);
-    expect(kept.observed.metadata["decisionDateObservation"]).toMatchObject({
+    expect(
+      kept.observed.metadata[DECISION_DATE_OBSERVATION_METADATA_KEY],
+    ).toMatchObject({
       type: "stored-date-disagrees",
       candidateDate: null,
     });
@@ -144,6 +147,34 @@ describe("source date policy", () => {
       sourceRawS3Key: "case-law/raw/example",
     },
   ];
+  test("fresh and retained observations share signal identity for the same candidate and evidence", () => {
+    const original = observed(candidateDate);
+    const candidates = provenances.map((provenance) =>
+      applySourceDatePolicy({
+        policy: huBhgyDatePolicy,
+        storedDate,
+        observation: original,
+        provenance,
+      }),
+    );
+    const first = candidates.at(0);
+    if (first === undefined) {
+      throw new Error("Expected a candidate");
+    }
+    for (const candidate of candidates) {
+      expect(candidate.observed.metadata).toEqual(first.observed.metadata);
+      expect(
+        candidate.observed.metadata[DECISION_DATE_OBSERVATION_METADATA_KEY],
+      ).not.toHaveProperty("observationKind");
+      expect(
+        sourceDatePolicyNeedsWrite({
+          policy: huBhgyDatePolicy,
+          effective: candidate,
+          storedMetadata: first.observed.metadata,
+        }),
+      ).toBe(false);
+    }
+  });
   test.each(provenances)(
     "a differing candidate preserves evidence and omits the column: %j",
     (provenance) => {
@@ -159,13 +190,13 @@ describe("source date policy", () => {
       expect(kept.observed.metadata["decisionDateResolution"]).toEqual(
         original.observed.metadata["decisionDateResolution"],
       );
-      expect(kept.observed.metadata["decisionDateObservation"]).toMatchObject({
+      expect(
+        kept.observed.metadata[DECISION_DATE_OBSERVATION_METADATA_KEY],
+      ).toMatchObject({
         type: "stored-date-disagrees",
         candidateDate,
         closingClass: "judicial",
         boundDocket: "K.12345/2020/2",
-        observationKind:
-          provenance.type === "stored" ? "stored-raw-reparse" : "fresh-fetch",
       });
       expect(JSON.stringify(kept.observed.metadata["decisionDate"])).toBe(
         JSON.stringify(storedDate),
@@ -190,13 +221,9 @@ describe("source date policy", () => {
           effective: kept,
           storedMetadata: {
             ...kept.observed.metadata,
-            decisionDateObservation: {
+            [DECISION_DATE_OBSERVATION_METADATA_KEY]: {
               candidateEvidence:
                 original.observed.metadata["decisionDateResolution"],
-              observationKind:
-                provenance.type === "stored"
-                  ? "stored-raw-reparse"
-                  : "fresh-fetch",
               boundDocket: "K.12345/2020/2",
               closingClass: "judicial",
               candidateDate,

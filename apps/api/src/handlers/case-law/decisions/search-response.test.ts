@@ -10,6 +10,7 @@ import {
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@stll/case-law-ingestion-core/decision-text";
 import { assertProperty } from "@stll/property-testing";
 
 import { LIMITS } from "@/api/lib/limits";
@@ -261,4 +262,26 @@ test("expanded search preserves the full headnote reading and separate classific
     items: ["Compensation", "Causation"],
     omitted: 0,
   });
+});
+
+test("search responses project declared fields without arbitrary row metadata", () => {
+  const answer = responseWithText("Synthetic search hit");
+  const response = projectCaseLawSearchResponse({
+    ...answer,
+    hits: answer.hits.map((hit) => ({
+      ...hit,
+      metadata: {
+        [DECISION_DATE_OBSERVATION_METADATA_KEY]: {
+          candidateDate: "2020-06-12",
+        },
+        publisher: "Source",
+      },
+    })),
+  });
+  expect(JSON.stringify(response)).not.toContain(
+    DECISION_DATE_OBSERVATION_METADATA_KEY,
+  );
+  expect(response.hits.every((hit) => !Object.hasOwn(hit, "metadata"))).toBe(
+    true,
+  );
 });

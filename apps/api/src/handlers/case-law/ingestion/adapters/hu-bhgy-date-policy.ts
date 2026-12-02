@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@stll/case-law-ingestion-core/decision-text";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { SourceDatePolicy } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
@@ -15,7 +16,6 @@ type CandidateEvidence = {
 type StoredDateDisagreement = CandidateEvidence & {
   type: "stored-date-disagrees";
   candidateDate: string | null;
-  observationKind: Parameters<SourceDatePolicy["decide"]>[0]["observationKind"];
   candidateEvidence: IngestionResult["metadata"][string];
 };
 
@@ -45,7 +45,6 @@ const candidateEvidenceOf = (resolution: unknown): CandidateEvidence => {
 const decide: SourceDatePolicy["decide"] = ({
   storedDate,
   observedDate,
-  observationKind,
   metadata,
 }) => {
   if (
@@ -58,11 +57,10 @@ const decide: SourceDatePolicy["decide"] = ({
   // Older reader projections do not vouch for a signing role or a bound
   // docket. Keep that absence explicit rather than infer either from text.
   const signal = toPlainTextMetadataObject({
-    decisionDateObservation: {
+    [DECISION_DATE_OBSERVATION_METADATA_KEY]: {
       type: "stored-date-disagrees",
       candidateDate: observedDate,
       ...candidateEvidenceOf(metadata["decisionDateResolution"]),
-      observationKind,
       candidateEvidence: metadata["decisionDateResolution"] ?? null,
     } satisfies StoredDateDisagreement,
     decisionDate: storedDate,
@@ -81,7 +79,7 @@ export const huBhgyDatePolicy: SourceDatePolicy = {
   metadataKeys: [
     "decisionDate",
     "decisionDateResolution",
-    "decisionDateObservation",
+    DECISION_DATE_OBSERVATION_METADATA_KEY,
   ],
   decide,
 };

@@ -100,7 +100,10 @@ import {
   CITATION_TREATMENTS,
 } from "@/api/lib/case-law/citation-vocabulary";
 import type { readDecisionReviews } from "@/api/lib/case-law/decision-reviews";
-import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
+import {
+  DECISION_DATE_OBSERVATION_METADATA_KEY,
+  readDecisionTextMetadata,
+} from "@/api/lib/case-law/decision-text";
 import { functionWordsWarning } from "@/api/lib/case-law/search-warnings";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/case-law-result-projections";
 import { deriveRefMediationEntry } from "@/api/lib/chat/projection-schema";
@@ -9350,6 +9353,28 @@ describe("OpenAI-compatible MCP tools", () => {
     ]) {
       expect(serialized).not.toContain(plumbing);
     }
+  });
+
+  test("read_case_law_decision omits the reserved date observation while keeping publisher metadata", async () => {
+    readDecisionHandlerMock.mockResolvedValue({
+      ...createReadDecisionResult(),
+      ...readDecisionTextMetadata({
+        panel: "29 Cdo",
+        [DECISION_DATE_OBSERVATION_METADATA_KEY]: {
+          type: "stored-date-disagrees",
+          candidateDate: "2024-02-02",
+        },
+        _stellaPartialObservation: { listingOnly: false },
+      }),
+    });
+    const entry = await readOne({ include: ["metadata"] });
+    expect(entry.decision?.["metadata"]).toEqual({
+      panel: "29 Cdo",
+      _stellaPartialObservation: { listingOnly: false },
+    });
+    expect(JSON.stringify(entry)).not.toContain(
+      DECISION_DATE_OBSERVATION_METADATA_KEY,
+    );
   });
 
   test("read_case_law_decision drops metadata the answer already states", async () => {
