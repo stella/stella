@@ -1,6 +1,10 @@
-import { Err, panic, Result } from "better-result";
+import { Err, Ok, panic, Result } from "better-result";
 import { expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import pathApi from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -2346,7 +2350,7 @@ test("opaque future paths retain their siblings without borrowing known-array ca
   expect(refused.isErr() ? refused.error.reason : null).toBe("oversized");
 });
 
-test("known candidate and fragment locations retain their own array limits", async () => {
+const capRefusalFixtures = async () => {
   const f = await dateWindowFixture();
   const known = await built(f.input);
   const occurrence = known.occurrences.at(0) ?? panic("Missing occurrence");
@@ -2396,18 +2400,60 @@ test("known candidate and fragment locations retain their own array limits", asy
       ],
     },
   ];
-  const writerOutcomes: string[] = [];
+  return {
+    control: known,
+    inputs: entries.map((entry) => ({ ...known, occurrences: [entry] })),
+  };
+};
+type CapEncoder = (input: DecisionReferenceBlob) => Promise<unknown>;
+const capWriterReason = async (
+  writer: CapEncoder,
+  input: DecisionReferenceBlob,
+): Promise<string> => {
+  const result = await writer(input);
+  if (result instanceof Ok) {
+    return "accepted";
+  }
+  if (!(result instanceof Err)) {
+    panic("Expected an encoder Result");
+  }
+  const error: unknown = result.error;
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    !("reason" in error) ||
+    typeof error.reason !== "string"
+  ) {
+    panic("Expected a typed encoder refusal");
+  }
+  return error.reason;
+};
+const capWriterOutcomes = async (
+  writer: CapEncoder,
+  inputs: DecisionReferenceBlob[],
+): Promise<string[]> => {
+  const outcomes: string[] = [];
+  for (const input of inputs) {
+    outcomes.push(await capWriterReason(writer, input));
+  }
+  return outcomes;
+};
+const assertOversizedCapOutcomes = (outcomes: readonly string[]): void => {
+  expect(outcomes).toEqual(["oversized", "oversized", "oversized"]);
+};
+
+test("known candidate and fragment locations retain their own array limits", async () => {
+  const { inputs } = await capRefusalFixtures();
+  const writerOutcomes = await capWriterOutcomes(
+    encodeDecisionReferenceBlob,
+    inputs,
+  );
   const decoderOutcomes: string[] = [];
-  for (const entry of entries) {
-    const raw = { ...known, occurrences: [entry] };
-    const wire = JSON.stringify(raw);
-    // These are current-schema locations, unlike arrays inside future path data.
-    const encoded = await encodeDecisionReferenceBlob(raw);
-    writerOutcomes.push(encoded.isErr() ? encoded.error.reason : "accepted");
-    const decoded = await decodeDecisionReferenceBlob(wire);
+  for (const raw of inputs) {
+    const decoded = await decodeDecisionReferenceBlob(JSON.stringify(raw));
     decoderOutcomes.push(decoded.isErr() ? decoded.error.reason : "accepted");
   }
-  expect(writerOutcomes).toEqual(["oversized", "oversized", "oversized"]);
+  assertOversizedCapOutcomes(writerOutcomes);
   expect(decoderOutcomes).toEqual(["oversized", "oversized", "oversized"]);
 });
 
@@ -2573,3 +2619,132 @@ test("root version and scope dispatch precede owned fragment caps while global l
     );
   }
 });
+
+// Each variant removes every enforcement site for that field, leaving the
+// independent global bounds and the other fields' caps in place.
+const CAP_MUTANTS = [
+  {
+    name: "candidates",
+    index: 0,
+    replacements: [
+      [
+        "return REFERENCE_BLOB_LIMITS.candidates;",
+        "return REFERENCE_BLOB_LIMITS.nodes;",
+      ],
+      [
+        "          REFERENCE_BLOB_LIMITS.candidates,",
+        "          REFERENCE_BLOB_LIMITS.nodes,",
+      ],
+    ],
+  },
+  {
+    name: "mention",
+    index: 1,
+    replacements: [
+      [
+        'return key === "mention" || key === "tokens" ? "fragments" : "opaque";',
+        'return key === "tokens" ? "fragments" : "opaque";',
+      ],
+    ],
+  },
+  {
+    name: "binding",
+    index: 2,
+    replacements: [
+      [
+        'case "binding":\n      return "target-binding";',
+        'case "binding":\n      return "opaque";',
+      ],
+    ],
+  },
+] as const;
+
+const isolatedMutantSource = (source: string): string => {
+  const transpiler = new Bun.Transpiler({ loader: "ts", target: "bun" });
+  let compiled = transpiler.transformSync(source);
+  for (const specifier of new Set(
+    transpiler.scanImports(compiled).map(({ path }) => path),
+  )) {
+    const literal = JSON.stringify(specifier);
+    expect(compiled).toContain(literal);
+    const resolved =
+      specifier.startsWith("node:") || specifier === "bun"
+        ? specifier
+        : pathToFileURL(Bun.resolveSync(specifier, import.meta.dir)).href;
+    compiled = compiled.replaceAll(literal, () => JSON.stringify(resolved));
+  }
+  expect(
+    transpiler
+      .scanImports(compiled)
+      .every(
+        ({ path }) =>
+          path.startsWith("file:") ||
+          path.startsWith("node:") ||
+          path === "bun",
+      ),
+  ).toBe(true);
+  return compiled;
+};
+
+const isolatedCapEncoder = async (
+  source: string,
+  scratch: string,
+  name: string,
+): Promise<CapEncoder> => {
+  const file = pathApi.join(scratch, `${name}.mjs`);
+  await writeFile(file, isolatedMutantSource(source));
+  const namespace: unknown = await import(pathToFileURL(file).href);
+  if (
+    typeof namespace !== "object" ||
+    namespace === null ||
+    !("encodeDecisionReferenceBlob" in namespace) ||
+    typeof namespace.encodeDecisionReferenceBlob !== "function"
+  ) {
+    panic("Expected the isolated encoder export");
+  }
+  const encode = namespace.encodeDecisionReferenceBlob;
+  return async (input: DecisionReferenceBlob): Promise<unknown> => {
+    const result: unknown = await Reflect.apply(encode, undefined, [input]);
+    return result;
+  };
+};
+
+test.each(CAP_MUTANTS)(
+  "complete $name cap removal fails the writer guard",
+  async (mutant) => {
+    const original = await readFile(
+      new URL("reference-blob.ts", import.meta.url),
+      "utf-8",
+    );
+    let source = original;
+    for (const [needle, replacement] of mutant.replacements) {
+      expect(source.split(needle)).toHaveLength(2);
+      source = source.replace(needle, () => replacement);
+    }
+    if (mutant.name === "candidates") {
+      expect(source).not.toContain("REFERENCE_BLOB_LIMITS.candidates");
+    }
+    const scratch = await mkdtemp(
+      pathApi.join(tmpdir(), "stella-reference-cap-"),
+    );
+    try {
+      const encode = await isolatedCapEncoder(source, scratch, mutant.name);
+      const { control, inputs } = await capRefusalFixtures();
+      expect(await capWriterReason(encode, control)).toBe("accepted");
+      const outcomes = await capWriterOutcomes(encode, inputs);
+      for (const [index, outcome] of outcomes.entries()) {
+        if (index === mutant.index) {
+          expect(outcome).not.toBe("oversized");
+        } else {
+          expect(outcome).toBe("oversized");
+        }
+      }
+      // This is the same assertion the normal cap test runs, not a second oracle.
+      expect(() => {
+        assertOversizedCapOutcomes(outcomes);
+      }).toThrow(/oversized/u);
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  },
+);
