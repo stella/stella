@@ -255,6 +255,51 @@ pub fn front(app: &AppHandle) -> Front {
   current(app).map_or(Front::Unknown, Front::App)
 }
 
+/// Which of an app's windows is in front, as the system (not the app)
+/// tells it, so it answers while the app is busy. Comparable only within
+/// one run of the process that owns it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrontWindow {
+  /// The owning process.
+  process_id: u32,
+  /// The window server's number on macOS, the window handle on Windows.
+  window: usize,
+}
+
+#[cfg(test)]
+impl FrontWindow {
+  pub fn new(process_id: u32, window: usize) -> Self {
+    Self { process_id, window }
+  }
+}
+
+/// The window of `foreground` in front now: on macOS its frontmost normal
+/// window from the window server, on Windows the foreground window when
+/// `foreground` owns it.
+#[cfg(target_os = "macos")]
+pub fn front_window(foreground: &ForegroundApp) -> Option<FrontWindow> {
+  let window = stella_desktop_macos::frontmost_window_number(foreground.process_id)?;
+  Some(FrontWindow {
+    process_id: u32::try_from(foreground.process_id).ok()?,
+    window: usize::try_from(window).ok()?,
+  })
+}
+
+#[cfg(target_os = "windows")]
+pub fn front_window(foreground: &ForegroundApp) -> Option<FrontWindow> {
+  let window = winsafe::HWND::GetForegroundWindow()?;
+  let (_, process_id) = window.GetWindowThreadProcessId();
+  (process_id == foreground.process_id).then(|| FrontWindow {
+    process_id,
+    window: window.ptr().addr(),
+  })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn front_window(_foreground: &ForegroundApp) -> Option<FrontWindow> {
+  None
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;

@@ -26,6 +26,7 @@ type SidebarEntityRowProps = {
   onDelete: (opener: HTMLElement | null) => void;
   name: string;
   onOpen: () => void;
+  renamePlaceholder?: string | undefined;
   /** A task's status, which its menu can change; `null` for other kinds. */
   taskStatus: TaskStatus | null;
   workspaceId: string;
@@ -39,6 +40,7 @@ export const SidebarEntityRow = ({
   onDelete,
   name,
   onOpen,
+  renamePlaceholder,
   taskStatus,
   workspaceId,
 }: SidebarEntityRowProps) => {
@@ -50,6 +52,7 @@ export const SidebarEntityRow = ({
   const canDelete = usePermissions({ entity: ["delete"] });
   const rename = useInlineRename({
     initial: name,
+    ...(entityKind === "task" && { validate: () => null }),
     onCommit: (nextName, { setError }) => {
       renameEntity.mutate(
         { entityId, name: nextName, workspaceId },
@@ -88,12 +91,14 @@ export const SidebarEntityRow = ({
         <div className="flex h-7 items-center px-2">
           <InlineRenameInput
             aria-invalid={rename.state.error !== undefined}
+            aria-label={t("common.rename")}
             maxLength={ENTITY_NAME_MAX_LENGTH}
             onCancel={rename.cancel}
             onCommit={() =>
               detached(rename.commit(), "sidebar-entity-row.rename")
             }
             onValueChange={rename.setDraft}
+            placeholder={renamePlaceholder}
             value={rename.state.draft}
           />
           {rename.state.error && <span role="alert">{rename.state.error}</span>}

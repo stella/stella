@@ -25,6 +25,7 @@ import {
   DESKTOP_RUNNER_MAX_FRAME_BYTES,
   DESKTOP_RUNNER_MAX_OUTPUT_SCHEMA_LENGTH,
   type DESKTOP_RUNNER_MESSAGE_ROLES,
+  DESKTOP_RUNNER_MODEL_INPUT_LIMITS,
   DESKTOP_RUNNER_NETWORK_POLICIES,
   DESKTOP_RUNNER_PATH,
   DESKTOP_RUNNER_POLICY_REASONS,
@@ -559,11 +560,31 @@ describe("completion runs", () => {
     ).toBe(false);
   });
 
-  test("never carry a token, folder, files or approval mode", () => {
+  test("carry at most as many attachments as a harness hands its model", () => {
+    const attachment = {
+      path: "attachments/0192f3a0-6b1c-7d2e-8f30-0000000000f2/smlouva.pdf",
+      url: "https://files.example.test/signed",
+    };
+    const carrying = (count: number) =>
+      parses({
+        ...completion,
+        attachments: Array.from({ length: count }, () => attachment),
+      });
+    const { maxFiles } = DESKTOP_RUNNER_MODEL_INPUT_LIMITS;
+    expect(carrying(maxFiles)).toBe(true);
+    expect(carrying(maxFiles + 1)).toBe(false);
+    expect(
+      parses({
+        ...completion,
+        attachments: [{ ...attachment, url: "http://files.example.test/x" }],
+      }),
+    ).toBe(false);
+  });
+
+  test("never carry a token, folder or approval mode", () => {
     const parsed = parsedServer({
       ...completion,
       folderId: "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
-      attachments: [],
       mcp: {
         serverName: "stella",
         url: "https://api.example.test/mcp",

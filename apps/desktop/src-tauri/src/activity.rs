@@ -30,13 +30,15 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::{
   activity_calls::{Call, CallDetector},
+  activity_capture::{CaptureRecords, StopReason},
   activity_details::{CapturedWindowPrivacy, WindowDetails},
+  activity_pause::{AccountPause, Pause, PauseDuration},
   activity_sampler_health::{self, Phase, SamplerHealth},
   activity_schedule::{SampleSchedule, SampleTrigger},
   activity_store::ActivityStore,
   config::APP_DATA_DIR_NAME,
-  feature_gate::{DesktopFeature, FeatureGates},
-  foreground_app::{self, AppExclusion},
+  feature_gate::{DesktopFeature, FeatureAccess, FeatureGates, OffReason},
+  foreground_app::{self, AppExclusion, FrontWindow},
   keychain::{self, LocalDataKey, LocalDataKeyLookup},
   local_store::{self, StoreKey},
   local_window::{
@@ -331,6 +333,9 @@ pub enum Observation {
     window_title: Option<String>,
     document: Option<String>,
     privacy: CapturedWindowPrivacy,
+    /// The window details were read from, when known.
+    window: Option<FrontWindow>,
+    read: DetailsRead,
   },
   /// A known call app holds the microphone. The title is its own window's,
   /// when it was in front and details are on.
@@ -349,6 +354,17 @@ pub enum Observation {
   /// (`foreground_app::Front::Passing`): whatever is open goes on, and the
   /// next sample decides whether it did.
   Passing,
+}
+
+/// Whether a sample's window details are what the window said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetailsRead {
+  /// The window answered, or details are not recorded for the app.
+  Answered,
+  /// The window did not answer in time (an app busy saving, say) or the
+  /// read failed: nothing is known about its title or document. Its
+  /// `window`, when known, stayed in front throughout the attempt.
+  Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -413,6 +429,8 @@ struct OpenSegment {
   idle_since: Option<DateTime<Utc>>,
   partition: DayPartition,
   privacy: CapturedWindowPrivacy,
+  /// The window its details were last read from, when known.
+  window: Option<FrontWindow>,
 }
 
 /// A stretch with no input, while it lasts.
@@ -592,6 +610,8 @@ pub struct ActivityDaySnapshot {
   deletion_status: ActivityDeletionStatus,
   persistence: ActivityPersistenceStatus,
   recording_status: ActivityRecordingStatus,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pause: Option<Pause>,
   retention: ActivityRetention,
   excluded_apps: Vec<AppExclusion>,
   other_account_history_days: usize,
@@ -656,8 +676,13 @@ static PREVIEW_APPS: std::sync::LazyLock<Vec<PreviewApp>> =
 
 impl ActivityDaySnapshot {
   /// Adds why Activity cannot record now, while it cannot.
-  pub(crate) fn add_capture(&mut self, app: &AppHandle) {
-    self.stopped_reason = activity_stopped(app).map(|stopped| stopped.reason);
+  pub(crate) fn add_capture(
+    &mut self,
+    app: &AppHandle,
+    binding: Option<&(u64, String)>,
+  ) {
+    self.stopped_reason =
+      binding.and_then(|binding| stop_reason_for_binding(app, binding));
   }
   pub(crate) fn resolve_app_visuals(&mut self) {
     self.source_app_visuals = crate::foreground_app_visual::cached_app_visuals(
@@ -691,8 +716,8 @@ pub struct ActivitySetupSnapshot {
 }
 
 /// What the activity settings show: their values, deletion state, and the
-/// names of the apps recorded on one day. It carries no segment, time,
-/// window title or document.
+/// names of the apps recorded on one day. It carries no segments, recorded
+/// times, window titles, or document paths.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivitySettingsSnapshot {
@@ -702,6 +727,10 @@ pub struct ActivitySettingsSnapshot {
   latest_date: String,
   deletion_status: ActivityDeletionStatus,
   persistence: ActivityPersistenceStatus,
+  recording_status: ActivityRecordingStatus,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pause: Option<Pause>,
+  stopped_reason: Option<crate::activity_capture::StopReason>,
   retention: ActivityRetention,
   excluded_apps: Vec<AppExclusion>,
   other_account_history_days: usize,
@@ -721,6 +750,15 @@ pub struct ActivitySettingsSnapshot {
 }
 
 impl ActivitySettingsSnapshot {
+  pub(crate) fn add_capture(
+    &mut self,
+    app: &AppHandle,
+    binding: Option<&(u64, String)>,
+  ) {
+    self.stopped_reason =
+      binding.and_then(|binding| stop_reason_for_binding(app, binding));
+  }
+
   pub(crate) fn resolve_app_visuals(&mut self) {
     self.source_app_visuals = crate::foreground_app_visual::cached_app_visuals(
       [
@@ -740,6 +778,8 @@ impl ActivitySettingsSnapshot {
 /// Raw segments, window captions and document paths never cross this boundary.
 pub struct TrayActivitySnapshot {
   pub status: ActivityRecordingStatus,
+  pub(crate) pause: Option<Pause>,
+  pub(crate) timed_pause_available: bool,
   pub total_ms: u64,
   pub now: Option<String>,
 }
@@ -785,7 +825,7 @@ fn details_enabled(settings: &ActivitySettings, app: DetailCaptureApp<'_>) -> bo
     && match WindowOwner::of(app.identifier, app.name) {
       WindowOwner::Browser => settings.records_browser_titles(app.identifier),
       WindowOwner::PasswordManager => false,
-      WindowOwner::Other => true,
+      WindowOwner::Word | WindowOwner::Other => true,
     }
 }
 
@@ -795,12 +835,19 @@ pub(crate) fn monotonic_now() -> Duration {
   MONOTONIC_EPOCH.get_or_init(Instant::now).elapsed()
 }
 
+pub(crate) struct SampleInput {
+  generation: Option<u64>,
+  pub(crate) now: DateTime<Utc>,
+  pub(crate) monotonic: Duration,
+  pub(crate) idle: Result<Duration, crate::idle_time::IdleUnknown>,
+}
+
 struct ObservationCommit {
   generation: u64,
   enabled: bool,
   now: DateTime<Utc>,
   monotonic: Duration,
-  idle: Duration,
+  idle: Option<Duration>,
   observation: Observation,
   partition: DayPartition,
 }
@@ -829,6 +876,10 @@ pub struct ActivityManager {
   observation_generation: u64,
   namespace: Option<String>,
   account_generation: Option<u64>,
+  pause: Option<AccountPause>,
+  /// Keep failed cancellations attached to their account until its file can
+  /// be updated, even if another account is installed in the meantime.
+  deferred_pause_cancellations: BTreeMap<String, StopReason>,
 }
 
 pub type ActivityAppState = Arc<Mutex<ActivityManager>>;
@@ -1196,6 +1247,8 @@ impl ActivityManager {
       observation_generation: 0,
       namespace: None,
       account_generation: None,
+      pause: None,
+      deferred_pause_cancellations: BTreeMap::new(),
     }
   }
 
@@ -1423,15 +1476,167 @@ impl ActivityManager {
     Ok(())
   }
 
-  pub fn set_recording_status(
+  fn select_pause_account(
+    &mut self,
+    namespace: String,
+    records: impl FnOnce() -> Option<CaptureRecords>,
+  ) -> Result<(), String> {
+    if self
+      .pause
+      .as_ref()
+      .is_some_and(|pause| pause.namespace == namespace)
+    {
+      return Ok(());
+    }
+    let records =
+      records().ok_or_else(|| "activity pause storage is unavailable".to_string())?;
+    let mut next = AccountPause::load(records, namespace)?;
+    if let Some(reason) = self.deferred_pause_cancellations.remove(&next.namespace)
+      && matches!(next.state, Some(Pause::Timed { .. }))
+    {
+      next.keep_manual(reason);
+    }
+    if let Some(previous) = self.pause.replace(next)
+      && let Some(reason) = previous.pending_cancellation
+    {
+      self
+        .deferred_pause_cancellations
+        .insert(previous.namespace, reason);
+    }
+    Ok(())
+  }
+
+  fn cancel_pause_on_unlink(
+    &mut self,
+    previous_namespace: Option<String>,
+    records: impl FnOnce() -> Option<CaptureRecords>,
+  ) {
+    let namespace = previous_namespace
+      .or_else(|| self.namespace.clone())
+      .or_else(|| self.pause.as_ref().map(|pause| pause.namespace.clone()));
+    let Some(namespace) = namespace else {
+      return;
+    };
+    if self
+      .select_pause_account(namespace.clone(), records)
+      .is_err()
+    {
+      self
+        .deferred_pause_cancellations
+        .insert(namespace, StopReason::SignedOut);
+      tracing::warn!("activity pause was unavailable on unlink");
+    } else if let Some(pause) = self.pause.as_mut()
+      && matches!(pause.state, Some(Pause::Timed { .. }))
+    {
+      pause.keep_manual(StopReason::SignedOut);
+    }
+  }
+
+  fn recording_pause(&self) -> Option<Pause> {
+    if self.recording_status() != ActivityRecordingStatus::Paused {
+      return None;
+    }
+    self
+      .pause
+      .as_ref()
+      .filter(|pause| self.namespace.as_ref() == Some(&pause.namespace))
+      .and_then(|pause| pause.state)
+  }
+
+  pub(crate) fn set_recording_choice(
+    &mut self,
+    status: ActivityRecordingStatus,
+    duration: Option<PauseDuration>,
+    now: DateTime<Utc>,
+  ) -> Result<(), String> {
+    if status == ActivityRecordingStatus::Paused
+      && self.recording_status() == ActivityRecordingStatus::Off
+    {
+      return Err("activity recording has not started".to_string());
+    }
+    let encrypted = self.encrypted_store().is_some();
+    if duration.is_some() && (status != ActivityRecordingStatus::Paused || !encrypted) {
+      return Err("activity timed pause is unavailable".to_string());
+    }
+    if encrypted && let Some(namespace) = self.namespace.clone() {
+      self.select_pause_account(namespace, CaptureRecords::in_app_data)?;
+    }
+    let Some(duration) = duration else {
+      if status == self.recording_status() && self.recording_pause().is_none() {
+        return Ok(());
+      }
+      return self.set_recording_status(status, now);
+    };
+    self.set_recording_status(ActivityRecordingStatus::Paused, now)?;
+    self
+      .pause
+      .as_mut()
+      .ok_or_else(|| "activity pause storage is unavailable".to_string())?
+      .set(Some(duration.ending_at(now)))
+  }
+
+  fn set_recording_status(
     &mut self,
     status: ActivityRecordingStatus,
     now: DateTime<Utc>,
   ) -> Result<(), String> {
+    // Consume the old deadline before another choice can take effect.
+    if let Some(pause) = self.pause.as_mut()
+      && self.namespace.as_ref() == Some(&pause.namespace)
+    {
+      pause.set(None)?;
+    }
     if status != ActivityRecordingStatus::Recording {
       self.stop(now)?;
     }
     self.update_settings(|settings| settings.recording_status = status)
+  }
+
+  /// Consume an expired pause before enabling capture. If either disk
+  /// write fails, this deadline can never authorize a later retry.
+  fn reconcile_pause(
+    &mut self,
+    now: DateTime<Utc>,
+    access: Result<&(u64, String), StopReason>,
+  ) -> bool {
+    let Some(pause) = self.pause.as_mut() else {
+      return false;
+    };
+    pause.retry();
+    if !pause.state.is_some_and(|state| state.is_due(now)) {
+      return false;
+    }
+    let allowed = access.and_then(|binding| {
+      if self.require_account_binding(binding).is_err() {
+        return Err(StopReason::SignedOut);
+      }
+      if let Some(store) = self.failed_store() {
+        return Err(store.failure.stop_reason());
+      }
+      if self.encrypted_store().is_none() {
+        return Err(StopReason::StoreUnreadable);
+      }
+      Ok(())
+    });
+    let pause = self
+      .pause
+      .as_mut()
+      .expect("the account pause is still loaded");
+    if let Err(reason) = allowed {
+      pause.keep_manual(reason);
+    } else if self.settings.recording_status != ActivityRecordingStatus::Paused {
+      // Only a pause can be lifted by its deadline.
+      if pause.set(None).is_err() {
+        pause.keep_manual(StopReason::StoreUnreadable);
+      }
+    } else if self
+      .set_recording_status(ActivityRecordingStatus::Recording, now)
+      .is_err()
+      && let Some(pause) = self.pause.as_mut()
+    {
+      pause.keep_manual(StopReason::StoreUnreadable);
+    }
+    true
   }
 
   pub fn capture_details(&self) -> bool {
@@ -1719,11 +1924,17 @@ impl ActivityManager {
     if !self.accepts_observation(sample.generation, sample.enabled) {
       return None;
     }
+    // A rejected idle reading counts as a sample for clock-gap detection.
+    // Passing leaves last input, the open segment and any idle gap alone.
     Some(self.observe_at(
       sample.now,
       sample.monotonic,
-      sample.idle,
-      sample.observation,
+      sample.idle.unwrap_or_default(),
+      if sample.idle.is_some() {
+        sample.observation
+      } else {
+        Observation::Passing
+      },
       sample.partition,
     ))
   }
@@ -1835,6 +2046,15 @@ impl ActivityManager {
           .ok()
           .and_then(|idle| now.checked_sub_signed(idle))
           .unwrap_or(now);
+        // An older timestamp cannot erase input already confirmed in
+        // this segment. gap_start will also respect the recorded end.
+        let idle_since = self.open.as_ref().map_or(idle_since, |open| {
+          if idle_since <= open.segment.start && open.segment.end > open.segment.start {
+            open.segment.end
+          } else {
+            idle_since
+          }
+        });
         closed |= self.close_open(idle_since);
         if let Some(gap) = self.open_gap.as_mut() {
           gap.last_seen = now;
@@ -1904,6 +2124,7 @@ impl ActivityManager {
           idle_since: None,
           partition,
           privacy: CapturedWindowPrivacy::Ordinary,
+          window: None,
         });
       }
       Observation::Active {
@@ -1912,6 +2133,8 @@ impl ActivityManager {
         window_title,
         document,
         privacy,
+        window,
+        read,
       } => {
         let include_details = details_enabled(
           &self.settings,
@@ -1944,14 +2167,24 @@ impl ActivityManager {
         if self.is_excluded(&identifier) {
           return closed | self.close_open(now);
         }
+        // A window that did not answer keeps what it last said, but only
+        // the same window of the same process: a title never moves to
+        // another window, and an unknown window keeps nothing.
+        let unanswered_same_window = |open: &OpenSegment| {
+          read == DetailsRead::Failed && window.is_some() && open.window == window
+        };
         if let Some(open) = self.open.as_mut()
           && open.segment.app_identifier == identifier
-          && open.segment.window_title == window_title
-          && open.segment.document == document
-          && open.privacy == privacy
+          && (unanswered_same_window(open)
+            || (open.segment.window_title == window_title
+              && open.segment.document == document
+              && open.privacy == privacy))
         {
           open.segment.end = now.min(open.last_input);
           open.last_seen = now;
+          if window.is_some() {
+            open.window = window;
+          }
           return closed;
         }
         closed |= self.close_open(now);
@@ -1972,6 +2205,7 @@ impl ActivityManager {
             .then_some(last_input),
           partition,
           privacy,
+          window,
         });
       }
     }
@@ -2970,6 +3204,8 @@ impl ActivityManager {
     });
     Some(TrayActivitySnapshot {
       status: self.settings.recording_status,
+      pause: self.recording_pause(),
+      timed_pause_available: self.encrypted_store().is_some(),
       total_ms,
       now,
     })
@@ -2990,33 +3226,22 @@ impl ActivityManager {
   fn set_recording_from_tray(
     &mut self,
     status: ActivityRecordingStatus,
+    duration: Option<PauseDuration>,
     now: DateTime<Utc>,
   ) -> Result<(), String> {
-    match (self.settings.recording_status, status) {
-      (ActivityRecordingStatus::Recording, ActivityRecordingStatus::Paused)
-      | (ActivityRecordingStatus::Paused, ActivityRecordingStatus::Recording) => {
-        self.set_recording_status(status, now)
-      }
-      (ActivityRecordingStatus::Recording, ActivityRecordingStatus::Recording)
-      | (ActivityRecordingStatus::Paused, ActivityRecordingStatus::Paused) => Ok(()),
-      (ActivityRecordingStatus::Off, _) => {
-        Err("activity recording has not started".to_string())
-      }
-      (_, ActivityRecordingStatus::Off) => {
-        Err("activity tray action is invalid".to_string())
-      }
+    if self.recording_status() == ActivityRecordingStatus::Off {
+      return Err("activity recording has not started".to_string());
     }
+    if status == ActivityRecordingStatus::Off {
+      return Err("activity tray action is invalid".to_string());
+    }
+    self.set_recording_choice(status, duration, now)
   }
 
-  pub fn day_snapshot(
+  fn day_segments_with_allowed_details(
     &self,
     date: NaiveDate,
-    now: DateTime<Utc>,
-    _caller: &ActivityCaller,
-    other_account_history_days: usize,
-    details_access: ActivityDetailsAccess,
-  ) -> ActivityDaySnapshot {
-    let today = local_date(now);
+  ) -> (Vec<ActivitySegment>, bool) {
     let (mut segments, unreadable) = self.day_segments(date);
     for segment in &mut segments {
       if !details_enabled(
@@ -3029,7 +3254,58 @@ impl ActivityManager {
         segment.document = None;
         segment.window_title = None;
       }
+      // Titles kept before they were stored in the comparable form are
+      // shown in it, so old and new history group, match and read alike;
+      // the stored history stays as kept.
+      if let Some(title) = segment.window_title.as_mut() {
+        let owner = crate::activity_details::WindowOwner::of(
+          &segment.app_identifier,
+          &segment.app_name,
+        );
+        *title = crate::activity_titles::normalized_title(owner, title);
+      }
     }
+    (segments, unreadable)
+  }
+
+  pub(crate) fn matter_rule_preview_day(
+    &self,
+    date: NaiveDate,
+  ) -> Result<crate::activity_matter_rules::MatterRulePreviewDay, String> {
+    let (segments, unreadable) = self.day_segments_with_allowed_details(date);
+    let (pending, pending_unreadable, _) = self.day_pending(date);
+    if unreadable || pending_unreadable {
+      return Err("activity preview day could not be read".into());
+    }
+    let assignments = self.assignments_for_day(date)?;
+    let receipts = self.drafted_for_day(date)?;
+    let ranges = assignments
+      .iter()
+      .map(|range| (&range.start, &range.end))
+      .chain(receipts.iter().map(|range| (&range.start, &range.end)))
+      .chain(
+        pending
+          .iter()
+          .flat_map(|batch| batch.ranges.iter().flatten())
+          .map(|range| (&range.start, &range.end)),
+      );
+    crate::activity_matter_rules::MatterRulePreviewDay::from_day(
+      segments,
+      ranges,
+      self.capture_details(),
+    )
+  }
+
+  pub fn day_snapshot(
+    &self,
+    date: NaiveDate,
+    now: DateTime<Utc>,
+    _caller: &ActivityCaller,
+    other_account_history_days: usize,
+    details_access: ActivityDetailsAccess,
+  ) -> ActivityDaySnapshot {
+    let today = local_date(now);
+    let (segments, unreadable) = self.day_segments_with_allowed_details(date);
     let browser_apps = self.browser_apps(&segments);
     let (drafted_entries, draft_unreadable) = match self.drafted_for_day(date) {
       Ok(entries) => (entries, false),
@@ -3057,6 +3333,7 @@ impl ActivityManager {
       deletion_status,
       persistence: self.persistence_status(),
       recording_status: self.settings.recording_status,
+      pause: self.recording_pause(),
       retention: self.settings.retention,
       excluded_apps: self.settings.excluded_apps.clone(),
       other_account_history_days,
@@ -3137,6 +3414,9 @@ impl ActivityManager {
       latest_date: format_date(bounds.latest),
       deletion_status: current_day_failure.unwrap_or(bounds.deletion_status),
       persistence: self.persistence_status(),
+      recording_status: self.recording_status(),
+      pause: self.recording_pause(),
+      stopped_reason: None,
       retention: self.settings.retention,
       excluded_apps: self.settings.excluded_apps.clone(),
       other_account_history_days,
@@ -3457,6 +3737,18 @@ fn activity_stopped(
   activity_sampler_health::stopped(app).or_else(crate::activity_capture::stopped)
 }
 
+fn stop_reason_for_binding(
+  app: &AppHandle,
+  binding: &(u64, String),
+) -> Option<StopReason> {
+  if capture_binding(app).as_ref() == Some(binding)
+    && let Some(stopped) = activity_sampler_health::stopped_for_binding(binding)
+  {
+    return Some(stopped.reason);
+  }
+  crate::activity_capture::stop_for_binding(binding)
+}
+
 /// The tray's Activity entry; `None` when there is nothing to show.
 pub fn tray_activity(app: &AppHandle) -> Option<TrayActivity> {
   // Activity can be enabled for an account whose store cannot open.
@@ -3486,9 +3778,10 @@ fn tray_snapshot(app: &AppHandle) -> Option<TrayActivitySnapshot> {
   Some(snapshot)
 }
 
-pub fn set_recording_from_tray(
+pub(crate) fn set_recording_from_tray(
   app: &AppHandle,
   status: ActivityRecordingStatus,
+  duration: Option<PauseDuration>,
 ) -> Result<(), String> {
   if status == ActivityRecordingStatus::Off {
     return Err("activity tray action is invalid".to_string());
@@ -3505,7 +3798,7 @@ pub fn set_recording_from_tray(
   if capture_binding(app).as_ref() != Some(&binding) {
     return Err("activity account is unavailable".to_string());
   }
-  manager.set_recording_from_tray(status, Utc::now())?;
+  manager.set_recording_from_tray(status, duration, Utc::now())?;
   let loaded = manager.loaded_choice();
   drop(manager);
   crate::activity_capture::record_loaded_choice(loaded);
@@ -3571,6 +3864,7 @@ pub fn initialize(app: &AppHandle) {
       if initialize_account_with(&state, binding, open_persistence, |binding| {
         history_binding(&app).as_ref() == Some(binding)
       }) {
+        reconcile_timed_pause(&app, &state);
         emit_changed(&app);
       }
     });
@@ -3581,12 +3875,14 @@ pub fn initialize(app: &AppHandle) {
 
 /// Unlink removes all readable state immediately; encrypted account stores
 /// remain on disk until that account returns or the user explicitly deletes them.
-pub fn unload_account(app: &AppHandle) {
+pub fn unload_account(app: &AppHandle, previous_namespace: Option<String>) {
   if let Some(state) = app.try_state::<ActivityAppState>()
     && let Ok(mut manager) = state.lock()
-    && manager.unload_account(Utc::now()).is_err()
   {
-    tracing::warn!("activity timeline could not be written on unlink");
+    manager.cancel_pause_on_unlink(previous_namespace, CaptureRecords::in_app_data);
+    if manager.unload_account(Utc::now()).is_err() {
+      tracing::warn!("activity timeline could not be written on unlink");
+    }
   }
   crate::activity_window::close(app);
   emit_changed(app);
@@ -3606,6 +3902,9 @@ pub fn apply_feature_gate(app: &AppHandle, enabled: bool) {
   if enabled {
     initialize(app);
     return;
+  }
+  if let Some(state) = app.try_state::<ActivityAppState>() {
+    reconcile_timed_pause(app, &state);
   }
   if let Some(state) = app.try_state::<ActivityAppState>()
     && disable_feature(&state, Utc::now()).is_err()
@@ -3678,11 +3977,18 @@ fn observe_now(
         name: &foreground.name,
       },
     );
-  let details = if include_details {
+  let (details, window) = if include_details {
+    let window = foreground_app::front_window(&foreground);
     let details = crate::activity_details::capture(
       &foreground,
       settings.records_browser_titles(&identifier),
     );
+    // A read speaks for a window only if that window stayed in front
+    // throughout it: another window of the same app may have come forward
+    // between the lookup and the read. Its details then belong to no known
+    // window, so a later failed read cannot carry them.
+    let window = window
+      .filter(|window| foreground_app::front_window(&foreground) == Some(*window));
     // The capture module verifies focused-window identity internally. Recheck
     // the owning app/process after the bounded OS call before attributing it.
     let current = match foreground_app::front(app) {
@@ -3697,9 +4003,14 @@ fn observe_now(
     if current.identifier != foreground.identifier || current.name != foreground.name {
       return Observation::Unattributed;
     }
-    Some(details)
+    (details, window)
   } else {
-    None
+    (Some(WindowDetails::default()), None)
+  };
+  let read = if details.is_some() {
+    DetailsRead::Answered
+  } else {
+    DetailsRead::Failed
   };
   let details = details.unwrap_or_default();
   Observation::Active {
@@ -3708,6 +4019,8 @@ fn observe_now(
     window_title: details.window_title,
     document: details.document,
     privacy: details.privacy,
+    window,
+    read,
   }
 }
 
@@ -3741,6 +4054,60 @@ fn capture_permitted(app: &AppHandle, manager: &ActivityManager) -> bool {
     .is_some_and(|binding| manager.require_account_binding(&binding).is_ok())
 }
 
+fn reconcile_timed_pause(app: &AppHandle, state: &ActivityAppState) {
+  let Some(gates) = app.try_state::<FeatureGates>() else {
+    return;
+  };
+  let Ok(mut manager) = state.lock() else {
+    return;
+  };
+  let now = Utc::now();
+  let remembered = capture_binding(app);
+  let changed =
+    gates.with_access_at(DesktopFeature::ActivityTimeline, now, |access, binding| {
+      if let Some((_, namespace)) = &binding
+        && manager
+          .select_pause_account(namespace.clone(), CaptureRecords::in_app_data)
+          .is_err()
+      {
+        return false;
+      }
+      let eligibility = match access {
+        FeatureAccess::Enabled => binding.as_ref(),
+        FeatureAccess::Off(OffReason::Undecided) => {
+          if binding.is_some() && binding == remembered {
+            binding.as_ref()
+          } else if let Some(reason) = binding
+            .as_ref()
+            .and_then(crate::activity_capture::stop_for_binding)
+          {
+            return manager.reconcile_pause(now, Err(reason));
+          } else {
+            // The initial access check is still in flight.
+            return false;
+          }
+        }
+        FeatureAccess::Off(reason) => {
+          return manager
+            .reconcile_pause(now, Err(StopReason::from_gate_refusal(reason)));
+        }
+      };
+      if let Some(binding) = eligibility
+        && manager.require_account_binding(binding).is_err()
+      {
+        // The authorized account's store is still opening.
+        return false;
+      }
+      manager.reconcile_pause(now, eligibility.ok_or(StopReason::SignedOut))
+    });
+  let loaded = (changed == Some(true)).then(|| manager.loaded_choice());
+  if let Some(loaded) = loaded {
+    crate::activity_capture::record_loaded_choice(loaded);
+    drop(manager);
+    emit_changed(app);
+  }
+}
+
 /// Takes one sample. Returns whether Activity records, so the caller knows
 /// whether to listen for app switches.
 fn sample(
@@ -3748,9 +4115,13 @@ fn sample(
   state: &ActivityAppState,
   calls: &mut CallDetector,
   trigger: SampleTrigger,
+  input: SampleInput,
   health: &SamplerHealth,
 ) -> bool {
   health.phase(Phase::ManagerLock);
+  // A resumed pause advances the recording generation. Any input read
+  // before that transition is dropped, and the next sample starts fresh.
+  reconcile_timed_pause(app, state);
   let (mut generation, settings) = {
     let Ok(mut manager) = state.lock() else {
       return false;
@@ -3764,13 +4135,23 @@ fn sample(
       calls.reset();
       return false;
     }
-    (manager.observation_generation, manager.settings.clone())
+    let Some(generation) = input
+      .generation
+      .filter(|&generation| generation == manager.observation_generation)
+    else {
+      return true;
+    };
+    (generation, manager.settings.clone())
   };
   health.phase(Phase::Reading);
   // The foreground lookup hops to the main thread, so it runs without the
   // lock and commands never wait on it.
-  let now = Utc::now();
-  let monotonic = monotonic_now();
+  let SampleInput {
+    now,
+    monotonic,
+    idle,
+    ..
+  } = input;
   let call = if settings.ignore_calls {
     calls.reset();
     None
@@ -3785,14 +4166,13 @@ fn sample(
   };
   // Time on a call is never idle.
   let (idle, observation) = match call {
-    Some(call) => (Some(Duration::ZERO), call_observation(app, call, &settings)),
-    None => {
-      let idle = crate::idle_time::since_last_input();
-      let observation = idle.map_or(Observation::Unattributed, |idle| {
+    Some(call) => (Ok(Duration::ZERO), call_observation(app, call, &settings)),
+    None => (
+      idle,
+      idle.map_or(Observation::Passing, |idle| {
         observe_now(app, idle, &settings)
-      });
-      (idle, observation)
-    }
+      }),
+    ),
   };
   let matter_id = match &observation {
     Observation::Active {
@@ -3831,21 +4211,21 @@ fn sample(
     }
     generation = manager.observation_generation;
   }
-  let Some(idle) = idle else {
+  if idle == Err(crate::idle_time::IdleUnknown::Unavailable) {
     if manager.stop(now).is_err() {
       tracing::warn!("activity timeline could not be written");
     }
     drop(manager);
     emit_changed(app);
     return true;
-  };
+  }
   health.observing(monotonic);
   let Some(closed) = manager.commit_observation(ObservationCommit {
     generation,
     enabled: permitted,
     now,
     monotonic,
-    idle,
+    idle: idle.ok(),
     observation,
     partition: partition_in(&Local, now),
   }) else {
@@ -3928,6 +4308,7 @@ pub(crate) fn start(
     .spawn(move || {
       let mut last_tray_refresh = Instant::now();
       let mut calls = CallDetector::default();
+      let mut idle = crate::idle_time::IdleTracker::default();
       let mut capture = crate::activity_capture::CaptureMonitor::new(
         crate::activity_capture::CaptureRecords::in_app_data(),
       );
@@ -3943,10 +4324,26 @@ pub(crate) fn start(
         let Some(trigger) = schedule.take_due(monotonic_now()) else {
           continue;
         };
+        // A command can change the recording generation during the capture
+        // check. Bind the input and foreground lookup to the same generation.
+        worker_health.phase(Phase::ManagerLock);
+        let generation = state
+          .lock()
+          .ok()
+          .map(|manager| manager.observation_generation);
+        let now = Utc::now();
+        let monotonic = monotonic_now();
+        let input = SampleInput {
+          generation,
+          now,
+          monotonic,
+          idle: idle.read(monotonic),
+        };
         // The check decides what this sample may do, so it runs first.
         worker_health.phase(Phase::CaptureCheck);
-        capture.tick(&app, &state);
-        let recording = sample(&app, &state, &mut calls, trigger, &worker_health);
+        capture.tick(&app, &state, &input);
+        let recording =
+          sample(&app, &state, &mut calls, trigger, input, &worker_health);
         worker_health.phase(Phase::Refreshing);
         // Listening for switches only while recording; dropping the watch
         // removes the observer or hook.
@@ -3990,6 +4387,8 @@ mod tests {
       window_title: None,
       document: None,
       privacy: CapturedWindowPrivacy::Ordinary,
+      window: None,
+      read: DetailsRead::Answered,
     }
   }
 
@@ -4000,6 +4399,8 @@ mod tests {
       window_title: Some("Draft title".to_string()),
       document: Some("/private/draft.docx".to_string()),
       privacy: CapturedWindowPrivacy::Ordinary,
+      window: None,
+      read: DetailsRead::Answered,
     }
   }
 
@@ -4198,7 +4599,7 @@ mod tests {
         enabled: permitted,
         now: self.wall,
         monotonic: self.monotonic,
-        idle,
+        idle: Some(idle),
         observation: if active {
           active_observation()
         } else {
@@ -4777,6 +5178,8 @@ mod tests {
     );
     assert_eq!(value["otherAccountHistoryDays"], 2);
     assert_eq!(value["deletionStatus"], "available");
+    assert_eq!(value["recordingStatus"], "recording");
+    assert_eq!(value["stoppedReason"], serde_json::Value::Null);
     let mut keys = value
       .as_object()
       .unwrap()
@@ -4803,8 +5206,10 @@ mod tests {
         "latestDate",
         "otherAccountHistoryDays",
         "persistence",
+        "recordingStatus",
         "retention",
         "sourceAppVisuals",
+        "stoppedReason",
         "today",
       ]
     );
@@ -5204,6 +5609,110 @@ mod tests {
   }
 
   #[test]
+  fn a_changing_unread_count_or_unsaved_marker_neither_splits_nor_is_kept() {
+    for (identifier, name, titles, kept) in [
+      (
+        "com.google.chrome",
+        "Google Chrome",
+        [
+          "(3) Inbox - Gmail",
+          "(4) Inbox - Gmail",
+          "Inbox (5) - Gmail",
+        ],
+        "Inbox - Gmail",
+      ),
+      (
+        "winword.exe",
+        "Microsoft Office",
+        [
+          "Smlouva.docx - Word",
+          "*Smlouva.docx - Word",
+          "Smlouva.docx [Compatibility Mode] - Word",
+        ],
+        "Smlouva.docx",
+      ),
+      (
+        "com.microsoft.word",
+        "Microsoft Word",
+        [
+          "Smlouva.docx",
+          "Smlouva.docx — Edited",
+          "Smlouva.docx [Compatibility Mode]",
+        ],
+        "Smlouva.docx",
+      ),
+    ] {
+      let mut manager = recording_manager();
+      manager.set_capture_details(true, at(0)).unwrap();
+      if identifier == "com.google.chrome" {
+        manager
+          .set_browser_title_capture(identifier, name, true, at(0))
+          .unwrap();
+      }
+      for (index, title) in titles.into_iter().enumerate() {
+        manager.observe(
+          at(i64::try_from(index).unwrap() * 5),
+          Observation::Active {
+            identifier: identifier.into(),
+            name: name.into(),
+            window_title: Some(title.into()),
+            document: None,
+            privacy: CapturedWindowPrivacy::Ordinary,
+            window: None,
+            read: DetailsRead::Answered,
+          },
+        );
+      }
+      manager.observe(at(15), Observation::Unattributed);
+      let recorded = manager.days.values().flatten().collect::<Vec<_>>();
+      assert_eq!(recorded.len(), 1, "{identifier}");
+      assert_eq!(recorded[0].window_title.as_deref(), Some(kept));
+      assert_eq!((recorded[0].start, recorded[0].end), (at(0), at(15)));
+    }
+  }
+
+  #[test]
+  fn titles_kept_before_normalizing_are_shown_normalized_and_stay_as_kept() {
+    let mut manager = recording_manager();
+    manager.set_capture_details(true, at(0)).unwrap();
+    let date = local_date(at(0));
+    for (start, title) in [(0, "(3) Spis 12/2026"), (5, "(4) Spis 12/2026")] {
+      manager.days.entry(date).or_default().push(ActivitySegment {
+        app_identifier: "com.microsoft.teams2".into(),
+        app_name: "Microsoft Teams".into(),
+        window_title: Some(title.into()),
+        document: None,
+        matter_id: None,
+        call: false,
+        start: at(start),
+        end: at(start + 5),
+      });
+    }
+    let snapshot = manager.day_snapshot(
+      date,
+      at(10),
+      &ActivityCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
+    );
+    assert_eq!(
+      snapshot
+        .segments
+        .iter()
+        .map(|segment| segment.window_title.as_deref())
+        .collect::<Vec<_>>(),
+      [Some("Spis 12/2026"), Some("Spis 12/2026")]
+    );
+    assert_eq!(
+      manager.days[&date]
+        .iter()
+        .map(|segment| segment.window_title.as_deref())
+        .collect::<Vec<_>>(),
+      [Some("(3) Spis 12/2026"), Some("(4) Spis 12/2026")]
+    );
+  }
+
+  #[test]
   fn titles_and_documents_split_same_app_segments_in_memory_and_encrypted_files() {
     let root = std::env::temp_dir()
       .join(format!("stella-detail-splits-{}", uuid::Uuid::new_v4()));
@@ -5229,6 +5738,8 @@ mod tests {
             window_title: Some(title.into()),
             document: Some(document.into()),
             privacy: CapturedWindowPrivacy::Ordinary,
+            window: None,
+            read: DetailsRead::Answered,
           },
         );
         manager.flush(at(second)).unwrap();
@@ -5429,6 +5940,8 @@ mod tests {
                   // Ingestion must independently reject a recognized marker,
                   // even when a producer incorrectly reports ordinary privacy.
                   privacy: CapturedWindowPrivacy::Ordinary,
+                  window: None,
+                  read: DetailsRead::Answered,
                 },
               );
             }
@@ -5510,6 +6023,8 @@ mod tests {
             window_title: Some("A full sensitive caption".into()),
             document: Some(path.into()),
             privacy: CapturedWindowPrivacy::Ordinary,
+            window: None,
+            read: DetailsRead::Answered,
           },
         );
       }
@@ -5553,6 +6068,8 @@ mod tests {
         window_title: None,
         document: None,
         privacy: CapturedWindowPrivacy::Private,
+        window: None,
+        read: DetailsRead::Answered,
       },
     );
     assert_eq!(manager.open.as_ref().unwrap().segment.start, at(10));
@@ -5564,6 +6081,329 @@ mod tests {
     manager.observe(at(15), active("com.google.chrome"));
     assert_eq!(manager.open.as_ref().unwrap().segment.start, at(15));
     assert!(manager.tray_snapshot(at(15)).unwrap().now.is_some());
+  }
+
+  struct TimedPauseFixture {
+    root: PathBuf,
+    binding: (u64, String),
+    store: ActivityStore,
+  }
+
+  impl TimedPauseFixture {
+    fn new() -> Self {
+      let root = std::env::temp_dir().join(format!(
+        "stella-activity-timed-pause-{}",
+        uuid::Uuid::new_v4()
+      ));
+      Self {
+        store: ActivityStore::new([2; 32], root.join("timeline")),
+        root,
+        binding: (1, "a".repeat(64)),
+      }
+    }
+
+    fn records(&self) -> CaptureRecords {
+      CaptureRecords::at(self.root.join("capture"))
+    }
+
+    fn open(&self, now: DateTime<Utc>) -> ActivityManager {
+      let mut manager = ActivityManager::new();
+      manager
+        .select_pause_account(self.binding.1.clone(), || Some(self.records()))
+        .unwrap();
+      manager.install_account(
+        self.binding.clone(),
+        ActivityPersistence::Encrypted(self.store.clone()),
+        self
+          .store
+          .load_settings_checked()
+          .unwrap()
+          .unwrap_or_default(),
+        now,
+      );
+      manager
+    }
+
+    fn pause(&self) -> ActivityManager {
+      let mut manager = self.open(at(0));
+      manager
+        .set_recording_status(ActivityRecordingStatus::Recording, at(0))
+        .unwrap();
+      manager
+        .set_recording_choice(
+          ActivityRecordingStatus::Paused,
+          Some(PauseDuration::Fifteen),
+          at(0),
+        )
+        .unwrap();
+      assert!(!manager.is_recording());
+      manager
+    }
+  }
+
+  impl Drop for TimedPauseFixture {
+    fn drop(&mut self) {
+      drop(std::fs::remove_dir_all(&self.root));
+    }
+  }
+
+  #[test]
+  fn watchdog_disarms_through_a_timed_pause_and_rearms_when_it_expires() {
+    let fixture = TimedPauseFixture::new();
+    let mut manager = fixture.open(at(0));
+    let health = manager.sampler_health();
+    manager
+      .set_recording_status(ActivityRecordingStatus::Recording, at(0))
+      .unwrap();
+    let before_pause = health.recording_revision(&fixture.binding).unwrap();
+
+    manager
+      .set_recording_choice(
+        ActivityRecordingStatus::Paused,
+        Some(PauseDuration::Fifteen),
+        at(0),
+      )
+      .unwrap();
+    for seconds in (15..900).step_by(15) {
+      assert!(!manager.reconcile_pause(at(seconds), Ok(&fixture.binding)));
+      assert_eq!(health.recording_revision(&fixture.binding), None);
+    }
+
+    assert!(manager.reconcile_pause(at(900), Ok(&fixture.binding)));
+    let after_pause = health.recording_revision(&fixture.binding).unwrap();
+    assert_ne!(before_pause, after_pause);
+    assert!(manager.is_recording());
+  }
+
+  #[test]
+  fn timed_pause_resumes_at_the_wall_deadline_or_at_the_first_check_after_sleep() {
+    for wake in [900, 1_800] {
+      let fixture = TimedPauseFixture::new();
+      let mut manager = fixture.pause();
+      assert_eq!(
+        manager.tray_snapshot(at(0)).unwrap().pause,
+        Some(Pause::Timed { resume_at: at(900) })
+      );
+      assert!(!manager.reconcile_pause(at(899), Ok(&fixture.binding)));
+      // A backward adjustment extends the wall-clock wait, even if the
+      // earlier check was already one second from the deadline.
+      assert!(!manager.reconcile_pause(at(-600), Ok(&fixture.binding)));
+      assert_eq!(manager.recording_status(), ActivityRecordingStatus::Paused);
+      assert!(manager.reconcile_pause(at(wake), Ok(&fixture.binding)));
+      assert!(manager.is_recording());
+      assert_eq!(manager.recording_pause(), None);
+      assert!(fixture.open(at(wake + 5)).is_recording());
+    }
+  }
+
+  #[test]
+  fn timed_pause_reconciles_after_relaunch_without_restarting_its_countdown() {
+    let fixture = TimedPauseFixture::new();
+    drop(fixture.pause());
+    let mut before_deadline = fixture.open(at(300));
+    assert_eq!(
+      before_deadline.recording_pause(),
+      Some(Pause::Timed { resume_at: at(900) })
+    );
+    assert!(!before_deadline.reconcile_pause(at(300), Ok(&fixture.binding)));
+    drop(before_deadline);
+    let mut after_deadline = fixture.open(at(1200));
+    assert!(!after_deadline.is_recording());
+    assert!(after_deadline.reconcile_pause(at(1200), Ok(&fixture.binding)));
+    assert!(after_deadline.is_recording());
+  }
+
+  #[test]
+  fn timed_pause_cannot_resume_after_an_expired_policy_stop_or_unavailable_store() {
+    use crate::activity_capture::StopReason;
+    for reason in [
+      StopReason::BlockedByPolicy,
+      StopReason::KeychainNotAnswering,
+    ] {
+      let fixture = TimedPauseFixture::new();
+      let mut manager = fixture.pause();
+      if reason == StopReason::BlockedByPolicy {
+        assert!(manager.reconcile_pause(at(900), Err(reason)));
+      } else {
+        manager.install_account(
+          fixture.binding.clone(),
+          ActivityPersistence::KeychainNotAnswering,
+          ActivitySettings::default(),
+          at(900),
+        );
+        assert!(manager.reconcile_pause(at(900), Ok(&fixture.binding)));
+      }
+      drop(manager);
+      let mut recovered = fixture.open(at(901));
+      assert_eq!(recovered.recording_pause(), Some(Pause::Manual { reason }));
+      assert!(!recovered.reconcile_pause(at(1000), Ok(&fixture.binding)));
+      assert_eq!(
+        recovered.recording_status(),
+        ActivityRecordingStatus::Paused
+      );
+    }
+  }
+
+  #[test]
+  fn timed_pause_is_cancelled_on_sign_out_and_cannot_follow_another_account() {
+    use crate::activity_capture::StopReason;
+    let fixture = TimedPauseFixture::new();
+    let mut manager = fixture.pause();
+    manager.cancel_pause_on_unlink(Some(fixture.binding.1.clone()), || {
+      Some(fixture.records())
+    });
+    manager.unload_account(at(100)).unwrap();
+    assert!(!manager.is_recording());
+    let other = (2, "b".repeat(64));
+    manager.install_account(
+      other.clone(),
+      ActivityPersistence::MemoryOnly,
+      ActivitySettings::default(),
+      at(900),
+    );
+    assert!(!manager.reconcile_pause(at(900), Ok(&other)));
+    assert_eq!(manager.recording_status(), ActivityRecordingStatus::Off);
+    assert_eq!(manager.recording_pause(), None);
+    let mut relinked = fixture.open(at(1800));
+    assert_eq!(
+      relinked.recording_pause(),
+      Some(Pause::Manual {
+        reason: StopReason::SignedOut
+      })
+    );
+    assert!(!relinked.reconcile_pause(at(1800), Ok(&fixture.binding)));
+    assert!(!relinked.is_recording());
+  }
+
+  #[test]
+  fn timed_pause_cancellation_survives_unavailable_records_during_an_account_switch() {
+    for cached in [false, true] {
+      let fixture = TimedPauseFixture::new();
+      let mut manager = fixture.pause();
+      if !cached {
+        // The account linked before the recorder could load its pause file.
+        manager = ActivityManager::new();
+      }
+      let record = fixture.records().pause_record_path(&fixture.binding.1);
+      let backup = record.with_extension("backup");
+      std::fs::rename(&record, &backup).unwrap();
+      std::fs::create_dir(&record).unwrap();
+      manager.cancel_pause_on_unlink(Some(fixture.binding.1.clone()), || {
+        Some(fixture.records())
+      });
+      manager.unload_account(at(100)).unwrap();
+
+      std::fs::remove_dir(&record).unwrap();
+      std::fs::rename(&backup, &record).unwrap();
+      let other = "b".repeat(64);
+      manager
+        .select_pause_account(other, || Some(fixture.records()))
+        .unwrap();
+      assert_eq!(
+        fixture.records().load_pause(&fixture.binding.1).unwrap(),
+        Some(Pause::Timed { resume_at: at(900) }),
+      );
+
+      manager
+        .select_pause_account(fixture.binding.1.clone(), || Some(fixture.records()))
+        .unwrap();
+      manager.install_account(
+        (3, fixture.binding.1.clone()),
+        ActivityPersistence::Encrypted(fixture.store.clone()),
+        fixture.store.load_settings_checked().unwrap().unwrap(),
+        at(1800),
+      );
+      assert!(!manager.reconcile_pause(at(1800), Ok(&(3, fixture.binding.1.clone()))));
+      assert!(!manager.is_recording());
+      assert_eq!(
+        fixture.open(at(1800)).recording_pause(),
+        Some(Pause::Manual {
+          reason: StopReason::SignedOut
+        }),
+      );
+    }
+  }
+
+  #[test]
+  fn timed_pause_is_replaced_by_a_new_timed_pause_or_manual_choice() {
+    for choice in [
+      ActivityRecordingStatus::Paused,
+      ActivityRecordingStatus::Recording,
+    ] {
+      let fixture = TimedPauseFixture::new();
+      let mut manager = fixture.pause();
+      manager
+        .set_recording_choice(
+          ActivityRecordingStatus::Paused,
+          Some(PauseDuration::Sixty),
+          at(100),
+        )
+        .unwrap();
+      assert!(!manager.reconcile_pause(at(900), Ok(&fixture.binding)));
+      assert_eq!(
+        manager.recording_pause(),
+        Some(Pause::Timed {
+          resume_at: at(3700)
+        })
+      );
+      manager
+        .set_recording_choice(choice, None, at(1000))
+        .unwrap();
+      let mut reopened = fixture.open(at(4000));
+      assert!(!reopened.reconcile_pause(at(4000), Ok(&fixture.binding)));
+      assert_eq!(reopened.recording_status(), choice);
+      assert_eq!(reopened.recording_pause(), None);
+    }
+  }
+
+  #[test]
+  fn timed_pause_cannot_grant_first_start_consent_or_resume_for_a_stale_binding() {
+    let fixture = TimedPauseFixture::new();
+    let mut manager = fixture.open(at(0));
+    assert!(
+      manager
+        .set_recording_choice(
+          ActivityRecordingStatus::Paused,
+          Some(PauseDuration::Fifteen),
+          at(0),
+        )
+        .is_err()
+    );
+    assert!(
+      manager
+        .set_recording_choice(ActivityRecordingStatus::Paused, None, at(0))
+        .is_err()
+    );
+    assert_eq!(manager.recording_status(), ActivityRecordingStatus::Off);
+    let mut paused = fixture.pause();
+    let stale = (2, fixture.binding.1.clone());
+    assert!(paused.reconcile_pause(at(900), Ok(&stale)));
+    assert!(!paused.is_recording());
+    assert!(!paused.reconcile_pause(at(901), Ok(&fixture.binding)));
+    assert_eq!(paused.recording_status(), ActivityRecordingStatus::Paused);
+  }
+
+  #[test]
+  fn timed_pause_consumes_its_deadline_even_if_the_recording_choice_cannot_be_saved() {
+    let fixture = TimedPauseFixture::new();
+    let mut manager = fixture.pause();
+    let settings = fixture.store.root().join("settings.json.enc");
+    let backup = settings.with_extension("backup");
+    std::fs::rename(&settings, &backup).unwrap();
+    std::fs::create_dir(&settings).unwrap();
+    assert!(manager.reconcile_pause(at(900), Ok(&fixture.binding)));
+    assert!(!manager.is_recording());
+    std::fs::remove_dir(&settings).unwrap();
+    std::fs::rename(&backup, &settings).unwrap();
+    let mut recovered = fixture.open(at(1800));
+    assert_eq!(
+      recovered.recording_pause(),
+      Some(Pause::Manual {
+        reason: crate::activity_capture::StopReason::StoreUnreadable,
+      })
+    );
+    assert!(!recovered.reconcile_pause(at(1800), Ok(&fixture.binding)));
+    assert!(!recovered.is_recording());
   }
 
   #[test]
@@ -5596,7 +6436,9 @@ mod tests {
       ActivityRecordingStatus::Paused,
     ] {
       assert_eq!(
-        manager.set_recording_from_tray(target, at(0)).unwrap_err(),
+        manager
+          .set_recording_from_tray(target, None, at(0))
+          .unwrap_err(),
         "activity recording has not started"
       );
       assert_eq!(
@@ -5608,14 +6450,14 @@ mod tests {
       .set_recording_status(ActivityRecordingStatus::Recording, at(0))
       .unwrap();
     manager
-      .set_recording_from_tray(ActivityRecordingStatus::Paused, at(0))
+      .set_recording_from_tray(ActivityRecordingStatus::Paused, None, at(0))
       .unwrap();
     assert_eq!(
       manager.settings.recording_status,
       ActivityRecordingStatus::Paused
     );
     manager
-      .set_recording_from_tray(ActivityRecordingStatus::Recording, at(0))
+      .set_recording_from_tray(ActivityRecordingStatus::Recording, None, at(0))
       .unwrap();
     assert_eq!(
       manager.settings.recording_status,
@@ -5623,7 +6465,7 @@ mod tests {
     );
     let generation = manager.observation_generation;
     manager
-      .set_recording_from_tray(ActivityRecordingStatus::Recording, at(0))
+      .set_recording_from_tray(ActivityRecordingStatus::Recording, None, at(0))
       .unwrap();
     assert_eq!(manager.observation_generation, generation);
   }
@@ -5655,6 +6497,8 @@ mod tests {
           window_title: Some(raw.clone()),
           document: Some(raw.clone()),
           privacy: CapturedWindowPrivacy::Ordinary,
+          window: None,
+          read: DetailsRead::Answered,
         },
       );
     }
@@ -5829,6 +6673,147 @@ mod tests {
       [("word".into(), 0, 15), ("mail".into(), 15, 25)]
     );
     assert!(manager.open.is_none());
+  }
+
+  /// Word in front, its window `window` of process 7, as one sample read it:
+  /// `title` when it answered, nothing when the read failed.
+  fn word_read(window: Option<usize>, title: Option<&str>) -> Observation {
+    Observation::Active {
+      identifier: "word".into(),
+      name: "WORD".into(),
+      window_title: title.map(str::to_string),
+      document: title.map(|title| format!("/matters/{title}.docx")),
+      privacy: CapturedWindowPrivacy::Ordinary,
+      window: window.map(|window| FrontWindow::new(7, window)),
+      read: if title.is_some() {
+        DetailsRead::Answered
+      } else {
+        DetailsRead::Failed
+      },
+    }
+  }
+
+  fn titled_segments(
+    manager: &ActivityManager,
+  ) -> Vec<(Option<String>, Option<String>, i64, i64)> {
+    manager
+      .days
+      .values()
+      .flatten()
+      .map(|segment| {
+        (
+          segment.window_title.clone(),
+          segment.document.clone(),
+          (segment.start - at(0)).num_seconds(),
+          (segment.end - at(0)).num_seconds(),
+        )
+      })
+      .collect()
+  }
+
+  #[test]
+  fn a_window_that_does_not_answer_keeps_its_segment_and_document() {
+    let mut manager = recording_manager();
+    manager.observe(at(0), word_read(Some(1), Some("Lease")));
+    // Saving keeps Word from answering for two samples.
+    manager.observe(at(5), word_read(Some(1), None));
+    manager.observe(at(10), word_read(Some(1), None));
+    manager.observe(at(15), word_read(Some(1), Some("Lease")));
+    manager.observe(at(20), Observation::Unattributed);
+
+    assert_eq!(
+      titled_segments(&manager),
+      [(
+        Some("Lease".into()),
+        Some("/matters/Lease.docx".into()),
+        0,
+        20
+      )]
+    );
+  }
+
+  #[test]
+  fn a_title_never_moves_to_another_or_an_unknown_window() {
+    for failed in [word_read(Some(2), None), word_read(None, None)] {
+      let mut manager = recording_manager();
+      manager.observe(at(0), word_read(Some(1), Some("Lease")));
+      manager.observe(at(5), word_read(Some(1), Some("Lease")));
+      manager.observe(at(10), failed);
+      manager.observe(at(15), Observation::Unattributed);
+
+      assert_eq!(
+        titled_segments(&manager),
+        [
+          (
+            Some("Lease".into()),
+            Some("/matters/Lease.docx".into()),
+            0,
+            10
+          ),
+          (None, None, 10, 15),
+        ]
+      );
+    }
+  }
+
+  #[test]
+  fn a_failed_read_carries_nothing_to_another_app() {
+    let mut manager = recording_manager();
+    manager.observe(at(0), word_read(Some(1), Some("Lease")));
+    manager.observe(at(5), word_read(Some(1), Some("Lease")));
+    // Another app whose window happens to carry the same number.
+    manager.observe(
+      at(10),
+      Observation::Active {
+        identifier: "mail".into(),
+        name: "MAIL".into(),
+        window_title: None,
+        document: None,
+        privacy: CapturedWindowPrivacy::Ordinary,
+        window: Some(FrontWindow::new(7, 1)),
+        read: DetailsRead::Failed,
+      },
+    );
+    manager.observe(at(15), Observation::Unattributed);
+
+    let segments = titled_segments(&manager);
+    assert_eq!(segments[1], (None, None, 10, 15));
+    assert_eq!(
+      manager
+        .days
+        .values()
+        .flatten()
+        .nth(1)
+        .unwrap()
+        .app_identifier,
+      "mail"
+    );
+  }
+
+  #[test]
+  fn a_private_window_that_does_not_answer_stays_private() {
+    let private = |read: DetailsRead| Observation::Active {
+      identifier: "com.google.chrome".into(),
+      name: "Chrome".into(),
+      window_title: None,
+      document: None,
+      privacy: if read == DetailsRead::Answered {
+        CapturedWindowPrivacy::Private
+      } else {
+        CapturedWindowPrivacy::Ordinary
+      },
+      window: Some(FrontWindow::new(9, 4)),
+      read,
+    };
+    let mut manager = recording_manager();
+    manager.observe(at(0), private(DetailsRead::Answered));
+    manager.observe(at(5), private(DetailsRead::Failed));
+    manager.observe(at(10), private(DetailsRead::Answered));
+
+    let open = manager.open.as_ref().unwrap();
+    assert_eq!(open.privacy, CapturedWindowPrivacy::Private);
+    assert_eq!(open.segment.start, at(0));
+    assert!(manager.days.values().flatten().next().is_none());
   }
 
   #[test]
@@ -6792,19 +7777,24 @@ mod tests {
       let sampler_manager = Arc::clone(&manager);
       let sampler_enabled = Arc::clone(&enabled);
       let sampler = std::thread::spawn(move || {
-        let generation = sampler_manager.lock().unwrap().observation_generation;
-        // The OS lookup holds no manager lock and can finish after a command.
+        let input = SampleInput {
+          generation: Some(sampler_manager.lock().unwrap().observation_generation),
+          now: at(5),
+          monotonic: Duration::ZERO,
+          idle: Ok(Duration::ZERO),
+        };
+        // Input sampling and the foreground lookup can straddle a command.
         started.send(()).unwrap();
         lookup_resumed.recv().unwrap();
         sampler_manager
           .lock()
           .unwrap()
           .commit_observation(ObservationCommit {
-            generation,
+            generation: input.generation.unwrap(),
             enabled: sampler_enabled.load(Ordering::SeqCst),
-            now: at(5),
-            monotonic: Duration::ZERO,
-            idle: Duration::ZERO,
+            now: input.now,
+            monotonic: input.monotonic,
+            idle: input.idle.ok(),
             observation: active_details(if transition == "browser-titles-off" {
               "com.google.chrome"
             } else {
@@ -6914,6 +7904,87 @@ mod tests {
         }
         ActivityHistoryDisposition::Delete => assert!(segments(&manager).is_empty()),
       }
+    }
+  }
+
+  #[test]
+  fn unknown_idle_readings_preserve_confirmed_activity_without_adding_input() {
+    for (platform, outlier) in [
+      ("Windows", Duration::from_millis(4_294_897_304)),
+      ("macOS", Duration::try_from_secs_f64(512.375).unwrap()),
+    ] {
+      let mut manager = recording_manager();
+      let mut idle = crate::idle_time::IdleTracker::default();
+      for second in (0..=90).step_by(5) {
+        let clock = monotonic_at(second);
+        let raw = match second {
+          85 => outlier,
+          90 => Duration::from_secs(10),
+          _ => Duration::ZERO,
+        };
+        let reading = idle.accept(clock, Some(raw));
+        // Supply the observation the raw value would have selected. An
+        // unknown reading must suppress its effects at commit.
+        let observation = if raw >= IDLE_THRESHOLD {
+          Observation::Idle {
+            idle: raw,
+            display: GapDisplay::StayedOn,
+          }
+        } else {
+          active("word")
+        };
+        let now = at(second);
+        let committed = manager.commit_observation(ObservationCommit {
+          generation: manager.observation_generation,
+          enabled: true,
+          now,
+          monotonic: clock,
+          idle: reading.ok(),
+          observation,
+          partition: partition_in(&Local, now),
+        });
+        assert_eq!(committed, Some(false), "{platform} at {second}s");
+        assert!(manager.open_gap.is_none(), "{platform} at {second}s");
+      }
+      manager.stop(at(90)).unwrap();
+      assert_eq!(segments(&manager), [("word".into(), 0, 80)], "{platform}");
+    }
+  }
+
+  #[test]
+  fn an_idle_bound_before_the_segment_keeps_its_confirmed_prefix() {
+    for (previous_input, expected) in
+      [(false, vec![]), (true, vec![("word".to_string(), 0, 80)])]
+    {
+      let mut manager = recording_manager();
+      active_at(&mut manager, 0);
+      if previous_input {
+        for second in (5..=80).step_by(5) {
+          active_at(&mut manager, second);
+        }
+      }
+      let last_sample = if previous_input { 80 } else { 0 };
+      let second = last_sample + 5;
+      let idle = IDLE_THRESHOLD + SAMPLE_INTERVAL;
+      sample_gap_at(
+        &mut manager,
+        at(second),
+        monotonic_at(second),
+        idle,
+        Observation::Idle {
+          idle,
+          display: GapDisplay::StayedOn,
+        },
+      );
+      assert_eq!(segments(&manager), expected);
+      assert_eq!(
+        manager.open_gap.as_ref().unwrap().start,
+        if previous_input {
+          at(80)
+        } else {
+          at(second - 305)
+        },
+      );
     }
   }
 
@@ -7980,7 +9051,34 @@ mod tests {
     for second in (0..=100).step_by(5) {
       active_at(&mut manager, second);
     }
-    idle_span(&mut manager, (105, 1200), 100, |_| GapDisplay::StayedOn);
+    let mut tracker = crate::idle_time::IdleTracker::default();
+    tracker
+      .accept(monotonic_at(100), Some(Duration::ZERO))
+      .unwrap();
+    for second in (105..=1200).step_by(5) {
+      let clock = monotonic_at(second);
+      let idle = Duration::from_secs(u64::try_from(second - 100).unwrap());
+      let observation = if idle >= IDLE_THRESHOLD {
+        Observation::Idle {
+          idle,
+          display: GapDisplay::StayedOn,
+        }
+      } else {
+        active("word")
+      };
+      let now = at(second);
+      manager
+        .commit_observation(ObservationCommit {
+          generation: manager.observation_generation,
+          enabled: true,
+          now,
+          monotonic: clock,
+          idle: Some(tracker.accept(clock, Some(idle)).unwrap()),
+          observation,
+          partition: partition_in(&Local, now),
+        })
+        .unwrap();
+    }
     active_at(&mut manager, 1205);
     active_at(&mut manager, 1210);
     manager.stop(at(1210)).unwrap();

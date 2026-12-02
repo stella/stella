@@ -114,6 +114,30 @@ impl StopReason {
     }
   }
 
+  pub(crate) const fn from_gate_refusal(reason: OffReason) -> Self {
+    match reason {
+      OffReason::NotAvailable => Self::NotAvailable,
+      OffReason::BlockedByPolicy => Self::BlockedByPolicy,
+      OffReason::SignedOut => Self::SignedOut,
+      OffReason::ReconnectNeeded => Self::ReconnectNeeded,
+      OffReason::Undecided => Self::NotConfirmed,
+    }
+  }
+
+  pub(crate) const fn activity_key(self) -> &'static str {
+    match self {
+      Self::ReconnectNeeded => "activity.stopReason.reconnectNeeded",
+      Self::NotAvailable => "activity.stopReason.notAvailable",
+      Self::BlockedByPolicy => "activity.stopReason.blockedByPolicy",
+      Self::SignedOut => "activity.stopReason.signedOut",
+      Self::NotConfirmed => "activity.stopReason.notConfirmed",
+      Self::StoreKeyUnavailable => "activity.stopReason.storeKeyUnavailable",
+      Self::KeychainNotAnswering => "activity.stopReason.keychainNotAnswering",
+      Self::StoreUnreadable => "activity.stopReason.storeUnreadable",
+      Self::SamplerStalled => "activity.stopReason.samplerStalled",
+    }
+  }
+
   pub(crate) const fn notification_key(self) -> &'static str {
     match self {
       Self::ReconnectNeeded => "notification.activityStoppedReconnectBody",
@@ -170,7 +194,7 @@ pub(crate) enum StoreFailure {
 }
 
 impl StoreFailure {
-  const fn stop_reason(self) -> StopReason {
+  pub(crate) const fn stop_reason(self) -> StopReason {
     match self {
       Self::KeyUnavailable => StopReason::StoreKeyUnavailable,
       Self::KeychainNotAnswering => StopReason::KeychainNotAnswering,
@@ -247,10 +271,7 @@ fn permission(
       (Some(LastAnswer::Refused { reason }), _) => Permission::Stopped(reason),
       (Some(LastAnswer::Granted(_)) | None, _) => Permission::Pending,
     },
-    OffReason::BlockedByPolicy => Permission::Stopped(StopReason::BlockedByPolicy),
-    OffReason::SignedOut => Permission::Stopped(StopReason::SignedOut),
-    OffReason::ReconnectNeeded => Permission::Stopped(StopReason::ReconnectNeeded),
-    OffReason::NotAvailable => Permission::Stopped(StopReason::NotAvailable),
+    reason => Permission::Stopped(StopReason::from_gate_refusal(reason)),
   }
 }
 
@@ -321,6 +342,8 @@ struct CaptureRecord {
   intent: ActivityRecordingStatus,
   #[serde(default)]
   answer: Option<LastAnswer>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pause: Option<crate::activity_pause::Pause>,
 }
 
 /// The record with each answer, as stored, for the Activity data map
@@ -338,10 +361,17 @@ pub(crate) fn capture_record_data_map_samples() -> Vec<serde_json::Value> {
     },
   ]
   .into_iter()
-  .map(|answer| {
+  .zip([
+    crate::activity_pause::PauseDuration::Fifteen.ending_at(at),
+    crate::activity_pause::Pause::Manual {
+      reason: StopReason::SignedOut,
+    },
+  ])
+  .map(|(answer, pause)| {
     serde_json::to_value(CaptureRecord {
-      intent: ActivityRecordingStatus::Recording,
+      intent: ActivityRecordingStatus::Paused,
       answer: Some(answer),
+      pause: Some(pause),
     })
     .expect("a capture record serializes")
   })
@@ -473,6 +503,27 @@ impl CaptureRecords {
       self.write(&self.path(namespace, RECORD_SUFFIX)?, &record)?;
     }
     Ok(record)
+  }
+
+  #[cfg(test)]
+  pub(crate) fn pause_record_path(&self, namespace: &str) -> PathBuf {
+    self.path(namespace, RECORD_SUFFIX).unwrap()
+  }
+
+  pub(crate) fn load_pause(
+    &self,
+    namespace: &str,
+  ) -> Result<Option<crate::activity_pause::Pause>, String> {
+    Ok(self.load(namespace)?.and_then(|record| record.pause))
+  }
+
+  pub(crate) fn save_pause(
+    &self,
+    namespace: &str,
+    pause: Option<crate::activity_pause::Pause>,
+  ) -> Result<(), String> {
+    self.update(namespace, |record| record.pause = pause)?;
+    Ok(())
   }
 
   #[cfg(test)]
@@ -679,6 +730,22 @@ pub(crate) fn stopped_binding<R: Runtime>(app: &AppHandle<R>) -> Option<(u64, St
   stopped_binding_in(&gates, published().as_ref())
 }
 
+pub(crate) fn stop_for_binding(binding: &(u64, String)) -> Option<StopReason> {
+  published()?.stop_for_binding(binding)
+}
+
+impl Published {
+  fn stop_for_binding(&self, binding: &(u64, String)) -> Option<StopReason> {
+    match self {
+      Self::Stopped {
+        binding: Some(stopped_binding),
+        stopped,
+      } if stopped_binding == binding => Some(stopped.reason),
+      Self::Stopped { .. } | Self::Remembered { .. } => None,
+    }
+  }
+}
+
 /// The stop the last check saw, for the tray.
 pub(crate) fn stopped() -> Option<ActivityStopped> {
   match published()? {
@@ -691,7 +758,7 @@ pub(crate) fn stopped() -> Option<ActivityStopped> {
 pub(crate) struct CheckInput {
   pub now: DateTime<Utc>,
   pub monotonic: Duration,
-  /// Whether the member used the computer within the idle threshold.
+  /// Whether a reading confirms use within the idle threshold.
   pub active: bool,
   pub access: FeatureAccess,
   /// The gate's generation and the account the last decision was read for.
@@ -941,7 +1008,7 @@ impl CaptureMonitor {
         self.backdate_from = None;
       }
     }
-    // Idle time or a sleep since the wait began is not an outage.
+    // Backdating needs confirmed use throughout the wait.
     let continuous = input.active
       && self.last_check.is_none_or(|last| {
         input.monotonic.saturating_sub(last) <= crate::activity::MAX_SAMPLE_GAP
@@ -1058,7 +1125,12 @@ impl CaptureMonitor {
     matches!(self.view, CaptureView::Stopped(_))
   }
 
-  pub(crate) fn tick(&mut self, app: &AppHandle, state: &ActivityAppState) {
+  pub(crate) fn tick(
+    &mut self,
+    app: &AppHandle,
+    state: &ActivityAppState,
+    sample: &crate::activity::SampleInput,
+  ) {
     let Some(gates) = app.try_state::<FeatureGates>() else {
       return;
     };
@@ -1066,10 +1138,11 @@ impl CaptureMonitor {
       (manager.loaded_choice(), manager.failed_store())
     });
     let input = CheckInput {
-      now: Utc::now(),
-      monotonic: crate::activity::monotonic_now(),
-      active: crate::idle_time::since_last_input()
-        .is_some_and(|idle| idle < crate::activity::IDLE_THRESHOLD),
+      now: sample.now,
+      monotonic: sample.monotonic,
+      active: sample
+        .idle
+        .is_ok_and(|idle| idle < crate::activity::IDLE_THRESHOLD),
       access: gates.access(DesktopFeature::ActivityTimeline),
       binding: gates.local_binding(),
       credential_expiry: gates.credential_expiry(),
@@ -1118,6 +1191,24 @@ mod tests {
 
   const NAMESPACE: &str =
     "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+
+  #[test]
+  fn a_published_stop_reason_belongs_to_one_account_binding() {
+    let binding = (3, NAMESPACE.to_string());
+    let published = Published::Stopped {
+      binding: Some(binding.clone()),
+      stopped: ActivityStopped {
+        reason: StopReason::NotConfirmed,
+        intent: ActivityRecordingStatus::Paused,
+      },
+    };
+    assert_eq!(
+      published.stop_for_binding(&binding),
+      Some(StopReason::NotConfirmed)
+    );
+    assert_eq!(published.stop_for_binding(&(4, binding.1)), None);
+    assert_eq!(published.stop_for_binding(&(3, "a".repeat(64))), None);
+  }
 
   fn records() -> CaptureRecords {
     CaptureRecords::at(
@@ -1612,6 +1703,7 @@ mod tests {
       Some(CaptureRecord {
         intent: ActivityRecordingStatus::Paused,
         answer: None,
+        pause: None,
       })
     );
     // Outages say when the computer was in use: they are kept encrypted in

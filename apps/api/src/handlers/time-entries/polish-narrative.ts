@@ -5,6 +5,10 @@ import { resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { aiHandlerError } from "@/api/lib/ai-error";
+import {
+  customerCompletionDeps,
+  generateCustomerText,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -125,38 +129,45 @@ const polishTimeEntryNarrative = createSafeHandler(
     const generation = yield* Result.await(
       Result.tryPromise({
         try: async () =>
-          await generateTanStackTextForTask({
-            userId: user.id,
-            dataClass: "customer",
-            admission: configuredModelAdmission({ modelAdmission }),
-            abortSignal: request.signal,
-            deadlineMs: POLISH_TIMEOUT_MS,
-            analytics: aiAnalytics,
-            caching: resolveCaching({
-              promptCachingEnabled,
+          await generateCustomerText(
+            {
+              userId: user.id,
+              dataClass: "customer",
+              admission: configuredModelAdmission({ modelAdmission }),
+              abortSignal: request.signal,
+              deadlineMs: POLISH_TIMEOUT_MS,
+              analytics: aiAnalytics,
+              caching: resolveCaching({
+                promptCachingEnabled,
+                task: "short-text",
+                scopeKey: workspaceId,
+              }),
+              messages: [
+                {
+                  role: "user",
+                  content: buildPolishNarrativeMessage({
+                    instruction,
+                    narrative,
+                  }),
+                },
+              ],
+              maxOutputTokens: MAX_OUTPUT_TOKENS,
+              finishPolicy: "require-complete",
+              organizationId,
+              orgAIConfig,
+              managedAIResidency,
               task: "short-text",
-              scopeKey: workspaceId,
-            }),
-            messages: [
-              {
-                role: "user",
-                content: buildPolishNarrativeMessage({
-                  instruction,
-                  narrative,
-                }),
-              },
-            ],
-            maxOutputTokens: MAX_OUTPUT_TOKENS,
-            finishPolicy: "require-complete",
-            organizationId,
-            orgAIConfig,
-            managedAIResidency,
-            task: "short-text",
-            serviceTier: "standard",
-            system: TIME_NARRATIVE_SYSTEM_PROMPT,
-            systemPromptOrigin: "server-built",
-            tenantWorkspaceIds: [workspaceId],
-          }),
+              serviceTier: "standard",
+              system: TIME_NARRATIVE_SYSTEM_PROMPT,
+              systemPromptOrigin: "server-built",
+              tenantWorkspaceIds: [workspaceId],
+            },
+            {
+              ...customerCompletionDeps(safeDb),
+              generateText: async (cloud) =>
+                await generateTanStackTextForTask(cloud),
+            },
+          ),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
           return aiHandlerError(cause, {
@@ -167,7 +178,7 @@ const polishTimeEntryNarrative = createSafeHandler(
       }),
     );
 
-    const polished = generation.trim();
+    const polished = generation.text.trim();
 
     if (polished.length === 0 || polished.length > MAX_NARRATIVE_LENGTH) {
       return Result.err(
@@ -179,7 +190,14 @@ const polishTimeEntryNarrative = createSafeHandler(
       );
     }
 
-    return Result.ok({ narrative: polished });
+    const { execution } = generation;
+    return Result.ok({
+      narrative: polished,
+      ranOn:
+        execution.target === "desktop"
+          ? { target: "desktop" as const, harness: execution.harness }
+          : { target: "cloud" as const },
+    });
   },
 );
 

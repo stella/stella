@@ -263,20 +263,31 @@ test("only a change that drops no measured surface admits new surfaces' allowanc
 });
 
 /**
- * Ceiling raises admitted by name, at exactly these values. Read-ahead moves
- * these two cases' 2N reading in 23-page steps on identical code (#9917); the
- * calendar counts (#9889) delete both entries, and this list with them.
+ * Ceiling raises admitted by name, each from exactly the base ceiling it was
+ * granted against to exactly its new one, so a ceiling lowered later cannot
+ * climb back. Request work is measured with serial plans, and without workers
+ * the calendar walk takes a different plan that reads more: the raise is
+ * that plan's reading, not a regression. The calendar counts (#9889) delete
+ * these entries, and this list with them.
  */
+const SERIAL_CALENDAR_WALK = {
+  from: { pagesAtN: 1552, pagesAt2N: 4611 },
+  to: { pagesAtN: 1868, pagesAt2N: 5431 },
+};
 const ADMITTED_CEILING_RAISES = new Map([
+  ["GET /v1/case/browse/calendar country value 0", SERIAL_CALENDAR_WALK],
+  ["GET /v1/case/browse/calendar court hit", SERIAL_CALENDAR_WALK],
   [
-    "GET /v1/case/browse/calendar country value 0",
-    { pagesAtN: 1548, pagesAt2N: 4588 },
-  ],
-  [
-    "GET /v1/case/browse/calendar court hit",
-    { pagesAtN: 1548, pagesAt2N: 4588 },
+    "GET /v1/case/browse/calendar court elsewhere",
+    {
+      from: { pagesAtN: 436, pagesAt2N: 1026 },
+      to: { pagesAtN: 754, pagesAt2N: 1934 },
+    },
   ],
 ]);
+
+const sameCeiling = (left: AllowanceCeiling, right: AllowanceCeiling) =>
+  left.pagesAtN === right.pagesAtN && left.pagesAt2N === right.pagesAt2N;
 
 test("allowances name measured cases and only shrink", () => {
   const keys = new Set(measuredRequests().map(requestKey));
@@ -338,8 +349,9 @@ test("allowances name measured cases and only shrink", () => {
         (ceiling.pagesAtN > was.pagesAtN ||
           ceiling.pagesAt2N > was.pagesAt2N) &&
         !(
-          admitted?.pagesAtN === ceiling.pagesAtN &&
-          admitted.pagesAt2N === ceiling.pagesAt2N
+          admitted !== undefined &&
+          sameCeiling(was, admitted.from) &&
+          sameCeiling(ceiling, admitted.to)
         )
       );
     }),

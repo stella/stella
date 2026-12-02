@@ -11,6 +11,7 @@ use crate::activity::{
   ActivityRecordingStatus, StoppedHistory, TrayActivity, TrayActivitySnapshot,
 };
 use crate::activity_capture::ActivityStopped;
+use crate::activity_pause::{Pause, PauseDuration};
 use crate::desktop_features::{Feature, in_feature_order};
 use crate::dictation::{DictationInTray, Phase};
 use crate::dictation_hold_key::{KeyNames, MenuCommand};
@@ -899,9 +900,56 @@ fn build_activity_menu(
         .build(app)?,
       );
     }
+    if let Some(pause) = activity.pause {
+      let label = match pause {
+        Pause::Timed { resume_at } => {
+          let time = resume_at
+            .with_timezone(&chrono::Local)
+            .format("%H:%M")
+            .to_string();
+          t_fmt(
+            "activity.resumeAt",
+            &[("time", &locale_digits(&time, active_locale()))],
+          )
+        }
+        Pause::Manual { reason } => t_fmt(
+          "activity.pauseNeedsResume",
+          &[("reason", t(reason.activity_key()))],
+        ),
+      };
+      menu = menu.item(&MenuItemBuilder::new(label).enabled(false).build(app)?);
+    }
     menu = menu.separator();
-    if let Some((action, label)) = activity_action(activity.status) {
+    let timed =
+      activity.timed_pause_available && activity.status != ActivityRecordingStatus::Off;
+    if let Some((action, label)) = activity_action(activity.status)
+      && (!timed || activity.status == ActivityRecordingStatus::Paused)
+    {
       menu = menu.item(&MenuItemBuilder::with_id(action, t(label)).build(app)?);
+    }
+    if timed {
+      let mut choices = SubmenuBuilder::new(app, t("tray.activityPause"));
+      for duration in PauseDuration::ALL {
+        let minutes = locale_digits(&duration.minutes().to_string(), active_locale());
+        choices = choices.item(
+          &MenuItemBuilder::with_id(
+            duration.tray_action(),
+            t_fmt("activity.pauseForMinutes", &[("minutes", &minutes)]),
+          )
+          .build(app)?,
+        );
+      }
+      menu = menu.item(
+        &choices
+          .item(
+            &MenuItemBuilder::with_id(
+              PAUSE_ACTIVITY_ACTION,
+              t("activity.pauseIndefinitely"),
+            )
+            .build(app)?,
+          )
+          .build()?,
+      );
     }
   }
   menu
@@ -960,10 +1008,20 @@ pub fn handle_menu_action(action: &str) -> MenuAction {
     return MenuAction::RestartActivity;
   }
   if action == PAUSE_ACTIVITY_ACTION {
-    return MenuAction::SetActivityRecording(ActivityRecordingStatus::Paused);
+    return MenuAction::SetActivityRecording(ActivityRecordingStatus::Paused, None);
   }
   if action == RESUME_ACTIVITY_ACTION {
-    return MenuAction::SetActivityRecording(ActivityRecordingStatus::Recording);
+    return MenuAction::SetActivityRecording(ActivityRecordingStatus::Recording, None);
+  }
+
+  if let Some(duration) = PauseDuration::ALL
+    .into_iter()
+    .find(|duration| duration.tray_action() == action)
+  {
+    return MenuAction::SetActivityRecording(
+      ActivityRecordingStatus::Paused,
+      Some(duration),
+    );
   }
 
   if let Some(language) = get_session_id_from_action(action, DICTATION_LANGUAGE_PREFIX)
@@ -997,7 +1055,7 @@ pub enum MenuAction {
   RetypeDictation,
   FixDictation,
   RestartActivity,
-  SetActivityRecording(ActivityRecordingStatus),
+  SetActivityRecording(ActivityRecordingStatus, Option<PauseDuration>),
   /// The stored dictation language choice the quick switch picked.
   SetDictationLanguage(String),
   OpenSessionFile(String),
@@ -1147,12 +1205,19 @@ mod tests {
   fn activity_menu_actions_pause_and_resume_without_starting_an_off_recorder() {
     assert!(matches!(
       handle_menu_action(PAUSE_ACTIVITY_ACTION),
-      MenuAction::SetActivityRecording(ActivityRecordingStatus::Paused)
+      MenuAction::SetActivityRecording(ActivityRecordingStatus::Paused, None)
     ));
     assert!(matches!(
       handle_menu_action(RESUME_ACTIVITY_ACTION),
-      MenuAction::SetActivityRecording(ActivityRecordingStatus::Recording)
+      MenuAction::SetActivityRecording(ActivityRecordingStatus::Recording, None)
     ));
+    for duration in PauseDuration::ALL {
+      assert!(matches!(
+        handle_menu_action(duration.tray_action()),
+        MenuAction::SetActivityRecording(ActivityRecordingStatus::Paused, Some(choice))
+          if choice == duration
+      ));
+    }
     assert_eq!(activity_action(ActivityRecordingStatus::Off), None);
     assert_eq!(
       activity_action(ActivityRecordingStatus::Recording),
@@ -1561,6 +1626,10 @@ mod tests {
       "tray.activityPause",
       "tray.activityResume",
       crate::activity_sampler_health::RESTART_LABEL,
+      "activity.resumeAt",
+      "activity.pauseForMinutes",
+      "activity.pauseIndefinitely",
+      "activity.pauseNeedsResume",
     ] {
       assert!(
         crate::i18n::locales_missing(key).is_empty(),

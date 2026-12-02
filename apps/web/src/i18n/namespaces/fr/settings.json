@@ -922,7 +922,7 @@
           "createAppRail": "Créer l'application dans Entra",
           "createAppTitle": "Créer une application pour stella dans Entra",
           "entityIdNote": "Remplacez toute valeur par défaut",
-          "signOnNote": "Pour la vignette dans Microsoft My Apps",
+          "signOnNote": "Peut rester vide : la vignette dans Microsoft My Apps fonctionne dans les deux cas",
           "spValuesIntro": "Dans Entra, cliquez sur <b>Edit</b> sous <b>Basic SAML Configuration</b> et saisissez ces valeurs. Laissez les autres champs vides.",
           "spValuesRail": "Copier les valeurs dans Entra",
           "spValuesTitle": "Copier les valeurs de stella dans Entra"

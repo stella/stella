@@ -260,6 +260,9 @@ export const DESKTOP_RUNNER_HARNESS_UNAVAILABLE_REASONS = [
  * was.
  * `completion`: the harness answers a completion run: one non-interactive
  * turn with its tools off and no network beyond its model.
+ * `completion_attachments`: a completion run may carry images and PDFs,
+ * which the harness hands its model as input
+ * (`DESKTOP_RUNNER_MODEL_INPUT_LIMITS`).
  */
 export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "approvals",
@@ -269,6 +272,7 @@ export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "steer",
   "fork",
   "completion",
+  "completion_attachments",
 ] as const;
 export type DesktopRunnerHarnessCapability =
   (typeof DESKTOP_RUNNER_HARNESS_CAPABILITIES)[number];
@@ -391,6 +395,22 @@ export const DESKTOP_RUNNER_RUN_SANDBOX = {
  * message is the answer, which the API validates against `outputSchema`.
  */
 export const DESKTOP_RUNNER_RUN_KINDS = ["chat", "completion"] as const;
+
+/**
+ * What a run's files may hold to be handed to the model as input: as many
+ * files as a harness takes, each image and PDF within its size, a PDF's page
+ * count read, and the turn's files together within one bound. A chat run's
+ * other files stay paths; a completion run's files are all model input, and
+ * a computer refuses to answer without one it was given rather than answer
+ * from less, so a caller sends only what fits.
+ */
+export const DESKTOP_RUNNER_MODEL_INPUT_LIMITS = {
+  maxFiles: 20,
+  maxImageBytes: (5 * 1024 * 1024 * 3) / 4,
+  maxPdfBytes: 8 * 1024 * 1024,
+  maxPdfPages: 100,
+  maxTotalBytes: 8 * 1024 * 1024,
+} as const;
 
 /** UTF-16 code units of a completion run's serialized `outputSchema`. */
 export const DESKTOP_RUNNER_MAX_OUTPUT_SCHEMA_LENGTH = 65_536;
@@ -1034,6 +1054,17 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
       reasoningEffort: v.nullable(reasoningEffortSchema),
       instructions: instructionsSchema,
       messages: runMessagesSchema,
+      /**
+       * Images and PDFs the model reads with the messages, sent only to a
+       * harness that reports `completion_attachments`; absent means none.
+       * Each link is signed when the command is sent, as a chat run's are.
+       */
+      attachments: v.optional(
+        v.pipe(
+          v.array(desktopRunnerAttachmentSchema),
+          v.maxLength(DESKTOP_RUNNER_MODEL_INPUT_LIMITS.maxFiles),
+        ),
+      ),
       outputSchema: v.optional(outputSchemaSchema),
       policy: v.object({
         network: v.literal("closed"),

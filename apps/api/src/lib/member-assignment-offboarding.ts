@@ -23,6 +23,7 @@ import {
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
   chatLimitReminders,
+  chatThreadReaderStates,
   chatThreadShares,
   chatToolGrants,
   contacts,
@@ -1678,14 +1679,15 @@ const clearMemberConnectorAuthorization = async ({
   // The member's own chat settings: tool grants, limit reminders, browser
   // site approvals and the agent's notes about websites. Also every share of
   // another member's thread that names them, so rejoining the organization
-  // restores none of it; shares they made of their own threads stay with
-  // those threads.
+  // restores none of it, with their own read markers and pins of such
+  // threads; shares they made of their own threads stay with those threads.
   for (const table of [
     chatToolGrants,
     chatLimitReminders,
     chatBrowserSiteGrants,
     chatBrowserSiteNotes,
     chatThreadShares,
+    chatThreadReaderStates,
   ] as const) {
     await tx
       .delete(table)
@@ -1949,6 +1951,7 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [chatBrowserSiteGrants.userId, "cleared"],
   [chatBrowserSiteNotes.userId, "cleared"],
   [chatThreadShares.userId, "cleared"],
+  [chatThreadReaderStates.userId, "cleared"],
   [invitation.inviterId, "cleared"],
   [correspondence.assigneeId, "cleared"],
   // Revoked by `removeOrganizationMemberWithAuthArtifacts`.

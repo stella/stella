@@ -128,7 +128,7 @@ test.each(ORDERS_BY_BAND)(
 
     const scan = WALK_SCAN_NODE[sort];
     const indexedDecisionScan = new RegExp(
-      `${scan} using case_law_decisions_country_date_published_idx on case_law_decisions\\n\\s+Index Cond: \\(+\\(country\\)::text = 'CZE'::text\\)${BAND_COND[band]}`,
+      `${scan} using case_law_decisions_country_date_listed_idx on case_law_decisions\\n\\s+Index Cond: \\(+\\(country\\)::text = 'CZE'::text\\)${BAND_COND[band]}`,
       "u",
     );
     expect(plans.natural).toMatch(indexedDecisionScan);
@@ -139,7 +139,7 @@ test.each(ORDERS_BY_BAND)(
       // and sorts the whole country instead of stopping after one page.
       expect(plan).toMatch(
         new RegExp(
-          `${scan} using case_law_decisions_country_date_published_idx on case_law_decisions\\n\\s+Index Cond: [^\\n]+\\n\\s+Filter: \\(NOT EXISTS\\(SubPlan \\d+\\)\\)`,
+          `${scan} using case_law_decisions_country_date_listed_idx on case_law_decisions\\n\\s+Index Cond: [^\\n]+\\n\\s+Filter: \\(NOT EXISTS\\(SubPlan \\d+\\)\\)`,
           "u",
         ),
       );
@@ -175,7 +175,7 @@ type BrowseFilter = Exclude<
 /** The indexes whose order is the walk's: a page is a range of one of them. */
 const walkScan = (sort: DecisionListSort) =>
   new RegExp(
-    `${WALK_SCAN_NODE[sort]} using (case_law_decisions_country_date_published_idx|case_law_decisions_country_court_date_published_idx|case_law_decisions_country_language_date_published_idx|case_law_decisions_corpus_generation_date_cursor_idx) on case_law_decisions\\n\\s+Index Cond: ([^\\n]+)`,
+    `${WALK_SCAN_NODE[sort]} using (case_law_decisions_country_date_listed_idx|case_law_decisions_country_court_date_listed_idx|case_law_decisions_country_language_date_listed_idx|case_law_decisions_corpus_generation_date_cursor_idx) on case_law_decisions\\n\\s+Index Cond: ([^\\n]+)`,
     "u",
   );
 
@@ -361,7 +361,7 @@ test.each(
 
 /** The language-led walk index the browse reads a chosen language through. */
 const LANGUAGE_WALK_INDEX =
-  "case_law_decisions_country_language_date_published_idx";
+  "case_law_decisions_country_language_date_listed_idx";
 
 /** Raised to roll back the transaction that dropped the index. */
 class PlanReadRollbackError extends Error {

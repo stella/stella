@@ -39,6 +39,7 @@
       "seatRequired": "Kérje meg a szervezet egyik rendszergazdáját, hogy rendeljen Önhöz licencet.",
       "title": "AI-szolgáltató csatlakoztatása"
     },
+    "ranOnYourComputer": "Az Ön számítógépén futott · {harness}",
     "refinePlaceholder": "Hogyan igazítsa az AI a megfogalmazást?",
     "rewriteDisabled": "Várja meg, amíg a szöveg szerkeszthető lesz.",
     "rewriteDraftChanged": "A piszkozat megváltozott, ezért az átírás nem lett alkalmazva.",
@@ -816,6 +817,7 @@
     "sourcePlaceholder": "Csevegés erről: {title}",
     "sourcePlaceholderAction": "Csevegés erről:",
     "sources": "Források:",
+    "steerPrompt": "Küldés az ügynöknek munka közben",
     "steerRefused": {
       "cannotSteer": "Ez az ügynök munka közben nem fogad üzeneteket.",
       "noRun": "Az ügynök most nem fut a számítógépén.",

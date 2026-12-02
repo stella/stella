@@ -51,6 +51,7 @@ pub fn activity_get_settings(
   );
   drop(manager);
   snapshot.resolve_app_visuals();
+  snapshot.add_capture(&app, caller.account_binding());
   Ok(snapshot)
 }
 

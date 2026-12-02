@@ -308,7 +308,7 @@ test("the real template picker creates its fresh view without a replay key", asy
   });
 });
 
-test("the real view switcher creates its selected layout without a replay key", async () => {
+test("the real view switcher creates the selected layout and stores an empty name without a replay key", async () => {
   const requests = installViewBoundary();
   const created: string[] = [];
   const view = await renderProtected(
@@ -340,6 +340,7 @@ test("the real view switcher creates its selected layout without a replay key", 
   expect(requests.at(0)?.headers.get("Idempotency-Key")).toBeNull();
   expect(await requests.at(0)?.json()).toMatchObject({
     id: created.at(0),
+    name: "",
     layout: tableLayout,
   });
 });

@@ -922,7 +922,7 @@
           "createAppRail": "Programos kūrimas Entra aplinkoje",
           "createAppTitle": "Sukurkite programą stella Entra aplinkoje",
           "entityIdNote": "Pakeiskite numatytąją reikšmę, jei ji yra",
-          "signOnNote": "Plytelei Microsoft My Apps",
+          "signOnNote": "Galima palikti tuščią: plytelė Microsoft My Apps veikia bet kuriuo atveju",
           "spValuesIntro": "Entra aplinkoje skiltyje <b>Basic SAML Configuration</b> spustelėkite <b>Edit</b> ir įveskite šias reikšmes. Kitus laukus palikite tuščius.",
           "spValuesRail": "Reikšmių kopijavimas į Entra",
           "spValuesTitle": "Nukopijuokite programos stella reikšmes į Entra"

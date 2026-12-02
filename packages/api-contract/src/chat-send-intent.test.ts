@@ -6,7 +6,7 @@ import {
   CHAT_TURN_STEERING,
   chatSendIntent,
   type ChatThreadSendState,
-  isChatQueueOffered,
+  isChatSendSteering,
 } from "./chat-send-intent";
 
 const STEERINGS = Object.values(CHAT_TURN_STEERING);
@@ -62,11 +62,11 @@ describe("chatSendIntent", () => {
     }
   });
 
-  test("offers the queue action exactly where a plain send steers", () => {
+  test("a plain send steers exactly where the queue action differs from it", () => {
     for (const state of STATES) {
-      expect(isChatQueueOffered(state)).toBe(
-        chatSendIntent(state, CHAT_MEMBER_SEND_ACTION.send) ===
-          CHAT_SEND_INTENT.steer,
+      expect(isChatSendSteering(state)).toBe(
+        chatSendIntent(state, CHAT_MEMBER_SEND_ACTION.queue) !==
+          chatSendIntent(state, CHAT_MEMBER_SEND_ACTION.send),
       );
     }
   });

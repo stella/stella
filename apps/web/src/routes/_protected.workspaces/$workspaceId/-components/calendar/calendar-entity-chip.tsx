@@ -8,6 +8,7 @@ import { isTaskStatus } from "@stll/api-contract";
 import type { TaskStatus } from "@stll/api-contract";
 import { CalendarEntryButton } from "@stll/ui/calendar-primitives";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
@@ -46,7 +47,7 @@ export const CalendarEntityChip = ({
 }: CalendarEntityChipProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const name = entity.name || t("tasks.untitled");
+  const { label: name } = useTaskDisplayName(entity.name);
   const openTask = useInspectorTabsStore((s) => s.openTask);
   const status = isTaskStatus(entity.status) ? entity.status : null;
 
@@ -72,7 +73,7 @@ export const CalendarEntityChip = ({
           {
             type: ENTITY_DRAG_TYPE,
             entityId: entity.taskId,
-            name,
+            name: entity.name ?? "",
             kind: "task",
             mimeType: null,
           },
@@ -93,10 +94,10 @@ export const CalendarEntityChip = ({
         });
       },
     });
-  }, [entity.taskId, isEditable, name]);
+  }, [entity.name, entity.taskId, isEditable, name]);
 
   const handleClick = () => {
-    openTask({ taskId: entity.taskId, workspaceId, label: name });
+    openTask({ taskId: entity.taskId, workspaceId, label: entity.name ?? "" });
   };
 
   const createdLabel = formatDecisionDate(entity.createdAt, format) ?? "";
@@ -115,7 +116,9 @@ export const CalendarEntityChip = ({
       onClick={containedEventHandler(handleClick)}
     >
       <span className="flex min-w-0 items-center gap-1">
-        <TruncatedText hint={false}>{name}</TruncatedText>
+        <TruncatedText hint={false}>
+          <TaskName name={entity.name} />
+        </TruncatedText>
       </span>
     </CalendarEntryButton>
   );
@@ -127,7 +130,9 @@ export const CalendarEntityChip = ({
       </TooltipTrigger>
       <TooltipPopup side="top">
         <div className="flex flex-col gap-0.5 py-0.5">
-          <span className="font-medium">{name}</span>
+          <span className="font-medium">
+            <TaskName name={entity.name} />
+          </span>
           <span className="text-muted-foreground">
             {t("workspaces.views.calendar.createdAt")}: {createdLabel}
           </span>

@@ -1,0 +1,18 @@
+{
+  "id": "no-persisted-name-placeholders",
+  "rules": ["no-persisted-name-placeholders/no-persisted-name-placeholders"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-08T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-persisted-name-placeholders/no-persisted-name-placeholders",
+    "."
+  ]
+}

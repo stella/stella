@@ -106,6 +106,11 @@ impl SamplerHealth {
       .map(|recording| (revision, recording.clone()))
   }
 
+  #[cfg(test)]
+  pub(crate) fn recording_revision(&self, binding: &(u64, String)) -> Option<u64> {
+    self.recording(Some(binding)).map(|(revision, _)| revision)
+  }
+
   pub(crate) fn phase(&self, phase: Phase) {
     self.phase.store(phase as u8, Ordering::Relaxed);
   }
@@ -318,15 +323,17 @@ impl Watchdog {
 }
 
 pub(crate) fn stopped(app: &AppHandle) -> Option<ActivityStopped> {
+  stopped_for_binding(crate::activity::capture_binding(app).as_ref()?)
+}
+
+pub(crate) fn stopped_for_binding(binding: &(u64, String)) -> Option<ActivityStopped> {
   let health = running()?;
-  (health.stalled()
-    && health
-      .recording(crate::activity::capture_binding(app).as_ref())
-      .is_some())
-  .then_some(ActivityStopped {
-    reason: StopReason::SamplerStalled,
-    intent: crate::activity::ActivityRecordingStatus::Recording,
-  })
+  (health.stalled() && health.recording(Some(binding)).is_some()).then_some(
+    ActivityStopped {
+      reason: StopReason::SamplerStalled,
+      intent: crate::activity::ActivityRecordingStatus::Recording,
+    },
+  )
 }
 
 pub(crate) fn restart(app: &AppHandle) {

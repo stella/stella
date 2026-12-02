@@ -21,7 +21,7 @@ const readButton = (markup: string) => {
 };
 
 describe("KanbanCellAction", () => {
-  test("renders one full-width row outlined as the card it adds", () => {
+  test("renders a compact ghost action for adding a card", () => {
     const markup = renderToStaticMarkup(
       <KanbanCellAction>New card</KanbanCellAction>,
     );
@@ -30,11 +30,11 @@ describe("KanbanCellAction", () => {
     expect(classes.split(" ")).toEqual(
       expect.arrayContaining([
         KANBAN_CHROME_ROW_HEIGHT,
-        "border-dashed",
-        "w-full",
-        "justify-start",
+        "text-muted-foreground",
       ]),
     );
+    expect(classes.split(" ")).not.toContain("border-dashed");
+    expect(classes.split(" ")).not.toContain("w-full");
     // The button's own size drops a step at `sm`, which would take the row
     // off the board's chrome rhythm on every desktop width.
     expect(classes.split(" ")).toContain(`sm:${KANBAN_CHROME_ROW_HEIGHT}`);

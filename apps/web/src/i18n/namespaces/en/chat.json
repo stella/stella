@@ -39,6 +39,7 @@
       "seatRequired": "Ask an organization admin to assign you a seat.",
       "title": "Connect AI provider"
     },
+    "ranOnYourComputer": "Ran on your computer · {harness}",
     "refinePlaceholder": "How should the AI adjust the wording?",
     "rewriteDisabled": "Wait until the text is ready to edit.",
     "rewriteDraftChanged": "The draft changed, so the rewrite wasn't applied.",
@@ -816,6 +817,7 @@
     "sourcePlaceholder": "Chat about {title}",
     "sourcePlaceholderAction": "Chat about",
     "sources": "Sources:",
+    "steerPrompt": "Send to the agent while it works",
     "steerRefused": {
       "cannotSteer": "This agent cannot take messages while it works.",
       "noRun": "The agent is not running on your computer right now.",

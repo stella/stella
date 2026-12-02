@@ -133,6 +133,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "case-law-population-fold.ts",
     "Folds public legal corpus population deltas under the load governor.",
   ),
+  "caseLaw.seedCalendarCounts": platform(
+    "case-law-calendar-seed.ts",
+    "Seeds public legal corpus calendar counts under the load governor.",
+  ),
   "caseLaw.seedPopulationCounts": platform(
     "case-law-population-seed.ts",
     "Seeds public legal corpus population counts under the load governor.",

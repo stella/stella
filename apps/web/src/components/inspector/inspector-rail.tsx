@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -344,8 +345,12 @@ const flashTabElement = (el: HTMLElement) => {
 
 const VerticalTab = (props: VerticalTabProps) => (
   <InspectorTabLabel
-    render={(label) => (
-      <VerticalTabCell {...props} tab={{ ...props.tab, label }} />
+    render={(label, taskName) => (
+      <VerticalTabCell
+        {...props}
+        taskName={taskName}
+        tab={{ ...props.tab, label }}
+      />
     )}
     tab={props.tab}
   />
@@ -357,7 +362,8 @@ const VerticalTabCell = ({
   active,
   onActivate,
   onClose,
-}: VerticalTabProps) => {
+  taskName,
+}: VerticalTabProps & { taskName?: ReactElement | undefined }) => {
   const [dragOver, setDragOver] = useState(false);
   const tooltipLabel = tab.label;
   const tabRef = useRef<HTMLButtonElement>(null);
@@ -435,6 +441,7 @@ const VerticalTabCell = ({
           icon={<InspectorTabIcon tab={tab} />}
           inactiveIcon={tabInactiveIcon(tab)}
           label={tooltipLabel}
+          tooltipContent={taskName}
           onClose={onClose}
           onDragStart={(event) => {
             event.dataTransfer.setData(INSPECTOR_TAB_DRAG_TYPE, tab.id);

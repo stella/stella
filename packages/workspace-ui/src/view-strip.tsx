@@ -12,6 +12,7 @@ import { cn } from "@stll/ui/utils";
 export type WorkspaceViewSwitcherItem = {
   id: string;
   name: string;
+  namePlaceholder?: string | undefined;
 };
 
 export type WorkspaceViewStripProps = {
@@ -44,6 +45,11 @@ export type WorkspaceViewStripProps = {
  * The tabs never scroll: the switcher moves the views that do not fit into
  * the overflow menu, so no divider is needed to set the add control apart
  * from a scrolling strip.
+ *
+ * Everything in the row sits on the row's centre line: the tab labels, the
+ * active tab's actions, the overflow menu and the add control, and the
+ * toolbar controls beside the strip. Nothing is nudged off it, so a control
+ * added anywhere in the row lines up by `items-center` alone.
  */
 export const WorkspaceViewStrip = ({
   activeViewId,
@@ -89,9 +95,7 @@ export const WorkspaceViewStrip = ({
       {overflowControl}
     </div>
     {addControl === null || addControl === undefined ? null : (
-      <div className="flex shrink-0 translate-y-1 items-center">
-        {addControl}
-      </div>
+      <div className="flex shrink-0 items-center">{addControl}</div>
     )}
   </div>
 );
@@ -112,7 +116,7 @@ export const WorkspaceViewTabFace = ({
   <TabsTab
     {...props}
     className={cn(
-      "h-full pt-2 sm:h-full",
+      "h-full sm:h-full",
       reserveActionSpace ? "pe-6.5" : undefined,
     )}
   />

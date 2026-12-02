@@ -288,6 +288,7 @@ const assertReturnedAllowlist = (returned: unknown): void => {
           "error",
           "hint",
           "issues",
+          "matters",
           "message",
           "name",
           "requiredFields",

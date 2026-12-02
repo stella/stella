@@ -793,6 +793,22 @@ const publishedLanguageDateIndex = (
  * hold a withheld source's decisions, which a walk reads and drops one by
  * one, so its reads grow with them; these hold none.
  */
+/**
+ * The decisions the mirror holds withheld, by source: the redistribution
+ * invariant counts a settled source's disagreeing decisions on it.
+ */
+const sourceWithheldIndex = (t: {
+  id: PgColumn;
+  sourceId: PgColumn;
+  sourceRedistribution: PgColumn;
+}) =>
+  p
+    .index("case_law_decisions_source_withheld_idx")
+    .on(t.sourceId, t.id)
+    .where(
+      sql`${t.sourceRedistribution} = ${sql.raw(`'${DECISION_SOURCE_REDISTRIBUTION.withheld}'`)}`,
+    );
+
 const listedDateIndexes = (
   t: PublishedCourtDateColumns & {
     language: PgColumn;
@@ -1296,6 +1312,7 @@ export const caseLawDecisions = p.pgTable(
       .index("case_law_decisions_source_generation_cursor_idx")
       .on(t.sourceId, t.createdAt, t.id),
     p.index("case_law_decisions_source_id_page_idx").on(t.sourceId, t.id),
+    sourceWithheldIndex(t),
     sourceContentChangedIndex(t),
     p
       .index("case_law_decisions_textless_detail_recheck_idx")
@@ -3156,10 +3173,7 @@ export const caseLawCitations = p.pgTable(
     ),
     p.check(
       "citations_cited_court_country_values",
-      sql`${t.citedCourtCountry} IN (${sql.join(
-        CITATION_COURT_COUNTRY_SQL_VALUES,
-        sql.raw(","),
-      )})`,
+      sql`${t.citedCourtCountry} IN (${sql.join(CITATION_COURT_COUNTRY_SQL_VALUES, sql.raw(","))})`,
     ),
     p.check(
       "citations_cited_decision_type_hint_values",
@@ -3977,6 +3991,151 @@ export const caseLawPopulationSeedState = p.pgTable(
       to: "public",
       using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_population_seed_state'::regclass)`,
       withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_population_seed_state'::regclass)`,
+    }),
+  ],
+);
+
+/** A calendar row's granularity: a year, a month, a day, or the undated. */
+export const CASE_LAW_CALENDAR_GRANULARITIES = [
+  "year",
+  "month",
+  "day",
+  "undated",
+] as const;
+
+const caseLawCalendarCountColumns = () => ({
+  country: p.varchar({ length: 3 }).notNull(),
+  court: p.varchar({ length: 512 }).notNull(),
+  granularity: p.text({ enum: CASE_LAW_CALENDAR_GRANULARITIES }).notNull(),
+  /** First day of the year, month or day, or `-infinity` for the undated. */
+  period: p.date().notNull(),
+  sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+  total: p.integer().notNull(),
+});
+
+const calendarGranularityCheck = (column: SQLWrapper) =>
+  sql`${column} IN (${sql.join(
+    CASE_LAW_CALENDAR_GRANULARITIES.map((granularity) => sql`${granularity}`),
+    sql`, `,
+  )})`;
+
+/** A court's published decisions per period and source, folded from deltas. */
+export const caseLawCalendarCounts = p.pgTable(
+  "case_law_calendar_counts",
+  caseLawCalendarCountColumns(),
+  (t) => [
+    p.primaryKey({
+      name: "case_law_calendar_counts_pkey",
+      columns: [t.country, t.court, t.granularity, t.period, t.sourceId],
+    }),
+    p.check("case_law_calendar_counts_total_positive", sql`${t.total} > 0`),
+    p.check(
+      "case_law_calendar_counts_granularity_valid",
+      calendarGranularityCheck(t.granularity),
+    ),
+    p.pgPolicy("case_law_calendar_count_owner_access", {
+      for: "all",
+      to: "public",
+      using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_counts'::regclass)`,
+      withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_counts'::regclass)`,
+    }),
+  ],
+);
+
+/** Append-only signed calendar changes; writers never lock a counter. */
+export const caseLawCalendarDeltas = p.pgTable(
+  "case_law_calendar_deltas",
+  {
+    id: p.bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    country: p.varchar({ length: 3 }).notNull(),
+    court: p.varchar({ length: 512 }).notNull(),
+    granularity: p.text({ enum: CASE_LAW_CALENDAR_GRANULARITIES }).notNull(),
+    period: p.date().notNull(),
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    delta: p.integer().notNull(),
+  },
+  (t) => [
+    p.check("case_law_calendar_deltas_nonzero", sql`${t.delta} <> 0`),
+    p.check(
+      "case_law_calendar_deltas_granularity_valid",
+      calendarGranularityCheck(t.granularity),
+    ),
+    p.pgPolicy("case_law_calendar_delta_owner_access", {
+      for: "all",
+      to: "public",
+      using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_deltas'::regclass)`,
+      withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_deltas'::regclass)`,
+    }),
+  ],
+);
+
+/** Migration-owned invoker view: folded calendar counts plus the pending queue. */
+export const caseLawCalendarCountsLive = p
+  .pgView("case_law_calendar_counts_live", caseLawCalendarCountColumns())
+  .existing();
+
+/** The decisions the calendar counts, one row each while published. */
+export const caseLawCalendarProjections = p.pgTable(
+  "case_law_calendar_projections",
+  {
+    decisionId: safeUuid<"caseLawDecision">("decision_id").primaryKey(),
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    country: p.varchar({ length: 3 }).notNull(),
+    court: p.varchar({ length: 512 }).notNull(),
+    /** Null for an undated decision. */
+    decisionDate: p.date("decision_date"),
+  },
+  () => [
+    p.pgPolicy("case_law_calendar_projection_owner_access", {
+      for: "all",
+      to: "public",
+      using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_projections'::regclass)`,
+      withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_projections'::regclass)`,
+    }),
+  ],
+);
+
+/** Durable calendar backfill cursor, completed only after its traversal ends. */
+export const caseLawCalendarSeedState = p.pgTable(
+  "case_law_calendar_seed_state",
+  {
+    slot: p.integer().primaryKey(),
+    cursor: safeUuid<"caseLawDecision">("cursor"),
+    sourceId: safeUuid<"caseLawSource">("source_id"),
+    foldedAt: timestamptz("folded_at"),
+    /** Every queue identity up to this is folded or was never committed. */
+    foldedThrough: p
+      .bigint("folded_through", { mode: "number" })
+      .notNull()
+      .default(0),
+    /** The highest queue identity handed out at the fold's last look. */
+    unsettledUpto: p.bigint("unsettled_upto", { mode: "number" }),
+    /** The first transaction id not yet started at the fold's last look. */
+    unsettledUntil: p.bigint("unsettled_until", { mode: "number" }),
+    phase: p
+      .text({ enum: CASE_LAW_POPULATION_SEED_PHASES })
+      .notNull()
+      .default("scan"),
+  },
+  (t) => [
+    p.check("case_law_calendar_seed_singleton", sql`${t.slot} = 0`),
+    p.check(
+      "case_law_calendar_seed_phase_valid",
+      sql`${t.phase} IN (${sql.join(
+        CASE_LAW_POPULATION_SEED_PHASES.map((phase) => sql`${phase}`),
+        sql`, `,
+      )})`,
+    ),
+    // Only the scan holds a position; it clears both before it moves on.
+    p.check(
+      "case_law_calendar_seed_position_in_scan",
+      sql`${t.phase} = 'scan' OR (${t.sourceId} IS NULL AND ${t.cursor} IS NULL)`,
+    ),
+    p.pgPolicy("case_law_calendar_seed_owner_access", {
+      for: "all",
+      to: "public",
+      using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_seed_state'::regclass)`,
+      withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_seed_state'::regclass)`,
     }),
   ],
 );
