@@ -35,6 +35,11 @@ import type { STELLA_MCP_TOOL_NAMES } from "./mcp-tool-names.gen";
  *   back: an open reader parses each page strictly and the page is packed
  *   to a character bound, so that key can neither change nor be doubled
  *   while a reader of the previous release may still be open;
+ * - renames `visibleWhen` to `visible_when` on a described template field
+ *   and on the configure_template_fields entry that takes it back, so the
+ *   entry is snake_case throughout: the described key is a required output
+ *   a listed client still validates, and the entry takes it back under the
+ *   name it is described with;
  * - lists each renamed required input as required again: while two names
  *   answer, the listing requires neither, because an `anyOf` of the two is
  *   read by the release comparison as every other input removed. Listing
