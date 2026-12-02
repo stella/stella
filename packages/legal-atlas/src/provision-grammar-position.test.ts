@@ -33,8 +33,15 @@ const grammar = createProvisionCitationGrammar({
     },
   ],
   actPosition: "before-chain",
+  articles: ["a", "az"],
   anchors: MAGYAR_KOZLONY_ANCHORS,
-  connectors: [",", String.raw`és(?=\s)`, String.raw`vagy(?=\s)`],
+  connectors: [
+    ",",
+    String.raw`és(?=\s)`,
+    String.raw`vagy(?=\s)`,
+    String.raw`illetve(?=\s)`,
+    String.raw`valamint(?=\s)`,
+  ],
   gazette: {
     eli: () => "act",
     identifier: () => "act",
@@ -155,6 +162,47 @@ describe("values printed before one marker", () => {
   ])("refuses %s rather than read a wider provision", (text) => {
     // Nothing is located: a test must not drop the case it should catch.
     expect(located(text)).toEqual([]);
+  });
+
+  test.each([
+    // A deeper level past a colon, a semicolon or a line break.
+    "Ptk. 5. § (1) bekezdés: a) pontja",
+    "Ptk. 5. § (1) bekezdés; a) pontja",
+    // A range printed with a minus sign.
+    "Ptk. 5. § (1)\u2212(3) bekezdése",
+    // A coordinated wrapped value without its own term.
+    "Ptk. 5. § (1) bekezdés és (3)",
+    // A deeper level standing before the act and its chain.
+    "a) pontja a Ptk. 5. § (1) bekezdés",
+  ])("refuses %s, whose neighbour is a level it did not read", (text) => {
+    expect(located(text)).toEqual([]);
+  });
+
+  test("reads a deeper level past a line break as the deeper path", () => {
+    // Between levels a line break is whitespace, as a wrapped line is.
+    expect(located("Ptk. 5. § (1) bekezdés\na) pontja")).toEqual([
+      "Ptk. 5 1 a",
+    ]);
+  });
+
+  test("binds a citation an ordinary word ends, whatever follows later", () => {
+    // `alapján` ends the first citation; the second names no act, so it
+    // stays unresolved.
+    expect(
+      located(
+        "a Ptk. 5. § (1) bekezdése alapján a (2) bekezdésben foglalt feltétel",
+      ),
+    ).toEqual(["Ptk. 5 1"]);
+    expect(located("a Ptk. 5. § (1) bekezdése a bíróság szerint")).toEqual([
+      "Ptk. 5 1",
+    ]);
+  });
+
+  test("binds two citations of two acts side by side", () => {
+    expect(located("a Btk. 5. §-a és a Ptk. 6. §-a szerint")).toEqual([
+      "Btk. 5",
+      "Ptk. 6",
+    ]);
   });
 
   test.each([
