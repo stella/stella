@@ -26,8 +26,9 @@ export const mcpPageOf = async (
     args: { decision_ids: [read.id], include: [], full: true },
     context,
   });
+  const raw: unknown = await Response.json(full).json();
   if (!("status" in full) || full.status !== "success") {
-    panic("Expected the real MCP text projection");
+    return { status: "error", text: null, owners: [], raw };
   }
   const item = v.parse(READ_CASE_LAW_DECISION_PROJECTION, full.data).items[0];
   if (item === undefined) {
@@ -35,7 +36,7 @@ export const mcpPageOf = async (
   }
   const text = "decision" in item ? (item.decision.text ?? null) : null;
   if (text === null) {
-    return { status: item.status, text, owners: [] };
+    return { status: item.status, text, owners: [], raw };
   }
   const queries = [
     ...new Set(
@@ -99,6 +100,7 @@ export const mcpPageOf = async (
     panic("MCP assigned an owner to an absent passage");
   }
   return {
+    raw,
     status: item.status,
     text,
     owners: [...owners.values()].toSorted(

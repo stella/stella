@@ -61,33 +61,45 @@ to the oracle worker and comparison helper; D refers to the decision handlers.
 
 Seven additional collision coordinates enumerate the first actual generated
 identity for each rendered publisher field, plaintext and collection addition,
-plus asymmetric ID-only and anchor-only plaintext collisions. These are
-invariants only: reference output not yet recorded. They check unique actual
-web anchors, mobile block identities and MCP passage ownership without replacing
-or comparing against invented reference outputs. The original 294 coordinate
-mappings, 184 states and 46 output records remain byte-identical. A subsequent
-capture can append these seven reference outputs deliberately.
+plus asymmetric ID-only and anchor-only plaintext collisions. They extend the
+identity invariants without changing the original compact 294-coordinate
+recording. Every withheld addition must also have a full recorded reference;
+a missing reference fails rather than substituting a current-rendered control.
 
 Web saved selections use anchors; mobile block keys use IDs. These namespaces
 remain separate. Supplementation never changes publisher or generated identities.
-Before adding plaintext or collection content, the reader checks the host's IDs,
-container anchors and derived selectable anchors. Derived table-cell anchors
-come from `readerAnchorPiecesOf`, which shares `tableCellPieceId` with the actual
-renderer. A host in any reserved generated family, or a duplicate in the full
-proposed rendered ID/anchor sets, withholds the addition. Successful additions
-keep their canonical identities; withheld additions return the exact established
-host output, including any preexisting ambiguity. Nothing is renamed or deleted.
-The diagnostic is internal and adds no API, MCP or CLI field, persisted marker,
-read-failure state or projection-digest fence.
+The admission check includes every raw AST block, rendered container and derived
+selectable anchor, plus the actual search-piece generator. A host in a reserved
+generated family, or a duplicate in the full proposed identity sets, withholds
+the addition. A withheld addition retains the established selected document,
+which may be a collection, including its preexisting ambiguities. Nothing is
+renamed or deleted, and the diagnostic stays internal.
 
-Every recorded collision coordinate compares unchanged MAIN output. Historical
-selectors retain their original ownership; the test does not claim uniqueness
-for an already ambiguous MAIN output when supplementation is withheld. The seven
-invariant-only cells assert canonical uniqueness when supplemented and unchanged
-host output when withheld. No recording was regenerated. Host IDs inside reserved
-generated families are not produced by any parser in this code, and stored
-historical data has not been scanned for them.
+Recorded reference outputs for reader surfaces live in
+`full-output-snapshot.json`. They retain complete API fields, literal server HTML
+in both hydration modes with and without annotations, mobile page data or its
+actual typed HTTP error, and the full MCP result. The source reference is
+`04ee05ef2fcc20eb4d11960375884ff591da2089`. The value graph shares repeated data;
+its fixed decoder restores the deterministic decision identity and reconstructs
+every original string, including the complete HTML. No text is replaced by a
+hash or truncated. Full output data SHA-256:
+`df235a92084bd2ea871cc2bc48727f3f43ee725deeb43311231e90ba94aabc6e`.
 
-Mobile checks cover its actual rendered blocks and separate headnote, without
-claiming parity for independently rendered metadata abstracts or summaries.
-That established metadata-field difference remains a separate follow-up.
+The full-output comparisons preserve 63 stored or hydrated states exactly.
+Another 21 states deliberately expose an empty stored AST as null with typed
+availability: existing plaintext remains unchanged, and an unavailable document
+gains no invented text. Full response fields outside that projection remain
+identical. Additional withheld states require a recorded full reference before
+they can pass. The original 294-coordinate data file remains byte-identical.
+Update full references deliberately alongside the visible behavior change and
+its reason in the same PR; unrelated source changes never refresh the baseline.
+
+Mobile retains its null-or-blocks HTTP boundary and consumes optional typed
+availability. HTTP and mobile accept an optional, nullable
+`bodyUnavailableReason`; available bodies carry null. MCP keeps its established
+omission when available. Unavailable bodies carry the same non-null reason on
+each surface. The available intended cases also compare the complete MCP result
+against the recorded reference, so omission versus null remains checked.
+Publisher prose selected into the API headnote remains visible.
+Independently rendered metadata abstracts or summaries beside another headnote
+remain a separate follow-up.

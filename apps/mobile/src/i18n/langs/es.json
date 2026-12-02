@@ -661,6 +661,8 @@
     "openSource": "Abrir fuente original",
     "retry": "Reintentar",
     "share": "Compartir",
+    "textPending": "El texto de la resolución aún se está obteniendo",
+    "textReadFailed": "No se ha podido cargar el texto de la resolución",
     "textUnavailable": "No hay texto disponible para esta resolución",
     "title": "Jurisprudencia"
   },

@@ -661,6 +661,8 @@
     "openSource": "Ava algallikas",
     "retry": "Proovi uuesti",
     "share": "Jaga",
+    "textPending": "Lahendi teksti alles hangitakse",
+    "textReadFailed": "Lahendi teksti ei õnnestunud laadida",
     "textUnavailable": "Selle lahendi teksti ei ole saadaval",
     "title": "Kohtupraktika"
   },

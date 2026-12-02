@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-text-field";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { readDecision } from "./case-law";
@@ -98,7 +99,7 @@ test.each(scenarios)(
       decided: null,
       labels,
     });
-    expect(page.bodyUnavailable).toBe(!scenario.available);
+    expect(page.blocks.length === 0).toBe(scenario.name === "neither");
     expect(JSON.stringify(page.blocks).includes(judgment)).toBe(
       scenario.available,
     );
@@ -161,5 +162,50 @@ test.each([
   expect(page.blocks).toEqual(
     previous.length > 0 ? previous : plainTextBlocks(response.fulltext),
   );
-  expect(page.bodyUnavailable).toBe(false);
+  expect(page.blocks.length).toBeGreaterThan(0);
 });
+
+test.each([
+  { reason: DECISION_BODY_UNAVAILABLE_REASON.pending, message: "Body pending" },
+  {
+    reason: DECISION_BODY_UNAVAILABLE_REASON.readFailed,
+    message: "Body read failed",
+  },
+  {
+    reason: DECISION_BODY_UNAVAILABLE_REASON.unavailable,
+    message: labels.textUnavailable,
+  },
+])(
+  "mobile consumes optional typed availability: $reason",
+  async ({ reason, message }) => {
+    const result = await readDecision({
+      decisionId: "availability",
+      serverUrl: "https://example.test",
+      fetch: async () =>
+        Response.json({
+          id: "availability",
+          caseNumber: "1 Cdo 1/2026",
+          court: "Synthetic Court",
+          country: "CZE",
+          documentAst: null,
+          fulltext: null,
+          bodyUnavailableReason: reason,
+        }),
+    });
+    if (Result.isError(result)) {
+      panic("Expected the null document envelope to parse");
+    }
+    const page = decisionPage({
+      decision: result.value,
+      decided: null,
+      labels: {
+        ...labels,
+        textPending: "Body pending",
+        textReadFailed: "Body read failed",
+      },
+    });
+    expect(page.bodyUnavailableReason).toBe(reason);
+    expect(page.unavailable).toBe(message);
+    expect(page.blocks).toEqual([]);
+  },
+);

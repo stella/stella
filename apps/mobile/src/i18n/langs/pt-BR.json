@@ -661,6 +661,8 @@
     "openSource": "Abrir fonte original",
     "retry": "Tente novamente",
     "share": "Compartilhar",
+    "textPending": "O texto da decisão ainda está sendo obtido",
+    "textReadFailed": "Não foi possível carregar o texto da decisão",
     "textUnavailable": "Não há texto disponível para esta decisão",
     "title": "Jurisprudência"
   },

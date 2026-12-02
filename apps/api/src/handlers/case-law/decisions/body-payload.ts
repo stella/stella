@@ -34,6 +34,15 @@ export const resolveDecisionBodyPayload = async ({
   if (projection.content.type === "ast") {
     return { ast, projection, fulltext: null, unavailable };
   }
+  const hostDiagnostic = decisionSupplementDiagnostic(ast?.blocks ?? [], []);
+  if (hostDiagnostic !== null) {
+    return {
+      ast,
+      projection: { ...projection, supplementDiagnostic: hostDiagnostic },
+      fulltext: null,
+      unavailable,
+    };
+  }
   const text = await readFulltext();
   const completed = decisionBodyWithFulltext(
     projection,

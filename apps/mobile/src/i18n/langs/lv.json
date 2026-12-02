@@ -661,6 +661,8 @@
     "openSource": "Atvērt sākotnējo avotu",
     "retry": "Mēģināt vēlreiz",
     "share": "Kopīgot",
+    "textPending": "Nolēmuma teksts vēl tiek saņemts",
+    "textReadFailed": "Nolēmuma tekstu neizdevās ielādēt",
     "textUnavailable": "Šim nolēmumam teksts nav pieejams",
     "title": "Tiesu prakse"
   },

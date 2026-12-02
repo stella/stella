@@ -661,6 +661,8 @@
     "openSource": "Eredeti forrás megnyitása",
     "retry": "Próbálja újra",
     "share": "Megosztás",
+    "textPending": "A határozat szövege még betöltés alatt áll",
+    "textReadFailed": "A határozat szövegét nem sikerült betölteni",
     "textUnavailable": "Ehhez a határozathoz nem érhető el szöveg",
     "title": "Ítélkezési gyakorlat"
   },

@@ -9,11 +9,15 @@ import {
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import {
+  DECISION_BODY_UNAVAILABLE_REASON,
   TEXT_ABSENCE_REASON,
   TEXT_ABSENCE_REASONS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
-import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
+import type {
+  DecisionBodyUnavailableReason,
+  ReadDecisionTextFields,
+} from "@stll/api-contract/case-law-text-field";
 import {
   DECISION_IDENTIFIER_TYPES,
   DECISION_PRIMARY_REFERENCE_TYPES,
@@ -230,7 +234,10 @@ const decisionSchema = v.object({
     v.picklist(DECISION_PRIMARY_REFERENCE_TYPES),
     DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   ),
-  documentAst: v.nullish(v.unknown()),
+  documentAst: v.nullish(documentSchema),
+  bodyUnavailableReason: v.optional(
+    v.nullable(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
+  ),
   textFields: v.optional(textFieldsSchema, () => v.parse(textFieldsSchema, {})),
   fulltext: v.nullish(v.string()),
   sourceUrl: v.nullish(v.string()),
@@ -246,6 +253,8 @@ export type Decision = {
   readonly headnote: string | null;
   /** The structured text's blocks, as the web's reader draws them. */
   readonly documentAst: DocumentAst | null;
+  readonly bodyUnavailableReason?:
+    DecisionBodyUnavailableReason | null | undefined;
   readonly blocks: readonly unknown[] | null;
   readonly caseNumberType: DecisionPrimaryReferenceType;
   readonly textFields: ReadDecisionTextFields;
@@ -281,6 +290,9 @@ export const readDecision = async ({
     decisionType: decision.decisionType ?? null,
     headnote: headnoteText(decision.headnote),
     documentAst: parseDocumentAst(decision.documentAst),
+    ...(decision.bodyUnavailableReason === undefined
+      ? {}
+      : { bodyUnavailableReason: decision.bodyUnavailableReason }),
     blocks: legacyDecisionBlocks(decision.documentAst),
     caseNumberType: decision.caseNumberType,
     textFields: decision.textFields,

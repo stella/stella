@@ -20,6 +20,7 @@ import {
   hasUsableAst,
   omitDerivablePlainText,
 } from "@stll/legal-ast/document-ast";
+import { emptyAstSchema } from "@stll/legal-ast/document-types";
 import type { EmptyAst } from "@stll/legal-ast/document-types";
 import { projectionDigest as digestAst } from "@stll/legal-ast/projection-digest";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -863,11 +864,23 @@ const supplementEmptyDecisionBody = async (
 };
 
 /** Select exactly as before; additions can only fill an empty selected body. */
-const resolveDecisionBody = async (options: ResolveDecisionBodyOptions) => {
+const resolveDecisionBody = async (
+  input: Omit<ResolveDecisionBodyOptions, "readTombstones">,
+) => {
+  const { decision, tx } = input;
+  // Read both addresses once using the transaction already held by the reader.
+  const readTombstones = await prefetchCorpusTombstones(
+    [decision.astS3Key, decision.textS3Key].filter(
+      (key): key is string => key !== null,
+    ),
+    corpusTombstoneReaderForTx(tx),
+  );
+  const options = { ...input, readTombstones };
   const { supplement, ...baseline } =
     await resolveDecisionBodyBaseline(options);
   if (
     baseline.bodyPayload.projection.content.type !== "absent" ||
+    baseline.bodyPayload.projection.supplementDiagnostic !== null ||
     !supplement.selectedFromHost ||
     !hasUsableAst(baseline.bodyPayload.ast) ||
     baseline.corpusPayloadUnavailable ||
@@ -979,17 +992,6 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       to: citationStreamCursorFromNext(citationsToPage.nextCursor),
     });
 
-    // Prefer canonical AST from object storage when corpus storage is
-    // enabled; fall back to the Postgres column so a read is never harder
-    // than today.
-    // Both of this decision's addresses, asked about once, inside the
-    // transaction the read already holds.
-    const readTombstones = await prefetchCorpusTombstones(
-      [decision.astS3Key, decision.textS3Key].filter(
-        (key): key is string => key !== null,
-      ),
-      corpusTombstoneReaderForTx(tx),
-    );
     const {
       documentAst,
       sections,
@@ -1007,7 +1009,6 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       decisionId,
       astProjection,
       textFields,
-      readTombstones,
     });
 
     // Nothing readable resolved, and there is a document to fetch. Which
@@ -1018,12 +1019,19 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     // re-entering the fetch path on every view would cost a claim that can
     // never succeed. Kept as derived booleans rather than a call so this
     // module stays a read.
+    const normalizesEmptyAst = v.is(emptyAstSchema, documentAst);
     let textColumnWritten: Promise<boolean | null> | undefined;
-    const documentState = await resolveReadDocumentStates({
+    const legacyDocumentState = await resolveReadDocumentStates({
       redacted: decision.redactedAt !== null,
       hasReadableDocument,
       hasLegacyReadableDocument,
       readerPayloadUnavailable: bodyPayload.unavailable,
+      preserveLegacyReader:
+        bodyPayload.projection.supplementDiagnostic !== null ||
+        (hasLegacyReadableDocument &&
+          bodyPayload.projection.content.type !== "absent" &&
+          (bodyPayload.ast === null ||
+            bodyPayload.projection.content.type === "ast")),
       corpusPayloadUnavailable,
       documentUrl: decision.documentUrl,
       corpusServed:
@@ -1033,12 +1041,20 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       contentHash: decision.contentHash,
       pgAstPresent: decision.pgAstPresent,
       resolvedFulltext: fulltext,
-      readTextColumnWritten: async () =>
-        await (textColumnWritten ??= readDecisionTextColumnWritten(
-          tx,
-          decisionId,
-        )),
+      readTextColumnWritten: () =>
+        (textColumnWritten ??= readDecisionTextColumnWritten(tx, decisionId)),
     });
+
+    const documentState = normalizesEmptyAst
+      ? {
+          ...legacyDocumentState,
+          ...decisionBodyAvailability(
+            hasReadableDocument
+              ? null
+              : DECISION_BODY_UNAVAILABLE_REASON.unavailable,
+          ),
+        }
+      : legacyDocumentState;
 
     const presentation = courtPresentation(courtWeights, {
       country: decision.country,
@@ -1075,7 +1091,8 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         decisionType: decision.decisionType,
         citationCount: decision.citationCount,
         appealReviews: reviews,
-        documentAst,
+        // EmptyAst is an accepted storage placeholder, not a document envelope.
+        documentAst: normalizesEmptyAst ? null : documentAst,
         bodySource,
         extractionWarnings: decision.extractionWarnings,
         sections,
@@ -1389,12 +1406,20 @@ const resolveReadDocumentStates = async ({
   redacted,
   hasLegacyReadableDocument,
   readerPayloadUnavailable,
+  preserveLegacyReader,
   ...input
 }: ResolveDocumentStateInput & {
   redacted: boolean;
   hasLegacyReadableDocument: boolean;
   readerPayloadUnavailable: boolean;
-}) => {
+  preserveLegacyReader: boolean;
+}): Promise<DocumentState & ReturnType<typeof decisionBodyAvailability>> => {
+  if (preserveLegacyReader) {
+    return await resolveDocumentState({
+      ...input,
+      hasReadableDocument: hasLegacyReadableDocument,
+    });
+  }
   if (redacted) {
     return {
       documentPending: false,

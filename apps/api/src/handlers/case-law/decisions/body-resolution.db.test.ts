@@ -161,7 +161,7 @@ test("metadata headnote remains visible when no document body was published", as
   ).toBe(true);
   const mobile = await mobilePageOf(projectDecisionReader(response));
   expect(mobile.page.headnote?.text).toBe(headnote);
-  expect(mobile.page.bodyUnavailable).toBe(true);
+  expect(mobile.page.bodyUnavailableReason).toBe("absent");
 });
 
 const cases = [
@@ -183,7 +183,7 @@ const cases = [
     shape: "structured body and plaintext",
     ast: ast(true),
     text: judgment,
-    reason: null,
+    reason: undefined,
   },
   { shape: "neither", ast: null, text: null, reason: "absent" },
   { shape: "unreadable", ast: null, text: null, reason: "readFailed" },
@@ -262,9 +262,9 @@ test.each(cases)(
     expect(response.documentPending).toBe(scenario.shape === "unreadable");
     expect(response.documentReadFailed).toBe(scenario.shape === "unreadable");
     const mobile = await mobilePageOf(projectDecisionReader(response));
-    expect(mobile.page.bodyUnavailable).toBe(scenario.reason !== null);
+    expect(mobile.page.bodyUnavailableReason).toBe(scenario.reason);
     expect(JSON.stringify(mobile.page.blocks).includes(judgment)).toBe(
-      scenario.reason === null,
+      scenario.reason === null || scenario.reason === undefined,
     );
     if (
       scenario.shape === "plaintext" ||
@@ -278,7 +278,7 @@ test.each(cases)(
     }
     const pieces = decisionReaderTextPieces(response);
     expect(pieces.some(({ text }) => text === judgment)).toBe(
-      scenario.reason === null,
+      scenario.reason === null || scenario.reason === undefined,
     );
     if (
       scenario.shape === "plaintext" ||
@@ -527,4 +527,26 @@ test("a reserved publisher identity retains its stored and hydrated host output"
       })),
     );
   }
+});
+
+test("an empty stored AST retains a publisher summary without inventing a judgment", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber: "1 Cdo 1/2026",
+    court: "Synthetic Court",
+    country: "CZE",
+    language: "cs",
+    documentAst: {},
+    metadata: { summary: headnote },
+  });
+  const response = await read(id);
+  expect(response.documentAst).toBeNull();
+  expect(response.bodyUnavailableReason).toBe("unavailable");
+  expect(response.fulltext).toBeNull();
+  const mobile = await mobilePageOf(projectDecisionReader(response));
+  expect(mobile.page.headnote?.text).toBe(headnote);
+  expect(mobile.page.blocks).toEqual([]);
+  expect(mobile.page.bodyUnavailableReason).toBe("unavailable");
 });

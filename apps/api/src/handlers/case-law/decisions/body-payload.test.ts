@@ -69,9 +69,11 @@ test("a reserved host identity withholds only the supplemental body", async () =
     type: "withheld",
     reason: "reservedHostIdentity",
   });
-  expect({ ...body.projection, supplementDiagnostic: null }).toEqual(
-    baseline.projection,
-  );
+  const { supplementDiagnostic: _actualDiagnostic, ...actual } =
+    body.projection;
+  const { supplementDiagnostic: _baselineDiagnostic, ...expected } =
+    baseline.projection;
+  expect(actual).toEqual(expected);
 });
 
 test("a collection identity collision returns the untouched host baseline", async () => {
@@ -81,9 +83,11 @@ test("a collection identity collision returns the untouched host baseline", asyn
   expect(merged.ast).toBe(host.ast);
   expect(merged.fulltext).toBe(host.fulltext);
   expect(merged.unavailable).toBe(host.unavailable);
-  expect({ ...merged.projection, supplementDiagnostic: null }).toEqual(
-    host.projection,
-  );
+  const { supplementDiagnostic: _actualDiagnostic, ...actual } =
+    merged.projection;
+  const { supplementDiagnostic: _baselineDiagnostic, ...expected } =
+    host.projection;
+  expect(actual).toEqual(expected);
   expect(merged.projection.supplementDiagnostic).toEqual({
     type: "withheld",
     reason: "identityCollision",

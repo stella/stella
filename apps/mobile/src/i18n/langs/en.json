@@ -661,6 +661,8 @@
     "openSource": "Open original source",
     "retry": "Try again",
     "share": "Share",
+    "textPending": "The decision text is still being retrieved",
+    "textReadFailed": "The decision text could not be loaded",
     "textUnavailable": "No text is available for this decision",
     "title": "Case Law"
   },

@@ -661,6 +661,8 @@
     "openSource": "Atverti pirminį šaltinį",
     "retry": "Bandyti dar kartą",
     "share": "Bendrinti",
+    "textPending": "Sprendimo tekstas dar gaunamas",
+    "textReadFailed": "Nepavyko įkelti sprendimo teksto",
     "textUnavailable": "Šiam sprendimui teksto nėra",
     "title": "Teismų praktika"
   },

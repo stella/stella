@@ -161,7 +161,6 @@ const compareSnapshot = (
 
 const mobileIdentityIssues = (
   mobile: NonNullable<RawSnapshot["mobile"]>,
-  bodyNonempty: boolean,
   phase: "stored" | "hydrated",
 ): string[] => {
   const failures: string[] = [];
@@ -181,9 +180,6 @@ const mobileIdentityIssues = (
   }
   if ((mobile.page.headnote?.text ?? null) !== mobile.wireHeadnote) {
     failures.push(`${phase}:mobile-headnote`);
-  }
-  if (mobile.page.bodyUnavailable !== !bodyNonempty) {
-    failures.push(`${phase}:mobile-body-state`);
   }
   return failures;
 };
@@ -272,7 +268,7 @@ const bodyIdentityIssues = (
     }
   }
   if (raw.mobile !== null) {
-    failures.push(...mobileIdentityIssues(raw.mobile, raw.bodyNonempty, phase));
+    failures.push(...mobileIdentityIssues(raw.mobile, phase));
   }
   return failures;
 };

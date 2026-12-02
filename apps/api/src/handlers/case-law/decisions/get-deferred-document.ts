@@ -150,13 +150,31 @@ export const hydrateDecisionPayload = async (
   // Hydration already selected this document before body resolution. Retain
   // that document's paragraphs and anchors; only its empty body gains text.
   const selected = fetched;
-  const projection =
-    selected.ast === null
-      ? { documentAst: null, projectionDigest: null, documentAstSource: null }
-      : await transientDecisionAstProjection({
-          resolvedAst: selected.ast,
-          plainText,
-        });
+  const projection = isDocumentAst(document.documentAst)
+    ? await transientDecisionAstProjection({
+        resolvedAst: document.documentAst,
+        plainText,
+      })
+    : { documentAst: null, projectionDigest: null, documentAstSource: null };
+  if (
+    selected.projection.supplementDiagnostic !== null ||
+    selected.projection.content.type === "ast" ||
+    (projection.documentAst === null && Boolean(document.fulltext))
+  ) {
+    // The original fetched-document response branch adds no body-state field.
+    const { bodyUnavailableReason: _bodyUnavailableReason, ...legacyDecision } =
+      decision;
+    return withResolvedDecisionBody(
+      {
+        ...legacyDecision,
+        ...projection,
+        documentPending: false,
+        hasDocument: true,
+        fulltext: projection.documentAst === null ? document.fulltext : null,
+      },
+      selected,
+    );
+  }
   return withResolvedDecisionBody(
     {
       ...decision,

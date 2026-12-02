@@ -661,6 +661,8 @@
     "openSource": "Otvoriť originál",
     "retry": "Skúsiť znova",
     "share": "Zdieľať",
+    "textPending": "Text rozhodnutia sa stále načítava",
+    "textReadFailed": "Text rozhodnutia sa nepodarilo načítať",
     "textUnavailable": "K tomuto rozhodnutiu nie je k dispozícii text",
     "title": "Judikatúra"
   },

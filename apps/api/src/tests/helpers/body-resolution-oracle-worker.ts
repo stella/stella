@@ -14,17 +14,19 @@ import { createTestState } from "@stll/test-state";
 
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 
+import { readFullOutputReference } from "./body-resolution-full-reference";
 import {
   canonicalOracleJson,
   oracleResultDirectory,
 } from "./body-resolution-oracle-snapshot";
 import { mcpPageOf } from "./decision-mcp-response";
-import { mobilePageOf } from "./decision-mobile-response";
-import { webPageOf } from "./decision-web-response";
+import { mobileCaptureOf } from "./decision-mobile-response";
+import { webViewsOf } from "./decision-web-response";
 
 const fixture = createTestState({ file: import.meta.path, config: {} });
 fixture.setEnv("CORPUS_STORAGE_MODE", "dual-write");
 fixture.deleteEnv("PUBLIC_LAW_DATABASE_URL");
+const fullReference = await readFullOutputReference();
 
 const { databaseRelations } = await import("@/api/db/database-relations");
 const { caseLawDecisions, caseLawSources, caseLawHeldDecisionAttachments } =
@@ -148,6 +150,7 @@ type Cell = {
   deferred: boolean;
   redacted: boolean;
   metadataHeadnotes?: boolean;
+  ordinarySingleBody?: boolean;
   noDocumentUrl?: boolean;
   allObjectsUnreadable?: boolean;
   fetched?: ReturnType<typeof defaultFetched>;
@@ -404,6 +407,12 @@ const collectionCollisionFixtures = () => {
 };
 
 const hostAstOf = (cell: Cell): DocumentAst | null => {
+  if (cell.ordinarySingleBody) {
+    return {
+      ...astOf("ordinary", "none"),
+      blocks: [paragraph("ordinary-only", "Ordinary judgment.")],
+    };
+  }
   if (cell.generatedCollision !== undefined) {
     const collision = cell.generatedCollision;
     const block = paragraph(
@@ -843,7 +852,7 @@ const canonical = canonicalOracleJson;
 const snapshot = async (
   read: Awaited<ReturnType<typeof owner.readGatedDecisionWithDocument>>,
   caseLawDb: Awaited<ReturnType<typeof createCell>>["caseLawDb"],
-  baselineAst?: DocumentAst | null,
+  recordFull: boolean,
 ) => {
   if (read === null) {
     return {
@@ -878,7 +887,7 @@ const snapshot = async (
     decisionId: value.id,
     phase: "blocks",
     audience: "app",
-    surface: "mcp",
+    surface: "pages",
   });
   const ast = parseDocumentAst(value.documentAst);
   const pieces = reader.decisionReaderTextPieces(value);
@@ -930,27 +939,50 @@ const snapshot = async (
     documentReadFailed: value.documentReadFailed,
     documentUnavailable: value.documentUnavailable,
   };
-  // The seven unrecorded cells compare actual surfaces against the same real
-  // response envelope with only the untouched input host and no new body.
-  const baselineRead =
-    baselineAst === undefined || baselineAst === null
-      ? null
-      : { ...value, documentAst: baselineAst, fulltext: null };
-  const hostBaseline =
-    baselineRead === null
-      ? null
-      : {
-          pieces: reader.decisionReaderTextPieces(baselineRead),
-          web: await webPageOf(projectDecisionReader(baselineRead)),
-          mobile: await mobilePageOf(projectDecisionReader(baselineRead)),
-          mcp: await mcpPageOf(baselineRead),
-        };
+  const supplementDiagnostic =
+    resolvedDecisionBodyOf(value)?.projection.supplementDiagnostic ??
+    projection.supplementDiagnostic;
+  const captureFull = recordFull || supplementDiagnostic !== null;
+  const rawResponse: unknown = await Response.json(value).json();
+  const wire = projectDecisionReader(value);
+  const wireResponse: unknown = await Response.json(wire).json();
+  const views = await webViewsOf(
+    wire,
+    captureFull
+      ? [
+          { hydrated: false, annotated: false },
+          { hydrated: false, annotated: true },
+          { hydrated: true, annotated: false },
+          { hydrated: true, annotated: true },
+        ]
+      : [{ hydrated: true, annotated: false }],
+  );
+  const primary =
+    views.find((view) => view.hydrated && !view.annotated) ??
+    panic("Missing primary reader view");
+  const capturedMobile = await mobileCaptureOf(wire);
+  const mobile = "page" in capturedMobile ? capturedMobile : null;
+  const mcp = await mcpPageOf(value);
   return {
     status: "read" as const,
-    hostBaseline,
-    mobile: await mobilePageOf(projectDecisionReader(value)),
-    web: await webPageOf(projectDecisionReader(value)),
-    mcp: await mcpPageOf(value),
+    mobile,
+    web: { html: primary.html, owners: primary.owners },
+    mcp,
+    fullOutput: captureFull
+      ? {
+          kind: "read" as const,
+          rawResponse,
+          wireResponse,
+          documentState: owner.decisionDocumentState(value, false),
+          web: views.map(({ hydrated, annotated, html }) => ({
+            hydrated,
+            annotated,
+            html,
+          })),
+          mobile: mobile === null ? capturedMobile : { page: mobile.page },
+          mcp: mcp.raw,
+        }
+      : null,
     app:
       app?.status === "read"
         ? {
@@ -980,9 +1012,7 @@ const snapshot = async (
       ].flatMap((source) => (source?.type === "text" ? source.blocks : [])),
       ...drawn,
     ].map(({ id, anchorId }) => ({ id, anchorId })),
-    supplementDiagnostic:
-      resolvedDecisionBodyOf(value)?.projection.supplementDiagnostic ??
-      projection.supplementDiagnostic,
+    supplementDiagnostic,
     fullSelectionMatches:
       pieces.length === 0 ||
       readerSelectionMatches(
@@ -1014,7 +1044,7 @@ const snapshot = async (
     bodyUnavailableReason:
       "bodyUnavailableReason" in value
         ? value.bodyUnavailableReason
-        : "legacy-omitted",
+        : undefined,
     selected: {
       astSource: ast?.source ?? null,
       paragraphs,
@@ -1043,6 +1073,7 @@ const errorSnapshot = (error: unknown) => ({
 const runPath = async (
   cell: Cell,
   data: Awaited<ReturnType<typeof createCell>>,
+  cellIndex: number,
 ) => {
   let fetchStarts = 0;
   let demandStarts = 0;
@@ -1075,19 +1106,33 @@ const runPath = async (
   const beforeObjects = store.requests.length;
   let stored;
   try {
+    process.stderr.write(
+      `${JSON.stringify({
+        diagnostic: "capture-coordinate",
+        key: cell.key,
+        readState: "stored",
+      })}\n`,
+    );
     stored = await snapshot(
       await owner.readGatedDecisionWithDocument({
         ...query,
         documentHydration: owner.STORED_ONLY_DOCUMENT_HYDRATION,
       }),
       data.caseLawDb,
-      cell.generatedCollision === undefined ? undefined : hostAstOf(cell),
+      fullReference.has(cellIndex, "stored"),
     );
   } catch (error) {
     stored = errorSnapshot(error);
   }
   let hydrated;
   try {
+    process.stderr.write(
+      `${JSON.stringify({
+        diagnostic: "capture-coordinate",
+        key: cell.key,
+        readState: "hydrated",
+      })}\n`,
+    );
     hydrated = await snapshot(
       await owner.readGatedDecisionWithDocument({
         ...query,
@@ -1096,7 +1141,7 @@ const runPath = async (
         ),
       }),
       data.caseLawDb,
-      cell.generatedCollision === undefined ? undefined : hostAstOf(cell),
+      fullReference.has(cellIndex, "hydrated"),
     );
   } catch (error) {
     hydrated = errorSnapshot(error);
@@ -1222,14 +1267,36 @@ const addGeneratedCollisionCells = async () => {
   expect(variants).toHaveLength(7);
 };
 
-// timeout: bounded matrix replay uses real embedded database reads and mobile subprocesses.
+// timeout: 303 cells replay embedded database reads and spawn web and mobile renderers.
 test("current real resolver and hydration gate over the synthetic matrix", async () => {
   expect(corpusStorageMode).toBe("dual-write");
   expect(owner.readsSharedPublicLawCorpus()).toBe(false);
   expect(cells.filter((cell) => cell.family === "matrix")).toHaveLength(216);
   await addGeneratedCollisionCells();
+  cells.push(
+    named("R9 ordinary single body stored", {
+      host: "body",
+      deferred: false,
+      noDocumentUrl: true,
+      ordinarySingleBody: true,
+    }),
+  );
+  cells.push(
+    named("R9 ordinary single body fetched", {
+      host: "none",
+      deferred: true,
+      fetched: {
+        documentAst: {
+          ...astOf("ordinary", "none"),
+          blocks: [paragraph("ordinary-only", "Ordinary judgment.")],
+        },
+        fulltext: null,
+        sections: [],
+      },
+    }),
+  );
   const rows: BodyResolutionOracleRow[] = [];
-  for (const cell of cells) {
+  for (const [cellIndex, cell] of cells.entries()) {
     const adapterKey = cell.deferred ? "sk-courts" : "cz-ns";
     const eligibility = {
       adapterKey,
@@ -1239,52 +1306,7 @@ test("current real resolver and hydration gate over the synthetic matrix", async
     };
     expect(demand.isDeferredDocumentFetchable(eligibility)).toBe(cell.deferred);
     const data = await createCell(cell);
-    const result = await runPath(cell, data);
-    if (cell.generatedCollision !== undefined) {
-      const host =
-        hostAstOf(cell)?.blocks[0] ?? panic("Missing collision host");
-      for (const phase of [result.stored, result.hydrated]) {
-        expect(
-          phase.paragraphs.filter(
-            (block) =>
-              block.id === host.id &&
-              block.anchorId === host.anchorId &&
-              block.text === host.plainText,
-          ),
-        ).toHaveLength(1);
-      }
-    }
-    if (cell.generatedCollision !== undefined) {
-      const hostAst =
-        hostAstOf(cell) ?? panic("Missing generated collision host");
-      for (const phase of [result.stored, result.hydrated]) {
-        expect(
-          phase.paragraphs.map(({ id, anchorId, text }) => ({
-            id,
-            anchorId,
-            text,
-          })),
-        ).toEqual(
-          hostAst.blocks.map(({ id, anchorId, plainText }) => ({
-            id,
-            anchorId,
-            text: plainText,
-          })),
-        );
-        expect(phase.bodyNonempty).toBe(false);
-        expect(phase.selected?.fulltext).toBeNull();
-        if (!("hostBaseline" in phase) || phase.hostBaseline === null) {
-          panic("Missing untouched host surface control");
-        }
-        expect(phase.pieces).toEqual(phase.hostBaseline.pieces);
-        expect(phase.web).toEqual(phase.hostBaseline.web);
-        expect(phase.mobile).toEqual(phase.hostBaseline.mobile);
-        expect(phase.mcp).toEqual(phase.hostBaseline.mcp);
-        expect(phase.app?.identities).toEqual(
-          hostAst.blocks.map(({ id, anchorId }) => ({ id, anchorId })),
-        );
-      }
-    }
+    const result = await runPath(cell, data, cellIndex);
     expect(result.stored.status).not.toBe("unexpected_response");
     expect(result.hydrated.status).not.toBe("unexpected_response");
     if (cell.redacted) {
@@ -1321,4 +1343,4 @@ test("current real resolver and hydration gate over the synthetic matrix", async
   );
   process.stdout.write(`ORACLE_CURRENT CELLS ${rows.length} MATRIX 216\n`);
   expect(rows).toHaveLength(cells.length);
-}, 120_000);
+}, 210_000);

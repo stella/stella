@@ -78,7 +78,6 @@ describe("decisionPage", () => {
           ],
         },
       ],
-      bodyUnavailable: false,
       unavailable: "No text",
       source: {
         label: "Open the source",

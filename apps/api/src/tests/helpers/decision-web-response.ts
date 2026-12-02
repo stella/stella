@@ -1,56 +1,66 @@
-import { createElement } from "react";
-
 import { panic } from "better-result";
-
-import { DecisionText } from "@stll/decision-reader/decision-text";
+import path from "node:path";
+import * as v from "valibot";
 
 import type { projectDecisionReader } from "@/api/handlers/case-law/decisions/read-response";
 
-import { renderReaderFixture } from "../../../../../packages/decision-reader/tests/reader-adapters";
+type View = { hydrated: boolean; annotated: boolean };
 
-/** Actual mounted reader anchors, including the closed publisher disclosures. */
+/** Actual SSR and mounted anchor owners in the reader's DOM workspace. */
+export const webViewsOf = async (
+  response: ReturnType<typeof projectDecisionReader>,
+  views: readonly View[],
+) => {
+  const child = Bun.spawn([process.execPath, "tests/decision-response.tsx"], {
+    cwd: path.resolve(
+      import.meta.dir,
+      "../../../../../packages/decision-reader",
+    ),
+    env: process.env,
+    stdin: new Blob([JSON.stringify({ decision: response, views })]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [code, output, error] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  if (code !== 0) {
+    panic(`Reader response capture failed: ${error}`);
+  }
+  const value: unknown = JSON.parse(output);
+  return v.parse(
+    v.array(
+      v.object({
+        hydrated: v.boolean(),
+        annotated: v.boolean(),
+        html: v.string(),
+        owners: v.array(
+          v.object({
+            anchorId: v.string(),
+            id: v.nullable(v.string()),
+            text: v.string(),
+          }),
+        ),
+      }),
+    ),
+    value,
+  );
+};
+
 export const webPageOf = async (
   response: ReturnType<typeof projectDecisionReader>,
+  options: { hydrated?: boolean; annotated?: boolean } = {},
 ) => {
-  const markup = renderReaderFixture(
-    createElement(DecisionText, {
-      decision: response,
-      decisionId: response.id,
-      isHydrated: true,
-      placements: {
-        anchorsByPieceId: {},
-        provisionsByAnchorId: new Map(),
-        failures: [],
-      },
-    }),
-  );
-  const owners: { anchorId: string; id: string | null; text: string }[] = [];
-  let active: (typeof owners)[number] | null = null;
-  await new HTMLRewriter()
-    .on("[data-anchor]", {
-      element(element) {
-        if (active !== null) {
-          panic("The synthetic reader fixture has nested anchor owners");
-        }
-        const attributes = new Map(element.attributes);
-        const anchorId = attributes.get("data-anchor");
-        if (anchorId === undefined) {
-          panic("Rendered anchor has no identity");
-        }
-        const owner = { anchorId, id: attributes.get("id") ?? null, text: "" };
-        owners.push(owner);
-        active = owner;
-        element.onEndTag(() => {
-          active = null;
-        });
-      },
-      text(chunk) {
-        if (active !== null) {
-          active.text += chunk.text;
-        }
-      },
-    })
-    .transform(new Response(markup))
-    .text();
-  return { owners };
+  const [view] = await webViewsOf(response, [
+    {
+      hydrated: options.hydrated ?? true,
+      annotated: options.annotated ?? false,
+    },
+  ]);
+  if (view === undefined) {
+    panic("Reader response capture omitted its view");
+  }
+  return { html: view.html, owners: view.owners };
 };

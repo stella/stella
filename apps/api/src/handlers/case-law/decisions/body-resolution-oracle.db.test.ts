@@ -5,6 +5,8 @@ import path from "node:path";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { compareFullOutputRow } from "@/api/tests/helpers/body-resolution-full-compare";
+import { readFullOutputReference } from "@/api/tests/helpers/body-resolution-full-reference";
 import {
   bodyResolutionIdentityIssues,
   compareBodyResolutionOracleRow,
@@ -140,7 +142,7 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
   ).toBe("68560cfcec026b0b528d569009ef4e181b7dfe3d65d94d0edfcb02f235404337");
   expect(recorded.states).toHaveLength(184);
   const current = await runCurrent();
-  expect(current.rows).toHaveLength(recorded.cells.length + 7);
+  expect(current.rows).toHaveLength(recorded.cells.length + 9);
   expect(sha256Hex(`${canonicalOracleJson(recorded)}\n`)).toBe(
     "40b137734a5b023c44112efa4a18a8af27702f3de2e929b5260c4c0733a200fb",
   );
@@ -157,11 +159,22 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
   expect(
     current.rows.filter((row) => row.coordinates.family === "identity"),
   ).toHaveLength(60);
+  const fullReference = await readFullOutputReference();
+  expect(
+    fullReference.entries.filter(({ scope }) => scope === "supplemented"),
+  ).toHaveLength(21);
+  expect(
+    fullReference.entries.filter(({ scope }) => scope === "preserve").length,
+  ).toBe(63);
   const failures = current.rows.flatMap((row, index) => {
-    const issues =
-      index < recorded.cells.length
+    const expectedId = `00000000-0000-7000-8000-${(1000 + index).toString(16).padStart(12, "0")}`;
+    expect(row.inputReceipt.id.toString()).toBe(expectedId);
+    const issues = [
+      ...(index < recorded.cells.length
         ? compareCell(recorded, row, index)
-        : bodyResolutionIdentityIssues(row);
+        : bodyResolutionIdentityIssues(row)),
+      ...compareFullOutputRow(fullReference, row, index),
+    ];
     return issues.length === 0 ? [] : [{ key: row.coordinates.key, issues }];
   });
   await Bun.write(
@@ -169,7 +182,10 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
     JSON.stringify(failures, null, 2),
   );
   expect(failures).toEqual([]);
-  const invariantOnly = current.rows.slice(recorded.cells.length);
+  const invariantOnly = current.rows.slice(
+    recorded.cells.length,
+    recorded.cells.length + 7,
+  );
   expect(invariantOnly).toHaveLength(7);
   expect(
     invariantOnly.every((row) => row.coordinates.family === "generated"),
@@ -183,8 +199,8 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
   const erased = matrix.filter((row) => row.coordinates.redacted);
   expect(erased).toHaveLength(108);
   expect(new Set(erased.map((row) => row.normalizationKey)).size).toBe(6);
-  expect(new Set(current.rows.map((row) => row.normalizationKey)).size).toBe(
-    191,
-  );
+  expect(
+    new Set(current.rows.slice(0, 301).map((row) => row.normalizationKey)).size,
+  ).toBe(191);
   await rm(current.directory, { recursive: true });
 }, 240_000);

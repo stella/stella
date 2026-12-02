@@ -31,6 +31,7 @@ import type {
   ParagraphBlock,
   PublisherSummaryRole,
 } from "@stll/legal-ast/document-ast";
+import { buildDocumentAstSearchPieces } from "@stll/legal-ast/document-search-pieces";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
 /** What the projection reads of a decision, as the read route serves it. */
@@ -77,6 +78,7 @@ export const isReservedDecisionIdentity = (value: string): boolean =>
 /** Container and selectable derived anchors share the actual render generator. */
 export const renderedDecisionIdentities = (blocks: readonly Block[]) => ({
   ids: blocks.map(({ id }) => id),
+  searchIds: buildDocumentAstSearchPieces(blocks).map(({ id }) => id),
   anchors: blocks.flatMap((block) => {
     const pieces = readerAnchorPiecesOf(block).map(({ anchorId }) => anchorId);
     // Inline pieces describe the container itself. Table cells are separate
@@ -93,13 +95,18 @@ export const decisionSupplementDiagnostic = (
   merged: readonly Block[],
 ): SupplementDiagnostic => {
   const original = renderedDecisionIdentities(host);
-  if ([...original.ids, ...original.anchors].some(isReservedDecisionIdentity)) {
+  if (
+    [...original.ids, ...original.anchors, ...original.searchIds].some(
+      isReservedDecisionIdentity,
+    )
+  ) {
     return { type: "withheld", reason: "reservedHostIdentity" };
   }
   const completed = renderedDecisionIdentities(merged);
   if (
     new Set(completed.ids).size !== completed.ids.length ||
-    new Set(completed.anchors).size !== completed.anchors.length
+    new Set(completed.anchors).size !== completed.anchors.length ||
+    new Set(completed.searchIds).size !== completed.searchIds.length
   ) {
     return { type: "withheld", reason: "identityCollision" };
   }
@@ -423,7 +430,7 @@ export const decisionBodyWithFulltext = (
     ...projection,
     content: baselineContent,
     fulltextBlocks: baselineContent.type === "fulltext" ? fulltextBlocks : [],
-    supplementDiagnostic: null as SupplementDiagnostic,
+    supplementDiagnostic: null,
   };
   // MAIN already draws plaintext when no structured block is visible.
   if (baselineContent.type !== "absent" || !fulltext) {
@@ -432,7 +439,7 @@ export const decisionBodyWithFulltext = (
   const fields = generatedFieldBlocks(projection.topMatter);
   const diagnostic = decisionSupplementDiagnostic(projection.reservedBlocks, [
     ...fields,
-    ...topMatterBlocks(projection.topMatter),
+    ...projection.reservedBlocks,
     ...fulltextBlocks,
   ]);
   if (diagnostic !== null) {
@@ -442,7 +449,7 @@ export const decisionBodyWithFulltext = (
     ...projection,
     content: { type: "fulltext" as const, text: fulltext },
     fulltextBlocks,
-    supplementDiagnostic: null as SupplementDiagnostic,
+    supplementDiagnostic: null,
   };
 };
 
@@ -451,7 +458,8 @@ export const decisionRenderedBlocks = (
   projection: ReturnType<typeof decisionBodyContent>,
 ): Block[] => [
   ...generatedFieldBlocks(projection.topMatter),
-  ...decisionDrawnBlocks(projection),
+  ...projection.reservedBlocks,
+  ...projection.fulltextBlocks,
 ];
 
 /** Every AST or plaintext block drawn below the reader's field supplements. */
