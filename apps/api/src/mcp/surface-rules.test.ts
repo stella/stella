@@ -11,6 +11,10 @@ import {
   echoedSubtreeGaps,
   misnamedCapabilityInputs,
   misnamedOutputIds,
+  misnamedPagingInputs,
+  misnamedPagingOutputs,
+  nonCalendarDateInputs,
+  nonIsoDateDescriptions,
   supersededInputs,
   surfaceProperties,
   type SurfaceTool,
@@ -105,6 +109,130 @@ describe("filter and paging names", () => {
       inputSchema: object({ constructor: text, toString: text }),
     };
     expect(supersededInputs(inputsOf(tool), {})).toEqual([]);
+  });
+});
+
+describe("date inputs", () => {
+  const date = { type: "string", format: "date" };
+  const tool = (schema: unknown): SurfaceTool => ({
+    name: "list_things",
+    inputSchema: object({ date_from: schema }),
+  });
+  const found = (schema: unknown) =>
+    nonCalendarDateInputs(inputsOf(tool(schema)));
+
+  test("a calendar date, alone or nullable, passes", () => {
+    expect(found(date)).toEqual([]);
+    expect(found({ anyOf: [date, { type: "null" }] })).toEqual([]);
+    expect(found({ allOf: [{ type: "string" }, date] })).toEqual([]);
+  });
+
+  test("a plain string is found", () => {
+    expect(found(text)).toEqual(["list_things.date_from"]);
+    expect(found({ type: "string", format: "date-time" })).toEqual([
+      "list_things.date_from",
+    ]);
+  });
+
+  test("a union with one alternative that takes any string is found", () => {
+    expect(found({ anyOf: [date, text] })).toEqual(["list_things.date_from"]);
+    expect(found({ oneOf: [date, { type: "string", minLength: 4 }] })).toEqual([
+      "list_things.date_from",
+    ]);
+    expect(
+      found({ anyOf: [{ anyOf: [date, text] }, { type: "null" }] }),
+    ).toEqual(["list_things.date_from"]);
+    // Null alone is no date at all.
+    expect(found({ anyOf: [{ type: "null" }] })).toEqual([
+      "list_things.date_from",
+    ]);
+  });
+
+  test("every name that reads as a date is held, at any depth", () => {
+    const named: SurfaceTool = {
+      name: "save_thing",
+      inputSchema: object({
+        as_of: text,
+        due_date: text,
+        update: text,
+        subject: object({ date_of_birth: text }),
+      }),
+    };
+    expect(nonCalendarDateInputs(inputsOf(named))).toEqual([
+      "save_thing.as_of",
+      "save_thing.due_date",
+      "save_thing.subject.date_of_birth",
+    ]);
+  });
+
+  test("a description that asks for another format is found", () => {
+    const described: SurfaceTool = {
+      name: "search_things",
+      inputSchema: object({
+        date_from: { ...date, description: "Start date, YYYYMMDD" },
+        date_to: { ...date, description: "End date, YYYY-MM-DD" },
+        signed: { type: "string", description: "Signed on, DD.MM.YYYY" },
+      }),
+    };
+    expect(nonIsoDateDescriptions(inputsOf(described))).toEqual([
+      "search_things.date_from",
+      "search_things.signed",
+    ]);
+  });
+});
+
+describe("paging names", () => {
+  test("cursor and <stream>_cursor continue a page; tokens that do not page pass", () => {
+    const tool: SurfaceTool = {
+      name: "list_things",
+      inputSchema: object({
+        cursor: text,
+        text_cursor: text,
+        approval_token: text,
+        continuation_token: text,
+        token_count: { type: "integer" },
+      }),
+    };
+    expect(misnamedPagingInputs(inputsOf(tool))).toEqual([]);
+  });
+
+  test("another spelling of a paging input is found, at any depth", () => {
+    const tool: SurfaceTool = {
+      name: "list_things",
+      inputSchema: object({
+        page_token: text,
+        cursorAfter: text,
+        items: { type: "array", items: object({ next_cursor_id: text }) },
+      }),
+    };
+    expect(misnamedPagingInputs(inputsOf(tool))).toEqual([
+      "list_things.cursorAfter",
+      "list_things.items.next_cursor_id",
+      "list_things.page_token",
+    ]);
+  });
+
+  test("an output continues as nextCursor or next<Stream>Cursor", () => {
+    const tool: SurfaceTool = {
+      name: "list_things",
+      outputSchema: object({
+        nextCursor: text,
+        nextTextCursor: text,
+        cursor: text,
+        next_cursor: text,
+        items: { type: "array", items: object({ textCursor: text }) },
+        next: object({ cursor: text }),
+      }),
+    };
+    expect(
+      misnamedPagingOutputs(outputsOf(tool), (path) =>
+        path.startsWith("list_things.next."),
+      ),
+    ).toEqual([
+      "list_things.cursor",
+      "list_things.items.textCursor",
+      "list_things.next_cursor",
+    ]);
   });
 });
 

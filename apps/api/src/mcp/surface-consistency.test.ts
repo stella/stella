@@ -45,7 +45,10 @@ import {
   echoedSubtreeGaps,
   misnamedCapabilityInputs,
   misnamedOutputIds,
-  SCHEMA_BRANCH_KEYWORDS,
+  misnamedPagingInputs,
+  misnamedPagingOutputs,
+  nonCalendarDateInputs,
+  nonIsoDateDescriptions,
   type SchemaProperty,
   supersededInputs,
   surfaceProperties,
@@ -140,42 +143,14 @@ const ownIdNameOf = (listToolName: string): string => {
 
 // --- dates ---------------------------------------------------------------
 
-const DATE_NAME = /^(?:date|as_of)$|^date_(?:from|to|worked|of_birth)$|_date$/u;
-
 const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE =
   SURFACE_EXCEPTIONS.dateInputsThatAreNotACalendarDate;
-
-const declaresCalendarDate = (schema: unknown): boolean => {
-  if (!isRecord(schema)) {
-    return false;
-  }
-  if (schema["format"] === "date") {
-    return true;
-  }
-  return SCHEMA_BRANCH_KEYWORDS.some((keyword) => {
-    const branches = schema[keyword];
-    return Array.isArray(branches) && branches.some(declaresCalendarDate);
-  });
-};
 
 // --- filters and paging --------------------------------------------------
 
 const INPUT_NAME_EXCEPTIONS = SURFACE_EXCEPTIONS.inputNameExceptions;
 const SEMANTIC_NAMES = SURFACE_VOCABULARY.semanticNames;
 const capabilityInputs = capabilityInputProperties(repositoryCapabilityCatalog);
-
-/**
- * An input that continues something other than the next page: a search that
- * was still running hands back a token to collect the same page, not the
- * following one, so it is deliberately not a cursor.
- */
-const NON_PAGING_CONTINUATIONS: ReadonlySet<string> = new Set([
-  "continuation_token",
-  "continuationToken",
-]);
-
-const INPUT_CURSOR_NAME = /^(?:[a-z]+_)*cursor$/u;
-const OUTPUT_CURSOR_NAME = /^next(?:[A-Z][a-z]+)*Cursor$/u;
 
 // --- output casing -------------------------------------------------------
 
@@ -882,32 +857,16 @@ describe("MCP surface consistency", () => {
   });
 
   test("a date input is an ISO calendar date", () => {
-    const notCalendarDates = uniqueSorted(
-      inputProperties
-        .filter(
-          ({ name, schema }) =>
-            DATE_NAME.test(name) && !declaresCalendarDate(schema),
-        )
-        .map(({ path }) => path),
-    );
     expect(
-      notCalendarDates,
-      'A date input does not declare format "date". Every date on this surface is ISO YYYY-MM-DD, which is also what lets the shared reader repair the spellings a model writes; a publisher\'s own format is converted in the handler. State the reason in DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE if the value really is something else.',
+      nonCalendarDateInputs(inputProperties),
+      'A date input admits something other than format "date"; in a union, every alternative but null has to enforce it. Every date on this surface is ISO YYYY-MM-DD, which is also what lets the shared reader repair the spellings a model writes; a publisher\'s own format is converted in the handler. dateInputsThatAreNotACalendarDate only shrinks.',
     ).toEqual(Object.keys(DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE).toSorted());
 
-    const compactDates = uniqueSorted(
-      inputProperties
-        .filter(
-          ({ path, schema }) =>
-            !(path in DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE) &&
-            isRecord(schema) &&
-            typeof schema["description"] === "string" &&
-            /YYYYMMDD|DD\.MM\.YYYY|MM\/DD\/YYYY/u.test(schema["description"]),
-        )
-        .map(({ path }) => path),
-    );
     expect(
-      compactDates,
+      nonIsoDateDescriptions(inputProperties).filter(
+        (path) =>
+          !Object.hasOwn(DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE, path),
+      ),
       "An input describes a date format other than ISO. Take YYYY-MM-DD and convert it for the upstream in the handler.",
     ).toEqual([]);
   });
@@ -953,34 +912,13 @@ describe("MCP surface consistency", () => {
   });
 
   test("paging continues by cursor, and a second stream by <stream>_cursor", () => {
-    const inputs = uniqueSorted(
-      inputProperties
-        .filter(
-          ({ name }) =>
-            /cursor|token$/u.test(name) &&
-            name !== "approval_token" &&
-            !NON_PAGING_CONTINUATIONS.has(name) &&
-            !INPUT_CURSOR_NAME.test(name),
-        )
-        .map(({ path }) => path),
-    );
     expect(
-      inputs,
+      misnamedPagingInputs(inputProperties),
       "A paging input is not `cursor` or `<stream>_cursor`. One rule is stated at connect time, so every tool continues the same way.",
     ).toEqual([]);
 
-    const outputs = uniqueSorted(
-      outputProperties
-        .filter(
-          ({ name, path }) =>
-            /cursor/iu.test(name) &&
-            !OUTPUT_CURSOR_NAME.test(name) &&
-            !isInsideEchoedInput(path),
-        )
-        .map(({ path }) => path),
-    );
     expect(
-      outputs,
+      misnamedPagingOutputs(outputProperties, isInsideEchoedInput),
       "A paging output is not `nextCursor` or `next<Stream>Cursor`. The caller passes it back as `cursor` or `<stream>_cursor`, and the pairing only works when the names follow the rule.",
     ).toEqual([]);
   });

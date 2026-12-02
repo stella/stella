@@ -172,6 +172,126 @@ export const supersededInputs = (
       ),
   );
 
+// --- dates ---------------------------------------------------------------
+
+const DATE_NAME = /^(?:date|as_of)$|^date_(?:from|to|worked|of_birth)$|_date$/u;
+
+const branchesOf = (schema: Record<string, unknown>, keyword: string) => {
+  const branches: unknown = schema[keyword];
+  return Array.isArray(branches) ? (branches as readonly unknown[]) : [];
+};
+
+const isNullBranch = (schema: unknown): boolean =>
+  isRecord(schema) && schema["type"] === "null";
+
+/**
+ * Whether every value the schema admits, `null` aside, is an ISO calendar
+ * date. One alternative that takes any string admits any string, so each
+ * alternative of a union has to enforce the format itself; an intersection
+ * enforces it when one of its members does.
+ */
+export const declaresCalendarDate = (schema: unknown): boolean => {
+  if (!isRecord(schema)) {
+    return false;
+  }
+  if (schema["format"] === "date") {
+    return true;
+  }
+  if (branchesOf(schema, "allOf").some(declaresCalendarDate)) {
+    return true;
+  }
+  return (["anyOf", "oneOf"] as const).some((keyword) => {
+    const alternatives = branchesOf(schema, keyword).filter(
+      (branch) => !isNullBranch(branch),
+    );
+    return alternatives.length > 0 && alternatives.every(declaresCalendarDate);
+  });
+};
+
+/** Inputs named like a date that admit something other than an ISO date. */
+export const nonCalendarDateInputs = (
+  inputs: readonly SchemaProperty[],
+): string[] =>
+  uniqueSorted(
+    inputs
+      .filter(
+        ({ name, schema }) =>
+          DATE_NAME.test(name) && !declaresCalendarDate(schema),
+      )
+      .map(({ path }) => path),
+  );
+
+const NON_ISO_DATE_FORMAT = /YYYYMMDD|DD\.MM\.YYYY|MM\/DD\/YYYY/u;
+
+/** Inputs whose description asks for a date in a format other than ISO. */
+export const nonIsoDateDescriptions = (
+  inputs: readonly SchemaProperty[],
+): string[] =>
+  uniqueSorted(
+    inputs
+      .filter(
+        ({ schema }) =>
+          isRecord(schema) &&
+          typeof schema["description"] === "string" &&
+          NON_ISO_DATE_FORMAT.test(schema["description"]),
+      )
+      .map(({ path }) => path),
+  );
+
+// --- cursors -------------------------------------------------------------
+
+/**
+ * Inputs that continue something other than the next page: a search that was
+ * still running hands back a token to collect the same page, not the
+ * following one, and an approval token is a person's consent.
+ */
+const NON_PAGING_TOKENS: ReadonlySet<string> = new Set([
+  "approval_token",
+  "continuation_token",
+]);
+
+const INPUT_CURSOR_NAME = /^(?:[a-z]+_)*cursor$/u;
+const OUTPUT_CURSOR_NAME = /^next(?:[A-Z][a-z]+)*Cursor$/u;
+
+/**
+ * Paging inputs that are not `cursor` or `<stream>_cursor`. One rule is
+ * stated at connect time, so every tool continues the same way.
+ */
+export const misnamedPagingInputs = (
+  inputs: readonly SchemaProperty[],
+): string[] =>
+  uniqueSorted(
+    inputs
+      .filter(
+        ({ name }) =>
+          /cursor|token$/u.test(name) &&
+          !NON_PAGING_TOKENS.has(name) &&
+          !INPUT_CURSOR_NAME.test(name),
+      )
+      .map(({ path }) => path),
+  );
+
+/**
+ * Paging outputs that are not `nextCursor` or `next<Stream>Cursor`. The
+ * caller passes one back as `cursor` or `<stream>_cursor`, and the pairing
+ * only works when both names follow the rule. `isEchoedInput` says which
+ * paths are another call's input and so keep input names.
+ */
+export const misnamedPagingOutputs = (
+  outputs: readonly SchemaProperty[],
+  isEchoedInput: (path: string) => boolean,
+): string[] =>
+  uniqueSorted(
+    outputs
+      .filter(
+        ({ name, path }) =>
+          /cursor/iu.test(name) &&
+          !OUTPUT_CURSOR_NAME.test(name) &&
+          !isEchoedInput(path),
+      )
+      .map(({ path }) => path),
+  );
+
 // --- output ids ----------------------------------------------------------
 
 /**
