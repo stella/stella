@@ -10,6 +10,7 @@ import {
   EU_PROVISION_PARAGRAPH_LABELS,
   EU_PROVISION_POINT_LABELS,
   formatInstrumentProvisionReference,
+  instrumentIdentityKey,
   instrumentProvisionCitationDetails,
   type InstrumentProvisionCitationResult,
   type InstrumentProvisionSource,
@@ -304,8 +305,14 @@ export const locateProvisionAnchors = <T>({
 export type InstrumentProvisionAnchorSource = {
   id: string;
   citation: InstrumentProvisionCitationResult;
-  /** One contiguous published projection piece; never a joined-field offset. */
-  occurrence: { pieceId: string; start: number; end: number; text: string };
+  /** The identity, path, and offsets derive from `pieceText`, the original whole projection piece. */
+  occurrence: {
+    pieceId: string;
+    pieceText: string;
+    start: number;
+    end: number;
+    text: string;
+  };
 };
 export type InstrumentProvisionAnchorTarget = InstrumentProvisionAnchorSource &
   InstrumentProvisionSource & {
@@ -322,6 +329,7 @@ type InstrumentPlacementGroup = {
   pieceId: string;
   span: InstrumentProvisionAnchorSpan;
   expected: string[];
+  sourceIndices: number[];
 };
 
 const completeInstrumentGroup = (group: InstrumentPlacementGroup): boolean => {
@@ -333,7 +341,9 @@ const completeInstrumentGroup = (group: InstrumentPlacementGroup): boolean => {
     ) &&
     new Set(
       group.span.targets.map(({ citation }) =>
-        JSON.stringify(instrumentProvisionCitationDetails(citation).identity),
+        instrumentIdentityKey(
+          instrumentProvisionCitationDetails(citation).identity,
+        ),
       ),
     ).size === 1
   );
@@ -387,8 +397,8 @@ const instrumentExpansionIndices = (
 const expandedInstrumentSources = (
   groups: readonly InstrumentPlacementGroup[],
   sources: readonly InstrumentProvisionAnchorSource[],
-): { covered: Set<string>; refused: Set<InstrumentPlacementGroup> } => {
-  const covered = new Set<string>();
+): { covered: Set<number>; refused: Set<InstrumentPlacementGroup> } => {
+  const covered = new Set<number>();
   const refused = new Set<InstrumentPlacementGroup>();
   for (const group of groups) {
     if (!completeInstrumentGroup(group)) {
@@ -404,12 +414,11 @@ const expandedInstrumentSources = (
     }
     const indices = expansion.indices;
     let marked = true;
-    const owned: string[] = [];
     const first = group.span.targets.at(0);
     if (first === undefined) {
       panic("A complete instrument group lost its first target");
     }
-    const identity = JSON.stringify(
+    const identity = instrumentIdentityKey(
       instrumentProvisionCitationDetails(first.citation).identity,
     );
     for (const index of indices) {
@@ -420,6 +429,7 @@ const expandedInstrumentSources = (
         source === undefined ||
         "identity" in source.citation ||
         source.occurrence.pieceId !== group.pieceId ||
+        source.occurrence.pieceText !== first.occurrence.pieceText ||
         source.occurrence.start < group.span.start ||
         source.occurrence.end > group.span.end
       ) {
@@ -436,7 +446,7 @@ const expandedInstrumentSources = (
       }
       const details = instrumentProvisionCitationDetails(source.citation);
       if (
-        JSON.stringify(details.identity) !== identity ||
+        instrumentIdentityKey(details.identity) !== identity ||
         !group.expected.includes(
           formatInstrumentProvisionReference(details.reference),
         )
@@ -444,11 +454,10 @@ const expandedInstrumentSources = (
         marked = false;
         break;
       }
-      owned.push(source.id);
     }
     if (marked) {
-      for (const id of owned) {
-        covered.add(id);
+      for (const index of indices) {
+        covered.add(index);
       }
     } else {
       refused.add(group);
@@ -513,8 +522,8 @@ export const locateInstrumentProvisionAnchors = ({
   );
   const failures: ProvisionPlacementFailure[] = [];
   const groups = new Map<string, InstrumentPlacementGroup>();
-  for (const source of provisions) {
-    const { pieceId, start, end, text } = source.occurrence;
+  for (const [sourceIndex, source] of provisions.entries()) {
+    const { pieceId, pieceText, start, end, text } = source.occurrence;
     const piece = pieces.get(pieceId);
     if (
       piece === undefined ||
@@ -527,11 +536,14 @@ export const locateInstrumentProvisionAnchors = ({
       failures.push({ id: source.id, reason: "span-out-of-bounds" });
       continue;
     }
+    if (piece !== pieceText || piece.slice(start, end) !== text) {
+      failures.push({ id: source.id, reason: "reference-unlocatable" });
+      continue;
+    }
     const reading = readInstrumentProvisionPaths(text);
     const citation = instrumentProvisionCitationDetails(source.citation);
     const label = formatInstrumentProvisionReference(citation.reference);
     if (
-      piece.slice(start, end) !== text ||
       reading.status !== "resolved" ||
       !reading.references.some(
         (reference) => formatInstrumentProvisionReference(reference) === label,
@@ -552,15 +564,17 @@ export const locateInstrumentProvisionAnchors = ({
         pieceId,
         span: { start, end, targets: [target] },
         expected: reading.references.map(formatInstrumentProvisionReference),
+        sourceIndices: [sourceIndex],
       });
     } else {
       group.span.targets.push(target);
+      group.sourceIndices.push(sourceIndex);
     }
   }
   const allGroups = [...groups.values()];
   const { covered, refused } = expandedInstrumentSources(allGroups, provisions);
   const candidates = allGroups.filter(
-    (group) => !group.span.targets.every((target) => covered.has(target.id)),
+    (group) => !group.sourceIndices.every((index) => covered.has(index)),
   );
   const overlaps = overlappingInstrumentGroups(candidates);
   const placements = new Map<string, InstrumentProvisionAnchorSpan[]>();

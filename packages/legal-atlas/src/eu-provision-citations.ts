@@ -1485,7 +1485,12 @@ const beforeInstrumentPath = (
     if (path === "") {
       continue;
     }
-    const reading = readInstrumentProvisionPaths(path);
+    // A final stop after a provision value ends the sentence. Dots inside
+    // dotted designators and number-first Hungarian terms remain inside it.
+    const reading: ReturnType<typeof readInstrumentProvisionPaths> =
+      /\.$/u.test(path)
+        ? { status: "unbound", reason: "path-unsupported" }
+        : readInstrumentProvisionPaths(path);
     const candidate: PrintedPath = {
       span: {
         start: offset + boundary + start,
@@ -1912,7 +1917,7 @@ export const instrumentProvisionCitationDetails = (
   };
 };
 
-const instrumentIdentityKey = (
+export const instrumentIdentityKey = (
   identity: EuOrInternationalInstrumentIdentity,
 ): string => {
   if (identity.namespace === "international") {

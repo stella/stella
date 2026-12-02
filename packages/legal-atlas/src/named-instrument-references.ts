@@ -3,6 +3,7 @@ import type { AppliedProvisionVersion } from "@stll/api-contract/provision-appli
 
 import {
   instrumentPathStarts,
+  readInstrumentProvisionPaths,
   startsInstrumentProvisionPath,
 } from "./instrument-provision-path";
 import {
@@ -350,6 +351,40 @@ const unparsedProtocolStart = (leading: string): number | null => {
   return last.index;
 };
 
+// A first-Protocol title cannot start inside an unparsed title modifier.
+const supportedProtocolPrefix = ({
+  leading,
+  number,
+  titleSupported,
+}: {
+  leading: string;
+  number: string | undefined;
+  titleSupported: boolean;
+}): boolean => {
+  if (!titleSupported) {
+    return false;
+  }
+  if (number !== undefined) {
+    return true;
+  }
+  const priorWord = /[\p{L}\p{N}]{1,32}[\t\p{Zs}]{1,16}$/u.exec(leading);
+  if (
+    priorWord === null ||
+    /^(?:of|the|to|under|and|or|in|by|on|with|see|a|an|z|ze|v|ve|k|ku|i|oraz|do|de|du|la|le|der|des|dem|die|das|und|zur|zum|del|della|il|lo|az|és)[\t\p{Zs}]+$/iu.test(
+      priorWord[0],
+    )
+  ) {
+    return true;
+  }
+  if (!/^\d+[a-z]?[\t\p{Zs}]+$/iu.test(priorWord[0])) {
+    return false;
+  }
+  const path = leading.trimEnd();
+  return instrumentPathStarts(path).some(
+    (at) => readInstrumentProvisionPaths(path.slice(at)).status === "resolved",
+  );
+};
+
 const conventionReference = (
   text: string,
   match: RegExpExecArray,
@@ -390,6 +425,11 @@ const conventionReference = (
         : PROTOCOL_WORKS.get(
             protocolNumber === null ? number : String(protocolNumber),
           );
+    supported = supportedProtocolPrefix({
+      leading: leading.slice(0, protocol.index),
+      number,
+      titleSupported: supported,
+    });
     if (
       number === undefined &&
       /^(?:Dodatkov|Prv\p{L}{1,8} dodatkov|Additional Protocol|First Protocol|Protocol to|Protocole additionnel|Zusatzprotokoll|Protocollo addizionale)/iu.test(

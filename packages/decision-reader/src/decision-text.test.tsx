@@ -71,6 +71,7 @@ test("the instrument renderer receives the full printed path and every atomic ta
         citation,
         occurrence: {
           pieceId: "international",
+          pieceText: printed,
           ...citation.provisionSpan,
           text: printed.slice(
             citation.provisionSpan.start,
@@ -98,6 +99,69 @@ test("the instrument renderer receives the full printed path and every atomic ta
   expect(received).toEqual([
     "Article 6, paragraph 1",
     "Article 6, paragraph 3",
+  ]);
+});
+
+test("an overlapping link reports only the covered occurrence of a repeated instrument target", () => {
+  const article = "Article 6";
+  const citationText = `${article} GDPR`;
+  const printed = `${citationText}; ${citationText}`;
+  const citations = locateInstrumentProvisionCitations(printed);
+  expect(citations).toHaveLength(2);
+  const placements = prepareDecisionTextPlacements({
+    adapters: fakeReaderAdapters,
+    blocks: [
+      {
+        id: "repeated",
+        anchorId: "repeated",
+        type: "paragraph",
+        plainText: printed,
+        inlines: [{ type: "text", text: printed }],
+      },
+    ],
+    annotationAnchors: [],
+    statuteCitationAnchors: [],
+    citationAnchors: [],
+    unresolvedCitationAnchors: [],
+    provisionAnchors: [],
+    externalProvisionAnchors: [
+      {
+        id: "covering-link",
+        exactSpan: { blockId: "repeated", start: 0, end: citationText.length },
+        sentenceText: printed,
+        spanStart: 0,
+        reference: {
+          letter: null,
+          section: 6,
+          sectionSuffix: null,
+          subsection: null,
+          unit: "article",
+        },
+        target: { href: "https://eur-lex.europa.eu/" },
+      },
+    ],
+    instrumentProvisions: {
+      sources: citations.map((citation) => ({
+        id: "article-6",
+        citation,
+        occurrence: {
+          pieceId: "repeated",
+          pieceText: printed,
+          ...citation.provisionSpan,
+          text: article,
+        },
+      })),
+      render: (_targets, children) => <span>{children}</span>,
+    },
+  });
+  expect(placements.failures).toEqual([
+    { id: "article-6", reason: "span-overlap" },
+  ]);
+  const surviving = placements.anchorsByPieceId["repeated"]?.filter(({ key }) =>
+    key.startsWith("instrument-provision:"),
+  );
+  expect(surviving?.map(({ start }) => start)).toEqual([
+    printed.lastIndexOf(article),
   ]);
 });
 

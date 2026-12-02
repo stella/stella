@@ -353,9 +353,21 @@ const pathSeparator = (text: string) => {
   return { rest, separated, conjunction: join !== null };
 };
 
+// A coordinated repeat denotes siblings, never ancestry. Repeated paragraph
+// labels also cannot denote a paragraph nested within another paragraph.
+const repeatsSiblingLevel = (
+  terms: readonly Term[],
+  unit: Unit,
+  separator: ReturnType<typeof pathSeparator>,
+): boolean =>
+  separator.separated &&
+  (separator.conjunction || unit === "paragraph") &&
+  !isRoot(unit) &&
+  terms.some((term) => term.unit === unit);
+
 const readSiblingValues = (text: string, last: Term): string | null => {
   const value = readValue(text);
-  if (value === null) {
+  if (value === null || (last.unit === "annex" && value.ordinal)) {
     return null;
   }
   last.values.push(ordinalDesignator(last.unit, value.designator));
@@ -366,7 +378,11 @@ const readSiblingValues = (text: string, last: Term): string | null => {
       break;
     }
     const next = readValue(tail.rest);
-    if (next === null || last.values.length >= 32) {
+    if (
+      next === null ||
+      last.values.length >= 32 ||
+      (last.unit === "annex" && next.ordinal)
+    ) {
       return null;
     }
     last.values.push(ordinalDesignator(last.unit, next.designator));
@@ -436,6 +452,9 @@ export const readInstrumentProvisionPaths = (
     rest = separator.rest;
     const nextTerm = readTerm(rest);
     if (nextTerm !== null) {
+      if (repeatsSiblingLevel(terms, nextTerm.term.unit, separator)) {
+        return unsupportedPath();
+      }
       const annexArticle =
         terms.at(0)?.unit === "annex" &&
         nextTerm.term.unit === "article" &&
@@ -506,8 +525,17 @@ export const hasInstrumentPathQualifier = (leading: string): boolean => {
     return relation !== null && tail.slice(relation[0].length) === "";
   }
   const value = scoped.slice(last.index + last[0].length);
-  return /^[\t\p{Zs}]{0,16}(?:\[[^\]\r\n]{1,48}\]|\([^)\r\n]{1,48}\)|[a-z]?[\p{P}\p{S}]{1,16})[\t\p{Zs}]{0,16}$/iu.test(
-    value,
+  const opaque =
+    /^[\t\p{Zs}]{0,16}(?:\[[^\]\r\n]{1,48}\]|\([^)\r\n]{1,48}\)|[a-z]?[\p{P}\p{S}]{1,16})[\t\p{Zs}]{0,16}/iu.exec(
+      value,
+    );
+  if (opaque === null) {
+    return false;
+  }
+  const tail = value.slice(opaque[0].length);
+  const relation = RELATION.exec(tail);
+  return (
+    tail === "" || (relation !== null && tail.slice(relation[0].length) === "")
   );
 };
 

@@ -697,7 +697,7 @@ const appendInstrumentTextAnchors = ({
   if (instrumentProvisions !== undefined) {
     const render = instrumentProvisions.render;
     for (const span of instrumentProvisions.spans[blockId] ?? []) {
-      const key = `instrument-provision:${JSON.stringify(span.targets.map(({ id }) => id))}`;
+      const key = `instrument-provision:${JSON.stringify([span.start, span.end, span.targets.map(({ id }) => id)])}`;
       instrumentGroups.set(key, span);
       anchors.push({
         start: span.start,

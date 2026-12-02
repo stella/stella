@@ -186,11 +186,12 @@ export const instrumentReferenceFromLegacy = (
   if (reference.sentence !== null) {
     parts.push({ unit: "sentence", designator: reference.sentence });
   }
-  return {
+  const result = v.safeParse(instrumentProvisionReferenceSchema, {
     unit: "article",
     designator: `${String(reference.section)}${reference.sectionSuffix ?? ""}`,
     parts,
-  };
+  });
+  return result.success ? result.output : null;
 };
 
 /** Refuse every path the flat adapter cannot represent in full and in order. */

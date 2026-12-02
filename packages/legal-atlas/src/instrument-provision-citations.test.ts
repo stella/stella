@@ -60,6 +60,57 @@ test("an already refused section qualifier stays refused in both outputs", () =>
   expect(locateInstrumentResults(text)).toEqual([]);
 });
 
+describe("addition ownership and complete path consumption", () => {
+  test.each([
+    "The court applied Article 6. GDPR did not apply.",
+    "The court applied Article 6(1). GDPR did not apply.",
+    "Annex I and second of GDPR",
+    "Annex I, III and second of GDPR",
+    "Article 6 paragraph 1 and paragraph 3 of GDPR",
+    "Article 6 paragraph 1, paragraph 3 of GDPR",
+    `part [opaque] of Article 6 of the ${CONVENTION}`,
+    `part (*) of Article 6 of the ${CONVENTION}`,
+  ])(
+    "unread boundaries and coordinated levels never add a broader path: %s",
+    (text) => {
+      const baseline = locateEuProvisionCitations(text);
+      expect(locateInstrumentResults(text)).toEqual(baseline);
+    },
+  );
+
+  test.each(["Second", "Third", "Fourth", "II", "2nd"])(
+    "an unparsed protocol qualifier cannot select the first protocol: %s",
+    (qualifier) => {
+      const text = `${qualifier} Protocol to the ${CONVENTION}`;
+      expect(
+        inspectInstrumentReferences(text).some(
+          (row) => row.status === "resolved",
+        ),
+      ).toBe(false);
+    },
+  );
+
+  test("the legacy adapter returns only schema-valid rich paths", () => {
+    const legacy = locateEuProvisionCitations("Article 6 GDPR");
+    expect(legacy).toHaveLength(1);
+    const reference = legacy.at(0)?.reference;
+    if (reference === undefined) {
+      return;
+    }
+    for (const length of [1, 64, 65, 128]) {
+      const path = instrumentReferenceFromLegacy({
+        ...reference,
+        subsection: "1".repeat(length),
+      });
+      if (path !== null) {
+        expect(
+          v.safeParse(instrumentProvisionReferenceSchema, path).success,
+        ).toBe(true);
+      }
+    }
+  });
+});
+
 describe("instrument provision paths", () => {
   test.each([
     ["Article 6 paragraph 1 point a", "Article 6, paragraph 1, point a"],
@@ -182,9 +233,11 @@ describe("instrument provision paths", () => {
         }
       }
     }
-    for (const citation of locateEuProvisionCitations(
+    const legacy = locateEuProvisionCitations(
       "Article 6(1)(a) of Regulation (EU) 2016/679",
-    )) {
+    );
+    expect(legacy).toHaveLength(1);
+    for (const citation of legacy) {
       const path = instrumentReferenceFromLegacy(citation.reference);
       expect(path).not.toBeNull();
       if (path !== null) {
