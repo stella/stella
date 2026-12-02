@@ -391,8 +391,12 @@ const writeDecisionRow = async (
         payloadNeedsGuard,
         set,
         staleCitationScopePayload,
+        staleDatePolicyBasis,
         where,
       } = await describeRowUpdateTx(tx, write, existing);
+      if (staleDatePolicyBasis) {
+        return DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED;
+      }
       if (staleCitationScopePayload) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
       }

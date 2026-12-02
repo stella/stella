@@ -10,6 +10,7 @@ import type {
 import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import type { AttachToHeldDecisionOptions } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type { SourceDatePolicy } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import type { SourceRetention } from "@/api/handlers/case-law/ingestion/retention/retention-sources";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -191,6 +192,7 @@ export type ProcessDecisionAttemptOptions = {
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   metadataUrlSchema?: unknown;
+  datePolicy?: SourceDatePolicy | undefined;
   statedEcliIdentity: StatedEcliIdentity;
   /** See `HeldDecisionAttachment`; null for a source that does not declare one. */
   heldDecisionAttachment: HeldDecisionAttachment<string> | null;
@@ -238,6 +240,7 @@ export type ProcessDecisionOptions = Omit<
   | "judges"
   | "refresh"
   | "metadataUrlSchema"
+  | "datePolicy"
   | "statedEcliIdentity"
   | "heldDecisionAttachment"
   | "retention"
