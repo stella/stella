@@ -508,6 +508,7 @@
       "refusalHarnessUnavailable": "A számítógépén futó kódoló ügynök most nem tudja fogadni ezt a kérést. Ellenőrizze a stella desktopban.",
       "refusalModelUnavailable": "A számítógépén futó kódoló ügynök már nem kínálja ezt a modellt. Válasszon másikat a Futtatás itt menüben.",
       "refusalNoComputer": "Egyik számítógépe sem csatlakozik.",
+      "refusalOrganizationOff": "A szervezete nem engedélyezi, hogy AI fusson a tagok számítógépein.",
       "refusalPermissionAboveLimit": "A szervezete nem engedélyezi ezeket az engedélyeket. Válasszon másik lehetőséget az Engedélyek menüben.",
       "refusalPermissionUnavailable": "A számítógépén futó kódoló ügynök nem futhat ezekkel az engedélyekkel. Válasszon másik lehetőséget az Engedélyek menüben.",
       "refusalReasoningEffortUnavailable": "A számítógépén futó kódoló ügynök nem kínálja ezt a gondolkodási szintet a modellhez. Válasszon másikat a Gondolkodási szint menüben.",
@@ -527,13 +528,12 @@
       "stateNeedsLogin": "Bejelentkezés szükséges",
       "stateNotInstalled": "Nincs telepítve",
       "stateOffline": "A számítógép offline",
+      "stateOrganizationOff": "A szervezete kikapcsolta",
       "stateUnavailable": "Jelenleg nem érhető el",
       "stateUnsupported": "Ez a verzió nem támogatott",
       "waitingForComputer": "Várakozás a számítógép újracsatlakozására…",
       "waitingForPickup": "Várakozás, hogy a számítógépe átvegye ezt a választ…",
-      "waitingSentAt": "Elküldve: {time}",
-      "stateOrganizationOff": "A szervezete kikapcsolta",
-      "refusalOrganizationOff": "A szervezete nem engedélyezi, hogy AI fusson a tagok számítógépein."
+      "waitingSentAt": "Elküldve: {time}"
     },
     "localRunQuestion": {
       "chooseSeveral": "Jelölje be az összes megfelelőt",

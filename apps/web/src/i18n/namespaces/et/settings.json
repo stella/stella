@@ -401,6 +401,25 @@
         "deviceActions": "Rohkem toiminguid: {device}",
         "devicesDescription": "Asukohad on ligikaudsed ja põhinevad IP-aadressil. Kaardi nägemiseks viige kursor kohale või valige see.",
         "devicesTitle": "Sisselogitud seadmed",
+        "emails": {
+          "description": "Hiljutised turvameilid, mille stella teie konto jaoks välja saatis. Avage see loend otse rakenduses stella, et kontrollida, kas turvameil tuli tõesti meilt.",
+          "empty": "Viimase {days} päeva jooksul pole turvameile salvestatud.",
+          "kind": {
+            "newDeviceSignIn": "Teade uuest seadmest sisselogimisest",
+            "organizationRoleElevated": "Organisatsiooni roll uuendatud",
+            "signInMethodUnlinked": "Sisselogimisviis eemaldatud",
+            "twoFactorBackupCodesRegenerated": "Varukoodid uuesti loodud",
+            "twoFactorDisabled": "Kaheastmeline autentimine keelatud",
+            "twoFactorEnabled": "Kaheastmeline autentimine lubatud"
+          },
+          "outcome": {
+            "accepted": "Edastatud",
+            "acceptedUntracked": "Saadetud (jälgimata)",
+            "failed": "Saatmine ebaõnnestus",
+            "skipped": "Ei saadetud"
+          },
+          "title": "Turvameilid"
+        },
         "mapLabel": "Kaart: {place}",
         "navReviewCount": "{count, plural, one {# kontrollimata sisselogimine} other {# kontrollimata sisselogimist}}",
         "newBadge": "Uus · kontrollida",

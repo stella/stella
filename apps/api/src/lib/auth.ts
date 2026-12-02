@@ -376,6 +376,11 @@ import {
   sendOrganizationInvitation,
   sendOTPEmail,
 } from "@/api/lib/email/email";
+import {
+  createSecurityEmailLogStore,
+  securityEmailKindForAlert,
+  securityEmailOutcomeFromSend,
+} from "@/api/lib/email/security-email-log";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -791,11 +796,18 @@ const ACCOUNT_SECURITY_ALERT_FAILED = failureSink({
   expected: [],
 });
 
+const securityEmailLogStore = () => createSecurityEmailLogStore(rootDb);
+
+export const listRecentSecurityEmailsForUser = async (userId: SafeId<"user">) =>
+  await securityEmailLogStore().listRecent(userId);
+
 const sendAccountSecurityAlertNow = async ({
+  userId,
   email,
   event,
   request,
 }: {
+  userId: SafeId<"user">;
   email: string;
   event: NonNullable<ReturnType<typeof twoFactorCompletionAlertEvent>>;
   request?: Request | undefined;
@@ -813,9 +825,25 @@ const sendAccountSecurityAlertNow = async ({
       }),
     catch: (error) => error,
   });
+  const kind = securityEmailKindForAlert(event);
   if (Result.isError(delivered)) {
     observeFailure(delivered.error, { sink: ACCOUNT_SECURITY_ALERT_FAILED });
+    await securityEmailLogStore().record({
+      userId,
+      kind,
+      outcome: "failed",
+    });
+    return;
   }
+  const { outcome, providerMessageId } = securityEmailOutcomeFromSend(
+    delivered.value,
+  );
+  await securityEmailLogStore().record({
+    userId,
+    kind,
+    outcome,
+    providerMessageId,
+  });
 };
 
 /**
@@ -2300,6 +2328,7 @@ export const createAuth = (
             isTransactionalEmailConfigured,
             sendAlert: async (recipient, alertEvent) =>
               await sendAccountSecurityAlertNow({
+                userId: brandPersistedUserId(updatedUser.id),
                 email: recipient,
                 event: alertEvent,
                 request: endpoint?.request,
@@ -3248,23 +3277,26 @@ export const createAuth = (
           if (Result.isError(result)) {
             throw result.error;
           }
-          dispatchAccountSecurityAlert({
-            email: session?.user.email,
-            event: { type: "sign-in-method-unlinked" },
-            dependencies: {
-              isLocalDev: isLocalDevOpen,
-              isTransactionalEmailConfigured,
-              sendAlert: (recipient, alertEvent) => {
-                ctx.context.runInBackground(
-                  sendAccountSecurityAlertNow({
-                    email: recipient,
-                    event: alertEvent,
-                    request: ctx.request,
-                  }),
-                );
+          if (session) {
+            dispatchAccountSecurityAlert({
+              email: session.user.email,
+              event: { type: "sign-in-method-unlinked" },
+              dependencies: {
+                isLocalDev: isLocalDevOpen,
+                isTransactionalEmailConfigured,
+                sendAlert: (recipient, alertEvent) => {
+                  ctx.context.runInBackground(
+                    sendAccountSecurityAlertNow({
+                      userId: brandPersistedUserId(session.user.id),
+                      email: recipient,
+                      event: alertEvent,
+                      request: ctx.request,
+                    }),
+                  );
+                },
               },
-            },
-          });
+            });
+          }
           return ctx.json({ status: true });
         }
         const loopbackRegistration =
@@ -3297,12 +3329,14 @@ export const createAuth = (
       }),
       after: createAuthMiddleware(async (ctx) => {
         const twoFactorAlert = twoFactorCompletionAlertEvent(ctx.path);
+        const activeSession = ctx.context.session;
         if (
           twoFactorAlert !== null &&
+          activeSession !== null &&
           !(ctx.context.returned instanceof Error)
         ) {
           dispatchAccountSecurityAlert({
-            email: ctx.context.session?.user.email,
+            email: activeSession.user.email,
             event: twoFactorAlert,
             dependencies: {
               isLocalDev: isLocalDevOpen,
@@ -3310,6 +3344,7 @@ export const createAuth = (
               sendAlert: (recipient, alertEvent) => {
                 ctx.context.runInBackground(
                   sendAccountSecurityAlertNow({
+                    userId: brandPersistedUserId(activeSession.user.id),
                     email: recipient,
                     event: alertEvent,
                     request: ctx.request,
@@ -3341,37 +3376,67 @@ export const createAuth = (
             requestReview: async (signIn) =>
               await sessionSignInStore().requestReview(signIn),
             sendNotice: ({
+              userId,
               email,
               sessionId,
               device,
               ipAddress,
               createdAt,
+            }: {
+              userId: SafeId<"user">;
+              email: string;
+              sessionId: string;
+              device: Parameters<typeof sendNewDeviceLoginEmail>[0]["device"];
+              ipAddress: Parameters<
+                typeof sendNewDeviceLoginEmail
+              >[0]["ipAddress"];
+              createdAt: Date;
             }) => {
               const lang = extractLangFromRequest(ctx.request);
               const formattedTime =
                 getNewDeviceLoginDateTimeFormat(lang).format(createdAt);
 
               ctx.context.runInBackground(
-                sendNewDeviceLoginEmail({
-                  email,
-                  device,
-                  ipAddress,
-                  location: readViewerLocation({
-                    headers: ctx.request?.headers,
-                    clientAddress: sealedRequestClientAddress(),
-                  }),
-                  time: formattedTime,
-                  sessionsUrl: signInReviewUrl(sessionId),
-                  lang,
-                }).catch((error: unknown) => {
-                  captureError(
-                    error,
-                    handlerErrorContext("lib.notified", {
-                      source: "new-device-login-email",
-                    }),
-                  );
-                  throw error;
-                }),
+                (async () => {
+                  const delivered = await Result.tryPromise({
+                    try: async () =>
+                      await sendNewDeviceLoginEmail({
+                        email,
+                        device,
+                        ipAddress,
+                        location: readViewerLocation({
+                          headers: ctx.request?.headers,
+                          clientAddress: sealedRequestClientAddress(),
+                        }),
+                        time: formattedTime,
+                        sessionsUrl: signInReviewUrl(sessionId),
+                        lang,
+                      }),
+                    catch: (error) => error,
+                  });
+                  if (Result.isError(delivered)) {
+                    await securityEmailLogStore().record({
+                      userId,
+                      kind: "new_device_sign_in",
+                      outcome: "failed",
+                    });
+                    captureError(
+                      delivered.error,
+                      handlerErrorContext("lib.notified", {
+                        source: "new-device-login-email",
+                      }),
+                    );
+                    throw delivered.error;
+                  }
+                  const { outcome, providerMessageId } =
+                    securityEmailOutcomeFromSend(delivered.value);
+                  await securityEmailLogStore().record({
+                    userId,
+                    kind: "new_device_sign_in",
+                    outcome,
+                    providerMessageId,
+                  });
+                })(),
               );
             },
             isTransactionalEmailConfigured,

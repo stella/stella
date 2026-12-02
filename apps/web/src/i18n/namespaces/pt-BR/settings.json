@@ -401,6 +401,25 @@
         "deviceActions": "Mais ações: {device}",
         "devicesDescription": "Os locais são aproximados, com base no endereço IP. Passe o cursor sobre um local ou selecione-o para vê-lo no mapa.",
         "devicesTitle": "Dispositivos conectados",
+        "emails": {
+          "description": "E-mails de segurança recentes enviados pelo stella para a sua conta. Abra esta lista diretamente no stella para confirmar se um e-mail de segurança foi realmente enviado por nós.",
+          "empty": "Nenhum e-mail de segurança registrado nos últimos {days} dias.",
+          "kind": {
+            "newDeviceSignIn": "Aviso de login em novo dispositivo",
+            "organizationRoleElevated": "Função na organização atualizada",
+            "signInMethodUnlinked": "Método de login removido",
+            "twoFactorBackupCodesRegenerated": "Códigos de backup regenerados",
+            "twoFactorDisabled": "Autenticação em dois fatores desativada",
+            "twoFactorEnabled": "Autenticação em dois fatores ativada"
+          },
+          "outcome": {
+            "accepted": "Encaminhado",
+            "acceptedUntracked": "Enviado (sem rastreamento)",
+            "failed": "Falha ao enviar",
+            "skipped": "Não enviado"
+          },
+          "title": "E-mails de segurança"
+        },
         "mapLabel": "Mapa: {place}",
         "navReviewCount": "{count, plural, one {# acesso para revisar} many {# acessos para revisar} other {# acessos para revisar}}",
         "newBadge": "Novo · para revisar",

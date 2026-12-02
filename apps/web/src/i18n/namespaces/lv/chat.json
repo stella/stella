@@ -508,6 +508,7 @@
       "refusalHarnessUnavailable": "Programmēšanas aģents jūsu datorā šobrīd nevar pieņemt šo pieprasījumu. Pārbaudiet to lietotnē stella desktop.",
       "refusalModelUnavailable": "Programmēšanas aģents jūsu datorā vairs nepiedāvā šo modeli. Izvēlieties citu izvēlnē Palaist.",
       "refusalNoComputer": "Neviens no jūsu datoriem nav savienots.",
+      "refusalOrganizationOff": "Jūsu organizācija neatļauj palaist AI dalībnieku datoros.",
       "refusalPermissionAboveLimit": "Jūsu organizācija neatļauj šīs atļaujas. Izvēlieties citu iespēju izvēlnē Atļaujas.",
       "refusalPermissionUnavailable": "Programmēšanas aģents jūsu datorā nevar darboties ar šīm atļaujām. Izvēlieties citu iespēju izvēlnē Atļaujas.",
       "refusalReasoningEffortUnavailable": "Programmēšanas aģents jūsu datorā šim modelim nepiedāvā šo spriešanas līmeni. Izvēlieties citu izvēlnē Spriešanas līmenis.",
@@ -527,13 +528,12 @@
       "stateNeedsLogin": "Jāpiesakās",
       "stateNotInstalled": "Nav instalēts",
       "stateOffline": "Dators ir bezsaistē",
+      "stateOrganizationOff": "Izslēdza jūsu organizācija",
       "stateUnavailable": "Pašlaik nav pieejams",
       "stateUnsupported": "Šī versija netiek atbalstīta",
       "waitingForComputer": "Gaida, līdz jūsu dators atkal izveidos savienojumu…",
       "waitingForPickup": "Gaida, līdz jūsu dators pārņems šo atbildi…",
-      "waitingSentAt": "Nosūtīts {time}",
-      "stateOrganizationOff": "Izslēdza jūsu organizācija",
-      "refusalOrganizationOff": "Jūsu organizācija neatļauj palaist AI dalībnieku datoros."
+      "waitingSentAt": "Nosūtīts {time}"
     },
     "localRunQuestion": {
       "chooseSeveral": "Izvēlieties visus atbilstošos",

@@ -296,6 +296,10 @@ export const TABLE_RETENTION = {
   session: {
     boundedBy: "Account lifecycle, session expiry, and session revocation.",
   },
+  security_email_log: {
+    ttlColumn: "created_at",
+    sweeper: "securityEmailLog.record",
+  },
   session_sign_ins: {
     boundedBy:
       "One row per session, cascade-deleted with the session it describes.",

@@ -508,6 +508,7 @@
       "refusalHarnessUnavailable": "Programovací agent ve vašem počítači teď tento požadavek nemůže převzít. Zkontrolujte ho ve stella desktop.",
       "refusalModelUnavailable": "Programovací agent ve vašem počítači už tento model nenabízí. Vyberte jiný v nabídce Spustit na.",
       "refusalNoComputer": "Žádný z vašich počítačů není připojen.",
+      "refusalOrganizationOff": "Vaše organizace nepovoluje spouštět AI na počítačích členů.",
       "refusalPermissionAboveLimit": "Vaše organizace tato oprávnění nepovoluje. Vyberte jinou možnost v nabídce Oprávnění.",
       "refusalPermissionUnavailable": "Programovací agent ve vašem počítači s těmito oprávněními běžet nemůže. Vyberte jinou možnost v nabídce Oprávnění.",
       "refusalReasoningEffortUnavailable": "Programovací agent ve vašem počítači tuto úroveň uvažování pro daný model nenabízí. Vyberte jinou v nabídce Úroveň uvažování.",
@@ -527,13 +528,12 @@
       "stateNeedsLogin": "Vyžaduje přihlášení",
       "stateNotInstalled": "Není nainstalováno",
       "stateOffline": "Počítač je offline",
+      "stateOrganizationOff": "Vypnuto vaší organizací",
       "stateUnavailable": "Momentálně nedostupné",
       "stateUnsupported": "Tato verze není podporována",
       "waitingForComputer": "Čeká se, až se váš počítač znovu připojí…",
       "waitingForPickup": "Čeká se, až tuto odpověď převezme váš počítač…",
-      "waitingSentAt": "Odesláno v {time}",
-      "stateOrganizationOff": "Vypnuto vaší organizací",
-      "refusalOrganizationOff": "Vaše organizace nepovoluje spouštět AI na počítačích členů."
+      "waitingSentAt": "Odesláno v {time}"
     },
     "localRunQuestion": {
       "chooseSeveral": "Vyberte vše, co platí",

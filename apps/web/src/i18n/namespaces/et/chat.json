@@ -508,6 +508,7 @@
       "refusalHarnessUnavailable": "Teie arvutis töötav programmeerimisagent ei saa seda päringut praegu vastu võtta. Kontrollige seda stella desktopis.",
       "refusalModelUnavailable": "Teie arvutis töötav programmeerimisagent seda mudelit enam ei paku. Valige menüüs Käivita mõni teine.",
       "refusalNoComputer": "Ükski teie arvuti pole ühendatud.",
+      "refusalOrganizationOff": "Teie organisatsioon ei luba AI-d liikmete arvutites käitada.",
       "refusalPermissionAboveLimit": "Teie organisatsioon ei luba neid õigusi. Valige menüüs Õigused mõni muu valik.",
       "refusalPermissionUnavailable": "Teie arvutis töötav programmeerimisagent ei saa nende õigustega töötada. Valige menüüs Õigused mõni muu valik.",
       "refusalReasoningEffortUnavailable": "Teie arvutis töötav programmeerimisagent ei paku selle mudeli jaoks seda arutlustaset. Valige menüüs Arutlustase mõni teine.",
@@ -527,13 +528,12 @@
       "stateNeedsLogin": "Vaja sisse logida",
       "stateNotInstalled": "Pole installitud",
       "stateOffline": "Arvuti pole võrgus",
+      "stateOrganizationOff": "Teie organisatsioon on selle välja lülitanud",
       "stateUnavailable": "Praegu pole saadaval",
       "stateUnsupported": "Seda versiooni ei toetata",
       "waitingForComputer": "Ootame, kuni teie arvuti uuesti ühendub…",
       "waitingForPickup": "Ootame, kuni teie arvuti selle vastuse vastu võtab…",
-      "waitingSentAt": "Saadetud kell {time}",
-      "stateOrganizationOff": "Teie organisatsioon on selle välja lülitanud",
-      "refusalOrganizationOff": "Teie organisatsioon ei luba AI-d liikmete arvutites käitada."
+      "waitingSentAt": "Saadetud kell {time}"
     },
     "localRunQuestion": {
       "chooseSeveral": "Valige kõik sobivad",

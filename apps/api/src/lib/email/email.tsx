@@ -287,7 +287,7 @@ export const sendNewDeviceLoginEmail = async ({
   );
   const { html, text } = renderEmail(node);
 
-  await getTransport().send({
+  return await getTransport().send({
     from: getTransactionalEmailFrom(),
     to: email,
     subject: newDeviceLoginSubject(lang),

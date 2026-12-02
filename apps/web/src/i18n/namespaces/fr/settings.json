@@ -401,6 +401,25 @@
         "deviceActions": "Autres actions : {device}",
         "devicesDescription": "Les emplacements sont approximatifs, d'après l'adresse IP. Survolez ou sélectionnez un lieu pour le voir sur une carte.",
         "devicesTitle": "Appareils connectés",
+        "emails": {
+          "description": "E-mails de sécurité récents envoyés par stella pour votre compte. Ouvrez cette liste directement dans stella pour vérifier qu'un e-mail de sécurité provient bien de nous.",
+          "empty": "Aucun e-mail de sécurité enregistré au cours des {days} derniers jours.",
+          "kind": {
+            "newDeviceSignIn": "Alerte de connexion depuis un nouvel appareil",
+            "organizationRoleElevated": "Rôle dans l'organisation mis à jour",
+            "signInMethodUnlinked": "Méthode de connexion supprimée",
+            "twoFactorBackupCodesRegenerated": "Codes de secours régénérés",
+            "twoFactorDisabled": "Authentification à deux facteurs désactivée",
+            "twoFactorEnabled": "Authentification à deux facteurs activée"
+          },
+          "outcome": {
+            "accepted": "Transmis",
+            "acceptedUntracked": "Envoyé (non suivi)",
+            "failed": "Échec de l'envoi",
+            "skipped": "Non envoyé"
+          },
+          "title": "E-mails de sécurité"
+        },
         "mapLabel": "Carte : {place}",
         "navReviewCount": "{count, plural, one {# connexion à vérifier} many {# connexions à vérifier} other {# connexions à vérifier}}",
         "newBadge": "Nouveau · à vérifier",
