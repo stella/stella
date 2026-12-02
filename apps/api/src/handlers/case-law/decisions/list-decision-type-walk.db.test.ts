@@ -157,8 +157,7 @@ const decisionArbitrary = fc.record({
   stated: fc.option(fc.constantFrom(...STATED), { nil: null }),
 });
 
-const ids = (rows: readonly { id: string }[]) =>
-  rows.map(({ id }) => String(id));
+const ids = (rows: readonly { id: string }[]) => rows.map(({ id }) => id);
 
 type WalkCase = {
   tx: Tx;

@@ -7,6 +7,7 @@ import {
   DECISION_LIST_SORTS,
   type DecisionListSort,
 } from "@stll/api-contract/search";
+import { compareCodeUnit } from "@stll/collation";
 
 import { caseLawSources } from "@/api/db/schema";
 import {
@@ -205,8 +206,8 @@ test.each(FILTER_SORTS)(
     // condition, and each leg reads its range in the index's order: no sort
     // between the range and the leg's limit, which under the sources' row
     // security is where the type key falls out of the order.
-    expect(ranges.map(({ key }) => key).toSorted()).toEqual(
-      typeKeysOf(decisionType).toSorted(),
+    expect(ranges.map(({ key }) => key).toSorted(compareCodeUnit)).toEqual(
+      typeKeysOf(decisionType).toSorted(compareCodeUnit),
     );
     for (const { cut, leg } of ranges) {
       expect(cut).toBe(true);
