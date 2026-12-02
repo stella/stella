@@ -496,37 +496,58 @@ const undeclaredToolArgumentsResult = ({
 // before windowing; this transport boundary then serializes. Both steps run
 // inside one Result so an anonymization or windowing failure is captured like
 // any handler failure.
+type ArgumentRefusal = ReturnType<typeof structuredErrorResult>;
+
 /**
  * A client that listed the tools before a rename still sends the old input
- * name; the dispatcher below sees the current names only.
+ * name; the dispatcher below sees the current names only. Two names that
+ * disagree are an argument error, so it is reported where argument errors
+ * are: after every gate that decides whether the caller may know the tool.
  */
 const dispatchMcpToolCall = async (
   call: McpToolCallArgs,
 ): Promise<CallToolResult> => {
   const aliased = resolveDeprecatedInputAliases(call.toolName, call.args);
-  if (aliased.ok) {
-    return await dispatchCurrentMcpToolCall({ ...call, args: aliased.value });
-  }
-  return createSurfaceSerializer({
-    context: call.context,
-    mode: call.mode ?? "default",
-  })(
-    structuredErrorResult({
-      code: "validation_error",
-      message: `${call.toolName} received an input under both its current and its deprecated name`,
-      issues: aliased.issues,
-      hint: "Send each input once, under its current name.",
-    }),
-  );
+  return aliased.ok
+    ? await dispatchCurrentMcpToolCall({ ...call, args: aliased.value })
+    : await dispatchCurrentMcpToolCall({
+        ...call,
+        argumentRefusal: structuredErrorResult({
+          code: "validation_error",
+          message: `${call.toolName} received an input under both its current and its deprecated name`,
+          issues: aliased.issues,
+          hint: "Send each input once, under its current name.",
+        }),
+      });
 };
+
+/** The documents audience executes only the capabilities its upload panel uses. */
+const documentsCapabilityRefusal = (
+  mode: McpMode,
+  toolName: string,
+  args: Record<string, unknown>,
+): ArgumentRefusal | undefined =>
+  mode === "documents" &&
+  toolName === MCP_CAPABILITY_EXECUTORS.write &&
+  !isDocumentsMcpCapabilityAllowed(args)
+    ? structuredErrorResult({
+        code: "feature_disabled",
+        message:
+          "This capability is not available on the documents MCP surface",
+        hint: "Use one of the upload lifecycle operations exposed by the document upload panel.",
+      })
+    : undefined;
 
 const dispatchCurrentMcpToolCall = async ({
   args,
+  argumentRefusal,
   context,
   mode = "default",
   toolName,
   dependencies,
-}: McpToolCallArgs): Promise<CallToolResult> => {
+}: McpToolCallArgs & {
+  argumentRefusal?: ArgumentRefusal;
+}): Promise<CallToolResult> => {
   const serializeForSurface = createSurfaceSerializer({ context, mode });
   const staticTool = getStaticMcpToolDefinition(toolName, mode);
   if (staticTool) {
@@ -567,19 +588,9 @@ const dispatchCurrentMcpToolCall = async ({
     panic(`Static MCP tool is missing its output contract: ${toolName}`);
   }
 
-  if (
-    mode === "documents" &&
-    toolName === MCP_CAPABILITY_EXECUTORS.write &&
-    !isDocumentsMcpCapabilityAllowed(args)
-  ) {
-    return serializeForSurface(
-      structuredErrorResult({
-        code: "feature_disabled",
-        message:
-          "This capability is not available on the documents MCP surface",
-        hint: "Use one of the upload lifecycle operations exposed by the document upload panel.",
-      }),
-    );
+  const documentsRefusal = documentsCapabilityRefusal(mode, toolName, args);
+  if (documentsRefusal !== undefined) {
+    return serializeForSurface(documentsRefusal);
   }
 
   // Reject a gated-off tool even when the caller names it directly: the list
@@ -595,11 +606,13 @@ const dispatchCurrentMcpToolCall = async ({
     );
   }
 
-  const unknownArgsResult = undeclaredToolArgumentsResult({
-    args,
-    inputSchema: staticTool.inputSchema,
-    toolName,
-  });
+  const unknownArgsResult =
+    argumentRefusal ??
+    undeclaredToolArgumentsResult({
+      args,
+      inputSchema: staticTool.inputSchema,
+      toolName,
+    });
   if (unknownArgsResult !== undefined) {
     return serializeForSurface(unknownArgsResult);
   }

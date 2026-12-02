@@ -11875,6 +11875,135 @@ describe("OpenAI-compatible MCP tools", () => {
     const neither = await call({});
     expect(neither.isError).toBe(true);
     expect(JSON.stringify(neither.content)).toContain("document_id");
+
+    // A client that fills every declared input sends the unused name empty.
+    expect(await call({ document_id: id, entity_id: null })).toEqual(reached);
+    expect(await call({ document_id: null, entity_id: id })).toEqual(reached);
+  });
+
+  test.each([
+    {
+      toolName: "list_contacts",
+      deprecated: { q: "novak" },
+      current: { query: "novak" },
+    },
+    {
+      toolName: "list_audit_log",
+      deprecated: { from: "2026-01-01", to: "2026-01-31" },
+      current: { date_from: "2026-01-01", date_to: "2026-01-31" },
+    },
+    {
+      toolName: "read_case_law_decision",
+      deprecated: {
+        decision_ids: ["00000000-0000-4000-8000-0000000d0001"],
+        query: "lhůta",
+        resume_after: "not-a-cursor",
+      },
+      current: {
+        decision_ids: ["00000000-0000-4000-8000-0000000d0001"],
+        query: "lhůta",
+        matches_cursor: "not-a-cursor",
+      },
+    },
+    {
+      toolName: "read_statute_provisions",
+      deprecated: {
+        items: [
+          {
+            eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
+            anchor: "par_1",
+            document_id: "00000000-0000-4000-8000-0000000c0001",
+          },
+        ],
+      },
+      current: {
+        items: [
+          {
+            eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
+            anchor: "par_1",
+            consolidation_id: "00000000-0000-4000-8000-0000000c0001",
+          },
+        ],
+      },
+    },
+    {
+      toolName: "preview_cited_provision",
+      deprecated: {
+        provision: {
+          document_id: "00000000-0000-4000-8000-0000000c0001",
+          anchor: "par_1",
+        },
+      },
+      current: {
+        provision: {
+          consolidation_id: "00000000-0000-4000-8000-0000000c0001",
+          anchor: "par_1",
+        },
+      },
+    },
+  ])(
+    "$toolName answers its deprecated input names as it answers the current ones",
+    async ({ toolName, deprecated, current }) => {
+      const call = async (args: Record<string, unknown>) =>
+        await handleMcpToolCall({
+          mode: "advanced",
+          args,
+          context: createContext(),
+          toolName,
+        });
+      const answered = await call(current);
+      // The current names are declared, so this is not an undeclared-argument
+      // refusal, and the deprecated names get the very same answer.
+      expect(JSON.stringify(answered.content)).not.toContain(
+        Object.keys(current)[0] ?? "",
+      );
+      expect(await call(deprecated)).toEqual(answered);
+    },
+  );
+
+  test("two names that disagree are refused only where the caller may see the tool", async () => {
+    const disagreeing = {
+      document_id: "00000000-0000-4000-8000-0000000e0001",
+      entity_id: "00000000-0000-4000-8000-0000000e0002",
+    };
+    const agreeing = { document_id: disagreeing.document_id };
+
+    // A caller without the scope gets the refusal it gets for any arguments.
+    const withoutScope = async (args: Record<string, unknown>) =>
+      await handleMcpToolCall({
+        mode: "advanced",
+        args,
+        context: {
+          ...createContext(),
+          grantedScopes: [],
+          memberRole: "intern",
+        },
+        toolName: "delete_document",
+      });
+    const refused = await withoutScope(agreeing);
+    expect(JSON.stringify(refused.content)).toMatch(
+      /missing_scope|permission_denied/u,
+    );
+    expect(await withoutScope(disagreeing)).toEqual(refused);
+
+    // A tool the deployment has switched off answers as switched off.
+    await withBillingFlags(
+      { featureTimeBilling: false, featureUsage: true, localDevOpen: false },
+      async () => {
+        const result = await handleMcpToolCall({
+          args: { matter_id: WORKSPACE_ID, ...disagreeing },
+          context: createBillingContext({
+            recordAuditEvent: createRecordAuditEventMock(),
+          }),
+          toolName: "save_time_entry",
+        });
+        expectErrorEnvelope(result, {
+          code: "feature_disabled",
+          message: "This feature is not enabled on this deployment",
+          hint: featureDisabledHint("FEATURE_TIME_BILLING"),
+        });
+      },
+    );
   });
 
   test("save_document (update branch) rejects an entity that is not a document or folder", async () => {
@@ -14274,7 +14403,6 @@ const OUTPUT_CHECK_PENDING: readonly string[] = [
   "fill_template",
   "get_usage",
   "link_matter_contact",
-  "list_audit_log",
   "list_capabilities",
   "list_case_law_courts",
   "list_clauses",

@@ -14,7 +14,6 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { blocksDecisionOutput } from "@/api/lib/chat/decision-reader-projections";
 import { READ_CASE_LAW_DECISION_PROJECTION } from "@/api/lib/chat/projections";
 import { isRecord } from "@/api/lib/type-guards";
 import { measureConnectTool } from "@/api/mcp/connect-tool-weights";
@@ -369,7 +368,6 @@ const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
 const PAYLOAD_SCHEMAS_THE_WIRE_LEAVES_OPEN: Readonly<Record<string, unknown>> =
   {
     read_case_law_decision: READ_CASE_LAW_DECISION_PROJECTION,
-    read_case_law_decision_blocks: blocksDecisionOutput,
   };
 
 /** The entry maps a path reaches inside a payload schema, through wrappers and branches. */
@@ -397,21 +395,6 @@ const payloadEntriesAt = (
     return payloadEntriesAt(schema["item"], rest);
   }
   return isRecord(entries) ? payloadEntriesAt(entries[segment], rest) : [];
-};
-
-/** The value at a path of property names and array indexes, or undefined. */
-const recordAt = (value: unknown, path: readonly string[]): unknown => {
-  let current = value;
-  for (const segment of path) {
-    if (Array.isArray(current)) {
-      current = current[Number(segment)];
-    } else if (isRecord(current)) {
-      current = current[segment];
-    } else {
-      return undefined;
-    }
-  }
-  return current;
 };
 
 describe("MCP deprecated aliases", () => {
@@ -507,49 +490,44 @@ describe("MCP deprecated aliases", () => {
     );
   });
 
-  test("a provision anchor served under both keys reads back as one input", () => {
-    const structuredContent = {
-      content: {
-        status: "available",
-        provisionAnchors: [
-          {
-            provision: {
-              consolidation_id: "00000000-0000-4000-8000-000000000001",
-              anchor: "par_1",
-            },
-          },
-        ],
-      },
-    };
-    const served = withDeprecatedOutputAliases(
-      "read_case_law_decision_blocks",
-      {
-        content: [{ type: "text", text: JSON.stringify(structuredContent) }],
-        structuredContent,
-      },
+  test("a placeholder under one name leaves the value under the other", () => {
+    for (const placeholder of [null, ""]) {
+      expect(
+        resolveDeprecatedInputAliases("read_document", {
+          document_id: "a",
+          entity_id: placeholder,
+        }),
+      ).toEqual({ ok: true, value: { document_id: "a" } });
+      expect(
+        resolveDeprecatedInputAliases("read_document", {
+          document_id: placeholder,
+          entity_id: "a",
+        }),
+      ).toEqual({ ok: true, value: { document_id: "a" } });
+    }
+    // Alone, a placeholder is the handler's to judge under the current name.
+    expect(resolveDeprecatedInputAliases("list_contacts", { q: null })).toEqual(
+      { ok: true, value: { query: null } },
     );
-    const provision = recordAt(served.structuredContent, [
-      "content",
-      "provisionAnchors",
-      "0",
-      "provision",
-    ]);
-    expect(provision).toEqual({
-      consolidation_id: "00000000-0000-4000-8000-000000000001",
-      document_id: "00000000-0000-4000-8000-000000000001",
-      anchor: "par_1",
-    });
-    // The reader passes the object back unchanged.
+  });
+
+  test("a disagreement inside a list names the item", () => {
     expect(
-      resolveDeprecatedInputAliases("preview_cited_provision", { provision }),
+      resolveDeprecatedInputAliases("read_statute_provisions", {
+        items: [
+          { eli: "e", consolidation_id: "a" },
+          { eli: "f", consolidation_id: "a", document_id: "b" },
+        ],
+      }),
     ).toEqual({
-      ok: true,
-      value: {
-        provision: {
-          consolidation_id: "00000000-0000-4000-8000-000000000001",
-          anchor: "par_1",
+      ok: false,
+      issues: [
+        {
+          path: "items[1].document_id",
+          message:
+            "document_id is a deprecated alias of consolidation_id and the two disagree; send consolidation_id only.",
         },
-      },
+      ],
     });
   });
 

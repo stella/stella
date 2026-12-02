@@ -25,7 +25,10 @@ import {
 import { DECISION_READER_TOOL_SET } from "./decision-reader-tools";
 import { decodeReaderCursor } from "./decision-reader.logic";
 import type { ReaderSource } from "./decision-reader.logic";
-import { withDeprecatedOutputAliases } from "./deprecated-aliases";
+import {
+  resolveDeprecatedInputAliases,
+  withDeprecatedOutputAliases,
+} from "./deprecated-aliases";
 import { getStaticMcpToolOutputContract } from "./static-tool-definitions";
 import type { McpToolHandler, McpToolResponse } from "./tool-types";
 import { serializeToolResult } from "./tool-utils";
@@ -273,8 +276,8 @@ describe("decision reader tool contracts", () => {
         READER_PAGE_MAX_CHARS,
       );
       expect(v.safeParse(blocksDecisionOutput, result.data).success).toBe(true);
-      // The reader parses what is actually sent: the serialized page with
-      // each replaced key served beside its replacement.
+      // The reader parses what is actually sent: the serialized page as it
+      // leaves the dispatcher, still inside the page bound.
       const served = withDeprecatedOutputAliases(
         "read_case_law_decision_blocks",
         serializeToolResult(
@@ -290,11 +293,17 @@ describe("decision reader tool contracts", () => {
         served.structuredContent,
       );
       expect(sent.success).toBe(true);
+      expect(
+        JSON.stringify(served.structuredContent).length,
+      ).toBeLessThanOrEqual(READER_PAGE_MAX_CHARS);
       if (sent.success && sent.output.content.status === "available") {
-        for (const anchor of sent.output.content.provisionAnchors) {
-          expect(anchor.provision.document_id).toBe(
-            anchor.provision.consolidation_id,
-          );
+        // An anchor's provision goes back to preview_cited_provision as read.
+        for (const { provision } of sent.output.content.provisionAnchors) {
+          expect(
+            resolveDeprecatedInputAliases("preview_cited_provision", {
+              provision,
+            }),
+          ).toEqual({ ok: true, value: { provision } });
         }
       }
       citations.push(

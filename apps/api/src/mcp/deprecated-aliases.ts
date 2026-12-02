@@ -14,7 +14,8 @@ import type {
  * A client that listed the tools before a rename keeps sending the old input
  * name and reading the old output key until it lists again. For one stable
  * release each old name therefore stays valid: an input is accepted under
- * either name (never both) and reaches the handler under the new one, and an
+ * either name (both only when they agree) and reaches the handler under the
+ * new one, and an
  * output carries the value under both keys. Handlers, projections and the
  * in-app chat only ever see the new names.
  *
@@ -29,7 +30,10 @@ import type {
  *   tools, and search_boe_legislation into search_legislation/read_statute;
  * - stops listing the generic `search`/`fetch` where the named tools serve;
  * - names an id in an output as it is named in an input (`entityId`, the
- *   statute `documentId`).
+ *   statute `documentId`);
+ * - lists each renamed required input as required again: while two names
+ *   answer, the listing requires neither, because an `anyOf` of the two is
+ *   read by the release comparison as every other input removed.
  * The exception lists in `surface-consistency.test.ts` are meant to only
  * shrink; comparing them with the merge base belongs with the repository's
  * other shrink-only lists, not here.
@@ -105,12 +109,10 @@ export const MCP_DEPRECATED_ALIASES: readonly McpDeprecatedAlias[] = [
     "[]",
   ]),
   outputAlias("read_guidance", "publisherUrl", "source_url", ["guidance"]),
-  outputAlias(
-    "read_case_law_decision_blocks",
-    "document_id",
-    "consolidation_id",
-    ["content", "provisionAnchors", "[]", "provision"],
-  ),
+  // read_case_law_decision_blocks echoes `consolidation_id` in its anchors
+  // and has no row: its only reader is the app served with this server, the
+  // page is packed to a character bound a second key would exceed, and a
+  // reader that predates the rename cannot parse the new key either way.
   inputAlias("read_statute_provisions", "document_id", "consolidation_id", [
     "items",
     "[]",
@@ -201,12 +203,40 @@ const objectSchemasAt = (
 
 type AliasIssue = { path: string; message: string };
 
-const pathOf = (within: readonly string[], key: string): string =>
-  [...within, key]
-    .map((segment, index) =>
-      segment === ARRAY_ITEMS || index === 0 ? segment : `.${segment}`,
-    )
-    .join("");
+/**
+ * What a client sends under a name it is not setting. Every aliased input is
+ * an id, a filter, a date or a cursor, for which the empty string is never a
+ * value; the handler's own schema decides about a placeholder that arrives
+ * alone, under whichever name.
+ */
+const isUnset = (value: unknown): boolean =>
+  value === undefined || value === null || value === "";
+
+/** The records a path reaches, each with where it sits (`items[2]`). */
+const locatedRecordsAt = (
+  value: unknown,
+  path: readonly string[],
+  at: string,
+): { record: Record<string, unknown>; path: string }[] => {
+  const [segment, ...rest] = path;
+  if (segment === undefined) {
+    return isRecord(value) ? [{ record: value, path: at }] : [];
+  }
+  if (segment === ARRAY_ITEMS) {
+    return Array.isArray(value)
+      ? value.flatMap((item: unknown, index) =>
+          locatedRecordsAt(item, rest, `${at}[${String(index)}]`),
+        )
+      : [];
+  }
+  return isRecord(value)
+    ? locatedRecordsAt(
+        value[segment],
+        rest,
+        at === "" ? segment : `${at}.${segment}`,
+      )
+    : [];
+};
 
 /**
  * Arguments with every deprecated input name moved to the name that replaced
@@ -226,25 +256,33 @@ export const resolveDeprecatedInputAliases = (
   const value: Record<string, unknown> = structuredClone(args);
   const issues: AliasIssue[] = [];
   for (const alias of aliases) {
-    for (const record of recordsAt(value, alias.within)) {
+    for (const { record, path } of locatedRecordsAt(value, alias.within, "")) {
       if (!(alias.old in record)) {
+        continue;
+      }
+      const old = record[alias.old];
+      const current = record[alias.new];
+      // The record is this call's own clone of the arguments.
+      Reflect.deleteProperty(record, alias.old);
+      if (isUnset(old) && alias.new in record) {
+        // A client that fills every declared input sends the name it is
+        // not using as a placeholder; the other name carries the value.
         continue;
       }
       if (
         alias.new in record &&
-        !isDeepStrictEqual(record[alias.new], record[alias.old])
+        !isUnset(current) &&
+        !isDeepStrictEqual(current, old)
       ) {
         issues.push({
-          path: pathOf(alias.within, alias.old),
+          path: path === "" ? alias.old : `${path}.${alias.old}`,
           message: `${alias.old} is a deprecated alias of ${alias.new} and the two disagree; send ${alias.new} only.`,
         });
         continue;
       }
       // Both names with one value is an object a response served under both
       // keys, passed back unchanged; it is the same input stated twice.
-      record[alias.new] = record[alias.old];
-      // The record is this call's own clone of the arguments.
-      Reflect.deleteProperty(record, alias.old);
+      record[alias.new] = old;
     }
   }
   return issues.length === 0 ? { ok: true, value } : { ok: false, issues };
