@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "Noch keine Benachrichtigungen",
+    "emptyUnread": "Keine ungelesenen Benachrichtigungen",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> wartet auf Ihre Freigabe",

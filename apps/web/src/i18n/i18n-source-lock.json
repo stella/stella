@@ -4785,6 +4785,7 @@
   "navigation.toggleChat": "Toggle chat",
   "navigation.toggleSidebar": "Toggle sidebar",
   "notifications.empty": "No notifications yet",
+  "notifications.emptyUnread": "No unread notifications",
   "notifications.kind.announcement": "<bdi>{title}</bdi>",
   "notifications.kind.flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> is waiting for your approval",
   "notifications.kind.flowRunCompleted": "Workflow <bdi>{flowName}</bdi> finished",

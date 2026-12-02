@@ -77,6 +77,7 @@ export const visualRegistry = {
     layout: "plain",
   },
   "mcp-reconnect": { label: "MCP reconnect notice", layout: "plain" },
+  "notification-panel": { label: "Notification panel", layout: "plain" },
   "task-metadata": { label: "Task metadata alignment", layout: "plain" },
   "overview-stat-cards": {
     label: "Matter overview stat cards",

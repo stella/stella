@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "No notifications yet",
+    "emptyUnread": "No unread notifications",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> is waiting for your approval",

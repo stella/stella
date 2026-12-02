@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "لا توجد إشعارات بعد",
+    "emptyUnread": "لا توجد إشعارات غير مقروءة",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "مسار العمل <bdi>{flowName}</bdi> بانتظار موافقتك",
