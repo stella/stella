@@ -1,6 +1,9 @@
-import { Result, TaggedError, type TaggedErrorClass } from "better-result";
+import { Result } from "better-result";
+
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 import { getAresCourtName } from "../ares/court-names.js";
+import { EntityCheckInputError } from "./result.js";
 
 export const CZ_INSOLVENCY_CASE_TYPE = "INS";
 const MAX_FILE_NUMBER_LENGTH = 64;
@@ -29,6 +32,11 @@ export const CZ_INSOLVENCY_COURT_NAMES: readonly string[] =
   COURT_CODES.map(getAresCourtName);
 export const MAX_ISIR_INTEGER = 2_147_483_647;
 const FIRST_INSOLVENCY_YEAR = 2008;
+const FILE_NUMBER_PART_RANGE = {
+  sign: "unsigned",
+  min: 1,
+  max: MAX_ISIR_INTEGER,
+} as const;
 
 // The eISIR user guide also prints KSLU for the court abbreviated KSUL
 // in the official court directory.
@@ -47,23 +55,13 @@ export type CzInsolvencyFileNumber = {
 
 type FileNumberInput = { fileNumber: string; courtCode?: string | undefined };
 
-const FileNumberErrorBase: TaggedErrorClass<"CzInsolvencyFileNumberError"> =
-  TaggedError("CzInsolvencyFileNumberError");
-
-export class CzInsolvencyFileNumberError extends FileNumberErrorBase<{
-  message: string;
-}> {}
-
 const invalidFileNumber = (message: string) =>
-  Result.err(new CzInsolvencyFileNumberError({ message }));
+  Result.err(new EntityCheckInputError({ message }));
 
 export const parseCzInsolvencyFileNumber = ({
   fileNumber,
   courtCode,
-}: FileNumberInput): Result<
-  CzInsolvencyFileNumber,
-  CzInsolvencyFileNumberError
-> => {
+}: FileNumberInput): Result<CzInsolvencyFileNumber, EntityCheckInputError> => {
   const parts =
     fileNumber.length <= MAX_FILE_NUMBER_LENGTH
       ? FILE_NUMBER.exec(fileNumber.trim())
@@ -96,20 +94,18 @@ export const parseCzInsolvencyFileNumber = ({
       "The court code must identify a Czech insolvency court",
     );
   }
-  const senate = Number(parts[2]);
-  const serial = Number(parts[3]);
-  const year = Number(parts[4]);
-  if (
-    senate === 0 ||
-    senate > MAX_ISIR_INTEGER ||
-    serial === 0 ||
-    serial > MAX_ISIR_INTEGER
-  ) {
+  const senate = parseIntegerToken(parts[2], FILE_NUMBER_PART_RANGE);
+  const serial = parseIntegerToken(parts[3], FILE_NUMBER_PART_RANGE);
+  if (senate.isErr() || serial.isErr()) {
     return invalidFileNumber(
       "The senate and case number must be positive 32-bit integers",
     );
   }
-  if (year < FIRST_INSOLVENCY_YEAR) {
+  const year = parseIntegerToken(parts[4], {
+    sign: "unsigned",
+    min: FIRST_INSOLVENCY_YEAR,
+  });
+  if (year.isErr()) {
     return invalidFileNumber(
       "Use a four-digit insolvency year of 2008 or later",
     );
@@ -117,8 +113,8 @@ export const parseCzInsolvencyFileNumber = ({
   return Result.ok({
     type: "file-number",
     courtCode: court,
-    senate,
-    serial,
-    year,
+    senate: senate.value,
+    serial: serial.value,
+    year: year.value,
   });
 };

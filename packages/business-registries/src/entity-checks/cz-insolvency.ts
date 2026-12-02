@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { getAresCourtName } from "../ares/court-names.js";
@@ -9,7 +10,6 @@ import {
   CZ_INSOLVENCY_CASE_TYPE,
   CZ_INSOLVENCY_COURT_NAMES,
   type CzInsolvencyFileNumber,
-  type CzInsolvencyFileNumberError,
   MAX_ISIR_INTEGER,
   parseCzInsolvencyFileNumber,
 } from "./cz-insolvency-file-number.js";
@@ -22,6 +22,7 @@ import {
 import { EntityCheckCancelledError, unavailable } from "./result.js";
 import type {
   CheckedEntityCheckSubject,
+  EntityCheckInputError,
   EntityCheckSource,
   EntityCheckSourceError,
   EntityCheckUnavailableError,
@@ -179,14 +180,16 @@ const requiredIsirInteger = (
   field: string,
 ): ParseResult<number> =>
   requiredText(element, field).andThen((raw) => {
-    const number = Number(raw);
-    return /^[+-]?[0-9]+$/u.test(raw) &&
-      number >= 0 &&
-      number <= MAX_ISIR_INTEGER
-      ? Result.ok(number)
-      : Result.err(
-          malformed(`ISIR field ${field} is not a nonnegative XSD integer`),
-        );
+    // XML Schema permits a leading plus before an otherwise unsigned token.
+    const parsed = raw.startsWith("+")
+      ? parseIntegerToken(raw.slice(1), {
+          sign: "unsigned",
+          max: MAX_ISIR_INTEGER,
+        })
+      : parseIntegerToken(raw, { min: 0, max: MAX_ISIR_INTEGER });
+    return parsed.mapError(() =>
+      malformed(`ISIR field ${field} is not a nonnegative XSD integer`),
+    );
   });
 
 const parseRecord = (value: unknown): ParseResult<IsirRecord> =>
@@ -572,7 +575,7 @@ export const lookupCzInsolvencyProceeding = async ({
 }: LookupCzInsolvencyProceedingOptions): Promise<
   Result<
     CzInsolvencyProceedingLookupResult,
-    CzInsolvencyFileNumberError | EntityCheckSourceError
+    EntityCheckInputError | EntityCheckSourceError
   >
 > =>
   await Result.gen(async function* () {

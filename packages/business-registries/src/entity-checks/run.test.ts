@@ -424,16 +424,17 @@ describe("Czech insolvency proceeding lookup", () => {
   // substituted. The pending response had the same shape and values.
   const recorded = () => fixture("isir-file-found.xml");
   const fileNumber = "KSOS 25 INS 10525/2016";
-  const lookup = (input = fileNumber) =>
-    lookupCzInsolvencyProceeding({ fileNumber: input, observer: "unobserved" });
+  const lookup = async (input = fileNumber) =>
+    await lookupCzInsolvencyProceeding({
+      fileNumber: input,
+      observer: "unobserved",
+    });
 
   test("rejects a docket missing its court before sending SOAP", async () => {
     const requests = stubFetch([]);
     const result = await lookup("25 INS 10525/2016");
 
-    expect(result.isErr() && result.error._tag).toBe(
-      "CzInsolvencyFileNumberError",
-    );
+    expect(result.isErr() && result.error._tag).toBe("EntityCheckInputError");
     expect(requests).toHaveLength(0);
   });
 
@@ -549,6 +550,10 @@ describe("Czech insolvency proceeding lookup", () => {
     ["unknown court", "Krajský soud v Ostravě", "Neznámý soud"],
     ["wrong year", "<rocnik>2016", "<rocnik>2017"],
     ["fractional senate", "<cisloSenatu>25", "<cisloSenatu>25.0"],
+    ["repeated sign", "<cisloSenatu>25", "<cisloSenatu>++25"],
+    ["mixed signs", "<cisloSenatu>25", "<cisloSenatu>+-25"],
+    ["negative senate", "<cisloSenatu>25", "<cisloSenatu>-25"],
+    ["overflowing senate", "<cisloSenatu>25", "<cisloSenatu>2147483648"],
     ["wrong relevance", "<relevanceVysledku>3", "<relevanceVysledku>2"],
     ["underreported count", "<pocetVysledku>1", "<pocetVysledku>0"],
   ])(
