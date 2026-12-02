@@ -3917,6 +3917,7 @@ fn observe_now(
     let window = foreground_app::front_window(&foreground);
     let details = crate::activity_details::capture(
       &foreground,
+      true,
       settings.records_browser_titles(&identifier),
     );
     // A read speaks for a window only if that window stayed in front
@@ -3941,7 +3942,10 @@ fn observe_now(
     }
     (details, window)
   } else {
-    (Some(WindowDetails::default()), None)
+    (
+      crate::activity_details::capture(&foreground, false, false),
+      None,
+    )
   };
   let read = if details.is_some() {
     DetailsRead::Answered

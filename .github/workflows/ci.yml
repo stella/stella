@@ -6498,6 +6498,14 @@ jobs:
         shell: pwsh
         run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --target ${{ matrix.target }} --frozen
 
+      # Both legs own a single foreground session for this serial fixture test.
+      # macos-park lives under src-tauri and is covered by the same path prefix.
+      - name: Smoke test native Activity capture
+        if: contains(needs.ci-plan.outputs.changed_files, '"apps/desktop/src-tauri/')
+        timeout-minutes: 5
+        shell: bash
+        run: cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml -p stella-desktop-macos --example native_activity_capture --target ${{ matrix.target }} --frozen ${{ matrix.os == 'macos' && '-- --verify-ax-denial' || '' }}
+
       - name: Test
         if: matrix.os == 'macos'
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features allocation-tests,dev-runner-stand-in --target ${{ matrix.target }} --frozen

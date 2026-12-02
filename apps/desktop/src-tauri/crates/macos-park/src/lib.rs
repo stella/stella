@@ -8,13 +8,18 @@
 //! Activity metadata is returned only as owned values; native pointers never
 //! cross this crate's safe API. Clipboard presentation is macOS-only.
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod activity_window;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub use activity_window::{FocusedWindowDetails, capture_activity_window};
+
 #[cfg(target_os = "macos")]
 mod focused_window;
 #[cfg(target_os = "macos")]
 pub use focused_window::{
-  FocusedWindowDetails, WatchedField, accessibility_trusted, focused_field_is_secure,
-  focused_window_details, request_accessibility_permission, selected_text,
-  text_before_cursor, watch_focused_field,
+  WatchedField, accessibility_trusted, focused_field_is_secure, focused_window_details,
+  request_accessibility_permission, selected_text, text_before_cursor,
+  watch_focused_field,
 };
 
 /// What one read of a watched field found.

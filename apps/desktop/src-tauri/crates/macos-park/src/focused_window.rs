@@ -3,6 +3,7 @@
 //! the field a dictation went into while a speaker who chose to teach stella
 //! from their edits corrects it.
 
+use crate::FocusedWindowDetails;
 use core_foundation::{
   base::{CFIndex, CFRange, CFType, CFTypeRef, TCFType},
   boolean::CFBoolean,
@@ -44,14 +45,6 @@ unsafe extern "C" {
 /// `kAXValueTypeCFRange` in `AXValue.h`.
 const AX_VALUE_TYPE_CF_RANGE: u32 = 4;
 const SECURE_TEXT_FIELD: &str = "AXSecureTextField";
-
-pub struct FocusedWindowDetails {
-  pub window_title: Option<String>,
-  pub document: Option<String>,
-  /// The window's `AXIdentifier`, only when the caller asked for it. Arc
-  /// names its private windows there and not in the title.
-  pub window_identifier: Option<String>,
-}
 
 pub fn accessibility_trusted() -> bool {
   // SAFETY: This process-wide query takes no pointers and cannot prompt.

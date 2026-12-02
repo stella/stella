@@ -20,14 +20,12 @@ undocumented_unsafe_blocks = "deny"
 bare_urls = "deny"
 broken_intra_doc_links = "deny"
 
-[dependencies]
-tauri = "2"
-
 [[test]]
 name = "panel_lifecycle"
 harness = false
 
 [target.'cfg(target_os = "macos")'.dependencies]
+tauri = "2"
 block2 = "0.6"
 core-foundation = "0.10"
 libc = "0.2"
