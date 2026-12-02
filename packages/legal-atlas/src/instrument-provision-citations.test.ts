@@ -279,6 +279,8 @@ describe("direct instrument identity and path evidence", () => {
     "čl. 6 Listiny základných práv a slobôd",
     "Article 6 of Convention on the Rights of the Child",
     `Article 6 of ${CONVENTION} Act`,
+    "Article 6 of the European Convention on Human Rights and Biomedicine",
+    "Article 6 of the European Convention on Human Rights",
     "Article 87 of Treaty establishing the European Community Ratification Act",
     "čl. 2 nařízení č. 12/2019",
     "art. 5 rozporządzenia nr 6/2002 z dnia 1 stycznia",

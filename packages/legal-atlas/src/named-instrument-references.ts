@@ -49,7 +49,6 @@ const CONVENTION_TITLES = [
   String.raw`(?:Europejsk(?:a|iej|ą) )?Konwencj(?:a|i|ę|ą) o ochronie praw człowieka i podstawowych wolności`,
   String.raw`(?:az? )?emberi jogok és (?:az )?alapvető szabadságok védelméről szóló egyezmény(?:ének|ben|t)?`,
   String.raw`(?:European )?Convention for the Protection of Human Rights and Fundamental Freedoms`,
-  String.raw`European Convention on Human Rights`,
   String.raw`(?:Europäische[nr]? )?Konvention zum Schutze? der Menschenrechte und Grundfreiheiten`,
   String.raw`Convention de sauvegarde des droits de l’homme et des libertés fondamentales`,
   String.raw`Convenzione per la salvaguardia dei diritti dell’uomo e delle libertà fondamentali`,
