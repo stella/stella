@@ -78,12 +78,21 @@
 //   const read = await Result.tryPromise(load);
 //   if (read.isErr() && read.error instanceof NotFoundError) { ... }
 //   if (Result.isError(read) && NotFoundError.is(read.error)) { ... }
+//   const failure = read.error; failure instanceof NotFoundError;
+//   const { error } = read; NotFoundError.is(error);
 //
 // Allowed:
 //   read.error instanceof UnhandledException ? read.error.cause : read.error;
 //   UnhandledException.is(read.error);
 //   const mapped = await Result.tryPromise({ try: load, catch: toLoadError });
 //   mapped.error instanceof LoadError;
+//   const options = { try: load, catch: toLoadError };
+//   (await Result.tryPromise(options)).error ... // options resolve to a mapper
+//
+// Not covered: a type test performed inside a helper the error is passed to,
+// a switch or comparison on the error's `name` or `_tag`, a `catch` mapper
+// that returns the wrapper itself, and a result or options binding written
+// more than once or reached through a parameter.
 
 import { eslintCompatPlugin, type Scope } from "@oxlint/plugins";
 
@@ -164,11 +173,11 @@ const WRAPPING_TRY_METHODS: ReadonlySet<string> = new Set([
 ]);
 const WRAPPER_NAME = "UnhandledException";
 
-const hasCatchMapper = (argument: unknown): boolean =>
-  isAstNode(argument) &&
-  argument.type === "ObjectExpression" &&
-  Array.isArray(argument.properties) &&
-  argument.properties.some(
+const isCatchMapperObject = (node: unknown): boolean =>
+  isAstNode(node) &&
+  node.type === "ObjectExpression" &&
+  Array.isArray(node.properties) &&
+  node.properties.some(
     (property: unknown) =>
       isAstNode(property) &&
       property.type === "Property" &&
@@ -176,10 +185,50 @@ const hasCatchMapper = (argument: unknown): boolean =>
       getPropertyName(property.key) === "catch",
   );
 
+// The single declarator that gives `identifier` its only value, or null when
+// the binding is a parameter, an import, or written more than once.
+const singleDeclarator = (
+  context: ScopeContext,
+  identifier: unknown,
+): { node: AstNode; name: unknown } | null => {
+  if (!isIdentifierReference(identifier)) {
+    return null;
+  }
+  const variable = resolveVariable(context, identifier);
+  const definition = variable?.defs.length === 1 ? variable.defs.at(0) : null;
+  if (
+    variable === null ||
+    variable === undefined ||
+    definition?.type !== "Variable" ||
+    !isAstNode(definition.node) ||
+    definition.node.type !== "VariableDeclarator" ||
+    variable.references.filter((reference) => reference.isWrite()).length > 1
+  ) {
+    return null;
+  }
+  return { node: definition.node, name: definition.name };
+};
+
+// `{ try, catch }` written inline, or an options binding whose only value is
+// such an object literal.
+const hasCatchMapper = (context: ScopeContext, argument: unknown): boolean => {
+  const node = unwrapExpression(argument);
+  if (isCatchMapperObject(node)) {
+    return true;
+  }
+  const declarator = singleDeclarator(context, node);
+  return (
+    declarator !== null &&
+    isAstNode(declarator.node.id) &&
+    declarator.node.id.type === "Identifier" &&
+    isCatchMapperObject(unwrapExpression(declarator.node.init))
+  );
+};
+
 // `Result.tryPromise(fn)` / `Result.try(fn)` from better-result, awaited or
 // not, whose failure is an `UnhandledException` because no `catch` maps it.
 const isUnmappedTryCall = (
-  context: ImportedFromOptions["context"],
+  context: ImportedFromOptions["context"] & ScopeContext,
   node: unknown,
 ): boolean => {
   let call = unwrapExpression(node);
@@ -201,40 +250,91 @@ const isUnmappedTryCall = (
       modules: ["better-result"],
       names: RESULT_NAMES,
     }) &&
-    !hasCatchMapper(call.arguments.at(0))
+    !hasCatchMapper(context, call.arguments.at(0))
   );
 };
 
-// Whether `node` reads `.error` from a binding whose only value is an
-// unmapped try result: `read.error`, `read?.error`, `read["error"]`.
-const isWrappedRejectionRead = (
+// Whether a binding holds an unmapped try result: `const read = await
+// Result.tryPromise(load)`.
+const isUnmappedTryBinding = (
+  context: ImportedFromOptions["context"] & ScopeContext,
+  identifier: unknown,
+): boolean => {
+  const declarator = singleDeclarator(context, identifier);
+  return (
+    declarator !== null &&
+    isAstNode(declarator.node.id) &&
+    declarator.node.id.type === "Identifier" &&
+    isUnmappedTryCall(context, declarator.node.init)
+  );
+};
+
+// `read.error`, `read?.error`, `read["error"]` on an unmapped try binding.
+const isWrappedErrorMember = (
   context: ImportedFromOptions["context"] & ScopeContext,
   node: unknown,
 ): boolean => {
   const member = unwrapExpression(node);
+  return (
+    member?.type === "MemberExpression" &&
+    memberPropertyName(member) === "error" &&
+    isUnmappedTryBinding(context, unwrapExpression(member.object))
+  );
+};
+
+// `const { error } = read` or `const { error: failure } = await
+// Result.tryPromise(load)`: the binding is the `error` property of an
+// unmapped try result.
+const isDestructuredWrappedError = (
+  context: ImportedFromOptions["context"] & ScopeContext,
+  declarator: { node: AstNode; name: unknown },
+): boolean => {
+  const pattern = declarator.node.id;
   if (
-    member?.type !== "MemberExpression" ||
-    memberPropertyName(member) !== "error"
+    !isAstNode(pattern) ||
+    pattern.type !== "ObjectPattern" ||
+    !Array.isArray(pattern.properties)
   ) {
     return false;
   }
-  const object = unwrapExpression(member.object);
-  if (!isIdentifierReference(object)) {
+  const property = pattern.properties.find(
+    (candidate: unknown) =>
+      isAstNode(candidate) &&
+      candidate.type === "Property" &&
+      candidate.computed !== true &&
+      unwrapExpression(candidate.value) === declarator.name,
+  );
+  if (!isAstNode(property) || getPropertyName(property.key) !== "error") {
     return false;
   }
-  const variable = resolveVariable(context, object);
-  const definition = variable?.defs.length === 1 ? variable.defs.at(0) : null;
+  const source = unwrapExpression(declarator.node.init);
+  return (
+    isUnmappedTryCall(context, source) || isUnmappedTryBinding(context, source)
+  );
+};
+
+// Whether `node` is the error of an unmapped try result: read directly from
+// the result, through a `const` alias of that read, or destructured from it,
+// in the same scope chain.
+const isWrappedRejectionRead = (
+  context: ImportedFromOptions["context"] & ScopeContext,
+  node: unknown,
+): boolean => {
+  const expression = unwrapExpression(node);
+  if (isWrappedErrorMember(context, expression)) {
+    return true;
+  }
+  const declarator = singleDeclarator(context, expression);
+  if (declarator === null) {
+    return false;
+  }
   if (
-    variable === null ||
-    variable === undefined ||
-    definition?.type !== "Variable" ||
-    !isAstNode(definition.node) ||
-    definition.node.type !== "VariableDeclarator"
+    isAstNode(declarator.node.id) &&
+    declarator.node.id.type === "Identifier"
   ) {
-    return false;
+    return isWrappedErrorMember(context, declarator.node.init);
   }
-  const writes = variable.references.filter((reference) => reference.isWrite());
-  return writes.length <= 1 && isUnmappedTryCall(context, definition.node.init);
+  return isDestructuredWrappedError(context, declarator);
 };
 
 const isWrapperName = (node: unknown): boolean =>

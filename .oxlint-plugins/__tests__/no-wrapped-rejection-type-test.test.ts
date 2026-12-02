@@ -79,3 +79,45 @@ test("ignores a Result not imported from better-result", async () => {
     ),
   ).toEqual([]);
 });
+
+test("rejects a type test on an alias or a destructured error", async () => {
+  expect(
+    await lint(
+      [
+        "const read = await Result.tryPromise(load);",
+        "const failure = read.error;",
+        "const aliased = failure instanceof NotFoundError;",
+        "const { error } = read;",
+        "const destructured = NotFoundError.is(error);",
+        "const { error: renamed } = await Result.tryPromise(load);",
+        "const direct = renamed instanceof NotFoundError;",
+      ].join("\n"),
+    ),
+  ).toEqual([4, 6, 8]);
+});
+
+test("accepts a mapper passed through an options binding", async () => {
+  expect(
+    await lint(
+      [
+        "const options = { try: load, catch: toLoadError };",
+        "const mapped = await Result.tryPromise(options);",
+        "const loadFailed = mapped.error instanceof LoadError;",
+        "const { error } = mapped;",
+        "const destructured = LoadError.is(error);",
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});
+
+test("still rejects an options binding without a mapper", async () => {
+  expect(
+    await lint(
+      [
+        "const options = { try: load };",
+        "const read = await Result.tryPromise(options);",
+        "const missing = read.error instanceof NotFoundError;",
+      ].join("\n"),
+    ),
+  ).toEqual([4]);
+});

@@ -427,12 +427,20 @@ export type OnlineMaintenanceTerminal =
   | { type: "failed-step"; step: string; cause: unknown };
 
 /**
- * The drain's process exit code for a maintenance outcome: only a failed step
- * fails the run; a deferral is retried by the next drain.
+ * The maintenance run's process exit codes. A deferral is not a success: the
+ * run changed nothing, and it is safe to dispatch again, so it exits with the
+ * conventional temporary-failure code rather than 0.
  */
+export const ONLINE_MAINTENANCE_EXIT_CODE = {
+  done: 0,
+  "failed-step": 1,
+  "deferred-busy": 75,
+} as const satisfies Record<OnlineMaintenanceTerminal["type"], number>;
+
 export const onlineMaintenanceExitCode = (
   terminal: OnlineMaintenanceTerminal,
-): 0 | 1 => (terminal.type === "failed-step" ? 1 : 0);
+): (typeof ONLINE_MAINTENANCE_EXIT_CODE)[OnlineMaintenanceTerminal["type"]] =>
+  ONLINE_MAINTENANCE_EXIT_CODE[terminal.type];
 
 const deferredBusy = (step: string): OnlineMaintenanceTerminal => ({
   type: "deferred-busy",

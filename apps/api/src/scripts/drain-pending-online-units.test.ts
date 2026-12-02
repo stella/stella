@@ -88,15 +88,23 @@ test.each([
   },
 );
 
-test("the drain exits 0 for a deferral and 1 only for a failed step", () => {
+test("the maintenance run exits 0 when done, 75 when deferred and 1 when a step failed", () => {
+  expect(onlineMaintenanceExitCode({ type: "done", step: "receipt" })).toBe(0);
   expect(
     onlineMaintenanceExitCode({
       type: "deferred-busy",
       step: "baseline",
       reason: "writer-window-expired",
     }),
-  ).toBe(0);
-  expect(onlineMaintenanceExitCode({ type: "done", step: "receipt" })).toBe(0);
+  ).toBe(75);
+  expect(
+    onlineMaintenanceExitCode({
+      type: "deferred-busy",
+      step: "baseline",
+      reason: "lane-busy",
+      retryAfterMs: 60_000,
+    }),
+  ).toBe(75);
   expect(
     onlineMaintenanceExitCode({
       type: "failed-step",
@@ -104,4 +112,24 @@ test("the drain exits 0 for a deferral and 1 only for a failed step", () => {
       cause: new Error("canceling statement due to user request"),
     }),
   ).toBe(1);
+});
+
+test("the help says a deferred run changed nothing and may be dispatched again", () => {
+  const child = Bun.spawnSync({
+    cmd: [
+      process.execPath,
+      "--no-env-file",
+      fileURLToPath(new URL("drain-pending-online-units.ts", import.meta.url)),
+      "--help",
+    ],
+    env: {},
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const help = new TextDecoder().decode(child.stdout);
+  expect(child.exitCode).toBe(0);
+  expect(help).toContain(
+    "75  deferred: the run changed nothing; it is safe to dispatch again",
+  );
+  expect(help).toContain("1   a step failed");
 });

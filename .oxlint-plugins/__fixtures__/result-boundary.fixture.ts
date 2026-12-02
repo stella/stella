@@ -233,6 +233,18 @@ const _testsWrappedRejection = async (input: string) => {
   return read;
 };
 
+// An alias of the error, or the error destructured from the result, is the
+// same wrapper.
+const _testsAliasedWrappedRejection = async (input: string) => {
+  const read = await Result.tryPromise(async () => await loadInput(input));
+  const failure = read.error;
+  // oxlint-disable-next-line result-boundary/no-wrapped-rejection-type-test -- fixture: a type test on an alias of the wrapper
+  const aliased = failure instanceof SomeTaggedError;
+  const { error } = read;
+  // oxlint-disable-next-line result-boundary/no-wrapped-rejection-type-test -- fixture: a type test on the destructured wrapper
+  return aliased || error instanceof SomeTaggedError;
+};
+
 // --- no-wrapped-rejection-type-test: accepted ---
 
 // The wrapper itself, and a mapped try whose error is what the mapper returned.
@@ -248,9 +260,22 @@ const _testsWrapperOrMappedError = async (input: string) => {
   return wrapped || (Result.isError(mapped) && mapped.error instanceof SomeTaggedError);
 };
 
+// A mapper passed through an options binding maps the failure too.
+const _testsOptionsMappedError = async (input: string) => {
+  const options = {
+    try: async () => await loadInput(input),
+    catch: (failure: unknown) => failure,
+  };
+  const mapped = await Result.tryPromise(options);
+  // expect-clean: result-boundary/no-wrapped-rejection-type-test
+  return Result.isError(mapped) && mapped.error instanceof SomeTaggedError;
+};
+
 export const __resultBoundaryFixture = {
   _testsWrappedRejection,
   _testsWrapperOrMappedError,
+  _testsAliasedWrappedRejection,
+  _testsOptionsMappedError,
   _rejectsResultError,
   _rejectsMappedError,
   _throwsNewTaggedError,

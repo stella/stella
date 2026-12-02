@@ -620,7 +620,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
           step: "baseline",
           reason: "writer-window-expired",
         });
-        expect(onlineMaintenanceExitCode(outcome)).toBe(0);
+        expect(onlineMaintenanceExitCode(outcome)).toBe(75);
         expect(await run()).toMatchObject({ type: "done" });
       });
     });
