@@ -7,7 +7,10 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  CANNOT_COMPARE,
   capabilityInputProperties,
+  ECHO_ANNOTATION_KEYWORDS,
+  ECHO_COMPARED_KEYWORDS,
   echoedSubtreeGaps,
   inspectCapabilityInputs,
   inspectSchema,
@@ -710,18 +713,264 @@ describe("echoed inputs", () => {
     ]);
   });
 
-  describe("what stands beside a combinator", () => {
-    const sent = (echoed: unknown, taken: unknown) =>
-      echoedSubtreeGaps({
-        senders: [
-          { name: "make_thing", outputSchema: closed({ value: echoed }) },
-        ],
-        receivers: [
-          { name: "save_thing", inputSchema: closed({ value: taken }) },
-        ],
-        echoes: { "make_thing.value": { tool: "save_thing", at: "value" } },
-      });
+  /** What `echoed` sent as the `value` input, which is `taken`, is refused for. */
+  const sent = (
+    echoed: unknown,
+    taken: unknown,
+    {
+      defs = {},
+      looserThanInput,
+    }: { defs?: Record<string, unknown>; looserThanInput?: string[] } = {},
+  ) =>
+    echoedSubtreeGaps({
+      senders: [
+        { name: "make_thing", outputSchema: closed({ value: echoed }) },
+      ],
+      receivers: [
+        {
+          name: "save_thing",
+          inputSchema: { ...closed({ value: taken }), $defs: defs },
+        },
+      ],
+      echoes: {
+        "make_thing.value": {
+          tool: "save_thing",
+          at: "value",
+          looserThanInput,
+        },
+      },
+    });
+  const list = (items: unknown) => ({ type: "array", items });
+  /** A schema of `base` with one more keyword, spelled out of reach of lint. */
+  const withKeyword = (base: object, keyword: string, value: unknown) => ({
+    ...base,
+    ...Object.fromEntries([[keyword, value]]),
+  });
 
+  describe("what the comparison does not decide", () => {
+    test("keywords beside a reference hold with what it points at", () => {
+      const defs = { value: text };
+      expect(
+        sent(
+          { const: "wrong" },
+          { $ref: "#/$defs/value", enum: ["right"] },
+          { defs },
+        ),
+      ).toEqual(['make_thing.value (the input does not take "wrong")']);
+      expect(
+        sent(
+          { const: "right" },
+          { $ref: "#/$defs/value", enum: ["right"], description: "one" },
+          { defs },
+        ),
+      ).toEqual([]);
+      expect(
+        sent(text, { $ref: "#/$defs/value", minLength: 1 }, { defs }),
+      ).toEqual(["make_thing.value (cannot compare minLength on the input)"]);
+    });
+
+    test("a tuple on the input is not taken to fit", () => {
+      expect(
+        sent(list(text), {
+          type: "array",
+          prefixItems: [number],
+          items: false,
+        }),
+      ).toEqual([
+        "make_thing.value (cannot compare prefixItems on the input)",
+        "make_thing.value (the input takes no items)",
+      ]);
+      expect(
+        sent({ type: "array", prefixItems: [text], items: false }, list(text)),
+      ).toEqual(["make_thing.value (cannot compare prefixItems on the echo)"]);
+    });
+
+    test("a bound, a pattern or a format on either side is not taken to fit", () => {
+      for (const [keyword, value] of [
+        ["minLength", 1],
+        ["maxLength", 5],
+        ["pattern", "^a"],
+        ["format", "date"],
+      ] as const) {
+        const bounded = withKeyword(text, keyword, value);
+        expect(sent(text, bounded)).toEqual([
+          `make_thing.value (cannot compare ${keyword} on the input)`,
+        ]);
+        // Stated alike on both sides, it is still not decided.
+        expect(sent(bounded, bounded)).toEqual([
+          `make_thing.value (cannot compare ${keyword} on the echo)`,
+          `make_thing.value (cannot compare ${keyword} on the input)`,
+        ]);
+      }
+      expect(sent(number, { type: "number", minimum: 0 })).toEqual([
+        "make_thing.value (cannot compare minimum on the input)",
+      ]);
+      // Inside an alternative, the answer keeps its own place.
+      expect(
+        sent(closed({ id: text }, ["id"]), {
+          anyOf: [closed({ id: { type: "string", format: "uuid" } }, ["id"])],
+        }),
+      ).toEqual(["make_thing.value.id (cannot compare format on the input)"]);
+    });
+
+    test("an undecided place passes only where it is listed", () => {
+      const bounded = { type: "string", minLength: 1 };
+      expect(sent(text, bounded, { looserThanInput: ["."] })).toEqual([]);
+      expect(sent(text, text, { looserThanInput: ["."] })).toEqual([
+        "make_thing.value (listed as looser than the input without need)",
+      ]);
+    });
+
+    test("a combination of decided keywords that is not settled is not taken to fit", () => {
+      const pair = closed({ key: text });
+      expect(
+        sent({ const: { key: "a" } }, { ...pair, enum: [{ key: "a" }] }),
+      ).toEqual([
+        "make_thing.value (cannot compare named values with additionalProperties, properties, required on the input)",
+      ]);
+      expect(sent({ const: { key: "a" } }, pair)).toEqual([
+        "make_thing.value (cannot compare named values on the echo)",
+      ]);
+      // An object that does not refuse other keys may hold any.
+      expect(sent(object({ key: text }), pair)).toEqual([
+        "make_thing.value (the echo may hold keys the input refuses)",
+      ]);
+      expect(
+        sent(object({ key: text }), {
+          type: "object",
+          additionalProperties: text,
+        }),
+      ).toEqual(["make_thing.value (the echo may hold keys of any value)"]);
+    });
+
+    /** Every keyword of the 2020-12 vocabularies. */
+    const DRAFT_2020_12_KEYWORDS = [
+      // Core
+      "$schema",
+      "$vocabulary",
+      "$id",
+      "$anchor",
+      "$dynamicAnchor",
+      "$ref",
+      "$dynamicRef",
+      "$defs",
+      "$comment",
+      // Applicator
+      "allOf",
+      "anyOf",
+      "oneOf",
+      "not",
+      "if",
+      ["th", "en"].join(""),
+      "else",
+      "dependentSchemas",
+      "prefixItems",
+      "items",
+      "contains",
+      "properties",
+      "patternProperties",
+      "additionalProperties",
+      "propertyNames",
+      // Unevaluated
+      "unevaluatedItems",
+      "unevaluatedProperties",
+      // Validation
+      "type",
+      "enum",
+      "const",
+      "multipleOf",
+      "maximum",
+      "exclusiveMaximum",
+      "minimum",
+      "exclusiveMinimum",
+      "maxLength",
+      "minLength",
+      "pattern",
+      "maxItems",
+      "minItems",
+      "uniqueItems",
+      "maxContains",
+      "minContains",
+      "maxProperties",
+      "minProperties",
+      "required",
+      "dependentRequired",
+      // Format
+      "format",
+      // Content
+      "contentEncoding",
+      "contentMediaType",
+      "contentSchema",
+      // Meta-data
+      "title",
+      "description",
+      "default",
+      "deprecated",
+      "readOnly",
+      "writeOnly",
+      "examples",
+    ];
+
+    /** For each decided keyword, an echo the input refuses because of it. */
+    const REFUSED_BY: Record<string, () => string[]> = {
+      $ref: () =>
+        sent(number, { $ref: "#/$defs/value" }, { defs: { value: text } }),
+      additionalProperties: () => sent(closed({ key: text }), closed({})),
+      allOf: () => sent({ const: "a" }, { allOf: [text, { enum: ["b"] }] }),
+      anyOf: () => sent(number, { anyOf: [text] }),
+      const: () => sent({ const: "a" }, { const: "b" }),
+      enum: () => sent({ enum: ["a", "b"] }, { enum: ["a"] }),
+      items: () => sent(list(number), list(text)),
+      oneOf: () => sent(text, { oneOf: [text, text] }),
+      properties: () => sent(closed({ key: number }), closed({ key: text })),
+      required: () =>
+        sent(closed({ key: text }), closed({ key: text }, ["key"])),
+      type: () => sent(number, text),
+    };
+
+    test("every keyword is decided, says nothing, or is answered with cannot compare", () => {
+      expect(Object.keys(REFUSED_BY).toSorted()).toEqual([
+        ...ECHO_COMPARED_KEYWORDS,
+      ]);
+      const sorted = (keywords: readonly string[]) =>
+        keywords.filter((keyword) => DRAFT_2020_12_KEYWORDS.includes(keyword));
+      expect(sorted(ECHO_COMPARED_KEYWORDS)).toEqual([
+        ...ECHO_COMPARED_KEYWORDS,
+      ]);
+      expect(sorted(ECHO_ANNOTATION_KEYWORDS)).toEqual([
+        ...ECHO_ANNOTATION_KEYWORDS,
+      ]);
+
+      // One that is not a keyword at all is answered like any other.
+      for (const keyword of [...DRAFT_2020_12_KEYWORDS, "x-anything"]) {
+        const stated = withKeyword(text, keyword, true);
+        if (ECHO_COMPARED_KEYWORDS.includes(keyword)) {
+          const found = REFUSED_BY[keyword]?.() ?? [];
+          expect(found, keyword).not.toEqual([]);
+          expect(
+            found.filter((gap) => gap.includes(CANNOT_COMPARE)),
+            keyword,
+          ).toEqual([]);
+        } else if (ECHO_ANNOTATION_KEYWORDS.includes(keyword)) {
+          expect(sent(text, stated), keyword).toEqual([]);
+          expect(sent(stated, text), keyword).toEqual([]);
+        } else {
+          expect(sent(text, stated), keyword).toEqual([
+            `make_thing.value (${CANNOT_COMPARE} ${keyword} on the input)`,
+          ]);
+          expect(sent(stated, text), keyword).toEqual([
+            `make_thing.value (${CANNOT_COMPARE} ${keyword} on the echo)`,
+          ]);
+          // Beside nothing else, it still is not an input that takes anything.
+          expect(sent(text, withKeyword({}, keyword, true)), keyword).toEqual([
+            `make_thing.value (${CANNOT_COMPARE} ${keyword} on the input)`,
+          ]);
+        }
+      }
+    });
+  });
+
+  describe("what stands beside a combinator", () => {
     test("the input's own keywords hold beside its allOf and anyOf", () => {
       const wrong = { type: "string", const: "wrong" };
       expect(
@@ -773,17 +1022,12 @@ describe("echoed inputs", () => {
       expect(sent(file, { oneOf: [file, file] })).toEqual([
         "make_thing.value (more than one alternative of the input takes it)",
       ]);
-      // A short string meets both alternatives, and nothing here says the
-      // echo is never one.
+      // Any string meets the first alternative, and nothing here says the
+      // echo is never the one string the second takes as well.
       expect(
-        sent(
-          { type: "string", minLength: 3 },
-          {
-            oneOf: [text, { type: "string", maxLength: 5, enum: ["abc"] }],
-          },
-        ),
+        sent(text, { oneOf: [text, { type: "string", enum: ["abc"] }] }),
       ).toEqual([
-        "make_thing.value (cannot tell that only one alternative of the input takes it)",
+        "make_thing.value (cannot compare which one alternative of the input takes it)",
       ]);
       expect(sent(number, { oneOf: [file, link] })).toEqual([
         "make_thing.value (no alternative of the input takes it; the closest refuses make_thing.value (echoed as number; the input takes object))",

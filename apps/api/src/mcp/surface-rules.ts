@@ -747,11 +747,15 @@ export type EchoedSubtree = {
   /**
    * Places inside the echo, relative to it, that the output states more
    * loosely than the input takes them: any string where the input names its
-   * values. The value served there is still one the input takes; the schema
-   * does not say so yet.
+   * values, or a place the comparison cannot answer for. The value served
+   * there is still one the input takes; the schema does not say so yet.
+   * `.` is the echo itself.
    */
   looserThanInput?: readonly string[] | undefined;
 };
+
+/** How `looserThanInput` names the echoed subtree itself. */
+const ECHO_ITSELF = ".";
 
 type SchemaNode = Record<string, unknown>;
 
@@ -767,20 +771,104 @@ type Assignment = {
 
 const COMPARISON_STEPS = 20_000;
 
-/** A schema with its references followed, or nothing where one dangles. */
+/**
+ * The keywords the comparison decides in full. Every other keyword either
+ * says nothing about which values parse, and is listed below, or is one the
+ * comparison cannot answer for, and is reported wherever it stands.
+ */
+export const ECHO_COMPARED_KEYWORDS: readonly string[] = [
+  "$ref",
+  "additionalProperties",
+  "allOf",
+  "anyOf",
+  "const",
+  "enum",
+  "items",
+  "oneOf",
+  "properties",
+  "required",
+  "type",
+];
+
+/** Keywords that refuse no value: names, notes and where definitions live. */
+export const ECHO_ANNOTATION_KEYWORDS: readonly string[] = [
+  "$comment",
+  "$defs",
+  "$schema",
+  "$vocabulary",
+  "default",
+  "deprecated",
+  "description",
+  "examples",
+  "readOnly",
+  "title",
+  "writeOnly",
+];
+
+const DECIDED_KEYWORDS: ReadonlySet<string> = new Set([
+  ...ECHO_COMPARED_KEYWORDS,
+  ...ECHO_ANNOTATION_KEYWORDS,
+]);
+
+const ANNOTATION_KEYWORDS: ReadonlySet<string> = new Set(
+  ECHO_ANNOTATION_KEYWORDS,
+);
+
+/** How an answer starts where the comparison could not decide. */
+export const CANNOT_COMPARE = "cannot compare";
+
+/** The keywords of a schema the comparison has no answer for. */
+const undecidedKeywords = (schema: SchemaNode): string[] =>
+  Object.keys(schema)
+    .filter((keyword) => !DECIDED_KEYWORDS.has(keyword))
+    .toSorted();
+
+/** What a reference with keywords beside it stands for, once per schema. */
+const referenced = new WeakMap<object, SchemaNode>();
+
+/**
+ * A schema with its reference followed, or nothing where one dangles. What
+ * stands beside a reference holds together with what it points at, so the
+ * two come back as the members of one `allOf`.
+ */
 const followed = (
   schema: unknown,
   documents: readonly unknown[],
+  hops = REFERENCE_HOPS,
 ): SchemaNode | undefined => {
-  let node = schema;
-  for (let hops = 0; hops < REFERENCE_HOPS && isRecord(node); hops += 1) {
-    const reference: unknown = node["$ref"];
-    if (typeof reference !== "string") {
-      return node;
-    }
-    node = resolveReference(reference, documents);
+  if (!isRecord(schema) || hops < 0) {
+    return undefined;
   }
-  return undefined;
+  const reference: unknown = schema["$ref"];
+  if (reference === undefined) {
+    return schema;
+  }
+  const known = referenced.get(schema);
+  if (known !== undefined) {
+    return known;
+  }
+  const target: unknown =
+    typeof reference === "string"
+      ? resolveReference(reference, documents)
+      : undefined;
+  if (!isRecord(target)) {
+    return undefined;
+  }
+  const beside = Object.fromEntries(
+    Object.entries(schema).filter(
+      ([keyword]) => keyword !== "$ref" && !ANNOTATION_KEYWORDS.has(keyword),
+    ),
+  );
+  // A bare reference is its target, itself followed; one with keywords
+  // beside it leaves the target to be followed where it is compared.
+  const both =
+    Object.keys(beside).length === 0
+      ? followed(target, documents, hops - 1)
+      : { allOf: [target, beside] };
+  if (both !== undefined) {
+    referenced.set(schema, both);
+  }
+  return both;
 };
 
 const alternativesOf = (schema: SchemaNode): readonly unknown[] => [
@@ -793,12 +881,18 @@ const requiredOf = (schema: SchemaNode): readonly unknown[] =>
 
 /** The values a schema names outright, when it names them. */
 const namedValues = (schema: SchemaNode): readonly unknown[] | undefined => {
-  if ("const" in schema) {
-    return [schema["const"]];
-  }
-  return Array.isArray(schema["enum"])
+  const listed = Array.isArray(schema["enum"])
     ? (schema["enum"] as readonly unknown[])
     : undefined;
+  if (!("const" in schema)) {
+    return listed;
+  }
+  // Both keywords hold, so the one value is named only if the list has it.
+  const only = JSON.stringify(schema["const"]);
+  return listed === undefined ||
+    listed.some((value) => JSON.stringify(value) === only)
+    ? [schema["const"]]
+    : [];
 };
 
 const jsonTypeOf = (value: unknown): string => {
@@ -832,12 +926,9 @@ const takesType = (accepted: readonly string[], type: string): boolean =>
   accepted.includes(type) ||
   (type === "integer" && accepted.includes("number"));
 
+/** Whether a schema states none of the keywords the comparison decides. */
 const saysNothing = (schema: SchemaNode): boolean =>
-  admittedTypes(schema).length === 0 &&
-  alternativesOf(schema).length === 0 &&
-  listAt(schema, "allOf").length === 0 &&
-  !("required" in schema) &&
-  !("additionalProperties" in schema);
+  !ECHO_COMPARED_KEYWORDS.some((keyword) => keyword in schema);
 
 const withoutCombinators = (schema: SchemaNode): SchemaNode =>
   Object.fromEntries(
@@ -914,7 +1005,13 @@ const apart = (echo: SchemaNode, other: SchemaNode | undefined): boolean => {
  * parses: the type at every place, the values a place names, the keys an
  * object requires and the keys it refuses, an array's items, and every
  * alternative of a union on the echo's side against some alternative on the
- * input's. Lengths, patterns and formats are not compared.
+ * input's.
+ *
+ * Only the keywords of `ECHO_COMPARED_KEYWORDS` are decided. Any other
+ * keyword that can refuse a value, on either side, is answered with
+ * `cannot compare` at the place it stands, and so is a combination of the
+ * decided ones this does not settle: nothing is taken to fit because it was
+ * not looked at.
  *
  * `place.mayOmit` is true where the input may leave the place out: a `null` there
  * is read as the omission, as every tool input reads it.
@@ -925,7 +1022,7 @@ const refusals = (
   place: { at: string; mayOmit: boolean },
   assignment: Assignment,
 ): string[] => {
-  const { at, mayOmit } = place;
+  const { at } = place;
   const echo = followed(echoSchema, assignment.echoDocuments);
   const input = followed(inputSchema, assignment.inputDocuments);
   if (input === undefined) {
@@ -945,10 +1042,30 @@ const refusals = (
   if (assignment.steps.left < 0) {
     return [`${at} (too deep to compare)`];
   }
+  const unanswered = (side: string, schema: SchemaNode): string[] =>
+    undecidedKeywords(schema).map(
+      (keyword) => `${at} (${CANNOT_COMPARE} ${keyword} on the ${side})`,
+    );
+  // An input that states nothing decided takes whatever the echo holds,
+  // unless it states something this cannot answer for.
   if (saysNothing(input)) {
-    return [];
+    return unanswered("input", input);
   }
+  return [
+    ...unanswered("input", input),
+    ...unanswered("echo", echo),
+    ...decidedRefusals(echo, input, place, assignment),
+  ];
+};
 
+/** What the decided keywords of one pair of schemas refuse. */
+const decidedRefusals = (
+  echo: SchemaNode,
+  input: SchemaNode,
+  place: { at: string; mayOmit: boolean },
+  assignment: Assignment,
+): string[] => {
+  const { at, mayOmit } = place;
   // Everything the echo may be has to be taken. What stands beside its
   // alternatives, and every member of its `allOf`, holds for each of them.
   const echoMembers = listAt(echo, "allOf");
@@ -996,9 +1113,14 @@ const refusals = (
       const [closest = []] = perAlternative.toSorted(
         (left, right) => left.length - right.length,
       );
-      return [
-        `${at} (no alternative of the input takes it; the closest refuses ${closest.join(", ")})`,
-      ];
+      // Where the closest alternative refuses nothing and only cannot be
+      // compared, each answer keeps its own place: listing one as looser
+      // than the input then excuses that place and not the whole union.
+      return closest.every((gap) => gap.includes(` (${CANNOT_COMPARE} `))
+        ? closest
+        : [
+            `${at} (no alternative of the input takes it; the closest refuses ${closest.join(", ")})`,
+          ];
     };
     const perAny = anyOf.map(against);
     const perOne = oneOf.map(against);
@@ -1019,7 +1141,7 @@ const refusals = (
       )
         ? []
         : [
-            `${at} (cannot tell that only one alternative of the input takes it)`,
+            `${at} (${CANNOT_COMPARE} which one alternative of the input takes it)`,
           ];
     };
     return [
@@ -1032,48 +1154,85 @@ const refusals = (
     ];
   }
 
+  // From here neither side has a combinator or a reference, and the echo
+  // is of one type: what is left is `type`, `const` and `enum`, and by that
+  // type `items`, or `properties`, `required` and `additionalProperties`.
   const inputTypes = admittedTypes(input);
+  const taken =
+    inputTypes.length === 0 ? "what it states" : inputTypes.join(" or ");
   if (echoType === undefined) {
-    return [
-      `${at} (echoed as any value; the input takes ${inputTypes.join(" or ")})`,
-    ];
+    return [`${at} (echoed as any value; the input takes ${taken})`];
   }
-  if (!takesType(inputTypes, echoType)) {
-    return [
-      `${at} (echoed as ${echoType}; the input takes ${inputTypes.join(" or ")})`,
-    ];
+  if (inputTypes.length > 0 && !takesType(inputTypes, echoType)) {
+    return [`${at} (echoed as ${echoType}; the input takes ${taken})`];
   }
   const allowed = namedValues(input);
+  const sent = namedValues(echo);
+  const structured = echoType === "array" || echoType === "object";
   if (allowed !== undefined) {
-    const sent = namedValues(echo);
     if (sent === undefined) {
       return [`${at} (echoed as any ${echoType}; the input names its values)`];
     }
     const known = new Set(allowed.map((value) => JSON.stringify(value)));
-    return sent
+    const unnamed = sent
       .filter((value) => !known.has(JSON.stringify(value)))
       .map(
         (value) => `${at} (the input does not take ${JSON.stringify(value)})`,
       );
+    // A named array or object is also held to the input's other keywords,
+    // which would mean checking the value itself against them.
+    const further = STRUCTURE_KEYWORDS.filter((keyword) => keyword in input);
+    return structured && further.length > 0
+      ? [
+          ...unnamed,
+          `${at} (${CANNOT_COMPARE} named values with ${further.join(", ")} on the input)`,
+        ]
+      : unnamed;
+  }
+  if (sent !== undefined && structured) {
+    return STRUCTURE_KEYWORDS.some((keyword) => keyword in input)
+      ? [`${at} (${CANNOT_COMPARE} named values on the echo)`]
+      : [];
   }
   if (echoType === "array") {
-    if (!isRecord(input["items"])) {
-      return [];
-    }
-    const items = [
-      ...(isRecord(echo["items"]) ? [echo["items"]] : []),
-      ...listAt(echo, "prefixItems"),
-    ];
-    return items.length === 0
-      ? [`${at} (echoed as an array of anything)`]
-      : items.flatMap((item) =>
-          refusals(item, input["items"], { at, mayOmit: false }, assignment),
-        );
+    return itemRefusals(echo, input, at, assignment);
   }
-  if (echoType !== "object") {
+  if (echoType === "object") {
+    return objectRefusals(echo, input, at, assignment);
+  }
+  // A string, number, boolean or null: no other decided keyword applies.
+  return [];
+};
+
+/** The decided keywords that hold an array or an object to a shape. */
+const STRUCTURE_KEYWORDS = [
+  "additionalProperties",
+  "items",
+  "properties",
+  "required",
+] as const;
+
+/** What an array's `items` refuse; a tuple's positions are not decided. */
+const itemRefusals = (
+  echo: SchemaNode,
+  input: SchemaNode,
+  at: string,
+  assignment: Assignment,
+): string[] => {
+  const taken: unknown = input["items"];
+  const sent: unknown = echo["items"];
+  if (taken === undefined || taken === true || sent === false) {
     return [];
   }
-  return objectRefusals(echo, input, at, assignment);
+  if (taken === false) {
+    return [`${at} (the input takes no items)`];
+  }
+  if (!isRecord(taken)) {
+    return [`${at} (${CANNOT_COMPARE} items on the input)`];
+  }
+  return isRecord(sent)
+    ? refusals(sent, taken, { at, mayOmit: false }, assignment)
+    : [`${at} (echoed as an array of anything)`];
 };
 
 const objectRefusals = (
@@ -1108,20 +1267,24 @@ const objectRefusals = (
     }
     return rest === false ? [`${inside} (the input takes no ${key})`] : [];
   });
-  // Keys the echo does not name are keys nothing here can compare.
+  // Keys the echo does not name: it holds any unless it refuses them, and
+  // the input then has to take any as well.
   const unnamed: unknown = echo["additionalProperties"];
-  const loose =
-    rest === false &&
-    (unnamed === true ||
-      isRecord(unnamed) ||
-      isRecord(echo["patternProperties"]))
-      ? [`${at} (the echo may hold keys the input refuses)`]
-      : [];
-  const mapped =
-    isRecord(rest) && isRecord(unnamed)
+  const others = (): string[] => {
+    if (unnamed === false || rest === undefined || rest === true) {
+      return [];
+    }
+    if (rest === false) {
+      return [`${at} (the echo may hold keys the input refuses)`];
+    }
+    if (!isRecord(rest)) {
+      return [`${at} (${CANNOT_COMPARE} additionalProperties on the input)`];
+    }
+    return isRecord(unnamed)
       ? refusals(unnamed, rest, { at: `${at}[*]`, mayOmit: true }, assignment)
-      : [];
-  return [...missing, ...perKey, ...loose, ...mapped];
+      : [`${at} (the echo may hold keys of any value)`];
+  };
+  return [...missing, ...perKey, ...others()];
 };
 
 /** The schemas a path of property names reaches, through unions and items. */
@@ -1226,8 +1389,8 @@ export const echoedSubtreeGaps = ({
       ),
     );
     const placeOf = (gap: string): string => gap.slice(0, gap.indexOf(" ("));
-    const looser = (echo.looserThanInput ?? []).map(
-      (place) => `${subtree}.${place}`,
+    const looser = (echo.looserThanInput ?? []).map((place) =>
+      place === ECHO_ITSELF ? subtree : `${subtree}.${place}`,
     );
     const places = new Set(found.map(placeOf));
     return [

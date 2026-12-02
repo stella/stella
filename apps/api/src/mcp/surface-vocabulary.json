@@ -55,60 +55,111 @@
     },
     "echoedInputSubtrees": {
       "configure_template_fields.configure": {
-        "looserThanInput": ["fields.input_type", "fields.source"],
+        "looserThanInput": [
+          "fields.input_type",
+          "fields.source",
+          "template_id"
+        ],
         "reason": "the call that configures the remaining fields, echoed so the caller copies it; the payload states an input control and a source as any string and one flat object",
         "tool": "configure_template_fields"
       },
       "configure_template_fields.fields": {
         "at": "fields",
-        "looserThanInput": ["date_format.style", "input_type", "source"],
+        "looserThanInput": [
+          "date_format",
+          "date_format.style",
+          "input_type",
+          "source",
+          "validation.max_items",
+          "validation.max_length",
+          "validation.pattern"
+        ],
         "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under; the payload states an input control, a date style and a source as any string and one flat object",
         "tool": "configure_template_fields"
       },
       "create_template.configure": {
-        "looserThanInput": ["fields.input_type", "fields.source"],
+        "looserThanInput": [
+          "fields.input_type",
+          "fields.source",
+          "template_id"
+        ],
         "reason": "the call that configures the new template's fields, echoed so the caller copies it; the payload states an input control and a source as any string and one flat object",
         "tool": "configure_template_fields"
       },
       "create_template.fields": {
         "at": "fields",
-        "looserThanInput": ["date_format.style", "input_type", "source"],
+        "looserThanInput": [
+          "date_format",
+          "date_format.style",
+          "input_type",
+          "source",
+          "validation.max_items",
+          "validation.max_length",
+          "validation.pattern"
+        ],
         "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under; the payload states an input control, a date style and a source as any string and one flat object",
         "tool": "configure_template_fields"
       },
       "list_templates.templates.detail.configure": {
-        "looserThanInput": ["fields.input_type", "fields.source"],
+        "looserThanInput": [
+          "fields.input_type",
+          "fields.source",
+          "template_id"
+        ],
         "reason": "the call that configures a described template's fields, echoed so the caller copies it; the payload states an input control and a source as any string and one flat object",
         "tool": "configure_template_fields"
       },
       "list_templates.templates.detail.fields": {
         "at": "fields",
-        "looserThanInput": ["date_format.style", "input_type", "source"],
+        "looserThanInput": [
+          "date_format",
+          "date_format.style",
+          "input_type",
+          "source",
+          "validation.max_items",
+          "validation.max_length",
+          "validation.pattern"
+        ],
         "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under; the payload states an input control, a date style and a source as any string and one flat object",
         "tool": "configure_template_fields"
       },
       "prepare_feedback.approval_token": {
         "at": "approval_token",
-        "reason": "the token submit_feedback takes once the person approved the report",
+        "looserThanInput": ["."],
+        "reason": "the token submit_feedback takes once the person approved the report; the input bounds its length, which the comparison does not decide",
         "tool": "submit_feedback"
       },
       "prepare_feedback.report": {
-        "reason": "the report as submit_feedback takes it, shown to the person first",
+        "looserThanInput": [
+          "context.client_version",
+          "context.error_reference",
+          "context.request_id",
+          "context.route",
+          "evidence",
+          "expected",
+          "steps",
+          "title",
+          "what_happened"
+        ],
+        "reason": "the report as submit_feedback takes it, shown to the person first; the input bounds the length of each text, which the comparison does not decide",
         "tool": "submit_feedback"
       },
       "prepare_file_comparison.next.source": {
         "at": "source",
-        "reason": "the source compare_documents takes for the two staged files",
+        "looserThanInput": ["base_upload_id", "target_upload_id"],
+        "reason": "the source compare_documents takes for the two staged files; the input states a format for each id, which the comparison does not decide",
         "tool": "compare_documents"
       },
       "prepare_file_comparison_from_links.next.source": {
         "at": "source",
-        "reason": "the source compare_documents takes for the two staged files",
+        "looserThanInput": ["base_upload_id", "target_upload_id"],
+        "reason": "the source compare_documents takes for the two staged files; the input states a format for each id, which the comparison does not decide",
         "tool": "compare_documents"
       },
       "read_case_law_decision_blocks.content.provisionAnchors.provision": {
         "at": "provision",
-        "reason": "the provision a decision cites, as preview_cited_provision takes it unchanged",
+        "looserThanInput": ["anchor", "cited_anchor", "document_id"],
+        "reason": "the provision a decision cites, as preview_cited_provision takes it unchanged; both sides bound each text alike, which the comparison does not decide",
         "tool": "preview_cited_provision"
       }
     },
