@@ -479,6 +479,7 @@ export const TAGGED_FAILURE_REASON = {
   RequestBodyTooLargeError: "tagged_failure",
   ResearchPassageRetrievalError: "tagged_failure",
   ResponsePolicyError: "tagged_failure",
+  RestorationPlanError: "tagged_failure",
   ReviewAccountCommandError: "tagged_failure",
   ReviewJourneyError: "tagged_failure",
   ReviewMembershipChangedError: "tagged_failure",
