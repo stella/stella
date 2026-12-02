@@ -9,6 +9,7 @@ import {
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { reparseEcjQuarantine } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import {
@@ -24,6 +25,7 @@ import {
   createJournal,
   journalOwner,
   MaintenanceJournalError,
+  openJournalForRecovery,
   readJournalRecords,
 } from "@/api/scripts/eu-ecj-maintenance/journal-file";
 import {
@@ -239,7 +241,12 @@ describe("EU quarantine resume journal", () => {
         },
         { type: "quarantine-apply-admitted" },
         { type: "quarantine-candidate" },
-        { type: "journal-stop", detail: "line\n/\\\ud800" },
+        {
+          type: "intent",
+          variant: { celex, language: "EN" },
+          attemptId: Bun.randomUUIDv7(),
+        },
+        { type: "journal-stop", detail: "café\n/\\\ud800" },
       ]);
       const priorText = await Bun.file(priorPath).text();
       await check({
@@ -269,6 +276,18 @@ describe("EU quarantine resume journal", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  };
+
+  const tornFixture = (text: string) => {
+    const bytes = Buffer.from(text);
+    const offset = bytes.lastIndexOf(Buffer.from("\n"), bytes.length - 2) + 1;
+    // Stop after the first byte of a multibyte character in the final frame.
+    const end = bytes.indexOf(Buffer.from("é"), offset) + 1;
+    const segment = bytes.subarray(offset, end);
+    return {
+      torn: bytes.subarray(0, end),
+      evidence: { offset, length: segment.length, sha256: sha256Hex(segment) },
+    };
   };
 
   test.each([
@@ -302,6 +321,12 @@ describe("EU quarantine resume journal", () => {
           text.slice(0, text.lastIndexOf(key) + key.length) + String.raw`"\/`
         );
       },
+      "resume-journal-damaged",
+    ],
+    [
+      "a closed junk payload with no checksum",
+      (text: string) =>
+        `${text.slice(0, text.lastIndexOf(',"payload":'))},"payload":"x"`,
       "resume-journal-damaged",
     ],
   ] as const)(
@@ -340,4 +365,84 @@ describe("EU quarantine resume journal", () => {
       expect(await Bun.file(priorPath).text()).toBe(torn);
     });
   });
+
+  test("recovers an exact torn byte segment without truncating and then permits resume", async () => {
+    await withJournals(async ({ priorPath, priorText }) => {
+      const { torn, evidence } = tornFixture(priorText);
+      await Bun.write(priorPath, torn);
+      await validateQuarantineResume(priorPath, scope);
+      const recovery = await recoverJournal({
+        path: priorPath,
+        maxVariants: 1,
+        signal: new AbortController().signal,
+        readHeld: async () => new Set([`document:${celex}:en`]),
+      });
+      expect(recovery).toMatchObject({
+        type: "journal-recovered",
+        heldAtRecovery: 1,
+      });
+      const recovered = Buffer.from(await Bun.file(priorPath).arrayBuffer());
+      expect(recovered.subarray(0, torn.length).equals(torn)).toBe(true);
+      expect(
+        readJournalRecords(recovered).records.at(-2)?.record,
+      ).toMatchObject({
+        type: "settled",
+        recovered: true,
+        recoveredTornSegment: evidence,
+      });
+      await validateQuarantineResume(priorPath, scope);
+    });
+  });
+
+  test.each([
+    "ordinary record",
+    "missing evidence",
+    "wrong hash",
+    "two tears",
+  ] as const)(
+    "refuses an interior torn frame followed by %s before creating results",
+    async (following) => {
+      await withJournals(
+        async ({ priorPath, priorText, apply, resultsPath }) => {
+          const { torn, evidence } = tornFixture(priorText);
+          await Bun.write(priorPath, torn);
+          const parsed = readJournalRecords(torn);
+          const file = await openJournalForRecovery(priorPath);
+          try {
+            if (following === "two tears") {
+              await file.writeFile(
+                Buffer.concat([
+                  Buffer.from("\n"),
+                  torn.subarray(evidence.offset),
+                ]),
+              );
+            } else {
+              const append = appendJournal(file, parsed.tail);
+              await append({
+                type:
+                  following === "ordinary record"
+                    ? "journal-stop"
+                    : "journal-recovered",
+                ...(following === "wrong hash"
+                  ? {
+                      recoveredTornSegment: {
+                        ...evidence,
+                        sha256: "0".repeat(64),
+                      },
+                    }
+                  : {}),
+              });
+            }
+          } finally {
+            await file.close();
+          }
+          expect(await rejectionOf(apply())).toMatchObject({
+            reason: "resume-journal-damaged",
+            message: expect.stringContaining("Start a new plan and journal."),
+          });
+          expect(await Bun.file(resultsPath).exists()).toBe(false);
+        },
+      );
+    },
+  );
 });

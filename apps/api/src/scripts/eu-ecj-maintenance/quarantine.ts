@@ -496,6 +496,16 @@ const applyCandidate = async ({
   signal.throwIfAborted();
   const reason =
     outcome.type === "pipeline-failed" ? outcome.reason : outcome.type;
+  if (
+    written &&
+    outcome.type === "pipeline-failed" &&
+    reason !== PROCESS_DECISION_RETRY_REASON.CONTENTION
+  ) {
+    return {
+      type: "promoted",
+      postCommitFailure: { step: "process-decision", errorClass: reason },
+    } as const;
+  }
   if (reason === "ConcurrentModificationError") {
     await options.lease.beforeDatabaseMark();
   }
@@ -624,6 +634,7 @@ const applyQuarantine = async (
   const counts = {
     planned,
     promotedThisRun: 0,
+    postCommitFailures: 0,
     alreadyAtTarget: 0,
     planChanged: 0,
     failed: 0,
@@ -655,6 +666,9 @@ const applyQuarantine = async (
     switch (outcome.type) {
       case "promoted":
         counts.promotedThisRun++;
+        if ("postCommitFailure" in outcome) {
+          counts.postCommitFailures++;
+        }
         break;
       case "already-at-target":
         counts.alreadyAtTarget++;
@@ -692,6 +706,7 @@ const applyQuarantine = async (
   }
   return {
     type:
+      counts.postCommitFailures > 0 ||
       counts.planChanged > 0 ||
       counts.failed > 0 ||
       plan.notApplicable.length > 0

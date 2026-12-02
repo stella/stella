@@ -958,3 +958,65 @@ test.each([
     await checkPendingMirrorAccounting(failingReads),
   120_000,
 );
+
+// timeout: Applies the embedded schema and exercises a canonical mirror throw after the row commits.
+test("a confirmed promotion carries the mirror failure and exits nonzero", async () => {
+  const fixture = await createReplayFixture(["en"]);
+  try {
+    const { shared, apply } = fixture;
+    const plan = await fixture.plan();
+    const failMirror = mock(() => {
+      throw new Error("Fixture mirror setup failed");
+    });
+    const throwingMirror: CaseLawCorpusDependencies = {
+      mode: "canonical",
+      get transfer() {
+        failMirror();
+        return corpus.transfer;
+      },
+    };
+    const write: typeof processRecoveredDecision = async (
+      { input, ...options },
+      resolve,
+    ) =>
+      await processRecoveredDecision(
+        {
+          ...options,
+          input: { ...input, sourceRaw: undefined, sourceRawBytes: undefined },
+          corpus: throwingMirror,
+        },
+        resolve,
+      );
+    const report = await apply(plan, { recoverDecision: write });
+    expect(failMirror).toHaveBeenCalledTimes(1);
+    expect(report).toMatchObject({
+      type: "quarantine-incomplete",
+      planned: 1,
+      promotedThisRun: 1,
+      alreadyAtTarget: 0,
+      planChanged: 0,
+      failed: 0,
+      postCommitFailures: 1,
+      pendingMirrors: 1,
+      pendingMirrorsUnknown: 0,
+      remaining: 0,
+    });
+    expect(maintenanceExitCode(report.type)).toBe(1);
+    expect(shared.journal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "settled",
+        outcome: { type: "written" },
+      }),
+    );
+    expect(shared.journal).toHaveBeenCalledWith({
+      type: "quarantine-candidate",
+      identity: `${celex}:en`,
+      outcome: {
+        type: "promoted",
+        postCommitFailure: { step: "process-decision", errorClass: "Error" },
+      },
+    });
+  } finally {
+    await fixture.client.close();
+  }
+}, 120_000);

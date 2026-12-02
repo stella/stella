@@ -309,6 +309,11 @@ const quarantineResumeScope = v.object({
   planDigest: v.string(),
   owner: journalOwnerSchema,
 });
+const tornSegmentSchema = v.strictObject({
+  offset: v.number(),
+  length: v.number(),
+  sha256: v.string(),
+});
 
 const readQuarantineResume = async (path: string) => {
   try {
@@ -319,7 +324,7 @@ const readQuarantineResume = async (path: string) => {
           message: "Expected a bounded maintenance results file",
         });
       }
-      return readJournalRecords(await file.readFile("utf-8"));
+      return readJournalRecords(await file.readFile());
     } finally {
       await file.close();
     }
@@ -340,14 +345,43 @@ export const validateQuarantineResume = async (
   path: string,
   scope: { celex: string; planDigest: string },
 ): Promise<void> => {
-  const { records, damage, tornTailLine } = await readQuarantineResume(path);
-  const invalid = damage.find(
-    ({ type, line }) => type !== "damaged-record" || line !== tornTailLine,
+  const { records, damage, tornTailLine, tornSegments } =
+    await readQuarantineResume(path);
+  const recordsByLine = new Map(
+    records.map(({ line, record }) => [line, record]),
   );
+  const invalid = damage.find(({ type, line }) => {
+    if (type !== "damaged-record") {
+      return true;
+    }
+    if (line === tornTailLine) {
+      return false;
+    }
+    const segment = tornSegments.get(line);
+    const next = recordsByLine.get(line + 1);
+    if (
+      segment === undefined ||
+      next === undefined ||
+      (next.type !== "journal-recovered" &&
+        !(next.type === "settled" && next["recovered"] === true))
+    ) {
+      return true;
+    }
+    const acknowledgement = v.safeParse(
+      tornSegmentSchema,
+      next["recoveredTornSegment"],
+    );
+    return (
+      !acknowledgement.success ||
+      acknowledgement.output.offset !== segment.offset ||
+      acknowledgement.output.length !== segment.length ||
+      acknowledgement.output.sha256 !== segment.sha256
+    );
+  });
   if (invalid !== undefined) {
     throw new MaintenanceJournalError({
       reason: "resume-journal-damaged",
-      message: `Quarantine resume journal has ${invalid.type} at line ${invalid.line}`,
+      message: `Quarantine resume journal has ${invalid.type} at line ${invalid.line}. Start a new plan and journal.`,
     });
   }
   const header = v.safeParse(quarantineResumeScope, records[0]?.record);
@@ -391,9 +425,8 @@ export const recoverJournal = async ({
         message: "Expected a bounded maintenance results file",
       });
     }
-    const { records, damage, tail } = readJournalRecords(
-      await file.readFile("utf-8"),
-    );
+    const { records, damage, tail, tornTailLine, tornSegments } =
+      readJournalRecords(await file.readFile());
     const first = records.at(0);
     if (
       first?.sequence === 1 &&
@@ -488,10 +521,19 @@ export const recoverJournal = async ({
     }
     signal.throwIfAborted();
     const append = appendJournal(file, tail);
+    let tornAtEnd =
+      tornTailLine === undefined ? undefined : tornSegments.get(tornTailLine);
+    const appendRecovery = async (record: Record<string, unknown>) => {
+      await append({
+        ...record,
+        ...(tornAtEnd === undefined ? {} : { recoveredTornSegment: tornAtEnd }),
+      });
+      tornAtEnd = undefined;
+    };
     for (const { variant, attemptId } of pending.values()) {
       signal.throwIfAborted();
       const outcome = await settleRecovery(variant, readHeld);
-      await append({
+      await appendRecovery({
         type: "settled",
         variant,
         attemptId,
@@ -511,7 +553,7 @@ export const recoverJournal = async ({
       damage: damageByLine,
       requests: 0,
     };
-    await append(summary);
+    await appendRecovery(summary);
     return summary;
   } finally {
     await file.close();

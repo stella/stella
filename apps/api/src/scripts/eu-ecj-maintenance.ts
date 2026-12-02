@@ -87,6 +87,7 @@ Tip commands require --max-variants <1..500> --max-requests <2..3600>
     Already-at-target means readable with the same content hash. Only writes
     settled in this run count toward promotedThisRun.
     promotedThisRun + alreadyAtTarget + planChanged + failed = planned.
+    postCommitFailures counts confirmed promotions with a later pipeline failure.
     remaining is a separate final count of all quarantined versions of the
     document. It can include failed and unplanned versions.
     Plans list thrown reparses under notApplicable. Those rows are skipped.
@@ -97,7 +98,9 @@ Tip commands require --max-variants <1..500> --max-requests <2..3600>
 Date windows are inclusive, within one UTC calendar month, and exclude today.
 The apply command rechecks both the publisher proof and held identities.
 After an interrupted apply, confirm the writer has stopped, then recover the
-same results file before a new apply. Keep journals on persistent local disk.
+same results file before a new apply. Recovery appends evidence for a torn
+final frame. Quarantine resume accepts a torn tail or a torn frame immediately
+followed by matching recovery evidence. Keep journals on persistent local disk.
 Use a disk that survives the run. Network and temporary filesystems are unsuitable.
 The file lock is advisory among this tool's own processes.
 Recovery appends held-state evidence using read-only database access.
