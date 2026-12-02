@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 
 import { useMatches } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -105,47 +106,69 @@ function renderBreadcrumb({
   /** The next crumb is a view this route's search opened. */
   beforeSearchView: boolean;
 }) {
-  if (decision.type === "label") {
-    return (
-      <BreadcrumbLink activeWithoutSearch={beforeSearchView} to={decision.to}>
-        {translatedLabel}
-      </BreadcrumbLink>
-    );
-  }
-  if (decision.type === "search-view") {
-    return <SearchViewBreadcrumb view={decision.view} />;
-  }
-  if (decision.type === "entity") {
-    if (decision.entity === "pdf") {
-      return <PdfBreadcrumb />;
-    }
-    if (decision.entity === "matter" && params["workspaceId"]) {
-      return <WorkspaceBreadcrumb workspaceId={params["workspaceId"]} />;
-    }
-    if (decision.entity === "contact" && params["contactId"]) {
-      return <ContactBreadcrumb contactId={params["contactId"]} />;
-    }
-    if (decision.entity === "chat" && params["threadId"]) {
+  switch (decision.type) {
+    case "label":
       return (
+        <BreadcrumbLink activeWithoutSearch={beforeSearchView} to={decision.to}>
+          {translatedLabel}
+        </BreadcrumbLink>
+      );
+    case "search-view":
+      return <SearchViewBreadcrumb view={decision.view} />;
+    case "entity":
+      return renderEntityBreadcrumb(decision.entity, params);
+    case "knowledge-detail":
+      return renderKnowledgeDetailBreadcrumb(decision.detail);
+    default:
+      decision satisfies never;
+      return panic("Unhandled breadcrumb decision");
+  }
+}
+
+function renderEntityBreadcrumb(
+  entity: Extract<DeclaredBreadcrumb, { type: "entity" }>["entity"],
+  params: Record<string, string | undefined>,
+) {
+  switch (entity) {
+    case "pdf":
+      return <PdfBreadcrumb />;
+    case "matter":
+      return params["workspaceId"] ? (
+        <WorkspaceBreadcrumb workspaceId={params["workspaceId"]} />
+      ) : null;
+    case "contact":
+      return params["contactId"] ? (
+        <ContactBreadcrumb contactId={params["contactId"]} />
+      ) : null;
+    case "chat":
+      return params["threadId"] ? (
         <ChatBreadcrumb
           threadId={params["threadId"]}
           workspaceId={params["workspaceId"]}
         />
-      );
-    }
-    return null;
+      ) : null;
+    default:
+      entity satisfies never;
+      return panic("Unhandled entity breadcrumb");
   }
-  if (decision.detail === "clauses") {
-    return <ClausesBreadcrumb />;
+}
+
+function renderKnowledgeDetailBreadcrumb(
+  detail: Extract<DeclaredBreadcrumb, { type: "knowledge-detail" }>["detail"],
+) {
+  switch (detail) {
+    case "clauses":
+      return <ClausesBreadcrumb />;
+    case "playbooks":
+      return <PlaybooksBreadcrumb />;
+    case "skill":
+      return <SkillBreadcrumb />;
+    case "tool":
+      return <ToolBreadcrumb />;
+    case "templates":
+      return <TemplatesBreadcrumb />;
+    default:
+      detail satisfies never;
+      return panic("Unhandled knowledge detail breadcrumb");
   }
-  if (decision.detail === "playbooks") {
-    return <PlaybooksBreadcrumb />;
-  }
-  if (decision.detail === "skill") {
-    return <SkillBreadcrumb />;
-  }
-  if (decision.detail === "tool") {
-    return <ToolBreadcrumb />;
-  }
-  return <TemplatesBreadcrumb />;
 }
