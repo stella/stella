@@ -168,12 +168,22 @@ const firstEndFrom = (text: string, pattern: RegExp, offset: number) => {
   return match === null ? text.length : offset + match.index;
 };
 
-const cleanToken = (token: string): string =>
-  token
-    .replaceAll(/^[`"'([{<*_]+/gu, "")
-    .replaceAll(/[`"')\]}>*_,:;!?]+$/gu, "")
-    .replace(/\.+$/u, "")
-    .replace(/['’]s$/u, "");
+const LEADING_PUNCTUATION = new Set("`\"'([{<*_");
+const TRAILING_PUNCTUATION = new Set("`\"')]}>*_,:;!?.");
+
+// Trimmed by scanning rather than an end-anchored repetition, which
+// backtracks super-linearly on a long run of punctuation.
+const cleanToken = (token: string): string => {
+  let start = 0;
+  let end = token.length;
+  while (start < end && LEADING_PUNCTUATION.has(token.charAt(start))) {
+    start += 1;
+  }
+  while (end > start && TRAILING_PUNCTUATION.has(token.charAt(end - 1))) {
+    end -= 1;
+  }
+  return token.slice(start, end).replace(/['’]s$/u, "");
+};
 
 const isLicenceWord = (token: string): boolean =>
   LICENCE_PHRASE.test(token) ||
