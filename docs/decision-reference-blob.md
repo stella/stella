@@ -18,7 +18,12 @@ No anchored text is typed unavailable, never scanned-zero coverage.
 `admitReferenceReaderInput` before parsing or normalization. It bounds source
 size and potential piece counts before fallback or supplement arrays are built.
 Direct projection returns a typed result, including `oversized` for admission
-limits. Bounded malformed serialized AST still follows the owner's fulltext or
+limits. This reservation is deliberately conservative: raw AST or serialized
+entries, fallback paragraphs and every publisher field share the cap, including
+fields and fallback text not selected for display. It can refuse an extreme valid
+input whose actual anchored output would fit. It is an allocation bound, not an
+exact display count; an owner streaming API is a separate reader change.
+Bounded malformed serialized AST still follows the owner's fulltext or
 legal-sentence fallback behavior.
 
 ## Coordinates and verification
@@ -48,7 +53,11 @@ their owners must update them when their relevant source closure changes. An
 extraction semantic revision plus an exact code fingerprint identifies extraction
 behavior without defining a live registration or admission policy. Extraction
 context includes the canonical decision date because grammar identity selection
-can depend on it. Unknown AST metadata is excluded from coordinate input.
+can depend on it. Unknown AST metadata consumes raw-input size, node and depth
+capacity because the parser still receives it. It is excluded from the coordinate
+digest because metadata that changes no selected anchored text must not change
+that coordinate space. Raw admission limits bound input handling; the conservative
+piece reservation separately bounds projected-array allocation.
 
 ## Compact wire data
 
@@ -147,14 +156,14 @@ model must reproduce the original bytes exactly; alternate key order, whitespace
 or escapes are malformed. The decoded known value must also retain those bytes after
 imported schema transforms; reading never silently normalizes stored values. This is not a smaller limit on
 the reader's anchored body. Unknown format versions refuse the whole blob.
-Malformed known outer coordinates, identities and evidence also refuse it.
+Malformed known outer coordinates, identities and evidence also refuse it. Calendar dates use the shared API-date validator, including real day/month and leap-year validity.
 Known-format unknown path variants and owner envelope versions or kinds degrade
 only their target to instrument-level (or decision-level), with
 `path-variant-unknown`. A national owner `malformed` outcome instead produces the
 distinct target-local `path-malformed` limitation; it never becomes a newer-variant
 claim. This also preserves a later same-version selector as opaque original data
 when the older owner reports a schema refusal. Other known targets remain usable.
-Unknown selectors are never silently dropped into a narrower path. Creator and
+Schema-specific array caps apply only at this version's known structural locations; opaque path payloads keep the global byte, node and depth bounds. Known path families must match their reference kinds before selector degradation. Unknown selectors are never silently dropped into a narrower path. Creator and
 encoder accept only successful known owner wire decodes, refusing both outcomes.
 
 The read result retains exact immutable `originalJson` separately from its typed
@@ -170,8 +179,7 @@ reader modes use the same admission bound. Verification consumes the reserved
 work rather than adding a reader-only charge. Coordinate hashing remains a
 separate bounded stage. Count and cumulative-work preflights run before
 schema copying or writer construction. Interned printed names and repeated
-evidence are memoized; coordinate text has a separate bound. Whole-blob byte size
-is checked by the writer before building the container. External storage owns expected blob-hash checks,
+evidence are memoized; coordinate text has a separate bound. Construction byte planning is a strict lower bound: interned strings remain byte-exact, while remapped integers and normalized scalars use minimum widths. The final shared canonical gate checks actual UTF-8 bytes before emission. External storage owns expected blob-hash checks,
 compression, publication and measured admission.
 
 ## Consumer cutover

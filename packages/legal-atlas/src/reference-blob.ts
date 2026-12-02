@@ -6,6 +6,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { apiDateSchema } from "@stll/api-contract/api-date";
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import { STATED_DATE_RELATIONS } from "@stll/api-contract/provision-applied-version";
 import type {
@@ -30,9 +31,7 @@ const index = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
 const revision = v.pipe(index, v.minValue(1));
 const label = v.pipe(v.string(), v.minLength(1), v.maxLength(1024));
 const digest = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u));
-export const referenceDecisionDateSchema = v.nullable(
-  v.pipe(v.string(), v.isoDate()),
-);
+export const referenceDecisionDateSchema = v.nullable(apiDateSchema);
 const spanRefs = v.pipe(v.array(index), v.minLength(1));
 export const referenceSpanSchema = v.strictTuple([index, index, index, index]);
 export type ReferenceSpan = v.InferOutput<typeof referenceSpanSchema>;
@@ -58,8 +57,8 @@ const identitySchema = v.variant("type", [
 ]);
 export type ReferenceIdentity = v.InferOutput<typeof identitySchema>;
 const citedWindowSchema = v.strictObject({
-  citedFrom: v.exactOptional(v.pipe(v.string(), v.isoDate())),
-  citedUntil: v.exactOptional(v.pipe(v.string(), v.isoDate())),
+  citedFrom: v.exactOptional(apiDateSchema),
+  citedUntil: v.exactOptional(apiDateSchema),
 }) satisfies v.GenericSchema<CitedWindow>;
 const dateWindowCandidateSchema = v.strictObject({
   ref: index,
@@ -160,7 +159,7 @@ type StatedVersion = Omit<
 > & { amendmentWorkIdentifier: number; evidenceSpanRefs: number[] };
 const statedDateSchema = v.strictObject({
   type: v.literal("stated_date"),
-  date: v.pipe(v.string(), v.isoDate()),
+  date: apiDateSchema,
   relation: v.picklist(STATED_DATE_RELATIONS),
   evidenceSpanRefs: spanRefs,
 }) satisfies v.GenericSchema<StatedDate>;
@@ -622,18 +621,149 @@ const jsonStringBytes = (
   }
   return bytes;
 };
-const fragmentKey = (key: string): boolean =>
-  [
-    "mention",
-    "tokens",
-    "printedSpanRefs",
-    "evidenceSpanRefs",
-    "spanRefs",
-    "courtSpanRefs",
-    "docketSpanRefs",
-    "dateSpanRefs",
-    "tokenRefs",
-  ].includes(key);
+// Locations describe this format's schema, never an arbitrary matching key.
+// A path payload stays opaque until its owner/discriminator is interpreted.
+type JsonLocation =
+  | "root"
+  | "opaque"
+  | "strings"
+  | "pieces"
+  | "spans"
+  | "identities"
+  | "coverage"
+  | "occurrences"
+  | "occurrence"
+  | "targets"
+  | "target"
+  | "target-identity"
+  | "target-binding"
+  | "target-version"
+  | "target-placement"
+  | "path"
+  | "candidates"
+  | "fragments"
+  | "statements"
+  | "string-value"
+  | "recognition";
+const jsonArrayLimit = (location: JsonLocation): number => {
+  switch (location) {
+    case "pieces":
+    case "coverage":
+      return REFERENCE_BLOB_LIMITS.pieces;
+    case "strings":
+      return REFERENCE_BLOB_LIMITS.strings;
+    case "spans":
+      return REFERENCE_BLOB_LIMITS.spans;
+    case "identities":
+      return REFERENCE_BLOB_LIMITS.identities;
+    case "occurrences":
+      return REFERENCE_BLOB_LIMITS.occurrences;
+    case "targets":
+      return REFERENCE_BLOB_LIMITS.targetsPerOccurrence;
+    case "candidates":
+      return REFERENCE_BLOB_LIMITS.candidates;
+    case "fragments":
+      return REFERENCE_BLOB_LIMITS.fragments;
+    default:
+      return REFERENCE_BLOB_LIMITS.nodes;
+  }
+};
+const jsonElementLocation = (location: JsonLocation): JsonLocation => {
+  switch (location) {
+    case "strings":
+      return "string-value";
+    case "occurrences":
+      return "occurrence";
+    case "targets":
+      return "target";
+    case "statements":
+      return "target-version";
+    default:
+      return "opaque";
+  }
+};
+const jsonRootLocation = (key: string): JsonLocation => {
+  switch (key) {
+    case "pieces":
+    case "strings":
+    case "spans":
+    case "identities":
+    case "coverage":
+    case "occurrences":
+      return key;
+    default:
+      return "opaque";
+  }
+};
+const jsonTargetLocation = (key: string): JsonLocation => {
+  switch (key) {
+    case "identity":
+      return "target-identity";
+    case "binding":
+      return "target-binding";
+    case "appliedVersion":
+      return "target-version";
+    case "placement":
+      return "target-placement";
+    case "path":
+      return "path";
+    default:
+      return "opaque";
+  }
+};
+const jsonChildLocation = (
+  location: JsonLocation,
+  key: string,
+  variant?: unknown,
+): JsonLocation => {
+  switch (location) {
+    case "root":
+      return jsonRootLocation(key);
+    case "occurrence":
+      if (key === "targets") {
+        return "targets";
+      }
+      if (key === "recognition") {
+        return "recognition";
+      }
+      return key === "mention" || key === "tokens" ? "fragments" : "opaque";
+    case "target":
+      return jsonTargetLocation(key);
+    case "recognition":
+      return ["printedSpanRefs", "evidenceSpanRefs"].includes(key)
+        ? "fragments"
+        : "opaque";
+    case "target-identity":
+      if (key === "candidates" || key === "candidateRefs") {
+        return "candidates";
+      }
+      return ["printedSpanRefs", "evidenceSpanRefs"].includes(key)
+        ? "fragments"
+        : "opaque";
+    case "target-binding":
+      return [
+        "spanRefs",
+        "courtSpanRefs",
+        "docketSpanRefs",
+        "dateSpanRefs",
+      ].includes(key)
+        ? "fragments"
+        : "opaque";
+    case "target-version":
+      if (key === "statements") {
+        return "statements";
+      }
+      return key === "evidenceSpanRefs" ? "fragments" : "opaque";
+    case "target-placement":
+      return key === "tokenRefs" ? "fragments" : "opaque";
+    case "path":
+      return variant === "unsupported" && key === "printedSpanRefs"
+        ? "fragments"
+        : "opaque";
+    default:
+      return "opaque";
+  }
+};
 /** Checks enumerable metadata; indexed array values are visited separately. */
 const checkArrayProperties = (
   value: object,
@@ -658,13 +788,46 @@ const checkArrayProperties = (
   }
   return undefined;
 };
+type JsonSizeMode = "exact" | "construction-lower-bound";
+const jsonScalarSize = (
+  item: null | boolean | number | string,
+  budget: WorkBudget,
+  location: JsonLocation,
+  mode: JsonSizeMode,
+): number | "oversized" | "canonical" => {
+  if (item === null || typeof item === "boolean") {
+    return JSON.stringify(item).length;
+  }
+  if (typeof item === "number") {
+    if (!Number.isFinite(item)) {
+      return "canonical";
+    }
+    return mode === "construction-lower-bound" &&
+      Number.isSafeInteger(item) &&
+      item >= 0
+      ? 1
+      : String(item).length;
+  }
+  if (item.length > REFERENCE_BLOB_MAX_BYTES) {
+    return "oversized";
+  }
+  if (mode === "construction-lower-bound" && location !== "string-value") {
+    // Schema-owned strings may normalize. Interned display strings are instead
+    // byte-preserved. Other scalars use their minimum possible canonical width.
+    if (!charge(budget, item.length)) {
+      return "oversized";
+    }
+    return item.length === 0 ? 2 : 3;
+  }
+  return jsonStringBytes(item, budget) ?? "oversized";
+};
 /** Counts bytes/nodes without serializing strings or copying schema output. */
 type JsonPlan = { bytes: number; nodes: number };
 const preflightJson = (
   value: unknown,
   budget: WorkBudget,
   omittedRootKey?: string,
-  minimumIntegerWidth = 0,
+  sizeMode: JsonSizeMode = "exact",
 ): Result<JsonPlan, ReferenceBlobError> => {
   let bytes = 0;
   let nodes = 0;
@@ -676,8 +839,12 @@ const preflightJson = (
     bytes += count;
     return bytes > REFERENCE_BLOB_MAX_BYTES ? "oversized" : undefined;
   };
-  const visitArray = (item: unknown[], depth: number): ValidationCheck => {
-    if (item.length > REFERENCE_BLOB_LIMITS.nodes) {
+  const visitArray = (
+    item: unknown[],
+    depth: number,
+    location: JsonLocation,
+  ): ValidationCheck => {
+    if (item.length > jsonArrayLimit(location)) {
       return "oversized";
     }
     for (let at = 0; at < item.length; at += 1) {
@@ -692,14 +859,22 @@ const preflightJson = (
         }
       }
       const child: unknown = descriptor.value;
-      const failed = visit(child, depth + 1);
+      const failed = visit(child, depth + 1, jsonElementLocation(location));
       if (failed !== undefined) {
         return failed;
       }
     }
     return checkArrayProperties(item, item.length, budget);
   };
-  const visitObject = (item: object, depth: number): ValidationCheck => {
+  const visitObject = (
+    item: object,
+    depth: number,
+    location: JsonLocation,
+  ): ValidationCheck => {
+    const variant: unknown = Object.getOwnPropertyDescriptor(
+      item,
+      "type",
+    )?.value;
     let count = 0;
     for (const key in item) {
       if (!Object.hasOwn(item, key)) {
@@ -728,21 +903,22 @@ const preflightJson = (
       }
       count += 1;
       const child: unknown = descriptor.value;
-      if (
-        fragmentKey(key) &&
-        isUnknownArray(child) &&
-        child.length > REFERENCE_BLOB_LIMITS.fragments
-      ) {
-        return "oversized";
-      }
-      const failed = visit(child, depth + 1);
+      const failed = visit(
+        child,
+        depth + 1,
+        jsonChildLocation(location, key, variant),
+      );
       if (failed !== undefined) {
         return failed;
       }
     }
     return undefined;
   };
-  const visit = (item: unknown, depth: number): ValidationCheck => {
+  const visit = (
+    item: unknown,
+    depth: number,
+    location: JsonLocation,
+  ): ValidationCheck => {
     nodes += 1;
     if (
       nodes > REFERENCE_BLOB_LIMITS.nodes ||
@@ -751,23 +927,14 @@ const preflightJson = (
     ) {
       return "oversized";
     }
-    if (item === null || typeof item === "boolean") {
-      return add(JSON.stringify(item).length);
-    }
-    if (typeof item === "number") {
-      return Number.isFinite(item)
-        ? add(
-            Math.max(
-              String(item).length,
-              Number.isSafeInteger(item) && item >= 0 ? minimumIntegerWidth : 0,
-            ),
-          )
-        : "canonical";
-    }
-    if (typeof item === "string") {
-      return item.length > REFERENCE_BLOB_MAX_BYTES
-        ? "oversized"
-        : add(jsonStringBytes(item, budget));
+    if (
+      item === null ||
+      typeof item === "boolean" ||
+      typeof item === "number" ||
+      typeof item === "string"
+    ) {
+      const scalar = jsonScalarSize(item, budget, location, sizeMode);
+      return typeof scalar === "number" ? add(scalar) : scalar;
     }
     if (typeof item !== "object" || ancestors.has(item)) {
       return "canonical";
@@ -791,14 +958,16 @@ const preflightJson = (
     if (opening !== undefined) {
       return opening;
     }
-    const failed = array ? visitArray(item, depth) : visitObject(item, depth);
+    const failed = array
+      ? visitArray(item, depth, location)
+      : visitObject(item, depth, location);
     if (failed !== undefined) {
       return failed;
     }
     ancestors.delete(item);
     return undefined;
   };
-  const failed = visit(value, 0);
+  const failed = visit(value, 0, "root");
   return failed === undefined
     ? Result.ok({ bytes, nodes })
     : Result.err(failure(failed));
@@ -939,48 +1108,36 @@ const preflightSnapshot = (
   }
   return Result.ok(undefined);
 };
+type JsonObjectFrame = {
+  type: "object";
+  keys: Set<string>;
+  key: boolean;
+  field?: string;
+  location: JsonLocation;
+  pathVariant?: "unsupported" | "other";
+  pathFragments?: number;
+};
 type JsonFrame =
-  | { type: "object"; keys: Set<string>; key: boolean; field?: string }
+  | JsonObjectFrame
   | {
       type: "array";
       count: number;
       maximum: number;
-      field: string | undefined;
+      location: JsonLocation;
       next: boolean;
+      pathOwner: JsonObjectFrame | undefined;
     };
-const jsonArrayLimit = (key: string | undefined): number => {
-  switch (key) {
-    case "pieces":
-    case "coverage":
-      return REFERENCE_BLOB_LIMITS.pieces;
-    case "strings":
-      return REFERENCE_BLOB_LIMITS.strings;
-    case "spans":
-      return REFERENCE_BLOB_LIMITS.spans;
-    case "identities":
-      return REFERENCE_BLOB_LIMITS.identities;
-    case "occurrences":
-      return REFERENCE_BLOB_LIMITS.occurrences;
-    case "targets":
-      return REFERENCE_BLOB_LIMITS.targetsPerOccurrence;
-    case "candidates":
-    case "candidateRefs":
-      return REFERENCE_BLOB_LIMITS.candidates;
-    case "mention":
-    case "tokens":
-    case "printedSpanRefs":
-    case "evidenceSpanRefs":
-    case "spanRefs":
-    case "courtSpanRefs":
-    case "docketSpanRefs":
-    case "dateSpanRefs":
-    case "tokenRefs":
-      return REFERENCE_BLOB_LIMITS.fragments;
-    case undefined:
-      return REFERENCE_BLOB_LIMITS.nodes;
-    default:
-      return REFERENCE_BLOB_LIMITS.nodes;
+const jsonValueLocation = (parent: JsonFrame | undefined): JsonLocation => {
+  if (parent === undefined) {
+    return "root";
   }
+  return parent.type === "array"
+    ? jsonElementLocation(parent.location)
+    : jsonChildLocation(
+        parent.location,
+        parent.field ?? "",
+        parent.pathVariant,
+      );
 };
 const beginJsonArrayElement = (
   frame: JsonFrame | undefined,
@@ -1000,7 +1157,7 @@ const beginJsonArrayElement = (
   if (frame.count > frame.maximum) {
     return "oversized";
   }
-  if (frame.field === "targets") {
+  if (frame.location === "targets") {
     totals.targets += 1;
     if (totals.targets > REFERENCE_BLOB_LIMITS.targets) {
       return "oversized";
@@ -1035,6 +1192,27 @@ const scanJsonString = (
     frame.keys.add(key);
     frame.key = false;
     frame.field = key;
+  } else if (
+    frame?.type === "object" &&
+    frame.location === "path" &&
+    frame.field === "type"
+  ) {
+    // Canonical key order places printedSpanRefs before type. Defer that one
+    // owned cap until the discriminator is available, still before root parse.
+    const maximum = "unsupported".length * 6 + 2;
+    if (at + 1 - start > maximum) {
+      frame.pathVariant = "other";
+    } else {
+      const parsed = Result.try({
+        try: (): unknown => JSON.parse(text.slice(start, at + 1)),
+        catch: () => failure("syntax"),
+      });
+      if (parsed.isErr()) {
+        return Result.err(parsed.error);
+      }
+      frame.pathVariant =
+        parsed.value === "unsupported" ? "unsupported" : "other";
+    }
   }
   return Result.ok(at);
 };
@@ -1055,15 +1233,26 @@ const scanJsonMembers = (text: string): Result<void, ReferenceBlobError> => {
     }
     switch (character) {
       case "{":
-        stack.push({ type: "object", keys: new Set(), key: true });
+        stack.push({
+          type: "object",
+          keys: new Set(),
+          key: true,
+          location: jsonValueLocation(parent),
+        });
         nodes += 1;
         break;
       case "[": {
-        const field = parent?.type === "object" ? parent.field : undefined;
+        const location = jsonValueLocation(parent);
         stack.push({
           type: "array",
-          field,
-          maximum: jsonArrayLimit(field),
+          location,
+          maximum: jsonArrayLimit(location),
+          pathOwner:
+            parent?.type === "object" &&
+            parent.location === "path" &&
+            parent.field === "printedSpanRefs"
+              ? parent
+              : undefined,
           count: 0,
           next: true,
         });
@@ -1075,6 +1264,16 @@ const scanJsonMembers = (text: string): Result<void, ReferenceBlobError> => {
         const frame = stack.pop();
         if (!frame || (frame.type === "object") !== (character === "}")) {
           return Result.err(failure("syntax"));
+        }
+        if (frame.type === "array" && frame.pathOwner !== undefined) {
+          frame.pathOwner.pathFragments = frame.count;
+        }
+        if (
+          frame.type === "object" &&
+          frame.pathVariant === "unsupported" &&
+          (frame.pathFragments ?? 0) > REFERENCE_BLOB_LIMITS.fragments
+        ) {
+          return Result.err(failure("oversized"));
         }
         break;
       }
@@ -1800,31 +1999,31 @@ const checkTargetIdentity = ({
 type PathCheckOptions = TargetCheckOptions & {
   nationalWires: NationalWireCache;
 };
+const PATH_KINDS = {
+  none: ["instrument", "decision"],
+  national: ["provision"],
+  eu: ["provision"],
+  unsupported: ["instrument"],
+} as const satisfies Record<
+  ReferenceTarget["path"]["type"],
+  readonly ReferenceTarget["kind"][]
+>;
+const isKnownPathType = (type: string): type is keyof typeof PATH_KINDS =>
+  Object.hasOwn(PATH_KINDS, type);
+const compatiblePathKind = (
+  kind: ReferenceTarget["kind"],
+  type: string,
+): boolean =>
+  !isKnownPathType(type) ||
+  PATH_KINDS[type].some((allowed) => allowed === kind);
 const checkTargetPath = ({
   blob,
   target,
   currentPiece,
   nationalWires,
 }: PathCheckOptions): ValidationCheck => {
-  switch (target.kind) {
-    case "provision":
-      if (target.path.type !== "national" && target.path.type !== "eu") {
-        return "target";
-      }
-      break;
-    case "decision":
-      if (target.path.type !== "none") {
-        return "target";
-      }
-      break;
-    case "instrument":
-      if (target.path.type !== "none" && target.path.type !== "unsupported") {
-        return "target";
-      }
-      break;
-    default:
-      target.kind satisfies never;
-      return panic("Unhandled reference target kind");
+  if (!compatiblePathKind(target.kind, target.path.type)) {
+    return "target";
   }
   if (target.path.type === "national") {
     const raw = blob.strings.at(target.path.wire);
@@ -2079,7 +2278,12 @@ const validateKnownBlob = (
   if (tablePlan.isErr()) {
     return Result.err(tablePlan.error);
   }
-  const bytePlan = preflightJson(value, source.budget);
+  const bytePlan = preflightJson(
+    value,
+    source.budget,
+    undefined,
+    source.type === "writer" ? "construction-lower-bound" : "exact",
+  );
   if (bytePlan.isErr()) {
     return Result.err(bytePlan.error);
   }
@@ -2088,11 +2292,11 @@ const validateKnownBlob = (
     return Result.err(shape.error);
   }
   const blob = shape.value;
-  const canonical = canonicalReferenceJson(blob);
-  if (canonical.isErr()) {
-    return Result.err(canonical.error);
-  }
   if (source.type === "read-view") {
+    const canonical = canonicalReferenceJson(blob);
+    if (canonical.isErr()) {
+      return Result.err(canonical.error);
+    }
     // Compare the known view before and after imported schema transforms. Opaque
     // paths have already been replaced in this view; original wire stays intact.
     const beforeTransforms = canonicalReferenceJson(value);
@@ -2103,12 +2307,8 @@ const validateKnownBlob = (
       return Result.err(failure("canonical"));
     }
   }
-  if (
-    source.type !== "read-view" &&
-    new TextEncoder().encode(canonical.value).length > REFERENCE_BLOB_MAX_BYTES
-  ) {
-    return Result.err(failure("oversized"));
-  }
+  // Writer normalization/remapping precedes the shared canonical gate. That
+  // gate alone makes the exact final-byte decision; raw estimates cannot do it.
   if (blob.coverage.length !== blob.pieces.length) {
     return Result.err(failure("coverage"));
   }
@@ -2205,7 +2405,7 @@ const preflightWriterSize = (
       { field: piece.field, id, utf16Length: piece.text.length },
       budget,
       undefined,
-      6,
+      "construction-lower-bound",
     );
     if (piecePlan.isErr()) {
       return Result.err(piecePlan.error);
@@ -2225,6 +2425,8 @@ const preflightWriterSize = (
       pieces: [],
     },
     budget,
+    undefined,
+    "construction-lower-bound",
   );
   if (header.isErr()) {
     return Result.err(header.error);
@@ -2520,13 +2722,14 @@ export const createDecisionReferenceBlob = async (
     if (tables.isErr()) {
       return Result.err(tables.error);
     }
-    // Six decimal digits cover every reference index allowed by the table caps.
-    // Remapping can widen indexes before the output tables have been built.
+    // A strict lower bound can refuse only an output that cannot fit. Interned
+    // strings stay byte-exact; remapped integers and normalized scalars use their
+    // minimum widths. The shared canonical gate checks actual bytes before emit.
     const initialBytes = preflightJson(
       input,
       constructionBudget,
       "coordinates",
-      6,
+      "construction-lower-bound",
     );
     if (initialBytes.isErr()) {
       return Result.err(initialBytes.error);
@@ -2621,6 +2824,7 @@ const prepareReadView = (
     return Result.err(failure("shape"));
   }
   const degradations: PathDegradation[] = [];
+  let kindFailure: ValidationCheck;
   const nationalWires: NationalWireCache = new Map();
   const occurrences = root["occurrences"].map(
     (occurrenceValue, occurrenceIndex) => {
@@ -2630,11 +2834,10 @@ const prepareReadView = (
       }
       const targets = occurrence["targets"].map((value, targetIndex) => {
         const target = recordOf(value);
+        const kind = target?.["kind"];
         if (
           !target ||
-          (target["kind"] !== "provision" &&
-            target["kind"] !== "instrument" &&
-            target["kind"] !== "decision")
+          (kind !== "provision" && kind !== "instrument" && kind !== "decision")
         ) {
           return value;
         }
@@ -2643,6 +2846,10 @@ const prepareReadView = (
           return value;
         }
         const type = path["type"];
+        if (!compatiblePathKind(kind, type)) {
+          kindFailure = "target";
+          return value;
+        }
         const version = path["version"];
         const positiveVersion =
           typeof version === "number" &&
@@ -2700,6 +2907,9 @@ const prepareReadView = (
       return { ...occurrence, targets };
     },
   );
+  if (kindFailure !== undefined) {
+    return Result.err(failure(kindFailure));
+  }
   return Result.ok({
     view: { ...root, occurrences },
     degradations,

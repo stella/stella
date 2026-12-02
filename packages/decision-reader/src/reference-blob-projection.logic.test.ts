@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { expect, spyOn, test } from "bun:test";
+import fc from "fast-check";
 
 import * as caseLawReader from "@stll/legal-ast/case-law-reader";
 import type {
@@ -15,6 +16,7 @@ import {
   REFERENCE_BLOB_LIMITS,
   ReferenceCoordinateError as ContractCoordinateError,
 } from "@stll/legal-atlas/reference-blob";
+import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import * as readerTextPieces from "./reader-text-pieces.logic";
@@ -25,6 +27,7 @@ import {
   ReferenceCoordinateError as AdapterCoordinateError,
 } from "./reference-blob-coordinates.logic";
 import {
+  admitReferenceReaderInput,
   projectReferenceReaderPieces,
   ReferenceCoordinateError as ProjectionCoordinateError,
 } from "./reference-blob-projection.logic";
@@ -562,4 +565,194 @@ test("coordinate refusal exports share one contract constructor and failure tag"
   });
   expect(error._tag).toBe("ReferenceCoordinateError");
   expect(error).toBeInstanceOf(ContractCoordinateError);
+});
+
+// This oracle composes the unchanged reader owners, without calling the dark
+// projection or inspecting its private reservation. It measures selected output,
+// including sources that win over competing publisher fields and fallback text.
+const ownerProjectedPieceCount = (decision: ReaderTextDecision): number => {
+  const ast = parseDocumentAst(decision.documentAst);
+  const visible = caseLawReader.visibleDecisionBlocks(
+    ast,
+    decision.caseNumberType,
+  );
+  const topMatter = readerTextPieces.decisionTopMatter({
+    blocks: visible,
+    textFields: decision.textFields,
+  });
+  const bodyCount = (blocks: readonly Block[]) =>
+    blocks.reduce(
+      (total, block) =>
+        total + caseLawReader.readerAnchorPiecesOf(block).length,
+      0,
+    );
+  let count = 0;
+  for (const source of [topMatter.legalSentence, topMatter.abstract]) {
+    if (source !== null) {
+      count +=
+        source.type === "blocks"
+          ? bodyCount(source.blocks)
+          : readerTextPieces.editorialSupplementBlocks(source.text).length;
+    }
+  }
+  if (visible.length > 0) {
+    return (
+      count +
+      bodyCount(
+        visible.filter((block) => !topMatter.liftedBlockIds.has(block.id)),
+      )
+    );
+  }
+  return (
+    count +
+    (decision.fulltext
+      ? bodyCount(caseLawReader.buildFulltextParagraphBlocks(decision.fulltext))
+      : 0)
+  );
+};
+
+const propertyTable = (rows: number, columns: number, id: string): Block => ({
+  id,
+  anchorId: `anchor-${id}`,
+  type: "table",
+  rows: Array.from({ length: rows }, () =>
+    Array.from({ length: columns }, () => ({
+      inlines: [{ type: "text", text: "§ 1" }],
+      plainText: "§ 1",
+    })),
+  ),
+  plainText: "Tabulka.",
+});
+const propertyField = (
+  text: string,
+): ReaderTextDecision["textFields"]["legalSentence"] =>
+  text === "" ? absent : { type: "present", text };
+const checkOwnerAdmission = (decision: ReaderTextDecision): boolean => {
+  const actualCount = ownerProjectedPieceCount(decision);
+  const admission = admitReferenceReaderInput(decision);
+  if (admission.isErr()) {
+    expect(admission.error.reason).toBe("oversized");
+    return false;
+  }
+  expect(actualCount).toBeLessThanOrEqual(REFERENCE_BLOB_LIMITS.pieces);
+  expect(projectReferenceReaderPieces(decision).unwrap()).toHaveLength(
+    actualCount,
+  );
+  return true;
+};
+
+const propertyPublisherText = fc.constantFrom(
+  "",
+  "Závěr soudu.",
+  "A.B.",
+  "Oddíl právníNásledující věta.",
+  "První.\n\nDruhá.",
+);
+const propertyReaderInput = fc
+  .record({
+    mode: fc.constantFrom("structured", "serialized", "fallback", "malformed"),
+    blocks: fc.array(
+      fc.record({
+        kind: fc.constantFrom("body", "lifted", "hidden", "table"),
+        rows: fc.integer({ min: 0, max: 3 }),
+        columns: fc.integer({ min: 0, max: 4 }),
+      }),
+      { maxLength: 5 },
+    ),
+    fulltext: fc.constantFrom(
+      "",
+      "První.\n\nDruhá.",
+      "\n\nVýrok.\n\n",
+      "První.\r\n\r\nDruhá.",
+    ),
+    legalSentence: propertyPublisherText,
+    summary: propertyPublisherText,
+    abstract: propertyPublisherText,
+    headnote: propertyPublisherText,
+  })
+  .map((model) => {
+    const blocks = model.blocks.map((block, index) => {
+      if (block.kind === "table") {
+        return propertyTable(block.rows, block.columns, `table-${index}`);
+      }
+      if (block.kind === "lifted") {
+        return paragraph(`lifted-${index}`, "Právní věta.", "headnotes");
+      }
+      if (block.kind === "hidden") {
+        return paragraph(`hidden-${index}`, "Spisová značka.", "case-number");
+      }
+      return paragraph(`body-${index}`, "Výrok soudu.");
+    });
+    const decision = readerDecision(blocks);
+    decision.fulltext = model.fulltext;
+    decision.textFields = {
+      legalSentence: propertyField(model.legalSentence),
+      summary: propertyField(model.summary),
+      abstract: propertyField(model.abstract),
+      headnote: propertyField(model.headnote),
+    };
+    if (model.mode === "serialized") {
+      decision.documentAst = JSON.stringify(decision.documentAst);
+    } else if (model.mode === "fallback") {
+      decision.documentAst = null;
+    } else if (model.mode === "malformed") {
+      decision.documentAst = "{";
+    }
+    return decision;
+  });
+
+test("admitted generated reader inputs stay within the cap under the independent owner projection", async () => {
+  await assertProperty(
+    "admitted generated reader inputs stay within the cap under the independent owner projection",
+    fc.property(propertyReaderInput, (decision) => {
+      // All generated small controls must be admitted, preventing vacuous refusal.
+      expect(checkOwnerAdmission(decision)).toBe(true);
+    }),
+    { numRuns: 80 },
+  );
+});
+
+test("admission bounds near-cap table cells with competing metadata and fallback sources", async () => {
+  const control = readerDecision([
+    propertyTable(1, REFERENCE_BLOB_LIMITS.pieces, "boundary"),
+  ]);
+  expect(ownerProjectedPieceCount(control)).toBe(REFERENCE_BLOB_LIMITS.pieces);
+  expect(checkOwnerAdmission(control)).toBe(true);
+  const oversized = readerDecision([
+    propertyTable(1, REFERENCE_BLOB_LIMITS.pieces + 1, "outside"),
+  ]);
+  expect(ownerProjectedPieceCount(oversized)).toBe(
+    REFERENCE_BLOB_LIMITS.pieces + 1,
+  );
+  expect(checkOwnerAdmission(oversized)).toBe(false);
+  await assertProperty(
+    "admission bounds near-cap table cells with competing metadata and fallback sources",
+    fc.property(
+      fc.record({
+        delta: fc.integer({ min: -2, max: 1 }),
+        serialized: fc.boolean(),
+        supplement: fc.constantFrom("", "A.", "A.B."),
+        fallback: fc.constantFrom("", "Záložní text.\n\nDruhý odstavec."),
+      }),
+      (model) => {
+        const decision = readerDecision([
+          propertyTable(
+            1,
+            REFERENCE_BLOB_LIMITS.pieces + model.delta,
+            "boundary",
+          ),
+        ]);
+        decision.fulltext = model.fallback;
+        decision.textFields = {
+          ...decision.textFields,
+          legalSentence: propertyField(model.supplement),
+        };
+        if (model.serialized) {
+          decision.documentAst = JSON.stringify(decision.documentAst);
+        }
+        checkOwnerAdmission(decision);
+      },
+    ),
+    { numRuns: 16 },
+  );
 });

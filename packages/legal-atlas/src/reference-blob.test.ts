@@ -2,7 +2,7 @@ import { Err, panic, Result } from "better-result";
 import { expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "@stll/property-testing";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import {
   decodeProvisionSelectionWire,
@@ -1791,8 +1791,24 @@ test("raw scanner refuses oversized arrays before native parsing allocates their
     ["candidates", REFERENCE_BLOB_LIMITS.candidates],
     ["candidateRefs", REFERENCE_BLOB_LIMITS.candidates],
     ["mention", REFERENCE_BLOB_LIMITS.fragments],
+    ["printedSpanRefs", REFERENCE_BLOB_LIMITS.fragments],
   ] as const) {
-    const text = `{"${key}":[${Array.from({ length: maximum + 1 }, () => "0").join(",")}]}`;
+    const array = `[${Array.from({ length: maximum + 1 }, () => "0").join(",")}]`;
+    const field = `"${key}":${array}`;
+    let text = `{${field}}`;
+    switch (key) {
+      case "targets":
+      case "mention":
+        text = `{"occurrences":[{${field}}]}`;
+        break;
+      case "candidates":
+      case "candidateRefs":
+        text = `{"occurrences":[{"targets":[{"identity":{${field}}}]}]}`;
+        break;
+      case "printedSpanRefs":
+        text = `{"occurrences":[{"targets":[{"path":{${field},"reason":"path-unsupported","type":"unsupported"}}]}]}`;
+        break;
+    }
     expect(text.length).toBeLessThan(REFERENCE_BLOB_MAX_BYTES);
     const parsing = spyOn(JSON, "parse");
     try {
@@ -1974,6 +1990,105 @@ const workBoundaryBlob = async (spaces: number, evidenceVariants: number) => {
   return { blob, coordinates: actual.coordinates };
 };
 
+const inputFor = (
+  blob: DecisionReferenceBlob,
+  coordinates: ReferenceBlobInput["coordinates"],
+): ReferenceBlobInput => ({
+  identity: blob.identity,
+  scope: blob.scope,
+  strings: blob.strings,
+  spans: blob.spans,
+  identities: blob.identities,
+  occurrences: blob.occurrences,
+  coverage: blob.coverage,
+  coordinates,
+});
+const assertExactWireCapCells = async () => {
+  for (const normalize of [false, true]) {
+    const text = normalize ? printed : "X";
+    const f = await fixture([{ field: "body", pieceId: "0", text }]);
+    if (normalize) {
+      const occurrence = f.occurrence(0, 0, text.length);
+      const target = occurrence.targets.at(0) ?? panic("Missing target");
+      if (target.path.type !== "eu") {
+        panic("Missing EU path");
+      }
+      target.path.reference.letter = "é";
+      f.input.occurrences.push(occurrence);
+    } else {
+      f.input.strings = [];
+      f.input.identities = [];
+    }
+    const baseline = await built(f.input);
+    expect(baseline.pieces.at(0)?.id).toBe(0);
+    expect(baseline.pieces.at(0)?.utf16Length).toBe(text.length);
+    const seed = { ...baseline, strings: [...baseline.strings, "z"] };
+    const overhead =
+      new TextEncoder().encode(valueOf(canonicalReferenceJson(seed))).length -
+      1;
+    for (const delta of [-1, 0, 1]) {
+      const blob = {
+        ...seed,
+        strings: [
+          ...baseline.strings,
+          "z".repeat(REFERENCE_BLOB_MAX_BYTES - overhead + delta),
+        ],
+      };
+      const canonical = canonicalReferenceJson(blob);
+      if (canonical.isErr()) {
+        expect(canonical.error.reason).toBe("oversized");
+      }
+      const wire = canonical.isOk() ? canonical.value : JSON.stringify(blob);
+      expect(new TextEncoder().encode(wire).length).toBe(
+        REFERENCE_BLOB_MAX_BYTES + delta,
+      );
+      const writer = normalize
+        ? {
+            ...blob,
+            occurrences: blob.occurrences.map((entry) => ({
+              ...entry,
+              targets: entry.targets.map((target) =>
+                target.path.type === "eu"
+                  ? {
+                      ...target,
+                      path: {
+                        ...target.path,
+                        reference: {
+                          ...target.path.reference,
+                          letter: "e\u0301",
+                        },
+                      },
+                    }
+                  : target,
+              ),
+            })),
+          }
+        : blob;
+      if (normalize) {
+        expect(valueOf(canonicalReferenceJson({ letter: "e\u0301" }))).not.toBe(
+          valueOf(canonicalReferenceJson({ letter: "é" })),
+        );
+      }
+      const created = await createDecisionReferenceBlob(
+        inputFor(writer, f.coordinates),
+      );
+      const encoded = await encodeDecisionReferenceBlob(writer);
+      const structural = await decodeDecisionReferenceBlob(wire);
+      const verified = await decodeDecisionReferenceBlob(wire, f.coordinates);
+      const expected = delta <= 0 ? "accepted" : "oversized";
+      expect(
+        [created, encoded, structural, verified].map((result) =>
+          result.isOk() ? "accepted" : result.error.reason,
+        ),
+      ).toEqual([expected, expected, expected, expected]);
+      if (created.isOk() && encoded.isOk()) {
+        expect(valueOf(canonicalReferenceJson(created.value))).toBe(wire);
+        expect(encoded.value.canonicalJson).toBe(wire);
+      }
+    }
+  }
+};
+
 // timeout: The 12 MiB fixture exercises several bounded serialization and validation passes.
 test("writer and both reader modes reserve the same source work at the name boundary", async () => {
   const { blob, coordinates } = await workBoundaryBlob(12 * 1024 * 1024, 4);
@@ -1987,72 +2102,362 @@ test("writer and both reader modes reserve the same source work at the name boun
 }, 30_000);
 
 // timeout: The property steps multi-megabyte models across the work boundary in all four modes.
-test("creation encoding and both readers agree across the charged-work boundary", async () => {
-  await assertProperty(
-    "creation encoding and both readers agree across the charged-work boundary",
-    fc.asyncProperty(
-      fc.integer({ min: 1, max: 4 }),
-      fc.integer({ min: -4096, max: 4096 }),
-      async (variants, jitter) => {
-        // One string scan plus matching and two reserved source passes per
-        // evidence variant determine the large-name boundary; fixed overhead
-        // falls within the one-MiB steps on either side.
-        const boundary = Math.floor(
-          REFERENCE_BLOB_LIMITS.workUnits / (1 + 3 * variants),
-        );
-        let accepted = false;
-        let refused = false;
-        for (const step of [-2, -1, 0, 1]) {
-          const spaces = boundary + step * 1024 * 1024 + jitter;
-          const { blob, coordinates } = await workBoundaryBlob(
-            spaces,
-            variants,
+test(
+  "creation encoding and both readers agree across the charged-work boundary",
+  async () => {
+    await assertProperty(
+      "creation encoding and both readers agree across the charged-work boundary",
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 4 }),
+        fc.integer({ min: -4096, max: 4096 }),
+        async (variants, jitter) => {
+          // One string scan plus matching and two reserved source passes per
+          // evidence variant determine the large-name boundary; fixed overhead
+          // falls within the one-MiB steps on either side.
+          const boundary = Math.floor(
+            REFERENCE_BLOB_LIMITS.workUnits / (1 + 3 * variants),
           );
-          const canonical = canonicalReferenceJson(blob);
-          if (canonical.isErr()) {
-            expect(canonical.error.reason).toBe("oversized");
-          }
-          // Oversized cases still exercise decoder admission on actual bytes.
-          const wire = canonical.isOk()
-            ? canonical.value
-            : JSON.stringify(blob);
-          const created = await createDecisionReferenceBlob({
-            identity: blob.identity,
-            scope: blob.scope,
-            strings: blob.strings,
-            spans: blob.spans,
-            identities: blob.identities,
-            occurrences: blob.occurrences,
-            coverage: blob.coverage,
-            coordinates,
-          });
-          const encoded = await encodeDecisionReferenceBlob(blob);
-          const structural = await decodeDecisionReferenceBlob(wire);
-          const verified = await decodeDecisionReferenceBlob(wire, coordinates);
-          const outcomes = [created, encoded, structural, verified].map(
-            (result) => (result.isOk() ? "accepted" : result.error.reason),
-          );
-          const answer = encoded.isOk() ? "accepted" : "oversized";
-          expect(outcomes).toEqual([answer, answer, answer, answer]);
-          accepted ||= encoded.isOk();
-          refused ||= encoded.isErr();
-          if (created.isOk() && encoded.isOk()) {
-            expect(valueOf(canonicalReferenceJson(created.value))).toBe(
-              encoded.value.canonicalJson,
+          let accepted = false;
+          let refused = false;
+          for (const step of [-2, -1, 0, 1]) {
+            const spaces = boundary + step * 1024 * 1024 + jitter;
+            const { blob, coordinates } = await workBoundaryBlob(
+              spaces,
+              variants,
             );
+            const canonical = canonicalReferenceJson(blob);
+            if (canonical.isErr()) {
+              expect(canonical.error.reason).toBe("oversized");
+            }
+            // Oversized cases still exercise decoder admission on actual bytes.
+            const wire = canonical.isOk()
+              ? canonical.value
+              : JSON.stringify(blob);
+            const created = await createDecisionReferenceBlob(
+              inputFor(blob, coordinates),
+            );
+            const encoded = await encodeDecisionReferenceBlob(blob);
+            const structural = await decodeDecisionReferenceBlob(wire);
+            const verified = await decodeDecisionReferenceBlob(
+              wire,
+              coordinates,
+            );
+            const outcomes = [created, encoded, structural, verified].map(
+              (result) => (result.isOk() ? "accepted" : result.error.reason),
+            );
+            const answer = encoded.isOk() ? "accepted" : "oversized";
+            expect(outcomes).toEqual([answer, answer, answer, answer]);
+            accepted ||= encoded.isOk();
+            refused ||= encoded.isErr();
+            if (created.isOk() && encoded.isOk()) {
+              expect(valueOf(canonicalReferenceJson(created.value))).toBe(
+                encoded.value.canonicalJson,
+              );
+            }
           }
-        }
-        expect(accepted).toBe(true);
-        expect(refused).toBe(true);
+          expect(accepted).toBe(true);
+          expect(refused).toBe(true);
+          // This pinned generated cell exercises exact byte-cap boundaries too.
+          if (variants === 1 && jitter === 0) {
+            await assertExactWireCapCells();
+          }
+        },
+      ),
+      {
+        numRuns: 3,
+        examples: [
+          [1, 0],
+          [2, 0],
+          [4, 0],
+        ],
       },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+test("calendar dates reject nonexistent days at every reference date boundary without normalization", async () => {
+  const f = await dateWindowFixture();
+  if (f.target.identity.type !== "date-window") {
+    panic("Expected date-window identity");
+  }
+  const old =
+    f.target.identity.candidates.at(0) ?? panic("Missing old candidate");
+  const current =
+    f.target.identity.candidates.at(1) ?? panic("Missing current candidate");
+  old.citedUntil = "1900-01-01";
+  current.citedFrom = "1900-01-01";
+  const baseline = await built(f.input);
+  const setDates: ((blob: DecisionReferenceBlob, date: string) => void)[] = [
+    (blob, date) => {
+      blob.identity.context.decisionDate = date;
+    },
+    (blob, date) => {
+      const identity = blob.identities.find(
+        (entry) => entry.type === "decision",
+      );
+      if (identity === undefined) {
+        panic("Missing decision identity");
+      }
+      identity.date = date;
+    },
+    (blob, date) => {
+      const identity = blob.occurrences.at(0)?.targets.at(0)?.identity;
+      if (identity?.type !== "date-window") {
+        panic("Expected date-window identity");
+      }
+      const candidate =
+        identity.candidates.at(1) ?? panic("Missing current candidate");
+      blob.identity.context.decisionDate = "2101-01-01";
+      candidate.citedFrom = date;
+    },
+    (blob, date) => {
+      const identity = blob.occurrences.at(0)?.targets.at(0)?.identity;
+      if (identity?.type !== "date-window") {
+        panic("Expected date-window identity");
+      }
+      const candidate =
+        identity.candidates.at(1) ?? panic("Missing current candidate");
+      blob.identity.context.decisionDate = "1900-01-01";
+      candidate.citedUntil = date;
+    },
+    (blob, date) => {
+      const occurrence = blob.occurrences.at(0) ?? panic("Missing occurrence");
+      const target = occurrence.targets.at(0) ?? panic("Missing target");
+      target.appliedVersion = {
+        type: "stated_date",
+        date,
+        relation: "on",
+        evidenceSpanRefs: occurrence.mention,
+      };
+    },
+  ];
+  for (const [date, exists] of [
+    ["2026-06-31", false],
+    ["2026-02-29", false],
+    ["1900-02-29", false],
+    ["2100-02-29", false],
+    ["2000-02-29", true],
+    ["2024-02-29", true],
+  ] as const) {
+    for (const setDate of setDates) {
+      const blob = structuredClone(baseline);
+      setDate(blob, date);
+      const encoded = await encodeDecisionReferenceBlob(blob);
+      expect(encoded.isOk()).toBe(exists);
+      const originalJson = valueOf(canonicalReferenceJson(blob));
+      const decoded = await decodeDecisionReferenceBlob(originalJson);
+      expect(decoded.isOk()).toBe(exists);
+      if (!exists) {
+        expect(encoded.isErr() ? encoded.error.reason : null).toBe("shape");
+        expect(decoded.isErr() ? decoded.error.reason : null).toBe("shape");
+      } else {
+        expect(valueOf(decoded).originalJson).toBe(originalJson);
+        expect(originalJson).toContain(date);
+      }
+    }
+  }
+});
+
+test("opaque future paths retain their siblings without borrowing known-array caps", async () => {
+  const f = await fixture();
+  const occurrence = f.occurrence(0, 0, printed.length);
+  occurrence.targets.push({
+    ...f.target(),
+    kind: "instrument",
+    path: { type: "none" },
+  });
+  f.input.occurrences.push(occurrence);
+  const known = await built(f.input);
+  const first =
+    known.occurrences.at(0)?.targets.at(0) ?? panic("Missing target");
+  const original = valueOf(canonicalReferenceJson(known));
+  const path = valueOf(canonicalReferenceJson(first.path));
+  // External future-writer JSON is canonical; its nested names are opaque here.
+  const future = {
+    candidates: Array.from(
+      { length: REFERENCE_BLOB_LIMITS.candidates + 1 },
+      () => 0,
     ),
+    nested: {
+      mention: Array.from(
+        { length: REFERENCE_BLOB_LIMITS.fragments + 1 },
+        () => 0,
+      ),
+      targets: Array.from(
+        { length: REFERENCE_BLOB_LIMITS.targetsPerOccurrence + 1 },
+        () => null,
+      ),
+    },
+    printedSpanRefs: Array.from(
+      { length: REFERENCE_BLOB_LIMITS.fragments + 1 },
+      () => 0,
+    ),
+    type: "future-path",
+    version: 2,
+  };
+  const wire = original.replace(
+    `"path":${path}`,
+    () => `"path":${JSON.stringify(future)}`,
+  );
+  expect(wire).not.toBe(original);
+  for (const coordinates of [undefined, f.coordinates]) {
+    const decoded = valueOf(
+      await decodeDecisionReferenceBlob(wire, coordinates),
+    );
+    expect(decoded.originalJson).toBe(wire);
+    expect(decoded.degradations).toEqual([
+      { occurrence: 0, target: 0, reason: "path-variant-unknown" },
+    ]);
+    expect(decoded.model.occurrences.at(0)?.targets.at(1)).toEqual(
+      known.occurrences.at(0)?.targets.at(1),
+    );
+  }
+  expect(valueOf(canonicalReferenceJson(JSON.parse(wire)))).toBe(wire);
+  let nested: object = {};
+  for (let depth = 0; depth <= REFERENCE_BLOB_LIMITS.depth; depth += 1) {
+    nested = { nested };
+  }
+  const deep = original.replace(
+    `"path":${path}`,
+    () =>
+      `"path":${JSON.stringify({ nested, type: "future-path", version: 2 })}`,
+  );
+  const refused = await decodeDecisionReferenceBlob(deep);
+  expect(refused.isErr() ? refused.error.reason : null).toBe("oversized");
+});
+
+test("known candidate and fragment locations retain their own array limits", async () => {
+  const f = await dateWindowFixture();
+  const known = await built(f.input);
+  const occurrence = known.occurrences.at(0) ?? panic("Missing occurrence");
+  const target = occurrence.targets.at(0) ?? panic("Missing target");
+  if (target.identity.type !== "date-window") {
+    panic("Missing date-window family");
+  }
+  const candidate =
+    target.identity.candidates.at(0) ?? panic("Missing candidate");
+  const span = occurrence.mention.at(0) ?? panic("Missing span");
+  for (const entry of [
     {
-      numRuns: 3,
-      examples: [
-        [1, 0],
-        [2, 0],
-        [4, 0],
+      ...occurrence,
+      targets: [
+        {
+          ...target,
+          identity: {
+            ...target.identity,
+            candidates: Array.from(
+              { length: REFERENCE_BLOB_LIMITS.candidates + 1 },
+              () => candidate,
+            ),
+          },
+        },
       ],
     },
+    {
+      ...occurrence,
+      mention: Array.from(
+        { length: REFERENCE_BLOB_LIMITS.fragments + 1 },
+        () => span,
+      ),
+    },
+    {
+      ...occurrence,
+      targets: [
+        {
+          ...target,
+          binding: {
+            type: "number",
+            spanRefs: Array.from(
+              { length: REFERENCE_BLOB_LIMITS.fragments + 1 },
+              () => span,
+            ),
+          },
+        },
+      ],
+    },
+  ]) {
+    const raw = { ...known, occurrences: [entry] };
+    const wire = JSON.stringify(raw);
+    // These are current-schema locations, unlike arrays inside future path data.
+    const decoded = await decodeDecisionReferenceBlob(wire);
+    expect(decoded.isErr() ? decoded.error.reason : null).toBe("oversized");
+    const encoded = await writerRefuses(encodeDecisionReferenceBlob, raw);
+    expect(encoded).toBe(true);
+  }
+});
+
+test("known path-kind compatibility is unchanged by selector validity", async () => {
+  const f = await fixture();
+  const occurrence = f.occurrence(0, 0, printed.length);
+  occurrence.targets.push({
+    ...f.target(),
+    kind: "instrument",
+    path: { type: "none" },
+  });
+  f.input.occurrences.push(occurrence);
+  const known = await built(f.input);
+  const decision = known.identities.findIndex(
+    (entry) => entry.type === "decision",
   );
-}, 60_000);
+  const first =
+    known.occurrences.at(0)?.targets.at(0) ?? panic("Missing target");
+  if (decision === -1 || first.identity.type !== "determined") {
+    panic("Missing identities");
+  }
+  const instrument = first.identity.ref;
+  for (const kind of ["provision", "instrument", "decision"] as const) {
+    for (const selector of [article, { ...article, unit: "recital" }]) {
+      const target = {
+        ...first,
+        kind,
+        identity: {
+          type: "determined",
+          ref: kind === "decision" ? decision : instrument,
+        },
+        path: { type: "eu", version: 1, reference: selector },
+      };
+      const raw = {
+        ...known,
+        occurrences: known.occurrences.map((entry) => ({
+          ...entry,
+          targets: [target, ...entry.targets.slice(1)],
+        })),
+      };
+      const decoded = await decodeDecisionReferenceBlob(
+        valueOf(canonicalReferenceJson(raw)),
+        f.coordinates,
+      );
+      if (kind === "provision") {
+        expect(decoded.isOk()).toBe(true);
+        const decodedBlob = valueOf(decoded);
+        expect(decodedBlob.degradations.length).toBe(
+          selector.unit === "article" ? 0 : 1,
+        );
+        expect(decodedBlob.model.occurrences.at(0)?.targets.at(1)).toEqual(
+          known.occurrences.at(0)?.targets.at(1),
+        );
+      } else {
+        expect(decoded.isErr() ? decoded.error.reason : null).toBe("target");
+        const allowed = {
+          ...raw,
+          occurrences: raw.occurrences.map((entry) => ({
+            ...entry,
+            targets: [
+              { ...target, path: { type: "none" } },
+              ...entry.targets.slice(1),
+            ],
+          })),
+        };
+        expect(
+          (
+            await decodeDecisionReferenceBlob(
+              valueOf(canonicalReferenceJson(allowed)),
+              f.coordinates,
+            )
+          ).isOk(),
+        ).toBe(true);
+      }
+    }
+  }
+});

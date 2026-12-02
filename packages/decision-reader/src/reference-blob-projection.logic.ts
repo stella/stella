@@ -204,6 +204,12 @@ const boundedReaderValues = (
   return undefined;
 };
 
+// Admission intentionally reserves a conservative allocation bound, not an exact
+// rendered-piece count. Raw AST/serialized entries, fallback paragraphs and all
+// publisher fields (including ignored headnote/overridden sources) share this
+// reservation. Extreme valid inputs may therefore refuse with oversized even
+// when their selected anchored output would fit. Exact selection/counting needs
+// a streaming API from the segmentation owner in a separate reader change.
 const boundedReaderPieces = (
   reader: ReaderTextDecision,
   serializedPieceBound: number,
