@@ -1,5 +1,11 @@
 # @stll/business-registries
 
+## 0.14.0
+
+### Minor Changes
+
+- [#10041](https://github.com/stella/stella/pull/10041) [`a8070e1`](https://github.com/stella/stella/commit/a8070e15f045592fac2e91c260c102b62103d017) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose shared registry result types and add Slovak VAT status, tax reliability, and published tax arrears to the counterparty tool.
+
 ## 0.13.11
 
 ### Patch Changes
