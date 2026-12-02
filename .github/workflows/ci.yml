@@ -4008,11 +4008,29 @@ jobs:
         with:
           bun-version-file: package.json
 
+      - &checkout_service_tooling
+        name: Checkout workflow tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workflow-tooling
+          persist-credentials: false
+          sparse-checkout: |
+            .github/ci-test-services.yml
+            scripts/ci/start-service-containers.sh
+            scripts/ci-service-images.ts
+            scripts/ci-service-images.json
+            packages/scripts/src/child-exit-status.ts
+            packages/portable-path/src/index.ts
+          sparse-checkout-cone-mode: false
+
       # Run 38089283216: filtered API/CLI installs took 8–13 seconds,
       # cheaper than restoring the 919 MB shared install store.
-      - name: Log in to the test service registry
+      - &login_test_service_registry
+        name: Log in to the test service registry
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
         timeout-minutes: 2
+        continue-on-error: true
         uses: ./.github/actions/docker-login
         with:
           registry: ghcr.io
@@ -4027,7 +4045,7 @@ jobs:
           VALKEY_IMAGE: ${{ needs.ci-plan.outputs.valkey }}
           DEV_SEED_POSTGRES_IMAGE: ${{ matrix.shard == 1 && needs.ci-plan.outputs.dev_seed_required == 'true' && needs.ci-plan.outputs.postgres || '' }}
           DEV_SEED_RUSTFS_IMAGE: ${{ matrix.shard == 1 && needs.ci-plan.outputs.dev_seed_required == 'true' && needs.ci-plan.outputs.rustfs || '' }}
-        run: bash scripts/ci/start-service-containers.sh
+        run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
 
       - name: Log out of the test service registry
         if: always()
@@ -4189,14 +4207,8 @@ jobs:
 
       - *setup_bun_package_json
 
-      - name: Log in to the test service registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        timeout-minutes: 2
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - *checkout_service_tooling
+      - *login_test_service_registry
 
       - name: Start pinned test services
         id: test-services
@@ -4207,7 +4219,7 @@ jobs:
           VALKEY_IMAGE: ${{ needs.ci-plan.outputs.valkey }}
           REDIS_PORT: "6380"
           REDIS_HEALTH_INTERVAL: 2s
-        run: bash scripts/ci/start-service-containers.sh
+        run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
 
       - name: Log out of the test service registry
         if: always()
@@ -4232,6 +4244,7 @@ jobs:
 
       - name: Login to GHCR for corpus engine
         if: ${{ !cancelled() && steps.test-services.outcome == 'success' && needs.ci-plan.outputs.corpus_suites_required == 'true' && startsWith(needs.ci-plan.outputs.quickwit, 'ghcr.io/') }}
+        continue-on-error: true
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -4244,7 +4257,7 @@ jobs:
         env:
           QUICKWIT_IMAGE: ${{ needs.ci-plan.outputs.quickwit }}
         run: |
-          image=$(bun scripts/ci-service-images.ts --pull-images "$QUICKWIT_IMAGE")
+          image=$(bun .workflow-tooling/scripts/ci-service-images.ts --pull-images "$QUICKWIT_IMAGE")
           docker run --pull=never -d --name corpus-engine \
             -p 127.0.0.1:7290:7280 -p 127.0.0.1:7291:7280 \
             "$image" run
@@ -4400,14 +4413,7 @@ jobs:
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Log in to the test service registry
-        if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        timeout-minutes: 2
-        uses: ./.github/actions/docker-login
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - *login_test_service_registry
 
       - name: Start pinned test services
         id: test-services
@@ -5953,6 +5959,7 @@ jobs:
           sparse-checkout: |
             scripts/ci-service-images.ts
             scripts/ci-service-images.json
+            scripts/ci/pull-api-smoke-images.sh
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts
             scripts/retry.sh
@@ -5989,7 +5996,7 @@ jobs:
         timeout-minutes: 2
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
-        run: bash scripts/ci/pull-api-smoke-images.sh
+        run: bash .workflow-tooling/scripts/ci/pull-api-smoke-images.sh
 
       - *logout_ghcr
 

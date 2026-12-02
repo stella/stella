@@ -434,6 +434,7 @@
       "Cancel merge group after failure in this job",
       "Check full Postgres failures for selector misses",
       "Checkout",
+      "Checkout workflow tooling",
       "Configure dev seed Postgres parity",
       "Configure ephemeral Postgres fixture maintenance",
       "Configure flaky-test quarantine",
@@ -452,7 +453,14 @@
       "Verify planned Postgres test durations",
       "Verify shared worker Postgres history and cleanup"
     ],
-    "steps": ["Checkout", "Post Checkout", "Post Setup Bun", "Setup Bun"]
+    "steps": [
+      "Checkout",
+      "Checkout workflow tooling",
+      "Post Checkout",
+      "Post Checkout workflow tooling",
+      "Post Setup Bun",
+      "Setup Bun"
+    ]
   },
   "service-suites": {
     "displayName": { "prefix": "service-suites", "suffix": "" },
@@ -460,6 +468,7 @@
       "Apply migrations to service Postgres",
       "Cancel merge group after failure in this job",
       "Checkout",
+      "Checkout workflow tooling",
       "Configure flaky-test quarantine",
       "Configure test Postgres parity",
       "Corpus engine diagnostics and cleanup",
@@ -478,8 +487,10 @@
     ],
     "steps": [
       "Checkout",
+      "Checkout workflow tooling",
       "Install dependencies",
       "Post Checkout",
+      "Post Checkout workflow tooling",
       "Post Install dependencies",
       "Post Setup Bun",
       "Setup Bun"
