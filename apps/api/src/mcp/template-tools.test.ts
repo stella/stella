@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   mock,
+  onTestFinished,
   test,
 } from "bun:test";
 
@@ -24,6 +25,7 @@ import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
 import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import type { templateDecideConditionsLogic } from "@/api/lib/templates/template-decide-conditions";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
@@ -1112,6 +1114,8 @@ describe("MCP template tools", () => {
 
   // timeout: the original delivery and continuation each use the isolated parser.
   test("pages the original filled DOCX when a second render would differ", async () => {
+    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+    onTestFinished(() => resetWorkAdmissionForTesting());
     const first = "a".repeat(20_000);
     const rest = "Original clause";
     const bytes = await minimalDocx(

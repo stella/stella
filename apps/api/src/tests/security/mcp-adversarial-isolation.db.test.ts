@@ -24,6 +24,7 @@ import {
   beforeAll,
   describe,
   expect,
+  onTestFinished,
   setDefaultTimeout,
   test,
 } from "bun:test";
@@ -47,6 +48,7 @@ import { envBase } from "@/api/env-base";
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { cents } from "@/api/lib/money";
 import { isRecord } from "@/api/lib/type-guards";
@@ -1106,6 +1108,8 @@ describe("MCP adversarial runtime isolation", () => {
 
   describe("3. Token-scoped workspace narrowing (tokenWorkspaceIds)", () => {
     test("a file delivery text read requires a live upload owned by the caller and visible source matter", async () => {
+      resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+      onTestFinished(() => resetWorkAdmissionForTesting());
       const {
         ownerA,
         ownerB,
