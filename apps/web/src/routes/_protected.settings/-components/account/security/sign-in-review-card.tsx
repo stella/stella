@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { DefaultError, UseMutationResult } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import {
-  SESSION_SIGN_IN_REVIEW,
-  type SESSION_SIGN_IN_REVIEW_DECISIONS,
+import { SESSION_SIGN_IN_REVIEW } from "@stll/api-contract/session-sign-ins";
+import type {
+  SESSION_SIGN_IN_REVIEW_DECISIONS,
+  SessionSignInReview,
 } from "@stll/api-contract/session-sign-ins";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
@@ -258,7 +260,13 @@ const useReviewDecision = () => {
   const { deviceLabel } = useDeviceWording();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const decision = useMutation({
+  // Declared, not inferred: the toast's Undo calls this mutation from inside
+  // its own options, a cycle inference cannot resolve.
+  const decision: UseMutationResult<
+    SessionSignInReview,
+    DefaultError,
+    ReviewDecision
+  > = useMutation({
     mutationFn: resourceMutation({
       mutation: "reviewSessionSignIn",
       queryClient,
