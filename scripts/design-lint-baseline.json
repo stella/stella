@@ -6,7 +6,7 @@
     "apps/web/src/components/ai-suggestions/pending-review-new-thread-prompt.tsx": 2,
     "apps/web/src/components/ai-suggestions/review-bar.tsx": 13,
     "apps/web/src/components/ai-suggestions/review-position-row.tsx": 12,
-    "apps/web/src/components/app-sidebar.tsx": 36,
+    "apps/web/src/components/app-sidebar.tsx": 35,
     "apps/web/src/components/auth/otp-panel.tsx": 4,
     "apps/web/src/components/billing/billing-codes-dialog.tsx": 3,
     "apps/web/src/components/billing/duration-input.tsx": 2,
