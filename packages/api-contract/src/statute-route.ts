@@ -17,7 +17,6 @@ import { decodeUuidSuffix, encodeCompactUuid } from "@stll/uuid-codec";
  */
 export const STATUTE_SLUG_PATTERN = "^[a-z0-9]+(-[a-z0-9]+)*$";
 export const STATUTE_SLUG_MAX_LENGTH = 256;
-export const STATUTE_ADDRESS_AMBIGUOUS = "ambiguous-statute-address";
 const STATUTE_SLUG_REGEX = new RegExp(STATUTE_SLUG_PATTERN, "u");
 
 /**

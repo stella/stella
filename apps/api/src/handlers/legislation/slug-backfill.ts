@@ -78,7 +78,7 @@ const writePage = async (
   rows: readonly BackfillRow[],
 ): Promise<{ written: number; skipped: number }> =>
   await db(async (tx) => {
-    const slugs = await resolveLegislationAddressesTx(
+    const addresses = await resolveLegislationAddressesTx(
       tx,
       rows.map((row) => ({
         ...row,
@@ -87,12 +87,12 @@ const writePage = async (
     );
     const assignments: SlugAssignment[] = [];
     for (const [index, row] of rows.entries()) {
-      const slug = slugs[index];
-      if (slug === undefined) {
+      const address = addresses[index];
+      if (address === undefined) {
         panic("Legislation address assignment is missing");
       }
-      if (slug !== null) {
-        assignments.push({ id: row.id, slug });
+      if (address.slug !== null) {
+        assignments.push({ id: row.id, slug: address.slug });
       }
     }
     if (assignments.length === 0) {

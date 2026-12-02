@@ -3,11 +3,11 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
-import { LegislationAddressCollision } from "@/api/handlers/legislation/address-owner";
+import { resolveLegislationAddressesTx } from "@/api/handlers/legislation/address-owner";
 import { readAmendmentAddresses } from "@/api/handlers/legislation/amendment-addresses";
 import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
 import {
@@ -387,7 +387,7 @@ describe("legislation writer identity", () => {
     ]);
   });
 
-  test("address ownership refuses a different Work with the same folded candidate", async () => {
+  test("a new Work publishes at a stable distinct address while the incumbent keeps its segment", async () => {
     const input = version({
       act: "2040/504",
       validFrom: "2024-01-01",
@@ -398,21 +398,32 @@ describe("legislation writer identity", () => {
       ...input,
       eli: "https://example.test/other/eli/cz/sb/2040/504",
     };
-    expect(await rejectionOf(store(other))).toBeInstanceOf(
-      LegislationAddressCollision,
+    const second = await store(other);
+    const [stored] = await db
+      .select({ slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.id, second.id));
+    if (stored?.slug === undefined || stored.slug === null) {
+      panic("The new Work needs a readable stored address");
+    }
+    expect(stored.slug).toMatch(
+      /^504-2040-sb-shared-title-work-[a-f0-9]{64}$/u,
     );
+    expect(await readAddress({ slug: stored.slug })).toMatchObject({
+      id: second.id,
+    });
+    expect((await store({ ...other, title: "A later stated title" })).id).toBe(
+      second.id,
+    );
+    expect(await readAddress({ slug: stored.slug })).toMatchObject({
+      id: second.id,
+    });
     expect(
       await readAddress({ slug: "504-2040-sb-shared-title" }),
     ).toMatchObject({ id: first.id });
-    expect(
-      await db
-        .select({ id: legislationDocuments.id })
-        .from(legislationDocuments)
-        .where(eq(legislationDocuments.eli, other.eli)),
-    ).toHaveLength(0);
   });
 
-  test("a legacy address with different Work owners returns typed ambiguity", async () => {
+  test("a legacy shared address retains the established ORDER BY eli,id LIMIT1 incumbent", async () => {
     const first = await store(
       version({
         act: "2040/505",
@@ -433,11 +444,164 @@ describe("legislation writer identity", () => {
       .where(eq(legislationDocuments.id, second.id));
     expect(
       await readAddress({ slug: "505-2040-sb-first-owner" }),
-    ).toMatchObject({
-      code: 409,
-      response: { type: "ambiguous-statute-address" },
-    });
+    ).toMatchObject({ id: first.id });
     expect(first.id).not.toBe(second.id);
+  });
+
+  test("equal-ELI legacy owners retain the established ascending id tie-break", async () => {
+    const input = version({
+      act: "2040/524",
+      validFrom: "2024-01-01",
+      title: "Established language",
+    });
+    const first = await store(input);
+    const other = await store({
+      ...input,
+      language: "en",
+      title: "Another language",
+    });
+    const slug = "524-2040-sb-established-language";
+    await db
+      .update(legislationDocuments)
+      .set({ slug })
+      .where(eq(legislationDocuments.id, other.id));
+    const incumbent = first.id < other.id ? first.id : other.id;
+    expect(await readAddress({ slug })).toMatchObject({ id: incumbent });
+    expect(await readAddress({ slug, asOf: "2024-06-01" })).toMatchObject({
+      id: incumbent,
+    });
+  });
+
+  test("a new expression inherits an established legacy-shared Work address without changing its reader incumbent", async () => {
+    const first = await store(
+      version({
+        act: "2040/514",
+        validFrom: "2024-01-01",
+        title: "Established owner",
+      }),
+    );
+    const otherInput = version({
+      act: "2040/515",
+      validFrom: "2024-01-01",
+      title: "Another owner",
+    });
+    const other = await store(otherInput);
+    const slug = "514-2040-sb-established-owner";
+    await db
+      .update(legislationDocuments)
+      .set({ slug })
+      .where(eq(legislationDocuments.id, other.id));
+    const [assignment] = await scopedDb(
+      async (tx) =>
+        await resolveLegislationAddressesTx(tx, [
+          { ...otherInput, existingSlug: null },
+        ]),
+    );
+    expect(assignment).toEqual({ slug, outcome: "inherited-legacy-shared" });
+    const next = await store(
+      version({
+        act: "2040/515",
+        validFrom: "2025-01-01",
+        title: "Later stated title",
+      }),
+    );
+    const rows = await db
+      .select({ id: legislationDocuments.id, slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.eli, otherInput.eli))
+      .orderBy(asc(legislationDocuments.versionValidFrom));
+    expect(rows).toEqual([
+      { id: other.id, slug },
+      { id: next.id, slug },
+    ]);
+    expect(await readAddress({ slug })).toMatchObject({ id: first.id });
+    expect(await readAddress({ slug, asOf: "2025-06-01" })).toMatchObject({
+      id: first.id,
+    });
+  });
+
+  test("an occupied first discriminator advances without changing either incumbent", async () => {
+    const input = version({
+      act: "2040/520",
+      validFrom: "2024-01-01",
+      title: "Shared title",
+    });
+    const first = await store(input);
+    const other = {
+      ...input,
+      eli: "https://example.test/other/eli/cz/sb/2040/520",
+    };
+    const base = "520-2040-sb-shared-title";
+    const firstDiscriminator = `${base}-work-${sha256Hex(JSON.stringify([SOURCE_ID, other.eli, other.language]))}`;
+    const reserved = await store(
+      version({
+        act: "2040/521",
+        validFrom: "2024-01-01",
+        title: "Prior address",
+      }),
+    );
+    await db
+      .update(legislationDocuments)
+      .set({ slug: firstDiscriminator })
+      .where(eq(legislationDocuments.id, reserved.id));
+    const second = await store(other);
+    expect(await readAddress({ slug: base })).toMatchObject({ id: first.id });
+    expect(await readAddress({ slug: firstDiscriminator })).toMatchObject({
+      id: reserved.id,
+    });
+    expect(
+      await readAddress({ slug: `${firstDiscriminator}-2` }),
+    ).toMatchObject({ id: second.id });
+    await store({ ...other, title: "Another stated name" });
+    expect(
+      await readAddress({ slug: `${firstDiscriminator}-2` }),
+    ).toMatchObject({ id: second.id });
+  });
+
+  test("one backfill page assigns a colliding Work and an unrelated Work", async () => {
+    const input = version({
+      act: "2040/522",
+      validFrom: "2024-01-01",
+      title: "Shared title",
+    });
+    const first = await store(input);
+    const other = await store({
+      ...input,
+      eli: "https://example.test/other/eli/cz/sb/2040/522",
+    });
+    const unrelated = await store(
+      version({
+        act: "2040/523",
+        validFrom: "2024-01-01",
+        title: "Separate title",
+      }),
+    );
+    await db
+      .update(legislationDocuments)
+      .set({ slug: null })
+      .where(sql`${legislationDocuments.id} IN (${other.id}, ${unrelated.id})`);
+    const page = await backfillStatuteSlugsPage({
+      db: scopedDb,
+      after: null,
+      size: 100,
+    });
+    expect(page.unwrap()).toMatchObject({ written: 2, failed: 0 });
+    expect(
+      await readAddress({ slug: "522-2040-sb-shared-title" }),
+    ).toMatchObject({ id: first.id });
+    expect(
+      await readAddress({ slug: "523-2040-sb-separate-title" }),
+    ).toMatchObject({ id: unrelated.id });
+    const [stored] = await db
+      .select({ slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.id, other.id));
+    if (stored?.slug === undefined || stored.slug === null) {
+      panic("Backfill address missing");
+    }
+    expect(await readAddress({ slug: stored.slug })).toMatchObject({
+      id: other.id,
+    });
   });
 
   test("null-slug backfill inherits an existing Work address", async () => {

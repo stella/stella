@@ -7,10 +7,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
 
-import {
-  LegislationAddressCollision,
-  resolveLegislationAddressesTx,
-} from "./address-owner";
+import { resolveLegislationAddressesTx } from "./address-owner";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -46,7 +43,7 @@ describe.skipIf(!enabled)("legislation address transactions", () => {
                 : eli;
             const title =
               mode === "cross-work" ? "Same title" : `Observed ${actor}`;
-            const [slug] = await resolveLegislationAddressesTx(tx, [
+            const [address] = await resolveLegislationAddressesTx(tx, [
               {
                 sourceId,
                 country: "CZE",
@@ -56,6 +53,7 @@ describe.skipIf(!enabled)("legislation address transactions", () => {
                 existingSlug: null,
               },
             ]);
+            const slug = address?.slug;
             if (slug === undefined || slug === null) {
               panic("Fixture address missing");
             }
@@ -98,17 +96,17 @@ describe.skipIf(!enabled)("legislation address transactions", () => {
               if (mode === "cross-work") {
                 expect(
                   results.filter((result) => result.status === "committed"),
+                ).toHaveLength(2);
+                expect(state).toHaveLength(2);
+                expect(new Set(state.map((row) => row.slug)).size).toBe(2);
+                expect(
+                  state.filter((row) => row.slug === "700-2040-sb-same-title"),
                 ).toHaveLength(1);
-                const rejected = results.find(
-                  (result) => result.status === "app-error",
-                );
-                if (rejected?.status !== "app-error") {
-                  panic("Expected address refusal");
-                }
-                expect(rejected.error).toBeInstanceOf(
-                  LegislationAddressCollision,
-                );
-                expect(state).toEqual([{ slug: "700-2040-sb-same-title" }]);
+                expect(
+                  state.filter((row) =>
+                    row.slug?.startsWith("700-2040-sb-same-title-work-"),
+                  ),
+                ).toHaveLength(1);
               } else {
                 expect(results.map((result) => result.status)).toEqual([
                   "committed",

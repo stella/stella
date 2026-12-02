@@ -689,20 +689,20 @@ const commitLegislationVersion = async ({
       row !== undefined &&
       row.contentHash !== revision.contentHash;
     const revisionValues = revision.values(sourceRaw);
-    const [slug] = await resolveLegislationAddressesTx(tx, [
+    const [address] = await resolveLegislationAddressesTx(tx, [
       {
         ...input,
         existingSlug: row?.slug ?? null,
       },
     ]);
-    if (slug === undefined) {
+    if (address === undefined) {
       panic("Legislation address assignment is missing");
     }
     const decidedValues = {
       ...revisionValues,
       // Preserve published expression addresses while new expressions inherit
       // an existing Work address across title revisions.
-      slug,
+      slug: address.slug,
       ...decided,
       ...(bodyChanged || corpusMode === "off"
         ? {
