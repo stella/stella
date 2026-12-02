@@ -35,8 +35,10 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // court's own number, never by position (70).
 // Polish registry checks describe KRS full details, VAT registration and date
 // selection, and the national sanctions coverage boundary (712 characters).
+// case_law_coverage accepts COE (6 characters and 2 estimated tokens).
+// The measured registry totals 58,715 estimated tokens.
 // These measured limits include that shape; lower them as tools shrink.
-const TOTAL_CONNECT_CHAR_BUDGET = 147_852;
+const TOTAL_CONNECT_CHAR_BUDGET = 147_858;
 const PER_TOOL_CONNECT_CHAR_CAP = 8179;
 
 describe("MCP connect-time tool budget", () => {

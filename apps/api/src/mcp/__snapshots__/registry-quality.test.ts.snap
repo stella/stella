@@ -436,6 +436,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
               "admitted": [
                 "AUT",
                 "BRA",
+                "COE",
                 "CZE",
                 "EU",
                 "GBR",
@@ -8399,6 +8400,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
               "admitted": [
                 "AUT",
                 "BRA",
+                "COE",
                 "CZE",
                 "EU",
                 "GBR",
@@ -17098,6 +17100,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
               "admitted": [
                 "AUT",
                 "BRA",
+                "COE",
                 "CZE",
                 "EU",
                 "GBR",
@@ -19510,6 +19513,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
               "admitted": [
                 "AUT",
                 "BRA",
+                "COE",
                 "CZE",
                 "EU",
                 "GBR",
