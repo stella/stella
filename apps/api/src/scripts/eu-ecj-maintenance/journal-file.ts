@@ -255,10 +255,9 @@ const isTornFrame = (raw: string, tail: JournalPosition) => {
       return false;
     }
   }
-  const payloadString =
-    /^"(?:[^"\\]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*(?:(")|(?:\\(?:u[0-9a-fA-F]{0,3})?)?$)/u.exec(
-      rest,
-    );
+  // The inner JSON.stringify has already escaped controls and lone surrogates.
+  // The outer string only escapes quotes and backslashes.
+  const payloadString = /^"(?:[^"\\]|\\["\\])*(?:(")|\\?$)/u.exec(rest);
   if (payloadString === null) {
     return false;
   }

@@ -236,7 +236,7 @@ describe("EU quarantine resume journal", () => {
         },
         { type: "quarantine-apply-admitted" },
         { type: "quarantine-candidate" },
-        { type: "journal-stop" },
+        { type: "journal-stop", detail: "line\n/\\\ud800" },
       ]);
       const priorText = await Bun.file(priorPath).text();
       await check({
@@ -289,6 +289,16 @@ describe("EU quarantine resume journal", () => {
     [
       "malformed final record",
       (text: string) => `${text}{"payload":"torn`,
+      "resume-journal-damaged",
+    ],
+    [
+      "a final payload with an escaped slash",
+      (text: string) => {
+        const key = ',"payload":';
+        return (
+          text.slice(0, text.lastIndexOf(key) + key.length) + String.raw`"\/`
+        );
+      },
       "resume-journal-damaged",
     ],
   ] as const)(
