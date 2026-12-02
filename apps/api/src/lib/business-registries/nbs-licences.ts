@@ -9,7 +9,7 @@ import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 import { Temporal } from "@stll/time";
 
 import { createAdmissionRedis } from "@/api/lib/admission-redis";
-import { safeOutboundFetchStream } from "@/api/lib/auth/authorized-outbound-fetch";
+import { safeOutboundFetchStreamWithHeadersTimeout } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
   coordinationKey,
@@ -241,10 +241,10 @@ const observeDownload = (observer: RegistryRequestObservation): void => {
 export const createNbsSnapshotDownloader =
   ({
     reserve = reserveDeploymentDownload,
-    fetchStream = safeOutboundFetchStream,
+    fetchStream = safeOutboundFetchStreamWithHeadersTimeout,
   }: {
     reserve?: typeof reserveDeploymentDownload;
-    fetchStream?: typeof safeOutboundFetchStream;
+    fetchStream?: typeof safeOutboundFetchStreamWithHeadersTimeout;
   } = {}) =>
   async ({
     permit,

@@ -839,22 +839,27 @@ const executeOutboundBytesRequest = async (
   });
 };
 
-const executeOutboundStreamRequest = async (
-  options: {
-    body?: SafeOutboundFetchBody | undefined;
-    headers?: SafeOutboundHeaders | undefined;
-    maxBytes: number;
-    method?: string | undefined;
-    redirect?: SafeOutboundRedirectMode | undefined;
-    signal?: AbortSignal | undefined;
-    url: string | URL;
-  } & (
-    | { timeoutMs: number; timeout?: never }
-    | { timeout: { type: "headers"; ms: number }; timeoutMs?: never }
-  ),
-): Promise<Result<SafeOutboundFetchStreamResponse, SafeOutboundFetchError>> => {
-  const { body, headers, maxBytes, method, redirect, signal, url } = options;
-  const timeoutMs = options.timeout?.ms ?? options.timeoutMs;
+const executeOutboundStreamRequest = async ({
+  body,
+  headers,
+  maxBytes,
+  method,
+  redirect,
+  signal,
+  timeoutMs,
+  url,
+}: {
+  body?: SafeOutboundFetchBody | undefined;
+  headers?: SafeOutboundHeaders | undefined;
+  maxBytes: number;
+  method?: string | undefined;
+  redirect?: SafeOutboundRedirectMode | undefined;
+  signal?: AbortSignal | undefined;
+  timeoutMs: number;
+  url: string | URL;
+}): Promise<
+  Result<SafeOutboundFetchStreamResponse, SafeOutboundFetchError>
+> => {
   const startedAt = Temporal.Now.instant().epochMilliseconds;
   const target = await validateOutboundFetchTarget(url, { signal, timeoutMs });
   if (Result.isError(target)) {
