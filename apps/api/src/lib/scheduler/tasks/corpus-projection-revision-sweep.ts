@@ -13,6 +13,7 @@ import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import type { SafeId } from "@/api/lib/branded-types";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import {
   CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH,
   supersededCorpusIndexProjectionRevisionsDeleteSql,
@@ -71,7 +72,9 @@ const deleteCancellationReason = (
     : "unknown";
 };
 
-const isSweepDeleteTimeout = (cause: unknown): boolean =>
+const isSweepDeleteTimeout = (
+  cause: unknown,
+): cause is SweepDeleteCanceledError =>
   cause instanceof SweepDeleteCanceledError &&
   cause.reason === "statement_timeout";
 
@@ -97,8 +100,8 @@ type SweepBatchOptions = {
  * Delete one batch of superseded revision rows as the ingestion role, the only
  * role granted DELETE on them, under its own statement and lock timeouts. The
  * batch's audit record commits in the same transaction, so no deletion is
- * visible without it. A canceled statement throws so the backfill runtime can
- * shrink the next batch and defer the run.
+ * visible without it. A delete statement timeout reaches the backfill runtime
+ * so it can shrink the next batch and defer the run.
  */
 export const sweepSupersededCorpusProjectionRevisions = async ({
   ingestionDb,
@@ -107,7 +110,10 @@ export const sweepSupersededCorpusProjectionRevisions = async ({
   signal,
   laneWaitMs,
 }: SweepBatchOptions): Promise<
-  Result<CorpusProjectionRevisionSweepBatch, SchedulerTaskFailure>
+  Result<
+    CorpusProjectionRevisionSweepBatch,
+    SchedulerTaskFailure | SweepDeleteCanceledError
+  >
 > => {
   const swept = await Result.tryPromise({
     try: async () =>
@@ -140,7 +146,7 @@ export const sweepSupersededCorpusProjectionRevisions = async ({
             },
           });
           if (deletion.isErr()) {
-            throw deletion.error;
+            return abortTransaction(deletion.error);
           }
           const deleted = executedRows(deletion.value).find(isRecord)?.[
             "deleted"
@@ -166,7 +172,7 @@ export const sweepSupersededCorpusProjectionRevisions = async ({
   });
   if (swept.isErr()) {
     if (isSweepDeleteTimeout(swept.error)) {
-      throw swept.error;
+      return Result.err(swept.error);
     }
     return isPgError(swept.error, PG_ERROR.LOCK_NOT_AVAILABLE)
       ? Result.ok({ type: "contended" } as const)
@@ -252,10 +258,10 @@ const runSweepCorpusProjectionRevisions = async (
               laneWaitMs: Math.max(0, Math.ceil(deadline - clock())),
             });
             if (swept.isErr()) {
-              throw swept.error;
+              return abortTransaction(swept.error);
             }
             if (swept.value.type === "contended") {
-              throw contended;
+              return abortTransaction(contended);
             }
             return {
               cursor: null,
