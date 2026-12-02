@@ -9786,7 +9786,7 @@
         "detail": {
           "enum": ["standard", "full"],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Default: standard."
+          "description": "Full adds available history, filings, linked people, and NBS licences for RPO IČO. Default: standard."
         }
       }
     },

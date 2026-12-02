@@ -1,3 +1,4 @@
+export { observeRegistryRequest } from "../shared/request-observer.js";
 export { lookupByIco, searchByName } from "./client.js";
 export type { LookupOptions, RpoClientError, SearchOptions } from "./client.js";
 export {

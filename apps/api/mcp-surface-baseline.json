@@ -162,9 +162,9 @@
       "default": {"title": 17, "description": 587, "inputSchema": 1522, "outputSchema": 2111, "annotations": 95, "payloadUtf8Bytes": 4479}
     },
     "lookup_business_registry": {
-      "advanced": {"title": 25, "description": 347, "inputSchema": 633, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2582},
-      "anonymized": {"title": 25, "description": 285, "inputSchema": 633, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2520},
-      "default": {"title": 25, "description": 347, "inputSchema": 633, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2582}
+      "advanced": {"title": 25, "description": 347, "inputSchema": 626, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2576},
+      "anonymized": {"title": 25, "description": 285, "inputSchema": 626, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2514},
+      "default": {"title": 25, "description": 347, "inputSchema": 626, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2576}
     },
     "mint_web_handoff": {
       "advanced": {"title": 13, "description": 110, "inputSchema": 169, "outputSchema": 343, "annotations": 115, "payloadUtf8Bytes": 924},
