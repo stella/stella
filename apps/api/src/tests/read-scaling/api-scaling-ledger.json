@@ -2413,7 +2413,9 @@
     },
     {
       "id": "PATCH /v1/chat/threads/:threadId/shares/members/:userId",
-      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+      "reason": {
+        "type": "awaits-write-harness"
+      }
     },
     {
       "id": "PATCH /v1/chat/threads/:threadId/title",
