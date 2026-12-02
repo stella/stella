@@ -632,8 +632,9 @@ describe("generateRouteMap: Phase 4 domains (S1/S3)", () => {
     expect(list?.paginated).toBe(true);
     expect(flagFor(list ?? errorSpec(), "--cursor")).toBeUndefined();
     expect(flagFor(list ?? errorSpec(), "--limit")).toBeUndefined();
-    // `template_id` (single-read flip) stays a normal value flag.
-    expect(flagFor(list ?? errorSpec(), "--template-id")?.kind).toBe("string");
+    // `detail` (which level each template is read at) stays a normal value
+    // flag.
+    expect(flagFor(list ?? errorSpec(), "--detail")).toBeDefined();
   });
 
   test("a fully paginated list keeps --limit as a pagination flag", () => {

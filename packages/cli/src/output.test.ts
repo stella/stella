@@ -184,8 +184,7 @@ describe("buildRenderPlan (S4)", () => {
     }
   });
 
-  test("a single-read payload (no items array) renders as a single object", () => {
-    // list_matters with matter_id returns {matter, overview,...}: no `matters`.
+  test("a payload without the items array renders as a single object", () => {
     const plan = buildRenderPlan({
       payload: {
         matter: { id: "m1" },
