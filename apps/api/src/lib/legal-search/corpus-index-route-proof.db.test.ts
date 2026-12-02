@@ -921,28 +921,42 @@ describe("route readiness proof", () => {
   });
 
   test("the generation is all current only when every declared route is, and the flip re-reads each incarnation", async () => {
+    const groups = registeredCorpusIndexGroups(MANIFEST);
+    for (const group of groups) {
+      // db-await-in-loop: one binding per registered group
+      await runInTransaction(
+        async (tx) =>
+          await bindCorpusIndexGroupEnrollmentTx(tx, {
+            manifest: MANIFEST,
+            indexGroup: group.indexGroup,
+          }),
+      );
+    }
+
     const verdict = notReadyVerdict(await readVerdict());
-    // Every declared route is listed, though none has a row.
+    // Every enrolled route is required, even before attestation or its first proof.
     expect(verdict.routes.length).toBeGreaterThan(1);
     expect(
       verdict.routes.every(({ status }) =>
         ["never_proven", "unattested"].includes(status.type),
       ),
     ).toBe(true);
+    expect(verdict.routes).toContainEqual({
+      indexId: "case_law_v10_coe",
+      status: { type: "unattested", reason: "pending" },
+      pass: null,
+    });
 
-    for (const group of registeredCorpusIndexGroups(MANIFEST)) {
+    for (const group of groups) {
       // db-await-in-loop: one attestation per registered group
-      await runInTransaction(async (tx) => {
-        await bindCorpusIndexGroupEnrollmentTx(tx, {
-          manifest: MANIFEST,
-          indexGroup: group.indexGroup,
-        });
-        await attestCorpusIndexGroupEnrollmentTx(tx, {
-          manifest: MANIFEST,
-          indexGroup: group.indexGroup,
-          effectiveDigest: group.effectiveDigest,
-        });
-      });
+      await runInTransaction(
+        async (tx) =>
+          await attestCorpusIndexGroupEnrollmentTx(tx, {
+            manifest: MANIFEST,
+            indexGroup: group.indexGroup,
+            effectiveDigest: group.effectiveDigest,
+          }),
+      );
     }
     for (const { indexId } of verdict.routes) {
       incarnations.set(indexId, `${indexId}:01JFIRST`);

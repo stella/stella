@@ -47,6 +47,7 @@ export const METADATA_TEXT_DISPOSITIONS = {
   citedCases: INSPECTED,
   conclusion: INSPECTED,
   hudoc: INSPECTED,
+  hudocStructureDiagnostics: INSPECTED,
   hudocTextRoute: INSPECTED,
   hudocTextState: INSPECTED,
   importance: INSPECTED,

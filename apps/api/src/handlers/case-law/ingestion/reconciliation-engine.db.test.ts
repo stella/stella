@@ -81,6 +81,10 @@ import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry"
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import {
+  createIngestionRoleScopedDb,
+  createTestPglite,
+} from "@/api/tests/pglite-test-db";
 
 const testFetchState = createTestFetch();
 
@@ -97,8 +101,6 @@ const testFetchState = createTestFetch();
 
 const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
   drizzle({ client, relations: { ...relations, ...authRelationsPart } });
-
-const { createTestPglite } = await import("@/api/tests/pglite-test-db");
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
@@ -525,14 +527,15 @@ test("the HUDOC crawl observes a reconciliation refusal hold before contacting t
 
   const fetch = mock(async () => new Response(null, { status: 403 }));
   testFetchState.set(asFetchMock(fetch));
+  const ingestionScopedDb = createIngestionRoleScopedDb(db);
   try {
     const outcome = await withCaseLawSourceIngestionLease(
-      { scopedDb, sourceId },
+      { scopedDb: ingestionScopedDb, sourceId },
       async (sourceLease) =>
         await runIngestionPipeline({
           source: sourceLease.source,
           sourceLease,
-          scopedDb,
+          scopedDb: ingestionScopedDb,
           acquireStoredTotalAdmission: async () => "held",
         }),
     );

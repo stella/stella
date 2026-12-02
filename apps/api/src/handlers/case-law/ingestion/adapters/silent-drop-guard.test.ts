@@ -150,6 +150,10 @@ rozhodnutí a dospěl k závěru, že řízení bylo vedeno v souladu se zákone
     // Document <head> holds only CELEX <title>/meta; ecjDocumentRoot reads <body>.
     textRoot: "body",
   },
+  "coe-echr": {
+    driver: "unsupported",
+    reason: "HUDOC Word documents require a DOCX archive mutation driver.",
+  },
   "uk-fcl": {
     driver: "xml",
     fixture: ukFclFixture,
