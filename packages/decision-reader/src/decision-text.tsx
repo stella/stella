@@ -4,12 +4,19 @@ import type { ReactElement, ReactNode, Ref } from "react";
 import { panic } from "better-result";
 
 import type { ProvisionPlacementFailure } from "@stll/api-contract/provision-placement";
-import { firstDissentBlock } from "@stll/legal-ast/case-law-reader";
+import {
+  firstDissentBlock,
+  visibleDecisionBlocks,
+} from "@stll/legal-ast/case-law-reader";
 import { locateCitationSpans } from "@stll/legal-ast/citation-passage";
 import type { CitationSpan } from "@stll/legal-ast/citation-passage";
 import type { DecisionCaption } from "@stll/legal-ast/decision-caption";
 import type { Block } from "@stll/legal-ast/document-ast";
-import { hasBlockInlines, plainTextOf } from "@stll/legal-ast/document-ast";
+import {
+  hasBlockInlines,
+  parseDocumentAst,
+  plainTextOf,
+} from "@stll/legal-ast/document-ast";
 import { dropOverlappingSpans } from "@stll/legal-ast/text-spans";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -67,7 +74,12 @@ import type { DecisionReaderAdapters } from "./reader-adapters";
 import { useReaderAdapters, useReaderMessages } from "./reader-adapters";
 import { ReaderInsetBox } from "./reader-inset-box";
 import type { ReaderSearchMatchRange } from "./reader-search";
-import { decisionReaderProjection } from "./reader-text-pieces.logic";
+import {
+  decisionTopMatter,
+  editorialSupplementBlocks,
+  supplementBlockAnchorId,
+  topMatterBlocks,
+} from "./reader-text-pieces.logic";
 import type {
   DecisionTopMatter,
   TopMatterSource,
@@ -277,19 +289,19 @@ const EditorialSupplementBody = ({
   annotationAnchors,
   pieceId,
   ranges,
-  blocks,
+  text,
   variant,
 }: {
   activeMatchIndex: number;
   annotationAnchors: readonly AnnotationAnchorSource[];
   pieceId: string;
   ranges: ReaderSearchMatchRange[];
-  blocks: Extract<TopMatterSource, { type: "text" }>["blocks"];
+  text: string;
   variant: "abstract" | "legal-sentence";
 }) => (
   <div className="space-y-3">
-    {blocks.map((block) => {
-      const blockAnchorId = block.anchorId;
+    {editorialSupplementBlocks(text).map((block) => {
+      const blockAnchorId = supplementBlockAnchorId(pieceId, block.start);
       const anchors = annotationTextAnchors(
         annotationAnchors.filter(
           (annotation) => annotation.blockAnchorId === blockAnchorId,
@@ -404,7 +416,7 @@ const TopMatterBody = ({
         annotationAnchors={annotationAnchors}
         pieceId={source.pieceId}
         ranges={rangesForPiece(rangesByPieceId, source.pieceId)}
-        blocks={source.blocks}
+        text={source.text}
         variant={variant}
       />
     );
@@ -481,9 +493,10 @@ const DecisionTopMatterSections = ({
   topMatter: DecisionTopMatter;
 }) => {
   const messages = useReaderMessages();
+  const { abstract, legalSentence } = topMatter;
   const hasAi = aiHeadnotes !== null && aiHeadnotes !== undefined;
 
-  if (topMatter.sections.length === 0 && !hasAi) {
+  if (legalSentence === null && abstract === null && !hasAi) {
     return null;
   }
 
@@ -491,16 +504,11 @@ const DecisionTopMatterSections = ({
     // The text is read like the decision it belongs to: the article's serif,
     // size and line-height, inherited. Only the labels are chrome.
     <ReaderInsetBox className="mb-8" density="roomy">
-      {topMatter.sections.map(({ section, source }) => (
+      {legalSentence !== null && (
         <HeadnoteBlock
-          defaultOpen={section === "legalSentence"}
-          forceOpen={sourceHasMatch(source, rangesByPieceId)}
-          key={section}
-          label={
-            section === "legalSentence"
-              ? messages["caseLaw.viewer.legalSentence"]
-              : messages["caseLaw.viewer.abstract"]
-          }
+          defaultOpen
+          forceOpen={sourceHasMatch(legalSentence, rangesByPieceId)}
+          label={messages["caseLaw.viewer.legalSentence"]}
           origin={courtOrigin}
         >
           <TopMatterBody
@@ -510,13 +518,30 @@ const DecisionTopMatterSections = ({
             footnotes={footnotes}
             notesByAnchorId={notesByAnchorId}
             rangesByPieceId={rangesByPieceId}
-            source={source}
-            variant={
-              section === "legalSentence" ? "legal-sentence" : "abstract"
-            }
+            source={legalSentence}
+            variant="legal-sentence"
           />
         </HeadnoteBlock>
-      ))}
+      )}
+      {abstract !== null && (
+        <HeadnoteBlock
+          defaultOpen={false}
+          forceOpen={sourceHasMatch(abstract, rangesByPieceId)}
+          label={messages["caseLaw.viewer.abstract"]}
+          origin={courtOrigin}
+        >
+          <TopMatterBody
+            activeMatchIndex={activeMatchIndex}
+            anchorsByPieceId={anchorsByPieceId}
+            annotationAnchors={annotationAnchors}
+            footnotes={footnotes}
+            notesByAnchorId={notesByAnchorId}
+            rangesByPieceId={rangesByPieceId}
+            source={abstract}
+            variant="abstract"
+          />
+        </HeadnoteBlock>
+      )}
       {aiHeadnotes}
     </ReaderInsetBox>
   );
@@ -1213,11 +1238,25 @@ export const DecisionText = ({
 }: DecisionTextProps) => {
   const messages = useReaderMessages();
 
-  const projection = decisionReaderProjection(decision);
-  const { ast, topMatter, visibleBlocks, renderedBlocks } = projection;
-  const bodyBlocks = projection.body.blocks;
+  const ast = parseDocumentAst(decision.documentAst);
+  const visibleBlocks = visibleDecisionBlocks(ast, decision.caseNumberType);
   const wrappedRuns = wrappedParagraphRuns(visibleBlocks);
+  const topMatter = decisionTopMatter({
+    blocks: visibleBlocks,
+    textFields: decision.textFields,
+  });
   const courtOrigin = courtHeadnoteOrigin(decision);
+  // The document renders what the top matter did not take. Anchors still come
+  // from every visible block, wherever it ends up drawn; note grouping and
+  // the landing passage follow the order the page renders,
+  // which is the top matter first.
+  const bodyBlocks = visibleBlocks.filter(
+    (block) => !topMatter.liftedBlockIds.has(block.id),
+  );
+  const renderedBlocks = [
+    ...topMatterBlocks(topMatter),
+    ...bodyBlocks,
+  ] satisfies Block[];
   const footnotes = footnoteParts(renderedBlocks);
   const caption = decisionCaption({
     blocks: bodyBlocks,
@@ -1272,7 +1311,7 @@ export const DecisionText = ({
   // somebody adds next: it is required wherever a decision is rendered,
   // including the states where the text itself did not resolve.
   const body = ((): ReactElement => {
-    if (projection.body.type === "structured") {
+    if (visibleBlocks.length > 0) {
       return (
         <article
           className={cn(
@@ -1339,7 +1378,7 @@ export const DecisionText = ({
       );
     }
 
-    if (projection.body.type === "fallback") {
+    if (decision.fulltext) {
       return (
         <article
           className={cn(
@@ -1378,7 +1417,7 @@ export const DecisionText = ({
             anchorsByPieceId={anchorsByPieceId}
             notesByAnchorId={supplementsByAnchorId}
             rangesByPieceId={NO_SEARCH_RANGES}
-            paragraphs={projection.body.blocks}
+            text={decision.fulltext}
           />
         </article>
       );
@@ -1428,7 +1467,16 @@ export const DecisionText = ({
   // over the blocks the page renders, top matter and fulltext paragraphs
   // included, so a note on a lifted headnote draws under it instead of at the
   // end.
-  const drawnAnchorIds = new Set(renderedBlocks.map((block) => block.anchorId));
+  const placementBlocks = visibleDecisionBlocks(
+    ast,
+    decision.caseNumberType,
+    decision.fulltext,
+  );
+  const drawnBlocks =
+    visibleBlocks.length === 0 && decision.fulltext
+      ? [...renderedBlocks, ...placementBlocks]
+      : renderedBlocks;
+  const drawnAnchorIds = new Set(drawnBlocks.map((block) => block.anchorId));
   const trailingNotes =
     notesByAnchorId === undefined
       ? []

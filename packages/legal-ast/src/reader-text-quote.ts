@@ -25,15 +25,6 @@ import { panic } from "better-result";
  */
 export const READER_TEXT_QUOTE_CONTEXT_LENGTH = 32;
 
-/** Namespaces of publisher text rendered in a decision reader. */
-export const READER_TEXT_FIELDS = [
-  "body",
-  "supplement-legal-sentence",
-  "supplement-summary",
-  "supplement-abstract",
-] as const;
-export type ReaderTextField = (typeof READER_TEXT_FIELDS)[number];
-
 /** A run of text the reader anchors marks in, with its anchor. */
 export type ReaderTextPiece = { anchorId: string; text: string };
 

@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { expect, spyOn, test } from "bun:test";
 
-import { CASE_LAW_NORMALIZER_REVISION } from "@stll/legal-ast/case-law-normalize";
+import { CASE_LAW_NORMALIZER_REVISION } from "@stll/legal-ast/case-law-normalizer-revision";
 import { parseCaseLawDecisionAst } from "@stll/legal-ast/case-law-reader";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { planBlockLineWrap } from "@stll/legal-ast/line-wrap";
@@ -13,12 +13,12 @@ import {
 } from "@stll/legal-atlas/reference-blob";
 
 import { wrappedParagraphRuns } from "./decision-text.logic";
-import { decisionReaderProjection } from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
 import {
   projectDecisionReferenceCoordinates,
   REFERENCE_READER_COORDINATE_REVISION,
 } from "./reference-blob-coordinates.logic";
+import { projectReferenceReaderPieces } from "./reference-blob-projection.logic";
 
 const ast = (): DocumentAst => ({
   version: 1,
@@ -92,7 +92,7 @@ const digestOf = async (
 ): Promise<string> => {
   const result = await createDecisionReferenceBlob({
     coordinates,
-    scope: "document",
+    scope: "piece-local",
     strings: [],
     spans: [],
     identities: [],
@@ -114,7 +114,7 @@ const digestOf = async (
     : panic("Expected valid coordinate blob");
 };
 
-test("blob coordinates use the actual normalized shared reader plan", () => {
+test("blob coordinates use the normalized dark piece-local projection", () => {
   const input = decision();
   const normalized =
     parseCaseLawDecisionAst(input.documentAst) ??
@@ -124,7 +124,7 @@ test("blob coordinates use the actual normalized shared reader plan", () => {
   expect(display.normalizerRevision).toBe(CASE_LAW_NORMALIZER_REVISION);
   expect(display.displayRevision).toBe(REFERENCE_READER_COORDINATE_REVISION);
   expect(display.pieces).toEqual(
-    decisionReaderProjection({ ...input, documentAst: normalized }).pieces.map(
+    projectReferenceReaderPieces({ ...input, documentAst: normalized }).map(
       ({ field, anchorId, text }) => ({ field, pieceId: anchorId, text }),
     ),
   );
@@ -261,7 +261,7 @@ test("the blob byte cap does not cap the reader's displayed body", async () => {
   );
   const blob = await createDecisionReferenceBlob({
     coordinates: display,
-    scope: "document",
+    scope: "piece-local",
     strings: [],
     spans: [],
     identities: [],

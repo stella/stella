@@ -11,11 +11,9 @@ import {
 } from "@stll/legal-ast/document-ast";
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import {
-  decisionReaderProjection,
-  decisionReaderTextPieces,
-} from "./reader-text-pieces.logic";
+import { decisionReaderTextPieces } from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
+import { projectReferenceReaderPieces } from "./reference-blob-projection.logic";
 
 const paragraph = (
   id: string,
@@ -69,7 +67,7 @@ const readerDecision = (blocks: Block[]): ReaderTextDecision => {
   };
 };
 
-test("publisher sections precede body regardless of where their AST blocks occur", () => {
+test("dark coordinates place publisher sections before body regardless of AST source order", () => {
   const body = paragraph("body", "Soud návrh odmítl.");
   const headnote = paragraph("headnote", "Právní věta soudu.", "headnotes");
   const abstract = paragraph("abstract", "Shrnutí rozhodnutí.", "summary");
@@ -82,14 +80,9 @@ test("publisher sections precede body regardless of where their AST blocks occur
     [abstract, headnote, body],
   ]) {
     const decision = readerDecision(blocks);
-    const plan = decisionReaderProjection(decision);
-    expect(plan.renderedBlocks.map((block) => block.id)).toEqual([
-      "headnote",
-      "abstract",
-      "body",
-    ]);
+    const pieces = projectReferenceReaderPieces(decision);
     expect(
-      plan.pieces.map(({ field, anchorId, blockId }) => ({
+      pieces.map(({ field, anchorId, blockId }) => ({
         field,
         anchorId,
         blockId,
@@ -99,9 +92,10 @@ test("publisher sections precede body regardless of where their AST blocks occur
       { field: "body", anchorId: "anchor-abstract", blockId: "abstract" },
       { field: "body", anchorId: "anchor-body", blockId: "body" },
     ]);
-    expect(decisionReaderTextPieces(decision)).toEqual(
-      plan.pieces.map(({ anchorId, text }) => ({ anchorId, text })),
-    );
+    // The existing production helper retains its source-order behavior.
+    expect(
+      decisionReaderTextPieces(decision).map((piece) => piece.anchorId),
+    ).toEqual(blocks.map((block) => block.anchorId));
   }
 });
 
@@ -116,15 +110,13 @@ test("metadata legal sentence precedes a lifted AST abstract without copying its
     legalSentence: { type: "present", text: "Právní věta soudu." },
     abstract: { type: "present", text: metadataAbstract },
   };
-  const plan = decisionReaderProjection(decision);
-  expect(plan.pieces.map(({ field, anchorId }) => [field, anchorId])).toEqual([
+  const pieces = projectReferenceReaderPieces(decision);
+  expect(pieces.map(({ field, anchorId }) => [field, anchorId])).toEqual([
     ["supplement-legal-sentence", "supplement-legal-sentence:0"],
     ["body", "anchor-abstract"],
     ["body", "anchor-body"],
   ]);
-  expect(plan.pieces.map((piece) => piece.text)).not.toContain(
-    metadataAbstract,
-  );
+  expect(pieces.map((piece) => piece.text)).not.toContain(metadataAbstract);
 });
 
 test("fulltext fallback and legal-sentence-only decisions retain the reader's anchored pieces", () => {
@@ -139,10 +131,9 @@ test("fulltext fallback and legal-sentence-only decisions retain the reader's an
         text: "  Právní věta soudu.\n\nDalší právní závěr. ",
       },
     };
-    const plan = decisionReaderProjection(decision);
-    expect(plan.body.type).toBe(fulltext === null ? "unavailable" : "fallback");
+    const pieces = projectReferenceReaderPieces(decision);
     expect(
-      plan.pieces
+      pieces
         .slice(0, 2)
         .map(({ field, sourceStart, text }) => ({ field, sourceStart, text })),
     ).toEqual([
@@ -158,7 +149,7 @@ test("fulltext fallback and legal-sentence-only decisions retain the reader's an
       },
     ]);
     expect(
-      plan.pieces
+      pieces
         .slice(2)
         .map(({ field, anchorId, text }) => ({ field, anchorId, text })),
     ).toEqual(
@@ -174,12 +165,10 @@ test("fulltext fallback and legal-sentence-only decisions retain the reader's an
           ],
     );
   }
-  const onlyHeadnote = decisionReaderProjection(
+  const onlyHeadnote = projectReferenceReaderPieces(
     readerDecision([paragraph("headnote", "Právní věta soudu.", "headnotes")]),
   );
-  expect(onlyHeadnote.body.type).toBe("structured");
-  expect(onlyHeadnote.body.blocks).toEqual([]);
-  expect(onlyHeadnote.pieces.map((piece) => piece.anchorId)).toEqual([
+  expect(onlyHeadnote.map((piece) => piece.anchorId)).toEqual([
     "anchor-headnote",
   ]);
 });
@@ -203,8 +192,8 @@ test("piece text preserves raw inline UTF-16 and table coordinates use the table
     ],
     plainText: "Vyhledávací kopie tabulky.",
   } satisfies DocumentAst["blocks"][number];
-  const plan = decisionReaderProjection(readerDecision([block, table]));
-  expect(plan.pieces).toEqual([
+  const pieces = projectReferenceReaderPieces(readerDecision([block, table]));
+  expect(pieces).toEqual([
     {
       field: "body",
       anchorId: "anchor-body",
@@ -224,7 +213,7 @@ test("piece text preserves raw inline UTF-16 and table coordinates use the table
       text: raw,
     },
   ]);
-  for (const piece of plan.pieces) {
+  for (const piece of pieces) {
     expect(piece.text.slice(3, 5)).toBe("c\u030c");
   }
 });
@@ -241,9 +230,9 @@ test("metadata supplements carry their own namespace when no AST source wins", (
       ...decision.textFields,
       [field]: { type: "present", text: "Právní závěr soudu." },
     };
-    const plan = decisionReaderProjection(decision);
+    const pieces = projectReferenceReaderPieces(decision);
     expect(
-      plan.pieces.map(({ field: pieceField, anchorId, text }) => ({
+      pieces.map(({ field: pieceField, anchorId, text }) => ({
         field: pieceField,
         anchorId,
         text,

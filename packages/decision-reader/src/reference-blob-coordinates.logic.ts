@@ -5,16 +5,20 @@ import {
   TEXT_ABSENCE_REASONS,
 } from "@stll/api-contract/case-law-text-field";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
-import { CASE_LAW_NORMALIZER_REVISION } from "@stll/legal-ast/case-law-normalize";
+import { CASE_LAW_NORMALIZER_REVISION } from "@stll/legal-ast/case-law-normalizer-revision";
 import { parseCaseLawDecisionAst } from "@stll/legal-ast/case-law-reader";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import { captureReferenceCoordinateSnapshot } from "@stll/legal-atlas/reference-blob";
 import type { ReferenceCoordinateSnapshot } from "@stll/legal-atlas/reference-blob";
 
-import { decisionReaderProjection } from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
+import { projectReferenceReaderPieces } from "./reference-blob-projection.logic";
 
-/** Anchored publisher coordinates only; separators and reader chrome are excluded. */
+/**
+ * Dark piece-local coordinates only; no whole-decision definitions/carry-over.
+ * Producers must await a joined-body offset map before whole-decision extraction.
+ * Separators and reader chrome are excluded; production reader behavior is unchanged.
+ */
 export const REFERENCE_READER_COORDINATE_REVISION = 1;
 export class ReferenceCoordinateError extends TaggedError(
   "ReferenceCoordinateError",
@@ -90,11 +94,11 @@ export const projectDecisionReferenceCoordinates = (
       if (!isReaderInput(decision)) {
         return unavailable("invalid_fields");
       }
-      const projection = decisionReaderProjection({
+      const projection = projectReferenceReaderPieces({
         ...decision,
         documentAst: parseCaseLawDecisionAst(decision.documentAst),
       });
-      const pieces = projection.pieces.map(({ field, anchorId, text }) => ({
+      const pieces = projection.map(({ field, anchorId, text }) => ({
         field,
         pieceId: anchorId,
         text,

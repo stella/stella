@@ -1,3 +1,8 @@
+/**
+ * Version 1 accepts one anchored piece per extraction scope. Producers must
+ * not pass whole decisions or document-wide definitions/carry-over. Joined-body
+ * mode with its offset map is the NEXT PR, as an additive scope under format 1.
+ */
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
@@ -10,8 +15,8 @@ import type {
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import { provisionReferenceSchema } from "@stll/legal-ast/provision-reference";
-import { READER_TEXT_FIELDS } from "@stll/legal-ast/reader-text-quote";
-import type { ReaderTextField } from "@stll/legal-ast/reader-text-quote";
+import { READER_TEXT_FIELDS } from "@stll/legal-ast/reader-text-fields";
+import type { ReaderTextField } from "@stll/legal-ast/reader-text-fields";
 import { sha256Hex } from "@stll/sha256/browser";
 
 import type { CitedWindow } from "./provision-citation-profile";
@@ -65,6 +70,7 @@ const dateWindowIdentityEntries = {
   printedName: index,
   printedSpanRefs: spanRefs,
   candidates: v.pipe(v.array(dateWindowCandidateSchema), v.minLength(1)),
+  singletonReason: v.exactOptional(v.literal("single-bounded-candidate")),
 };
 const targetIdentitySchema = v.variant("type", [
   v.strictObject({ type: v.literal("determined"), ref: index }),
@@ -295,7 +301,7 @@ export const decisionReferenceBlobSchema = v.strictObject({
   format: v.literal("stella-reference-blob"),
   formatVersion: v.literal(REFERENCE_BLOB_VERSION),
   identity: referenceBlobIdentitySchema,
-  scope: v.picklist(["piece-local", "document"]),
+  scope: v.literal("piece-local"),
   coordinates: v.strictObject({
     normalizerRevision: revision,
     displayRevision: revision,
@@ -337,6 +343,7 @@ export const REFERENCE_BLOB_FAILURES = [
   "binding",
   "version",
   "format-version-unknown",
+  "scope-unknown",
 ] as const;
 export type ReferenceBlobFailure = (typeof REFERENCE_BLOB_FAILURES)[number];
 export class ReferenceBlobError extends TaggedError("ReferenceBlobError")<{
@@ -388,11 +395,19 @@ export type ReferenceBlobEncoding = {
 };
 
 /** Finite JSON owned by the codec; rejects cycles, accessors and unsupported values. */
-export const canonicalReferenceJson = (
+const canonicalJson = (
   value: unknown,
+  numberMode: "owned" | "opaque",
 ): Result<string, ReferenceBlobError> => {
   const operation = Result.try({
     try: () => {
+      const preflight = preflightJson(value, {
+        remaining: REFERENCE_BLOB_LIMITS.workUnits,
+      });
+      if (preflight.isErr()) {
+        return Result.err(preflight.error);
+      }
+      const sortingBudget = { remaining: REFERENCE_BLOB_LIMITS.workUnits };
       const chunks: string[] = [];
       const parents = new Set<object>();
       const append = (text: string): Result<void, ReferenceBlobError> => {
@@ -413,7 +428,11 @@ export const canonicalReferenceJson = (
           return append(JSON.stringify(item));
         }
         if (typeof item === "number") {
-          return Number.isSafeInteger(item)
+          return (
+            numberMode === "opaque"
+              ? Number.isFinite(item)
+              : Number.isSafeInteger(item)
+          )
             ? append(JSON.stringify(item))
             : Result.err(failure("canonical"));
         }
@@ -439,7 +458,12 @@ export const canonicalReferenceJson = (
           ? Array.from({ length: item.length }, (_, position) =>
               String(position),
             )
-          : Object.keys(descriptors).toSorted();
+          : Object.keys(descriptors).toSorted((left, right) =>
+              compareBudgeted(left, right, sortingBudget),
+            );
+        if (sortingBudget.remaining < 0) {
+          return Result.err(failure("oversized"));
+        }
         parents.add(item);
         const opening = append(array ? "[" : "{");
         if (opening.isErr()) {
@@ -479,9 +503,597 @@ export const canonicalReferenceJson = (
         ? Result.err(written.error)
         : Result.ok(chunks.join(""));
     },
-    catch: () => failure("canonical"),
+    catch: (cause) =>
+      cause instanceof ReferenceBlobError ? cause : failure("canonical"),
   });
   return operation.isErr() ? Result.err(operation.error) : operation.value;
+};
+
+export const canonicalReferenceJson = (
+  value: unknown,
+): Result<string, ReferenceBlobError> => canonicalJson(value, "owned");
+
+export const REFERENCE_BLOB_LIMITS = {
+  pieces: 16_384,
+  strings: 131_072,
+  spans: 131_072,
+  identities: 32_768,
+  occurrences: 32_768,
+  targetsPerOccurrence: 1024,
+  targets: 131_072,
+  candidates: 64,
+  fragments: 256,
+  nodes: 1_000_000,
+  depth: 128,
+  coordinateUnits: 32 * 1024 * 1024,
+  workUnits: 64 * 1024 * 1024,
+} as const;
+type WorkBudget = { remaining: number };
+const charge = (budget: WorkBudget, units: number): boolean => {
+  if (budget.remaining < units) {
+    budget.remaining = -1;
+    return false;
+  }
+  budget.remaining -= units;
+  return true;
+};
+/** Sort remains bounded and cheap after exhaustion; its caller then refuses. */
+const compareBudgeted = (
+  left: string,
+  right: string,
+  budget: WorkBudget,
+): number => {
+  const length = Math.min(left.length, right.length);
+  for (let at = 0; at < length; at += 1) {
+    if (!charge(budget, 1)) {
+      return 0;
+    }
+    const a = left.charAt(at);
+    const b = right.charAt(at);
+    if (a < b) {
+      return -1;
+    }
+    if (a > b) {
+      return 1;
+    }
+  }
+  return left.length - right.length;
+};
+const jsonStringBytes = (
+  text: string,
+  budget: WorkBudget,
+): number | undefined => {
+  let bytes = 2;
+  for (let at = 0; at < text.length; at += 1) {
+    if (!charge(budget, 1)) {
+      return undefined;
+    }
+    // charAt deliberately isolates one UTF-16 unit, including lone surrogates.
+    const unit = text.charAt(at);
+    const code = unit.codePointAt(0);
+    if (code === undefined) {
+      return panic("Missing bounded UTF-16 unit");
+    }
+    if (
+      code === 34 ||
+      code === 92 ||
+      code === 8 ||
+      code === 9 ||
+      code === 10 ||
+      code === 12 ||
+      code === 13
+    ) {
+      bytes += 2;
+    } else if (code < 32) {
+      bytes += 6;
+    } else if (code < 128) {
+      bytes += 1;
+    } else if (code < 2048) {
+      bytes += 2;
+    } else if (code >= 0xd8_00 && code <= 0xdb_ff) {
+      const next = text.charAt(at + 1).codePointAt(0);
+      if (next !== undefined && next >= 0xdc_00 && next <= 0xdf_ff) {
+        bytes += 4;
+        at += 1;
+      } else {
+        bytes += 6;
+      }
+    } else if (code >= 0xdc_00 && code <= 0xdf_ff) {
+      bytes += 6;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+};
+const fragmentKey = (key: string): boolean =>
+  [
+    "mention",
+    "tokens",
+    "printedSpanRefs",
+    "evidenceSpanRefs",
+    "spanRefs",
+    "courtSpanRefs",
+    "docketSpanRefs",
+    "dateSpanRefs",
+    "tokenRefs",
+  ].includes(key);
+/** Checks enumerable metadata; indexed array values are visited separately. */
+const checkArrayProperties = (
+  value: object,
+  length: number,
+  budget: WorkBudget,
+): ValidationCheck => {
+  const upperBound = String(length);
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) {
+      continue;
+    }
+    if (!charge(budget, 1)) {
+      return "oversized";
+    }
+    if (
+      !/^(?:0|[1-9]\d*)$/u.test(key) ||
+      key.length > upperBound.length ||
+      (key.length === upperBound.length && key >= upperBound)
+    ) {
+      return "canonical";
+    }
+  }
+  return undefined;
+};
+/** Counts bytes/nodes without serializing strings or copying schema output. */
+type JsonPlan = { bytes: number; nodes: number };
+const preflightJson = (
+  value: unknown,
+  budget: WorkBudget,
+  omittedRootKey?: string,
+  minimumIntegerWidth = 0,
+): Result<JsonPlan, ReferenceBlobError> => {
+  let bytes = 0;
+  let nodes = 0;
+  const ancestors = new Set<object>();
+  const add = (count: number | undefined): ValidationCheck => {
+    if (count === undefined) {
+      return "oversized";
+    }
+    bytes += count;
+    return bytes > REFERENCE_BLOB_MAX_BYTES ? "oversized" : undefined;
+  };
+  const visitArray = (item: unknown[], depth: number): ValidationCheck => {
+    if (item.length > REFERENCE_BLOB_LIMITS.nodes) {
+      return "oversized";
+    }
+    for (let at = 0; at < item.length; at += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(item, String(at));
+      if (!descriptor || !("value" in descriptor)) {
+        return "canonical";
+      }
+      if (at > 0) {
+        const comma = add(1);
+        if (comma !== undefined) {
+          return comma;
+        }
+      }
+      const child: unknown = descriptor.value;
+      const failed = visit(child, depth + 1);
+      if (failed !== undefined) {
+        return failed;
+      }
+    }
+    return checkArrayProperties(item, item.length, budget);
+  };
+  const visitObject = (item: object, depth: number): ValidationCheck => {
+    let count = 0;
+    for (const key in item) {
+      if (!Object.hasOwn(item, key)) {
+        continue;
+      }
+      if (!charge(budget, 1)) {
+        return "oversized";
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(item, key);
+      if (!descriptor || !("value" in descriptor) || !descriptor.enumerable) {
+        return "canonical";
+      }
+      if (depth === 0 && key === omittedRootKey) {
+        continue;
+      }
+      nodes += 1;
+      if (nodes > REFERENCE_BLOB_LIMITS.nodes) {
+        return "oversized";
+      }
+      const keyBytes = jsonStringBytes(key, budget);
+      const failedKey = add(
+        keyBytes === undefined ? undefined : keyBytes + 1 + (count > 0 ? 1 : 0),
+      );
+      if (failedKey !== undefined) {
+        return failedKey;
+      }
+      count += 1;
+      const child: unknown = descriptor.value;
+      if (
+        fragmentKey(key) &&
+        isUnknownArray(child) &&
+        child.length > REFERENCE_BLOB_LIMITS.fragments
+      ) {
+        return "oversized";
+      }
+      const failed = visit(child, depth + 1);
+      if (failed !== undefined) {
+        return failed;
+      }
+    }
+    return undefined;
+  };
+  const visit = (item: unknown, depth: number): ValidationCheck => {
+    nodes += 1;
+    if (
+      nodes > REFERENCE_BLOB_LIMITS.nodes ||
+      depth > REFERENCE_BLOB_LIMITS.depth ||
+      !charge(budget, 1)
+    ) {
+      return "oversized";
+    }
+    if (item === null || typeof item === "boolean") {
+      return add(JSON.stringify(item).length);
+    }
+    if (typeof item === "number") {
+      return Number.isFinite(item)
+        ? add(
+            Math.max(
+              String(item).length,
+              Number.isSafeInteger(item) && item >= 0 ? minimumIntegerWidth : 0,
+            ),
+          )
+        : "canonical";
+    }
+    if (typeof item === "string") {
+      return item.length > REFERENCE_BLOB_MAX_BYTES
+        ? "oversized"
+        : add(jsonStringBytes(item, budget));
+    }
+    if (typeof item !== "object" || ancestors.has(item)) {
+      return "canonical";
+    }
+    if (depth >= REFERENCE_BLOB_LIMITS.depth) {
+      return "oversized";
+    }
+    const array = isUnknownArray(item);
+    if (
+      Object.getPrototypeOf(item) !==
+        (array ? Array.prototype : Object.prototype) &&
+      (array || Object.getPrototypeOf(item) !== null)
+    ) {
+      return "canonical";
+    }
+    if (Object.getOwnPropertySymbols(item).length > 0) {
+      return "canonical";
+    }
+    ancestors.add(item);
+    const opening = add(2);
+    if (opening !== undefined) {
+      return opening;
+    }
+    const failed = array ? visitArray(item, depth) : visitObject(item, depth);
+    if (failed !== undefined) {
+      return failed;
+    }
+    ancestors.delete(item);
+    return undefined;
+  };
+  const failed = visit(value, 0);
+  return failed === undefined
+    ? Result.ok({ bytes, nodes })
+    : Result.err(failure(failed));
+};
+const boundedArray = (
+  value: unknown,
+  maximum: number,
+): Result<unknown[], ReferenceBlobError> => {
+  if (!isUnknownArray(value)) {
+    return Result.err(failure("shape"));
+  }
+  return value.length > maximum
+    ? Result.err(failure("oversized"))
+    : Result.ok(value);
+};
+const preflightTables = (value: unknown): Result<void, ReferenceBlobError> => {
+  const root = recordOf(value);
+  if (!root) {
+    return Result.err(failure("shape"));
+  }
+  if (root["scope"] !== "piece-local") {
+    return Result.err(failure("scope-unknown"));
+  }
+  for (const [key, maximum] of Object.entries({
+    strings: REFERENCE_BLOB_LIMITS.strings,
+    spans: REFERENCE_BLOB_LIMITS.spans,
+    identities: REFERENCE_BLOB_LIMITS.identities,
+    occurrences: REFERENCE_BLOB_LIMITS.occurrences,
+    coverage: REFERENCE_BLOB_LIMITS.pieces,
+  })) {
+    const checked = boundedArray(root[key], maximum);
+    if (checked.isErr()) {
+      return Result.err(checked.error);
+    }
+  }
+  if (root["pieces"] !== undefined) {
+    const checked = boundedArray(root["pieces"], REFERENCE_BLOB_LIMITS.pieces);
+    if (checked.isErr()) {
+      return Result.err(checked.error);
+    }
+  }
+  const occurrences = root["occurrences"];
+  if (!isUnknownArray(occurrences)) {
+    return Result.err(failure("shape"));
+  }
+  let targets = 0;
+  for (const item of occurrences) {
+    const occurrence = recordOf(item);
+    if (!occurrence) {
+      return Result.err(failure("shape"));
+    }
+    const checked = boundedArray(
+      occurrence["targets"],
+      REFERENCE_BLOB_LIMITS.targetsPerOccurrence,
+    );
+    if (checked.isErr()) {
+      return Result.err(checked.error);
+    }
+    targets += checked.value.length;
+    if (targets > REFERENCE_BLOB_LIMITS.targets) {
+      return Result.err(failure("oversized"));
+    }
+    for (const entry of checked.value) {
+      const target = recordOf(entry);
+      const identity = recordOf(target?.["identity"]);
+      if (identity === null) {
+        continue;
+      }
+      for (const key of ["candidates", "candidateRefs"]) {
+        if (identity[key] === undefined) {
+          continue;
+        }
+        const candidates = boundedArray(
+          identity[key],
+          REFERENCE_BLOB_LIMITS.candidates,
+        );
+        if (candidates.isErr()) {
+          return Result.err(candidates.error);
+        }
+      }
+    }
+  }
+  const strings = root["strings"];
+  const spans = root["spans"];
+  if (!isUnknownArray(strings) || !isUnknownArray(spans)) {
+    return Result.err(failure("shape"));
+  }
+  let quoteUnits = 0;
+  for (const item of spans) {
+    if (!isUnknownArray(item)) {
+      continue;
+    }
+    const quoteRef = item.at(3);
+    if (
+      typeof quoteRef !== "number" ||
+      !Number.isSafeInteger(quoteRef) ||
+      quoteRef < 0
+    ) {
+      continue;
+    }
+    const quote = strings.at(quoteRef);
+    if (typeof quote === "string") {
+      quoteUnits += quote.length;
+    }
+    if (quoteUnits > REFERENCE_BLOB_LIMITS.workUnits) {
+      return Result.err(failure("oversized"));
+    }
+  }
+  return Result.ok(undefined);
+};
+const preflightSnapshot = (
+  value: unknown,
+): Result<void, ReferenceBlobError> => {
+  const root = recordOf(value);
+  if (!root) {
+    return Result.err(failure("coordinates"));
+  }
+  const checked = boundedArray(root["pieces"], REFERENCE_BLOB_LIMITS.pieces);
+  if (checked.isErr()) {
+    return Result.err(checked.error);
+  }
+  let units = 0;
+  for (const item of checked.value) {
+    const piece = recordOf(item);
+    if (!piece || typeof piece["text"] !== "string") {
+      return Result.err(failure("coordinates"));
+    }
+    for (const key of ["text", "pieceId", "field"]) {
+      const descriptor = Object.getOwnPropertyDescriptor(piece, key);
+      if (!descriptor || !("value" in descriptor)) {
+        return Result.err(failure("coordinates"));
+      }
+    }
+    units += piece["text"].length;
+    if (units > REFERENCE_BLOB_LIMITS.coordinateUnits) {
+      return Result.err(failure("oversized"));
+    }
+  }
+  return Result.ok(undefined);
+};
+type JsonFrame =
+  | { type: "object"; keys: Set<string>; key: boolean; field?: string }
+  | {
+      type: "array";
+      count: number;
+      maximum: number;
+      field: string | undefined;
+      next: boolean;
+    };
+const jsonArrayLimit = (key: string | undefined): number => {
+  switch (key) {
+    case "pieces":
+    case "coverage":
+      return REFERENCE_BLOB_LIMITS.pieces;
+    case "strings":
+      return REFERENCE_BLOB_LIMITS.strings;
+    case "spans":
+      return REFERENCE_BLOB_LIMITS.spans;
+    case "identities":
+      return REFERENCE_BLOB_LIMITS.identities;
+    case "occurrences":
+      return REFERENCE_BLOB_LIMITS.occurrences;
+    case "targets":
+      return REFERENCE_BLOB_LIMITS.targetsPerOccurrence;
+    case "candidates":
+    case "candidateRefs":
+      return REFERENCE_BLOB_LIMITS.candidates;
+    case "mention":
+    case "tokens":
+    case "printedSpanRefs":
+    case "evidenceSpanRefs":
+    case "spanRefs":
+    case "courtSpanRefs":
+    case "docketSpanRefs":
+    case "dateSpanRefs":
+    case "tokenRefs":
+      return REFERENCE_BLOB_LIMITS.fragments;
+    case undefined:
+      return REFERENCE_BLOB_LIMITS.nodes;
+    default:
+      return REFERENCE_BLOB_LIMITS.nodes;
+  }
+};
+const beginJsonArrayElement = (
+  frame: JsonFrame | undefined,
+  character: string,
+  totals: { targets: number },
+): ValidationCheck => {
+  if (
+    frame?.type !== "array" ||
+    !frame.next ||
+    character === "]" ||
+    character === ","
+  ) {
+    return undefined;
+  }
+  frame.count += 1;
+  frame.next = false;
+  if (frame.count > frame.maximum) {
+    return "oversized";
+  }
+  if (frame.field === "targets") {
+    totals.targets += 1;
+    if (totals.targets > REFERENCE_BLOB_LIMITS.targets) {
+      return "oversized";
+    }
+  }
+  return undefined;
+};
+const scanJsonString = (
+  text: string,
+  start: number,
+  frame: JsonFrame | undefined,
+): Result<number, ReferenceBlobError> => {
+  let at = start + 1;
+  while (at < text.length && text.charAt(at) !== '"') {
+    at += text.charAt(at) === "\\" ? 2 : 1;
+  }
+  if (at >= text.length) {
+    return Result.err(failure("syntax"));
+  }
+  if (frame?.type === "object" && frame.key) {
+    const parsed = Result.try({
+      try: (): unknown => JSON.parse(text.slice(start, at + 1)),
+      catch: () => failure("syntax"),
+    });
+    if (parsed.isErr()) {
+      return Result.err(parsed.error);
+    }
+    const key = parsed.value;
+    if (typeof key !== "string" || frame.keys.has(key)) {
+      return Result.err(failure("canonical"));
+    }
+    frame.keys.add(key);
+    frame.key = false;
+    frame.field = key;
+  }
+  return Result.ok(at);
+};
+/** Reject duplicates and count arrays before native parsing can discard/allocate them. */
+const scanJsonMembers = (text: string): Result<void, ReferenceBlobError> => {
+  const stack: JsonFrame[] = [];
+  const totals = { targets: 0 };
+  let nodes = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    const character = text.charAt(at);
+    if (/\s/u.test(character) || character === ":") {
+      continue;
+    }
+    const parent = stack.at(-1);
+    const failed = beginJsonArrayElement(parent, character, totals);
+    if (failed !== undefined) {
+      return Result.err(failure(failed));
+    }
+    switch (character) {
+      case "{":
+        stack.push({ type: "object", keys: new Set(), key: true });
+        nodes += 1;
+        break;
+      case "[": {
+        const field = parent?.type === "object" ? parent.field : undefined;
+        stack.push({
+          type: "array",
+          field,
+          maximum: jsonArrayLimit(field),
+          count: 0,
+          next: true,
+        });
+        nodes += 1;
+        break;
+      }
+      case "}":
+      case "]": {
+        const frame = stack.pop();
+        if (!frame || (frame.type === "object") !== (character === "}")) {
+          return Result.err(failure("syntax"));
+        }
+        break;
+      }
+      case ",":
+        if (parent?.type === "object") {
+          parent.key = true;
+        } else if (parent?.type === "array") {
+          parent.next = true;
+        }
+        break;
+      case '"': {
+        const parsed = scanJsonString(text, at, parent);
+        if (parsed.isErr()) {
+          return Result.err(parsed.error);
+        }
+        at = parsed.value;
+        nodes += 1;
+        break;
+      }
+      default:
+        while (at + 1 < text.length && !/[\s,}\]]/u.test(text.charAt(at + 1))) {
+          at += 1;
+        }
+        nodes += 1;
+    }
+    if (
+      stack.length > REFERENCE_BLOB_LIMITS.depth ||
+      nodes > REFERENCE_BLOB_LIMITS.nodes
+    ) {
+      return Result.err(failure("oversized"));
+    }
+  }
+  return stack.length === 0
+    ? Result.ok(undefined)
+    : Result.err(failure("syntax"));
 };
 
 const snapshotSchema = v.strictObject({
@@ -505,6 +1117,10 @@ export const captureReferenceCoordinateSnapshot = (
 ): Result<ReferenceCoordinateSnapshot, ReferenceBlobError> => {
   const attempt = Result.try({
     try: () => {
+      const preflight = preflightSnapshot(input);
+      if (preflight.isErr()) {
+        return Result.err(preflight.error);
+      }
       const parsed = v.safeParse(snapshotSchema, input);
       if (!parsed.success) {
         return Result.err(failure("coordinates"));
@@ -538,7 +1154,8 @@ export const captureReferenceCoordinateSnapshot = (
         pieces,
       });
     },
-    catch: () => failure("coordinates"),
+    catch: (cause) =>
+      cause instanceof ReferenceBlobError ? cause : failure("coordinates"),
   });
   return attempt.isErr() ? Result.err(attempt.error) : attempt.value;
 };
@@ -579,7 +1196,8 @@ const boundary = async <T>(
 ): Promise<Result<T, ReferenceBlobError>> => {
   const attempt = await Result.tryPromise({
     try: run,
-    catch: () => failure(reason),
+    catch: (cause) =>
+      cause instanceof ReferenceBlobError ? cause : failure(reason),
   });
   return attempt.isErr() ? Result.err(attempt.error) : attempt.value;
 };
@@ -601,9 +1219,12 @@ const shapeOf = (
     : Result.err(failure("shape"));
 };
 
-type NameGap = { name: string; start: number; end: number };
-const whitespaceGap = ({ name, start, end }: NameGap): boolean => {
+type NameGap = { name: string; start: number; end: number; budget: WorkBudget };
+const whitespaceGap = ({ name, start, end, budget }: NameGap): boolean => {
   for (let at = start; at < end; at += 1) {
+    if (!charge(budget, 1)) {
+      return false;
+    }
     if (!/\s/u.test(name.charAt(at))) {
       return false;
     }
@@ -614,10 +1235,14 @@ const whitespaceGap = ({ name, start, end }: NameGap): boolean => {
 const matchesPrintedName = (
   name: string,
   quotes: (string | undefined)[],
+  budget: WorkBudget,
 ): boolean => {
   const first = quotes.at(0);
   const last = quotes.at(-1);
   if (first === undefined || last === undefined) {
+    return false;
+  }
+  if (!charge(budget, first.length + last.length)) {
     return false;
   }
   if (quotes.length === 1) {
@@ -634,15 +1259,23 @@ const matchesPrintedName = (
     }
     const found = name.indexOf(quote, at);
     if (
+      !charge(
+        budget,
+        found === -1 ? name.length - at : found - at + quote.length,
+      )
+    ) {
+      return false;
+    }
+    if (
       found === -1 ||
       found + quote.length > end ||
-      !whitespaceGap({ name, start: at, end: found })
+      !whitespaceGap({ name, start: at, end: found, budget })
     ) {
       return false;
     }
     at = found + quote.length;
   }
-  return whitespaceGap({ name, start: at, end });
+  return whitespaceGap({ name, start: at, end, budget });
 };
 
 type NationalWireCache = Map<
@@ -659,7 +1292,9 @@ const readNationalWire = (raw: string, cache: NationalWireCache) => {
   return decoded;
 };
 type ValidationSource =
-  { type: "writer" } | { type: "read-view"; nationalWires: NationalWireCache };
+  | { type: "writer"; budget: WorkBudget }
+  | { type: "read-view"; nationalWires: NationalWireCache; budget: WorkBudget };
+type EvidenceMemo = { budget: WorkBudget; names: Map<string, boolean> };
 
 type ValidationCheck = ReferenceBlobFailure | undefined;
 type FragmentOptions = {
@@ -689,11 +1324,7 @@ const readFragments = ({
     ) {
       return null;
     }
-    if (
-      blob.scope === "piece-local" &&
-      currentPiece !== undefined &&
-      span[0] !== currentPiece
-    ) {
+    if (currentPiece !== undefined && span[0] !== currentPiece) {
       return null;
     }
     result.push(span);
@@ -766,9 +1397,73 @@ const checkIdentityTable = (blob: DecisionReferenceBlob): ValidationCheck => {
   }
   return undefined;
 };
+const checkSourceNames = (
+  blob: DecisionReferenceBlob,
+  verified: VerifiedCoordinates,
+  budget: WorkBudget,
+): ValidationCheck => {
+  const seen = new Set<string>();
+  for (const occurrence of blob.occurrences) {
+    for (const target of occurrence.targets) {
+      if (target.identity.type !== "date-window") {
+        continue;
+      }
+      const identity = target.identity;
+      const key = JSON.stringify([
+        identity.printedName,
+        identity.printedSpanRefs,
+      ]);
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      const parts = readFragments({ blob, refs: identity.printedSpanRefs });
+      const first = parts?.at(0);
+      const last = parts?.at(-1);
+      if (
+        !parts ||
+        !first ||
+        !last ||
+        parts.some((span) => span[0] !== first[0])
+      ) {
+        return "span";
+      }
+      const text = verified.snapshot.pieces.at(first[0])?.text;
+      if (text === undefined) {
+        return "coordinates";
+      }
+      if (!charge(budget, last[2] - first[1])) {
+        return "oversized";
+      }
+      if (
+        text.slice(first[1], last[2]) !== blob.strings.at(identity.printedName)
+      ) {
+        return "span";
+      }
+      for (let at = 1; at < parts.length; at += 1) {
+        const previous = parts.at(at - 1);
+        const current = parts.at(at);
+        if (
+          !previous ||
+          !current ||
+          !whitespaceGap({
+            name: text,
+            start: previous[2],
+            end: current[1],
+            budget,
+          })
+        ) {
+          return "span";
+        }
+      }
+    }
+  }
+  return undefined;
+};
 const checkCoordinates = (
   blob: DecisionReferenceBlob,
   verified: VerifiedCoordinates,
+  budget: WorkBudget,
 ): ValidationCheck => {
   const actual = verified.snapshot;
   if (
@@ -799,7 +1494,7 @@ const checkCoordinates = (
       return "span";
     }
   }
-  return undefined;
+  return checkSourceNames(blob, verified, budget);
 };
 const checkTokens = (
   mention: ReferenceSpan[],
@@ -871,6 +1566,49 @@ const checkDateCandidates = (
     }
     keys.add(key);
   }
+  const defaults = identity.candidates.filter(
+    (candidate) =>
+      candidate.citedFrom === undefined && candidate.citedUntil === undefined,
+  );
+  if (defaults.length > 1) {
+    return "target";
+  }
+  if (identity.candidates.length === 1) {
+    if (
+      identity.singletonReason !== "single-bounded-candidate" ||
+      defaults.length !== 0
+    ) {
+      return "target";
+    }
+  } else if (identity.singletonReason !== undefined) {
+    return "target";
+  }
+  const bounded = identity.candidates
+    .filter(
+      (candidate) =>
+        candidate.citedFrom !== undefined || candidate.citedUntil !== undefined,
+    )
+    .toSorted((left, right) => {
+      const a = left.citedFrom ?? "";
+      const b = right.citedFrom ?? "";
+      if (a < b) {
+        return -1;
+      }
+      return a > b ? 1 : 0;
+    });
+  for (let position = 1; position < bounded.length; position += 1) {
+    const previous = bounded.at(position - 1);
+    const current = bounded.at(position);
+    if (
+      !previous ||
+      !current ||
+      previous.citedUntil === undefined ||
+      current.citedFrom === undefined ||
+      current.citedFrom < previous.citedUntil
+    ) {
+      return "target";
+    }
+  }
   return undefined;
 };
 const checkDateSelection = (
@@ -909,7 +1647,21 @@ const checkDateSelection = (
       }
       return undefined;
     case "default":
-      return date === null || bounded ? "target" : undefined;
+      if (
+        date === null ||
+        bounded ||
+        identity.candidates.some(
+          (candidate) =>
+            (candidate.citedFrom !== undefined ||
+              candidate.citedUntil !== undefined) &&
+            (candidate.citedFrom === undefined ||
+              date >= candidate.citedFrom) &&
+            (candidate.citedUntil === undefined || date < candidate.citedUntil),
+        )
+      ) {
+        return "target";
+      }
+      return undefined;
     case "default-undated":
       return date !== null || bounded ? "target" : undefined;
     default:
@@ -921,11 +1673,13 @@ type TargetCheckOptions = {
   blob: DecisionReferenceBlob;
   target: ReferenceTarget;
   currentPiece: number;
+  memo: EvidenceMemo;
 };
 const checkTargetIdentity = ({
   blob,
   target,
   currentPiece,
+  memo,
 }: TargetCheckOptions): ValidationCheck => {
   const identity = target.identity;
   const refs = targetIdentityRefs(identity);
@@ -955,13 +1709,23 @@ const checkTargetIdentity = ({
     return undefined;
   }
   const name = blob.strings.at(identity.printedName);
-  if (
-    name === undefined ||
-    !matchesPrintedName(
+  if (name === undefined) {
+    return "target";
+  }
+  const key = JSON.stringify([
+    identity.printedName,
+    printed.map((span) => span[3]),
+  ]);
+  let matches = memo.names.get(key);
+  if (matches === undefined) {
+    matches = matchesPrintedName(
       name,
       printed.map((span) => blob.strings.at(span[3])),
-    )
-  ) {
+      memo.budget,
+    );
+    memo.names.set(key, matches);
+  }
+  if (!matches) {
     return "target";
   }
   return (
@@ -1038,7 +1802,7 @@ const checkAntecedent = ({
   if (
     binding.antecedent.occurrence >= ordinal ||
     !previousLast ||
-    (blob.scope === "piece-local" && previousLast[0] !== first[0]) ||
+    previousLast[0] !== first[0] ||
     !before(previousLast, first) ||
     evidence.some((span) => !before(span, first)) ||
     target.identity.type !== "determined" ||
@@ -1138,6 +1902,7 @@ type OccurrenceCheckOptions = {
   mention: ReferenceSpan[];
   first: ReferenceSpan;
   nationalWires: NationalWireCache;
+  memo: EvidenceMemo;
 };
 const checkOccurrence = ({
   blob,
@@ -1146,11 +1911,9 @@ const checkOccurrence = ({
   mention,
   first,
   nationalWires,
+  memo,
 }: OccurrenceCheckOptions): ValidationCheck => {
-  if (
-    blob.scope === "piece-local" &&
-    mention.some((span) => span[0] !== first[0])
-  ) {
+  if (mention.some((span) => span[0] !== first[0])) {
     return "occurrence";
   }
   if (mention.some((span) => blob.coverage.at(span[0])?.type !== "scanned")) {
@@ -1190,7 +1953,7 @@ const checkOccurrence = ({
     }
   }
   for (const target of occurrence.targets) {
-    const options = { blob, target, currentPiece: first[0] };
+    const options = { blob, target, currentPiece: first[0], memo };
     const failed =
       checkTargetIdentity(options) ??
       checkTargetPath({ ...options, nationalWires }) ??
@@ -1206,6 +1969,7 @@ const checkOccurrence = ({
 const checkOccurrences = (
   blob: DecisionReferenceBlob,
   nationalWires: NationalWireCache,
+  memo: EvidenceMemo,
 ): ValidationCheck => {
   let previous: ReferenceSpan | undefined;
   const seen = new Set<string>();
@@ -1232,6 +1996,7 @@ const checkOccurrences = (
       mention,
       first,
       nationalWires,
+      memo,
     });
     if (failed !== undefined) {
       return failed;
@@ -1242,9 +2007,17 @@ const checkOccurrences = (
 /** Structural validation; profile and binding approval remain caller boundaries. */
 const validateKnownBlob = (
   value: unknown,
-  verified?: VerifiedCoordinates,
-  source?: ValidationSource,
+  verified: VerifiedCoordinates | undefined,
+  source: ValidationSource,
 ): Result<DecisionReferenceBlob, ReferenceBlobError> => {
+  const tablePlan = preflightTables(value);
+  if (tablePlan.isErr()) {
+    return Result.err(tablePlan.error);
+  }
+  const bytePlan = preflightJson(value, source.budget);
+  if (bytePlan.isErr()) {
+    return Result.err(bytePlan.error);
+  }
   const shape = shapeOf(value);
   if (shape.isErr()) {
     return Result.err(shape.error);
@@ -1255,7 +2028,7 @@ const validateKnownBlob = (
     return Result.err(canonical.error);
   }
   if (
-    source?.type !== "read-view" &&
+    source.type !== "read-view" &&
     new TextEncoder().encode(canonical.value).length > REFERENCE_BLOB_MAX_BYTES
   ) {
     return Result.err(failure("oversized"));
@@ -1264,13 +2037,24 @@ const validateKnownBlob = (
     return Result.err(failure("coverage"));
   }
   const nationalWires: NationalWireCache =
-    source?.type === "read-view" ? source.nationalWires : new Map();
+    source.type === "read-view" ? source.nationalWires : new Map();
   const failed =
     checkPieceTable(blob) ??
     checkSpanTable(blob) ??
     checkIdentityTable(blob) ??
-    (verified === undefined ? undefined : checkCoordinates(blob, verified)) ??
-    checkOccurrences(blob, nationalWires);
+    (source.type === "read-view"
+      ? checkCanonicalTables(blob, source.budget)
+      : undefined) ??
+    (verified === undefined
+      ? undefined
+      : checkCoordinates(blob, verified, source.budget)) ??
+    checkOccurrences(blob, nationalWires, {
+      budget: source.budget,
+      names: new Map(),
+    });
+  if (source.budget.remaining < 0) {
+    return Result.err(failure("oversized"));
+  }
   return failed === undefined ? Result.ok(blob) : Result.err(failure(failed));
 };
 
@@ -1278,11 +2062,367 @@ export type ReferenceBlobInput = Omit<
   DecisionReferenceBlob,
   "format" | "formatVersion" | "coordinates" | "pieces"
 > & { coordinates: ReferenceCoordinateSnapshot };
+const preflightWriterSize = (
+  input: ReferenceBlobInput,
+  initial: JsonPlan,
+  budget: WorkBudget,
+): Result<void, ReferenceBlobError> => {
+  const ids = new Map<string, number>();
+  for (const [at, text] of input.strings.entries()) {
+    if (typeof text !== "string") {
+      return Result.err(failure("shape"));
+    }
+    ids.set(text, at);
+  }
+  let count = input.strings.length;
+  let additionalStrings = 0;
+  let pieces = 0;
+  let pieceNodes = 0;
+  let stringNodes = 0;
+  for (const [position, piece] of input.coordinates.pieces.entries()) {
+    if (
+      typeof piece.pieceId !== "string" ||
+      typeof piece.field !== "string" ||
+      typeof piece.text !== "string"
+    ) {
+      return Result.err(failure("coordinates"));
+    }
+    let id = ids.get(piece.pieceId);
+    if (id === undefined) {
+      id = count;
+      count += 1;
+      ids.set(piece.pieceId, id);
+      const bytes = jsonStringBytes(piece.pieceId, budget);
+      if (bytes === undefined) {
+        return Result.err(failure("oversized"));
+      }
+      additionalStrings += bytes + (count > 1 ? 1 : 0);
+      stringNodes += 1;
+    }
+    const piecePlan = preflightJson(
+      { field: piece.field, id, utf16Length: piece.text.length },
+      budget,
+      undefined,
+      6,
+    );
+    if (piecePlan.isErr()) {
+      return Result.err(piecePlan.error);
+    }
+    pieces += piecePlan.value.bytes + (position > 0 ? 1 : 0);
+    pieceNodes += piecePlan.value.nodes;
+  }
+  const header = preflightJson(
+    {
+      format: "stella-reference-blob",
+      formatVersion: REFERENCE_BLOB_VERSION,
+      coordinates: {
+        normalizerRevision: input.coordinates.normalizerRevision,
+        displayRevision: input.coordinates.displayRevision,
+        coordinateSpaceSha256: "0".repeat(64),
+      },
+      pieces: [],
+    },
+    budget,
+  );
+  if (header.isErr()) {
+    return Result.err(header.error);
+  }
+  return count > REFERENCE_BLOB_LIMITS.strings ||
+    initial.nodes + header.value.nodes - 1 + pieceNodes + stringNodes >
+      REFERENCE_BLOB_LIMITS.nodes ||
+    initial.bytes + header.value.bytes - 1 + pieces + additionalStrings >
+      REFERENCE_BLOB_MAX_BYTES
+    ? Result.err(failure("oversized"))
+    : Result.ok(undefined);
+};
+
+type ReferenceRemap = {
+  strings: Map<number, number>;
+  spans: Map<number, number>;
+  identities: Map<number, number>;
+  budget: WorkBudget;
+};
+const mappedRef = (mapping: Map<number, number>, ref: number): number => {
+  const value = mapping.get(ref);
+  if (value === undefined) {
+    return panic("Validated reference missing during canonical remap");
+  }
+  return value;
+};
+const mapSpans = (refs: number[], remap: ReferenceRemap): number[] => {
+  charge(remap.budget, refs.length);
+  return refs.map((ref) => mappedRef(remap.spans, ref));
+};
+const remapTargetIdentity = (
+  identity: ReferenceTarget["identity"],
+  remap: ReferenceRemap,
+): void => {
+  switch (identity.type) {
+    case "determined":
+      identity.ref = mappedRef(remap.identities, identity.ref);
+      return;
+    case "ambiguous":
+      identity.candidateRefs = identity.candidateRefs.map((ref) =>
+        mappedRef(remap.identities, ref),
+      );
+      identity.evidenceSpanRefs = mapSpans(identity.evidenceSpanRefs, remap);
+      return;
+    case "undetermined":
+      identity.printedSpanRefs = mapSpans(identity.printedSpanRefs, remap);
+      return;
+    case "date-window":
+      identity.printedName = mappedRef(remap.strings, identity.printedName);
+      identity.printedSpanRefs = mapSpans(identity.printedSpanRefs, remap);
+      for (const candidate of identity.candidates) {
+        candidate.ref = mappedRef(remap.identities, candidate.ref);
+      }
+      return;
+    default:
+      identity satisfies never;
+      return panic("Unhandled canonical reference identity");
+  }
+};
+const remapBinding = (
+  binding: ReferenceTarget["binding"],
+  remap: ReferenceRemap,
+): void => {
+  switch (binding.type) {
+    case "unavailable":
+      return;
+    case "decision-identity":
+      binding.courtSpanRefs = mapSpans(binding.courtSpanRefs, remap);
+      binding.docketSpanRefs = mapSpans(binding.docketSpanRefs, remap);
+      binding.dateSpanRefs = mapSpans(binding.dateSpanRefs, remap);
+      return;
+    case "number":
+    case "alias":
+    case "title":
+    case "definition":
+    case "carry-over":
+      binding.spanRefs = mapSpans(binding.spanRefs, remap);
+      return;
+    default:
+      binding satisfies never;
+      return panic("Unhandled canonical reference binding");
+  }
+};
+const remapVersion = (
+  version: ReferenceTarget["appliedVersion"],
+  remap: ReferenceRemap,
+): void => {
+  const statements =
+    version.type === "ambiguous_statements" ? version.statements : [version];
+  for (const statement of statements) {
+    if (statement.type === "not_stated" || statement.type === "unavailable") {
+      continue;
+    }
+    statement.evidenceSpanRefs = mapSpans(statement.evidenceSpanRefs, remap);
+    if (statement.type === "stated_version") {
+      statement.amendmentWorkIdentifier = mappedRef(
+        remap.strings,
+        statement.amendmentWorkIdentifier,
+      );
+    }
+  }
+};
+const remapOccurrence = (
+  occurrence: ReferenceOccurrence,
+  remap: ReferenceRemap,
+): void => {
+  occurrence.mention = mapSpans(occurrence.mention, remap);
+  occurrence.tokens = mapSpans(occurrence.tokens, remap);
+  const recognition = occurrence.recognition;
+  switch (recognition.type) {
+    case "reference":
+      break;
+    case "unsupported":
+      recognition.printedSpanRefs = mapSpans(
+        recognition.printedSpanRefs,
+        remap,
+      );
+      break;
+    case "undeterminable":
+      recognition.evidenceSpanRefs = mapSpans(
+        recognition.evidenceSpanRefs,
+        remap,
+      );
+      break;
+    case "not-a-reference":
+      recognition.ruleId = mappedRef(remap.strings, recognition.ruleId);
+      recognition.evidenceSpanRefs = mapSpans(
+        recognition.evidenceSpanRefs,
+        remap,
+      );
+      break;
+    default:
+      recognition satisfies never;
+      return panic("Unhandled canonical recognition");
+  }
+  for (const target of occurrence.targets) {
+    remapTargetIdentity(target.identity, remap);
+    remapBinding(target.binding, remap);
+    remapVersion(target.appliedVersion, remap);
+    switch (target.path.type) {
+      case "national":
+        target.path.wire = mappedRef(remap.strings, target.path.wire);
+        break;
+      case "unsupported":
+        target.path.printedSpanRefs = mapSpans(
+          target.path.printedSpanRefs,
+          remap,
+        );
+        break;
+      case "none":
+      case "eu":
+        break;
+      default:
+        target.path satisfies never;
+        return panic("Unhandled canonical path");
+    }
+  }
+};
+const identityKey = (identity: ReferenceIdentity): string => {
+  const encoded = canonicalReferenceJson(identity);
+  if (encoded.isErr()) {
+    return panic("Validated identity cannot be encoded");
+  }
+  return encoded.value;
+};
+/** Only table positions change; reading order, candidates and token ordinals do not. */
+const canonicalTables = (
+  blob: DecisionReferenceBlob,
+  budget: WorkBudget,
+): Result<DecisionReferenceBlob, ReferenceBlobError> => {
+  const result = structuredClone(blob);
+  const strings = result.strings
+    .map((value, original) => ({ value, original }))
+    .toSorted((left, right) =>
+      compareBudgeted(left.value, right.value, budget),
+    );
+  if (budget.remaining < 0) {
+    return Result.err(failure("oversized"));
+  }
+  const remap: ReferenceRemap = {
+    strings: new Map(
+      strings.map(({ original }, position) => [original, position]),
+    ),
+    spans: new Map(),
+    identities: new Map(),
+    budget,
+  };
+  result.strings = strings.map(({ value }) => value);
+  for (const piece of result.pieces) {
+    piece.id = mappedRef(remap.strings, piece.id);
+  }
+  for (const span of result.spans) {
+    span[3] = mappedRef(remap.strings, span[3]);
+  }
+  for (const identity of result.identities) {
+    identity.namespace = mappedRef(remap.strings, identity.namespace);
+    identity.identifier = mappedRef(remap.strings, identity.identifier);
+    if (identity.type === "decision") {
+      if (identity.court !== null) {
+        identity.court = mappedRef(remap.strings, identity.court);
+      }
+      if (identity.docket !== null) {
+        identity.docket = mappedRef(remap.strings, identity.docket);
+      }
+    }
+  }
+  const identities = result.identities
+    .map((value, original) => ({ value, original, key: identityKey(value) }))
+    .toSorted((left, right) => compareBudgeted(left.key, right.key, budget));
+  if (budget.remaining < 0) {
+    return Result.err(failure("oversized"));
+  }
+  remap.identities = new Map(
+    identities.map(({ original }, position) => [original, position]),
+  );
+  result.identities = identities.map(({ value }) => value);
+  const spans = result.spans
+    .map((value, original) => ({ value, original }))
+    .toSorted((left, right) => {
+      charge(budget, 4);
+      return (
+        compareSpan(left.value, right.value) || left.value[3] - right.value[3]
+      );
+    });
+  if (budget.remaining < 0) {
+    return Result.err(failure("oversized"));
+  }
+  remap.spans = new Map(
+    spans.map(({ original }, position) => [original, position]),
+  );
+  result.spans = spans.map(({ value }) => value);
+  for (const occurrence of result.occurrences) {
+    remapOccurrence(occurrence, remap);
+    if (budget.remaining < 0) {
+      return Result.err(failure("oversized"));
+    }
+  }
+  return Result.ok(result);
+};
+const checkCanonicalTables = (
+  blob: DecisionReferenceBlob,
+  budget: WorkBudget,
+): ValidationCheck => {
+  for (let at = 1; at < blob.strings.length; at += 1) {
+    const previous = blob.strings.at(at - 1);
+    const current = blob.strings.at(at);
+    if (
+      previous === undefined ||
+      current === undefined ||
+      compareBudgeted(previous, current, budget) >= 0
+    ) {
+      return "canonical";
+    }
+  }
+  let previousIdentity: string | undefined;
+  for (const identity of blob.identities) {
+    const current = identityKey(identity);
+    if (
+      previousIdentity !== undefined &&
+      compareBudgeted(previousIdentity, current, budget) >= 0
+    ) {
+      return "canonical";
+    }
+    previousIdentity = current;
+  }
+  for (let at = 1; at < blob.spans.length; at += 1) {
+    const previous = blob.spans.at(at - 1);
+    const current = blob.spans.at(at);
+    charge(budget, 4);
+    if (!previous || !current || compareSpan(previous, current) >= 0) {
+      return "canonical";
+    }
+  }
+  return undefined;
+};
+
 /** Known writer input only; a degraded read model cannot be written back. */
 export const createDecisionReferenceBlob = async (
   input: ReferenceBlobInput,
 ): Promise<Result<DecisionReferenceBlob, ReferenceBlobError>> =>
   await boundary(async () => {
+    const budget = { remaining: REFERENCE_BLOB_LIMITS.workUnits };
+    const tables = preflightTables(input);
+    if (tables.isErr()) {
+      return Result.err(tables.error);
+    }
+    // Six decimal digits cover every reference index allowed by the table caps.
+    // Remapping can widen indexes before the output tables have been built.
+    const initialBytes = preflightJson(input, budget, "coordinates", 6);
+    if (initialBytes.isErr()) {
+      return Result.err(initialBytes.error);
+    }
+    const snapshotPlan = preflightSnapshot(input.coordinates);
+    if (snapshotPlan.isErr()) {
+      return Result.err(snapshotPlan.error);
+    }
+    const size = preflightWriterSize(input, initialBytes.value, budget);
+    if (size.isErr()) {
+      return Result.err(size.error);
+    }
     const coordinates = await verifyCoordinates(input.coordinates);
     if (coordinates.isErr()) {
       return Result.err(coordinates.error);
@@ -1299,7 +2439,7 @@ export const createDecisionReferenceBlob = async (
       }
       return { field: piece.field, id, utf16Length: piece.text.length };
     });
-    return validateKnownBlob(
+    const validated = validateKnownBlob(
       {
         format: "stella-reference-blob",
         formatVersion: REFERENCE_BLOB_VERSION,
@@ -1318,7 +2458,21 @@ export const createDecisionReferenceBlob = async (
         coverage: input.coverage,
       },
       coordinates.value,
+      { type: "writer", budget },
     );
+    if (validated.isErr()) {
+      return Result.err(validated.error);
+    }
+    const normalized = canonicalTables(validated.value, budget);
+    if (normalized.isErr()) {
+      return Result.err(normalized.error);
+    }
+    const normalizedPlan = preflightJson(normalized.value, {
+      remaining: REFERENCE_BLOB_LIMITS.workUnits,
+    });
+    return normalizedPlan.isErr()
+      ? Result.err(normalizedPlan.error)
+      : Result.ok(normalized.value);
   }, "shape");
 
 type PathDegradation = {
@@ -1457,12 +2611,35 @@ export const decodeDecisionReferenceBlob = async (
         : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
             encoded,
           );
+    const scanned = scanJsonMembers(originalJson);
+    if (scanned.isErr()) {
+      return Result.err(scanned.error);
+    }
     const raw: unknown = JSON.parse(originalJson);
+    const budget = { remaining: REFERENCE_BLOB_LIMITS.workUnits };
+    const rawPlan = preflightJson(raw, budget);
+    if (rawPlan.isErr()) {
+      return Result.err(rawPlan.error);
+    }
+    const canonicalRaw = canonicalJson(raw, "opaque");
+    if (canonicalRaw.isErr()) {
+      return Result.err(canonicalRaw.error);
+    }
+    if (canonicalRaw.value !== originalJson) {
+      return Result.err(failure("canonical"));
+    }
     if (typeof raw !== "object" || raw === null || !("formatVersion" in raw)) {
       return Result.err(failure("shape"));
     }
     if (raw.formatVersion !== REFERENCE_BLOB_VERSION) {
       return Result.err(failure("format-version-unknown"));
+    }
+    if (!("scope" in raw) || raw.scope !== "piece-local") {
+      return Result.err(failure("scope-unknown"));
+    }
+    const tablePlan = preflightTables(raw);
+    if (tablePlan.isErr()) {
+      return Result.err(tablePlan.error);
     }
     const degraded = prepareReadView(raw);
     if (degraded.isErr()) {
@@ -1479,6 +2656,7 @@ export const decodeDecisionReferenceBlob = async (
     const known = validateKnownBlob(degraded.value.view, verified, {
       type: "read-view",
       nationalWires: degraded.value.nationalWires,
+      budget,
     });
     if (known.isErr()) {
       return Result.err(known.error);
@@ -1511,20 +2689,28 @@ export const encodeDecisionReferenceBlob = async (
   value: DecisionReferenceBlob,
 ): Promise<Result<ReferenceBlobEncoding, ReferenceBlobError>> =>
   await boundary(async () => {
-    const known = validateKnownBlob(value);
+    const budget = { remaining: REFERENCE_BLOB_LIMITS.workUnits };
+    const known = validateKnownBlob(value, undefined, {
+      type: "writer",
+      budget,
+    });
     if (known.isErr()) {
       return Result.err(known.error);
     }
-    const canonicalJson = canonicalReferenceJson(known.value);
-    if (canonicalJson.isErr()) {
-      return Result.err(canonicalJson.error);
+    const normalized = canonicalTables(known.value, budget);
+    if (normalized.isErr()) {
+      return Result.err(normalized.error);
+    }
+    const encodedJson = canonicalReferenceJson(normalized.value);
+    if (encodedJson.isErr()) {
+      return Result.err(encodedJson.error);
     }
     const hashed = await Result.tryPromise({
-      try: async () => await sha256Hex(canonicalJson.value),
+      try: async () => await sha256Hex(encodedJson.value),
       catch: () => failure("hash"),
     });
     return hashed.map((blobSha256) => ({
-      canonicalJson: canonicalJson.value,
+      canonicalJson: encodedJson.value,
       blobSha256,
     }));
   }, "shape");

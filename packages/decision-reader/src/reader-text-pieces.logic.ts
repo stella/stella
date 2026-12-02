@@ -14,7 +14,6 @@ import {
   type TextField,
 } from "@stll/api-contract/case-law-text-field";
 import {
-  buildFulltextParagraphBlocks,
   readerAnchorPiecesOf,
   visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
@@ -26,14 +25,10 @@ import {
 } from "@stll/legal-ast/document-ast";
 import type {
   Block,
-  DocumentAst,
   ParagraphBlock,
   PublisherSummaryRole,
 } from "@stll/legal-ast/document-ast";
-import type {
-  ReaderTextField,
-  ReaderTextPiece,
-} from "@stll/legal-ast/reader-text-quote";
+import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
 /** What the projection reads of a decision, as the read route serves it. */
 export type ReaderTextDecision = {
@@ -147,7 +142,6 @@ const SUPPLEMENT_SUMMARY_ID = "supplement-summary";
 
 /** The two named sections the reader opens a decision with. */
 type TopMatterSection = "abstract" | "legalSentence";
-type SupplementField = Exclude<ReaderTextField, "body">;
 
 /**
  * Which section each publisher-summary role opens the decision in.
@@ -176,20 +170,9 @@ const rolesForSection = (
 /** Where a section's text comes from: the document itself, or a field. */
 export type TopMatterSource =
   | { type: "blocks"; blocks: ParagraphBlock[] }
-  | {
-      type: "text";
-      pieceId: SupplementField;
-      text: string;
-      blocks: (EditorialSupplementBlock & { anchorId: string })[];
-    };
-
-export type DecisionTopMatterSection = {
-  section: TopMatterSection;
-  source: TopMatterSource;
-};
+  | { type: "text"; pieceId: string; text: string };
 
 export type DecisionTopMatter = {
-  sections: DecisionTopMatterSection[];
   abstract: TopMatterSource | null;
   legalSentence: TopMatterSource | null;
   /**
@@ -233,21 +216,11 @@ const blockSource = (blocks: ParagraphBlock[]): TopMatterSource | null =>
   blocks.length === 0 ? null : { blocks, type: "blocks" };
 
 const textSource = (
-  pieceId: SupplementField,
+  pieceId: string,
   field: TextField,
 ): TopMatterSource | null => {
   const text = decisionTextFieldText(field);
-  return text === null
-    ? null
-    : {
-        pieceId,
-        text,
-        type: "text",
-        blocks: editorialSupplementBlocks(text).map((block) => ({
-          ...block,
-          anchorId: supplementBlockAnchorId(pieceId, block.start),
-        })),
-      };
+  return text === null ? null : { pieceId, text, type: "text" };
 };
 
 const firstAvailable = (
@@ -289,15 +262,8 @@ export const decisionTopMatter = ({
   ]);
 
   const liftedBlockIds = new Set<string>();
-  const sections: DecisionTopMatterSection[] = [];
-  if (legalSentence !== null) {
-    sections.push({ section: "legalSentence", source: legalSentence });
-  }
-  if (abstract !== null) {
-    sections.push({ section: "abstract", source: abstract });
-  }
-  for (const { source } of sections) {
-    if (source.type !== "blocks") {
+  for (const source of [legalSentence, abstract]) {
+    if (source?.type !== "blocks") {
       continue;
     }
     for (const block of source.blocks) {
@@ -305,7 +271,7 @@ export const decisionTopMatter = ({
     }
   }
 
-  return { abstract, legalSentence, liftedBlockIds, sections };
+  return { abstract, legalSentence, liftedBlockIds };
 };
 
 /** The anchor a block of publisher field text is drawn and marked under. */
@@ -314,114 +280,50 @@ export const supplementBlockAnchorId = (
   start: number,
 ): string => `${pieceId}:${String(start)}`;
 
-/** The coordinates and text of one displayed run, without search normalization. */
-export type DecisionReaderProjectionPiece = ReaderTextPiece & {
-  field: ReaderTextField;
-  /** Original AST id (or synthetic fulltext id), distinct from the DOM anchor. */
-  blockId?: string;
-  /** Metadata-field offset used by existing source-relative search marks. */
-  sourceStart?: number;
-  type: "heading" | "paragraph" | "table-cell";
-};
-
-type DecisionReaderBody =
-  | { type: "structured"; blocks: Block[] }
-  | { type: "fallback"; blocks: ParagraphBlock[] }
-  | { type: "unavailable"; blocks: [] };
-
-export type DecisionReaderProjection = {
-  ast: DocumentAst | null;
-  body: DecisionReaderBody;
-  topMatter: DecisionTopMatter;
-  /** AST blocks before lifting; used for renderer grouping, never piece order. */
-  visibleBlocks: Block[];
-  /** AST and fallback blocks in rendering order, excluding metadata supplements. */
-  renderedBlocks: Block[];
-  pieces: DecisionReaderProjectionPiece[];
-};
-
-const bodyPieces = (
-  blocks: readonly Block[],
-): DecisionReaderProjectionPiece[] => {
-  const pieces: DecisionReaderProjectionPiece[] = [];
-  for (const block of blocks) {
-    if (block.type === "image") {
-      continue;
-    }
-    const type = block.type === "table" ? "table-cell" : block.type;
-    for (const piece of readerAnchorPiecesOf(block)) {
-      pieces.push({ ...piece, field: "body", blockId: block.id, type });
-    }
-  }
-  return pieces;
+/**
+ * Every anchored run of text the decision reader draws marks in, in reading
+ * order: the headnote and abstract where they come from a publisher field,
+ * then the document's blocks, or its plain-text paragraphs when it has none.
+ * A stored mark is placed by its words among these, so a run the reader
+ * draws and this list misses is a mark reported as orphaned, never one drawn
+ * elsewhere.
+ */
+export const decisionReaderTextPieces = (
+  decision: ReaderTextDecision,
+): ReaderTextPiece[] => {
+  const ast = parseDocumentAst(decision.documentAst);
+  const topMatter = decisionTopMatter({
+    blocks: visibleDecisionBlocks(ast, decision.caseNumberType),
+    textFields: decision.textFields,
+  });
+  const supplements = [topMatter.legalSentence, topMatter.abstract].flatMap(
+    (source) =>
+      source?.type === "text"
+        ? editorialSupplementBlocks(source.text).map((block) => ({
+            anchorId: supplementBlockAnchorId(source.pieceId, block.start),
+            text: block.text,
+          }))
+        : [],
+  );
+  return [
+    ...supplements,
+    ...visibleDecisionBlocks(
+      ast,
+      decision.caseNumberType,
+      decision.fulltext,
+    ).flatMap(readerAnchorPiecesOf),
+  ];
 };
 
 /**
- * The rendering plan shared by the page and text consumers. Lifted AST matter
- * and publisher fields occupy the same ordered sections; fallback paragraphs
- * use the same ids and raw UTF-16 strings as the renderer. Reader chrome, AI
- * additions and annotations are outside this publisher-text coordinate space.
+ * The blocks the top matter draws, in the order it draws them: the headnote,
+ * then the abstract. Whatever counts positions — match numbering, note
+ * grouping, the landing passage — reads the decision through this order
+ * followed by the body, which is what the page actually shows.
  */
-export const decisionReaderProjection = (
-  decision: ReaderTextDecision,
-): DecisionReaderProjection => {
-  const ast = parseDocumentAst(decision.documentAst);
-  const visibleBlocks = visibleDecisionBlocks(ast, decision.caseNumberType);
-  const topMatter = decisionTopMatter({
-    blocks: visibleBlocks,
-    textFields: decision.textFields,
-  });
-  let body: DecisionReaderBody;
-  if (visibleBlocks.length > 0) {
-    body = {
-      type: "structured",
-      blocks: visibleBlocks.filter(
-        (block) => !topMatter.liftedBlockIds.has(block.id),
-      ),
-    };
-  } else if (decision.fulltext) {
-    body = {
-      type: "fallback",
-      blocks: buildFulltextParagraphBlocks(decision.fulltext),
-    };
-  } else {
-    body = { type: "unavailable", blocks: [] };
-  }
-  const pieces = topMatter.sections.flatMap(
-    ({ source }): DecisionReaderProjectionPiece[] =>
-      source.type === "blocks"
-        ? bodyPieces(source.blocks)
-        : source.blocks.map((block) => ({
-            field: source.pieceId,
-            anchorId: block.anchorId,
-            sourceStart: block.start,
-            type: block.type,
-            text: block.text,
-          })),
-  );
-  return {
-    ast,
-    body,
-    topMatter,
-    visibleBlocks,
-    renderedBlocks: [...topMatterBlocks(topMatter), ...body.blocks],
-    pieces: [...pieces, ...bodyPieces(body.blocks)],
-  };
-};
-
-/** Legacy mark consumers retain the anchor/text shape and share the plan's order. */
-export const decisionReaderTextPieces = (
-  decision: ReaderTextDecision,
-): ReaderTextPiece[] =>
-  decisionReaderProjection(decision).pieces.map(({ anchorId, text }) => ({
-    anchorId,
-    text,
-  }));
-
-/** AST blocks lifted into the ordered publisher sections. */
 export const topMatterBlocks = (
   topMatter: DecisionTopMatter,
 ): ParagraphBlock[] =>
-  topMatter.sections.flatMap(({ source }) =>
-    source.type === "blocks" ? source.blocks : [],
+  [topMatter.legalSentence, topMatter.abstract].flatMap((source) =>
+    source?.type === "blocks" ? source.blocks : [],
   );

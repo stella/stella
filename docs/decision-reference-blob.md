@@ -1,12 +1,18 @@
 # Decision reference blobs
 
-`@stll/legal-atlas/reference-blob` owns a versioned single-decision format.
-`@stll/decision-reader/reference-blob-coordinates.logic` normalizes reader input,
-then consumes `decisionReaderProjection`. The renderer and existing text-piece
-helper share that plan. It corrects text-consumer reading order when publisher
-headnotes appear after body blocks: legal sentence, abstract, then body. Fulltext
-fallback and legal-sentence-only documents are supported. No anchored text is a
-typed unavailable result, never scanned-zero coverage.
+`@stll/legal-atlas/reference-blob` owns the first public format, version **1**.
+Internal draft numbers are not wire versions. This first slice supports
+**piece-local extraction only**. It cannot carry document-wide definitions or
+carry-over; a producer must not be wired to it for whole decisions. The next PR
+adds joined-body extraction and its reversible LF offset map. The scope
+discriminator reserves that extension: an unknown scope has a typed whole-blob
+outcome today, so a later scope can be added without changing format version 1.
+
+The coordinate adapter and its projection are new, unwired functions. Existing
+reader rendering, text-piece functions and their suites remain unchanged. The new
+projection uses the existing reader helpers for publisher fields, lifted matter
+and fallback coordinates; no current consumer switches to it in this slice.
+No anchored text is typed unavailable, never scanned-zero coverage.
 
 ## Coordinates and verification
 
@@ -39,16 +45,17 @@ can depend on it. Unknown AST metadata is excluded from coordinate input.
 
 ## Compact wire data
 
-Unique strings, identities and spans are interned. Pieces are in shared reading
+Unique strings, identities and spans are interned. Their canonical table order and
+all dependent references are normalized by the writer; pieces and occurrences
+retain reading order. Pieces are in shared reading
 order and store field, anchor string index and UTF-16 length. Each span is exactly
 `[pieceIndex,start,end,quoteStringIndex]`, with nonempty half-open UTF-16 offsets
 and its exact raw inline quote. Mentions and lexical tokens reference ordered span
-fragments, including cross-piece fragments in document scope. No synthetic
-separator is inserted. Quotes support evidence reads without fetching the body;
+fragments within one piece. No synthetic separator is inserted. Quotes support evidence reads without fetching the body;
 there are no per-piece, per-token or per-span hashes. Piece-local scope refuses
-cross-piece evidence. Document scope can retain a body extraction performed once,
-including cross-piece mentions and antecedents; it does not authorize merging
-independent publisher fields into that body context. Coverage distinguishes
+cross-piece evidence and inherited binding from another piece. Body and metadata
+fields remain separate scopes. Document extraction is intentionally absent until
+the next PR supplies the joined-body offset map and enforced scope contract. Coverage distinguishes
 scanned-zero from unavailable fields.
 
 One mention has atomic targets, each with its own printed identity, owner path,
@@ -69,14 +76,18 @@ A null manner pairs only with unselected output for an undated family without an
 open-bound default. All other manners require an actual selected index. An
 undated default is preserved as selected, never silently replaced by unavailable
 identity or an applied-version claim. Duplicate act/window tuples and inverted
-windows are refused, while the same act in distinct windows is representable. The codec does not repeat
+windows are refused, while the same act in distinct non-overlapping windows is representable.
+The usual family has at least two candidates. A single bounded candidate requires
+the explicit singleton reason; a single unbounded candidate is refused. Bounded
+windows must not overlap, there is at most one open default, and a dated default
+cannot be selected while a bounded window contains the decision date. The codec does not repeat
 profile matching, default precedence or issue-year rules: the producer must obtain
 the complete family and actual selection from the owning grammar receipt.
 The original printed name is retained unchanged. A single evidence fragment must
 match it exactly; multiple fragments must match literal ordered quotes with only
-raw whitespace in the gaps. Those are anchored quotes plus owner-supplied
-whitespace, not a claim that the coordinate digest hashes outside-anchor separators
-or the full rendered name. No NFC, case or label rewrite substitutes for evidence.
+raw whitespace in the gaps. Anchored verification also inspects the actual source
+between fragments; omitted non-whitespace text is a typed mismatch. Cross-piece
+fragments refuse in this slice. No NFC, case or label rewrite substitutes for evidence.
 `undetermined/date-window-only` explicitly records a missing family receipt, not
 a complete candidate record. Printed identity does not assert corpus presence,
 hosted anchors, approved recognition or resolution.
@@ -84,7 +95,7 @@ hosted anchors, approved recognition or resolution.
 Binding records number, alias, title, definition or carry-over evidence, or
 separate decision identity component evidence. Definition and carry-over require
 an existing compatible antecedent whose full mention and evidence strictly
-precede the current mention in shared reading order. Direct evidence may precede
+precede the current mention within the same piece and extraction scope. Direct evidence may precede
 or follow a provision chain. Date-window identities retain unavailable inherited
 binding until a producer can attest compatible antecedent semantics; they are
 never promoted to determined identities by carrying a date-selected act.
@@ -123,7 +134,10 @@ never pretend to be a canonical corpus content hash. Provenance is recorded or
 unavailable independently.
 
 `decodeDecisionReferenceBlob` accepts wire bytes or a string, bounding the
-uncompressed blob to 16 MiB before JSON parsing. This is not a smaller limit on
+uncompressed blob to 16 MiB before JSON parsing. A bounded syntax scan rejects duplicate object members at
+every depth before parsing can discard them. Canonical serialization of the raw
+model must reproduce the original bytes exactly; alternate key order, whitespace
+or escapes are malformed. This is not a smaller limit on
 the reader's anchored body. Unknown format versions refuse the whole blob.
 Malformed known outer coordinates, identities and evidence also refuse it.
 Known-format unknown path variants and owner envelope versions or kinds degrade
@@ -141,7 +155,10 @@ or canonicalized as known data. Both read-only unavailable markers are excluded 
 the writer schema, and encoding a degraded model refuses it. Consumers must retain
 the original wire data rather than destructively rewriting a degraded view.
 Known codec-owned canonical data rejects unsupported values, floats, cycles and
-accessors with typed results. External storage owns expected blob-hash checks,
+accessors with typed results. Count and cumulative-work preflights run before
+schema copying or writer construction. Interned printed names and repeated
+evidence are memoized; coordinate text has a separate bound. Whole-blob byte size
+is checked by the writer before building the container. External storage owns expected blob-hash checks,
 compression, publication and measured admission.
 
 ## Consumer cutover
@@ -155,5 +172,6 @@ for an explicit consumer adapter; they are not persisted as a second ID system.
 The current MCP body-only projection uses original block IDs and excludes publisher
 supplements. It must move through an explicit shared-projection consumer adapter
 before using these coordinates. Old body-only digests are incompatible and must
-never be relabeled. This draft changes the shared reading plan but does not enable
-reference writes, change schema or queues, or cut over MCP stored-row placement.
+never be relabeled. This slice leaves existing reader behavior unchanged. The dark projection is not
+a cutover contract for whole-decision extraction; joined-body scopes and the offset
+map require their own PR before any whole-decision producer is wired.

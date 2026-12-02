@@ -1839,18 +1839,16 @@ export const FulltextFallback = ({
   anchorsByPieceId,
   notesByAnchorId,
   rangesByPieceId,
-  ...source
+  text,
 }: {
   activeMatchIndex: number;
   anchorsByPieceId?: Record<string, TextAnchor[]> | undefined;
   /** Content drawn after the paragraph whose anchor it is keyed by. */
   notesByAnchorId?: ReadonlyMap<string, ReactNode> | undefined;
   rangesByPieceId: Record<string, ReaderMarkRange[]>;
-} & ({ text: string } | { paragraphs: readonly ParagraphBlock[] })) => {
-  const paragraphs =
-    "paragraphs" in source
-      ? source.paragraphs
-      : buildFulltextParagraphBlocks(source.text);
+  text: string;
+}) => {
+  const paragraphs = buildFulltextParagraphBlocks(text);
 
   return (
     <>

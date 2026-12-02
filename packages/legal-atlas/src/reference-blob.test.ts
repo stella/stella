@@ -15,13 +15,16 @@ import {
   createDecisionReferenceBlob,
   decodeDecisionReferenceBlob,
   encodeDecisionReferenceBlob,
+  REFERENCE_BLOB_LIMITS,
   REFERENCE_BLOB_MAX_BYTES,
 } from "./reference-blob";
 import type {
   DecisionReferenceBlob,
   ReferenceBlobIdentity,
   ReferenceBlobInput,
+  ReferenceBlobRead,
   ReferenceCoordinatePiece,
+  ReferenceIdentity,
   ReferenceOccurrence,
   ReferenceSpan,
   ReferenceTarget,
@@ -92,7 +95,7 @@ const fixture = async (
   const input: ReferenceBlobInput = {
     identity,
     coordinates,
-    scope: "document",
+    scope: "piece-local",
     strings,
     spans,
     identities: [
@@ -146,8 +149,16 @@ const built = async (
 ): Promise<DecisionReferenceBlob> =>
   valueOf(await createDecisionReferenceBlob(input));
 
-const read = async (blob: unknown, coordinates?: unknown) =>
-  decodeDecisionReferenceBlob(JSON.stringify(blob), coordinates);
+const read = async (
+  blob: unknown,
+  coordinates?: unknown,
+): Promise<ReferenceBlobRead> => {
+  const canonical = canonicalReferenceJson(blob);
+  if (canonical.isErr()) {
+    return Result.err(canonical.error);
+  }
+  return await decodeDecisionReferenceBlob(canonical.value, coordinates);
+};
 
 const writerRefuses = async (
   writer:
@@ -193,6 +204,19 @@ test("canonicalization rejects unsupported data as values rather than panics", (
   );
 });
 
+test("array metadata retains canonical in-range indices without numeric coercion", () => {
+  const values = Array.from({ length: 12 }, (_, position) => String(position));
+  expect(valueOf(canonicalReferenceJson(values))).toBe(JSON.stringify(values));
+  for (const key of ["01", "1e0", "-1", "4294967295"]) {
+    const array = ["value"];
+    Object.defineProperty(array, key, {
+      enumerable: true,
+      value: "metadata",
+    });
+    expect(canonicalReferenceJson(array).isErr()).toBe(true);
+  }
+});
+
 test("compact span quotes preserve arbitrary raw UTF-16", async () => {
   await assertProperty(
     "compact span quotes preserve arbitrary raw UTF-16",
@@ -204,12 +228,15 @@ test("compact span quotes preserve arbitrary raw UTF-16", async () => {
       async (parts) => {
         const text = parts.join("");
         const f = await fixture([{ field: "body", pieceId: "unicode", text }]);
-        const ref = f.span(0, 0, text.length);
+        f.span(0, 0, text.length);
         const occurrence = f.occurrence(0, 0, text.length);
         occurrence.tokens = [];
         f.input.occurrences.push(occurrence);
         const blob = await built(f.input);
-        const span = blob.spans.at(ref) ?? panic("Missing span");
+        const span =
+          blob.spans.find(
+            (item) => item[0] === 0 && item[1] === 0 && item[2] === text.length,
+          ) ?? panic("Missing span");
         expect(blob.strings.at(span[3])).toBe(text);
         expect(span[2]).toBe(text.length);
         expect(
@@ -256,40 +283,35 @@ test("one mixed mention keeps target-specific instrument and structured decision
   ).toEqual(["number", "decision-identity"]);
 });
 
-test("document scope retains cross-piece mention and lexical fragments without synthetic characters", async () => {
-  const f = await fixture([
-    { field: "body", pieceId: "p1", text: "naří" },
-    { field: "body", pieceId: "p2", text: "zení" },
-  ]);
-  const refs = [f.span(0, 0, 4), f.span(1, 0, 4)];
-  f.input.occurrences.push({
-    mention: refs,
-    tokens: refs,
-    targets: [
-      {
-        ...f.target(),
-        kind: "instrument",
-        path: { type: "none" },
-        placement: { type: "exact", tokenRefs: [0, 1] },
-      },
-    ],
-    recognition: { type: "reference" },
-    expansion: { type: "complete" },
-  });
-  const blob = await built(f.input);
-  expect(blob.spans.map((span) => blob.strings.at(span[3]))).toEqual([
-    "naří",
-    "zení",
-  ]);
-  expect(
-    (
-      await createDecisionReferenceBlob({ ...f.input, scope: "piece-local" })
-    ).isErr(),
-  ).toBe(true);
-  const backwards = structuredClone(blob);
-  const occurrence = backwards.occurrences.at(0) ?? panic("Missing occurrence");
-  occurrence.mention.reverse();
-  expect((await read(backwards, f.coordinates)).isErr()).toBe(true);
+test("piece-local scope refuses cross-piece mentions and metadata-to-body evidence", async () => {
+  for (const field of ["body", "supplement-abstract"] as const) {
+    const f = await fixture([
+      { field, pieceId: "p1", text: "naří" },
+      { field: "body", pieceId: "p2", text: "zení" },
+    ]);
+    const refs = [f.span(0, 0, 4), f.span(1, 0, 4)];
+    f.input.occurrences.push({
+      mention: refs,
+      tokens: refs,
+      targets: [{ ...f.target(), kind: "instrument", path: { type: "none" } }],
+      recognition: { type: "reference" },
+      expansion: { type: "complete" },
+    });
+    expect((await createDecisionReferenceBlob(f.input)).isErr()).toBe(true);
+    f.input.occurrences[0] = {
+      ...f.occurrence(1, 0, 4),
+      targets: [
+        {
+          ...f.target(),
+          binding: {
+            type: "number",
+            spanRefs: [refs.at(0) ?? panic("Missing proof")],
+          },
+        },
+      ],
+    };
+    expect((await createDecisionReferenceBlob(f.input)).isErr()).toBe(true);
+  }
 });
 
 test("empty display is unavailable while scanned-zero and unavailable coverage remain distinct", async () => {
@@ -320,16 +342,14 @@ test("empty display is unavailable while scanned-zero and unavailable coverage r
   ).not.toBe(valueOf(await encodeDecisionReferenceBlob(zero)).blobSha256);
 });
 
-test("binding antecedents reject self, future tails and incompatible identities", async () => {
-  const f = await fixture(
-    [0, 1, 2].map((position) => ({
-      field: "body",
-      pieceId: `p${String(position)}`,
-      text: printed,
-    })),
-  );
+test("binding antecedents reject self, future tails, foreign pieces and incompatible identities", async () => {
+  const text = [printed, printed, printed].join("\n");
+  const f = await fixture([
+    { field: "body", pieceId: "p1", text },
+    { field: "supplement-abstract", pieceId: "other", text: printed },
+  ]);
   const previous = f.occurrence(0, 0, printed.length);
-  const current = f.occurrence(1, 0, printed.length);
+  const current = f.occurrence(0, printed.length + 1, 2 * printed.length + 1);
   const target = current.targets.at(0) ?? panic("Missing current target");
   target.binding = {
     type: "carry-over",
@@ -351,9 +371,12 @@ test("binding antecedents reject self, future tails and incompatible identities"
     spanRefs: [...previous.mention],
     antecedent: { occurrence: 0, target: 0 },
   };
-  previous.mention.push(f.span(2, 0, printed.length));
+  previous.mention.push(f.span(0, 2 * (printed.length + 1), text.length));
   expect((await createDecisionReferenceBlob(f.input)).isErr()).toBe(true);
   previous.mention.pop();
+  target.binding.spanRefs = [f.span(1, 0, printed.length)];
+  expect((await createDecisionReferenceBlob(f.input)).isErr()).toBe(true);
+  target.binding.spanRefs = [...previous.mention];
   const earlierTarget =
     previous.targets.at(0) ?? panic("Missing antecedent target");
   earlierTarget.identity = { type: "determined", ref: 1 };
@@ -426,6 +449,8 @@ test("wire byte bounds precede parsing, and malformed coordinates or quotes are 
     (await decodeDecisionReferenceBlob(new Uint8Array([0xff]))).isErr(),
   ).toBe(true);
   const f = await fixture();
+  f.string("?".repeat(printed.length));
+  f.string("p1");
   f.input.occurrences.push(f.occurrence(0, 0, printed.length));
   const blob = await built(f.input);
   const encoded = valueOf(await encodeDecisionReferenceBlob(blob));
@@ -445,15 +470,16 @@ test("wire byte bounds precede parsing, and malformed coordinates or quotes are 
     expect((await read(invalid, f.coordinates)).isErr()).toBe(true);
   }
   const wrongQuote = structuredClone(blob);
-  const mention = wrongQuote.spans.at(0) ?? panic("Missing mention");
-  mention[3] = wrongQuote.strings.length;
-  wrongQuote.strings.push("?".repeat(mention[2] - mention[1]));
+  const mention =
+    wrongQuote.spans.find(
+      (span) => span[0] === 0 && span[1] === 0 && span[2] === printed.length,
+    ) ?? panic("Missing mention");
+  mention[3] = wrongQuote.strings.indexOf("?".repeat(printed.length));
   expect((await read(wrongQuote)).isOk()).toBe(true);
   expect((await read(wrongQuote, f.coordinates)).isErr()).toBe(true);
   const legacyId = structuredClone(blob);
   const piece = legacyId.pieces.at(0) ?? panic("Missing piece");
-  piece.id = legacyId.strings.length;
-  legacyId.strings.push("p1");
+  piece.id = legacyId.strings.indexOf("p1");
   expect((await read(legacyId, f.coordinates)).isErr()).toBe(true);
   const mutable = structuredClone(f.coordinates);
   const mutablePiece = mutable.pieces.at(0) ?? panic("Missing piece");
@@ -482,15 +508,17 @@ test("reader verification has constant hash count at ten and one hundred mention
   expect(counts).toEqual([1, 1]);
 });
 
-test("ordered containment handles large cross-piece fragmented mentions without synthetic joins", async () => {
-  const pieces = Array.from({ length: 1000 }, (_, position) => ({
-    field: "body" as const,
-    pieceId: `fragment-${String(position)}`,
-    text: "nařízení",
-  }));
-  const f = await fixture(pieces);
-  const refs = pieces.map((piece, position) =>
-    f.span(position, 0, piece.text.length),
+test("ordered containment handles many piece-local fragments with a linear pointer", async () => {
+  const count = 200;
+  const word = "nařízení";
+  const text = Array.from({ length: count }, () => word).join(" ");
+  const f = await fixture([{ field: "body", pieceId: "fragmented", text }]);
+  const refs = Array.from({ length: count }, (_, position) =>
+    f.span(
+      0,
+      position * (word.length + 1),
+      position * (word.length + 1) + word.length,
+    ),
   );
   f.input.occurrences.push({
     mention: refs,
@@ -500,7 +528,7 @@ test("ordered containment handles large cross-piece fragmented mentions without 
     expansion: { type: "complete" },
   });
   const blob = await built(f.input);
-  expect(blob.occurrences.at(0)?.mention.length).toBe(1000);
+  expect(blob.occurrences.at(0)?.mention.length).toBe(count);
   expect((await read(blob, f.coordinates)).isOk()).toBe(true);
 });
 
@@ -508,6 +536,51 @@ type DateWindowIdentity = Extract<
   ReferenceTarget["identity"],
   { type: "date-window" }
 >;
+type IdentityEvidenceTables = {
+  strings: string[];
+  identities: ReferenceIdentity[];
+  spans: ReferenceSpan[];
+};
+const workIdentifierAt = (
+  tables: IdentityEvidenceTables,
+  ref: number,
+): string => {
+  const identity = tables.identities.at(ref);
+  return identity
+    ? (tables.strings.at(identity.identifier) ??
+        panic("Missing work identifier"))
+    : panic("Missing identity");
+};
+const canonicalWorkRef = (
+  blob: DecisionReferenceBlob,
+  identifier: string,
+): number => {
+  const ref = blob.identities.findIndex(
+    (identity) =>
+      identity.type === "instrument" &&
+      blob.strings.at(identity.identifier) === identifier,
+  );
+  return ref === -1 ? panic("Missing canonical work") : ref;
+};
+const dateMeaning = (
+  tables: IdentityEvidenceTables,
+  identity: DateWindowIdentity,
+) => ({
+  type: identity.type,
+  manner: identity.manner,
+  name: tables.strings.at(identity.printedName),
+  evidence: identity.printedSpanRefs.map((ref) => {
+    const span = tables.spans.at(ref) ?? panic("Missing printed span");
+    return [span[0], span[1], span[2], tables.strings.at(span[3])];
+  }),
+  candidates: identity.candidates.map((candidate) => [
+    workIdentifierAt(tables, candidate.ref),
+    candidate.citedFrom ?? null,
+    candidate.citedUntil ?? null,
+  ]),
+  selection: identity.selection,
+  singletonReason: identity.singletonReason,
+});
 const dateWindowFixture = async () => {
   const name = "občanského zákoníku";
   const text = `Podle § 3 ${name}.`;
@@ -563,8 +636,15 @@ test("date-window identity retains the printed name, full candidate family and a
   const f = await dateWindowFixture();
   const blob = await built(f.input);
   const identity = blob.occurrences.at(0)?.targets.at(0)?.identity;
-  expect(identity).toEqual(f.target.identity);
-  expect(identity?.type).toBe("date-window");
+  if (
+    identity?.type !== "date-window" ||
+    f.target.identity.type !== "date-window"
+  ) {
+    panic("Expected date-window identity");
+  }
+  expect(dateMeaning(blob, identity)).toEqual(
+    dateMeaning(f.input, f.target.identity),
+  );
   expect(blob.occurrences.at(0)?.targets.at(0)?.appliedVersion).toEqual({
     type: "unavailable",
     reason: "not-extracted",
@@ -583,7 +663,10 @@ test("date-window manners bind the actual selection to context and window or ope
     { ref: 0, citedUntil: "2014-01-01" },
     { ref: 2, citedFrom: "2014-01-01" },
   ];
-  const withDefault = [{ ref: 0 }, { ref: 2, citedFrom: "2014-01-01" }];
+  const withDefault: DateWindowIdentity["candidates"] = [
+    { ref: 0 },
+    { ref: 2, citedFrom: "2014-01-01" },
+  ];
   const selectedOld = { type: "selected", candidate: 0 } as const;
   const selectedNew = { type: "selected", candidate: 1 } as const;
   const unselected = { type: "unselected" } as const;
@@ -595,7 +678,8 @@ test("date-window manners bind the actual selection to context and window or ope
     [null, bounded, "window", selectedNew, false],
     [null, bounded, null, unselected, true],
     ["2026-01-01", bounded, null, unselected, false],
-    ["2026-01-01", withDefault, "default", selectedOld, true],
+    ["2005-01-01", withDefault, "default", selectedOld, true],
+    ["2026-01-01", withDefault, "default", selectedOld, false],
     [null, withDefault, "default", selectedOld, false],
     [null, withDefault, "default-undated", selectedOld, true],
     ["2026-01-01", withDefault, "default-undated", selectedOld, false],
@@ -621,6 +705,10 @@ test("date-window manners bind the actual selection to context and window or ope
       ...f.coordinates,
       context: { ...f.coordinates.context, decisionDate },
     };
+    const canonicalCandidates = candidates.map((candidate) => ({
+      ...candidate,
+      ref: canonicalWorkRef(blob, workIdentifierAt(f.input, candidate.ref)),
+    }));
     const raw = {
       ...blob,
       identity: {
@@ -631,7 +719,12 @@ test("date-window manners bind the actual selection to context and window or ope
         ...entry,
         targets: entry.targets.map((target) => ({
           ...target,
-          identity: { ...target.identity, manner, candidates, selection },
+          identity: {
+            ...target.identity,
+            manner,
+            candidates: canonicalCandidates,
+            selection,
+          },
         })),
       })),
     };
@@ -647,11 +740,27 @@ test("date-window manners bind the actual selection to context and window or ope
       ) {
         panic("Expected date-window basis");
       }
-      expect(identity.printedName).toBe(f.target.identity.printedName);
-      expect(identity.printedSpanRefs).toEqual(
-        f.target.identity.printedSpanRefs,
+      expect(blob.strings.at(identity.printedName)).toBe(f.name);
+      expect(
+        identity.printedSpanRefs.map((ref) => blob.spans.at(ref)?.slice(0, 3)),
+      ).toEqual(
+        f.target.identity.printedSpanRefs.map((ref) =>
+          f.input.spans.at(ref)?.slice(0, 3),
+        ),
       );
-      expect(identity.candidates).toEqual(candidates);
+      expect(
+        identity.candidates.map((candidate) => [
+          workIdentifierAt(blob, candidate.ref),
+          candidate.citedFrom ?? null,
+          candidate.citedUntil ?? null,
+        ]),
+      ).toEqual(
+        candidates.map((candidate) => [
+          workIdentifierAt(f.input, candidate.ref),
+          candidate.citedFrom ?? null,
+          candidate.citedUntil ?? null,
+        ]),
+      );
       expect(identity.manner).toBe(manner);
       expect(identity.selection).toEqual(selection);
     }
@@ -677,15 +786,19 @@ test("an undated owner default remains selected and missing manner has no compat
   };
   f.coordinates.context = { ...f.coordinates.context, decisionDate: null };
   const blob = await built(f.input);
-  expect(blob.occurrences.at(0)?.targets.at(0)?.identity).toEqual(
-    f.target.identity,
+  const canonicalIdentity = blob.occurrences.at(0)?.targets.at(0)?.identity;
+  if (canonicalIdentity?.type !== "date-window") {
+    panic("Missing default receipt");
+  }
+  expect(dateMeaning(blob, canonicalIdentity)).toEqual(
+    dateMeaning(f.input, f.target.identity),
   );
   const encoded = valueOf(await encodeDecisionReferenceBlob(blob));
   const decoded = valueOf(
     await decodeDecisionReferenceBlob(encoded.canonicalJson, f.coordinates),
   );
   expect(decoded.model.occurrences.at(0)?.targets.at(0)?.identity).toEqual(
-    f.target.identity,
+    canonicalIdentity,
   );
   const withoutManner = encoded.canonicalJson.replace(
     '"manner":"default-undated",',
@@ -750,44 +863,36 @@ test("date-window receipts refuse missing identity or quote evidence, duplicate 
   f.target.identity.printedName = f.string("občanský zákoník");
   expect((await createDecisionReferenceBlob(f.input)).isErr()).toBe(true);
   f.target.identity.printedName = f.string(f.name);
-  f.target.identity.candidates.push({
+  f.target.identity.candidates[0] = {
     ref: 0,
     citedFrom: "2000-01-01",
-    citedUntil: "2010-01-01",
+    citedUntil: "2014-01-01",
+  };
+  f.target.identity.candidates.push({
+    ref: 0,
+    citedFrom: "1900-01-01",
+    citedUntil: "1999-01-01",
   });
   // The same act can have distinct windows; precedence is the owner's receipt.
   expect((await createDecisionReferenceBlob(f.input)).isOk()).toBe(true);
 });
 
-test("date-window printed evidence supports cross-piece raw fragments without fabricated separators", async () => {
-  const first = "Podle § 3 občanského";
-  const second = "zákoníku.";
+test("date-window evidence cannot cross pieces even when all individual quotes are valid", async () => {
   const split = await fixture([
-    { field: "body", pieceId: "first", text: first },
-    { field: "body", pieceId: "second", text: second },
+    { field: "body", pieceId: "first", text: "občanského" },
+    { field: "body", pieceId: "second", text: "zákoníku" },
   ]);
-  split.input.identities = [
-    {
-      type: "instrument",
-      namespace: split.string("CZE"),
-      identifier: split.string("40/1964 Sb."),
-    },
-    {
-      type: "instrument",
-      namespace: split.string("CZE"),
-      identifier: split.string("89/2012 Sb."),
-    },
-  ];
+  split.input.identities.push({
+    type: "instrument",
+    namespace: split.string("celex"),
+    identifier: split.string("32018R1725"),
+  });
   const refs = [
-    split.span(0, 0, first.length),
-    split.span(1, 0, second.length),
-  ];
-  const nameSpans = [
-    split.span(0, first.indexOf("občanského"), first.length),
+    split.span(0, 0, "občanského".length),
     split.span(1, 0, "zákoníku".length),
   ];
   split.input.occurrences.push({
-    mention: refs,
+    mention: [refs.at(0) ?? panic("Missing mention")],
     tokens: [],
     targets: [
       {
@@ -796,70 +901,117 @@ test("date-window printed evidence supports cross-piece raw fragments without fa
         path: { type: "none" },
         identity: {
           type: "date-window",
-          manner: "window",
+          manner: "default",
           printedName: split.string("občanského\nzákoníku"),
-          printedSpanRefs: nameSpans,
-          candidates: [
-            { ref: 0, citedUntil: "2014-01-01" },
-            { ref: 1, citedFrom: "2014-01-01" },
-          ],
-          selection: { type: "selected", candidate: 1 },
+          printedSpanRefs: refs,
+          candidates: [{ ref: 0 }, { ref: 2, citedUntil: "2000-01-01" }],
+          selection: { type: "selected", candidate: 0 },
         },
       },
     ],
     recognition: { type: "reference" },
     expansion: { type: "complete" },
   });
-  const blob = await built(split.input);
-  expect((await read(blob, split.coordinates)).isOk()).toBe(true);
-  expect(
-    (
-      await createDecisionReferenceBlob({
-        ...split.input,
-        scope: "piece-local",
-      })
-    ).isErr(),
-  ).toBe(true);
-  const target =
-    split.input.occurrences.at(0)?.targets.at(0) ?? panic("Missing target");
-  if (target.identity.type !== "date-window") {
-    panic("Expected date-window basis");
-  }
-  target.identity.printedName = split.string("občanského x zákoníku");
   expect((await createDecisionReferenceBlob(split.input)).isErr()).toBe(true);
 });
 
-test("cross-piece printed names preserve literal fragments and only permit whitespace in outside-anchor gaps", async () => {
-  for (const [quotes, name, valid] of [
-    [["občanského", "zákoníku"], "občanského zákoníku", true],
-    [["občanského", "zákoníku"], "občanského\nzákoníku", true],
-    [["občanského", "zákoníku"], "občanskéhozákoníku", true],
-    [["občanského", "zákoníku"], "občanského x zákoníku", false],
-    [["občanského", "zá", "koníku"], "občanského zá koníku", true],
-    [["občanského", "zá", "koníku"], "občanského koníku", false],
-    [["abc", "bc"], "abc", false],
-    [["a", " "], "a  ", true],
-    [["a", " "], " a ", false],
-    [[" ", "a"], "  a", true],
-    [[" ", "a"], "a", false],
-    [[" ", " "], "   ", true],
-    [[" ", " "], " ", false],
-    [["a", " ", "b"], "a \nb", true],
-    [["a", " ", "b"], "a\nb", false],
-    [["a", " b", " "], "a b  ", true],
+test("piece-local printed names retain whole source whitespace and reject skipped nonwhitespace", async () => {
+  for (const [source, name, quotes, positions, valid] of [
+    [
+      "A B",
+      "A B",
+      ["A", "B"],
+      [
+        [0, 1],
+        [2, 3],
+      ],
+      true,
+    ],
+    [
+      "A\nB",
+      "A\nB",
+      ["A", "B"],
+      [
+        [0, 1],
+        [2, 3],
+      ],
+      true,
+    ],
+    [
+      "A X B",
+      "A B",
+      ["A", "B"],
+      [
+        [0, 1],
+        [4, 5],
+      ],
+      false,
+    ],
+    [
+      "A X B",
+      "A X B",
+      ["A", "B"],
+      [
+        [0, 1],
+        [4, 5],
+      ],
+      false,
+    ],
+    [
+      "A  B",
+      "A B",
+      ["A", "B"],
+      [
+        [0, 1],
+        [3, 4],
+      ],
+      false,
+    ],
+    [
+      "A  ",
+      "A  ",
+      ["A", " "],
+      [
+        [0, 1],
+        [2, 3],
+      ],
+      true,
+    ],
+    [
+      "   ",
+      "   ",
+      [" ", " "],
+      [
+        [0, 1],
+        [2, 3],
+      ],
+      true,
+    ],
+    [
+      "abc",
+      "abc",
+      ["abc", "bc"],
+      [
+        [0, 3],
+        [1, 3],
+      ],
+      false,
+    ],
   ] as const) {
-    const f = await fixture(
-      quotes.map((text, position) => ({
-        field: "body" as const,
-        pieceId: `name-${String(position)}`,
-        text,
-      })),
-    );
-    const refs = quotes.map((text, position) =>
-      f.span(position, 0, text.length),
-    );
+    const f = await fixture([{ field: "body", pieceId: "name", text: source }]);
+    f.input.identities.push({
+      type: "instrument",
+      namespace: f.string("celex"),
+      identifier: f.string("32018R1725"),
+    });
+    const refs = positions.map(([start, end], position) => {
+      expect(source.slice(start, end)).toBe(
+        quotes.at(position) ?? panic("Missing quote"),
+      );
+      return f.span(0, start, end);
+    });
     f.input.occurrences.push({
-      mention: refs,
+      mention: [f.span(0, 0, source.length)],
       tokens: [],
       targets: [
         {
@@ -868,10 +1020,10 @@ test("cross-piece printed names preserve literal fragments and only permit white
           path: { type: "none" },
           identity: {
             type: "date-window",
-            manner: "default",
             printedName: f.string(name),
             printedSpanRefs: refs,
-            candidates: [{ ref: 0 }],
+            candidates: [{ ref: 0 }, { ref: 2, citedUntil: "2000-01-01" }],
+            manner: "default",
             selection: { type: "selected", candidate: 0 },
           },
         },
@@ -882,11 +1034,7 @@ test("cross-piece printed names preserve literal fragments and only permit white
     const created = await createDecisionReferenceBlob(f.input);
     expect(created.isOk()).toBe(valid);
     if (created.isOk()) {
-      const target = created.value.occurrences.at(0)?.targets.at(0);
-      if (target?.identity.type !== "date-window") {
-        panic("Missing date-window name");
-      }
-      expect(created.value.strings.at(target.identity.printedName)).toBe(name);
+      expect((await read(created.value, f.coordinates)).isOk()).toBe(true);
     }
   }
 });
@@ -981,9 +1129,13 @@ test("ambiguous printed titles retain candidates without an admitted guessed ide
   const blob = await built(f.input);
   expect(blob.occurrences.at(0)?.targets.at(0)?.identity).toEqual({
     type: "ambiguous",
-    candidateRefs: [0, 2],
+    candidateRefs: [
+      canonicalWorkRef(blob, "32016R0679"),
+      canonicalWorkRef(blob, "32018R1725"),
+    ],
     reason: "ambiguous-title",
-    evidenceSpanRefs: [...occurrence.mention],
+    evidenceSpanRefs:
+      blob.occurrences.at(0)?.mention ?? panic("Missing mention"),
   });
 });
 
@@ -998,7 +1150,7 @@ test("unknown path variants and owner selectors degrade one target while preserv
   f.input.occurrences.push(occurrence);
   const known = await built(f.input);
   for (const path of [
-    { type: "future-path", version: 2, opaque: 1.5 },
+    { type: "future-path", version: 2 },
     { type: "eu", version: 2, reference: { ...article } },
     { type: "eu", version: 1, reference: { ...article, annex: "II" } },
     { type: "eu", version: 1, reference: { ...article, unit: "recital" } },
@@ -1012,14 +1164,26 @@ test("unknown path variants and owner selectors degrade one target while preserv
         ),
       })),
     };
-    const originalJson = JSON.stringify(raw).replace(
-      '"opaque":1.5',
-      '"opaque":1.50',
-    );
+    const canonical = valueOf(canonicalReferenceJson(raw));
+    const originalJson =
+      path.type === "future-path"
+        ? canonical.replace(
+            '"path":{"type":"future-path","version":2}',
+            '"path":{"opaque":1.5,"type":"future-path","version":2}',
+          )
+        : canonical;
     const decoded = valueOf(
       await decodeDecisionReferenceBlob(originalJson, f.coordinates),
     );
     expect(decoded.originalJson).toBe(originalJson);
+    if (path.type === "future-path") {
+      const noncanonicalNumber = await decodeDecisionReferenceBlob(
+        originalJson.replace('"opaque":1.5', '"opaque":1.50'),
+      );
+      expect(
+        noncanonicalNumber.isErr() ? noncanonicalNumber.error.reason : null,
+      ).toBe("canonical");
+    }
     expect(decoded.degradations).toEqual([
       { occurrence: 0, target: 0, reason: "path-variant-unknown" },
     ]);
@@ -1044,7 +1208,7 @@ test("unknown path variants and owner selectors degrade one target while preserv
   );
 });
 
-test("national paths store only the exact owner envelope and preserve target-local decoder outcomes", async () => {
+test("national paths store only exact owner envelopes and preserve target-local outcomes with canonical tables", async () => {
   const selection = {
     unit: "section",
     section: 3,
@@ -1059,26 +1223,7 @@ test("national paths store only the exact owner envelope and preserve target-loc
   expect(valueOf(decodeProvisionSelectionWire(canonicalWire))).toEqual(
     selection,
   );
-  const f = await fixture();
-  const occurrence = f.occurrence(0, 0, printed.length);
-  const target = occurrence.targets.at(0) ?? panic("Missing target");
-  const wireRef = f.string(canonicalWire);
-  target.path = { type: "national", wire: wireRef };
-  occurrence.targets.push({
-    ...f.target(),
-    kind: "instrument",
-    path: { type: "none" },
-  });
-  f.input.occurrences.push(occurrence);
-  const blob = await built(f.input);
-  const valid = valueOf(await read(blob, f.coordinates));
-  expect(valid.degradations).toEqual([]);
-  expect(valid.model.occurrences.at(0)?.targets.at(0)?.path).toEqual({
-    type: "national",
-    wire: wireRef,
-  });
-  expect(blob.strings.at(wireRef)).toBe(canonicalWire);
-  for (const [wire, ownerReason, limitation] of [
+  const cases = [
     [
       canonicalWire.replace('"version":1', '"version":2'),
       "unknown-variant",
@@ -1113,17 +1258,50 @@ test("national paths store only the exact owner envelope and preserve target-loc
     [` ${canonicalWire}`, "malformed", "path-malformed"],
     ["{", "malformed", "path-malformed"],
     ["x".repeat(MAX_STORED_SELECTION_BYTES + 1), "malformed", "path-malformed"],
-  ] as const) {
+  ] as const;
+  const f = await fixture();
+  for (const [wire] of cases) {
+    f.string(wire);
+  }
+  const occurrence = f.occurrence(0, 0, printed.length);
+  const target = occurrence.targets.at(0) ?? panic("Missing target");
+  target.path = { type: "national", wire: f.string(canonicalWire) };
+  occurrence.targets.push({
+    ...f.target(),
+    kind: "instrument",
+    path: { type: "none" },
+  });
+  f.input.occurrences.push(occurrence);
+  const blob = await built(f.input);
+  const canonicalPath = blob.occurrences.at(0)?.targets.at(0)?.path;
+  if (canonicalPath?.type !== "national") {
+    panic("Missing national wire");
+  }
+  expect(blob.strings.at(canonicalPath.wire)).toBe(canonicalWire);
+  const valid = valueOf(await read(blob, f.coordinates));
+  expect(valid.degradations).toEqual([]);
+  expect(valid.model.occurrences.at(0)?.targets.at(0)?.path).toEqual(
+    canonicalPath,
+  );
+  for (const [wire, ownerReason, limitation] of cases) {
     expect(wire).not.toBe(canonicalWire);
     const owner = decodeProvisionSelectionWire(wire);
     expect(owner.isErr() ? owner.error.reason : null).toBe(ownerReason);
     const changed = {
       ...blob,
-      strings: blob.strings.map((value, ref) =>
-        ref === wireRef ? wire : value,
-      ),
+      occurrences: blob.occurrences.map((entry) => ({
+        ...entry,
+        targets: entry.targets.map((item, ordinal) =>
+          ordinal === 0
+            ? {
+                ...item,
+                path: { type: "national", wire: blob.strings.indexOf(wire) },
+              }
+            : item,
+        ),
+      })),
     };
-    const originalJson = JSON.stringify(changed);
+    const originalJson = valueOf(canonicalReferenceJson(changed));
     const decoded = valueOf(
       await decodeDecisionReferenceBlob(originalJson, f.coordinates),
     );
@@ -1138,17 +1316,27 @@ test("national paths store only the exact owner envelope and preserve target-loc
     expect(decoded.model.occurrences.at(0)?.targets.at(1)).toEqual(
       blob.occurrences.at(0)?.targets.at(1),
     );
-    expect((await encodeDecisionReferenceBlob(changed)).isErr()).toBe(true);
+    expect(await writerRefuses(encodeDecisionReferenceBlob, changed)).toBe(
+      true,
+    );
     expect(
       await writerRefuses(encodeDecisionReferenceBlob, decoded.model),
     ).toBe(true);
     const input = {
       ...f.input,
-      strings: f.input.strings.map((value, ref) =>
-        ref === wireRef ? wire : value,
-      ),
+      occurrences: f.input.occurrences.map((entry) => ({
+        ...entry,
+        targets: entry.targets.map((item, ordinal) =>
+          ordinal === 0
+            ? {
+                ...item,
+                path: { type: "national", wire: f.input.strings.indexOf(wire) },
+              }
+            : item,
+        ),
+      })),
     };
-    expect((await createDecisionReferenceBlob(input)).isErr()).toBe(true);
+    expect(await writerRefuses(createDecisionReferenceBlob, input)).toBe(true);
   }
   const badRef = {
     ...blob,
@@ -1278,4 +1466,414 @@ test("an unknown decision passage remains decision-level without affecting anoth
     type: "unavailable",
     reason: "path-variant-unknown",
   });
+});
+
+test("duplicate members at every depth and noncanonical bytes refuse before any reference is discarded", async () => {
+  const f = await fixture();
+  f.input.occurrences.push(f.occurrence(0, 0, printed.length));
+  const blob = await built(f.input);
+  const canonical = valueOf(
+    await encodeDecisionReferenceBlob(blob),
+  ).canonicalJson;
+  const unordered = JSON.stringify(blob);
+  expect(unordered).not.toBe(canonical);
+  for (const text of [
+    canonical.replace(
+      '"formatVersion":1',
+      '"formatVersion":2,"formatVersion":1',
+    ),
+    `${canonical.slice(0, -1)},"occurrences":[]}`,
+    canonical.replace('"country":"CZE"', '"country":"CZE","country":"CZE"'),
+    canonical.replace(
+      '"country":"CZE"',
+      () => String.raw`"country":"CZE","co\u0075ntry":"CZE"`,
+    ),
+    canonical.replace(
+      '"scope":"piece-local"',
+      () => String.raw`"scope":"piece\u002dlocal"`,
+    ),
+    ` ${canonical}`,
+    `${canonical}\n`,
+    unordered,
+  ]) {
+    expect(text).not.toBe(canonical);
+    const result = await decodeDecisionReferenceBlob(text, f.coordinates);
+    expect(result.isErr() ? result.error.reason : null).toBe("canonical");
+  }
+  for (const version of [2, 3]) {
+    const result = await read(
+      { ...blob, formatVersion: version },
+      f.coordinates,
+    );
+    expect(result.isErr() ? result.error.reason : null).toBe(
+      "format-version-unknown",
+    );
+  }
+});
+
+test("unknown scopes and semantic variants refuse the whole blob without widening path tolerance", async () => {
+  const f = await dateWindowFixture();
+  const blob = await built(f.input);
+  for (const scope of ["document", "joined-body", "future-scope"]) {
+    const result = await read({ ...blob, scope }, f.coordinates);
+    expect(result.isErr() ? result.error.reason : null).toBe("scope-unknown");
+    expect(
+      await writerRefuses(createDecisionReferenceBlob, { ...f.input, scope }),
+    ).toBe(true);
+  }
+  const unknownKind = {
+    ...blob,
+    occurrences: blob.occurrences.map((entry) => ({
+      ...entry,
+      targets: entry.targets.map((target) => ({
+        ...target,
+        kind: "future-kind",
+      })),
+    })),
+  };
+  const unknownManner = {
+    ...blob,
+    occurrences: blob.occurrences.map((entry) => ({
+      ...entry,
+      targets: entry.targets.map((target) => ({
+        ...target,
+        identity: { ...target.identity, manner: "future-manner" },
+      })),
+    })),
+  };
+  const unknownField = {
+    ...blob,
+    occurrences: blob.occurrences.map((entry) => ({
+      ...entry,
+      futureField: true,
+    })),
+  };
+  for (const raw of [unknownKind, unknownManner, unknownField]) {
+    const result = await read(raw, f.coordinates);
+    expect(result.isErr() ? result.error.reason : null).toBe("shape");
+  }
+});
+
+test("a bounded singleton requires its explicit observable reason and never permits a singleton default", async () => {
+  for (const [
+    decisionDate,
+    candidates,
+    singletonReason,
+    manner,
+    selection,
+    valid,
+  ] of [
+    [
+      "2026-01-01",
+      [{ ref: 0, citedFrom: "1996-07-01" }],
+      "single-bounded-candidate",
+      "window",
+      { type: "selected", candidate: 0 },
+      true,
+    ],
+    [
+      null,
+      [{ ref: 0, citedFrom: "1996-07-01" }],
+      "single-bounded-candidate",
+      null,
+      { type: "unselected" },
+      true,
+    ],
+    [
+      "2026-01-01",
+      [{ ref: 0, citedFrom: "1996-07-01" }],
+      undefined,
+      "window",
+      { type: "selected", candidate: 0 },
+      false,
+    ],
+    [
+      "2026-01-01",
+      [{ ref: 0 }],
+      "single-bounded-candidate",
+      "default",
+      { type: "selected", candidate: 0 },
+      false,
+    ],
+    [
+      null,
+      [{ ref: 0 }],
+      "single-bounded-candidate",
+      "default-undated",
+      { type: "selected", candidate: 0 },
+      false,
+    ],
+  ] as const) {
+    const f = await dateWindowFixture();
+    const blob = await built(f.input);
+    const canonicalCandidates = candidates.map((candidate) => ({
+      ...candidate,
+      ref: canonicalWorkRef(blob, workIdentifierAt(f.input, candidate.ref)),
+    }));
+    const raw = {
+      ...blob,
+      identity: {
+        ...blob.identity,
+        context: { ...blob.identity.context, decisionDate },
+      },
+      occurrences: blob.occurrences.map((entry) => ({
+        ...entry,
+        targets: entry.targets.map((target) => ({
+          ...target,
+          identity: {
+            ...target.identity,
+            candidates: canonicalCandidates,
+            ...(singletonReason === undefined ? {} : { singletonReason }),
+            manner,
+            selection,
+          },
+        })),
+      })),
+    };
+    const coordinates = {
+      ...f.coordinates,
+      context: { ...f.coordinates.context, decisionDate },
+    };
+    expect((await read(raw, coordinates)).isOk()).toBe(valid);
+  }
+});
+
+test("overlapping bounded families, multiple defaults and default-over-bounded selections refuse", async () => {
+  const f = await dateWindowFixture();
+  const blob = await built(f.input);
+  const oldRef = canonicalWorkRef(blob, "40/1964 Sb.");
+  const newRef = canonicalWorkRef(blob, "89/2012 Sb.");
+  for (const [candidates, manner, selected, singletonReason] of [
+    [
+      [
+        { ref: oldRef, citedFrom: "2000-01-01", citedUntil: "2030-01-01" },
+        { ref: newRef, citedFrom: "2010-01-01", citedUntil: "2040-01-01" },
+      ],
+      "window",
+      0,
+      undefined,
+    ],
+    [[{ ref: oldRef }, { ref: newRef }], "default", 0, undefined],
+    [
+      [{ ref: oldRef }, { ref: newRef, citedFrom: "2014-01-01" }],
+      "default",
+      0,
+      undefined,
+    ],
+    [
+      [
+        { ref: oldRef, citedUntil: "2014-01-01" },
+        { ref: newRef, citedFrom: "2014-01-01" },
+      ],
+      "window",
+      1,
+      "single-bounded-candidate",
+    ],
+  ] as const) {
+    const raw = {
+      ...blob,
+      occurrences: blob.occurrences.map((entry) => ({
+        ...entry,
+        targets: entry.targets.map((target) => ({
+          ...target,
+          identity: {
+            ...target.identity,
+            candidates,
+            manner,
+            selection: { type: "selected", candidate: selected },
+            ...(singletonReason === undefined ? {} : { singletonReason }),
+          },
+        })),
+      })),
+    };
+    expect((await read(raw, f.coordinates)).isErr()).toBe(true);
+  }
+});
+
+const splitNameFixture = async (text: string, name: string) => {
+  const f = await fixture([{ field: "body", pieceId: "gap", text }]);
+  f.input.identities.push({
+    type: "instrument",
+    namespace: f.string("celex"),
+    identifier: f.string("32018R1725"),
+  });
+  const first = f.span(0, 0, 1);
+  const last = f.span(0, text.length - 1, text.length);
+  const target: ReferenceTarget = {
+    ...f.target(),
+    kind: "instrument",
+    path: { type: "none" },
+    identity: {
+      type: "date-window",
+      manner: "default",
+      printedName: f.string(name),
+      printedSpanRefs: [first, last],
+      candidates: [{ ref: 0 }, { ref: 2, citedUntil: "2000-01-01" }],
+      selection: { type: "selected", candidate: 0 },
+    },
+  };
+  f.input.occurrences.push({
+    mention: [first, last],
+    tokens: [],
+    targets: [target],
+    recognition: { type: "reference" },
+    expansion: { type: "complete" },
+  });
+  return { ...f, target };
+};
+
+test("anchored verification refuses A X B source gaps even when all individual quotes and the digest agree", async () => {
+  const f = await splitNameFixture("A B", "A B");
+  const valid = await built(f.input);
+  const actual = valueOf(
+    captureReferenceCoordinateSnapshot({
+      ...f.coordinates,
+      pieces: [{ field: "body", pieceId: "gap", text: "A X B" }],
+    }),
+  );
+  const digestBlob = await built({
+    ...f.input,
+    coordinates: actual,
+    strings: [],
+    spans: [],
+    identities: [],
+    occurrences: [],
+  });
+  const forged = structuredClone(valid);
+  forged.coordinates = digestBlob.coordinates;
+  const piece = forged.pieces.at(0) ?? panic("Missing piece");
+  piece.utf16Length = 5;
+  const last =
+    forged.spans.find((span) => forged.strings.at(span[3]) === "B") ??
+    panic("Missing B quote");
+  last[1] = 4;
+  last[2] = 5;
+  expect((await read(forged)).isOk()).toBe(true);
+  const verified = await read(forged, actual);
+  expect(verified.isErr() ? verified.error.reason : null).toBe("span");
+  const direct = await splitNameFixture("A X B", "A B");
+  expect((await createDecisionReferenceBlob(direct.input)).isErr()).toBe(true);
+});
+
+test("shared large names stay under the cumulative work budget through memoized evidence", async () => {
+  const name = `A${" ".repeat(128 * 1024)}B`;
+  const f = await splitNameFixture(name, name);
+  const occurrence = f.input.occurrences.at(0) ?? panic("Missing occurrence");
+  occurrence.targets = Array.from({ length: 512 }, () => f.target);
+  const blob = await built(f.input);
+  expect(blob.occurrences.at(0)?.targets.length).toBe(512);
+  expect((await read(blob, f.coordinates)).isOk()).toBe(true);
+  const excessive = {
+    ...f.input,
+    occurrences: [
+      {
+        ...occurrence,
+        targets: Array.from(
+          { length: REFERENCE_BLOB_LIMITS.targetsPerOccurrence + 1 },
+          () => f.target,
+        ),
+      },
+    ],
+  };
+  expect(await writerRefuses(createDecisionReferenceBlob, excessive)).toBe(
+    true,
+  );
+});
+
+test("raw scanner refuses oversized arrays before native parsing allocates their members", async () => {
+  for (const [key, maximum] of [
+    ["strings", REFERENCE_BLOB_LIMITS.strings],
+    ["pieces", REFERENCE_BLOB_LIMITS.pieces],
+    ["spans", REFERENCE_BLOB_LIMITS.spans],
+    ["identities", REFERENCE_BLOB_LIMITS.identities],
+    ["occurrences", REFERENCE_BLOB_LIMITS.occurrences],
+    ["targets", REFERENCE_BLOB_LIMITS.targetsPerOccurrence],
+    ["candidates", REFERENCE_BLOB_LIMITS.candidates],
+    ["candidateRefs", REFERENCE_BLOB_LIMITS.candidates],
+    ["mention", REFERENCE_BLOB_LIMITS.fragments],
+  ] as const) {
+    const text = `{"${key}":[${Array.from({ length: maximum + 1 }, () => "0").join(",")}]}`;
+    expect(text.length).toBeLessThan(REFERENCE_BLOB_MAX_BYTES);
+    const parsing = spyOn(JSON, "parse");
+    try {
+      const result = await decodeDecisionReferenceBlob(text);
+      expect(result.isErr() ? result.error.reason : null).toBe("oversized");
+      expect(
+        parsing.mock.calls.every(
+          (args) =>
+            typeof args.at(0) === "string" &&
+            !String(args.at(0)).startsWith("{"),
+        ),
+      ).toBe(true);
+    } finally {
+      parsing.mockRestore();
+    }
+  }
+});
+
+test("writer node accounting includes object keys before constructing a container", async () => {
+  const f = await fixture([
+    { field: "body", pieceId: "node-limit", text: "x".repeat(40) },
+  ]);
+  const target: ReferenceTarget = {
+    ...f.target(),
+    kind: "instrument",
+    path: { type: "none" },
+  };
+  f.input.occurrences = Array.from({ length: 40 }, (_, ordinal) => ({
+    mention: [f.span(0, ordinal, ordinal + 1)],
+    tokens: [],
+    targets: Array.from({ length: 1000 }, () => target),
+    recognition: { type: "reference" },
+    expansion: { type: "complete" },
+  }));
+  expect(new TextEncoder().encode(JSON.stringify(f.input)).length).toBeLessThan(
+    REFERENCE_BLOB_MAX_BYTES,
+  );
+  const result = await createDecisionReferenceBlob(f.input);
+  expect(result.isErr() ? result.error.reason : null).toBe("oversized");
+  const under = await fixture();
+  under.input.occurrences.push(under.occurrence(0, 0, printed.length));
+  const valid = await built(under.input);
+  const encoded = valueOf(await encodeDecisionReferenceBlob(valid));
+  expect(
+    (
+      await decodeDecisionReferenceBlob(
+        encoded.canonicalJson,
+        under.coordinates,
+      )
+    ).isOk(),
+  ).toBe(true);
+});
+
+test("prospective piece and string nodes refuse before coordinate hashing", async () => {
+  const pieces: ReferenceCoordinatePiece[] = Array.from(
+    { length: 16_000 },
+    (_, position) => ({
+      field: "body",
+      pieceId: `node-piece-${position}`,
+      text: position === 0 ? "x".repeat(30) : "",
+    }),
+  );
+  const f = await fixture(pieces);
+  const target: ReferenceTarget = {
+    ...f.target(),
+    kind: "instrument",
+    path: { type: "none" },
+  };
+  f.input.occurrences = Array.from({ length: 30 }, (_, ordinal) => ({
+    mention: [f.span(0, ordinal, ordinal + 1)],
+    tokens: [],
+    targets: Array.from({ length: 1000 }, () => target),
+    recognition: { type: "reference" },
+    expansion: { type: "complete" },
+  }));
+  const hashing = spyOn(crypto.subtle, "digest");
+  try {
+    const result = await createDecisionReferenceBlob(f.input);
+    expect(result.isErr() ? result.error.reason : null).toBe("oversized");
+    expect(hashing).toHaveBeenCalledTimes(0);
+  } finally {
+    hashing.mockRestore();
+  }
 });
