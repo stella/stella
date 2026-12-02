@@ -1,5 +1,11 @@
 # @stll/business-registries
 
+## 0.13.11
+
+### Patch Changes
+
+- [#10034](https://github.com/stella/stella/pull/10034) [`21ff83b`](https://github.com/stella/stella/commit/21ff83b55dca8777499216d88a29981aad5aa9d4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a dedicated Czech insolvency proceeding lookup by court file number and a typed parser for Czech insolvency file numbers.
+
 ## 0.13.10
 
 ### Patch Changes
