@@ -44,7 +44,7 @@ import {
   ContactDetailHeader,
   contactDetailSections,
   ContactDetailShell,
-  ContactTypeIcon,
+  ContactHeaderMark,
   DELETE_CONTACT_BUTTON,
   NEW_MATTER_BUTTON,
   NewMatterButtonContent,
@@ -443,7 +443,12 @@ export function ContactDetailPage() {
               </>
             }
             badge={t(CONTACT_TYPE_LABEL_KEYS[contact.type])}
-            icon={<ContactTypeIcon type={contact.type} />}
+            icon={
+              <ContactHeaderMark
+                name={contact.displayName}
+                type={contact.type}
+              />
+            }
             name={<BidiText>{contact.displayName}</BidiText>}
           />
         }

@@ -157,6 +157,10 @@ export const NO_NATIVE_UI_REGISTRY = {
     "the composer box; its text field is the textarea rule's",
   ),
   "composer-tokens": notComponent("composer style tokens"),
+  "contact-mark": owned(
+    "no-hand-rolled-contact-mark/no-hand-rolled-contact-mark",
+    "a glyph chosen on the contact's type is reported there",
+  ),
   "context-menu": owned(
     nativeRuleId("menu"),
     "a context menu is a menu opened by the pointer",
@@ -604,6 +608,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   // The frame replaces a hand-built row of Views, which
   // no-control-beside-textbox reports, not one React Native component.
   "composer-frame": renderer("ComposerFrame from @stll/ui/composer-frame", []),
+  "contact-mark": renderer("ContactMark from @stll/ui/contact-mark", []),
   "context-menu": webOnly(
     "a phone opens a context menu through the platform (expo-router Link.Menu)",
   ),
