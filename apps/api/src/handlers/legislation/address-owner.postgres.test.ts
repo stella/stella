@@ -9,6 +9,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import type { Transaction } from "@/api/db/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { withAggregateAdvisoryBatch } from "@/api/lib/db/aggregate-lock";
+import { getPgErrorCode } from "@/api/lib/pg-error";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
 
@@ -16,6 +17,7 @@ import { resolveLegislationAddressesTx } from "./address-owner";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+const VARCHAR_VALUE_TOO_LONG_SQLSTATE = "22001";
 const sourceId = toSafeId<"legislationSource">(
   "0198e331-e578-7000-8000-000000000f01",
 );
@@ -225,15 +227,17 @@ describe.skipIf(!enabled)("legislation address transactions", () => {
           });
           if (mode === "long-base") {
             expect(
-              await rejectionOf(
-                client.unsafe(
-                  `INSERT INTO ${schema}.legislation_documents
+              getPgErrorCode(
+                await rejectionOf(
+                  client.unsafe(
+                    `INSERT INTO ${schema}.legislation_documents
               (id,source_id,country,eli,language,title,slug,window_disposition)
               VALUES ($1,$2,'CZE',$3,'cs','Boundary',$4,'applicable')`,
-                  [rowId("4"), sourceId, eli, "a".repeat(257)],
+                    [rowId("4"), sourceId, eli, "a".repeat(257)],
+                  ),
                 ),
               ),
-            ).toMatchObject({ code: "22001" });
+            ).toBe(VARCHAR_VALUE_TOO_LONG_SQLSTATE);
           }
         } finally {
           await client.unsafe(`DROP SCHEMA ${schema} CASCADE`);
