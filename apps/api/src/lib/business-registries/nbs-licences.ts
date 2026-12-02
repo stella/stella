@@ -2,7 +2,6 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
-import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
@@ -182,7 +181,7 @@ export const readNbsSnapshot = async (
 
 type LookupOptions = {
   permit: ThirdPartyOutboundPermit;
-  observer: RegistryRequestObservation;
+  observeRequest: () => void;
 };
 
 const admissionStore = createAdmissionRedis();
@@ -224,20 +223,6 @@ const reserveDownload = async (): Promise<
 const reserveDeploymentDownload = async () =>
   isLocalDevOpen() ? Result.ok(true) : await reserveDownload();
 
-const observeDownload = (observer: RegistryRequestObservation): void => {
-  if (observer === "unobserved") {
-    return;
-  }
-  const observed = Result.try({
-    try: observer.onRequest,
-    catch: (cause: unknown) => cause,
-  });
-  if (observed.isErr()) {
-    // Observation and reporting must not prevent the licensed data read.
-    Result.try(() => observer.onError(observed.error)).unwrapOr(undefined);
-  }
-};
-
 export const createNbsSnapshotDownloader =
   ({
     reserve = reserveDeploymentDownload,
@@ -248,7 +233,7 @@ export const createNbsSnapshotDownloader =
   } = {}) =>
   async ({
     permit,
-    observer,
+    observeRequest,
   }: LookupOptions): Promise<Result<NbsSnapshot, UnavailableReason>> => {
     const reserved = await reserve();
     if (reserved.isErr()) {
@@ -257,7 +242,7 @@ export const createNbsSnapshotDownloader =
     if (!reserved.value) {
       return Result.err("rate-limited");
     }
-    observeDownload(observer);
+    observeRequest();
     const downloaded = await Result.tryPromise({
       try: async () =>
         await withTimeout(

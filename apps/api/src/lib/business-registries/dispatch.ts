@@ -124,6 +124,7 @@ import {
   isIcoShape as isRpoIcoShape,
   lookupByIco as lookupRpoByIco,
   normalizeIco as normalizeRpoIco,
+  observeRegistryRequest,
   type RpoAddress,
   RpoAPIError,
   type RpoEntity,
@@ -1368,7 +1369,10 @@ export const createRpoLookup =
     }
     const nbsLicences =
       options.detail === "full"
-        ? await lookupLicences(entity.value.ico, options)
+        ? await lookupLicences(entity.value.ico, {
+            permit: options.permit,
+            observeRequest: () => observeRegistryRequest(options.observer),
+          })
         : undefined;
     return rpoEntityToHit(entity.value, nbsLicences);
   };

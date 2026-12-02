@@ -19,10 +19,13 @@ import {
 
 const options = {
   permit: grantThirdPartyOutboundPermit(),
-  observer: "unobserved",
+  observeRequest: () => undefined,
 } as const;
 const today = Date.parse("2026-12-02T09:00:00Z");
 const ICO = "00686930";
+// Invented eight-digit identifiers without valid check digits.
+const SYNTHETIC_ICO = "87342019";
+const UNLISTED_ICO = "87342018";
 
 // Factual selection of the Tatra banka entry from the NBS 2026-12-01 edition.
 const tatra = {
@@ -51,6 +54,18 @@ const tatra = {
   ],
 };
 
+const syntheticInstitution = {
+  id: SYNTHETIC_ICO,
+  country: "SK",
+  licenses: [
+    {
+      scope: "banka, úverová inštitúcia",
+      valid_from: "2016-09-01",
+      licenses: [],
+    },
+  ],
+};
+
 const archiveBytes = async (
   institutions: unknown[],
   updated = "2026-12-01",
@@ -67,9 +82,9 @@ test("projects the NBS factual fields and coalesces one publisher download", asy
       name: "Tatra banka, a.s.",
       address: "Hodžovo námestie 3",
     },
-    { ...tatra, id: "" },
-    { ...tatra, id: null },
-    { ...tatra, id: "506700GE1G29325QX363" },
+    { ...syntheticInstitution, id: "" },
+    { ...syntheticInstitution, id: null },
+    { ...syntheticInstitution, id: "506700GE1G29325QX363" },
   ]);
   let downloads = 0;
   const lookup = createNbsLicenceLookup({
@@ -81,7 +96,7 @@ test("projects the NBS factual fields and coalesces one publisher download", asy
   });
   const [licensed, absent, notCovered] = await Promise.all([
     lookup(ICO, options),
-    lookup("31445029", options),
+    lookup(UNLISTED_ICO, options),
     lookup("Tatra banka", options),
   ]);
   expect(downloads).toBe(1);
@@ -143,9 +158,12 @@ test("projects the NBS factual fields and coalesces one publisher download", asy
 });
 
 test("rejects ambiguous records, malformed archives, and stale snapshots", async () => {
-  const duplicate = await archiveBytes([tatra, tatra]);
+  const duplicate = await archiveBytes([
+    syntheticInstitution,
+    syntheticInstitution,
+  ]);
   const malformed = new TextEncoder().encode('{"kind":"not-a-zip"}').buffer;
-  const stale = await archiveBytes([tatra], "2026-11-24");
+  const stale = await archiveBytes([syntheticInstitution], "2026-11-24");
 
   for (const [bytes, reason] of [
     [duplicate, "invalid-snapshot"],
@@ -156,7 +174,7 @@ test("rejects ambiguous records, malformed archives, and stale snapshots", async
       now: () => today,
       download: async () => await readNbsSnapshot(bytes),
     });
-    expect(await lookup(ICO, options)).toMatchObject({
+    expect(await lookup(SYNTHETIC_ICO, options)).toMatchObject({
       status: "unavailable",
       reason,
     });
@@ -164,13 +182,16 @@ test("rejects ambiguous records, malformed archives, and stale snapshots", async
 });
 
 test("keeps a confirmed match and suppresses absence when a domestic identifier is malformed", async () => {
-  const bytes = await archiveBytes([tatra, { ...tatra, id: "0686930" }]);
+  const bytes = await archiveBytes([
+    syntheticInstitution,
+    { ...syntheticInstitution, id: "8734201" },
+  ]);
   const lookup = createNbsLicenceLookup({
     now: () => today,
     download: async () => await readNbsSnapshot(bytes),
   });
-  expect(await lookup(ICO, options)).toMatchObject({ status: "ok" });
-  expect(await lookup("31445029", options)).toMatchObject({
+  expect(await lookup(SYNTHETIC_ICO, options)).toMatchObject({ status: "ok" });
+  expect(await lookup(UNLISTED_ICO, options)).toMatchObject({
     status: "unavailable",
     reason: "invalid-snapshot",
   });
@@ -204,10 +225,11 @@ test("backs off a failed source without turning it into absence", async () => {
 });
 
 test("only full RPO IČO results fetch NBS and preserve the company on a publisher refusal", async () => {
-  const bytes = await archiveBytes([tatra]);
+  const ico = SYNTHETIC_ICO;
+  const bytes = await archiveBytes([syntheticInstitution]);
   const company: RpoEntity = {
-    ico: ICO,
-    name: "Tatra banka, a.s.",
+    ico,
+    name: "Lúčnovská úverová, a.s.",
     formerNames: [],
     legalForm: null,
     address: null,
@@ -278,7 +300,7 @@ test("only full RPO IČO results fetch NBS and preserve the company on a publish
     const run = async (detail: "standard" | "full") =>
       await executeRegistryLookup({
         handler,
-        query: ICO,
+        query: ico,
         detail,
         observer,
         permit: options.permit,
@@ -291,7 +313,7 @@ test("only full RPO IČO results fetch NBS and preserve the company on a publish
   const standard = await available.run("standard");
   expect(standard).toMatchObject({
     type: "lookup",
-    hit: { id: ICO, details: { entity: company } },
+    hit: { id: ico, details: { entity: company } },
   });
   expect(standard).not.toHaveProperty("hit.details.nbsLicences");
   expect(available.fetches).toEqual([]);
@@ -300,7 +322,7 @@ test("only full RPO IČO results fetch NBS and preserve the company on a publish
   expect(await available.run("full")).toMatchObject({
     type: "lookup",
     hit: {
-      id: ICO,
+      id: ico,
       details: { entity: company, nbsLicences: { status: "ok" } },
     },
   });
@@ -310,7 +332,7 @@ test("only full RPO IČO results fetch NBS and preserve the company on a publish
   expect(await lookup(403).run("full")).toMatchObject({
     type: "lookup",
     hit: {
-      id: ICO,
+      id: ico,
       details: {
         entity: company,
         nbsLicences: { status: "unavailable", reason: "upstream-unavailable" },
@@ -323,7 +345,7 @@ test("only full RPO IČO results fetch NBS and preserve the company on a publish
   expect(await denied.run("full")).toMatchObject({
     type: "lookup",
     hit: {
-      id: ICO,
+      id: ico,
       details: {
         entity: company,
         nbsLicences: { status: "unavailable", reason: "rate-limited" },
