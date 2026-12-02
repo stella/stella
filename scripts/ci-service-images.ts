@@ -497,9 +497,12 @@ const inspectWithDocker = async (reference: string, timeoutMs: number) => {
 };
 
 const mirrorAvailable = async (reference: string, deadlineMs?: number) => {
-  const lookup = await inspectMirror(reference, inspectWithDocker, Bun.sleep, {
-    deadlineMs,
-  });
+  const lookup = await inspectMirror(
+    reference,
+    inspectWithDocker,
+    Bun.sleep,
+    deadlineMs === undefined ? {} : { deadlineMs },
+  );
   if (lookup.state === "available") {
     logLookup(reference, "mirror");
     return true;
@@ -670,18 +673,19 @@ const pullImage = async (
       process.stderr.write(
         `::error title=digest-missing::Pinned image digest missing: ${selected}\n`,
       );
-      return undefined;
+      break;
     case "registry-authentication":
       process.stderr.write(
         `::error title=registry-authentication::Registry authentication failed for ${selected}\n`,
       );
-      return undefined;
+      break;
     case "registry-unavailable":
       process.stderr.write(
         `::error title=registry-unavailable::Registry unavailable for ${selected} (last pull: ${result.lastFailure})\n`,
       );
-      return undefined;
+      break;
   }
+  return null;
 };
 
 const materializeStageImage = async (stage: string, reference: string) => {
@@ -933,7 +937,7 @@ if (import.meta.main) {
     resolveImageReference({
       reference,
       enabled,
-      available: (mirror) =>
+      available: async (mirror) =>
         mirrorAvailable(
           mirror,
           mode === "--pull-inventory" ? SMOKE_MIRROR_LOOKUP_MS : undefined,
@@ -948,13 +952,15 @@ if (import.meta.main) {
   if (mode === "--pull-images") {
     const images = [...new Set(args.slice(1))];
     assert.ok(images.length > 0, "At least one pinned image is required");
-    const results = await Promise.all(images.map((image) => pullImage(image)));
+    const results = await Promise.all(
+      images.map(async (image) => pullImage(image)),
+    );
     process.exit(results.every(Boolean) ? 0 : 1);
   } else if (mode === "--pull-stage-images") {
     const file = args.at(1);
     assert.ok(file, "A Dockerfile path is required");
     const results = await Promise.all(
-      Object.values(trustedStageImages(file)).map((reference) =>
+      Object.values(trustedStageImages(file)).map(async (reference) =>
         pullImage(reference),
       ),
     );
@@ -970,7 +976,7 @@ if (import.meta.main) {
       source,
       LARGE_IMAGE_PULL_ATTEMPT_MS,
     );
-    if (pulled === undefined) {
+    if (pulled === null) {
       process.exit(1);
     }
     process.stdout.write(`${pulled}\n`);
@@ -988,14 +994,16 @@ if (import.meta.main) {
         return { name, reference };
       }),
     );
-    if (prepared.some(({ reference }) => reference === undefined)) {
-      process.exit(1);
-    }
+    const lines: string[] = [];
     for (const { name, reference } of prepared) {
-      process.stdout.write(
+      if (reference === null) {
+        process.exit(1);
+      }
+      lines.push(
         `${name.toUpperCase().replaceAll("-", "_")}_IMAGE=${reference}\n`,
       );
     }
+    process.stdout.write(lines.join(""));
   } else if (mode === "--image") {
     const reference = args.at(1);
     assert.ok(reference, "An image reference is required");
@@ -1014,11 +1022,11 @@ if (import.meta.main) {
       text: await Bun.file(file).text(),
       resolve,
       root: path.dirname(path.resolve(file)),
-      selected,
+      ...(selected === undefined ? {} : { selected }),
     });
     if (selected !== undefined) {
       const results = await Promise.all(
-        [...images].map((image) => pullImage(image)),
+        [...images].map(async (image) => pullImage(image)),
       );
       if (!results.every(Boolean)) {
         process.exit(1);
@@ -1049,7 +1057,7 @@ if (import.meta.main) {
     );
     if (mode === "--pull") {
       const results = await Promise.all(
-        resolvedImages.map(({ resolved }) => pullImage(resolved)),
+        resolvedImages.map(async ({ resolved }) => pullImage(resolved)),
       );
       process.exit(results.every(Boolean) ? 0 : 1);
     }
@@ -1070,7 +1078,7 @@ if (import.meta.main) {
     }
     if (mode === "--build-contexts") {
       process.stdout.write(contexts.length ? `${contexts.join("\n")}\n` : "");
-    } else if (mode === "--build") {
+    } else {
       const separator = args.indexOf("--");
       assert.ok(separator !== -1, "Build arguments must follow --");
       const child = Bun.spawn(

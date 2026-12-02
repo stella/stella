@@ -20,46 +20,77 @@ const record = (value: unknown): Record<string, unknown> => {
   return value;
 };
 
-const missingWorkflowParity = (source: string): string[] => {
+const testDatabases = (compose: string) => {
+  const services = record(record(Bun.YAML.parse(compose))["services"]);
+  const databases = new Map<string, string>();
+  for (const [name, rawService] of Object.entries(services)) {
+    const service = record(rawService);
+    const env = service["environment"];
+    if (!isRecord(env) || env["POSTGRES_DB"] === undefined) {
+      continue;
+    }
+    const image = service["image"];
+    const key =
+      typeof image === "string"
+        ? /^\$\{([A-Z_]+):-unused\}$/u.exec(image)?.at(1)
+        : undefined;
+    if (key === undefined) {
+      throw new TypeError(`Expected an image input for ${name}`);
+    }
+    databases.set(key, name);
+  }
+  return databases;
+};
+
+const missingWorkflowParity = (
+  source: string,
+  databases: ReadonlyMap<string, string>,
+): string[] => {
   const workflow: unknown = Bun.YAML.parse(source);
   const failures: string[] = [];
   for (const [jobName, value] of Object.entries(
     record(record(workflow)["jobs"]),
   )) {
-    const job = record(value);
-    if (job["services"] === undefined) {
+    const steps = record(value)["steps"];
+    if (!Array.isArray(steps)) {
       continue;
     }
-    for (const [serviceName, serviceValue] of Object.entries(
-      record(job["services"]),
-    )) {
-      const service = record(serviceValue);
-      const serviceEnv = service["env"];
-      if (!isRecord(serviceEnv) || serviceEnv["POSTGRES_DB"] === undefined) {
+    const setupIndex = steps.findIndex((step: unknown) => {
+      const run = record(step)["run"];
+      return (
+        typeof run === "string" && run.endsWith("/start-service-containers.sh")
+      );
+    });
+    const setup = steps.at(setupIndex);
+    if (setupIndex === -1) {
+      continue;
+    }
+    const serviceInputs = record(record(setup)["env"]);
+    const firstConsumer = steps.findIndex((step: unknown) => {
+      const env = record(step)["env"];
+      return isRecord(env) && typeof env["DATABASE_URL"] === "string";
+    });
+    for (const [imageKey, service] of databases) {
+      if (
+        typeof serviceInputs[imageKey] !== "string" ||
+        serviceInputs[imageKey] === ""
+      ) {
         continue;
       }
-      const steps = job["steps"];
-      if (!Array.isArray(steps)) {
-        throw new TypeError("Service jobs must have steps");
-      }
-      const setupIndex = steps.findIndex((step: unknown) => {
+      const parityIndex = steps.findIndex((step: unknown) => {
         const run = record(step)["run"];
         return (
           typeof run === "string" &&
           run.includes("scripts/configure-test-postgres.sh") &&
-          run.includes(`job.services.${serviceName}.id`) &&
+          run.includes(`steps.test-services.outputs.${service}`) &&
           run.includes("stella_owner")
         );
       });
-      const firstConsumer = steps.findIndex((step: unknown) => {
-        const env = record(step)["env"];
-        return isRecord(env) && typeof env["DATABASE_URL"] === "string";
-      });
       if (
-        setupIndex === -1 ||
-        (firstConsumer !== -1 && setupIndex >= firstConsumer)
+        parityIndex <= setupIndex ||
+        (firstConsumer !== -1 && parityIndex >= firstConsumer)
       ) {
-        failures.push(`${jobName}/${serviceName}`);
+        failures.push(`${jobName}/${service}`);
       }
     }
   }
@@ -179,6 +210,9 @@ describe("Postgres execution and owner parity", () => {
     expect(invokesHelper(`bash ${helper}.bak`, helper)).toBe(false);
   });
   test("every workflow database is configured before its first consumer", async () => {
+    const databases = testDatabases(
+      await readFile(path.join(root, "scripts/ci/test-services.yml"), "utf-8"),
+    );
     const files = [
       ...new Bun.Glob(".github/workflows/*.{yml,yaml}").scanSync({
         cwd: root,
@@ -188,15 +222,18 @@ describe("Postgres execution and owner parity", () => {
     let definitions = 0;
     for (const file of files) {
       const source = await readFile(path.join(root, file), "utf-8");
-      expect(missingWorkflowParity(source)).toEqual([]);
+      expect(missingWorkflowParity(source, databases)).toEqual([]);
       // Removing the setup must expose every service in the census.
       const removed = source.replaceAll(
         "scripts/configure-test-postgres.sh",
         "scripts/removed-parity.sh",
       );
-      const missing = missingWorkflowParity(removed);
+      const missing = missingWorkflowParity(removed, databases);
       definitions += missing.length;
-      if (source.includes("POSTGRES_DB:")) {
+      if (
+        source.includes("start-service-containers.sh") &&
+        [...databases.keys()].some((key) => source.includes(`${key}:`))
+      ) {
         expect(missing.length).toBeGreaterThan(0);
       }
     }

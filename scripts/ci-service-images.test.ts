@@ -1891,7 +1891,7 @@ describe("pinned image pull policy", () => {
     ).toBeLessThan(110_000);
   });
 
-  test.each([
+  const cases = [
     [[missing, missing, missing], { kind: "digest-missing" }],
     [[unavailable, missing, missing], { kind: "digest-missing" }],
     [
@@ -1910,19 +1910,23 @@ describe("pinned image pull policy", () => {
       Array.from({ length: 3 }, () => "403 Forbidden: denied"),
       { kind: "registry-authentication" },
     ],
-  ])("types failures after retries (%j)", async (errors, expected) => {
-    const pending = [...errors];
-    const result = await pullPinnedImage(
-      async () => {
-        const error = pending.shift();
-        expect(error).toBeDefined();
-        return classifyPullFailure(error ?? "");
-      },
-      async () => {},
-    );
-    expect(pending).toEqual([]);
-    expect(result).toEqual(expected);
-  });
+  ] satisfies [string[], Awaited<ReturnType<typeof pullPinnedImage>>][];
+  test.each(cases)(
+    "types failures after retries (%j)",
+    async (errors, expected) => {
+      const pending = [...errors];
+      const result = await pullPinnedImage(
+        async () => {
+          const error = pending.shift();
+          expect(error).toBeDefined();
+          return classifyPullFailure(error ?? "");
+        },
+        async () => {},
+      );
+      expect(pending).toEqual([]);
+      expect(result).toEqual(expected);
+    },
+  );
 
   test("classifies an explicit rate limit and gives 503 precedence over a stale manifest message", () => {
     expect(
@@ -1953,7 +1957,7 @@ case "$1" in
   buildx)
     test "$2" = build || exit 2
     test "$4" = "--build-context" || exit 2
-    context=${"$"}{5#ocr-models=}
+    context=\${5#ocr-models=}
     test "$(cat "$context/model.onnx")" = model || exit 2
     test ! -e "$context/.dockerenv" || exit 2
     printf '%s\\n' "$context" > "$RUNNER_TEMP/build-context"
@@ -2003,8 +2007,9 @@ test.each(["healthy", "unhealthy", "missing-digest"])(
       ({ name }) => name === "postgres",
     )?.source;
     const redis = mirrorImages.find(({ name }) => name === "redis")?.source;
-    expect(postgres).toBeDefined();
-    expect(redis).toBeDefined();
+    if (postgres === undefined || redis === undefined) {
+      throw new TypeError("Expected service pins");
+    }
     const root = fixture({
       "bin/docker": `#!/bin/bash
 set -euo pipefail

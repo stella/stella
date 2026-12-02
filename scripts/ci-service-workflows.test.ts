@@ -319,7 +319,11 @@ const imageWorkflowFixture = (image: string) => {
         String(step["name"]).endsWith("the test service registry"),
     )
     .map((step) =>
-      step["id"] === "test-services" ? { ...step, env: database } : { ...step },
+      record(
+        step["id"] === "test-services"
+          ? { ...step, env: database }
+          : { ...step },
+      ),
     );
   const job = record({ ...consumer, steps: consumerSteps });
   return {
