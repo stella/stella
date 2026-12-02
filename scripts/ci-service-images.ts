@@ -838,7 +838,7 @@ export const planComposeImages = async ({
   selected,
 }: {
   text: string;
-  resolve: (reference: string) => Promise<string>;
+  resolve: (reference: string) => string | Promise<string>;
   root: string;
   selected?: readonly string[];
 }) => {
@@ -857,7 +857,7 @@ export const planComposeImages = async ({
   >();
   const inputServices = new Map(Object.entries(document.services));
   const pending = new Set(selected ?? inputServices.keys());
-  const images = new Set<string>();
+  const references = new Map<string, string>();
   for (const name of pending) {
     const service = inputServices.get(name);
     assert.ok(
@@ -886,7 +886,7 @@ export const planComposeImages = async ({
     } = {};
     if ("image" in service && typeof service.image === "string") {
       const image = await resolve(service.image);
-      images.add(image);
+      references.set(service.image, image);
       if (image !== service.image) {
         override.image = image;
       }
@@ -910,7 +910,7 @@ export const planComposeImages = async ({
       const additional_contexts = new Map<string, string>();
       for (const image of buildImages) {
         const resolved = await resolve(image);
-        images.add(resolved);
+        references.set(image, resolved);
         if (resolved !== image) {
           additional_contexts.set(image, `docker-image://${resolved}`);
         }
@@ -925,7 +925,7 @@ export const planComposeImages = async ({
       services.set(name, override);
     }
   }
-  return { overrides: { services: Object.fromEntries(services) }, images };
+  return { overrides: { services: Object.fromEntries(services) }, references };
 };
 
 if (import.meta.main) {
@@ -1018,18 +1018,41 @@ if (import.meta.main) {
         "At least one Compose service is required",
       );
     }
-    const { overrides, images } = await planComposeImages({
+    const options = {
       text: await Bun.file(file).text(),
       resolve,
       root: path.dirname(path.resolve(file)),
       ...(selected === undefined ? {} : { selected }),
-    });
+    };
+    const plan = await planComposeImages(options);
+    let overrides = plan.overrides;
     if (selected !== undefined) {
-      const results = await Promise.all(
-        [...images].map(async (image) => pullImage(image)),
+      const prepared = await Promise.all(
+        [...plan.references].map(async ([source, preferred]) => ({
+          source,
+          preferred,
+          pulled: await pullImage(preferred, source),
+        })),
       );
-      if (!results.every(Boolean)) {
+      if (prepared.some(({ pulled }) => pulled === null)) {
         process.exit(1);
+      }
+      if (prepared.some(({ preferred, pulled }) => preferred !== pulled)) {
+        const pulledImages = new Map(
+          prepared.map(({ source, pulled }) => [source, pulled]),
+        );
+        // Compose must start the reference that was actually pulled, including
+        // the pinned source when the mirror could not serve that digest.
+        overrides = (
+          await planComposeImages({
+            ...options,
+            resolve: (reference) => {
+              const pulled = pulledImages.get(reference);
+              assert.ok(pulled, `Compose image was not prepared: ${reference}`);
+              return pulled;
+            },
+          })
+        ).overrides;
       }
     }
     process.stdout.write(`${JSON.stringify(overrides)}\n`);

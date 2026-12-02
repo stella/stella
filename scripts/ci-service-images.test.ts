@@ -1597,12 +1597,12 @@ describe("CI build and compose mapping", () => {
     });
     const text = `services:\n  postgres:\n    build:\n      context: .\n      dockerfile: docker/postgres/Dockerfile\n  database:\n    image: ${image.source}\n`;
     const mirror = mirrorImageReference(image);
-    const { overrides, images } = await planComposeImages({
+    const { overrides, references } = await planComposeImages({
       text,
       resolve: async () => mirror,
       root,
     });
-    expect([...images]).toEqual([mirror]);
+    expect([...new Set(references.values())]).toEqual([mirror]);
     expect(overrides).toEqual({
       services: {
         postgres: {
@@ -1661,7 +1661,7 @@ describe("CI build and compose mapping", () => {
       resolve,
       selected: ["initializer"],
     });
-    expect([...plan.images]).toEqual([
+    expect([...new Set(plan.references.values())]).toEqual([
       redis.source,
       mirrorImageReference(postgres),
     ]);
@@ -1674,6 +1674,64 @@ describe("CI build and compose mapping", () => {
         },
       },
     });
+  });
+
+  test("a failed Compose mirror pull uses the same pinned upstream reference", async () => {
+    const valkey = mirrorImages.find(({ name }) => name === "valkey");
+    if (valkey === undefined) {
+      throw new TypeError("Expected the Valkey pin");
+    }
+    const mirror = mirrorImageReference(valkey);
+    const root = fixture({
+      "compose.yml": `services:\n  valkey:\n    image: ${valkey.source}\n`,
+      "bin/docker": `#!/bin/bash
+case "$1" in
+  buildx) exit 0 ;;
+  image) exit 1 ;;
+  pull)
+    printf '%s\\n' "$3" >> "$PULL_EVENTS"
+    if [[ "$3" == "${mirror}" ]]; then
+      echo 'unexpected status from HEAD request: 503 Service Unavailable' >&2
+      exit 1
+    fi
+    [[ "$3" == "${valkey.source}" ]]
+    ;;
+  *) exit 2 ;;
+esac
+`,
+    });
+    chmodSync(path.join(root, "bin/docker"), 0o755);
+    const events = path.join(root, "pulls");
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        path.join(import.meta.dir, "ci-service-images.ts"),
+        "--pull-compose",
+        "compose.yml",
+        "valkey",
+      ],
+      {
+        cwd: root,
+        env: {
+          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+          CI_IMAGE_MIRROR_ENABLED: "true",
+          PULL_EVENTS: events,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [exit, output, diagnostic] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    expect(exit, diagnostic).toBe(0);
+    expect(JSON.parse(output)).toEqual({ services: {} });
+    expect(readFileSync(events, "utf-8").trim().split("\n")).toEqual([
+      mirror,
+      valkey.source,
+    ]);
   });
 
   test.each([true, false])(
