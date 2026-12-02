@@ -540,7 +540,6 @@ describe("documents.compare", () => {
               contentType: DOCX_MIME_TYPE,
               sha256: "a".repeat(64),
               sizeBytes: 123,
-              text: { status: "not_requested" },
             },
           },
           changes: [],
