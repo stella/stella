@@ -1,9 +1,9 @@
 import { panic, Result } from "better-result";
 
-import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@stll/case-law-ingestion-core/decision-text";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { SourceDatePolicy } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { toPlainTextMetadataObject } from "@/api/lib/case-law/plain-text";
 import { isRecord } from "@/api/lib/type-guards";
 

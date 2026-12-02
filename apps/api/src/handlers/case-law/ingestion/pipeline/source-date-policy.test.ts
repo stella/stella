@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@stll/case-law-ingestion-core/decision-text";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -15,6 +14,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import type { DecisionInputProvenance } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,

@@ -13,7 +13,6 @@ import fc from "fast-check";
 import * as v from "valibot";
 
 import { directoryCourtIdentities } from "@stll/api-contract/court-identity";
-import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@stll/case-law-ingestion-core/decision-text";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -73,6 +72,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,

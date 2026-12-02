@@ -588,9 +588,6 @@ export const preserveStoredTextAfterParseFailure = ({
   return preserved;
 };
 
-export const DECISION_DATE_OBSERVATION_METADATA_KEY =
-  "_stellaDecisionDateObservation";
-
 export const readDecisionTextMetadata = (
   storedMetadata: Record<string, unknown> | null,
 ): SplitStoredDecisionTextMetadataResult => {
@@ -599,11 +596,7 @@ export const readDecisionTextMetadata = (
   );
   return {
     metadata: Object.fromEntries(
-      Object.entries(metadata).filter(
-        ([key]) =>
-          key !== META_URL_DIAGNOSTICS &&
-          key !== DECISION_DATE_OBSERVATION_METADATA_KEY,
-      ),
+      Object.entries(metadata).filter(([key]) => key !== META_URL_DIAGNOSTICS),
     ),
     textFields,
   };

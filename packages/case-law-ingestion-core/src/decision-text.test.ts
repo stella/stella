@@ -16,7 +16,6 @@ import {
   absentDecisionTextFields,
   absentTextField,
   checkedDecisionMetadata,
-  DECISION_DATE_OBSERVATION_METADATA_KEY,
   presentTextField,
   preserveStoredTextAfterParseFailure,
   readDecisionHeadnote,
@@ -726,29 +725,5 @@ describe("decision text fields", () => {
         keywords: ["Nájem"],
       }),
     ).toEqual({ type: "present", text: "Právní věta.", truncated: false });
-  });
-});
-
-test("date observation evidence stays stored but only its exact reserved key is excluded from public metadata", () => {
-  const evidence = {
-    type: "stored-date-disagrees",
-    candidateDate: "2020-06-12",
-  };
-  const stored = storeDecisionTextFields({
-    metadata: {
-      publisher: "Source",
-      [DECISION_DATE_OBSERVATION_METADATA_KEY]: evidence,
-      _stellaPartialObservation: { listingOnly: true },
-      _stellaOtherPublisherValue: "retained",
-      decisionDateObservation: "publisher value",
-    },
-    textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
-  });
-  expect(stored[DECISION_DATE_OBSERVATION_METADATA_KEY]).toEqual(evidence);
-  expect(readDecisionTextMetadata(stored).metadata).toEqual({
-    publisher: "Source",
-    _stellaPartialObservation: { listingOnly: true },
-    _stellaOtherPublisherValue: "retained",
-    decisionDateObservation: "publisher value",
   });
 });

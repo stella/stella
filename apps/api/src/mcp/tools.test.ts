@@ -99,11 +99,9 @@ import {
   CITATION_READ_DIRECTIONS,
   CITATION_TREATMENTS,
 } from "@/api/lib/case-law/citation-vocabulary";
+import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import type { readDecisionReviews } from "@/api/lib/case-law/decision-reviews";
-import {
-  DECISION_DATE_OBSERVATION_METADATA_KEY,
-  readDecisionTextMetadata,
-} from "@/api/lib/case-law/decision-text";
+import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
 import { functionWordsWarning } from "@/api/lib/case-law/search-warnings";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/case-law-result-projections";
 import { deriveRefMediationEntry } from "@/api/lib/chat/projection-schema";
