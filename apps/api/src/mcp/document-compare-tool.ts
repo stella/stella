@@ -175,6 +175,7 @@ const COMPARE_INPUT_ENTRIES = {
 
 const COMPARE_DOWNLOAD_INPUT_SCHEMA = nullAsAbsent(
   v.strictObject({
+    ...COMPARE_INPUT_ENTRIES,
     source: v.pipe(
       v.variant("type", [
         ...compareSourceSchema.options,
@@ -184,7 +185,6 @@ const COMPARE_DOWNLOAD_INPUT_SCHEMA = nullAsAbsent(
         "Which files to compare or which delivered redline to page.",
       ),
     ),
-    ...COMPARE_INPUT_ENTRIES,
     base_tracked_changes: v.optional(
       COMPARE_INPUT_ENTRIES.base_tracked_changes,
       "accept",
