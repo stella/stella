@@ -3,6 +3,16 @@ import * as v from "valibot";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
+/** Operational limits, pending a measured holder-size distribution. */
+export const RESTORATION_PLAN_HOLDER_CAP = 32;
+export const RESTORATION_PLAN_READ_BUDGETS = {
+  laneWaitMs: 1000,
+  statementTimeoutMs: 2000,
+  transactionTimeoutMs: 5000,
+  idleInTransactionTimeoutMs: 1000,
+  lockTimeoutMs: 1000,
+} as const;
+
 const uuid = v.pipe(v.string(), v.uuid());
 const digest = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u));
 const stated = v.pipe(v.string(), v.minLength(1), v.maxLength(2048));
@@ -218,6 +228,14 @@ export const planDecisionBodyRestoration = async (
   const holderIds = [...new Set(await reader.holders(entry.decisionId))]
     .filter((id) => id !== entry.decisionId)
     .toSorted();
+  if (holderIds.length > RESTORATION_PLAN_HOLDER_CAP) {
+    return {
+      ...base,
+      holderLimit: RESTORATION_PLAN_HOLDER_CAP,
+      observedHolderCountAtLeast: holderIds.length,
+      outcome: "holder-limit-exceeded" as const,
+    };
+  }
   const pages: {
     observation: RestorationObservation;
     evidence: Awaited<ReturnType<typeof evidence>>;
@@ -264,6 +282,14 @@ export const planDecisionBodyRestoration = async (
   const currentHolders = [
     ...new Set(await reader.holders(entry.decisionId)),
   ].toSorted();
+  if (currentHolders.length > RESTORATION_PLAN_HOLDER_CAP) {
+    return {
+      ...base,
+      holderLimit: RESTORATION_PLAN_HOLDER_CAP,
+      observedHolderCountAtLeast: currentHolders.length,
+      outcome: "holder-limit-exceeded" as const,
+    };
+  }
   if (JSON.stringify(currentHolders) !== JSON.stringify(holderIds)) {
     return { ...base, outcome: "holder-changed" as const };
   }

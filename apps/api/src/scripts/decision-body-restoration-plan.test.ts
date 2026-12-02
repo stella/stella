@@ -97,6 +97,64 @@ describe("bounded body restoration plan", () => {
       expect("pages" in result).toBe(false);
     }
   });
+  test("more than32 holders refuse before any body evidence read", async () => {
+    const holders = Array.from(
+      { length: 33 },
+      (_, index) =>
+        `00000000-0000-7000-8000-${index.toString(16).padStart(12, "0")}`,
+    );
+    let bodyReads = 0;
+    const observedIds: string[] = [];
+    const result = await planDecisionBodyRestoration(
+      entry,
+      reader({
+        observe: async (id) => {
+          observedIds.push(id);
+          return observation(id);
+        },
+        holders: async () => holders,
+        text: async () => {
+          bodyReads += 1;
+          return "Opening ".repeat(100);
+        },
+      }),
+    );
+    expect(result.outcome).toBe("holder-limit-exceeded");
+    expect(result).toMatchObject({
+      holderLimit: 32,
+      observedHolderCountAtLeast: 33,
+    });
+    expect(bodyReads).toBe(0);
+    expect(observedIds).toEqual([rootId, companionId]);
+    expect("pages" in result).toBe(false);
+  });
+  test("exactly32 holders remain eligible and final holder growth refuses", async () => {
+    const holders = Array.from(
+      { length: 32 },
+      (_, index) =>
+        `00000000-0000-7000-8000-${index.toString(16).padStart(12, "0")}`,
+    );
+    const atLimit = await planDecisionBodyRestoration(
+      entry,
+      reader({ holders: async () => holders }),
+    );
+    expect(atLimit.outcome).toBe("requires-companion-body-review");
+    if ("pages" in atLimit) {
+      expect(atLimit.pages).toHaveLength(33);
+    }
+    let holderReads = 0;
+    const changed = await planDecisionBodyRestoration(
+      entry,
+      reader({
+        holders: async () => {
+          holderReads += 1;
+          return holderReads === 1 ? holders : [...holders, holderId];
+        },
+      }),
+    );
+    expect(changed.outcome).toBe("holder-limit-exceeded");
+    expect("pages" in changed).toBe(false);
+  });
   test("deduplicates holders and records all affected pages with private evidence", async () => {
     const result = await planDecisionBodyRestoration(
       entry,

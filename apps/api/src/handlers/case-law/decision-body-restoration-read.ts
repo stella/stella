@@ -13,6 +13,7 @@ import { readCorpusText } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
+  RESTORATION_PLAN_HOLDER_CAP,
   restorationDigest,
   restorationIdentitySchema,
   type RestorationPlanReader,
@@ -135,6 +136,7 @@ export const restorationPlanReader = ({
         decisionId: brandPersistedCaseLawDecisionId(id),
         scopedDb: ingestionDb,
         consistency: "snapshot",
+        maxRows: RESTORATION_PLAN_HOLDER_CAP + 1,
       })
     ).map((row) => row.id),
   text: async (row) => {

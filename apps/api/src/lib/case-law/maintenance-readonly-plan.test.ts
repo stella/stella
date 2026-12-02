@@ -6,6 +6,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { createTestClock } from "@stll/test-kit";
 
 import { CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL } from "@/api/db/corpus-schema-lane";
 import { rlsDb, rootDb } from "@/api/db/root";
@@ -48,11 +49,13 @@ const transport = ({
   drift = false,
   emptyLedger = false,
   laneGranted = true,
+  beforeLaneTry,
 }: {
   postureFailure?: Error;
   drift?: boolean;
   emptyLedger?: boolean;
   laneGranted?: boolean;
+  beforeLaneTry?: () => Promise<void>;
 } = {}) => {
   const batches: RecordedBatch[] = [];
   let ledgerReads = 0;
@@ -75,6 +78,7 @@ const transport = ({
           return { rows: [] };
         }
         if (query === CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL) {
+          await beforeLaneTry?.();
           return { rows: [{ granted: laneGranted }] };
         }
         if (query.includes("set_config('transaction_read_only'")) {
@@ -239,6 +243,17 @@ test("the real plan initialises posture, reads evidence and emits only short rea
     expect(summary.outcomes).toEqual({ "requires-companion-body-review": 1 });
     expect(summary.readConsistency.type).toBe("schema-lane-per-transaction");
     expect(summary.readConsistency.ledgerObservation).toBe("unchanged");
+    expect(summary.readConsistency.admission).toEqual({
+      type: "nonblocking-try-with-retries",
+      retryBudgetMs: 1000,
+      hardWallClockDeadline: false,
+      slowAttemptMayOutliveRetryBudget: true,
+    });
+    expect(summary.readConsistency.holderLimit).toEqual({
+      perDecision: 32,
+      basis: "provisional-unmeasured",
+    });
+    expect(summary.readConsistency.grantedReadTransactionUpperBound).toBe(109);
     const receipt = v.parse(
       v.object({
         readConsistency: v.object({
@@ -257,6 +272,19 @@ test("the real plan initialises posture, reads evidence and emits only short rea
   });
   assertReadOnly(batches);
   expect(batches.every((batch) => batch.state === "committed")).toBe(true);
+  const holderQueries = batches
+    .flatMap((batch) =>
+      batch.statements.map((statement, index) => ({
+        statement,
+        parameters: batch.parameters[index],
+      })),
+    )
+    .filter(({ parameters }) => parameters?.includes("documentSupplements"));
+  expect(holderQueries).toHaveLength(2);
+  for (const query of holderQueries) {
+    expect(query.statement).toMatch(/limit \$\d+/u);
+    expect(query.parameters?.at(-1)).toBe(33);
+  }
   const statements = batches.flatMap((batch) => batch.statements);
   expect(
     statements.some((statement) => statement.includes("pg_catalog.pg_roles")),
@@ -431,5 +459,38 @@ test("the real plan refuses a held schema lane after its bounded retry budget", 
   for (const batch of batches) {
     expect(batch.statements).toHaveLength(2);
   }
+  assertReadOnly(batches);
+});
+
+test("a delayed admission attempt can outlive the retry budget without holding a granted lock", async () => {
+  const clock = createTestClock();
+  spyOn(performance, "now").mockImplementation(() => clock.monotonic());
+  const { batches } = transport({
+    laneGranted: false,
+    beforeLaneTry: async () => await clock.advance(1500),
+  });
+  await withPlan(async (manifestPath, outputDirectory) => {
+    expect(
+      await rejectionOf(
+        runRestorationPlan({
+          manifestPath,
+          outputDirectory,
+          codeProvenance: { type: "source-files", digests: {} },
+          createReader: async () =>
+            restorationPlanReader(
+              await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
+            ),
+        }),
+      ),
+    ).toMatchObject({
+      _tag: "CorpusSchemaLaneUnavailableError",
+      waitedMs: 1500,
+    });
+    expect(await rejectionOf(lstat(outputDirectory))).toMatchObject({
+      code: "ENOENT",
+    });
+  });
+  expect(clock.monotonic()).toBe(1500);
+  expect(batches).toHaveLength(1);
   assertReadOnly(batches);
 });

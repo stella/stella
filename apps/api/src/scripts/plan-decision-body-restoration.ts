@@ -6,7 +6,10 @@ import { currentBuildKind } from "@stll/runtime-mode";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import { APP_COMMIT_SHA, APP_VERSION } from "@/api/lib/version";
 import { runRestorationPlan } from "@/api/scripts/decision-body-restoration-output";
-import { RestorationPlanError } from "@/api/scripts/decision-body-restoration-plan";
+import {
+  RESTORATION_PLAN_READ_BUDGETS,
+  RestorationPlanError,
+} from "@/api/scripts/decision-body-restoration-plan";
 import { readRestorationCodeProvenance } from "@/api/scripts/decision-body-restoration-provenance";
 
 const args = process.argv.slice(2);
@@ -48,12 +51,8 @@ const summary = await runRestorationPlan({
     return restorationPlanReader(
       await openCaseLawReadOnlySession({
         boundedRead: {
-          laneWaitMs: 1000,
+          ...RESTORATION_PLAN_READ_BUDGETS,
           signal: AbortSignal.timeout(30 * 60_000),
-          statementTimeoutMs: 2000,
-          transactionTimeoutMs: 5000,
-          idleInTransactionTimeoutMs: 1000,
-          lockTimeoutMs: 1000,
         },
       }),
     );

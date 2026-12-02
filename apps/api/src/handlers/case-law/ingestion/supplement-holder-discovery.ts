@@ -18,11 +18,14 @@ export const discoverDecisionSupplementHolders = async ({
   decisionId,
   scopedDb,
   consistency,
+  maxRows,
 }: {
   decisionId: SafeId<"caseLawDecision">;
   scopedDb: ScopedDb;
-  consistency: "snapshot" | "docket-fenced";
-}): Promise<SupplementHolder[]> =>
+} & (
+  | { consistency: "snapshot"; maxRows?: number }
+  | { consistency: "docket-fenced"; maxRows?: never }
+)): Promise<SupplementHolder[]> =>
   await scopedDb(async (tx) => {
     const erased = (
       await tx
@@ -56,7 +59,7 @@ export const discoverDecisionSupplementHolders = async ({
     const composed = JSON.stringify([
       { sourceDocumentId: erased.sourceDocumentId },
     ]);
-    return await tx
+    const holders = tx
       .select({
         id: caseLawDecisions.id,
         sourceId: caseLawDecisions.sourceId,
@@ -71,4 +74,5 @@ export const discoverDecisionSupplementHolders = async ({
           sql`${caseLawDecisions.metadata} -> ${DOCUMENT_SUPPLEMENTS_METADATA_KEY} @> ${composed}::text::jsonb`,
         ),
       );
+    return maxRows === undefined ? await holders : await holders.limit(maxRows);
   });

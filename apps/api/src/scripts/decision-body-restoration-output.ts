@@ -5,6 +5,8 @@ import * as v from "valibot";
 import { validateRestorationPlanLocations } from "@/api/scripts/decision-body-restoration-paths";
 import {
   planDecisionBodyRestoration,
+  RESTORATION_PLAN_HOLDER_CAP,
+  RESTORATION_PLAN_READ_BUDGETS,
   restorationDigest,
   type RestorationManifestEntry,
   restorationManifestSchema,
@@ -84,6 +86,25 @@ export const runRestorationPlan = async ({
   const readConsistency = {
     type: "schema-lane-per-transaction" as const,
     migrationConsistentAcrossPlan: false as const,
+    admission: {
+      type: "nonblocking-try-with-retries" as const,
+      retryBudgetMs: RESTORATION_PLAN_READ_BUDGETS.laneWaitMs,
+      hardWallClockDeadline: false as const,
+      slowAttemptMayOutliveRetryBudget: true as const,
+    },
+    serverTimeoutMs: {
+      statement: RESTORATION_PLAN_READ_BUDGETS.statementTimeoutMs,
+      transaction: RESTORATION_PLAN_READ_BUDGETS.transactionTimeoutMs,
+      idleInTransaction:
+        RESTORATION_PLAN_READ_BUDGETS.idleInTransactionTimeoutMs,
+      ordinaryLock: RESTORATION_PLAN_READ_BUDGETS.lockTimeoutMs,
+    },
+    holderLimit: {
+      perDecision: RESTORATION_PLAN_HOLDER_CAP,
+      basis: "provisional-unmeasured" as const,
+    },
+    grantedReadTransactionUpperBound:
+      3 + entries.length * (10 + 3 * RESTORATION_PLAN_HOLDER_CAP),
     ledgerObservation: unchanged
       ? ("unchanged" as const)
       : ("changed" as const),
