@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { READ_FILE_DELIVERY_TEXT_PROJECTION } from "@/api/lib/chat/projections";
 import { fileDeliveryUrlSchema } from "@/api/lib/file-delivery/delivery";
 import {
   FileDeliverySourceUnavailable,
@@ -10,7 +11,6 @@ import {
   extractFileDeliveryText,
   FILE_DELIVERY_TEXT_MAX_BYTES,
   fileDeliveryTextCursorSchema,
-  fileDeliveryTextSchema,
 } from "@/api/lib/file-delivery/text";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
@@ -23,7 +23,7 @@ import {
   validationErrorResult,
 } from "@/api/mcp/tool-utils";
 import {
-  defineMcpToolOutput,
+  defineChatProjectionMcpToolOutput,
   defineValibotMcpTool,
 } from "@/api/mcp/valibot-tool-definition";
 
@@ -38,8 +38,6 @@ const inputSchema = nullAsAbsent(
     ),
   }),
 );
-
-const outputSchema = v.strictObject({ text: fileDeliveryTextSchema });
 
 export const READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION = defineValibotMcpTool({
   name: "read_file_delivery_text",
@@ -62,10 +60,10 @@ export const READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION = defineValibotMcpTool({
 });
 
 export const READ_FILE_DELIVERY_TEXT_OUTPUT_CONTRACT =
-  defineMcpToolOutput(outputSchema);
+  defineChatProjectionMcpToolOutput(READ_FILE_DELIVERY_TEXT_PROJECTION);
 
 type ReadFileDeliveryTextHandler = McpToolHandler<
-  v.InferInput<typeof outputSchema>
+  v.InferInput<typeof READ_FILE_DELIVERY_TEXT_PROJECTION>
 >;
 
 export const handleReadFileDeliveryText = (async (
@@ -102,5 +100,7 @@ export const handleReadFileDeliveryText = (async (
     includeText: true,
     cursor,
   });
-  return toolDataResult(projectionPayload(outputSchema, { text }));
+  return toolDataResult(
+    projectionPayload(READ_FILE_DELIVERY_TEXT_PROJECTION, { text }),
+  );
 }) satisfies ReadFileDeliveryTextHandler;

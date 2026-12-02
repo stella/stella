@@ -37,6 +37,7 @@ import {
   READ_CONTACT_PROJECTION,
   READ_CONTENT_ACROSS_MATTERS_PROJECTION,
   READ_DOCUMENT_PROJECTION,
+  READ_FILE_DELIVERY_TEXT_PROJECTION,
   READ_PROVISION_HISTORY_PROJECTION,
   READ_STATUTE_PROJECTION,
   READ_STATUTE_PROVISIONS_PROJECTION,
@@ -236,6 +237,11 @@ export const READ_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     inputRefs: [{ kind: "entity", param: "entity_id" }],
     projection: READ_DOCUMENT_PROJECTION,
+  },
+  read_file_delivery_text: {
+    chatProjectable: true,
+    inputRefs: [],
+    projection: READ_FILE_DELIVERY_TEXT_PROJECTION,
   },
   list_properties: {
     chatProjectable: true,

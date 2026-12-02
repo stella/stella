@@ -99,6 +99,7 @@ export const REGISTRY_READ_TOOL_HANDLERS = {
     TEMPLATE_TOOL_HANDLERS.preview_template_conditions,
   list_documents: DOCUMENT_TOOL_HANDLERS.list_documents,
   read_document: DOCUMENT_TOOL_HANDLERS.read_document,
+  read_file_delivery_text: DOCUMENT_TOOL_HANDLERS.read_file_delivery_text,
   compare_documents_download: DOCUMENT_TOOL_HANDLERS.compare_documents_download,
   list_properties: DOCUMENT_TOOL_HANDLERS.list_properties,
   list_tasks: MATTER_TOOL_HANDLERS.list_tasks,

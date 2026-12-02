@@ -3195,22 +3195,26 @@ export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
 
 const [availableFileText, ...unavailableFileText] =
   fileDeliveryTextSchema.options;
+const CHAT_FILE_DELIVERY_TEXT_PROJECTION = v.variant("status", [
+  projectionBranch(
+    v.strictObject({
+      ...availableFileText.entries,
+      content: contentText(),
+    }),
+  ),
+  ...unavailableFileText.map((option) =>
+    projectionBranch(v.strictObject(option.entries)),
+  ),
+]);
+
+export const READ_FILE_DELIVERY_TEXT_PROJECTION = v.strictObject({
+  text: CHAT_FILE_DELIVERY_TEXT_PROJECTION,
+});
+
 const CHAT_FILE_DELIVERY_PROJECTION = v.strictObject({
   ...fileDeliverySchema.entries,
   fileName: contentText(),
-  text: v.optional(
-    v.variant("status", [
-      projectionBranch(
-        v.strictObject({
-          ...availableFileText.entries,
-          content: contentText(),
-        }),
-      ),
-      ...unavailableFileText.map((option) =>
-        projectionBranch(v.strictObject(option.entries)),
-      ),
-    ]),
-  ),
+  text: v.optional(CHAT_FILE_DELIVERY_TEXT_PROJECTION),
 });
 
 export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION = v.strictObject({
