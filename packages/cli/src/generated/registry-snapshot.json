@@ -8245,7 +8245,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991,
-          "description": "Pass the prior text.nextCursor with include_text to read the next window."
+          "description": "Pass the prior text.nextCursor with include_text for stored versions. For uploads, page the delivered redline with source.type delivery_text in compare_documents_download."
         },
         "output_mode": {
           "enum": ["download", "preview", "version"],
@@ -8382,14 +8382,14 @@
       "requestTimeoutMs": 600000
     },
     "name": "compare_documents_download",
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. To file a redline into a matter, call save_document with its downloadUrl.",
+    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. To page text from an uploaded comparison, pass source delivery_text with the downloadUrl and text.nextCursor. To file a redline into a matter, call save_document with its downloadUrl.",
     "inputSchema": {
       "type": "object",
-      "required": ["source", "base_tracked_changes", "target_tracked_changes"],
+      "required": ["source"],
       "additionalProperties": false,
       "properties": {
         "source": {
-          "description": "Which two files to compare.",
+          "description": "Which files to compare or which delivered redline to page.",
           "anyOf": [
             {
               "type": "object",
@@ -8482,18 +8482,44 @@
               },
               "required": ["type", "base_upload_id", "target_upload_id"],
               "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": ["delivery_text"],
+                  "description": "Read another text page from a previously delivered redline.",
+                  "type": "string"
+                },
+                "download_url": {
+                  "type": "string",
+                  "format": "uri",
+                  "maxLength": 9000,
+                  "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
+                },
+                "text_cursor": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "The prior result's text.nextCursor."
+                }
+              },
+              "required": ["type", "download_url", "text_cursor"],
+              "additionalProperties": false
             }
           ]
         },
         "base_tracked_changes": {
           "enum": ["keep", "accept", "reject"],
           "type": "string",
-          "description": "Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+          "description": "Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text.",
+          "default": "accept"
         },
         "target_tracked_changes": {
           "enum": ["keep", "accept", "reject"],
           "type": "string",
-          "description": "Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+          "description": "Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text.",
+          "default": "accept"
         },
         "mode": {
           "enum": ["strict", "best-effort"],
@@ -8513,7 +8539,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991,
-          "description": "Pass the prior text.nextCursor with include_text to read the next window."
+          "description": "Pass the prior text.nextCursor with include_text for stored versions. For uploads, page the delivered redline with source.type delivery_text in compare_documents_download."
         }
       }
     },
@@ -8530,7 +8556,8 @@
                   "downloadable",
                   "failed",
                   "upload_downloadable",
-                  "upload_failed"
+                  "upload_failed",
+                  "delivery_text"
                 ],
                 "type": "string"
               },
@@ -8581,6 +8608,10 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "text": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": ["status"]
