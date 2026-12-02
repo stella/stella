@@ -816,6 +816,7 @@
       "confirmMember": "{name} galės skaityti kiekvieną šio pokalbio žinutę, įskaitant ankstesnes.",
       "confirmTitle": "Bendrinti visą pokalbį?",
       "continueInOwnChat": "Tęsti savo pokalbyje",
+      "coworkPlaceholder": "Rašykite žinutę čia, @ – pridėti kontekstą",
       "description": "Pasirinkite, ką kiekvienas asmuo gali daryti: skaityti pokalbį arba bendradarbiauti jame ir siųsti žinutes savo vardu. Keisti jo nustatymus ir bendrinti toliau galite tik jūs.",
       "everyoneInMatter": "Visi šioje byloje",
       "leave": "Išeiti",

@@ -278,6 +278,7 @@ export const ChatThreadPage = ({
     shared,
     seat,
     sendsAs,
+    composerPlaceholder,
   } = useChatThreadSeat({ access: data.access, authorship: data.authorship });
   const continueInOwnChat = useContinueInOwnChat(threadRef);
   const selectedContextMatterIds = resolveChatContextMatterIds(
@@ -489,6 +490,7 @@ export const ChatThreadPage = ({
     }
   };
   const controller = useChatEditor({
+    placeholder: composerPlaceholder,
     sentMessageHistory,
     threadRef,
   });

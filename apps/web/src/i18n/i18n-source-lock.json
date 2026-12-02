@@ -2107,6 +2107,7 @@
   "chat.share.confirmMember": "{name} will be able to read every message in this chat, including earlier ones.",
   "chat.share.confirmTitle": "Share the whole chat?",
   "chat.share.continueInOwnChat": "Continue in my own chat",
+  "chat.share.coworkPlaceholder": "Type your message here, @ to add context",
   "chat.share.description": "Choose what each person can do: view the chat, or co-work in it and send messages as themselves. Only you can change its settings or share it further.",
   "chat.share.everyoneInMatter": "Everyone in this matter",
   "chat.share.leave": "Leave",

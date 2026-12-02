@@ -816,6 +816,7 @@
       "confirmMember": "{name} będzie mieć możliwość przeczytania każdej wiadomości w tym czacie, także wcześniejszych.",
       "confirmTitle": "Udostępnić cały czat?",
       "continueInOwnChat": "Kontynuuj we własnym czacie",
+      "coworkPlaceholder": "Wpisz tutaj wiadomość, @ dodaje kontekst",
       "description": "Wybierz, co każda osoba może robić: czytać czat albo współpracować w nim i pisać wiadomości we własnym imieniu. Tylko Ty możesz zmieniać jego ustawienia i udostępniać go dalej.",
       "everyoneInMatter": "Wszyscy w tej sprawie",
       "leave": "Opuść",

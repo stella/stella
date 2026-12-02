@@ -816,6 +816,7 @@
       "confirmMember": "{name} si bude moci přečíst každou zprávu v tomto chatu, včetně dřívějších.",
       "confirmTitle": "Sdílet celý chat?",
       "continueInOwnChat": "Pokračovat ve vlastním chatu",
+      "coworkPlaceholder": "Napište sem zprávu, @ přidá kontext",
       "description": "Vyberte, co může každý dělat: číst chat, nebo v něm spolupracovat a psát zprávy pod svým jménem. Měnit jeho nastavení a sdílet ho dál můžete jen vy.",
       "everyoneInMatter": "Všichni v tomto spisu",
       "leave": "Opustit",

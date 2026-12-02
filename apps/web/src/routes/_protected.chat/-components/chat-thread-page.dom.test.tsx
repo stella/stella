@@ -861,6 +861,11 @@ test("a co-worker sends as themselves and acts only on their own queued message"
     messages.chat.share.sendsAs.replace("{name}", () => user.name),
   );
   expect(notice?.textContent).toContain(messages.chat.share.personalContextOff);
+  // Its placeholder offers no "/" menu: the skills are the owner's.
+  expect(ui.container.innerHTML).toContain(
+    messages.chat.share.coworkPlaceholder,
+  );
+  expect(ui.container.innerHTML).not.toContain(messages.chat.placeholder);
   // The chat's settings stay its owner's: no share control, no footer.
   expect(
     ui.queryAllByRole("button", { name: messages.chat.share.action }).length,

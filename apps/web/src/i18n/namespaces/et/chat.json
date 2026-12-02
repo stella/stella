@@ -816,6 +816,7 @@
       "confirmMember": "{name} saab lugeda selle vestluse kõiki sõnumeid, ka varasemaid.",
       "confirmTitle": "Kas jagada kogu vestlust?",
       "continueInOwnChat": "Jätka oma vestluses",
+      "coworkPlaceholder": "Kirjutage siia sõnum, @ lisab konteksti",
       "description": "Valige, mida iga inimene teha saab: vestlust lugeda või selles kaasa töötada ja saata sõnumeid enda nimel. Selle seadeid muuta ja edasi jagada saate ainult teie.",
       "everyoneInMatter": "Kõik selles toimikus",
       "leave": "Lahku",

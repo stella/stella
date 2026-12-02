@@ -816,6 +816,7 @@
       "confirmMember": "{name} will be able to read every message in this chat, including earlier ones.",
       "confirmTitle": "Share the whole chat?",
       "continueInOwnChat": "Continue in my own chat",
+      "coworkPlaceholder": "Type your message here, @ to add context",
       "description": "Choose what each person can do: view the chat, or co-work in it and send messages as themselves. Only you can change its settings or share it further.",
       "everyoneInMatter": "Everyone in this matter",
       "leave": "Leave",

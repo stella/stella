@@ -816,6 +816,7 @@
       "confirmMember": "{name} poderá ler cada mensagem deste chat, inclusive as anteriores.",
       "confirmTitle": "Compartilhar o chat inteiro?",
       "continueInOwnChat": "Continuar no meu próprio chat",
+      "coworkPlaceholder": "Digite sua mensagem aqui, @ para adicionar contexto",
       "description": "Escolha o que cada pessoa pode fazer: ver o chat ou colaborar nele e enviar mensagens em nome próprio. Só você pode alterar as configurações dele ou compartilhá-lo com outras pessoas.",
       "everyoneInMatter": "Todas as pessoas deste caso",
       "leave": "Sair",

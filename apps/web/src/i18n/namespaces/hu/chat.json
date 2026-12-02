@@ -816,6 +816,7 @@
       "confirmMember": "{name} elolvashatja a csevegés minden üzenetét, a korábbiakat is.",
       "confirmTitle": "Megosztja a teljes csevegést?",
       "continueInOwnChat": "Folytatás saját csevegésben",
+      "coworkPlaceholder": "Írja ide az üzenetét, @ a kontextus hozzáadásához",
       "description": "Válassza ki, mit tehet az egyes személyek: olvashatják a csevegést, vagy együtt dolgozhatnak benne, és a saját nevükben küldhetnek üzenetet. A beállításait módosítani és továbbosztani csak Ön tudja.",
       "everyoneInMatter": "Mindenki ebben az ügyben",
       "leave": "Kilépés",

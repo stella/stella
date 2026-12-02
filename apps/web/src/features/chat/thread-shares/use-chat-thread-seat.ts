@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
 import type {
   ChatThreadAccess,
@@ -48,6 +49,11 @@ export type ChatThreadSeatView = {
   shared: boolean;
   /** A co-worker's own name, which their messages go in as; null otherwise. */
   sendsAs: string | null;
+  /**
+   * The composer's placeholder for a co-worker, who has no "/" menu (its
+   * skills are the owner's); the default one for everyone else.
+   */
+  composerPlaceholder: string | undefined;
 };
 
 export const useChatThreadSeat = ({
@@ -57,6 +63,7 @@ export const useChatThreadSeat = ({
   access: ChatThreadAccess;
   authorship: ChatThreadAuthorship;
 }): ChatThreadSeatView => {
+  const t = useTranslations();
   const user = useAuthenticatedUser();
   const seat = threadSeatOf(access);
   const shared = authorship.type === "shared";
@@ -89,5 +96,7 @@ export const useChatThreadSeat = ({
       : undefined,
     shared,
     sendsAs: seat.type === "cowork" ? (user.name ?? user.email) : null,
+    composerPlaceholder:
+      seat.type === "cowork" ? t("chat.share.coworkPlaceholder") : undefined,
   };
 };

@@ -816,6 +816,7 @@
       "confirmMember": "{name} pourra lire chaque message de cette conversation, y compris les précédents.",
       "confirmTitle": "Partager toute la conversation ?",
       "continueInOwnChat": "Continuer dans ma propre conversation",
+      "coworkPlaceholder": "Saisissez votre message ici, @ pour ajouter du contexte",
       "description": "Choisissez ce que chaque personne peut faire : lire la conversation, ou y collaborer et envoyer des messages en son propre nom. Vous seul pouvez modifier ses paramètres ou la partager à votre tour.",
       "everyoneInMatter": "Toutes les personnes de ce dossier",
       "leave": "Quitter",
