@@ -4,10 +4,6 @@
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
-    "id": "seed:analysis:azure_foundry",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
     "id": "seed:analysis:bedrock",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
@@ -37,10 +33,6 @@
   },
   {
     "id": "seed:chat:anthropic",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
-    "id": "seed:chat:azure_foundry",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
@@ -76,10 +68,6 @@
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
-    "id": "seed:classify:azure_foundry",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
     "id": "seed:classify:bedrock",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
@@ -112,10 +100,6 @@
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
-    "id": "seed:pdf:azure_foundry",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
     "id": "seed:pdf:bedrock",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
@@ -141,10 +125,6 @@
   },
   {
     "id": "seed:reasoning:anthropic",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
-    "id": "seed:reasoning:azure_foundry",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
@@ -180,10 +160,6 @@
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
-    "id": "seed:search-expand:azure_foundry",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
     "id": "seed:search-expand:bedrock",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
@@ -213,10 +189,6 @@
   },
   {
     "id": "seed:short-text:anthropic",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
-    "id": "seed:short-text:azure_foundry",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {

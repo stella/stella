@@ -24,6 +24,8 @@ export class MaintenanceJournalError extends TaggedError(
     | "owner-may-be-alive"
     | "locking-unavailable"
     | "not-a-journal"
+    | "resume-journal-unreadable"
+    | "resume-journal-damaged"
     | "settlement-write-failed";
   attemptId?: string;
   pipelineFailure?: MaintenancePipelineFailure;
@@ -125,6 +127,12 @@ export const openJournalForRecovery = async (filePath: string) =>
       constants.O_NOFOLLOW,
   );
 
+export const openJournalForResume = async (filePath: string) =>
+  await openLockedJournal(
+    filePath,
+    constants.O_RDONLY + constants.O_NONBLOCK + constants.O_NOFOLLOW,
+  );
+
 export const journalOwner = () => ({ pid: process.pid, host: hostname() });
 export const journalOwnerSchema = v.object({
   pid: v.pipe(
@@ -166,6 +174,11 @@ const frameSchema = v.strictObject({
 });
 type Frame = v.InferOutput<typeof frameSchema>;
 const recordSchema = v.objectWithRest({ type: v.string() }, v.unknown());
+const parseRecord = (payload: string) => {
+  const decoded: unknown = JSON.parse(payload);
+  return v.parse(recordSchema, decoded);
+};
+type TornSegment = { offset: number; length: number; sha256: string };
 type JournalDamage =
   | { type: "damaged-record"; line: number }
   | {
@@ -187,6 +200,12 @@ const frameChecksum = ({
     JSON.stringify([version, journalId, sequence, previousSha256, payload]),
   );
 
+const nextFrameHeader = (
+  journalId: string,
+  sequence: number,
+  previousSha256: string | null,
+) => ({ version: 1 as const, journalId, sequence, previousSha256 });
+
 export const appendJournal = (
   file: FileHandle,
   tail?: JournalPosition,
@@ -196,10 +215,7 @@ export const appendJournal = (
   let previousSha256 = tail?.sha256 ?? null;
   return async (entry) => {
     const body = {
-      version: 1 as const,
-      journalId,
-      sequence: ++sequence,
-      previousSha256,
+      ...nextFrameHeader(journalId, ++sequence, previousSha256),
       payload: JSON.stringify(entry),
     };
     const sha256 = frameChecksum(body);
@@ -218,22 +234,83 @@ const parseFrame = (line: string) => {
       message: "Journal frame checksum mismatch",
     });
   }
-  const payload: unknown = JSON.parse(frame.payload);
-  return { frame, record: v.parse(recordSchema, payload) };
+  return { frame, record: parseRecord(frame.payload) };
 };
 
-export const readJournalRecords = (text: string) => {
+// Recognize a proper prefix of the writer's next frame. In particular a
+// complete frame with a bad checksum is damage even without a final newline.
+const isTornFrame = (raw: string, tail: JournalPosition) => {
+  const header = nextFrameHeader(
+    tail.journalId,
+    tail.sequence + 1,
+    tail.sha256,
+  );
+  const prefix = `${JSON.stringify(header).slice(0, -1)},"payload":`;
+  if (prefix.startsWith(raw)) {
+    return true;
+  }
+  if (!raw.startsWith(prefix)) {
+    return false;
+  }
+  const rest = raw.slice(prefix.length);
+  // JSON escapes characters below U+0020 even in the middle of a string.
+  for (const character of rest) {
+    if (character < " ") {
+      return false;
+    }
+  }
+  // The inner JSON.stringify has already escaped controls and lone surrogates.
+  // The outer string only escapes quotes and backslashes.
+  const payloadString = /^"(?:[^"\\]|\\["\\])*(?:(")|\\?$)/u.exec(rest);
+  if (payloadString === null) {
+    return false;
+  }
+  if (payloadString[1] === undefined) {
+    return true;
+  }
+  const quoted = payloadString[0];
+  const payload = v.parse(v.string(), JSON.parse(quoted));
+  if (Result.try(() => parseRecord(payload)).isErr()) {
+    return false;
+  }
+  const suffix = `,"sha256":"${frameChecksum({ ...header, payload })}"}`;
+  const actual = rest.slice(quoted.length);
+  return actual.length < suffix.length && suffix.startsWith(actual);
+};
+
+export const readJournalRecords = (input: string | Buffer) => {
+  const bytes = typeof input === "string" ? Buffer.from(input) : input;
   const records = [];
   const damage: JournalDamage[] = [];
+  const tornSegments = new Map<number, TornSegment>();
   let tail: JournalPosition | undefined;
-  for (const [index, raw] of text.split("\n").entries()) {
-    if (raw.length === 0) {
+  let tornTailLine: number | undefined;
+  let offset = 0;
+  let line = 0;
+  while (offset < bytes.length) {
+    const start = offset;
+    const newline = bytes.indexOf(10, start);
+    const end = newline === -1 ? bytes.length : newline;
+    const segment = bytes.subarray(start, end);
+    offset = end + 1;
+    line++;
+    if (segment.length === 0) {
       continue;
     }
-    const line = index + 1;
+    const raw = segment.toString("utf-8");
     const parsed = Result.try(() => parseFrame(raw));
     if (parsed.isErr()) {
       damage.push({ type: "damaged-record", line });
+      if (tail !== undefined && isTornFrame(raw, tail)) {
+        tornSegments.set(line, {
+          offset: start,
+          length: segment.length,
+          sha256: sha256Hex(segment),
+        });
+        if (newline === -1) {
+          tornTailLine = line;
+        }
+      }
       continue;
     }
     const { frame, record } = parsed.value;
@@ -264,5 +341,5 @@ export const readJournalRecords = (text: string) => {
         "Not a journal of this tool (expected version 1 checksum frames)",
     });
   }
-  return { records, damage, tail };
+  return { records, damage, tail, tornTailLine, tornSegments };
 };

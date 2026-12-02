@@ -75,6 +75,43 @@ const dependencies = ({
 });
 
 describe("sanctions check", () => {
+  test("discloses Hungarian national list coverage for a Hungarian practice", async () => {
+    const result = await runSanctionsCheck({
+      subject: {
+        type: "organization",
+        name: "Dunamenti Gépipar Zrt.",
+        companyId: null,
+      },
+      dependencies: dependencies({ jurisdictions: ["HU"] }),
+    });
+
+    expect(result.unwrap()).toMatchObject({
+      status: "clear",
+      coverageNote: expect.stringContaining(
+        "Hungary’s national terrorism sanctions list",
+      ),
+    });
+  });
+
+  test("preserves both coverage notes for a Hungarian subject screened by a Polish practice", async () => {
+    const result = await runSanctionsCheck({
+      subject: {
+        type: "person",
+        firstName: "Márton",
+        lastName: "Farkas",
+        dateOfBirth: null,
+        nationalityCodes: ["HU"],
+      },
+      dependencies: dependencies({ jurisdictions: ["PL"] }),
+    });
+
+    const { coverageNote } = result.unwrap();
+    expect(coverageNote).toContain("MSWiA and GIIF");
+    expect(coverageNote).toContain(
+      "Hungary’s national terrorism sanctions list",
+    );
+  });
+
   test("screens a company ID under the name its register gives", async () => {
     const executeLookup = mock<typeof executeRegistryLookup>(
       async ({ handler }) => ({

@@ -5,6 +5,7 @@ export default defineConfig({
     "src/index.ts",
     "src/benchmark-frontier.ts",
     "src/benchmarks.ts",
+    "src/deployment-capabilities.ts",
     "src/model-defaults-ledger.ts",
     "src/transcription.ts",
   ],
