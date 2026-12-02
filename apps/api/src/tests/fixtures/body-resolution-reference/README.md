@@ -31,7 +31,7 @@ fill an empty body while preserving all existing content. Legacy flags and
 whether hydration starts remain independently checked. Named stored and
 hydrated responses pass through the real API response builder and mobile
 HTTP parser/page model. Every successful response, including the matrix, also
-checks the real mounted web anchors and MCP text/passage projection.
+checks the selectable anchors from server-rendered web markup and MCP text/passage projection.
 
 Update this snapshot deliberately only alongside a visible-content behavior
 change and its reason in the same PR. Do not refresh it for unrelated source
@@ -77,7 +77,7 @@ renamed or deleted, and the diagnostic stays internal.
 
 Recorded reference outputs for reader surfaces live in
 `full-output-snapshot.json`. They retain complete API fields, literal server HTML
-in both hydration modes with and without annotations, mobile page data or its
+with reader controls enabled or disabled, each with and without annotations, mobile page data or its
 actual typed HTTP error, and the full MCP result. The source reference is
 `04ee05ef2fcc20eb4d11960375884ff591da2089`. The value graph shares repeated data;
 its fixed decoder restores the deterministic decision identity and reconstructs
@@ -103,3 +103,24 @@ against the recorded reference, so omission versus null remains checked.
 Publisher prose selected into the API headnote remains visible.
 Independently rendered metadata abstracts or summaries beside another headnote
 remain a separate follow-up.
+
+## Additional reader surfaces and completeness outcomes
+
+`review-output-snapshot.json` extends the reference from the same BASE code
+with the same public-surface capture. It records missing and corrupt preferred
+collection snapshots, redistribution withdrawn before admission and during a
+deferred fetch, and two headnote-only documents with stored plaintext. One of
+the plaintext fixtures also includes publisher text fields. Collection and
+withdrawal outcomes compare the full recorded response. The eligible pending
+read before a later withdrawal adds its typed pending reason. The plaintext cases
+check that the web and mobile readers offer the same added text and preserve
+the mobile blocks the baseline already produced.
+
+The reference also records full MCP reads with `metadata` and `textFields`
+requested. The full read supplies the decision text. Browser frames are
+server-rendered with reader controls enabled or disabled. Saved-selection
+quotes come from the web reader's DOM selection function on that markup.
+React client hydration is outside this oracle's scope. Mobile coverage
+records the page model returned by the real HTTP parser and page builder.
+
+Review snapshot SHA-256: `76cdb57cca93745543c02e08e1148afa41e734874eb62fccd639cdd91d80d44a`.

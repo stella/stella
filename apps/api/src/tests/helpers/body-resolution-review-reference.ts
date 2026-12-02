@@ -2,6 +2,9 @@ import { panic } from "better-result";
 import path from "node:path";
 import * as v from "valibot";
 
+import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-text-field";
+import { sha256Hex } from "@stll/sha256/bun";
+
 import { canonicalOracleJson } from "./body-resolution-oracle-snapshot";
 import type { BodyResolutionOracleRow } from "./body-resolution-oracle-worker";
 
@@ -9,8 +12,15 @@ const phaseSchema = v.picklist(["stored", "hydrated"]);
 const reviewFrameSchema = v.object({
   cell: v.pipe(v.number(), v.integer(), v.minValue(0)),
   phase: phaseSchema,
-  scope: v.picklist(["mcp-exact", "mcp-additive", "preserve", "text-parity"]),
+  scope: v.picklist([
+    "mcp-exact",
+    "mcp-additive",
+    "preserve",
+    "text-parity",
+    "before-withdrawal",
+  ]),
   output: v.unknown(),
+  inputFulltext: v.optional(v.string()),
   mcpWithFields: v.unknown(),
 });
 
@@ -21,7 +31,16 @@ export const readBodyResolutionReviewReference = async () => {
     import.meta.dir,
     "../fixtures/body-resolution-reference/review-output-snapshot.json",
   );
-  const raw: unknown = await Bun.file(file).json();
+  const bytes = await Bun.file(file).bytes();
+  if (
+    sha256Hex(bytes) !==
+    "76cdb57cca93745543c02e08e1148afa41e734874eb62fccd639cdd91d80d44a"
+  ) {
+    panic(
+      "Recorded body resolution review output changed without a capture update",
+    );
+  }
+  const raw: unknown = JSON.parse(new TextDecoder().decode(bytes));
   const frames = v.parse(v.array(reviewFrameSchema), raw);
   const keyed = new Map(
     frames.map((frame) => [`${frame.cell}:${frame.phase}`, frame]),
@@ -36,31 +55,95 @@ const mcpItemFields = v.looseObject({
   data: v.looseObject({
     items: v.array(
       v.looseObject({
-        decision: v.looseObject({
-          metadata: v.optional(v.unknown()),
-          textFields: v.optional(v.unknown()),
-        }),
+        decision: v.optional(
+          v.looseObject({
+            metadata: v.optional(v.unknown()),
+            textFields: v.optional(v.unknown()),
+          }),
+        ),
       }),
     ),
   }),
 });
 
-const mcpWithoutAvailability = (value: unknown) => {
+const publisherFields = (value: unknown) =>
+  v.parse(mcpItemFields, value).data.items.map(({ decision }) => ({
+    metadata: decision?.metadata,
+    textFields: decision?.textFields,
+  }));
+
+const mcpWithoutPublisherFields = (value: unknown) => {
   const full = v.parse(mcpItemFields, value);
   return {
     ...full,
     data: {
       ...full.data,
-      items: full.data.items.map((item) => ({
-        ...item,
-        decision: Object.fromEntries(
-          Object.entries(item.decision).filter(
-            ([key]) => key !== "bodyUnavailableReason",
-          ),
-        ),
-      })),
+      items: full.data.items.map((item) => {
+        if (item.decision === undefined) {
+          return item;
+        }
+        const {
+          metadata: _metadata,
+          textFields: _textFields,
+          ...decision
+        } = item.decision;
+        return { ...item, decision };
+      }),
     },
   };
+};
+
+const mcpAdditiveIssues = (
+  expected: ReviewFrame,
+  actual: BodyResolutionOracleRow["result"]["stored"],
+): string[] => {
+  if (actual.status !== "read" || actual.mcp.withFields === null) {
+    return ["mcp-included-fields"];
+  }
+  // Body availability is checked through the original no-include read.
+  // Asking for additional fields should change only the publisher projection.
+  const projected = actual.mcp.withFields;
+  return canonicalOracleJson(mcpWithoutPublisherFields(projected)) ===
+    canonicalOracleJson(actual.mcp.raw) &&
+    canonicalOracleJson(publisherFields(projected)) ===
+      canonicalOracleJson(publisherFields(expected.mcpWithFields))
+    ? []
+    : ["mcp-included-fields"];
+};
+
+const eligiblePendingShape = v.looseObject({
+  rawResponse: v.looseObject({
+    bodyUnavailableReason: v.literal(DECISION_BODY_UNAVAILABLE_REASON.pending),
+  }),
+  wireResponse: v.looseObject({
+    bodyUnavailableReason: v.literal(DECISION_BODY_UNAVAILABLE_REASON.pending),
+  }),
+  mobile: v.looseObject({
+    page: v.looseObject({
+      bodyUnavailableReason: v.literal(
+        DECISION_BODY_UNAVAILABLE_REASON.pending,
+      ),
+    }),
+  }),
+});
+
+const pendingResponseIssues = (expected: ReviewFrame, output: unknown) => {
+  const actual = v.safeParse(eligiblePendingShape, output);
+  if (!actual.success) {
+    return ["eligible-pending-state"];
+  }
+  const { rawResponse, wireResponse, mobile, ...rest } = actual.output;
+  const { bodyUnavailableReason: _rawReason, ...raw } = rawResponse;
+  const { bodyUnavailableReason: _wireReason, ...wire } = wireResponse;
+  const { bodyUnavailableReason: _pageReason, ...page } = mobile.page;
+  return canonicalOracleJson({
+    ...rest,
+    rawResponse: raw,
+    wireResponse: wire,
+    mobile: { ...mobile, page },
+  }) === canonicalOracleJson(expected.output)
+    ? []
+    : ["eligible-pending-state"];
 };
 
 const textParityIssues = (
@@ -76,12 +159,12 @@ const textParityIssues = (
   }
   const baseline = v.parse(
     v.object({
-      rawResponse: v.object({ fulltext: v.string() }),
       mobile: v.object({ page: v.object({ blocks: v.array(v.unknown()) }) }),
     }),
     expected.output,
   );
-  const { fulltext } = baseline.rawResponse;
+  const fulltext =
+    expected.inputFulltext ?? panic("Missing recorded plaintext");
   const webText = actual.web.owners.filter(({ text }) => text === fulltext);
   const mobileText = actual.mobile.owners.filter(
     ({ text }) => text === fulltext,
@@ -98,17 +181,9 @@ const textParityIssues = (
   ) {
     issues.push("mobile-existing-blocks");
   }
-  const expectedItems = v.parse(mcpItemFields, expected.mcpWithFields).data
-    .items;
-  const actualItems = v.parse(mcpItemFields, actual.mcp.withFields).data.items;
-  const fields = (items: typeof actualItems) =>
-    items.map(({ decision: { metadata, textFields } }) => ({
-      metadata,
-      textFields,
-    }));
   if (
-    canonicalOracleJson(fields(actualItems)) !==
-    canonicalOracleJson(fields(expectedItems))
+    canonicalOracleJson(publisherFields(actual.mcp.withFields)) !==
+    canonicalOracleJson(publisherFields(expected.mcpWithFields))
   ) {
     issues.push("mcp-publisher-fields");
   }
@@ -122,23 +197,24 @@ const reviewFrameIssues = (
   if (expected.scope === "text-parity") {
     return textParityIssues(expected, actual);
   }
-  const issues: string[] = [];
+  if (expected.scope === "mcp-additive") {
+    return mcpAdditiveIssues(expected, actual);
+  }
+  const output = "fullOutput" in actual ? actual.fullOutput : null;
+  const issues =
+    expected.scope === "before-withdrawal"
+      ? pendingResponseIssues(expected, output)
+      : [];
   if (
     expected.scope === "preserve" &&
-    (!("fullOutput" in actual) ||
-      canonicalOracleJson(actual.fullOutput) !==
-        canonicalOracleJson(expected.output))
+    canonicalOracleJson(output) !== canonicalOracleJson(expected.output)
   ) {
     issues.push("review-full-recorded-output");
   }
   const included = actual.status === "read" ? actual.mcp.withFields : null;
-  const compare =
-    expected.scope === "mcp-additive"
-      ? mcpWithoutAvailability
-      : (value: unknown) => value;
   if (
-    canonicalOracleJson(compare(included)) !==
-    canonicalOracleJson(compare(expected.mcpWithFields))
+    canonicalOracleJson(included) !==
+    canonicalOracleJson(expected.mcpWithFields)
   ) {
     issues.push("mcp-included-fields");
   }

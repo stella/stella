@@ -60,8 +60,7 @@ const runCurrent = async () => {
   const result = asTestRaw<{ rows: BodyResolutionOracleRow[] }>(
     await Bun.file(path.join(results, "results.json")).json(),
   );
-  await rm(results, { recursive: true });
-  return { directory, rows: result.rows };
+  return { directory, results, rows: result.rows };
 };
 
 const fixtureRoot = path.resolve(
@@ -184,8 +183,14 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
     const cell = 303 + offset;
     expect(current.rows.at(cell)?.coordinates.key).toBe(fixture.key);
     for (const phase of ["stored", "hydrated"] as const) {
+      const reviewScope =
+        "singleHeadnote" in fixture ? "text-parity" : "preserve";
+      const beforeWithdrawal =
+        "withdrawal" in fixture &&
+        fixture.withdrawal === "during-fetch" &&
+        phase === "stored";
       expect(review.keyed.get(`${cell}:${phase}`)?.scope).toBe(
-        "singleHeadnote" in fixture ? "text-parity" : "preserve",
+        beforeWithdrawal ? "before-withdrawal" : reviewScope,
       );
     }
   }
@@ -227,4 +232,5 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
     new Set(current.rows.slice(0, 301).map((row) => row.normalizationKey)).size,
   ).toBe(191);
   await rm(current.directory, { recursive: true });
+  await rm(current.results, { recursive: true });
 }, 240_000);

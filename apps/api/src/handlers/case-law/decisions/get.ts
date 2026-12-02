@@ -655,11 +655,11 @@ const resolveDecisionBodyBaseline = async ({
   let selectedFromHost = true;
   const canReadCollection =
     !corpusPayloadUnavailable && decision.redactedAt === null;
+  const sectionHost =
+    collectionContext.status === "collection" &&
+    collectionContext.selfExtent === "section";
   if (canReadCollection && (needsComposition || !canonicalHasBody)) {
-    if (
-      collectionContext.status === "collection" &&
-      collectionContext.selfExtent === "section"
-    ) {
+    if (sectionHost) {
       documentAst = null;
       readerAst = null;
       fulltext = null;
@@ -751,6 +751,8 @@ const resolveDecisionBodyBaseline = async ({
     bodySource,
     hasReadableDocument: bodyPayload.projection.content.type !== "absent",
     hasLegacyReadableDocument,
+    preserveLegacyCollectionState:
+      collectionAttempted && sectionHost && corpusPayloadUnavailable,
     corpusPayloadUnavailable,
     projectionDigest: collectionDigest ?? host.projectionDigest,
     documentAstSource: host.documentAstSource,
@@ -1000,6 +1002,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       bodySource,
       hasReadableDocument,
       hasLegacyReadableDocument,
+      preserveLegacyCollectionState,
       corpusPayloadUnavailable,
       projectionDigest,
       documentAstSource,
@@ -1028,6 +1031,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       hasLegacyReadableDocument,
       readerPayloadUnavailable: bodyPayload.unavailable,
       preserveLegacyReader:
+        preserveLegacyCollectionState ||
         bodyPayload.projection.supplementDiagnostic !== null ||
         (hasLegacyReadableDocument &&
           bodyPayload.projection.content.type !== "absent" &&
