@@ -1265,6 +1265,8 @@ const isFileExistenceWait = (context: ScopeContext, call: AstNode): boolean => {
 };
 
 const CI_FILE = /(?:^|\/)scripts\/ci-[^/]+\.test\.ts$/u;
+const CI_FIXTURE_FILE =
+  ".oxlint-plugins/__fixtures__/test-timing.fixture.ci-delay.ts";
 
 const DIRECT_TIMER_NAMES = ["setTimeout", "setInterval"];
 const TIMER_MODULE_NAMES = [
@@ -1481,7 +1483,7 @@ const argvFixture = (argv: readonly unknown[]): FixtureSource | undefined => {
     const option = staticStringValue(value);
     return type === "javascript"
       ? option === "-e" || option === "--eval"
-      : option !== null && /^-[A-Za-z]*c[A-Za-z]*$/u.test(option);
+      : option !== null && option.includes("c") && /^-[A-Za-z]+$/u.test(option);
   });
   return flag === -1 ? undefined : { type, value: argv.at(flag + 1) };
 };
@@ -1581,7 +1583,11 @@ export default eslintCompatPlugin({
             fakeTimers = false;
           },
           CallExpression(node) {
-            if (!CI_FILE.test(filename)) {
+            if (
+              !CI_FILE.test(filename) &&
+              filename !== CI_FIXTURE_FILE &&
+              !filename.endsWith(`/${CI_FIXTURE_FILE}`)
+            ) {
               return;
             }
             fakeTimers ||= installsFakeTimers(context, node);

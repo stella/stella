@@ -678,7 +678,7 @@ describe("no-ci-fixture-delay", () => {
           'writeFileSync(path.join(directory, "worker.cjs"), "Bun.sleep(1)");',
           'import { exec as execute, execFile } from "node:child_process";',
           'execute("sleep 1");',
-          'execFile("node", ["-e", "setTimeout(sendReady, 100)"]);',
+          'execFile("bun", ["-e", "setTimeout(sendReady, 100)"]);',
           'const worker = "setTimeout(sendReady, 100)";',
           'Bun.spawn(["bun", "--eval", worker]);',
           `writeFileSync(path.join(directory, "worker.cjs"), \`setTimeout(() => sendReady(\${value}), 100)\`);`,
@@ -703,7 +703,7 @@ describe("no-ci-fixture-delay", () => {
           'const parserInput = { run: "sleep 1" };',
           'writeFileSync(path.join(directory, "input.json"), JSON.stringify(parserInput));',
           "// real-time: the worker exercises the runtime idle timer",
-          'Bun.spawn(["node", "-e", "setTimeout(closeSocket, 20)"]);',
+          'Bun.spawn(["bun", "-e", "setTimeout(closeSocket, 20)"]);',
         ].join("\n"),
       ),
     ).toEqual([]);
@@ -715,7 +715,7 @@ describe("no-ci-fixture-delay", () => {
         [
           'import { jest } from "bun:test";',
           "jest.useFakeTimers();",
-          'Bun.spawn(["node", "-e", "setTimeout(sendReady, 100)"]);',
+          'Bun.spawn(["bun", "-e", "setTimeout(sendReady, 100)"]);',
         ].join("\n"),
       ),
     ).toEqual([3]);

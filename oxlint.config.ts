@@ -833,6 +833,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-same-fixture-member-oracle.fixture.ts", [
     "no-same-fixture-member-oracle/no-same-fixture-member-oracle",
   ]),
+  fixtureRuleOverride("test-timing.fixture.ci-delay.ts", [
+    "test-timing/no-ci-fixture-delay",
+  ]),
   fixtureRuleOverride("test-timing.fixture.ts", [
     "test-timing/no-real-time-wait",
     "test-timing/no-polling-loop",
