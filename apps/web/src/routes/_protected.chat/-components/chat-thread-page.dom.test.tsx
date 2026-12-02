@@ -863,12 +863,18 @@ test("a co-worker sends as themselves and acts only on their own queued message"
   expect(notice?.textContent).toContain(
     messages.chat.share.personalContextOffShort,
   );
-  // What that leaves out sits behind the notice's info button.
-  expect(
-    ui.getByRole("button", {
-      name: messages.chat.share.personalContextDetails,
-    }),
-  ).toBeDefined();
+  // What that leaves out opens under the line from its info button.
+  expect(notice?.textContent).not.toContain(
+    messages.chat.share.personalContextOff,
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      ui.getByRole("button", {
+        name: messages.chat.share.personalContextDetails,
+      }),
+    );
+  });
+  expect(notice?.textContent).toContain(messages.chat.share.personalContextOff);
   // The notice is laid out in the composer's tray, after the composer box,
   // in flow: the tray's veil backs it and the transcript clears it, so the
   // queued messages above can never run under it.

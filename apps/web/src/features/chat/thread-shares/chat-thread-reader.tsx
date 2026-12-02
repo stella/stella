@@ -259,12 +259,15 @@ export const ChatSharedContextNotice = ({
   shared: boolean;
 }) => {
   const t = useTranslations();
+  // The list opens under the line, as the review header's basis does: a
+  // button's tooltip names the button, so it cannot also hold the list.
+  const [detailsOpen, setDetailsOpen] = useState(false);
   if (!shared) {
     return null;
   }
   return (
     <div
-      className="text-muted-foreground flex min-w-0 items-center justify-center gap-1 px-3 pt-1 text-xs"
+      className="text-muted-foreground flex min-w-0 flex-wrap items-center justify-center gap-x-1 px-3 pt-1 text-xs"
       data-chat-shared-context-notice=""
     >
       <TruncatedText>
@@ -275,11 +278,13 @@ export const ChatSharedContextNotice = ({
             )}`}
       </TruncatedText>
       <Tooltip
-        content={t("chat.share.personalContextOff")}
+        content={t("chat.share.personalContextDetails")}
         render={
           <Button
+            aria-expanded={detailsOpen}
             aria-label={t("chat.share.personalContextDetails")}
             className="shrink-0"
+            onClick={() => setDetailsOpen((open) => !open)}
             size="icon-xs"
             variant="ghost"
           />
@@ -287,6 +292,11 @@ export const ChatSharedContextNotice = ({
       >
         <InfoIcon className="size-3.5" />
       </Tooltip>
+      {detailsOpen ? (
+        <p className="basis-full text-center text-pretty">
+          {t("chat.share.personalContextOff")}
+        </p>
+      ) : null}
     </div>
   );
 };
