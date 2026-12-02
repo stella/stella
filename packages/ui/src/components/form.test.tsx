@@ -50,9 +50,12 @@ describe("Form", () => {
   });
 
   test("density is not offered where sections own their spacing", () => {
-    // @ts-expect-error: `sections` takes no density.
-    const form = <Form density="compact" layout="sections" />;
+    const markup = renderToStaticMarkup(
+      // @ts-expect-error: `sections` takes no density.
+      <Form density="compact" layout="sections" />,
+    );
 
-    expect(form.props.layout).toBe("sections");
+    // A density forced past the types still adds no space between sections.
+    expect(markup).not.toMatch(/\bgap-/u);
   });
 });
