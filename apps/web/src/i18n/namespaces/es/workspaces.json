@@ -1425,7 +1425,9 @@
       },
       "useTemplate": "Usar preajuste…",
       "viewSettings": "Configuración de vista",
-      "viewSettingsActive": "{activity, select, filters {Configuración de vista, filtros activos} sort {Configuración de vista, ordenación activa} other {Configuración de vista, filtros y ordenación activos}}"
+      "viewSettingsFiltersActive": "Configuración de vista, filtros activos",
+      "viewSettingsFiltersAndSortActive": "Configuración de vista, filtros y ordenación activos",
+      "viewSettingsSortActive": "Configuración de vista, ordenación activa"
     },
     "visibility": {
       "adminsAndAssigned": "Administradores y asignados",

@@ -1425,7 +1425,9 @@
       },
       "useTemplate": "Usar predefinição…",
       "viewSettings": "Configurações da visualização",
-      "viewSettingsActive": "{activity, select, filters {Configurações da visualização, filtros ativos} sort {Configurações da visualização, ordenação ativa} other {Configurações da visualização, filtros e ordenação ativos}}"
+      "viewSettingsFiltersActive": "Configurações da visualização, filtros ativos",
+      "viewSettingsFiltersAndSortActive": "Configurações da visualização, filtros e ordenação ativos",
+      "viewSettingsSortActive": "Configurações da visualização, ordenação ativa"
     },
     "visibility": {
       "adminsAndAssigned": "Administradores e atribuídos",

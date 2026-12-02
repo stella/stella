@@ -1425,7 +1425,9 @@
       },
       "useTemplate": "Naudoti išankstinį nustatymą…",
       "viewSettings": "Rodinio nustatymai",
-      "viewSettingsActive": "{activity, select, filters {Rodinio nustatymai, filtrai aktyvūs} sort {Rodinio nustatymai, rikiavimas aktyvus} other {Rodinio nustatymai, filtrai ir rikiavimas aktyvūs}}"
+      "viewSettingsFiltersActive": "Rodinio nustatymai, filtrai aktyvūs",
+      "viewSettingsFiltersAndSortActive": "Rodinio nustatymai, filtrai ir rikiavimas aktyvūs",
+      "viewSettingsSortActive": "Rodinio nustatymai, rikiavimas aktyvus"
     },
     "visibility": {
       "adminsAndAssigned": "Administratoriai ir priskirtieji",

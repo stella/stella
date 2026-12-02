@@ -1425,7 +1425,9 @@
       },
       "useTemplate": "Použít předvolbu…",
       "viewSettings": "Nastavení zobrazení",
-      "viewSettingsActive": "{activity, select, filters {Nastavení zobrazení, filtry jsou aktivní} sort {Nastavení zobrazení, řazení je aktivní} other {Nastavení zobrazení, filtry a řazení jsou aktivní}}"
+      "viewSettingsFiltersActive": "Nastavení zobrazení, filtry jsou aktivní",
+      "viewSettingsFiltersAndSortActive": "Nastavení zobrazení, filtry a řazení jsou aktivní",
+      "viewSettingsSortActive": "Nastavení zobrazení, řazení je aktivní"
     },
     "visibility": {
       "adminsAndAssigned": "Administrátoři a přiřazení",

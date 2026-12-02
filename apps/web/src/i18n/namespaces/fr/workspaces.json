@@ -1425,7 +1425,9 @@
       },
       "useTemplate": "Utiliser le préréglage…",
       "viewSettings": "Paramètres de la vue",
-      "viewSettingsActive": "{activity, select, filters {Paramètres de la vue, filtres actifs} sort {Paramètres de la vue, tri actif} other {Paramètres de la vue, filtres et tri actifs}}"
+      "viewSettingsFiltersActive": "Paramètres de la vue, filtres actifs",
+      "viewSettingsFiltersAndSortActive": "Paramètres de la vue, filtres et tri actifs",
+      "viewSettingsSortActive": "Paramètres de la vue, tri actif"
     },
     "visibility": {
       "adminsAndAssigned": "Administrateurs et personnes affectées",

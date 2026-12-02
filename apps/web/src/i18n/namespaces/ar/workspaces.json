@@ -1425,7 +1425,9 @@
       },
       "useTemplate": "استخدام الإعداد المسبق…",
       "viewSettings": "إعدادات العرض",
-      "viewSettingsActive": "{activity, select, filters {إعدادات العرض، عوامل التصفية نشطة} sort {إعدادات العرض، الفرز نشط} other {إعدادات العرض، عوامل التصفية والفرز نشطة}}"
+      "viewSettingsFiltersActive": "إعدادات العرض، عوامل التصفية نشطة",
+      "viewSettingsFiltersAndSortActive": "إعدادات العرض، عوامل التصفية والفرز نشطة",
+      "viewSettingsSortActive": "إعدادات العرض، الفرز نشط"
     },
     "visibility": {
       "adminsAndAssigned": "المسؤولون والمُسنَدون",

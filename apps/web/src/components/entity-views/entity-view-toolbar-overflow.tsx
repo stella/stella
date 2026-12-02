@@ -21,9 +21,19 @@ import {
   SheetTitle,
 } from "@stll/ui/sheet";
 
-import type { ViewLayout } from "@/lib/types";
+import type { TranslationKey } from "@/i18n/types";
 
 import { entityViewToolbarActivity } from "./defaults.logic";
+import type { EntityViewToolbarLayout } from "./defaults.logic";
+
+const ACTIVITY_LABELS = {
+  both: "workspaces.views.viewSettingsFiltersAndSortActive",
+  filters: "workspaces.views.viewSettingsFiltersActive",
+  sort: "workspaces.views.viewSettingsSortActive",
+} as const satisfies Record<
+  NonNullable<ReturnType<typeof entityViewToolbarActivity>>,
+  TranslationKey
+>;
 
 export const EntityViewToolbarOverflow = ({
   layout,
@@ -64,11 +74,11 @@ export const EntityViewToolbarOverflow = ({
     <>
       <Menu>
         <MenuTrigger
-          aria-label={
+          aria-label={t(
             activity === null
-              ? t("workspaces.views.viewSettings")
-              : t("workspaces.views.viewSettingsActive", { activity })
-          }
+              ? "workspaces.views.viewSettings"
+              : ACTIVITY_LABELS[activity],
+          )}
           render={
             <Button
               className="relative"
@@ -136,7 +146,7 @@ export const EntityViewToolbarOverflow = ({
 };
 
 type EntityViewToolbarOverflowProps = {
-  layout: Pick<ViewLayout, "filters" | "sorts">;
+  layout: EntityViewToolbarLayout;
   filters: ReactNode;
   sorts: ReactNode;
   settings: ReactNode;

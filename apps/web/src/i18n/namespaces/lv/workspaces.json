@@ -1425,7 +1425,9 @@
       },
       "useTemplate": "Lietot iepriekšiestatījumu…",
       "viewSettings": "Skata iestatījumi",
-      "viewSettingsActive": "{activity, select, filters {Skata iestatījumi, filtri ir aktīvi} sort {Skata iestatījumi, kārtošana ir aktīva} other {Skata iestatījumi, filtri un kārtošana ir aktīvi}}"
+      "viewSettingsFiltersActive": "Skata iestatījumi, filtri ir aktīvi",
+      "viewSettingsFiltersAndSortActive": "Skata iestatījumi, filtri un kārtošana ir aktīvi",
+      "viewSettingsSortActive": "Skata iestatījumi, kārtošana ir aktīva"
     },
     "visibility": {
       "adminsAndAssigned": "Administratori un piešķirtie",

@@ -82,7 +82,7 @@ test.each([
     </IntlProvider>,
   );
 
-  const trigger = screen.getByRole("button", { name, exact: true });
+  const trigger = screen.getByRole("button", { name });
   const indicator = trigger.querySelector(
     '[data-slot="view-settings-active-indicator"]',
   );

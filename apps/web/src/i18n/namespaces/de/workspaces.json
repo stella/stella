@@ -1425,7 +1425,9 @@
       },
       "useTemplate": "Voreinstellung verwenden…",
       "viewSettings": "Ansichtseinstellungen",
-      "viewSettingsActive": "{activity, select, filters {Ansichtseinstellungen, Filter aktiv} sort {Ansichtseinstellungen, Sortierung aktiv} other {Ansichtseinstellungen, Filter und Sortierung aktiv}}"
+      "viewSettingsFiltersActive": "Ansichtseinstellungen, Filter aktiv",
+      "viewSettingsFiltersAndSortActive": "Ansichtseinstellungen, Filter und Sortierung aktiv",
+      "viewSettingsSortActive": "Ansichtseinstellungen, Sortierung aktiv"
     },
     "visibility": {
       "adminsAndAssigned": "Admins und Zugewiesene",

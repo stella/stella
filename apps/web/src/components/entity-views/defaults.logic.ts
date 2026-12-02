@@ -56,10 +56,15 @@ export const isDefaultEntityViewFilter = (node: ConditionNode) =>
   node.value.length === DEFAULT_ENTITY_VIEW_KIND_FILTER.value.length &&
   node.value.at(0) === DEFAULT_ENTITY_VIEW_KIND_FILTER.value.at(0);
 
+export type EntityViewToolbarLayout = {
+  filters: readonly ConditionNode[];
+  sorts: readonly ViewLayout["sorts"][number][];
+};
+
 export const entityViewToolbarActivity = ({
   filters,
   sorts,
-}: Pick<ViewLayout, "filters" | "sorts">) => {
+}: EntityViewToolbarLayout): "filters" | "sort" | "both" | null => {
   const filtersActive = filters.some(
     (filter) => !isDefaultEntityViewFilter(filter),
   );

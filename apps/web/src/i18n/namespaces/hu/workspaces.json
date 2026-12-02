@@ -1425,7 +1425,9 @@
       },
       "useTemplate": "Előbeállítás használata…",
       "viewSettings": "Nézetbeállítások",
-      "viewSettingsActive": "{activity, select, filters {Nézetbeállítások, a szűrők aktívak} sort {Nézetbeállítások, a rendezés aktív} other {Nézetbeállítások, a szűrők és a rendezés aktívak}}"
+      "viewSettingsFiltersActive": "Nézetbeállítások, a szűrők aktívak",
+      "viewSettingsFiltersAndSortActive": "Nézetbeállítások, a szűrők és a rendezés aktívak",
+      "viewSettingsSortActive": "Nézetbeállítások, a rendezés aktív"
     },
     "visibility": {
       "adminsAndAssigned": "Adminisztrátorok és hozzárendeltek",
