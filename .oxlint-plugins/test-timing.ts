@@ -1266,7 +1266,7 @@ const isFileExistenceWait = (context: ScopeContext, call: AstNode): boolean => {
 
 const CI_FILE = /(?:^|\/)scripts\/ci-[^/]+\.test\.ts$/u;
 const CI_FIXTURE_FILE =
-  ".oxlint-plugins/__fixtures__/test-timing.fixture.ci-delay.ts";
+  ".oxlint-plugins/__fixtures__/test-timing.fixture.test.ts";
 
 const DIRECT_TIMER_NAMES = ["setTimeout", "setInterval"];
 const TIMER_MODULE_NAMES = [
@@ -1439,6 +1439,19 @@ const initializedFixtureValue = (context: ScopeContext, value: unknown) => {
 type FixtureSource = { type: "shell" | "javascript"; value: unknown };
 
 const fixtureText = (node: unknown): string | null => {
+  if (
+    isAstNode(node) &&
+    node.type === "CallExpression" &&
+    isAstNode(node.callee) &&
+    memberPropertyName(node.callee) === "join" &&
+    Array.isArray(node.arguments)
+  ) {
+    const parts = arrayElements(node.callee.object)?.map(staticStringValue);
+    const separator = staticStringValue(node.arguments.at(0));
+    return separator !== null && parts?.every((part) => part !== null)
+      ? parts.join(separator)
+      : null;
+  }
   const literal = staticStringValue(node);
   if (
     literal !== null ||
@@ -1495,8 +1508,14 @@ const inlineFixture = (
   const callee = unwrapExpression(call.callee);
   const first = initializedFixtureValue(context, call.arguments.at(0));
   switch (getPropertyName(callee) ?? "") {
-    case "launchIn":
-      return { type: "shell", value: first };
+    case "check":
+      return {
+        type: "shell",
+        value: propertyValue(
+          initializedFixtureValue(context, call.arguments.at(1)),
+          "run",
+        ),
+      };
     case "runFixture":
       return { type: "javascript", value: first };
     case "runLoggedInstall":
