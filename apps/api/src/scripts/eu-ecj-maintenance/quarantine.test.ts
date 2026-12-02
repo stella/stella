@@ -121,9 +121,11 @@ describe("EU quarantine replay", () => {
     if (recovered.type !== "parsed") {
       return;
     }
-    expect(recovered.result.sourceDocumentId).toBe(quarantine.sourceDocumentId);
-    expect(recovered.result.ecli).toBe("ECLI:EU:C:2024:49");
-    expect(recovered.result.court).toBe("Court of Justice");
+    expect(recovered.result).toMatchObject({
+      sourceDocumentId: quarantine.sourceDocumentId,
+      ecli: "ECLI:EU:C:2024:49",
+      court: "Court of Justice",
+    });
     expect(recovered.result.plainTextOutcome.type).toBe("accepted");
     expect(recovered.result.isListingOnly).not.toBe(true);
   });

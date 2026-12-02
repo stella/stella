@@ -339,8 +339,8 @@ const createReplayFixture = async (languages: ("en" | "fi" | "fr")[]) => {
         signal?: AbortSignal;
         onMirrorReport?: (report: QuarantineMirrorReport) => void;
       } = {},
-    ) =>
-      await withCaseLawSourceIngestionLease(
+    ) => {
+      const report = await withCaseLawSourceIngestionLease(
         { scopedDb, sourceId },
         async (lease) =>
           await runQuarantineReplay({
@@ -356,6 +356,8 @@ const createReplayFixture = async (languages: ("en" | "fi" | "fr")[]) => {
             ...overrides,
           }),
       );
+      return report ?? panic("Expected the replay to hold a source lease");
+    };
     const readDecisions = async () =>
       await db
         .select({
@@ -459,9 +461,6 @@ test("resume recognizes target content after a watermark and leaves an unplanned
         recoverDecision: recover,
         healthy: async () => recover.mock.calls.length === 0,
       });
-      if (paused === undefined) {
-        panic("Expected the replay to hold a source lease");
-      }
       expect(
         summarizeMaintenance(Result.ok(paused), {
           type: "held",
@@ -578,9 +577,6 @@ test("a failed middle language leaves it quarantined and still promotes the thir
           ? Result.err(new Error("Fixture pipeline failure"))
           : await replayInDatabase(options, resolve),
     });
-    if (result === undefined) {
-      panic("Expected the replay to hold a source lease");
-    }
     expect(result).toMatchObject({
       type: "quarantine-remaining",
       planned: 3,
