@@ -231,7 +231,6 @@ export const enqueueChatMessageOnTx = async ({
     await tx
       .select({
         organizationId: chatThreads.organizationId,
-        userId: chatThreads.userId,
         workspaceId: chatThreads.workspaceId,
       })
       .from(chatThreads)

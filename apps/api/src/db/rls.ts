@@ -364,9 +364,22 @@ const chatMessageScopeCheck = sql`(
   )
 )`;
 
-// Changing or deleting a stored message: its writer while they may still
-// write the thread, or the thread's owner, whose history edits rewrite every
-// later message whoever wrote it.
+// Changing a stored message: anyone who may write the thread, since whoever
+// stops a turn waiting on its sender settles that turn's answer; the handlers
+// keep editing a message to the people allowed to.
+const chatMessageUpdateCheck = sql`(
+  (workspace_id IS NULL OR ${workspaceCheck}) AND
+  ${chatMessageThreadScopeCheck} AND
+  EXISTS (
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = chat_messages.thread_id
+      AND ${chatThreadWriterCheck}
+  )
+)`;
+
+// Deleting a stored message: its writer while they may still write the
+// thread, or the thread's owner, whose history edits rewrite every later
+// message whoever wrote it.
 const chatMessageChangeCheck = sql`(
   (workspace_id IS NULL OR ${workspaceCheck}) AND
   ${chatMessageThreadScopeCheck} AND
@@ -2352,7 +2365,7 @@ export const chatMessagePolicies = () => [
   p.pgPolicy("chat_message_update", {
     for: "update",
     to: stella,
-    using: chatMessageChangeCheck,
+    using: chatMessageUpdateCheck,
   }),
   p.pgPolicy("chat_message_delete", {
     for: "delete",

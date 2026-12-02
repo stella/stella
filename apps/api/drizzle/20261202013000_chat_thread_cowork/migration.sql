@@ -603,7 +603,7 @@ END) AND
   )
 ));--> statement-breakpoint
 
--- stella-migration-safety: reviewed alter-policy - a message is inserted only as its writer's own, by the thread's owner or a co-worker; changing or deleting one is its writer's while they may write the thread, or the owner's; the matter and embedded-data checks are unchanged.
+-- stella-migration-safety: reviewed alter-policy - a stored message may be changed by whoever may write the thread (its owner or a co-worker), since whoever stops a turn waiting on its sender settles that turn's answer; the matter and embedded-data checks are unchanged, inserts stay the writer's own, and deletes stay the writer's own or the owner's.
 ALTER POLICY "chat_message_update" ON "chat_messages" USING ((
   (workspace_id IS NULL OR CASE
   WHEN workspace_id = ANY(
@@ -661,14 +661,6 @@ END) AND
     SELECT 1 FROM chat_threads ct
     WHERE ct.id = chat_messages.thread_id
       AND (
-        ct.user_id = (SELECT current_setting(
-          'app.user_id', true
-        ))
-        OR (
-          chat_messages.user_id = (SELECT current_setting(
-            'app.user_id', true
-          ))
-          AND (
   ct.user_id = (SELECT current_setting(
     'app.user_id', true
   ))
@@ -716,8 +708,6 @@ END) AND
     )
   )
 )
-        )
-      )
   )
 ));--> statement-breakpoint
 
