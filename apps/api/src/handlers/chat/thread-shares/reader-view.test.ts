@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
 import {
+  callerVisibleMessages,
   readerStreamChunk,
   readerVisibleMessages,
 } from "@/api/handlers/chat/thread-shares/reader-view";
@@ -94,5 +95,55 @@ describe("what a reader of a shared thread receives", () => {
         metadata: { turnOutcome: { type: "awaiting-user" }, turnTiming: null },
       }),
     );
+  });
+
+  test("in a shared thread a turn's approval prompt reaches only its sender, the owner included among the others", () => {
+    const answerTo = (sender: string) => ({
+      createdAt: "2026-11-02T08:31:00.000Z",
+      edited: false,
+      id: createSafeId<"chatMessage">(),
+      metadata: {
+        turnOutcome: { type: "awaiting-user" },
+        resumeSnapshot: { resumeState: { threadId: "thread", runId: sender } },
+      },
+      parts: [{ type: "text", content: "Smím smazat koncept?" }],
+      revision: 0,
+      role: "assistant",
+    });
+    const owners = answerTo("owner");
+    const coworkers = answerTo("coworker");
+    const messages = [owners, coworkers].map((message) =>
+      asTestRaw<ClientMessage>(message),
+    );
+    const person = (id: string) => ({
+      type: "member" as const,
+      id,
+      name: id,
+      image: null,
+    });
+    const authorship = {
+      type: "shared" as const,
+      owner: person("owner"),
+      authors: [
+        { messageId: owners.id, author: person("owner") },
+        { messageId: coworkers.id, author: person("coworker") },
+      ],
+    };
+    const promptsSeenBy = (callerId: string) =>
+      callerVisibleMessages({ authorship, callerId, messages }).map(
+        ({ metadata }) => metadata?.resumeSnapshot !== undefined,
+      );
+
+    expect(promptsSeenBy("owner")).toEqual([true, false]);
+    expect(promptsSeenBy("coworker")).toEqual([false, true]);
+    expect(promptsSeenBy("reader")).toEqual([false, false]);
+    // A thread shared with no one is its owner's alone, whole.
+    expect(
+      callerVisibleMessages({
+        authorship: { type: "private" },
+        callerId: "owner",
+        messages,
+      }),
+    ).toEqual(messages);
   });
 });
