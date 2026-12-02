@@ -1,0 +1,106 @@
+import { Result } from "better-result";
+import * as v from "valibot";
+
+import { fileDeliveryUrlSchema } from "@/api/lib/file-delivery/delivery";
+import {
+  FileDeliverySourceUnavailable,
+  readOwnedFileDelivery,
+} from "@/api/lib/file-delivery/owned-source";
+import {
+  extractFileDeliveryText,
+  FILE_DELIVERY_TEXT_MAX_BYTES,
+  fileDeliveryTextCursorSchema,
+  fileDeliveryTextSchema,
+} from "@/api/lib/file-delivery/text";
+import { projectionPayload } from "@/api/lib/projection-totality";
+import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import { nullAsAbsent } from "@/api/mcp/input-schemas";
+import type { McpToolHandler } from "@/api/mcp/tool-types";
+import {
+  internalFailureResult,
+  notFoundResult,
+  toolDataResult,
+  validationErrorResult,
+} from "@/api/mcp/tool-utils";
+import {
+  defineMcpToolOutput,
+  defineValibotMcpTool,
+} from "@/api/mcp/valibot-tool-definition";
+
+const inputSchema = nullAsAbsent(
+  v.strictObject({
+    download_url: fileDeliveryUrlSchema,
+    text_cursor: v.pipe(
+      fileDeliveryTextCursorSchema,
+      v.description(
+        "Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning.",
+      ),
+    ),
+  }),
+);
+
+const outputSchema = v.strictObject({ text: fileDeliveryTextSchema });
+
+export const READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION = defineValibotMcpTool({
+  name: "read_file_delivery_text",
+  scope: "stella:read",
+  access: "read",
+  accountAccess: "sandbox",
+  consumesServices: true,
+  permissions: { type: "all", permissions: { workspace: ["read"] } },
+  readClass: "tenant",
+  anonymized: { exposure: "excluded", reason: "dynamic_tenant_payload" },
+  description:
+    "Read a PDF or DOCX text page from a live file delivery you own. Pass the original downloadUrl as download_url and its text.nextCursor as text_cursor. This reads the original bytes without re-running the tool that made the file. To file the document, call save_document.",
+  annotations: {
+    title: "Read delivered file text",
+    destructiveHint: false,
+    openWorldHint: false,
+    readOnlyHint: true,
+  },
+  inputSchema,
+});
+
+export const READ_FILE_DELIVERY_TEXT_OUTPUT_CONTRACT =
+  defineMcpToolOutput(outputSchema);
+
+type ReadFileDeliveryTextHandler = McpToolHandler<
+  v.InferInput<typeof outputSchema>
+>;
+
+export const handleReadFileDeliveryText = (async (
+  { args, context }: Parameters<ReadFileDeliveryTextHandler>[0],
+  readFileDelivery = readOwnedFileDelivery,
+) => {
+  const parsed = v.safeParse(inputSchema, args);
+  if (!parsed.success) {
+    return validationErrorResult(parsed.issues);
+  }
+  const { download_url: url, text_cursor: cursor } = parsed.output;
+  const file = await readFileDelivery({
+    url,
+    organizationId: context.organizationId,
+    userId: context.userId,
+    accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
+    safeDb: context.safeDb,
+    signal: context.request?.signal ?? AbortSignal.any([]),
+    maxBytes: FILE_DELIVERY_TEXT_MAX_BYTES,
+  });
+  if (Result.isError(file)) {
+    return FileDeliverySourceUnavailable.is(file.error)
+      ? notFoundResult(
+          file.error.message,
+          "Use the original downloadUrl before expiry or request a fresh delivery.",
+        )
+      : internalFailureResult(file.error, "mcp.readFileDeliveryText.read");
+  }
+  const { bytes, contentType, fileName } = file.value;
+  const text = await extractFileDeliveryText({
+    bytes: new Uint8Array(bytes),
+    contentType,
+    fileName: sanitizeFilename(fileName),
+    includeText: true,
+    cursor,
+  });
+  return toolDataResult(projectionPayload(outputSchema, { text }));
+}) satisfies ReadFileDeliveryTextHandler;

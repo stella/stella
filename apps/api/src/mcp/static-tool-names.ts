@@ -39,6 +39,7 @@ export const MCP_STATIC_TOOL_NAMES = [
   "preview_template_conditions",
   "list_documents",
   "read_document",
+  "read_file_delivery_text",
   "save_document",
   "upload_document_version",
   "open_document_version_upload",

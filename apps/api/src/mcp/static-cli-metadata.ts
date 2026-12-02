@@ -199,6 +199,11 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       excluded: true,
       scope: "documents_write",
     },
+    read_file_delivery_text: {
+      command: ["document", "read-delivery-text"],
+      scope: "read",
+      paginationless: true,
+    },
     compare_documents: {
       command: ["document", "compare"],
       downloadable: true,

@@ -100,6 +100,7 @@ import type {
 } from "@/api/lib/chat/browser-site-notes/store";
 import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
+import type { createEntityFromBufferOnce } from "@/api/lib/entities/create-from-buffer";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import type { storeFileDelivery } from "@/api/lib/file-delivery/store";
 import type { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
@@ -314,6 +315,7 @@ export type McpRequestContext = {
     safeOutboundFetchBytes?: typeof safeOutboundFetchBytes;
     recordTemplateFill?: typeof recordTemplateFill;
     storeFileDelivery?: typeof storeFileDelivery;
+    createEntityFromBufferOnce?: typeof createEntityFromBufferOnce;
     recordTemplateUse?: typeof recordTemplateUse;
     claimTemplatePersistenceRequest?: typeof claimTemplatePersistenceRequest;
     fingerprintTemplatePersistenceRequest?: typeof fingerprintTemplatePersistenceRequest;

@@ -20,6 +20,7 @@ import type {
   FileComparisonRunOptions,
   FileComparisonRunOutcome,
 } from "@/api/mcp/file-comparison-run";
+import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
 import { notFoundResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
@@ -59,14 +60,12 @@ const createHarness = ({
   ],
   response = { results: [] } satisfies DocumentCompareResponse,
   uploadsOutcome,
-  readFileDelivery,
 }: {
   accessible?: boolean;
   grantedScopes?: string[];
   fieldRows?: FieldRow[];
   response?: DocumentCompareResponse;
   uploadsOutcome?: FileComparisonRunOutcome;
-  readFileDelivery?: CompareDocumentsDependencies["readFileDelivery"];
 } = {}) => {
   const comparedWith: DocumentCompareProps[] = [];
   const ranUploads: FileComparisonRunOptions[] = [];
@@ -140,7 +139,7 @@ const createHarness = ({
     download: async (args: Record<string, unknown>) =>
       await handleCompareDocumentsDownloadTool(
         { args, context },
-        { compare, runFileComparison, readFileDelivery },
+        { compare, runFileComparison },
       ),
     run: async (args: Record<string, unknown>) =>
       await handleCompareDocumentsTool(
@@ -626,16 +625,6 @@ describe("compare_documents uploads source", () => {
           },
         },
       },
-      readFileDelivery: async ({ url }) => {
-        readUrls.push(url);
-        return await Promise.resolve(
-          Result.ok({
-            bytes: Uint8Array.from(bytes).buffer,
-            fileName,
-            contentType: DOCX_MIME_TYPE,
-          }),
-        );
-      },
     });
     const original = dataOf(
       await harness.download(uploadsArgs({ include_text: true })),
@@ -653,23 +642,28 @@ describe("compare_documents uploads source", () => {
       throw new Error("Expected a text cursor");
     }
 
-    expect(
-      dataOf(
-        await harness.download({
-          source: {
-            type: "delivery_text",
-            download_url: original.download.downloadUrl,
-            text_cursor: page.nextCursor,
-          },
-        }),
-      ),
-    ).toEqual({
-      results: [
-        {
-          status: "delivery_text",
-          text: { status: "available", content: rest, nextCursor: null },
+    const continuation = await handleReadFileDeliveryText(
+      {
+        args: {
+          download_url: original.download.downloadUrl,
+          text_cursor: page.nextCursor,
         },
-      ],
+        context: harness.context,
+      },
+      ({ url }) => {
+        readUrls.push(url);
+        return Promise.resolve(
+          Result.ok({
+            bytes: Uint8Array.from(bytes).buffer,
+            fileName,
+            contentType: DOCX_MIME_TYPE,
+          }),
+        );
+      },
+    );
+    expect(continuation).toMatchObject({
+      status: "success",
+      data: { text: { status: "available", content: rest, nextCursor: null } },
     });
     expect(readUrls).toEqual([downloadUrl]);
     expect(harness.ranUploads).toHaveLength(1);

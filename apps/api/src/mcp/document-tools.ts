@@ -132,6 +132,11 @@ import {
   PREPARE_FILE_COMPARISON_TOOL_DEFINITION,
 } from "@/api/mcp/file-comparison-prepare-tool";
 import {
+  handleReadFileDeliveryText,
+  READ_FILE_DELIVERY_TEXT_OUTPUT_CONTRACT,
+  READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION,
+} from "@/api/mcp/file-delivery-text-tool";
+import {
   cursorInput,
   nullAsAbsent,
   uuidInputSchema,
@@ -1481,7 +1486,10 @@ const fileDeliveredDocument = async ({
   if (signal.aborted) {
     return errorResult("Request cancelled before saving the document.");
   }
-  const created = await createEntityFromBufferOnce({
+  const created = await (
+    context.testDependencies?.createEntityFromBufferOnce ??
+    createEntityFromBufferOnce
+  )({
     authority: CALLER_AUTHORIZED,
     scopedDb: context.scopedDb,
     organizationId,
@@ -1500,11 +1508,11 @@ const fileDeliveredDocument = async ({
   });
   if (Result.isError(created)) {
     return SameBytesFiledError.is(created.error)
-      ? toolDataResult(
-          projectionPayload(SAVE_DOCUMENT_CREATE_PROJECTION, {
-            entityId: created.error.entityId,
-          }),
-        )
+      ? structuredErrorResult({
+          code: "conflict",
+          message: `The file is already saved in this matter as document ${created.error.entityId}. The requested name and parent were not applied.`,
+          hint: "Use the existing document or move or rename it explicitly.",
+        })
       : internalFailureResult(created.error, "mcp.saveDocument.deliveryCreate");
   }
   return toolDataResult(
@@ -2248,6 +2256,7 @@ const handleSetFieldValueTool: TypedMcpToolHandler<
 };
 
 export const DOCUMENT_TOOL_DEFINITIONS = [
+  READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION,
   defineValibotMcpTool({
     consumesServices: false,
     annotations: {
@@ -2452,6 +2461,7 @@ export const DOCUMENT_TOOL_HANDLERS = {
   [DOCUMENT_VERSION_UPLOAD_TRANSPORT.pickerToolName]:
     handleOpenDocumentVersionUploadTool,
   read_document: handleReadDocumentTool,
+  read_file_delivery_text: handleReadFileDeliveryText,
   save_document: handleSaveDocumentTool,
   [DOCUMENT_VERSION_UPLOAD_TRANSPORT.toolName]: handleUploadDocumentVersionTool,
   set_field_value: handleSetFieldValueTool,
@@ -2481,6 +2491,7 @@ export const DOCUMENT_TOOL_SET = defineMcpToolSet(
       OPEN_DOCUMENT_VERSION_UPLOAD_OUTPUT_SCHEMA,
     ),
     read_document: defineChatProjectionMcpToolOutput(READ_DOCUMENT_PROJECTION),
+    read_file_delivery_text: READ_FILE_DELIVERY_TEXT_OUTPUT_CONTRACT,
     save_document: defineChatProjectionMcpToolOutput(SAVE_DOCUMENT_PROJECTION),
     [DOCUMENT_VERSION_UPLOAD_TRANSPORT.toolName]: defineMcpToolOutput(
       UPLOAD_DOCUMENT_VERSION_OUTPUT_SCHEMA,
