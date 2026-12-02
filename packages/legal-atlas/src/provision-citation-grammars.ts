@@ -487,6 +487,9 @@ const referenceOf = (
 
 const VALUE_CLOSED = /(?:^|[\s,;])[\p{L}\p{N}]{1,3}$/u;
 
+/** An abbreviation a value is printed against (`Btk.` of `Btk.83.`). */
+const GLUED_ABBREVIATION = /^[^\p{N}\s]+\.(?=\p{N})/u;
+
 /** Closing mark of each bracket and quotation mark a remark may use. */
 const REMARK_CLOSERS: Readonly<Record<string, string>> = {
   "(": ")",
@@ -502,17 +505,23 @@ const REMARK_CLOSERS: Readonly<Record<string, string>> = {
  * space blanked out, at the same offsets: a value in brackets (`(1)`)
  * stays, `(a Btk. 10. §-ra tekintettel)` and `„… 5. § …”` do not.
  */
-const maskRemarks = (text: string): string => {
+const maskRemarks = (
+  text: string,
+  termFollows: (text: string, index: number) => boolean,
+): string => {
   const open: { close: string; at: number }[] = [];
   const spans: [number, number][] = [];
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index] ?? "";
     const top = open.at(-1);
     // `b)` closes a value, not a remark (`(Btk. 370. § (2) bekezdés b)
-    // pont)`): a short token after a space or a comma before the mark.
+    // pont)`): a short token after a space or a comma before the mark, with
+    // a level term after it. A short word ending a remark (`(… §-t is)`)
+    // closes the remark.
     const closesValue =
       char === ")" &&
-      VALUE_CLOSED.test(text.slice(Math.max(0, index - 4), index));
+      VALUE_CLOSED.test(text.slice(Math.max(0, index - 4), index)) &&
+      termFollows(text, index + 1);
     if (char === top?.close && !closesValue) {
       open.pop();
       if (/\s/u.test(text.slice(top.at + 1, index))) {
@@ -877,6 +886,8 @@ export const createProvisionCitationGrammar = <
       const previous = tokens.at(-2) ?? "";
       return (
         anyValue.test(last) ||
+        // A value glued to an act's abbreviation (`Btk.83.§`).
+        anyValue.test(last.replace(GLUED_ABBREVIATION, "")) ||
         (articleWord.test(last) && anyValue.test(previous))
       );
     };
@@ -897,7 +908,11 @@ export const createProvisionCitationGrammar = <
       // A remark in brackets or quotation marks is read past whole: an act
       // or a section in it (`5. § (a Btk. 10. §-ra tekintettel) (1)
       // bekezdése`) neither ends the clause nor cites anything here.
-      const rest = maskRemarks(text.slice(from, from + CLAUSE_LOOKAHEAD));
+      const rest = maskRemarks(
+        text.slice(from, from + CLAUSE_LOOKAHEAD),
+        (masked, index) =>
+          matchAt(markerAt, masked, afterWhitespace(masked, index)) !== null,
+      );
       const stop = clauseEnd.exec(rest);
       const clause = rest.slice(0, stop === null ? rest.length : stop.index);
       termAnywhere.lastIndex = 0;
@@ -913,14 +928,22 @@ export const createProvisionCitationGrammar = <
         const at = levels.findIndex(
           (_level, index) => groups?.[`depth${index}`] !== undefined,
         );
+        // The token before the term, a masked remark of any length read
+        // as one gap (`első [Az érdemi döntés korlátai] bekezdése`).
+        const valued = valueStandsBefore(
+          clause.slice(0, term.index).trimEnd().slice(-24),
+        );
+        // A section's term starts another citation (`2:42. §`, whatever
+        // the value before it); a deeper term as deep or shallower than the
+        // chain's does only with a value of its own, as `ugyanezen bekezdés`
+        // names the one already read.
         if (at <= depth) {
-          return false;
+          if (valued || at === 0) {
+            return false;
+          }
+          continue;
         }
-        if (
-          valueStandsBefore(
-            clause.slice(Math.max(0, term.index - 24), term.index),
-          )
-        ) {
+        if (valued) {
           return true;
         }
       }

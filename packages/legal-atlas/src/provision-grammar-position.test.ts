@@ -275,6 +275,10 @@ describe("values printed before one marker", () => {
     "Ptk. 5. § (1) bekezdés szerinti b) az pontja",
     // A single line break inside the sentence.
     "Ptk. 5. § (1) bekezdése szerint\na) pontja",
+    // A same-depth term without a value names the level already read.
+    "Ptk. 5. § (1) bekezdése szerint ugyanezen bekezdés első pontja",
+    // A long remark between a value in words and its term.
+    "Ptk. 5. § szerint első [Az érdemi döntés korlátai] bekezdése",
   ])("refuses %s, whose clause cites a deeper level", (text) => {
     expect(located(text)).toEqual([]);
   });
@@ -283,11 +287,18 @@ describe("values printed before one marker", () => {
     // An act or a section inside a remark does not end the clause.
     "Ptk. 5. § (a Btk. 10. §-ra tekintettel) (1) bekezdése",
     "Ptk. 5. § „Btk. 10. §” (1) bekezdése",
+    // A remark ending in a short word.
+    "Ptk. 5. § (a Btk. 10. §-ra is) (1) bekezdése",
   ])("never reads %s as the section", (text) => {
     expect(located(text)).not.toContain("Ptk. 5");
   });
 
   test.each([
+    // Another act's section, its act glued to the value, ends the clause.
+    [
+      "Btk. 51. § (1) bekezdés, 52. §., Btk.83.§ (1) bekezdés",
+      ["Btk. 51 1", "Btk. 52", "Btk. 83 1"],
+    ],
     // A sentence's end or a paragraph break ends the clause.
     ["a Ptk. 5. §-a szerint.\nA (2) bekezdés szerint", ["Ptk. 5"]],
     ["a Ptk. 5. §-a szerint\n\n(2) bekezdés", ["Ptk. 5"]],
