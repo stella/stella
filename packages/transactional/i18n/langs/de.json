@@ -57,7 +57,11 @@
     "preview": "Verwenden Sie diesen Code zur Bestätigung Ihrer Identität",
     "signIn": "Verwenden Sie diesen Code, um sich bei Ihrem stella-Konto anzumelden.",
     "subject": "Ihr stella-Bestätigungscode",
-    "twoFactorManage": "Verwenden Sie diesen Code, um Änderungen an Ihren Einstellungen für die Zwei-Faktor-Authentifizierung zu bestätigen."
+    "twoFactorDisable": "Verwenden Sie diesen Code, um die Zwei-Faktor-Authentifizierung für Ihr stella-Konto zu deaktivieren.",
+    "twoFactorEnable": "Verwenden Sie diesen Code, um die Zwei-Faktor-Authentifizierung für Ihr stella-Konto zu aktivieren.",
+    "twoFactorGenerateBackupCodes": "Verwenden Sie diesen Code, um neue Backup-Codes für Ihr stella-Konto zu erstellen.",
+    "twoFactorGetTotpUri": "Verwenden Sie diesen Code, um den Einrichtungsschlüssel Ihrer Authentifizierungs-App anzuzeigen.",
+    "unlinkAccount": "Verwenden Sie diesen Code, um eine Anmeldemethode aus Ihrem stella-Konto zu entfernen."
   },
   "pushAlert": {
     "announcement": "Ihre Organisation hat eine Ankündigung veröffentlicht",
@@ -79,5 +83,40 @@
     "failedPreview": "Ihr Berichtsexport konnte nicht abgeschlossen werden",
     "failedSubject": "Ihr Berichtsexport konnte nicht abgeschlossen werden",
     "privacy": "Diese E-Mail enthält keine Berichtsinhalte oder Dateinamen."
+  },
+  "securityAlert": {
+    "action": "Sicherheitseinstellungen prüfen",
+    "actionNote": "Die Schaltfläche öffnet Einstellungen › Sicherheit.",
+    "guidance": "Wenn Sie diese Änderung vorgenommen haben, müssen Sie nichts tun. Falls nicht, öffnen Sie stella und überprüfen Sie umgehend Ihre Sicherheitseinstellungen.",
+    "organizationRoleElevated": {
+      "body": "Ihre Rolle in {organizationName} wurde in {role, select, owner {Inhaber} other {Administrator}} geändert.",
+      "heading": "Organisationsrolle aktualisiert",
+      "preview": "Ihre Rolle in {organizationName} ist jetzt {role, select, owner {Inhaber} other {Administrator}}",
+      "subject": "Ihre Rolle in {organizationName} wurde aktualisiert"
+    },
+    "signInMethodUnlinked": {
+      "body": "Eine Anmeldemethode wurde aus Ihrem stella-Konto entfernt.",
+      "heading": "Anmeldemethode entfernt",
+      "preview": "Eine Anmeldemethode wurde aus Ihrem stella-Konto entfernt",
+      "subject": "Anmeldemethode aus Ihrem stella-Konto entfernt"
+    },
+    "twoFactorBackupCodesRegenerated": {
+      "body": "Für Ihr stella-Konto wurden neue Backup-Codes erstellt. Alle bisherigen ungenutzten Backup-Codes sind nicht mehr gültig.",
+      "heading": "Neue Backup-Codes erstellt",
+      "preview": "Neue Backup-Codes wurden für Ihr stella-Konto erstellt",
+      "subject": "Neue Backup-Codes für Ihr stella-Konto erstellt"
+    },
+    "twoFactorDisabled": {
+      "body": "Die Zwei-Faktor-Authentifizierung wurde für Ihr stella-Konto deaktiviert.",
+      "heading": "Zwei-Faktor-Authentifizierung deaktiviert",
+      "preview": "Die Zwei-Faktor-Authentifizierung wurde für Ihr stella-Konto deaktiviert",
+      "subject": "Zwei-Faktor-Authentifizierung für Ihr stella-Konto deaktiviert"
+    },
+    "twoFactorEnabled": {
+      "body": "Die Zwei-Faktor-Authentifizierung wurde für Ihr stella-Konto eingerichtet oder aktualisiert.",
+      "heading": "Zwei-Faktor-Authentifizierung aktiviert",
+      "preview": "Die Zwei-Faktor-Authentifizierung wurde für Ihr stella-Konto aktiviert",
+      "subject": "Zwei-Faktor-Authentifizierung für Ihr stella-Konto aktiviert"
+    }
   }
 }

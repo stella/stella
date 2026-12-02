@@ -200,7 +200,7 @@ describe("confirmed linked method persistence", () => {
   test("another confirmation purpose leaves linked methods unchanged", async () => {
     await withDatabase(async (db) => {
       const fixture = await createFixture(db);
-      const otp = await fixture.issueCode("two-factor-manage");
+      const otp = await fixture.issueCode("two-factor-enable");
       const result = await createUnlinker(db)({
         session: fixture.session,
         body: { accountId: fixture.targetId, otp },

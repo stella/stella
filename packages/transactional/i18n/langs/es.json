@@ -57,7 +57,11 @@
     "preview": "Usa este código para verificar tu identidad",
     "signIn": "Usa este código para iniciar sesión en tu cuenta de stella.",
     "subject": "Tu código de verificación de stella",
-    "twoFactorManage": "Usa este código para confirmar los cambios en la configuración de la autenticación en dos pasos."
+    "twoFactorDisable": "Usa este código para desactivar la autenticación en dos pasos en tu cuenta de stella.",
+    "twoFactorEnable": "Usa este código para activar la autenticación en dos pasos en tu cuenta de stella.",
+    "twoFactorGenerateBackupCodes": "Usa este código para generar nuevos códigos de respaldo para tu cuenta de stella.",
+    "twoFactorGetTotpUri": "Usa este código para ver la clave de configuración de tu aplicación de autenticación.",
+    "unlinkAccount": "Usa este código para eliminar un método de inicio de sesión de tu cuenta de stella."
   },
   "pushAlert": {
     "announcement": "Tu organización ha publicado un anuncio",
@@ -79,5 +83,40 @@
     "failedPreview": "No se pudo completar la exportación de tu informe",
     "failedSubject": "No se pudo completar la exportación de tu informe",
     "privacy": "Este correo no contiene contenido del informe ni nombres de archivos."
+  },
+  "securityAlert": {
+    "action": "Revisar configuración de seguridad",
+    "actionNote": "El botón abre Configuración › Seguridad.",
+    "guidance": "Si realizaste este cambio, no necesitas hacer nada. Si no fuiste tú, abre stella y revisa de inmediato tu configuración de seguridad.",
+    "organizationRoleElevated": {
+      "body": "Tu rol en {organizationName} cambió a {role, select, owner {propietario} other {administrador}}.",
+      "heading": "Rol de organización actualizado",
+      "preview": "Tu rol en {organizationName} ahora es {role, select, owner {propietario} other {administrador}}",
+      "subject": "Tu rol en {organizationName} fue actualizado"
+    },
+    "signInMethodUnlinked": {
+      "body": "Se eliminó un método de inicio de sesión de tu cuenta de stella.",
+      "heading": "Método de inicio de sesión eliminado",
+      "preview": "Se eliminó un método de inicio de sesión de tu cuenta de stella",
+      "subject": "Método de inicio de sesión eliminado de tu cuenta de stella"
+    },
+    "twoFactorBackupCodesRegenerated": {
+      "body": "Se generaron nuevos códigos de respaldo para tu cuenta de stella. Los códigos de respaldo anteriores sin usar ya no son válidos.",
+      "heading": "Nuevos códigos de respaldo generados",
+      "preview": "Se generaron nuevos códigos de respaldo para tu cuenta de stella",
+      "subject": "Nuevos códigos de respaldo generados para tu cuenta de stella"
+    },
+    "twoFactorDisabled": {
+      "body": "Se desactivó la autenticación en dos pasos en tu cuenta de stella.",
+      "heading": "Autenticación en dos pasos desactivada",
+      "preview": "Se desactivó la autenticación en dos pasos en tu cuenta de stella",
+      "subject": "Autenticación en dos pasos desactivada en tu cuenta de stella"
+    },
+    "twoFactorEnabled": {
+      "body": "Se activó o actualizó la autenticación en dos pasos en tu cuenta de stella.",
+      "heading": "Autenticación en dos pasos activada",
+      "preview": "Se activó la autenticación en dos pasos en tu cuenta de stella",
+      "subject": "Autenticación en dos pasos activada en tu cuenta de stella"
+    }
   }
 }
