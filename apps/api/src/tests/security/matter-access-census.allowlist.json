@@ -52,8 +52,7 @@
       "resolveValidateAuth.getActiveWorkspaceIds": 2,
       "resolveValidateAuth.getActiveWorkspaceIds.activeWorkspaceIds": 1,
       "resolveValidateAuth.getWorkspaceAccess#rootDb": 1,
-      "resolveValidateAuth.orgSettings#rootDb": 1,
-      "securityEmailLogStore#rootDb": 1
+      "resolveValidateAuth.orgSettings#rootDb": 1
     }
   },
   "apps/api/src/lib/delete-account.ts::owner-connection-workspace-set": {

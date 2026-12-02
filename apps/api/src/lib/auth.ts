@@ -377,8 +377,8 @@ import {
   sendOTPEmail,
 } from "@/api/lib/email/email";
 import {
-  createSecurityEmailLogStore,
   securityEmailKindForAlert,
+  securityEmailLogStore,
   securityEmailOutcomeFromSend,
 } from "@/api/lib/email/security-email-log";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
@@ -795,8 +795,6 @@ const ACCOUNT_SECURITY_ALERT_FAILED = failureSink({
   event: "email.account_security_alert.failed",
   expected: [],
 });
-
-const securityEmailLogStore = () => createSecurityEmailLogStore(rootDb);
 
 export const listRecentSecurityEmailsForUser = async (userId: SafeId<"user">) =>
   await securityEmailLogStore().listRecent(userId);
