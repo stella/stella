@@ -11881,7 +11881,9 @@ describe("OpenAI-compatible MCP tools", () => {
       });
     // The handler is reached, under the current name, in all three.
     const reached = {
-      content: [{ type: "text", text: "Not a document or folder entity" }],
+      content: [
+        { type: "text" as const, text: "Not a document or folder entity" },
+      ],
       isError: true,
     };
     expect(await call({ document_id: id })).toEqual(reached);
@@ -11920,15 +11922,17 @@ describe("OpenAI-compatible MCP tools", () => {
     // the handler hands it to the backing read, which serves one row.
     const backingRead = spyOn(auditLogQuery, "queryAuditLogPage");
     backingRead.mockImplementation(
-      // oxlint-disable-next-line require-yield -- the read it stands in for is a generator
+      // The read it stands in for is a generator.
       async function* () {
         return Result.ok({
           items: [
             {
-              id: auditRowId,
+              id: toSafeId<"auditLog">(auditRowId),
               createdAt: new Date("2026-01-15T10:00:00.000Z"),
-              userId: "user",
-              actor: "Test User",
+              createdAtCursor: "2026-01-15T10:00:00.000000Z",
+              userId: toSafeId<"user">("user"),
+              performerType: "user" as const,
+              actor: "Workspace member",
               action: "update",
               resourceType: "mystery",
               resourceId: "resource",
@@ -13412,7 +13416,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const backingRead = spyOn(contactsListQuery, "listContactsPage");
     try {
       const result = await handleMcpToolCall({
-        args: { query: "Acme", limit: 10 },
+        args: { query: "Corp", limit: 10 },
         context: createContext({ scopedDb: createScopedDb([contact]) }),
         toolName: "list_contacts",
       });
@@ -13424,7 +13428,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
       // The deprecated filter name finds the same contact.
       const legacy = await handleMcpToolCall({
-        args: { q: "Acme", limit: 10 },
+        args: { q: "Corp", limit: 10 },
         context: createContext({ scopedDb: createScopedDb([contact]) }),
         toolName: "list_contacts",
       });
@@ -13432,8 +13436,8 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(parseToolPayload(legacy)).toEqual(parseToolPayload(result));
 
       expect(backingRead.mock.calls.map(([read]) => read.query.q)).toEqual([
-        "Acme",
-        "Acme",
+        "Corp",
+        "Corp",
       ]);
     } finally {
       backingRead.mockRestore();

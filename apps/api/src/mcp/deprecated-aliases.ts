@@ -98,19 +98,19 @@ const withAliasProperties = <TSchema extends object>(
   for (const alias of aliases) {
     for (const node of objectSchemasAt(next, alias.within)) {
       const properties = node["properties"];
-      if (
-        !isRecord(properties) ||
-        !isRecord(properties[alias.new]) ||
-        alias.old in properties
-      ) {
+      if (!isRecord(properties) || alias.old in properties) {
         continue;
       }
-      const required = node["required"];
+      const replacement = properties[alias.new];
+      if (!isRecord(replacement)) {
+        continue;
+      }
+      const required: unknown = node["required"];
       if (side === "input") {
         // The old name never declared a tighter value than it does here: the
         // value is validated under the new name after the move, so the alias
         // itself states no minimum length a past listing may have lacked.
-        const { minLength: _minLength, ...accepted } = properties[alias.new];
+        const { minLength: _minLength, ...accepted } = replacement;
         properties[alias.old] = {
           ...accepted,
           description: `Deprecated alias of ${alias.new}.`,
@@ -127,9 +127,10 @@ const withAliasProperties = <TSchema extends object>(
           );
         }
       } else {
-        properties[alias.old] = properties[alias.new];
+        properties[alias.old] = replacement;
         if (Array.isArray(required) && required.includes(alias.new)) {
-          node["required"] = [...required, alias.old];
+          const names: readonly unknown[] = required;
+          node["required"] = [...names, alias.old];
         }
       }
     }

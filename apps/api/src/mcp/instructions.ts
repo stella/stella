@@ -45,7 +45,7 @@ export const MCP_CASING_RULE =
  * versions, a provision's text, a decision's matches). Stated once at connect
  * and enforced on input names by `surface-consistency.test.ts`.
  */
-export const MCP_SECOND_STREAM_RULE =
+const MCP_SECOND_STREAM_RULE =
   "A second stream in one tool pages by `<stream>_cursor` and `next<Stream>Cursor`.";
 
 const defaultInstructions = (

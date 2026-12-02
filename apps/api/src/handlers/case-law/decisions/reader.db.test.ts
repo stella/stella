@@ -815,8 +815,8 @@ describe("public decision reader database boundary", () => {
         throw new Error("Expected a provision source page");
       }
       anchors.push(
-        ...result.provisionAnchors.map(
-          ({ provision }) => provision.cited_anchor,
+        ...result.provisionAnchors.flatMap(({ provision }) =>
+          provision.cited_anchor === undefined ? [] : [provision.cited_anchor],
         ),
       );
       if (result.referenceNextCursor === null) {

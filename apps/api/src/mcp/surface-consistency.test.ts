@@ -726,7 +726,10 @@ describe("MCP surface consistency", () => {
       mode: "default",
     }).filter((tool) => isMcpToolVisibleTo(tool, "model"));
     const tokens = visible.reduce(
-      (total, tool) => total + measureConnectTool(tool).estimatedTokens,
+      (total, tool) =>
+        total +
+        measureConnectTool({ ...tool, description: tool.description ?? "" })
+          .estimatedTokens,
       0,
     );
     expect(
