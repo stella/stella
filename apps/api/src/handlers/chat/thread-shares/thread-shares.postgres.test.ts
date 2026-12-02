@@ -1329,12 +1329,17 @@ const ENDINGS = {
   },
 } as const;
 
+const ENDING_NAMES = [
+  "leaves",
+  "is removed",
+  "is downgraded to view",
+  "loses a pinned matter, then leaves",
+] as const satisfies readonly (keyof typeof ENDINGS)[];
+
 const endingTests = () => {
   test.each(
     (["running", "awaiting-user"] as const).flatMap((kind) =>
-      (Object.keys(ENDINGS) as (keyof typeof ENDINGS)[]).map(
-        (ending) => [ending, kind] as const,
-      ),
+      ENDING_NAMES.map((ending) => [ending, kind] as const),
     ),
   )(
     "a co-worker who %s ends their %s turn and queued message, as the record names, and the owner's queue goes on",

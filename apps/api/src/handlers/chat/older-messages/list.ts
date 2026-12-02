@@ -11,11 +11,8 @@ import {
   decodeMessagePageCursor,
   loadChatMessagePage,
 } from "@/api/handlers/chat/message-page";
-import {
-  chatThreadSharedColumn,
-  readableChatThreadPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
-import { readPageAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
+import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
+import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
 import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -76,7 +73,6 @@ const getOlderMessages = createSafeRootHandler(
           await tx
             .select({
               ownerUserId: chatThreads.userId,
-              shared: chatThreadSharedColumn(),
               workspaceId: chatThreads.workspaceId,
             })
             .from(chatThreads)
@@ -127,19 +123,23 @@ const getOlderMessages = createSafeRootHandler(
         before: cursor,
       }),
     );
-    const authorship = yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await readPageAuthorshipOnTx({
-            tx,
-            organizationId: session.activeOrganizationId,
-            threadId,
-            ownerUserId,
-            messageIds: page.messages.map((message) => message.id),
-            sharedBeforePage: thread.shared,
-          }),
-      ),
-    );
+    // Decided by the page's own snapshot: a thread first shared after the
+    // thread read may hold a new co-worker's message on this page. A private
+    // thread names no one, so its page pays for no lookup.
+    const authorship = page.shared
+      ? yield* Result.await(
+          safeDb(
+            async (tx) =>
+              await readChatThreadAuthorshipOnTx({
+                tx,
+                organizationId: session.activeOrganizationId,
+                threadId,
+                ownerUserId,
+                messageIds: page.messages.map((message) => message.id),
+              }),
+          ),
+        )
+      : ({ type: "private" } as const);
 
     return Result.ok({
       /** Who wrote the page, for a shared thread (`ChatThreadAuthorship`). */

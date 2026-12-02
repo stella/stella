@@ -42,7 +42,7 @@ import {
   chatThreadAccessOf,
   readableChatThreadPredicate,
 } from "@/api/handlers/chat/thread-shares/access";
-import { readPageAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
+import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
 import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
   EMPTY_CHAT_THREAD_ATTACHED_FILES,
@@ -420,14 +420,18 @@ const getMessages = createSafeRootHandler(
         const page = unwrapTxRead(
           await loadChatMessagePage({ tx, threadId, userId: ownerUserId }),
         );
-        const authorship = await readPageAuthorshipOnTx({
-          tx,
-          organizationId: session.activeOrganizationId,
-          threadId,
-          ownerUserId,
-          messageIds: page.messages.map((message) => message.id),
-          sharedBeforePage: thread.shared,
-        });
+        // Decided by the page's own snapshot: a thread first shared after
+        // the thread read may hold a new co-worker's message on this page.
+        // A private thread names no one, so its page pays for no lookup.
+        const authorship = page.shared
+          ? await readChatThreadAuthorshipOnTx({
+              tx,
+              organizationId: session.activeOrganizationId,
+              threadId,
+              ownerUserId,
+              messageIds: page.messages.map((message) => message.id),
+            })
+          : ({ type: "private" } as const);
         const attachedFiles = await readChatThreadAttachedFiles({
           threadId,
           tx,

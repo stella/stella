@@ -90,7 +90,6 @@ import {
 } from "@/api/lib/chat/thread-stored-content-egress";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
-  lockMemberAccessRow,
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
 } from "@/api/lib/db/aggregate-lock";
@@ -1686,10 +1685,10 @@ const endMemberCoworkOnTx = async ({
   recordAuditEvent: AuditRecorder;
   userId: SafeId<"user">;
 }) => {
-  // Before their threads are read: a message they queue meanwhile holds the
-  // same row first (enqueue takes it before the thread lock), so it is
-  // either read below or waits and finds them gone.
-  await lockMemberAccessRow({ tx, organizationId, userId, mode: "update" });
+  // The removal holds their membership row since it began
+  // (`lockOrganizationCleanupWorkspaces`), before their threads are read
+  // here, and enqueue takes that row in share mode before the thread lock:
+  // a message they queue is either read below or finds them gone.
   const othersThread = (threadId: SQLWrapper) =>
     sql`EXISTS (SELECT 1 FROM ${chatThreads} ct WHERE ct.id = ${threadId} AND ct.user_id <> ${userId})`;
   // One statement: the offboarding runs under a statement ceiling.
