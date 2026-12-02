@@ -939,12 +939,28 @@ jobs:
           bun scripts/check-tracked-symlinks.ts
           bun scripts/check-tracked-cloud-reports.ts
 
-      - name: Login to GitHub Container Registry for image resolution
-        id: registry
+      - name: Checkout GHCR login tooling
+        id: registry-tooling
         if: steps.completed-depth.outputs.run_required != 'false' && (steps.check.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch') && github.event.pull_request.head.repo.fork != true && github.token != ''
         continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .github/ghcr-login-tooling
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/docker-login
+            scripts/docker-login-action.ts
+            scripts/registry-retry.ts
+            packages/scripts/src/child-exit-status.ts
+          sparse-checkout-cone-mode: false
+
+      - name: Login to GitHub Container Registry for image resolution
+        id: registry
+        if: steps.registry-tooling.outcome == 'success' && github.event.pull_request.head.repo.fork != true && github.token != ''
+        continue-on-error: true
         timeout-minutes: 2
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/ghcr-login-tooling/.github/actions/docker-login
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -2011,6 +2027,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/ci-service-images.ts
+            scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts
@@ -2021,7 +2038,7 @@ jobs:
         name: Log in to the CI image mirror
         continue-on-error: true
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/actions/docker-login
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -3424,6 +3441,7 @@ jobs:
             packages \
             scripts/ci-service-images.ts \
             scripts/ci-service-images.json \
+            scripts/registry-retry.ts \
             scripts/ci-browser-scope.ts \
             scripts/ci-package-scope.ts \
             scripts/install-free-ci.ts \
@@ -4019,6 +4037,7 @@ jobs:
             .github/ci-test-services.yml
             scripts/ci/start-service-containers.sh
             scripts/ci-service-images.ts
+            scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts
@@ -4245,7 +4264,7 @@ jobs:
       - name: Login to GHCR for corpus engine
         if: ${{ !cancelled() && steps.test-services.outcome == 'success' && needs.ci-plan.outputs.corpus_suites_required == 'true' && startsWith(needs.ci-plan.outputs.quickwit, 'ghcr.io/') }}
         continue-on-error: true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/actions/docker-login
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -4598,17 +4617,21 @@ jobs:
             scripts/ci-service-images.json
             scripts/ci/start-service-containers.sh
             .github/ci-test-services.yml
+            scripts/docker-login-action.ts
+            scripts/registry-retry.ts
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts
           sparse-checkout-cone-mode: false
 
       - name: Login to GitHub Container Registry
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        timeout-minutes: 2
+        env:
+          INPUT_REGISTRY: ghcr.io
+          INPUT_USERNAME: ${{ github.actor }}
+          INPUT_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_LOGOUT: "false"
+        run: bun .workflow-tooling/scripts/docker-login-action.ts
 
       - name: Pull the promoted release's API image
         timeout-minutes: 3
@@ -4912,6 +4935,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/ci-service-images.ts
+            scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts
@@ -5136,7 +5160,7 @@ jobs:
         timeout-minutes: 2
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
         continue-on-error: true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.github/actions/docker-login
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -5958,6 +5982,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/ci-service-images.ts
+            scripts/registry-retry.ts
             scripts/ci-service-images.json
             scripts/ci/pull-api-smoke-images.sh
             packages/scripts/src/child-exit-status.ts

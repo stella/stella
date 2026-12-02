@@ -15,6 +15,7 @@ import {
 } from "../packages/portable-path/src/index";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
+import { REGISTRY_ATTEMPT_MS, retryRegistryOperation } from "./registry-retry";
 
 const canonicalTag = (tagged: string) => {
   if (/^docker\.io\/[^/]+$/u.test(tagged)) {
@@ -531,9 +532,7 @@ const trustedStageImages = (file: string) =>
 
 // Three attempts plus backoff and cache checks fit inside the two-minute
 // smoke step, even with its bounded mirror lookup.
-const PULL_ATTEMPT_MS = 30_000;
 const LARGE_IMAGE_PULL_ATTEMPT_MS = 85_000;
-const PULL_BACKOFF_MS = [2000, 5000];
 const SMOKE_MIRROR_LOOKUP_MS = 10_000;
 
 type PullAttempt =
@@ -582,18 +581,20 @@ type PullResult =
 export const pullPinnedImage = async (
   attemptPull: (timeoutMs: number, attempt: number) => Promise<PullAttempt>,
   wait: (delayMs: number) => Promise<void>,
-  attemptTimeoutMs = PULL_ATTEMPT_MS,
+  attemptTimeoutMs = REGISTRY_ATTEMPT_MS,
 ): Promise<PullResult> => {
   const failures: PullAttempt["kind"][] = [];
-  for (const [index, delay] of [0, ...PULL_BACKOFF_MS].entries()) {
-    if (delay > 0) {
-      await wait(delay);
-    }
-    const attempt = await attemptPull(attemptTimeoutMs, index);
-    if (attempt.kind === "pulled") {
-      return attempt;
-    }
-    failures.push(attempt.kind);
+  const result = await retryRegistryOperation({
+    attempt: async (index) => {
+      const current = await attemptPull(attemptTimeoutMs, index);
+      failures.push(current.kind);
+      return current;
+    },
+    wait,
+    shouldRetry: ({ kind }) => kind !== "pulled",
+  });
+  if (result.kind === "pulled") {
+    return result;
   }
   if (failures.slice(-2).every((kind) => kind === "manifest-unknown")) {
     return { kind: "digest-missing" };
@@ -637,7 +638,7 @@ const sourceForMirror = (reference: string) =>
 const pullImage = async (
   reference: string,
   source = reference,
-  attemptTimeoutMs = PULL_ATTEMPT_MS,
+  attemptTimeoutMs = REGISTRY_ATTEMPT_MS,
 ) => {
   assert.ok(
     isPinnedReference(reference) && isPinnedReference(source),

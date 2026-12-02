@@ -63,6 +63,7 @@ jobs:
             .github/ci-test-services.yml
             scripts/ci/start-service-containers.sh
             scripts/ci-service-images.ts
+            scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts

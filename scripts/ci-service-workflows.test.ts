@@ -267,7 +267,9 @@ const assertWorkflowImages = (jobs: Record<string, unknown>) => {
           expect.stringContaining("head.repo.fork != true"),
         );
         expect(login).toHaveProperty(
-          "with.password",
+          jobName === "migration-upgrade-rehearsal"
+            ? "env.INPUT_PASSWORD"
+            : "with.password",
           `\${{ secrets.GITHUB_TOKEN }}`,
         );
         expect(steps.indexOf(login ?? {})).toBeLessThan(steps.indexOf(start));

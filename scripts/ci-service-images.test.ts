@@ -791,6 +791,10 @@ describe("pin list spelling", () => {
       path.join(import.meta.dir, "ci-service-images.ts"),
       path.join(root, "scripts/ci-service-images.ts"),
     );
+    copyFileSync(
+      path.join(import.meta.dir, "registry-retry.ts"),
+      path.join(root, "scripts/registry-retry.ts"),
+    );
     symlinkSync(
       path.join(import.meta.dir, "../packages"),
       path.join(root, "packages"),

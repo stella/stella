@@ -235,7 +235,8 @@
     "scripts/docker-login-action.test.ts": [
       ".github/actions/docker-login/**",
       "scripts/docker-login-action.ts",
-      "scripts/docker-login-action.test.ts"
+      "scripts/docker-login-action.test.ts",
+      "scripts/registry-retry.ts"
     ],
     "scripts/docker-source-closure.test.ts": ["**"],
     "scripts/document-identity-guard.test.ts": ["**"],

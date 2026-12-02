@@ -69,6 +69,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-plan": {
     class: "correctness",
     steps: {
+      "Checkout GHCR login tooling": { class: "advisory", owner: "ci" },
       "Login to GitHub Container Registry for image resolution": {
         class: "advisory",
         owner: "ci",
