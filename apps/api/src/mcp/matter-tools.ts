@@ -1331,7 +1331,7 @@ export const toCounterpartyCheckSubject = (
           })
         : invalidCounterpartySubject(
             `Company IDs from ${country} are not read`,
-            "Send a CZ or SK company ID, or the company's name as an organization subject.",
+            "Send a CZ, SK, or GB company ID, or the company's name as an organization subject.",
           );
     }
     case "tax-id": {
@@ -2799,13 +2799,9 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: true,
     },
     description:
-      "Look up a company in a public business register. Pass a canonical " +
-      "identifier (company/registration number, VAT number) for an exact " +
-      "match, or a company name to search where supported; KRS matches are verified. " +
-      "Companies House full detail adds officers, PSCs and charges. " +
-      "Result IDs belong to the external registry, not stella's contact " +
-      "directory. Create a contact with save_contact before using " +
-      "read_contact.",
+      "Find a company in a public register by registration or VAT number, or " +
+      "search by name where supported. KRS matches are verified. Registry IDs " +
+      "are external. Use save_contact before read_contact.",
     inputSchema: lookupBusinessRegistryArgsSchema,
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },

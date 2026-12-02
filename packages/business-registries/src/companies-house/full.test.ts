@@ -69,7 +69,7 @@ test("projects officer names, roles and dates without forwarding private fields"
   expect(result?.items[0]).toEqual({
     name: first.name,
     role: first.officer_role,
-    appointedOn: first.appointed_on ?? null,
+    appointedOn: first.appointed_on,
     appointedBefore: null,
     resignedOn: null,
   });

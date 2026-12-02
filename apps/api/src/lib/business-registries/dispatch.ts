@@ -150,6 +150,7 @@ import {
 } from "@stll/business-registries/vies";
 import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
 import { createTtlFlightCache } from "@stll/concurrency/ttl-flight-cache";
+import { withTimeout } from "@stll/concurrency/with-timeout";
 import type { CountryCode } from "@stll/country-codes";
 import { classifyFailure } from "@stll/errors";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -824,7 +825,12 @@ const reserveCompaniesHouseSection = async (
   // A lookup can expire before a booked future slot, especially during a
   // provider cooldown. Claim only a slot that can be used immediately.
   while (!(await slot.tryReserve(signal))) {
-    if ((await slot.readCooldown(signal)) !== null) {
+    const cooldown = await withTimeout(() => slot.readCooldown(), {
+      label: "Companies House enrichment cooldown",
+      signal,
+      timeoutMs: COMPANIES_HOUSE_SECTION_TIMEOUT_MS,
+    });
+    if (cooldown !== null) {
       return false;
     }
     await abortableSleep(
@@ -893,9 +899,12 @@ const readCompaniesHouseSection = async <T>({
       return await safeOutboundFetchBytes({
         ...request,
         permit: options.permit,
-        signal,
+        signal: AbortSignal.any([
+          signal,
+          AbortSignal.timeout(COMPANIES_HOUSE_SECTION_TIMEOUT_MS),
+        ]),
         maxBytes: COMPANIES_HOUSE_MAX_PAGE_BYTES,
-        timeoutMs: COMPANIES_HOUSE_SECTION_TIMEOUT_MS,
+        timeout: { type: "headers", ms: COMPANIES_HOUSE_SECTION_TIMEOUT_MS },
       });
     });
     if (response.isErr()) {

@@ -10,7 +10,7 @@
 // parser-output-unchanged: request scheduling and scoped fixture dependencies only; parsed response output is unchanged.
 // parser-output-unchanged: checked coordination clients and bounded immediate gate checks; response parsing and stored output are unchanged.
 // parser-output-unchanged: isolate default test gate state through a lightweight runner signal; production requests and parsed output are unchanged.
-// parser-output-unchanged: the Companies House gate label and optional cancellation for cooldown reads affect request scheduling only.
+// parser-output-unchanged: the Companies House gate label applies only to its own request scheduling.
 import { panic, Result, TaggedError } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
@@ -407,11 +407,12 @@ export const createPublisherRequestSlot = (
     reserveImmediately: async (signal?: AbortSignal): Promise<void> => {
       await tryReserve({ signal, mode: "immediate" });
     },
-    readCooldown: async (signal?: AbortSignal): Promise<number | null> => {
-      const deadline = await commandWait(
-        [READ_COOLDOWN_SCRIPT, "1", cooldownKey],
-        { signal },
-      );
+    readCooldown: async (): Promise<number | null> => {
+      const deadline = await commandWait([
+        READ_COOLDOWN_SCRIPT,
+        "1",
+        cooldownKey,
+      ]);
       return deadline === 0 ? null : deadline;
     },
     defer: async (durationMs: number, signal?: AbortSignal) =>
