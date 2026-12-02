@@ -639,6 +639,33 @@ describe("documents.compare", () => {
     ).toBe(harness.readSessionAuthority);
   });
 
+  test("keeps saved version links usable without advertising a transient text cursor", async () => {
+    const harness = createHarness();
+    const result = await harness.definition.handler({
+      ...harness.context,
+      body: { ...harness.context.body, include_text: true },
+    });
+    expect(result).toMatchObject({
+      results: [
+        {
+          status: "created",
+          redlineVersionId,
+          file: {
+            download: { status: "available", downloadUrl: expect.any(String) },
+          },
+        },
+      ],
+    });
+    const saved = "results" in result ? result.results.at(0) : undefined;
+    if (
+      saved?.status !== "created" ||
+      saved.file.download.status !== "available"
+    ) {
+      throw new TypeError("Expected a saved comparison with its download link");
+    }
+    expect(saved.file.download.text).toBeUndefined();
+  });
+
   test("previews a comparison without writing a document version", async () => {
     const harness = createHarness();
 

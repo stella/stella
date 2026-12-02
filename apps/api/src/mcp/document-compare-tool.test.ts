@@ -346,6 +346,9 @@ describe("compare_documents", () => {
     expect(error.hint).toContain(AGREEMENT_PROPERTY_ID);
     expect(error.hint).toContain(EXHIBIT_PROPERTY_ID);
     expect(error.hint).toContain("source.file_property_id");
+    expect(error.hint).toContain("Call compare_documents again");
+    const readError = errorOf(await harness.download(versionsArgs()));
+    expect(readError.hint).toContain("Call compare_documents_download again");
     expect(error.issues?.map(({ path }) => path)).toEqual([
       "source.file_property_id",
       "source.file_property_id",

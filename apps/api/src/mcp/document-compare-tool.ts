@@ -316,8 +316,8 @@ export const COMPARE_DOCUMENTS_TOOL_DEFINITION = defineValibotMcpTool({
     "'uploads' compares two .docx files from " +
     "open_file_comparison, prepare_file_comparison_from_links or " +
     "prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' " +
-    "compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. " +
-    "Use output_mode version to save a derived version, or preview for just the summary. " +
+    "compares final text. Download mode returns a temporary DOCX that supports text pages through read_file_delivery_text. " +
+    "Version mode saves a derived version with its existing viewer and download links. Preview returns just the summary. " +
     "This tool is deprecated. Use compare_documents_download and call save_document to file its result.",
   inputSchema: COMPARE_DOCUMENTS_INPUT_SCHEMA,
   access: "write",
@@ -449,12 +449,14 @@ const resolveFilePropertyId = async ({
   explicitFilePropertyId,
   versionIds,
   workspaceId,
+  toolName,
 }: {
   context: AuthorizedMcpRequestContext;
   entityId: SafeId<"entity">;
   explicitFilePropertyId: string | undefined;
   versionIds: readonly SafeId<"entityVersion">[];
   workspaceId: SafeId<"workspace">;
+  toolName: "compare_documents" | "compare_documents_download";
 }): Promise<ResolvedFileProperty> => {
   if (explicitFilePropertyId !== undefined) {
     return {
@@ -487,7 +489,7 @@ const resolveFilePropertyId = async ({
     response: structuredErrorResult({
       code: "validation_error",
       message: "This document holds several DOCX file properties",
-      hint: `Call compare_documents again with source.file_property_id set to one of: ${candidates
+      hint: `Call ${toolName} again with source.file_property_id set to one of: ${candidates
         .map(({ name, propertyId }) => `${propertyId} (${name})`)
         .join(", ")}.`,
       issues: candidates.map(({ name, propertyId }) => ({
@@ -800,6 +802,10 @@ const runComparison = async (
     explicitFilePropertyId: input.source.file_property_id,
     versionIds: readVersionIds,
     workspaceId,
+    toolName:
+      access === "read"
+        ? COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION.name
+        : COMPARE_DOCUMENTS_TOOL_DEFINITION.name,
   });
   if (filePropertyId.status === "error") {
     return filePropertyId.response;

@@ -6,7 +6,6 @@ import type {
   CompareDocxError,
   CompareResult,
 } from "@stll/folio-core";
-import { sha256Hex } from "@stll/sha256/bun";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import type { FieldContent } from "@/api/db/schema-validators";
@@ -36,7 +35,6 @@ import {
   fileDeliveryTextInput,
 } from "@/api/lib/file-delivery/delivery";
 import { FileDeliveryCapacityError } from "@/api/lib/file-delivery/store";
-import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
 import {
   compareScannedDocx,
   resolveScannedTrackedChanges,
@@ -1141,17 +1139,6 @@ export const createDocumentCompareGenerator = (
       if (Result.isOk(delivery) && "presignedUrl" in delivery.value) {
         const { presignedUrl, expiresAt, sha256, sizeBytes } = delivery.value;
         if (sha256 !== undefined && sizeBytes !== undefined) {
-          const bytes = new Uint8Array(compared.value.buffer);
-          const text =
-            body.include_text && sha256Hex(bytes) !== sha256
-              ? { status: "extraction_failed" as const }
-              : await extractFileDeliveryText({
-                  bytes,
-                  contentType: DOCX_MIME_TYPE,
-                  fileName: saved.fileName,
-                  includeText: body.include_text,
-                  cursor: body.text_cursor,
-                });
           download = {
             status: "available",
             ...describeFileDelivery({
@@ -1161,7 +1148,6 @@ export const createDocumentCompareGenerator = (
               sha256,
               downloadUrl: presignedUrl,
               expiresAt,
-              text,
             }),
           };
         }
