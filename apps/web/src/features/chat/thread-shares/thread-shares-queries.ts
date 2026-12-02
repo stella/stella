@@ -5,26 +5,22 @@ import {
 } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
-import {
-  invalidateChatThreadAcrossScopes,
-  invalidateGroupedChatThreads,
-  matchesChatThreadAcrossScopes,
-} from "@/features/chat/queries";
 import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+import {
+  resourceMutation,
+  resourceQueryOptions,
+} from "@/lib/workspace-realtime";
 
 /** The only role a share holds in this version: the colleague reads. */
 const CHAT_THREAD_SHARE_ROLE = "view" satisfies ChatThreadParticipantRole;
-
-const shareRoutes = (threadRef: ChatThreadRef) =>
-  api.chat.threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
-    .shares;
 
 type ChatThreadSharesKey = {
   activeOrganizationId: string;
@@ -39,14 +35,23 @@ export const chatThreadSharesOptions = ({
   activeOrganizationId,
   threadRef,
 }: ChatThreadSharesKey) =>
-  queryOptions({
-    queryKey: chatKeys.shares(activeOrganizationId, threadRef),
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await shareRoutes(threadRef).get({ fetch: { signal } }),
-      ),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: chatKeys.shares(activeOrganizationId, threadRef),
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.chat
+            .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
+            .shares.get({ fetch: { signal } }),
+        ),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    // Whom the chat is shared with changes with its shares.
+    {
+      resources: [RESOURCE_TYPE.CHAT_THREAD],
+      scope: { type: "organization", organizationId: activeOrganizationId },
+    },
+  );
 
 export type ChatThreadShares = Awaited<
   ReturnType<NonNullable<ReturnType<typeof chatThreadSharesOptions>["queryFn"]>>
@@ -59,84 +64,88 @@ export type ChatThreadShareChange =
   | { type: "shareWithMatter" }
   | { type: "stopSharingWithMatter" };
 
-const applyShareChange = async (
-  threadRef: ChatThreadRef,
-  change: ChatThreadShareChange,
-) => {
-  const routes = shareRoutes(threadRef);
-  switch (change.type) {
-    case "addMember":
-      unwrapApiResponse(
-        await routes.post({
-          userId: toSafeId<"user">(change.userId),
-          role: CHAT_THREAD_SHARE_ROLE,
-        }),
-      );
-      return;
-    case "removeMember":
-      unwrapApiResponse(
-        await routes
-          .members({ userId: toSafeId<"user">(change.userId) })
-          .delete(),
-      );
-      return;
-    case "shareWithMatter":
-      unwrapApiResponse(
-        await routes.matter.put({ role: CHAT_THREAD_SHARE_ROLE }),
-      );
-      return;
-    case "stopSharingWithMatter":
-      unwrapApiResponse(await routes.matter.delete());
-      return;
-    default:
-      change satisfies never;
-      panic("Unhandled chat thread share change");
-  }
-};
-
 /**
- * Changes whom one thread is shared with, then re-reads what says so: the
- * thread's own reads (its share list, and its page, whose access says
- * whether it is shared) and the owner's chat lists. A refusal is left to the
- * caller: the dialog shows it beside the control that caused it.
+ * Changes whom one thread is shared with. As a chat-thread write it refreshes
+ * every read of the organization's chats: the share list, the thread page
+ * (whose access says whether it is shared) and the chat lists. A refusal is
+ * left to the caller: the dialog shows it beside the control that caused it.
  */
-export const useChangeChatThreadShares = (threadRef: ChatThreadRef) => {
+export const useChangeChatThreadShares = ({
+  activeOrganizationId,
+  threadRef,
+}: ChatThreadSharesKey) => {
   const queryClient = useQueryClient();
-  return useMutation({
+  const changeShares = resourceMutation({
+    mutation: "changeChatThreadShares",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (change: ChatThreadShareChange) => {
-      await applyShareChange(threadRef, change);
+      const threadId = toSafeId<"chatThread">(threadRef.threadId);
+      switch (change.type) {
+        case "addMember":
+          unwrapApiResponse(
+            await api.chat.threads({ threadId }).shares.post({
+              userId: toSafeId<"user">(change.userId),
+              role: CHAT_THREAD_SHARE_ROLE,
+            }),
+          );
+          return;
+        case "removeMember":
+          unwrapApiResponse(
+            await api.chat
+              .threads({ threadId })
+              .shares.members({ userId: toSafeId<"user">(change.userId) })
+              .delete(),
+          );
+          return;
+        case "shareWithMatter":
+          unwrapApiResponse(
+            await api.chat
+              .threads({ threadId })
+              .shares.matter.put({ role: CHAT_THREAD_SHARE_ROLE }),
+          );
+          return;
+        case "stopSharingWithMatter":
+          unwrapApiResponse(
+            await api.chat.threads({ threadId }).shares.matter.delete(),
+          );
+          return;
+        default:
+          change satisfies never;
+          panic("Unhandled chat thread share change");
+      }
     },
+  });
+  return useMutation({
+    mutationFn: changeShares,
+    // A chat in a matter is read under the matter, which an organization
+    // write does not reach; its page says whether it is shared.
     onSettled: async () => {
-      await Promise.all([
-        invalidateChatThreadAcrossScopes({
-          queryClient,
-          refetchType: "active",
-          threadId: threadRef.threadId,
-        }),
-        invalidateGroupedChatThreads(queryClient),
-      ]);
+      await queryClient.invalidateQueries({
+        queryKey: chatKeys.threadPrefix(activeOrganizationId, threadRef),
+        refetchType: "active",
+      });
     },
   });
 };
 
 /**
- * Leaves a thread shared with the reader by name. The reader's lists drop it
- * and the thread's cached reads go, since the reader can no longer open it.
+ * Leaves a thread shared with the reader by name. As a chat-thread write it
+ * refreshes the reader's chat reads, so their lists drop the thread.
  */
 export const useLeaveChatThread = () => {
   const queryClient = useQueryClient();
-  return useMutation({
+  const leave = resourceMutation({
+    mutation: "leaveChatThread",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (threadRef: ChatThreadRef) => {
-      unwrapApiResponse(await shareRoutes(threadRef).me.delete());
-    },
-    onSuccess: (_left, threadRef) => {
-      queryClient.removeQueries({
-        predicate: (query) =>
-          matchesChatThreadAcrossScopes(query.queryKey, threadRef.threadId),
-      });
-    },
-    onSettled: async () => {
-      await invalidateGroupedChatThreads(queryClient);
+      unwrapApiResponse(
+        await api.chat
+          .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
+          .shares.me.delete(),
+      );
     },
   });
+  return useMutation({ mutationFn: leave });
 };

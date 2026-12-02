@@ -106,7 +106,10 @@ const ChatThreadShareDialogBody = ({
     shares: sharesView,
     ownerUserId: user.id,
   });
-  const changeShares = useChangeChatThreadShares(threadRef);
+  const changeShares = useChangeChatThreadShares({
+    activeOrganizationId: user.activeOrganizationId,
+    threadRef,
+  });
   const submitOnce = useSingleFlight();
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [pendingFirstShare, setPendingFirstShare] =
