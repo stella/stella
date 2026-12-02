@@ -2831,13 +2831,9 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: true,
     },
     description:
-      "Look up a company in a public business register. Pass a canonical " +
-      "identifier (company/registration number, VAT number) for an exact " +
-      "match, or a company name to search where supported; KRS matches are verified. " +
-      "For KRS, full detail includes representation, filing mentions and recent history. " +
-      "Result IDs belong to the external registry, not stella's contact " +
-      "directory. Create a contact with save_contact before using " +
-      "read_contact.",
+      "Look up a company in a public business register. Returned IDs identify register records. " +
+      "Full KRS records include representation, filing mentions and recent history. " +
+      "Use save_contact before read_contact.",
     inputSchema: lookupBusinessRegistryArgsSchema,
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },

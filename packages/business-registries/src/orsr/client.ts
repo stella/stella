@@ -289,8 +289,8 @@ const parseErrorBody = (value: unknown): OrsrRawErrorResponse => {
 
 /** The timeout and caller cancellation of one request. */
 export type OrsrClientOptions = RegistryClientOptions & {
-  /** Called immediately before every physical request. A rejection prevents egress. */
-  beforeRequest?: () => Promise<void>;
+  /** Called immediately before every physical request. An error prevents egress. */
+  beforeRequest?: () => Promise<Result<void, Error>>;
 };
 
 type RequestContext = OrsrClientOptions & {
@@ -303,13 +303,16 @@ type OrsrGetOptions<T> = {
   context: RequestContext;
 };
 
-const orsrGet = async <T>({
+const requestOrsr = async <T>({
   url,
   isExpectedShape,
   context: { timeoutMs, signal, observer, beforeRequest },
-}: OrsrGetOptions<T>): Promise<T> => {
+}: OrsrGetOptions<T>): Promise<Result<T, Error>> => {
   signal?.throwIfAborted();
-  await beforeRequest?.();
+  const admission = await beforeRequest?.();
+  if (admission?.isErr()) {
+    return Result.err(admission.error);
+  }
   const response = await performRegistryRequest({
     url,
     observer,
@@ -327,8 +330,11 @@ const orsrGet = async <T>({
     response.headers.get("cf-mitigated") === "challenge" ||
     response.headers.get("content-type")?.startsWith("text/html")
   ) {
-    await Result.tryPromise(async () => await response.body?.cancel());
-    throw new OrsrSourceRefusedError(response.status);
+    const cancellation = await Result.tryPromise(
+      async () => await response.body?.cancel(),
+    );
+    cancellation.unwrapOr(undefined);
+    return Result.err(new OrsrSourceRefusedError(response.status));
   }
 
   const body = await Result.tryPromise({
@@ -338,22 +344,24 @@ const orsrGet = async <T>({
   });
   signal?.throwIfAborted();
   if (body.isErr()) {
-    throw body.error;
+    return Result.err(body.error);
   }
   const text = body.value;
   if (text.trimStart().startsWith("<")) {
-    throw new OrsrSourceRefusedError(response.status);
+    return Result.err(new OrsrSourceRefusedError(response.status));
   }
 
   if (!response.ok) {
     const upstream: OrsrRawErrorResponse = Result.try(() =>
       parseErrorBody(JSON.parse(text)),
     ).unwrapOr({});
-    throw new OrsrAPIError({
-      message: `ORSR ${response.status}: ${upstream.title ?? response.statusText}`,
-      httpStatus: response.status,
-      upstreamMessage: upstream.title ?? null,
-    });
+    return Result.err(
+      new OrsrAPIError({
+        message: `ORSR ${response.status}: ${upstream.title ?? response.statusText}`,
+        httpStatus: response.status,
+        upstreamMessage: upstream.title ?? null,
+      }),
+    );
   }
   const parsed = Result.try({
     try: (): unknown => JSON.parse(text),
@@ -365,16 +373,26 @@ const orsrGet = async <T>({
       }),
   });
   if (parsed.isErr()) {
-    throw parsed.error;
+    return Result.err(parsed.error);
   }
   if (!isExpectedShape(parsed.value)) {
-    throw new OrsrAPIError({
-      message: `ORSR ${response.status}: unexpected JSON payload shape`,
-      httpStatus: response.status,
-      upstreamMessage: null,
-    });
+    return Result.err(
+      new OrsrAPIError({
+        message: `ORSR ${response.status}: unexpected JSON payload shape`,
+        httpStatus: response.status,
+        upstreamMessage: null,
+      }),
+    );
   }
-  return parsed.value;
+  return Result.ok(parsed.value);
+};
+
+const orsrGet = async <T>(options: OrsrGetOptions<T>): Promise<T> => {
+  const result = await requestOrsr(options);
+  if (result.isErr()) {
+    throw result.error;
+  }
+  return result.value;
 };
 
 const buildSearchUrl = (filterValue: string, take?: number): string => {
@@ -558,10 +576,10 @@ const settlePart = async <Value>(
   if (settled.isOk()) {
     return { status: "loaded", value: settled.value };
   }
-  if (settled.error instanceof OrsrSourceRefusedError) {
-    throw settled.error;
-  }
-  if (settled.error instanceof OrsrError) {
+  if (
+    settled.error instanceof OrsrError &&
+    !(settled.error instanceof OrsrSourceRefusedError)
+  ) {
     return { status: "unavailable", reason: settled.error.message };
   }
   throw settled.error;

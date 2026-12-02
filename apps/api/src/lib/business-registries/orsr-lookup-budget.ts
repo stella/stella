@@ -2,7 +2,12 @@ import { Result } from "better-result";
 
 import { DAY_IN_MS } from "@stll/time";
 
-import { deployedPublisherGateClient } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import {
+  type AdmissionRedisReady,
+  createAdmissionRedis,
+  resolveAdmissionRedisClient,
+  sendAdmissionRedisCommand,
+} from "@/api/lib/admission-redis";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { coordinationKey } from "@/api/lib/redis-keys";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -36,20 +41,23 @@ redis.call("PEXPIRE", key, day)
 return 1
 `;
 
-let localReservations: number[] = [];
-
-const reserveLocal = (now: number): boolean => {
-  localReservations = localReservations.filter((at) => at > now - DAY_IN_MS);
-  if (
-    localReservations.length >= MAX_REQUESTS_PER_DAY ||
-    localReservations.filter((at) => at > now - SHORT_WINDOW_MS).length >=
-      MAX_REQUESTS_PER_SHORT_WINDOW
-  ) {
-    return false;
-  }
-  localReservations.push(now);
-  return true;
+export const createLocalOrsrRequestBudget = () => {
+  let reservations: number[] = [];
+  return (now: number): boolean => {
+    reservations = reservations.filter((at) => at > now - DAY_IN_MS);
+    if (
+      reservations.length >= MAX_REQUESTS_PER_DAY ||
+      reservations.filter((at) => at > now - SHORT_WINDOW_MS).length >=
+        MAX_REQUESTS_PER_SHORT_WINDOW
+    ) {
+      return false;
+    }
+    reservations.push(now);
+    return true;
+  };
 };
+
+const localBudget = createLocalOrsrRequestBudget();
 
 const notAvailable = (message: string) =>
   new HandlerError({
@@ -59,34 +67,42 @@ const notAvailable = (message: string) =>
     retryable: true,
   });
 
+const store = createAdmissionRedis();
+const busy = () =>
+  notAvailable("ORSR is busy. Retry the register lookup later.");
+
 type ReserveRequestOptions = {
   testEnvironment?: boolean;
   local?: boolean;
   now?: () => number;
-  connect?: typeof deployedPublisherGateClient;
+  reserveLocal?: ReturnType<typeof createLocalOrsrRequestBudget>;
+  connect?: AdmissionRedisReady;
 };
 
 export const reserveOrsrRequest = async ({
   testEnvironment = isLocalTestRun(),
   local = isLocalDevOpen(),
   now = () => performance.now(),
-  connect = deployedPublisherGateClient,
-}: ReserveRequestOptions = {}): Promise<void> => {
+  reserveLocal = localBudget,
+  connect = store.ready,
+}: ReserveRequestOptions = {}): Promise<Result<void, HandlerError>> => {
   if (testEnvironment && local) {
-    return;
+    return Result.ok();
   }
   if (local) {
-    if (!reserveLocal(now())) {
-      throw notAvailable("ORSR is busy. Retry the register lookup later.");
-    }
-    return;
+    return reserveLocal(now()) ? Result.ok() : Result.err(busy());
   }
+  const unavailable = () =>
+    notAvailable("ORSR availability could not be verified.");
   const reserved = await Result.tryPromise({
     try: async () =>
       await withTimeout(
         async () => {
-          const client = await connect();
-          return await client.send("EVAL", [
+          const client = await resolveAdmissionRedisClient(connect);
+          if (client.isErr()) {
+            return Result.err(client.error);
+          }
+          return await sendAdmissionRedisCommand(client.value, [
             RESERVE,
             "1",
             quotaKey,
@@ -99,12 +115,13 @@ export const reserveOrsrRequest = async ({
         },
         { label: "ORSR lookup budget", timeoutMs: STORE_TIMEOUT_MS },
       ),
-    catch: () => notAvailable("ORSR availability could not be verified."),
+    catch: unavailable,
   });
   if (reserved.isErr()) {
-    throw reserved.error;
+    return Result.err(reserved.error);
   }
-  if (reserved.value !== 1) {
-    throw notAvailable("ORSR is busy. Retry the register lookup later.");
+  if (reserved.value.isErr()) {
+    return Result.err(unavailable());
   }
+  return reserved.value.value === 1 ? Result.ok() : Result.err(busy());
 };

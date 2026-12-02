@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -584,9 +585,7 @@ describe("lookupFullRecordByIco", () => {
           observer: "unobserved",
           beforeRequest: async () => {
             admits += 1;
-            if (admits > 2) {
-              throw denied;
-            }
+            return admits > 2 ? Result.err(denied) : Result.ok();
           },
         }),
       ),
