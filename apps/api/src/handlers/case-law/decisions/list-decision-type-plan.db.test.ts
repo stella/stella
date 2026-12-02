@@ -1,4 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -111,7 +112,7 @@ const typeIndexRanges = (lines: readonly string[]) =>
     const key =
       /lower\(\(decision_type\)::text\) = '([^']+)'::text/u.exec(
         lines[at + 1] ?? "",
-      )?.[1] ?? null;
+      )?.[1] ?? panic("Decision type index scan has no folded key condition");
     const above = ancestorNodes(lines, at);
     const legLimit = above.indexOf("Limit");
     return [
