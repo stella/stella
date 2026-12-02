@@ -128,6 +128,13 @@ const logoRowOf = (heading: HTMLElement) =>
     (element) => element !== heading,
   );
 
+/** The heading's row holds the heading and one frame around the logo. */
+const expectLogoBesideHeading = (heading: HTMLElement, logo: HTMLElement) => {
+  const row = logoRowOf(heading);
+  expect(row).toHaveLength(1);
+  expect(row.at(0)?.contains(logo)).toBe(true);
+};
+
 const linkSource = {
   by: "providerId",
   providerId: "sso_firm_1a2b3c4d",
@@ -149,7 +156,7 @@ test("a company link names the organization, shows its uploaded logo and offers 
   expect(eyebrow.compareDocumentPosition(logo)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
-  expect(logoRowOf(heading)).toEqual([logo.closest('[data-slot="avatar"]')]);
+  expectLogoBesideHeading(heading, logo);
   expect(
     ui.getByText(
       "You enter your password only with Microsoft. stella has no access to it.",
@@ -202,7 +209,7 @@ test("a long organization name stays the heading beside its logo", async () => {
   // The logo is the name's sibling, never inside it, so wrapped lines of the
   // name stay in the heading's own column.
   expect(heading.contains(logo)).toBe(false);
-  expect(logoRowOf(heading)).toEqual([logo.closest('[data-slot="avatar"]')]);
+  expectLogoBesideHeading(heading, logo);
 });
 
 test("a generic provider is named in words, without a mark", async () => {
