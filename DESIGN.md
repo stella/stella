@@ -436,6 +436,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `RunStateMark` `size`: `badge`, `row`
 - `RunStateMark` `state`: `needs-you`, `working`
 - `ScrollArea` `axis`: `both`, `vertical`
+- `SearchFieldFace`, `TabsFace`, `TabsList` `size`: `default`, `sm`
 - `SelectTrigger` `align`: `center`, `start`
 - `SettingsPanel` `inset`: `flush`, `padded`
 - `SettingsRow` `depth`: `nested`, `top`
