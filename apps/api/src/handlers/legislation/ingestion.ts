@@ -522,6 +522,7 @@ const lockExpressionIdentity = async (
 };
 
 const STORED_VERSION_COLUMNS = {
+  country: legislationDocuments.country,
   id: legislationDocuments.id,
   sourceHash: legislationDocuments.sourceHash,
   slug: legislationDocuments.slug,
@@ -539,6 +540,7 @@ const STORED_VERSION_COLUMNS = {
 };
 
 type StoredVersion = {
+  country: string;
   slug: string | null;
   id: SafeId<"legislationDocument">;
   sourceHash: string | null;
@@ -692,7 +694,10 @@ const commitLegislationVersion = async ({
     const [address] = await resolveLegislationAddressesTx(tx, [
       {
         ...input,
-        existingSlug: row?.slug ?? null,
+        existingAddress:
+          row !== undefined && row.slug !== null
+            ? { country: row.country, slug: row.slug }
+            : null,
       },
     ]);
     if (address === undefined) {

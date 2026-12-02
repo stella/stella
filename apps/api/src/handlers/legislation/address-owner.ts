@@ -23,15 +23,20 @@ type Work = {
 type AddressRequest = Work & {
   country: string;
   title: string;
-  existingSlug: string | null;
+  existingAddress: { country: string; slug: string } | null;
 };
 const workKey = (work: Work) =>
   JSON.stringify([work.sourceId, work.eli, work.language]);
-const workWhere = (work: Work) =>
+// Locks and digests retain the three-column Work identity; address assignment
+// and inheritance also distinguish the requested country.
+const allocationKey = (work: Work & { country: string }) =>
+  JSON.stringify([work.sourceId, work.eli, work.language, work.country]);
+const workWhere = (work: Work & { country: string }) =>
   and(
     eq(legislationDocuments.sourceId, work.sourceId),
     eq(legislationDocuments.eli, work.eli),
     eq(legislationDocuments.language, work.language),
+    eq(legislationDocuments.country, work.country),
   );
 
 type AddressOutcome =
@@ -125,11 +130,8 @@ export const resolveLegislationAddressesTx = async (
   // historical titles in one page. Pick the same candidate in either row order.
   const workRequests = new Map<string, AddressRequest>();
   for (const request of requests) {
-    const key = workKey(request);
+    const key = allocationKey(request);
     const prior = workRequests.get(key);
-    if (prior !== undefined && prior.country !== request.country) {
-      return panic("A legislation Work must have one country");
-    }
     if (
       prior === undefined ||
       compareCodeUnit(request.title, prior.title) < 0
@@ -138,7 +140,7 @@ export const resolveLegislationAddressesTx = async (
     }
   }
   const works = [...workRequests.values()].toSorted((a, b) =>
-    compareCodeUnit(workKey(a), workKey(b)),
+    compareCodeUnit(allocationKey(a), allocationKey(b)),
   );
   if (works.length === 0) {
     return [];
@@ -154,11 +156,13 @@ export const resolveLegislationAddressesTx = async (
         legislationDocuments.sourceId,
         legislationDocuments.eli,
         legislationDocuments.language,
+        legislationDocuments.country,
       ],
       {
         sourceId: legislationDocuments.sourceId,
         eli: legislationDocuments.eli,
         language: legislationDocuments.language,
+        country: legislationDocuments.country,
         slug: legislationDocuments.slug,
       },
     )
@@ -170,17 +174,20 @@ export const resolveLegislationAddressesTx = async (
       legislationDocuments.sourceId,
       legislationDocuments.eli,
       legislationDocuments.language,
+      legislationDocuments.country,
       desc(sql`${legislationDocuments.windowDisposition} <> 'withdrawn'`),
       desc(versionSortKey(legislationDocuments.versionValidFrom)),
       desc(legislationDocuments.id),
     )
     .limit(works.length);
-  const storedByWork = new Map(storedRows.map((row) => [workKey(row), row]));
+  const storedAddresses = new Map(
+    storedRows.map((row) => [allocationKey(row), row]),
+  );
   const inherited = new Map(
     works.map((work) => {
-      const stored = storedByWork.get(workKey(work));
+      const stored = storedAddresses.get(allocationKey(work));
       return [
-        workKey(work),
+        allocationKey(work),
         {
           slug:
             stored?.slug ??
@@ -191,14 +198,19 @@ export const resolveLegislationAddressesTx = async (
     }),
   );
   const plans: AddressPlan[] = requests.map((request) => {
-    const owner = inherited.get(workKey(request));
+    const owner = inherited.get(allocationKey(request));
     if (owner === undefined) {
       return panic("Legislation address Work was not locked");
     }
+    const existingAddress =
+      request.existingAddress?.country === request.country
+        ? request.existingAddress
+        : null;
     return {
       ...request,
-      base: request.existingSlug ?? owner.slug,
-      established: request.existingSlug !== null || owner.stored,
+      existingAddress,
+      base: existingAddress?.slug ?? owner.slug,
+      established: existingAddress !== null || owner.stored,
     };
   });
   const addressKey = (address: { country: string; slug: string }) =>
@@ -258,12 +270,12 @@ export const resolveLegislationAddressesTx = async (
   }
   const newAssignments = new Map<string, AddressAssignment>();
   for (const plan of plans.toSorted((a, b) =>
-    compareCodeUnit(workKey(a), workKey(b)),
+    compareCodeUnit(allocationKey(a), allocationKey(b)),
   )) {
     if (
       plan.established ||
       plan.base === null ||
-      newAssignments.has(workKey(plan))
+      newAssignments.has(allocationKey(plan))
     ) {
       continue;
     }
@@ -271,7 +283,7 @@ export const resolveLegislationAddressesTx = async (
     const occupied = (owners.get(key)?.size ?? 0) > 0;
     const discriminate = occupied || RESERVED_ADDRESS.test(plan.base);
     const slug = discriminate ? discriminatedSlug(plan.base, plan) : plan.base;
-    newAssignments.set(workKey(plan), {
+    newAssignments.set(allocationKey(plan), {
       slug,
       outcome: discriminate ? "discriminated" : "minted",
     });
@@ -283,7 +295,7 @@ export const resolveLegislationAddressesTx = async (
     }
     if (!plan.established) {
       return (
-        newAssignments.get(workKey(plan)) ??
+        newAssignments.get(allocationKey(plan)) ??
         panic("Legislation address assignment is missing")
       );
     }
@@ -291,7 +303,7 @@ export const resolveLegislationAddressesTx = async (
       ...(owners.get(addressKey({ country: plan.country, slug: plan.base })) ??
         []),
     ].some((key) => key !== workKey(plan));
-    if (plan.existingSlug !== null) {
+    if (plan.existingAddress !== null) {
       return {
         slug: plan.base,
         outcome: shared ? "retained-legacy-shared" : "retained",

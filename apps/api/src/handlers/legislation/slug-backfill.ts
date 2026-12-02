@@ -82,7 +82,7 @@ const writePage = async (
       tx,
       rows.map((row) => ({
         ...row,
-        existingSlug: null,
+        existingAddress: null,
       })),
     );
     const assignments: SlugAssignment[] = [];

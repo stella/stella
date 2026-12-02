@@ -119,7 +119,7 @@ describe.skipIf(!enabled)("legislation address transactions", () => {
                 eli: workEli,
                 language: "cs",
                 title,
-                existingSlug: null,
+                existingAddress: null,
               },
             ]);
             const slug = address?.slug;

@@ -510,6 +510,146 @@ describe("legislation writer identity", () => {
     });
   });
 
+  test.each(["refresh", "new-expression"] as const)(
+    "a country %s allocates a new address without claiming another country's retained pair",
+    async (kind) => {
+      const act = kind === "refresh" ? "2040/532" : "2040/533";
+      const input = version({
+        act,
+        validFrom: "2024-01-01",
+        title: "Established",
+      });
+      const original = await store(input);
+      const foreign = await store({
+        ...input,
+        country: "SVK",
+        eli: `https://example.test/other/${input.eli}`,
+        expression: { publisherId: `${NAMESPACE}:country-owner-${kind}` },
+      });
+      const base = `${kind === "refresh" ? "532" : "533"}-2040-sb-established`;
+      const target =
+        kind === "refresh"
+          ? input
+          : version({ act, validFrom: "2025-01-01", title: "Established" });
+      const changed = await store({
+        ...target,
+        country: "SVK",
+        rawHash: `country-${kind}`,
+      });
+      const slug = `${base}-work-${sha256Hex(JSON.stringify([SOURCE_ID, input.eli, input.language]))}`;
+      expect(await readAddress({ country: "SVK", slug: base })).toMatchObject({
+        id: foreign.id,
+      });
+      expect(await readAddress({ country: "SVK", slug })).toMatchObject({
+        id: changed.id,
+      });
+      if (kind === "new-expression") {
+        expect(
+          await readAddress({ country: "CZE", slug: base, asOf: "2024-06-01" }),
+        ).toMatchObject({ id: original.id });
+      }
+      const [inherited] = await scopedDb(
+        async (tx) =>
+          await resolveLegislationAddressesTx(tx, [
+            {
+              ...input,
+              country: "SVK",
+              title: "Later title",
+              existingAddress: null,
+            },
+          ]),
+      );
+      expect(inherited).toEqual({ slug, outcome: "inherited" });
+    },
+  );
+
+  test("inheritance selects the requested country's address even when another country has a newer expression", async () => {
+    const input = version({
+      act: "2040/534",
+      validFrom: "2024-01-01",
+      title: "Earlier title",
+    });
+    const first = await store(input);
+    await store({
+      ...version({
+        act: "2040/534",
+        validFrom: "2025-01-01",
+        title: "Other country",
+      }),
+      country: "SVK",
+    });
+    const [address] = await scopedDb(
+      async (tx) =>
+        await resolveLegislationAddressesTx(tx, [
+          { ...input, title: "Later title", existingAddress: null },
+        ]),
+    );
+    expect(address).toEqual({
+      slug: "534-2040-sb-earlier-title",
+      outcome: "inherited",
+    });
+    expect(
+      await readAddress({
+        slug: "534-2040-sb-earlier-title",
+        asOf: "2024-06-01",
+      }),
+    ).toMatchObject({ id: first.id });
+  });
+
+  test("one backfill page allocates and inherits separate country pairs of the same Work", async () => {
+    const input = version({
+      act: "2040/535",
+      validFrom: "2024-01-01",
+      title: "Czech title",
+    });
+    await store(input);
+    const slovak = {
+      ...version({
+        act: "2040/535",
+        validFrom: "2025-01-01",
+        title: "Slovak title",
+      }),
+      country: "SVK",
+    };
+    await store(slovak);
+    await db
+      .update(legislationDocuments)
+      .set({ slug: null })
+      .where(eq(legislationDocuments.eli, input.eli));
+    await backfillStatuteSlugsPage({ db: scopedDb, after: null, size: 500 });
+    const rows = await db
+      .select({
+        country: legislationDocuments.country,
+        slug: legislationDocuments.slug,
+      })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.eli, input.eli))
+      .orderBy(asc(legislationDocuments.country));
+    expect(rows).toEqual([
+      { country: "CZE", slug: "535-2040-sb-czech-title" },
+      { country: "SVK", slug: "535-2040-sb-slovak-title" },
+    ]);
+    const requests = [input, slovak].map((item) => ({
+      ...item,
+      title: "Changed title",
+      existingAddress: null,
+    }));
+    for (const ordered of [requests, requests.toReversed()]) {
+      const addresses = await scopedDb(
+        async (tx) => await resolveLegislationAddressesTx(tx, ordered),
+      );
+      expect(addresses).toEqual(
+        ordered.map((item) => ({
+          slug:
+            item.country === "CZE"
+              ? "535-2040-sb-czech-title"
+              : "535-2040-sb-slovak-title",
+          outcome: "inherited",
+        })),
+      );
+    }
+  });
+
   test("a new expression inherits an established legacy-shared Work address without changing its reader incumbent", async () => {
     const first = await store(
       version({
@@ -532,7 +672,7 @@ describe("legislation writer identity", () => {
     const [assignment] = await scopedDb(
       async (tx) =>
         await resolveLegislationAddressesTx(tx, [
-          { ...otherInput, existingSlug: null },
+          { ...otherInput, existingAddress: null },
         ]),
     );
     expect(assignment).toEqual({ slug, outcome: "inherited-legacy-shared" });
@@ -620,7 +760,7 @@ describe("legislation writer identity", () => {
         async (tx) =>
           await resolveLegislationAddressesTx(
             tx,
-            inputs.map((item) => ({ ...item, existingSlug: null })),
+            inputs.map((item) => ({ ...item, existingAddress: null })),
           ),
       );
       const byEli = new Map(
@@ -646,7 +786,7 @@ describe("legislation writer identity", () => {
         async (tx) =>
           await resolveLegislationAddressesTx(
             tx,
-            inputs.map((item) => ({ ...item, existingSlug: null })),
+            inputs.map((item) => ({ ...item, existingAddress: null })),
           ),
       );
       expect(addresses.map((item) => item.slug)).toEqual([
