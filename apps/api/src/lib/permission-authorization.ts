@@ -183,6 +183,9 @@ export const hasManagementPermission = (
   isOrganizationManagementRole(authority[AUTHORITY]().role) &&
   hasMemberPermission(authority, permissions);
 
+export const isManagementRole = (role: string): role is "owner" | "admin" =>
+  isOrganizationManagementRole(role);
+
 type MemberRoleContext = {
   memberRole: unknown;
 };
