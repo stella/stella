@@ -396,17 +396,25 @@ describe("EU quarantine resume journal", () => {
 
   test.each([
     "ordinary record",
+    "interior junk",
     "missing evidence",
     "wrong hash",
     "two tears",
   ] as const)(
-    "refuses an interior torn frame followed by %s before creating results",
+    "refuses damage with %s in quarantine recovery and resume",
     async (following) => {
       await withJournals(
         async ({ priorPath, priorText, apply, resultsPath }) => {
           const { torn, evidence } = tornFixture(priorText);
-          await Bun.write(priorPath, torn);
-          const parsed = readJournalRecords(torn);
+          const prefix =
+            following === "interior junk"
+              ? Buffer.concat([
+                  torn.subarray(0, evidence.offset),
+                  Buffer.from("interior junk"),
+                ])
+              : torn;
+          await Bun.write(priorPath, prefix);
+          const parsed = readJournalRecords(prefix);
           const file = await openJournalForRecovery(priorPath);
           try {
             if (following === "two tears") {
@@ -436,6 +444,25 @@ describe("EU quarantine resume journal", () => {
           } finally {
             await file.close();
           }
+          const beforeRecovery = await Bun.file(priorPath).bytes();
+          expect(
+            await rejectionOf(
+              recoverJournal({
+                path: priorPath,
+                maxVariants: 1,
+                signal: new AbortController().signal,
+                readHeld: async () => {
+                  throw new Error(
+                    "Unrecoverable journals must be refused before reading held rows",
+                  );
+                },
+              }),
+            ),
+          ).toMatchObject({
+            reason: "resume-journal-damaged",
+            message: expect.stringContaining("It cannot be made resumable."),
+          });
+          expect(await Bun.file(priorPath).bytes()).toEqual(beforeRecovery);
           expect(await rejectionOf(apply())).toMatchObject({
             reason: "resume-journal-damaged",
             message: expect.stringContaining("Start a new plan and journal."),

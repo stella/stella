@@ -340,13 +340,12 @@ const readQuarantineResume = async (path: string) => {
   }
 };
 
-/** Validate continuity with an admitted run of this plan. */
-export const validateQuarantineResume = async (
-  path: string,
-  scope: { celex: string; planDigest: string },
-): Promise<void> => {
-  const { records, damage, tornTailLine, tornSegments } =
-    await readQuarantineResume(path);
+const assertQuarantineJournalDamage = ({
+  records,
+  damage,
+  tornTailLine,
+  tornSegments,
+}: ReturnType<typeof readJournalRecords>) => {
   const recordsByLine = new Map(
     records.map(({ line, record }) => [line, record]),
   );
@@ -381,9 +380,19 @@ export const validateQuarantineResume = async (
   if (invalid !== undefined) {
     throw new MaintenanceJournalError({
       reason: "resume-journal-damaged",
-      message: `Quarantine resume journal has ${invalid.type} at line ${invalid.line}. Start a new plan and journal.`,
+      message: `Quarantine journal has ${invalid.type} at line ${invalid.line}. It cannot be made resumable. Start a new plan and journal.`,
     });
   }
+};
+
+/** Validate continuity with an admitted run of this plan. */
+export const validateQuarantineResume = async (
+  path: string,
+  scope: { celex: string; planDigest: string },
+): Promise<void> => {
+  const parsed = await readQuarantineResume(path);
+  assertQuarantineJournalDamage(parsed);
+  const { records } = parsed;
   const header = v.safeParse(quarantineResumeScope, records[0]?.record);
   if (
     !header.success ||
@@ -406,6 +415,27 @@ export const validateQuarantineResume = async (
   }
 };
 
+const readRecoveryScope = (parsed: ReturnType<typeof readJournalRecords>) => {
+  const first = parsed.records.at(0);
+  if (
+    first?.sequence === 1 &&
+    (first.record.type === "plan-scope" ||
+      first.record.type === "quarantine-plan-scope")
+  ) {
+    throw new MaintenanceJournalError({
+      message: "Expected a maintenance apply results journal",
+    });
+  }
+  const header = v.safeParse(
+    applyScope,
+    first?.sequence === 1 && first.linked ? first.record : undefined,
+  );
+  if (header.success && header.output.type === "quarantine-apply-scope") {
+    assertQuarantineJournalDamage(parsed);
+  }
+  return header;
+};
+
 export const recoverJournal = async ({
   path,
   maxVariants,
@@ -425,22 +455,9 @@ export const recoverJournal = async ({
         message: "Expected a bounded maintenance results file",
       });
     }
-    const { records, damage, tail, tornTailLine, tornSegments } =
-      readJournalRecords(await file.readFile());
-    const first = records.at(0);
-    if (
-      first?.sequence === 1 &&
-      (first.record.type === "plan-scope" ||
-        first.record.type === "quarantine-plan-scope")
-    ) {
-      throw new MaintenanceJournalError({
-        message: "Expected a maintenance apply results journal",
-      });
-    }
-    const header = v.safeParse(
-      applyScope,
-      first?.sequence === 1 && first.linked ? first.record : undefined,
-    );
+    const parsed = readJournalRecords(await file.readFile());
+    const { records, damage, tail, tornTailLine, tornSegments } = parsed;
+    const header = readRecoveryScope(parsed);
     const intents: v.InferOutput<typeof attemptRecord>[] = [];
     const pending = new Map<string, v.InferOutput<typeof attemptRecord>>();
     const settlements = new Map<
