@@ -25,9 +25,10 @@ import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps"
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { readChatStepRefTargets } from "@stll/api-contract/chat-step-ledger";
-import type {
-  ChatThreadAuthorship,
-  ChatThreadPerson,
+import {
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatThreadAuthorship,
+  type ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
 import {
   groupProcessParts,
@@ -237,7 +238,10 @@ import {
   queueMoveTarget,
 } from "@/features/chat/chat-queue.logic";
 import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
-import type { ChatActivitySession } from "@/features/chat/chat-runtime";
+import {
+  type ChatActivitySession,
+  hasChatErrorCode,
+} from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
@@ -246,6 +250,7 @@ import {
   ChatAnswerAttribution,
   ChatMessageSender,
 } from "@/features/chat/thread-shares/chat-message-author";
+import { ContinueInOwnChatButton } from "@/features/chat/thread-shares/continue-in-own-chat-button";
 import { messageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
 import {
   answerPromptsAreViewers,
@@ -1568,6 +1573,26 @@ const OpenDesktopAndResendButton = ({
   );
 };
 
+/**
+ * A co-worker's send refused because it would bring in matters someone in
+ * the chat cannot open: beside the sentence that names them and says to ask
+ * the owner, the one way out they can take themselves.
+ */
+const ScopeLockedWayOut = ({
+  error,
+  threadRef,
+}: {
+  error: Error;
+  threadRef: ChatThreadRef | undefined;
+}) =>
+  threadRef !== undefined &&
+  hasChatErrorCode(error, CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked) ? (
+    <ContinueInOwnChatButton
+      threadRef={threadRef}
+      variant="destructive-outline"
+    />
+  ) : null;
+
 export const ChatErrorMessage = ({
   error,
   isGenerating,
@@ -1709,6 +1734,7 @@ export const ChatErrorMessage = ({
               onResend={onResend}
             />
           )}
+          <ScopeLockedWayOut error={error} threadRef={threadRef} />
           {onResend && canRetryChatRequest(error) && (
             <Button
               disabled={isGenerating}

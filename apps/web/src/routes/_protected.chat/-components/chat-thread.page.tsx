@@ -100,11 +100,13 @@ import {
 } from "@/features/chat/thread-shares/chat-thread-reader";
 import { ChatThreadShareButton } from "@/features/chat/thread-shares/chat-thread-share-button";
 import { withOlderAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
+import { scopeLockedWayOut } from "@/features/chat/thread-shares/thread-cowork.logic";
 import {
   type ChatThreadSeat,
   sharedChatEnded,
 } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useChatThreadSeat } from "@/features/chat/thread-shares/use-chat-thread-seat";
+import { useContinueInOwnChat } from "@/features/chat/thread-shares/use-continue-in-own-chat";
 import {
   useMakeSkillFromChat,
   useSaveDraftedSkill,
@@ -277,6 +279,7 @@ export const ChatThreadPage = ({
     seat,
     sendsAs,
   } = useChatThreadSeat({ access: data.access, authorship: data.authorship });
+  const continueInOwnChat = useContinueInOwnChat(threadRef);
   const selectedContextMatterIds = resolveChatContextMatterIds(
     threadRef,
     contextMatterIds ?? data.contextMatterIds,
@@ -391,6 +394,11 @@ export const ChatThreadPage = ({
     turnAwaitsMember,
   } = useChatSession({
     exceptionScope: { type: "handler", handlerId: "chat-session.thread-page" },
+    sendRefusalAction: scopeLockedWayOut({
+      seat,
+      label: t("chat.share.continueInOwnChat"),
+      continueInOwnChat: continueInOwnChat.mutate,
+    }),
     chat,
     timingSurface: "chat-thread",
     conversationId: threadRef.threadId,
@@ -1047,7 +1055,10 @@ export const ChatThreadPage = ({
                       controller={controller}
                       guideAnchorsEnabled
                       isGenerating={isGenerating}
-                      mcpOrganizationId={activeOrganizationId}
+                      // Connectors act with their member's own connections and
+                      // skills with the thread's stored one, so both menus,
+                      // and the "/" menu with them, are the owner's.
+                      mcpOrganizationId={ownerOnly(activeOrganizationId)}
                       models={composerModels.models}
                       reservedCommands={{
                         hasPersistedThread: messages.length > 0,
@@ -1062,7 +1073,7 @@ export const ChatThreadPage = ({
                           enabled: data.webSearchEnabled,
                         },
                       }}
-                      skillsOrganizationId={activeOrganizationId}
+                      skillsOrganizationId={ownerOnly(activeOrganizationId)}
                       onNewThread={messages.length > 0 ? startNewThread : null}
                       dock={
                         <ChatComposerDock

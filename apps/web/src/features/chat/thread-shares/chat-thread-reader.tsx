@@ -26,13 +26,13 @@ import { cn } from "@stll/ui/utils";
 
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { ChatThreadPersonAvatar } from "@/features/chat/thread-shares/chat-thread-person";
+import { ContinueInOwnChatButton } from "@/features/chat/thread-shares/continue-in-own-chat-button";
 import {
   canLeaveThread,
   type ChatThreadReaderAccess,
   threadPersonName,
 } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useLeaveChatThread } from "@/features/chat/thread-shares/thread-shares-queries";
-import { useContinueInOwnChat } from "@/features/chat/thread-shares/use-continue-in-own-chat";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
@@ -103,7 +103,6 @@ export const ChatThreadReaderFooter = ({
 }) => {
   const t = useTranslations();
   const name = threadPersonName(owner);
-  const continueInOwnChat = useContinueInOwnChat(threadRef);
   return (
     <div
       className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 px-3 py-2.5"
@@ -114,16 +113,7 @@ export const ChatThreadReaderFooter = ({
           ? t("chat.share.readerFooterFormerOwner")
           : t("chat.share.readerFooter", { name })}
       </p>
-      <Button
-        loading={continueInOwnChat.isPending}
-        onClick={() => {
-          continueInOwnChat.mutate();
-        }}
-        size="sm"
-        variant="outline"
-      >
-        {t("chat.share.continueInOwnChat")}
-      </Button>
+      <ContinueInOwnChatButton threadRef={threadRef} />
     </div>
   );
 };

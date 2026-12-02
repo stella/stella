@@ -37,6 +37,9 @@ const { QueryClient, QueryClientProvider } =
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
+const { CHAT_THREAD_SHARE_REFUSAL_CODE } =
+  await import("@stll/api-contract/chat-thread-shares");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -186,6 +189,8 @@ type ServeOptions = {
   threadGone?: () => boolean;
   /** Who queued each message waiting in the chat, in queue order. */
   queuedBy?: readonly string[];
+  /** The refusal every send answers with, as the API sends it. */
+  refuseSend?: Record<string, unknown> & { status: number };
 };
 
 /** Each fork the page asked for, by its body. */
@@ -200,6 +205,7 @@ const serveSavedBuilder = ({
   installed = [],
   threadGone = () => false,
   queuedBy = [],
+  refuseSend,
 }: ServeOptions = {}) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -239,6 +245,10 @@ const serveSavedBuilder = ({
       if (pathname.endsWith("/chat") && request.method === "POST") {
         const body: unknown = await request.json();
         sends.push(body);
+        if (refuseSend !== undefined) {
+          const { status, ...refusal } = refuseSend;
+          return Response.json(refusal, { status });
+        }
         if (
           typeof body !== "object" ||
           body === null ||
@@ -464,6 +474,8 @@ const openThreadPage = async (
               <AIAvailabilityProvider>
                 <router.RouterProvider router={appRouter} />
               </AIAvailabilityProvider>
+              {/* Where a refused send says why, with its way out. */}
+              <ToastProvider />
             </AuthenticatedUserProvider>
           </FormattingProvider>
         </IntlProvider>
@@ -862,6 +874,81 @@ test("a co-worker sends as themselves and acts only on their own queued message"
     ui.queryAllByRole("button", { name: messages.chat.sendQueuedMessageNow })
       .length,
   ).toBe(1);
+  expect(unexpected).toEqual([]);
+});
+
+/** The labels the composer's (+) menu offers, once opened. */
+const plusMenuLabels = async (ui: ReturnType<typeof testing.render>) => {
+  const trigger = ui.getByRole("button", {
+    name: messages.chat.composerMenu.open,
+  });
+  // The menu opens on a mouse press, as a pointer opens it.
+  await testing.act(async () => {
+    testing.fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0 });
+    testing.fireEvent.mouseDown(trigger, { button: 0 });
+    testing.fireEvent.click(trigger);
+  });
+  // The popup renders outside the page's container.
+  await testing.screen.findByRole("menu");
+  return testing.screen
+    .getAllByRole("menuitem")
+    .map((item) => item.textContent);
+};
+
+test("the thread's skill, model and connectors stay its owner's to choose", async () => {
+  // The API runs a co-worker's message on the thread's stored skill and
+  // model, so their composer offers neither, nor the connector menu.
+  serveSavedBuilder({ thread: coworkThread() });
+  const coworker = await openThreadPage(createClient());
+  await coworker.findByText(ANSWER);
+  const offered = await plusMenuLabels(coworker);
+  for (const ownerOnly of [
+    messages.chat.landing.skills,
+    messages.chat.composerMenu.models,
+    messages.chat.composerMenu.mcpServers,
+  ]) {
+    expect(offered.some((label) => label.includes(ownerOnly))).toBe(false);
+  }
+  expect(
+    offered.some((label) => label.includes(messages.chat.composerMenu.context)),
+  ).toBe(true);
+  expect(unexpected).toEqual([]);
+});
+
+test("a co-worker whose message would bring in a locked matter can continue in their own chat", async () => {
+  serveSavedBuilder({
+    thread: coworkThread(),
+    refuseSend: {
+      status: 409,
+      code: CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked,
+      message: "Someone in this chat cannot open a matter this message needs.",
+      matters: [
+        { id: "00000000-0000-7000-8000-00000000d0a9", name: "Harbour lease" },
+      ],
+    },
+  });
+  draftPrompt("Compare it with the harbour lease");
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(ANSWER);
+  await send(ui, 1);
+
+  // The notice names the matter and says to ask the owner; its action is
+  // the same copy a viewer makes.
+  await testing.screen.findByText(
+    messages.errors.apiCodes.chatShareScopeLockedMatters.replace(
+      "{matters}",
+      () => "Harbour lease",
+    ),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: messages.chat.share.continueInOwnChat,
+      }),
+    );
+  });
+  await testing.waitFor(() => expect(forks).toHaveLength(1));
+  await testing.act(async () => stellaToast.dismiss());
   expect(unexpected).toEqual([]);
 });
 

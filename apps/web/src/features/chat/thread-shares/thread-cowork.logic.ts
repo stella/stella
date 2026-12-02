@@ -1,8 +1,10 @@
-import type {
-  ChatThreadAuthorship,
-  ChatThreadPerson,
+import {
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatThreadAuthorship,
+  type ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
 
+import type { ChatSendRefusalAction } from "@/features/chat/hooks/use-chat-session";
 import type { ChatThreadSeat } from "@/features/chat/thread-shares/thread-share-reader.logic";
 
 /** What the signed-in member may do with one message waiting in the queue. */
@@ -84,3 +86,24 @@ export const queueSenderOf = (
         image: member.user.image ?? null,
       };
 };
+
+/**
+ * A co-worker's way out of a send the shared scope lock refused: the same
+ * "Continue in my own chat" a viewer has. The notice itself says to ask the
+ * owner; nobody else's send offers it.
+ */
+export const scopeLockedWayOut = ({
+  seat,
+  label,
+  continueInOwnChat,
+}: {
+  seat: ChatThreadSeat;
+  label: string;
+  continueInOwnChat: () => void;
+}): ChatSendRefusalAction | undefined =>
+  seat.type === "cowork"
+    ? (refusal) =>
+        refusal.code === CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked
+          ? { label, onClick: continueInOwnChat }
+          : undefined
+    : undefined;
