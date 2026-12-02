@@ -575,11 +575,32 @@ const prefixRange =
 const RELATIVE_CLAUSE_PROSE =
   /^(?:which|ktorej|ktorom|ktorých|které|kterém|kterých|níž|němž|której|którym|których|lequel|laquelle|lesquels|lesquelles|cui|quale|quali|der|dem|denen|deren|amely(?:ben|nek|et|ekben|eknek)?)[\t\p{Zs}]{1,16}\p{L}/iu;
 
+const hasPrecedingValue = (leading: string): boolean => {
+  const match = /(\S{1,64})[\t\p{Zs}]{1,16}$/u.exec(leading.slice(-96));
+  const token = match?.[1];
+  if (token === undefined || /^[,;:.!?]{1,16}$/u.test(token)) {
+    return false;
+  }
+  if (token.length === 64) {
+    return true;
+  }
+  const value = readValue(token);
+  if (
+    value !== null &&
+    (value.ordinal || /^\p{Lu}/u.test(token) || /[.)\],]$/u.test(token))
+  ) {
+    return true;
+  }
+  // Ordinary words and classified clause punctuation are not designators.
+  // Digits, explicit wrappers and opaque punctuation remain unread values.
+  return !/^\p{L}{1,63}[,;:.!?]{0,16}$/u.test(token);
+};
+
 // A value-free noun followed by a separator and an explicit relative clause
 // is prose outside the path. Printed values and unclassified punctuation do
 // not receive this exception.
-const missingValueClauseProse = (tail: string): boolean => {
-  if (unreadPrefixValue.test(tail)) {
+const missingValueClauseProse = (tail: string, leading: string): boolean => {
+  if (hasPrecedingValue(leading) || unreadPrefixValue.test(tail)) {
     return false;
   }
   const separated = pathSeparator(tail);
@@ -597,14 +618,16 @@ const missingValueClauseProse = (tail: string): boolean => {
 // Diagnostic lexing only: unknown values/ranges can veto a truncated suffix,
 // but are never converted to a designator or a binding. Unknown prose after a
 // completed term ends the previous reference (for example a national title).
-const unreadPathPrefixAt = (raw: string): boolean => {
+const unreadPathPrefixAt = (raw: string, leading: string): boolean => {
   let rest = raw.trimStart();
   let sawUnit = false;
+  let sawValue = false;
   let bareValue = false;
   for (let steps = 0; rest !== "" && steps < 64; steps++) {
     const term = readTerm(rest);
     if (term !== null) {
       sawUnit = true;
+      sawValue = true;
       rest = term.rest.trimStart();
       bareValue = false;
       continue;
@@ -615,8 +638,10 @@ const unreadPathPrefixAt = (raw: string): boolean => {
       const tail = unit.rest.trimStart();
       const unread = unreadPrefixValue.exec(tail);
       if (unread === null) {
-        return !missingValueClauseProse(tail);
+        const beforeUnit = leading + raw.slice(0, raw.length - rest.length);
+        return sawValue || !missingValueClauseProse(tail, beforeUnit);
       }
+      sawValue = true;
       rest = tail.slice(unread[0].length).trimStart();
       bareValue = false;
       continue;
@@ -641,6 +666,7 @@ const unreadPathPrefixAt = (raw: string): boolean => {
     }
     const value = unreadPrefixValue.exec(rest);
     if (value !== null && (bareValue || rest.startsWith("("))) {
+      sawValue = true;
       rest = rest.slice(value[0].length).trimStart();
       bareValue = false;
       continue;
@@ -686,17 +712,18 @@ export const hasUnreadInstrumentPathPrefix = (leading: string): boolean => {
   }
   const scope = leading.slice(boundary);
   const last = [...scope.matchAll(UNIT_START)].at(-1);
-  const unit = last === undefined ? null : readUnit(scope.slice(last.index));
+  const unitStart = last?.index ?? 0;
+  const unit = last === undefined ? null : readUnit(scope.slice(unitStart));
   if (
     unit !== null &&
     unadmittedContainer.has(unit.unit) &&
     pathPrefixConnectorEnd.test(scope) &&
-    !missingValueClauseProse(unit.rest)
+    !missingValueClauseProse(unit.rest, leading.slice(0, boundary + unitStart))
   ) {
     return true;
   }
   return instrumentPathStarts(scope).some((start) =>
-    unreadPathPrefixAt(scope.slice(start)),
+    unreadPathPrefixAt(scope.slice(start), leading.slice(0, boundary + start)),
   );
 };
 

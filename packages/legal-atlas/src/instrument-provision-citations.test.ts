@@ -862,7 +862,7 @@ describe("direct instrument identity and path evidence", () => {
   });
 
   test.each([
-    `V časti, v ktorej sa domáhali ochrany podľa čl. 46 ods. 1 Ústavy Slovenskej republiky a práva podľa čl. 6 ods. 1 ${SLOVAK}`,
+    `Súd konal v časti, v ktorej sa domáhali ochrany podľa čl. 46 ods. 1 Ústavy Slovenskej republiky a práva podľa čl. 6 ods. 1 ${SLOVAK}`,
     `In the part, in which the court discusses the claim under Article 6 paragraph 1 of the ${CONVENTION}`,
   ])(
     "an unvalued level noun in relative-clause prose is outside the path: %s",
@@ -887,6 +887,16 @@ describe("direct instrument identity and path evidence", () => {
     "part A of",
     "part A, additional caption of",
     "part [opaque] of",
+    "2 part, in which the court discusses",
+    "2. part, in which the court discusses",
+    "first part, in which the court discusses",
+    "II part, in which the court discusses",
+    "V part, in which the court discusses",
+    "a) part, in which the court discusses",
+    "(a) part, in which the court discusses",
+    "[a] part, in which the court discusses",
+    "/1/ part, in which the court discusses",
+    "part A paragraph, in which the court discusses",
   ])(
     "a missing or printed level value never gains a prose exception: %s",
     (prefix) => {
