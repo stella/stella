@@ -530,6 +530,7 @@ describe("Companies House full lookup", () => {
         );
       }
       const cooledKeys = new Set<string>();
+      let futureReservations = 0;
       sections.mockClear();
       sections.mockImplementation(async ({ headers, url }) => {
         const limited =
@@ -553,11 +554,18 @@ describe("Companies House full lookup", () => {
               if (!key) {
                 throw new Error("Missing publisher slot key");
               }
-              if (key.endsWith(":cooldown") && args.length === 4) {
-                cooledKeys.add(key);
-                return 300_000;
+              if (key.endsWith(":cooldown")) {
+                if (args.length === 4) {
+                  cooledKeys.add(key);
+                }
+                return cooledKeys.has(key) ? 300_000 : 0;
               }
-              return cooledKeys.has(args[3] ?? key) ? 300_000 : 0;
+              const cooling = cooledKeys.has(args[3] ?? key);
+              if (args[0]?.includes("if math.max(reserved, cooldown) > now")) {
+                return cooling ? 0 : 1;
+              }
+              futureReservations += 1;
+              return cooling ? 300_000 : 0;
             },
           }),
           sleep: async (durationMs) => {
@@ -581,7 +589,11 @@ describe("Companies House full lookup", () => {
           });
           expect(cooledKeys.size).toBe(1);
           sections.mockClear();
-          await limitedLookup();
+          expect((await limitedLookup())?.details).toMatchObject({
+            full: {
+              officers: { status: "unavailable", reason: "rate-limited" },
+            },
+          });
           expect(sections).not.toHaveBeenCalled();
 
           const other = await handler.lookup(companyNumber, {
@@ -597,6 +609,7 @@ describe("Companies House full lookup", () => {
             },
           });
           expect(sections).toHaveBeenCalledTimes(4);
+          expect(futureReservations).toBe(0);
         },
       );
     } finally {

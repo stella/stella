@@ -31,7 +31,7 @@ export class PublisherPacingStopped extends TaggedError(
 export type PublisherRequestSlot = ((signal?: AbortSignal) => Promise<void>) & {
   tryReserve: (signal?: AbortSignal) => Promise<boolean>;
   reserveImmediately: (signal?: AbortSignal) => Promise<void>;
-  readCooldown: () => Promise<number | null>;
+  readCooldown: (signal?: AbortSignal) => Promise<number | null>;
   defer: (durationMs: number, signal?: AbortSignal) => Promise<number>;
 };
 

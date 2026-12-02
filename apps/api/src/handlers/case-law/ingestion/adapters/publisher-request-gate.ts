@@ -406,12 +406,11 @@ export const createPublisherRequestSlot = (
     reserveImmediately: async (signal?: AbortSignal): Promise<void> => {
       await tryReserve({ signal, mode: "immediate" });
     },
-    readCooldown: async (): Promise<number | null> => {
-      const deadline = await commandWait([
-        READ_COOLDOWN_SCRIPT,
-        "1",
-        cooldownKey,
-      ]);
+    readCooldown: async (signal?: AbortSignal): Promise<number | null> => {
+      const deadline = await commandWait(
+        [READ_COOLDOWN_SCRIPT, "1", cooldownKey],
+        { signal },
+      );
       return deadline === 0 ? null : deadline;
     },
     defer: async (durationMs: number, signal?: AbortSignal) =>

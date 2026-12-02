@@ -156,6 +156,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import {
+  abortableSleep,
   createPublisherRequestSlot,
   publisherGateReserves,
 } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
@@ -816,6 +817,24 @@ const companiesHouseEnrichmentSlot = async (apiKey: string) => {
   );
 };
 
+const reserveCompaniesHouseSection = async (
+  slot: Awaited<ReturnType<typeof companiesHouseEnrichmentSlot>>,
+  signal: AbortSignal,
+): Promise<boolean> => {
+  // A lookup can expire before a booked future slot, especially during a
+  // provider cooldown. Claim only a slot that can be used immediately.
+  while (!(await slot.tryReserve(signal))) {
+    if ((await slot.readCooldown(signal)) !== null) {
+      return false;
+    }
+    await abortableSleep(
+      PUBLISHER_GATES["gb-companies-house"].intervalMs,
+      signal,
+    );
+  }
+  return true;
+};
+
 type CompaniesHouseSectionResult<T> = { sourceUrl: string } & (
   | { status: "ok"; items: T[] }
   | { status: "not-covered" | "not-registered" }
@@ -857,8 +876,8 @@ const readCompaniesHouseSection = async <T>({
     pageIndex += 1
   ) {
     const response = await Result.tryPromise(async () => {
-      if (slot) {
-        await slot(signal);
+      if (slot && !(await reserveCompaniesHouseSection(slot, signal))) {
+        return null;
       }
       signal.throwIfAborted();
       const request = buildCompaniesHouseSectionRequest({
@@ -879,7 +898,13 @@ const readCompaniesHouseSection = async <T>({
         timeoutMs: COMPANIES_HOUSE_SECTION_TIMEOUT_MS,
       });
     });
-    if (response.isErr() || response.value.isErr()) {
+    if (response.isErr()) {
+      return { status: "unavailable", sourceUrl, reason: "request-failed" };
+    }
+    if (response.value === null) {
+      return { status: "unavailable", sourceUrl, reason: "rate-limited" };
+    }
+    if (response.value.isErr()) {
       return { status: "unavailable", sourceUrl, reason: "request-failed" };
     }
     const { status, ok, body } = response.value.value;
