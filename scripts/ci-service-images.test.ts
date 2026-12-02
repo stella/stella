@@ -550,22 +550,41 @@ describe("CI mirror lookup", () => {
     expect(waits).toEqual([1]);
   });
 
-  test("reports the last registry line once every retry failed", async () => {
-    let calls = 0;
-    const lookup = await inspectMirror(
-      reference,
-      async () => {
-        calls += 1;
-        return { ok: false, detail: "resolving\nERROR: i/o timeout\n\n" };
+  test("falls back to the pinned source after the mirror repeatedly refuses access", async () => {
+    const pinned = mirrorImages.at(0);
+    if (!pinned) {
+      throw new TypeError("Image inventory is empty");
+    }
+    const detail = "ERROR: failed to authorize: 403 Forbidden";
+    const attempts: [string, number][] = [];
+    let clock = 0;
+    const resolved = await resolveImageReference({
+      reference: pinned.source,
+      enabled: true,
+      available: async (mirror) => {
+        const lookup = await inspectMirror(
+          mirror,
+          async (target, timeoutMs) => {
+            attempts.push([target, timeoutMs]);
+            return { ok: false, detail: `resolving\n${detail}\n\n` };
+          },
+          async (milliseconds) => {
+            clock += milliseconds;
+          },
+          { now: () => clock },
+        );
+        expect(lookup).toEqual({ state: "unreachable", detail });
+        expect(fallbackWarning(mirror, lookup)).toContain(detail);
+        return lookup.state === "available";
       },
-      async () => {},
-      { delays: [1, 2] },
-    );
-    expect(calls).toBe(3);
-    expect(lookup).toEqual({
-      state: "unreachable",
-      detail: "ERROR: i/o timeout",
     });
+    const mirror = mirrorImageReference(pinned);
+    expect(attempts).toEqual([
+      [mirror, 45_000],
+      [mirror, 43_000],
+      [mirror, 38_000],
+    ]);
+    expect(resolved).toBe(pinned.source);
   });
 
   test("treats a digest the mirror does not hold as absent without retrying", async () => {
@@ -1203,8 +1222,7 @@ describe("branch registry copies", () => {
     expect(copied).toBe(false);
   });
 
-  // timeout: fifteen runs of the publisher script, each in its own shell.
-  test("refuse a manifest whose content could escape the measurement", () => {
+  describe("refuses a manifest whose content could escape measurement", () => {
     const image = (layers: unknown, config?: unknown) => ({
       mediaType: OCI_IMAGE,
       config: config === undefined ? { size: 1 } : config,
@@ -1279,12 +1297,13 @@ describe("branch registry copies", () => {
       ],
       ["invalid limit", { maxBytes: "lots" }],
     ];
-    for (const [label, shape] of cases) {
+
+    test.each(cases)("%s", (label, shape) => {
       const { exitCode, copied } = runUnreviewedMirror(shape);
       expect(exitCode, label).not.toBe(0);
       expect(copied, label).toBe(false);
-    }
-  }, 30_000);
+    });
+  });
 });
 
 describe("registry copies and digest artifacts", () => {
@@ -1849,45 +1868,36 @@ esac
 });
 
 describe("lookups at run time", () => {
-  // timeout: a refused lookup is retried after 2 s and 5 s before falling back.
-  test("a lookup falls back to the pinned source when the mirror cannot serve an image", () => {
+  test("a lookup falls back to the pinned source when the mirror lacks the digest", () => {
     const pinned = mirrorImages.at(0);
     if (!pinned) {
       throw new TypeError("Image inventory is empty");
     }
-    const run = (answer: string) => {
-      const root = fixture({
-        "bin/docker": `#!/bin/bash\necho "ERROR: ${answer}" >&2\nexit 1\n`,
-      });
-      chmodSync(path.join(root, "bin/docker"), 0o755);
-      return Bun.spawnSync({
-        cmd: [
-          process.execPath,
-          path.join(import.meta.dir, "ci-service-images.ts"),
-          "--image",
-          pinned.source,
-        ],
-        env: {
-          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
-          CI_IMAGE_MIRROR_ENABLED: "true",
-          GITHUB_EVENT_NAME: "merge_group",
-          GITHUB_JOB: "e2e",
-        },
-      });
-    };
-    for (const answer of [
-      "x: not found",
-      "failed to authorize: 403 Forbidden",
-    ]) {
-      const result = run(answer);
-      expect(result.exitCode, answer).toBe(0);
-      expect(result.stdout.toString(), answer).toBe(`${pinned.source}\n`);
-      const stderr = result.stderr.toString();
-      expect(stderr, answer).toContain("::warning title=ci-mirror-fallback::");
-      expect(stderr, answer).toContain('"job":"e2e"');
-      expect(stderr, answer).toContain('"decision":"fallback"');
-    }
-  }, 30_000);
+    const root = fixture({
+      "bin/docker": '#!/bin/bash\necho "ERROR: x: not found" >&2\nexit 1\n',
+    });
+    chmodSync(path.join(root, "bin/docker"), 0o755);
+    const result = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        path.join(import.meta.dir, "ci-service-images.ts"),
+        "--image",
+        pinned.source,
+      ],
+      env: {
+        PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+        CI_IMAGE_MIRROR_ENABLED: "true",
+        GITHUB_EVENT_NAME: "merge_group",
+        GITHUB_JOB: "e2e",
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe(`${pinned.source}\n`);
+    const stderr = result.stderr.toString();
+    expect(stderr).toContain("::warning title=ci-mirror-fallback::");
+    expect(stderr).toContain('"job":"e2e"');
+    expect(stderr).toContain('"decision":"fallback"');
+  });
 
   test("an unlisted reference passes through with its own log line", () => {
     const elsewhere = `docker.io/library/example:1@sha256:${"9".repeat(64)}`;

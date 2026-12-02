@@ -15,6 +15,7 @@ import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
+import type { RawSourceUploadAdmission } from "@/api/lib/legal-search/raw-source-storage";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 export const CONTENTION_RECONCILIATION = {
@@ -174,6 +175,8 @@ export type DecisionRecoveryFence = {
   sourceRawS3Key: string | null;
   sourceObservationOrder: bigint | null;
   rowFingerprint: string;
+  /** Match this quarantined listing instead of a published decision. */
+  quarantineCaseNumber?: string;
 };
 
 /** A fresh observation or the exact immutable object a stored parse consumed. */
@@ -188,6 +191,7 @@ export type DecisionInputProvenance =
 
 export type ProcessDecisionAttemptOptions = {
   inputProvenance: DecisionInputProvenance;
+  rawUploadAdmission?: RawSourceUploadAdmission;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   metadataUrlSchema?: unknown;

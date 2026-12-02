@@ -1,13 +1,19 @@
 import { panic, Result } from "better-result";
 
-import { getContextWindowTokens } from "@stll/ai-catalog";
+import {
+  DEFAULT_CONTEXT_WINDOW_TOKENS,
+  getContextWindowTokens,
+} from "@stll/ai-catalog";
 
 import { BYTES_PER_TOKEN_ESTIMATE } from "@/api/lib/ai-generation/token-estimate";
 import type { ReviewWithheldSource } from "@/api/lib/document-review/contract";
 import { DocumentTooLargeError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
 import { sanitizeForPrompt, untrustedText } from "@/api/lib/prompt-safety";
-import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
+import {
+  getTanStackTextModelInfoForTask,
+  modelContextWindowTokens,
+} from "@/api/lib/tanstack-ai-models";
 import {
   buildDocxBlocksMessage,
   buildExtractedFileMessage,
@@ -309,13 +315,16 @@ export const fitDocxFilesToRequestBudget = (
   fitWith(options, cutDocxFile);
 
 /** What one model's context window leaves for document text, in bytes. */
-export const requestBudgetBytes = (modelId: string): number =>
+const budgetBytesForWindow = (contextWindowTokens: number): number =>
   Math.floor(
-    (getContextWindowTokens(modelId) * CONTEXT_WINDOW_USABLE_SHARE -
+    (contextWindowTokens * CONTEXT_WINDOW_USABLE_SHARE -
       RESERVED_OUTPUT_TOKENS -
       RESERVED_PROMPT_TOKENS) *
       BYTES_PER_TOKEN_ESTIMATE,
   );
+
+export const requestBudgetBytes = (modelId: string): number =>
+  budgetBytesForWindow(getContextWindowTokens(modelId));
 
 type ModelInfoOptions = Parameters<typeof getTanStackTextModelInfoForTask>;
 
@@ -328,7 +337,15 @@ export const requestBudgetBytesForTask = (
   ...args: ModelInfoOptions
 ): number => {
   const info = Result.try(() => getTanStackTextModelInfoForTask(...args));
-  return requestBudgetBytes(Result.isOk(info) ? info.value.modelId : "");
+  return budgetBytesForWindow(
+    Result.isOk(info)
+      ? modelContextWindowTokens({
+          provider: info.value.provider,
+          modelId: info.value.modelId,
+          orgConfig: args[1],
+        })
+      : DEFAULT_CONTEXT_WINDOW_TOKENS,
+  );
 };
 
 const WITHHELD_SHARE_BUCKETS = [0.1, 0.25, 0.5] as const;

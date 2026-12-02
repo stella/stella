@@ -46,7 +46,10 @@ export const PendingStatuteChanges = ({
       <h2 className="font-medium">{t("statutes.pendingChanges")}</h2>
       <ul className="space-y-1">
         {Array.from(amendmentStarts.values(), (change) => {
-          const href = resolveAmendmentHref(change.amendingEli);
+          const href = resolveAmendmentHref(
+            change.amendingEli,
+            change.amendingHref,
+          );
           const label = <bdi>{change.amendingTitle ?? change.amendingEli}</bdi>;
           return (
             <li key={change.publisherId}>

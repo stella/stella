@@ -1,5 +1,19 @@
 # @stll/cli
 
+## 8.11.1
+
+### Patch Changes
+
+- [#10045](https://github.com/stella/stella/pull/10045) [`d02281b`](https://github.com/stella/stella/commit/d02281bb115478918d454de35155e6e1d1d4243d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe the Národná banka Slovenska financial licence section available in full Slovak IČO lookups through RPO.
+
+  Expose the shared request observer through the RPO entry point for callers that enrich an RPO result.
+
+## 8.11.0
+
+### Minor Changes
+
+- [#10041](https://github.com/stella/stella/pull/10041) [`a8070e1`](https://github.com/stella/stella/commit/a8070e15f045592fac2e91c260c102b62103d017) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose shared registry result types and add Slovak VAT status, tax reliability, and published tax arrears to the counterparty tool.
+
 ## 8.10.0
 
 ### Minor Changes

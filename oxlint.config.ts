@@ -833,6 +833,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-same-fixture-member-oracle.fixture.ts", [
     "no-same-fixture-member-oracle/no-same-fixture-member-oracle",
   ]),
+  fixtureRuleOverride("test-timing.fixture.tsx", [
+    "test-timing/no-ci-fixture-delay",
+  ]),
   fixtureRuleOverride("test-timing.fixture.ts", [
     "test-timing/no-real-time-wait",
     "test-timing/no-polling-loop",
@@ -2987,6 +2990,12 @@ const config = defineConfig({
         "test-timing/no-real-time-wait": "error",
         "test-timing/no-polling-loop": "error",
         "test-timing/no-file-existence-wait": "error",
+      },
+    },
+    {
+      files: ["scripts/ci-*.test.ts"],
+      rules: {
+        "test-timing/no-ci-fixture-delay": "error",
       },
     },
     {

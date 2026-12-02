@@ -17,9 +17,9 @@ import {
 import { Button } from "@stll/ui/button";
 
 import {
-  getProviderValues,
   hasUsableOpenAIKey,
   roleModelsFromOverrideModels,
+  rolesRequiringPick,
 } from "@/components/ai-config-role-models.logic";
 import { CopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -254,7 +254,6 @@ export const AIConfigForm = ({
   );
   useQueryViewError(availabilityView, "AIConfigForm:availability");
   const settingsError = form.feedback.status === "error" ? form.feedback : null;
-  const providerValues = getProviderValues(form.providers);
   const { keySections, saving, toggleSections } = form;
   const keyNeed = resolveProviderKeyNeed({
     configured: form.storedProviders.length > 0,
@@ -269,9 +268,12 @@ export const AIConfigForm = ({
       ? roleModelsFromOverrideModels({
           overrideModels: form.roleModels,
           defaultModels: form.defaultModels,
-          providers: providerValues,
+          providers: form.providers,
         })
       : null;
+  // An organization on Azure deployments alone has no defaults: its admin
+  // picks a deployment per mode before the first save, so the pickers show.
+  const requiresRolePicks = rolesRequiringPick(form.providers).length > 0;
   const resolveAiConfigSaveDisabledReason = () => {
     if (form.saving) {
       return common("saving");
@@ -289,10 +291,11 @@ export const AIConfigForm = ({
         <>
           {readState.status === "ready" &&
             form.providers.length > 0 &&
-            form.storedProviders.length > 0 && (
+            (form.storedProviders.length > 0 || requiresRolePicks) && (
               <AIConfigAdvanced
                 disabled={form.saving}
-                providers={providerValues}
+                defaultOpen={requiresRolePicks}
+                providers={form.providers}
                 hasOpenAIKey={hasUsableOpenAIKey(form.providers)}
                 roleModels={form.roleModels}
                 defaultModels={form.defaultModels}

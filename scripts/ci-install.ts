@@ -24,9 +24,9 @@ const INSTALL_WARNING_BUDGET_MS = 120_000;
 // Count all packages conservatively, including those skipped on this platform.
 const WINDOWS_COLD_INSTALL_WARNING_BUDGET_MS = 240_000;
 
-class CiInstallBudgetError extends Error {
-  override name = "CiInstallBudgetError";
-  readonly _tag = "CiInstallBudgetError";
+class CiInstallConfigError extends Error {
+  override name = "CiInstallConfigError";
+  readonly _tag = "CiInstallConfigError";
 }
 
 export const installWarningBudgetMs = (
@@ -46,7 +46,7 @@ export const installWarningBudgetMs = (
     !Number.isSafeInteger(budget) ||
     budget > maximum
   ) {
-    throw new CiInstallBudgetError(
+    throw new CiInstallConfigError(
       "Installer budget must be positive integer milliseconds within the platform limit",
     );
   }
@@ -59,17 +59,45 @@ const CONSOLE_TAIL_BYTES = 4096;
 // buffered console gaps; the single retry remains the recovery boundary.
 export const INSTALL_STALL_MS = 60_000;
 
+// Bun's default HTTP idle timeout can outlive the install watchdog. Give its
+// per-request retries a chance to recover before the whole attempt goes idle.
+const INSTALL_HTTP_ENV = {
+  BUN_CONFIG_HTTP_IDLE_TIMEOUT: "10",
+  BUN_CONFIG_HTTP_RETRY_COUNT: "2",
+  BUN_CONFIG_HTTP_RETRY_BACKOFF: "500",
+  BUN_CONFIG_MAX_HTTP_REQUESTS: "32",
+};
+const INSTALL_STALL_RETRY_BACKOFF_MS = 1000;
+
 export type InstallRestoreOutcome = "hit" | "cold" | "partial" | "uncached";
+
+export const parseInstallRestoreOutcome = (
+  value: string | undefined,
+): InstallRestoreOutcome => {
+  switch (value) {
+    case "hit":
+    case "cold":
+    case "partial":
+    case "uncached":
+      return value;
+    case undefined:
+      return "cold";
+    default:
+      throw new CiInstallConfigError("Invalid installer cache restore outcome");
+  }
+};
 
 export type InstallAttemptResult = { exitCode: number; stalled: boolean };
 
 export const retryStalledInstall = async (
   run: (attempt: number) => Promise<InstallAttemptResult>,
+  beforeRetry?: () => Promise<void>,
 ) => {
   const first = await run(1);
   if (!first.stalled) {
     return { ...first, retried: false };
   }
+  await beforeRetry?.();
   const second = await run(2);
   return { ...second, retried: true };
 };
@@ -175,6 +203,8 @@ const installTerminationSignal = (signal: string | number | null | undefined) =>
 
 type LoggedInstallOptions = {
   command: readonly string[];
+  env?: NodeJS.ProcessEnv;
+  beforeRetry?: () => Promise<void>;
   logFile: string;
   budgetMs?: number;
   stallMs?: number;
@@ -185,7 +215,7 @@ type LoggedInstallOptions = {
   now?: () => number;
   record?: (descriptor: number, chunk: Uint8Array) => void;
   sampleStore?: typeof installStoreProgress;
-  inspectProcess?: (pid: number, storeDirectory: string) => Promise<string>;
+  inspectProcess?: (pid: number) => Promise<string>;
   scheduleInterval?: (callback: () => void, milliseconds: number) => () => void;
   spawn?: (command: readonly string[]) => {
     pid: number;
@@ -200,59 +230,36 @@ type LoggedInstallOptions = {
 
 const STALL_INSPECTION_TIMEOUT_MS = 1000;
 
-const inspectStalledProcess = async (pid: number, storeDirectory: string) => {
-  const script = String.raw`
-pid="$1"
-store="$2"
-pids="$pid"
-pending="$pid"
-while [[ -n "$pending" ]]; do
-  next=""
-  for parent in $pending; do
-    children=$(pgrep -P "$parent" 2>/dev/null || true)
-    [[ -z "$children" ]] || pids="$pids $children"
-    next="$next $children"
-  done
-  pending="$next"
-done
-echo "Process state (pid ppid stat wchan command):"
-ps -o pid=,ppid=,stat=,wchan:32=,command= -p "$(tr ' ' ',' <<<"$pids")" 2>&1 || true
-echo "Open file descriptor counts:"
-for process in $pids; do
-  if [[ -d "/proc/$process/fd" ]]; then
-    printf '%s ' "$process"
-    find "/proc/$process/fd" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l
-  else
-    echo "$process unavailable"
-  fi
-done
-echo "Newest install-store paths (at most 20):"
-if [[ -d "$store" ]]; then
-  find "$store" -mindepth 1 -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -20 || true
-else
-  echo "$store unavailable"
-fi
-`;
+const inspectStalledProcess = async (pid: number) => {
+  if (process.platform === "win32") {
+    return "Process wait-channel sampling is unavailable on Windows.\n";
+  }
+  // Inspect the installer's threads without walking the package cache or
+  // including command-line arguments in the diagnostic.
+  const columns =
+    process.platform === "linux"
+      ? ["-L", "-o", "pid=,tid=,ppid=,stat=,wchan:32=,comm="]
+      : ["-o", "pid=,ppid=,stat=,wchan=,comm="];
   const inspection = Bun.spawn({
-    cmd: [
-      "bash",
-      "-c",
-      script,
-      "stall-inspection",
-      String(pid),
-      storeDirectory,
-    ],
+    cmd: ["ps", ...columns, "-p", String(pid)],
     stdout: "pipe",
     stderr: "pipe",
   });
+  let evidence = "";
+  const record = (chunk: Uint8Array) => {
+    const remaining = CONSOLE_TAIL_BYTES - evidence.length;
+    if (remaining > 0) {
+      evidence += Buffer.from(chunk.subarray(0, remaining)).toString();
+    }
+  };
   const completed = Promise.all([
-    new Response(inspection.stdout).text(),
-    new Response(inspection.stderr).text(),
+    inspection.stdout.pipeTo(new WritableStream({ write: record })),
+    inspection.stderr.pipeTo(new WritableStream({ write: record })),
     inspection.exited,
-  ]).then(([stdout, stderr]) => `${stdout}${stderr}`);
+  ]).then(() => "");
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([
+    const note = await Promise.race([
       completed,
       new Promise<string>((resolve) => {
         timeout = setTimeout(() => {
@@ -263,6 +270,7 @@ fi
         }, STALL_INSPECTION_TIMEOUT_MS);
       }),
     ]);
+    return `Process wait channels (ps ${columns.join(" ")}):\n${evidence}${note}`;
   } finally {
     if (timeout !== undefined) {
       clearTimeout(timeout);
@@ -330,6 +338,8 @@ const spawnInstallAttempt = (
 
 export const runLoggedInstall = async ({
   command,
+  env,
+  beforeRetry,
   logFile,
   budgetMs = installWarningBudgetMs(process.platform),
   stallMs = INSTALL_STALL_MS,
@@ -358,6 +368,7 @@ export const runLoggedInstall = async ({
   spawn = (spawnCommand) =>
     Bun.spawn({
       cmd: [...spawnCommand],
+      ...(env === undefined ? {} : { env }),
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
@@ -381,6 +392,9 @@ export const runLoggedInstall = async ({
       const attemptScope = spawnInstallAttempt(command, spawn);
       const { child, completion } = attemptScope;
       try {
+        let previousStore: string | undefined;
+        let lastProbe = attemptStarted;
+        let probeDurationMs: number | undefined;
         const watchdog = createInstallWatchdog({
           budgetMs,
           stallMs,
@@ -393,16 +407,13 @@ export const runLoggedInstall = async ({
             const inspection = (async () => {
               let evidence: string;
               try {
-                evidence = await inspectProcess(
-                  child.pid,
-                  progressRoots[0] ?? "",
-                );
+                evidence = await inspectProcess(child.pid);
               } catch (error) {
                 evidence = `Process inspection failed: ${String(error)}\n`;
               }
               try {
                 summary(
-                  `::group::Stalled install process evidence\n${evidence}::endgroup::\n`,
+                  `::group::Stalled install process evidence\nStore probe: ${previousStore ?? "unavailable"} (entries:bytes:mtime sum), duration_ms=${probeDurationMs ?? "unavailable"}\n${evidence}::endgroup::\n`,
                 );
               } finally {
                 attemptScope.terminateStalledChild();
@@ -416,8 +427,6 @@ export const runLoggedInstall = async ({
         summary(
           `Install started; warning budget ${budgetMs} ms; ${telemetry()}; log ${logFile}\n`,
         );
-        let previousStore: string | undefined;
-        let lastProbe = attemptStarted;
         const probeStore = async () => {
           try {
             const store = await sampleStore(
@@ -435,6 +444,7 @@ export const runLoggedInstall = async ({
               watchdog.progress();
             }
             previousStore = store.signature;
+            probeDurationMs = now() - lastProbe;
             watchdog.tick();
           } catch (error) {
             // An unreadable store cannot prove a stall. Keep the job deadline and
@@ -509,7 +519,7 @@ export const runLoggedInstall = async ({
         await attemptScope.dispose();
       }
     };
-    const result = await retryStalledInstall(runAttempt);
+    const result = await retryStalledInstall(runAttempt, beforeRetry);
     if (result.retried && !result.stalled && result.exitCode === 0) {
       summary(
         `::warning title=install-stall-retried::kind=infra class=install-stall-retried restore=${restoreOutcome} key=${storeKey} install_ms=${now() - started}\n`,
@@ -539,9 +549,14 @@ if (import.meta.main) {
       : parseInstallFlags(process.env["STELLA_CI_INSTALL_FLAGS"]);
   process.exitCode = await runLoggedInstall({
     command: [process.execPath, "install", "--verbose", ...flags],
+    env: { ...process.env, ...INSTALL_HTTP_ENV },
+    beforeRetry: async () => {
+      await Bun.sleep(INSTALL_STALL_RETRY_BACKOFF_MS);
+    },
     logFile,
-    restoreOutcome:
-      process.env["STELLA_CI_INSTALL_RESTORE"] === "hit" ? "hit" : "cold",
+    restoreOutcome: parseInstallRestoreOutcome(
+      process.env["STELLA_CI_INSTALL_RESTORE"],
+    ),
     storeKey: process.env["STELLA_CI_INSTALL_KEY"],
     budgetMs: installWarningBudgetMs(
       process.platform,

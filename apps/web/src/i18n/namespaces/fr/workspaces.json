@@ -1424,7 +1424,10 @@
         "week": "Semaine"
       },
       "useTemplate": "Utiliser le préréglage…",
-      "viewSettings": "Paramètres de la vue"
+      "viewSettings": "Paramètres de la vue",
+      "viewSettingsFiltersActive": "Paramètres de la vue, filtres actifs",
+      "viewSettingsFiltersAndSortActive": "Paramètres de la vue, filtres et tri actifs",
+      "viewSettingsSortActive": "Paramètres de la vue, tri actif"
     },
     "visibility": {
       "adminsAndAssigned": "Administrateurs et personnes affectées",

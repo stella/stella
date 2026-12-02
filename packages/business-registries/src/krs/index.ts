@@ -1,4 +1,5 @@
-export { lookupByKrsNumber } from "./client.js";
+export type { KrsFullDetails } from "./full.js";
+export { lookupByKrsNumber, lookupFullByKrsNumber } from "./client.js";
 export type { LookupOptions } from "./client.js";
 export {
   KrsAPIError,
