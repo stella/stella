@@ -37,6 +37,7 @@ import { toMcpTools } from "@/api/mcp/gateway/list-tools";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import {
+  misnamedOutputIds,
   SCHEMA_BRANCH_KEYWORDS,
   type SchemaProperty,
   supersededInputs,
@@ -515,13 +516,9 @@ describe("MCP surface vocabulary", () => {
   });
 
   test("an entry without a stated reason is refused", () => {
-    const tables = {
-      idInputNames: {},
-      dateInputsThatAreNotACalendarDate: {},
-      inputNameExceptions: {},
-      echoedInputSubtrees: {},
-      snakeCaseOutputDebt: {},
-    };
+    const tables = Object.fromEntries(
+      Object.keys(SURFACE_VOCABULARY).map((table) => [table, {}]),
+    );
     expect(parseSurfaceVocabulary(tables).ok).toBe(true);
     expect(
       parseSurfaceVocabulary({
@@ -560,6 +557,32 @@ describe("MCP surface consistency", () => {
     expect(
       Object.keys(ID_INPUT_NAMES).filter((name) => !used.has(name)),
       "An id name no tool takes any more stays in ID_INPUT_NAMES. Remove it, so the list is the surface's vocabulary and not its history.",
+    ).toEqual([]);
+  });
+
+  test("an output id is named as the input that takes it", () => {
+    const publicReadTools = new Set(
+      (["advanced", "law"] as const)
+        .flatMap((mode) => listStaticMcpToolDefinitions(mode))
+        .filter((definition) => definition.readClass === "public")
+        .map((definition) => definition.name),
+    );
+    expect(
+      misnamedOutputIds({
+        outputs: outputProperties,
+        idInputNames: ID_INPUT_NAMES,
+        outputOnlyIdNames: SURFACE_VOCABULARY.outputIdNames,
+        publicReadTools,
+      }),
+      "An output id is not named as the input that takes it. A caller passes back what it was handed: name it the camelCase of the id input (`matterId` for `matter_id`), not a storage name the inputs replaced, and not a workspace record's name on a tool that reads public law. An id no input takes is named in outputIdNames. outputIdNameDebt only shrinks.",
+    ).toEqual(Object.keys(SURFACE_VOCABULARY.outputIdNameDebt).toSorted());
+
+    const used = new Set(outputProperties.map(({ name }) => name));
+    expect(
+      Object.keys(SURFACE_VOCABULARY.outputIdNames).filter(
+        (name) => !used.has(name),
+      ),
+      "An output id name no payload carries any more stays in outputIdNames. Remove it.",
     ).toEqual([]);
   });
 

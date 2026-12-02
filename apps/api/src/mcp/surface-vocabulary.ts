@@ -68,6 +68,13 @@ const surfaceVocabularySchema = v.strictObject({
    * each with the reason it is not the same thing.
    */
   inputNameExceptions: reasoned,
+  /**
+   * Ids a payload hands out that no input takes back, with what each
+   * identifies. Every other output id is the camelCase of an input's name.
+   */
+  outputIdNames: named,
+  /** Output ids still named apart from the input that takes them. */
+  outputIdNameDebt: reasoned,
   /** Input-shaped output subtrees, which keep input casing. */
   echoedInputSubtrees: v.record(v.string(), echoedSubtree),
   /** Snake_case output keys still to be renamed. */

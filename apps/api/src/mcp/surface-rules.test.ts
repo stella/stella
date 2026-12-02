@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  misnamedOutputIds,
   supersededInputs,
   surfaceProperties,
   type SurfaceTool,
@@ -20,6 +21,8 @@ const text = { type: "string" };
 
 const inputsOf = (...tools: SurfaceTool[]) =>
   surfaceProperties(tools, "inputSchema");
+const outputsOf = (...tools: SurfaceTool[]) =>
+  surfaceProperties(tools, "outputSchema");
 
 describe("filter and paging names", () => {
   test("a replaced name is found inside a nested object and an array item", () => {
@@ -56,5 +59,66 @@ describe("filter and paging names", () => {
       inputSchema: object({ constructor: text, toString: text }),
     };
     expect(supersededInputs(inputsOf(tool), {})).toEqual([]);
+  });
+});
+
+describe("output id names", () => {
+  const idInputNames = { matter_id: "a matter", document_id: "a document" };
+  const misnamed = (
+    tool: SurfaceTool,
+    publicReadTools: readonly string[] = [],
+  ) =>
+    misnamedOutputIds({
+      outputs: outputsOf(tool),
+      idInputNames,
+      outputOnlyIdNames: { anchorId: "a place inside a law" },
+      publicReadTools: new Set(publicReadTools),
+    });
+
+  test("an id is named as its input, or from the output-only list", () => {
+    const tool: SurfaceTool = {
+      name: "list_things",
+      outputSchema: object({
+        items: {
+          type: "array",
+          items: object({ id: text, matterId: text, anchorId: text }),
+        },
+        paid: { type: "boolean" },
+      }),
+    };
+    expect(misnamed(tool)).toEqual([]);
+  });
+
+  test("a storage name the inputs replaced is found", () => {
+    const tool: SurfaceTool = {
+      name: "save_thing",
+      outputSchema: object({ entityId: text }),
+    };
+    expect(misnamed(tool)).toEqual(["save_thing.entityId"]);
+  });
+
+  test("a name neither list holds is found, at any depth", () => {
+    const tool: SurfaceTool = {
+      name: "list_things",
+      outputSchema: object({
+        items: {
+          type: "array",
+          items: object({ workspaceId: text, engagementIds: text }),
+        },
+      }),
+    };
+    expect(misnamed(tool)).toEqual([
+      "list_things.items.engagementIds",
+      "list_things.items.workspaceId",
+    ]);
+  });
+
+  test("a workspace record's name on a public read is found", () => {
+    const tool: SurfaceTool = {
+      name: "read_law",
+      outputSchema: object({ documentId: text }),
+    };
+    expect(misnamed(tool)).toEqual([]);
+    expect(misnamed(tool, ["read_law"])).toEqual(["read_law.documentId"]);
   });
 });

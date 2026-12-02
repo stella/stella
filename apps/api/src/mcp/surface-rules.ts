@@ -126,3 +126,78 @@ export const supersededInputs = (
           `${path} (use ${SUPERSEDED_INPUT_NAMES.get(name) ?? "the settled name"})`,
       ),
   );
+
+// --- output ids ----------------------------------------------------------
+
+/**
+ * A camelCase id key: `matterId`, `decisionIds`. A bare `id` is the record's
+ * own, read off the record that carries it.
+ */
+const OUTPUT_ID_NAME = /[a-z]Ids?$/u;
+
+const snakeCaseOf = (name: string): string =>
+  name.replaceAll(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`);
+
+/**
+ * Ids of records a workspace owns. A tool that only reads public law hands
+ * none of them out, so one of these names on its payload is a second meaning
+ * for a name the caller already passes elsewhere.
+ */
+export const WORKSPACE_RECORD_ID_NAMES: ReadonlySet<string> = new Set([
+  "category_id",
+  "clause_id",
+  "contact_id",
+  "document_id",
+  "list_id",
+  "matter_id",
+  "playbook_id",
+  "property_id",
+  "task_id",
+  "template_id",
+  "time_entry_id",
+  "user_id",
+  "version_id",
+]);
+
+/**
+ * Output ids whose name is not the one the surface gave that thing. A caller
+ * passes back what it was handed, so a payload names an id as the input that
+ * takes it does (`matterId` for `matter_id`), or by a name of the output-only
+ * list when no input takes it. Three things break that:
+ *
+ * - a name the inputs replaced (`entityId` for `document_id`);
+ * - a name neither list holds;
+ * - a workspace record's name on a tool that reads only public law.
+ */
+export const misnamedOutputIds = ({
+  outputs,
+  idInputNames,
+  outputOnlyIdNames,
+  publicReadTools,
+}: {
+  outputs: readonly SchemaProperty[];
+  idInputNames: Readonly<Record<string, unknown>>;
+  outputOnlyIdNames: Readonly<Record<string, unknown>>;
+  publicReadTools: ReadonlySet<string>;
+}): string[] =>
+  uniqueSorted(
+    outputs
+      .filter(({ name, path }) => {
+        // A snake_case key is the casing rule's to refuse or admit.
+        if (!OUTPUT_ID_NAME.test(name) || name.includes("_")) {
+          return false;
+        }
+        const asInput = snakeCaseOf(name);
+        if (SUPERSEDED_INPUT_NAMES.has(asInput)) {
+          return true;
+        }
+        if (!Object.hasOwn(idInputNames, asInput)) {
+          return !Object.hasOwn(outputOnlyIdNames, name);
+        }
+        return (
+          WORKSPACE_RECORD_ID_NAMES.has(asInput) &&
+          publicReadTools.has(path.slice(0, path.indexOf(".")))
+        );
+      })
+      .map(({ path }) => path),
+  );
