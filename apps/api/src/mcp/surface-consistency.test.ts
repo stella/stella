@@ -17,6 +17,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -28,7 +29,6 @@ import {
   type McpDeprecatedAlias,
   resolveDeprecatedInputAliases,
 } from "@stll/api-contract/mcp-deprecated-aliases";
-import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import {
   CHECK_COUNTERPARTY_PROJECTION,
@@ -40,6 +40,10 @@ import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import {
+  type GitRead,
+  surfaceBaseRevision,
+} from "@/api/mcp/surface-base-revision";
 import {
   capabilityInputProperties,
   echoedSubtreeGaps,
@@ -447,25 +451,44 @@ describe("MCP surface vocabulary", () => {
 
   test("the exceptions only shrink from the revision this change started at", () => {
     const cwd = fileURLToPath(new URL("../../../../", import.meta.url));
-    const revision = treeBaseRevision({ repoRoot: cwd });
-    const present = Bun.spawnSync(
-      ["git", "ls-tree", "--name-only", revision, SURFACE_VOCABULARY_PATH],
-      { cwd },
+    // Hooks may export selectors for another repository; cwd owns this read.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
     );
-    expect(present.exitCode).toBe(0);
+    const git: GitRead = (args) => {
+      const result = Bun.spawnSync(["git", ...args], { cwd, env });
+      return {
+        ok: result.exitCode === 0,
+        out: new TextDecoder().decode(result.stdout).trim(),
+      };
+    };
+    const base = surfaceBaseRevision({
+      env: process.env,
+      git,
+      readEvent: (): unknown =>
+        JSON.parse(
+          readFileSync(process.env["GITHUB_EVENT_PATH"] ?? "", "utf-8"),
+        ),
+    });
+    // A base that cannot be established is a failure, never a pass.
+    expect(base).toMatchObject({ ok: true });
+    const revision = base.ok ? base.revision : "";
+    const present = git([
+      "ls-tree",
+      "--name-only",
+      revision,
+      SURFACE_VOCABULARY_PATH,
+    ]);
+    expect(present.ok).toBe(true);
     // A revision without the file is the change that introduces it.
     const fileAt = (): unknown => {
-      const prior = Bun.spawnSync(
-        ["git", "show", `${revision}:${SURFACE_VOCABULARY_PATH}`],
-        { cwd },
-      );
-      expect(prior.exitCode).toBe(0);
-      return JSON.parse(new TextDecoder().decode(prior.stdout));
+      const prior = git(["show", `${revision}:${SURFACE_VOCABULARY_PATH}`]);
+      expect(prior.ok).toBe(true);
+      return JSON.parse(prior.out);
     };
-    const base: unknown =
-      new TextDecoder().decode(present.stdout).trim() === "" ? null : fileAt();
+    const priorFile: unknown = present.out === "" ? null : fileAt();
     expect(
-      surfaceExceptionGrowth(FILE, base),
+      surfaceExceptionGrowth(FILE, priorFile),
       `An entry was added to the exceptions of ${SURFACE_VOCABULARY_PATH}, or a ceiling in them rose. That section only shrinks and its ceilings only fall: bring the tool to the rule (reuse the settled name, or rename with an alias row; shorten a description or a schema) instead of listing it past the rule.`,
     ).toEqual([]);
   });
