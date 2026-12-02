@@ -319,6 +319,7 @@
       "notAvailable": "Indisponível para esta conta",
       "notConfirmed": "A stella ainda não foi alcançada",
       "reconnectNeeded": "É preciso reconectar",
+      "samplerStalled": "Atividade parou de responder",
       "signedOut": "Sessão encerrada",
       "storeKeyUnavailable": "Chave da atividade salva indisponível",
       "storeUnreadable": "Não é possível ler a atividade salva"
@@ -1130,6 +1131,7 @@
     "activityStoppedNotConfirmedBody": "Não foi possível acessar a stella desde que o app foi aberto. A Atividade volta a registrar assim que possível.",
     "activityStoppedPolicyBody": "Sua organização desativou a Atividade neste computador. O que foi registrado continua neste computador.",
     "activityStoppedReconnectBody": "Reconecte sua conta stella para continuar registrando.",
+    "activityStoppedSamplerStalledBody": "O registro de atividade foi interrompido. Reinicie o stella para retomá-lo.",
     "activityStoppedSignedOutBody": "Entre novamente na sua conta stella para continuar registrando.",
     "activityStoppedStoreKeyBody": "O chaveiro não entregou à stella a chave da atividade salva. Abra a Atividade para ver o que você pode fazer.",
     "activityStoppedStoreUnreadableBody": "Não é possível ler a atividade salva neste computador. Abra a Atividade para ver o que você pode fazer.",
@@ -1637,6 +1639,7 @@
     "activityPause": "Pausar registro",
     "activityPaused": "Atividade: Pausada · {hours} h hoje",
     "activityRecording": "Atividade: Registrando · {hours} h hoje",
+    "activityRestart": "Reiniciar o stella",
     "activityResume": "Retomar registro",
     "activityStoppedKeychain": "Atividade: Parada · O chaveiro não responde",
     "activityStoppedNotAvailable": "Atividade: Parada · Ative nos Recursos beta do stella",

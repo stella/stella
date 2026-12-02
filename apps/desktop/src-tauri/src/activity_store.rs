@@ -39,11 +39,20 @@ const OUTAGES_FILE_NAME: &str = "outages.json.enc";
 const DAYS_DIR_NAME: &str = "days";
 const DAY_FILE_SUFFIX: &str = ".json.enc";
 
-/// Outage lists are read, changed and written whole, by the sampler and by
-/// deletions alike: one at a time. The lock also counts, per store root, the
-/// deletions that removed outage time, so an outage held open in memory is
-/// never written back over one.
-static OUTAGE_WRITES: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
+/// Outage lists are read, changed and written whole, one writer at a time.
+static OUTAGE_WRITES: Mutex<()> = Mutex::new(());
+/// Watchers can snapshot the deletion generation even while a writer is in
+/// I/O. Deletions update it under OUTAGE_WRITES before releasing that lock.
+static OUTAGE_DELETIONS: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
+
+fn mark_outages_deleted(root: &Path) {
+  let mut versions = OUTAGE_DELETIONS
+    .lock()
+    .unwrap_or_else(PoisonError::into_inner);
+  let generation = versions.entry(root.to_path_buf()).or_default();
+  *generation = generation.wrapping_add(1);
+  drop(versions);
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -285,7 +294,7 @@ impl ActivityStore {
   /// How many deletions have removed outage time from this store; read
   /// before an outage is first written and passed to [`Self::update_outages`].
   pub(crate) fn outage_deletions(&self) -> u64 {
-    OUTAGE_WRITES
+    OUTAGE_DELETIONS
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
       .get(&self.root)
@@ -303,7 +312,7 @@ impl ActivityStore {
     change: impl FnOnce(&mut Vec<CaptureOutage>),
   ) -> Result<bool, String> {
     let writes = OUTAGE_WRITES.lock().unwrap_or_else(PoisonError::into_inner);
-    if writes.get(&self.root).copied().unwrap_or_default() != deletions {
+    if self.outage_deletions() != deletions {
       return Ok(false);
     }
     let mut outages = self.load_outages()?;
@@ -321,9 +330,10 @@ impl ActivityStore {
     start: DateTime<Utc>,
     end: DateTime<Utc>,
   ) -> Result<(), EncryptedReadError> {
-    let mut writes = OUTAGE_WRITES.lock().unwrap_or_else(PoisonError::into_inner);
+    let writes = OUTAGE_WRITES.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(outages) = self.outages_file().load_checked::<Vec<CaptureOutage>>()?
     else {
+      mark_outages_deleted(&self.root);
       return Ok(());
     };
     let kept = outages
@@ -355,8 +365,7 @@ impl ActivityStore {
       }
     }
     if kept != outages || reaches_open {
-      let deletions = writes.entry(self.root.clone()).or_default();
-      *deletions = deletions.wrapping_add(1);
+      mark_outages_deleted(&self.root);
     }
     drop(writes);
     Ok(())
@@ -1008,11 +1017,10 @@ impl ActivityStore {
   /// Removes another account's outage file, so an outage still open for it
   /// is not written back.
   fn remove_outages_file(path: &Path) -> Result<(), String> {
-    let mut writes = OUTAGE_WRITES.lock().unwrap_or_else(PoisonError::into_inner);
+    let writes = OUTAGE_WRITES.lock().unwrap_or_else(PoisonError::into_inner);
     remove_file_if_present(path)?;
     if let Some(root) = path.parent() {
-      let deletions = writes.entry(root.to_path_buf()).or_default();
-      *deletions = deletions.wrapping_add(1);
+      mark_outages_deleted(root);
     }
     drop(writes);
     Ok(())

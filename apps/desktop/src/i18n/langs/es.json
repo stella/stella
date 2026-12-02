@@ -319,6 +319,7 @@
       "notAvailable": "No disponible para esta cuenta",
       "notConfirmed": "Aún no se ha podido contactar con stella",
       "reconnectNeeded": "Hay que volver a conectar",
+      "samplerStalled": "Actividad dejó de responder",
       "signedOut": "Sesión cerrada",
       "storeKeyUnavailable": "Clave de la actividad guardada no disponible",
       "storeUnreadable": "No se puede leer la actividad guardada"
@@ -1130,6 +1131,7 @@
     "activityStoppedNotConfirmedBody": "No se ha podido contactar con stella desde que se abrió la aplicación. Actividad volverá a registrar en cuanto sea posible.",
     "activityStoppedPolicyBody": "Tu organización desactivó Actividad en este ordenador. Lo registrado se queda en este ordenador.",
     "activityStoppedReconnectBody": "Vuelve a conectar tu cuenta de stella para seguir registrando.",
+    "activityStoppedSamplerStalledBody": "Se ha detenido el registro de actividad. Reinicia stella para reanudarlo.",
     "activityStoppedSignedOutBody": "Vuelve a iniciar sesión en tu cuenta de stella para seguir registrando.",
     "activityStoppedStoreKeyBody": "El llavero no ha entregado a stella la clave de la actividad guardada. Abre Actividad para ver qué puedes hacer.",
     "activityStoppedStoreUnreadableBody": "No se puede leer la actividad guardada en este ordenador. Abre Actividad para ver qué puedes hacer.",
@@ -1637,6 +1639,7 @@
     "activityPause": "Pausar registro",
     "activityPaused": "Actividad: En pausa · {hours} h hoy",
     "activityRecording": "Actividad: Registrando · {hours} h hoy",
+    "activityRestart": "Reiniciar stella",
     "activityResume": "Reanudar registro",
     "activityStoppedKeychain": "Actividad: Detenida · El llavero no responde",
     "activityStoppedNotAvailable": "Actividad: Detenida · Actívala en Funciones beta de stella",

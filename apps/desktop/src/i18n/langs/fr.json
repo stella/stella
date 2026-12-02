@@ -319,6 +319,7 @@
       "notAvailable": "Non disponible pour ce compte",
       "notConfirmed": "stella pas encore joignable",
       "reconnectNeeded": "Reconnexion nécessaire",
+      "samplerStalled": "Activité ne répond plus",
       "signedOut": "Compte déconnecté",
       "storeKeyUnavailable": "Clé de l’activité enregistrée indisponible",
       "storeUnreadable": "Activité enregistrée illisible"
@@ -1130,6 +1131,7 @@
     "activityStoppedNotConfirmedBody": "stella n’a pas pu être joint depuis le démarrage de l’application. Activité reprendra l’enregistrement dès que possible.",
     "activityStoppedPolicyBody": "Votre organisation a désactivé Activité sur cet ordinateur. Les enregistrements effectués restent sur cet ordinateur.",
     "activityStoppedReconnectBody": "Reconnectez-vous à votre compte stella pour continuer l’enregistrement.",
+    "activityStoppedSamplerStalledBody": "L’enregistrement de l’activité s’est arrêté. Redémarrez stella pour le reprendre.",
     "activityStoppedSignedOutBody": "Connectez-vous de nouveau à votre compte stella pour continuer l’enregistrement.",
     "activityStoppedStoreKeyBody": "Le trousseau n’a pas fourni à stella la clé de l’activité enregistrée. Ouvrez Activité pour voir ce que vous pouvez faire.",
     "activityStoppedStoreUnreadableBody": "L’activité enregistrée sur cet ordinateur ne peut pas être lue. Ouvrez Activité pour voir ce que vous pouvez faire.",
@@ -1637,6 +1639,7 @@
     "activityPause": "Mettre l’enregistrement en pause",
     "activityPaused": "Activité : En pause · {hours} h aujourd’hui",
     "activityRecording": "Activité : Enregistrement · {hours} h aujourd’hui",
+    "activityRestart": "Redémarrer stella",
     "activityResume": "Reprendre l’enregistrement",
     "activityStoppedKeychain": "Activité : Arrêtée · Le trousseau ne répond pas",
     "activityStoppedNotAvailable": "Activité : Arrêtée · À activer dans les Fonctionnalités bêta de stella",

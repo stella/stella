@@ -319,6 +319,7 @@
       "notAvailable": "Für dieses Konto nicht verfügbar",
       "notConfirmed": "stella noch nicht erreicht",
       "reconnectNeeded": "Erneute Verbindung nötig",
+      "samplerStalled": "Aktivität reagiert nicht mehr",
       "signedOut": "Abgemeldet",
       "storeKeyUnavailable": "Schlüssel für gespeicherte Aktivität nicht verfügbar",
       "storeUnreadable": "Gespeicherte Aktivität nicht lesbar"
@@ -1130,6 +1131,7 @@
     "activityStoppedNotConfirmedBody": "Seit dem Start konnte stella nicht erreicht werden. Aktivität zeichnet wieder auf, sobald das gelingt.",
     "activityStoppedPolicyBody": "Ihre Organisation hat Aktivität auf diesem Computer deaktiviert. Bisherige Aufzeichnungen bleiben auf diesem Computer.",
     "activityStoppedReconnectBody": "Verbinden Sie Ihr stella-Konto erneut, damit die Aufzeichnung weiterläuft.",
+    "activityStoppedSamplerStalledBody": "Die Aktivitätsaufzeichnung wurde unterbrochen. Starten Sie stella neu, um sie fortzusetzen.",
     "activityStoppedSignedOutBody": "Melden Sie sich erneut bei Ihrem stella-Konto an, damit die Aufzeichnung weiterläuft.",
     "activityStoppedStoreKeyBody": "Der Schlüsselbund hat stella den Schlüssel für die gespeicherte Aktivität nicht gegeben. Öffnen Sie Aktivität, um zu sehen, was Sie tun können.",
     "activityStoppedStoreUnreadableBody": "Die gespeicherte Aktivität auf diesem Computer kann nicht gelesen werden. Öffnen Sie Aktivität, um zu sehen, was Sie tun können.",
@@ -1637,6 +1639,7 @@
     "activityPause": "Aufzeichnung pausieren",
     "activityPaused": "Aktivität: Pausiert · heute {hours} h",
     "activityRecording": "Aktivität: Aufzeichnung · heute {hours} h",
+    "activityRestart": "stella neu starten",
     "activityResume": "Aufzeichnung fortsetzen",
     "activityStoppedKeychain": "Aktivität: Gestoppt · Schlüsselbund antwortet nicht",
     "activityStoppedNotAvailable": "Aktivität: Gestoppt · In den Beta-Funktionen von stella einschalten",
