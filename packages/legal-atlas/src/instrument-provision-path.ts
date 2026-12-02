@@ -375,7 +375,11 @@ const repeatsSiblingLevel = (
 
 const readSiblingValues = (text: string, last: Term): string | null => {
   const value = readValue(text);
-  if (value === null || (last.unit === "annex" && value.ordinal)) {
+  if (
+    value === null ||
+    (last.unit === "annex" && value.ordinal) ||
+    (value.sentenceStop && gap(value.rest) !== "")
+  ) {
     return null;
   }
   last.values.push(ordinalDesignator(last.unit, value.designator));
@@ -389,7 +393,8 @@ const readSiblingValues = (text: string, last: Term): string | null => {
     if (
       next === null ||
       last.values.length >= 32 ||
-      (last.unit === "annex" && next.ordinal)
+      (last.unit === "annex" && next.ordinal) ||
+      (next.sentenceStop && gap(next.rest) !== "")
     ) {
       return null;
     }
