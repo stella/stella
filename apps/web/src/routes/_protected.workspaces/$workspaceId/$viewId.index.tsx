@@ -10,7 +10,6 @@ import {
   ensureRouteQueryData,
   prefetchRouteQuery,
 } from "@/lib/react-query";
-import { optionalSearchStringSchema } from "@/lib/schema";
 import type { ViewLayoutType } from "@/lib/types";
 import {
   DEFAULT_MATTER_ACTIVITY_FILTERS,
@@ -31,7 +30,10 @@ import { legalListsOptions } from "@/lib/workspaces/queries/legal-lists";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { isFilesystemView } from "@/lib/workspaces/view-layout";
-import { routeSearchSchema } from "@/route-search-params";
+import {
+  optionalSearchStringSchema,
+  routeSearchSchema,
+} from "@/route-search-params";
 import { VIEW_SWITCH_PENDING } from "@/routes/-pending-view.logic";
 import { routePresentation } from "@/routes/-route-presentation";
 

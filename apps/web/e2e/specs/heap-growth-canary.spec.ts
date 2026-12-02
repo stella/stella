@@ -31,7 +31,9 @@ const CYCLE_ROUTES = [
   { path: "/workspaces", readySelector: "main > :last-child input" },
   {
     path: "/knowledge",
-    readySelector: 'main > :last-child a[href="/knowledge/clauses"]',
+    // The library's groups, once its loading view has given way.
+    readySelector:
+      "main > :last-child [data-slot=intelligence-library]:not([aria-busy=true])",
   },
   { path: "/contacts", readySelector: "main > :last-child input" },
   {

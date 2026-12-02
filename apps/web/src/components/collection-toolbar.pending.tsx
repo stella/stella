@@ -1,5 +1,7 @@
+import { useState } from "react";
 import type { ReactNode, Ref } from "react";
 
+import { useObservedValue } from "@stll/ui/effects-dom";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -9,6 +11,8 @@ import {
 } from "@stll/ui/icons";
 import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { cn } from "@stll/ui/utils";
+
+import { cssPixels as px } from "@/components/collection-toolbar.logic";
 
 /*
  * The toolbar row a collection page (Matters, the Intelligence library) opens
@@ -23,7 +27,7 @@ import { cn } from "@stll/ui/utils";
 
 /** The row's end slot (the create action), whose automatic start margin is
  *  the row's free space: a measure of the row leaves that margin out. */
-export const COLLECTION_TOOLBAR_END_SELECTOR = "[data-collection-toolbar-end]";
+const END_SELECTOR = "[data-collection-toolbar-end]";
 
 /** The search field's share of the toolbar row. */
 export const COLLECTION_SEARCH_FIELD_CLASS =
@@ -45,7 +49,6 @@ type CollectionToolbarShellProps = {
   view: ReactNode;
   /** The create action, at the row's end, or nothing. */
   create: ReactNode;
-  /** The row, for a switch that measures the room it has. */
   ref?: Ref<HTMLDivElement> | undefined;
 };
 
@@ -129,3 +132,147 @@ export const CollectionCreateContent = ({ label }: { label: ReactNode }) => (
     <span className="hidden sm:inline">{label}</span>
   </>
 );
+
+/** Which form the view switch takes: the tabs, where the row has room for
+ *  every one of them, or the menu. */
+type ViewSwitchForm = "tabs" | "menu";
+
+const SWITCH_SELECTOR = "[data-view-switch]";
+const TABS_SLOT_SELECTOR = '[data-view-switch="tabs"]';
+const MEASURE_SELECTOR = "[data-view-switch-measure]";
+
+/**
+ * Whether the row has room for every tab: its content box, less every other
+ * control and the gaps between them, against the tabs' natural width (read
+ * off their inert copy). The other controls keep their widths whichever form
+ * shows, so the answer never depends on it.
+ */
+const measureViewSwitch = (row: HTMLElement): ViewSwitchForm => {
+  const copy = row.querySelector(MEASURE_SELECTOR);
+  if (copy === null) {
+    return "menu";
+  }
+  const rowStyle = getComputedStyle(row);
+  // The switch is one slot whichever form shows, with the tabs' margins.
+  const tabsSlot = row.querySelector(TABS_SLOT_SELECTOR);
+  const tabsStyle = tabsSlot === null ? null : getComputedStyle(tabsSlot);
+  let used =
+    tabsStyle === null
+      ? 0
+      : px(tabsStyle.marginInlineStart) + px(tabsStyle.marginInlineEnd);
+  let slots = 1;
+  for (const child of row.children) {
+    const style = getComputedStyle(child);
+    if (
+      child.matches(SWITCH_SELECTOR) ||
+      style.display === "none" ||
+      style.position === "absolute"
+    ) {
+      continue;
+    }
+    slots += 1;
+    used += child.getBoundingClientRect().width;
+    // The end slot's automatic margin is the free space, not a width.
+    if (!child.matches(END_SELECTOR)) {
+      used += px(style.marginInlineStart) + px(style.marginInlineEnd);
+    }
+  }
+  // Fractional widths (`clientWidth` rounds), so the loading row and the
+  // loaded one agree to the fraction of a pixel.
+  const room =
+    row.getBoundingClientRect().width -
+    px(rowStyle.borderInlineStartWidth) -
+    px(rowStyle.borderInlineEndWidth) -
+    px(rowStyle.paddingInlineStart) -
+    px(rowStyle.paddingInlineEnd) -
+    used -
+    px(rowStyle.columnGap) * Math.max(0, slots - 1);
+  return copy.getBoundingClientRect().width <= room ? "tabs" : "menu";
+};
+
+/** The form the row has room for, measured again whenever the row or any
+ *  control in it (the tabs' copy included) changes size; `null` until the
+ *  row is laid out. */
+const useViewSwitchForm = (row: HTMLDivElement | null) =>
+  useObservedValue<HTMLDivElement, ViewSwitchForm | null>(
+    row,
+    (observed, emit) => {
+      const measure = () => emit(measureViewSwitch(observed));
+      measure();
+      if (typeof ResizeObserver === "undefined") {
+        return () => undefined;
+      }
+      const observer = new ResizeObserver(measure);
+      observer.observe(observed);
+      for (const child of observed.children) {
+        observer.observe(child);
+      }
+      const copy = observed.querySelector(MEASURE_SELECTOR);
+      if (copy !== null) {
+        observer.observe(copy);
+      }
+      return () => observer.disconnect();
+    },
+    [],
+    null,
+  );
+
+/**
+ * The row with a view switch that is tabs where they fit and a menu where
+ * they do not. Both phases of a page measure the same way, each on its own
+ * copy of its tabs, so the loading row and the loaded one pick the same
+ * form; until the row has measured (a render before layout) it shows the
+ * menu, which fits any width.
+ */
+export const CollectionToolbarRow = ({
+  menu,
+  tabs,
+  tabsMeasure,
+  ...row
+}: Omit<CollectionToolbarShellProps, "ref" | "viewSwitch"> & {
+  /** A tab per view, where the row has room. */
+  tabs: ReactNode;
+  /** The same tabs as an inert face, labels and counts as drawn, for the
+   *  measure; never the interactive tabs a second time. */
+  tabsMeasure: ReactNode;
+  /** The same switch where the tabs would not fit: a menu naming the open
+   *  view. */
+  menu: ReactNode;
+}) => {
+  const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const tabsShown = useViewSwitchForm(element) === "tabs";
+  return (
+    <CollectionToolbarShell
+      {...row}
+      ref={setElement}
+      viewSwitch={
+        <>
+          <div
+            className={cn("me-1 min-w-0 shrink", tabsShown ? "flex" : "hidden")}
+            data-view-switch="tabs"
+          >
+            {tabs}
+          </div>
+          <div
+            className={cn("shrink-0", tabsShown ? "hidden" : "flex")}
+            data-view-switch="menu"
+          >
+            {menu}
+          </div>
+          {/* The tabs again at their natural width, for the measure: out of
+              the row's flow and clipped to nothing, so the copy never
+              widens the row or the page. */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none invisible absolute size-0 overflow-hidden"
+            inert
+          >
+            <div className="w-max" data-view-switch-measure="">
+              {tabsMeasure}
+            </div>
+          </div>
+        </>
+      }
+    />
+  );
+};
