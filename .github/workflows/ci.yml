@@ -946,7 +946,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
-          path: .github/ghcr-login-tooling
+          path: .workflow-tooling
           persist-credentials: false
           sparse-checkout: |
             .github/actions/docker-login
@@ -960,7 +960,7 @@ jobs:
         if: steps.registry-tooling.outcome == 'success' && github.event.pull_request.head.repo.fork != true && github.token != ''
         continue-on-error: true
         timeout-minutes: 2
-        uses: ./.github/ghcr-login-tooling/.github/actions/docker-login
+        uses: ./.workflow-tooling/.github/actions/docker-login
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

@@ -1699,15 +1699,17 @@ describe("CI build and compose mapping", () => {
     });
   });
 
-  test("a failed Compose mirror pull uses the same pinned upstream reference", async () => {
-    const valkey = mirrorImages.find(({ name }) => name === "valkey");
-    if (valkey === undefined) {
-      throw new TypeError("Expected the Valkey pin");
-    }
-    const mirror = mirrorImageReference(valkey);
-    const root = fixture({
-      "compose.yml": `services:\n  valkey:\n    image: ${valkey.source}\n`,
-      "bin/docker": `#!/bin/bash
+  test.each(["--pull-compose", "--pull-large-inventory"])(
+    "%s uses the same pinned upstream reference after a failed mirror pull",
+    async (mode) => {
+      const valkey = mirrorImages.find(({ name }) => name === "valkey");
+      if (valkey === undefined) {
+        throw new TypeError("Expected the Valkey pin");
+      }
+      const mirror = mirrorImageReference(valkey);
+      const root = fixture({
+        "compose.yml": `services:\n  valkey:\n    image: ${valkey.source}\n`,
+        "bin/docker": `#!/bin/bash
 case "$1" in
   buildx) exit 0 ;;
   image) exit 1 ;;
@@ -1722,38 +1724,43 @@ case "$1" in
   *) exit 2 ;;
 esac
 `,
-    });
-    chmodSync(path.join(root, "bin/docker"), 0o755);
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        path.join(import.meta.dir, "ci-service-images.ts"),
-        "--pull-compose",
-        "compose.yml",
-        "valkey",
-      ],
-      {
-        cwd: root,
-        env: {
-          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
-          CI_IMAGE_MIRROR_ENABLED: "true",
-          PULL_EVENTS: path.join(root, "pulls"),
+      });
+      chmodSync(path.join(root, "bin/docker"), 0o755);
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          path.join(import.meta.dir, "ci-service-images.ts"),
+          mode,
+          ...(mode === "--pull-compose" ? ["compose.yml"] : []),
+          "valkey",
+        ],
+        {
+          cwd: root,
+          env: {
+            PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+            CI_IMAGE_MIRROR_ENABLED: "true",
+            PULL_EVENTS: path.join(root, "pulls"),
+          },
+          stdout: "pipe",
+          stderr: "pipe",
         },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
-    const [exit, output, diagnostic] = await Promise.all([
-      child.exited,
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
-    expect(exit, diagnostic).toBe(0);
-    expect(JSON.parse(output)).toEqual({ services: {} });
-    expect(
-      readFileSync(path.join(root, "pulls"), "utf-8").trim().split("\n"),
-    ).toEqual([mirror, valkey.source]);
-  });
+      );
+      const [exit, output, diagnostic] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      expect(exit, diagnostic).toBe(0);
+      if (mode === "--pull-compose") {
+        expect(JSON.parse(output)).toEqual({ services: {} });
+      } else {
+        expect(output).toBe(`VALKEY_IMAGE=${valkey.source}\n`);
+      }
+      expect(
+        readFileSync(path.join(root, "pulls"), "utf-8").trim().split("\n"),
+      ).toEqual([mirror, valkey.source]);
+    },
+  );
 
   test.each([true, false])(
     "build CLI supplies pinned contexts only when the mirror is available: %s",

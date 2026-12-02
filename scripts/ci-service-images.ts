@@ -945,7 +945,9 @@ if (import.meta.main) {
       available: async (mirror) =>
         mirrorAvailable(
           mirror,
-          mode === "--pull-inventory" ? SMOKE_MIRROR_LOOKUP_MS : undefined,
+          mode === "--pull-inventory" || mode === "--pull-large-inventory"
+            ? SMOKE_MIRROR_LOOKUP_MS
+            : undefined,
         ),
       disabled: (mirror) => {
         logLookup(mirror, "disabled");
@@ -958,12 +960,16 @@ if (import.meta.main) {
     const images = args.slice(1);
     assert.ok(images.length > 0, "At least one pinned image is required");
     const pulls = new Map(
-      [...new Set(images)].map((image) => [
-        image,
-        pullImage(image, sourceForMirror(image)),
-      ]),
+      await Promise.all(
+        [...new Set(images)].map(
+          async (image): Promise<[string, string | null]> => [
+            image,
+            await pullImage(image, sourceForMirror(image)),
+          ],
+        ),
+      ),
     );
-    const results = await Promise.all(images.map((image) => pulls.get(image)));
+    const results = images.map((image) => pulls.get(image));
     if (!results.every(Boolean)) {
       process.exit(1);
     }
@@ -989,7 +995,7 @@ if (import.meta.main) {
       process.exit(1);
     }
     process.stdout.write(`${pulled}\n`);
-  } else if (mode === "--pull-inventory") {
+  } else if (mode === "--pull-inventory" || mode === "--pull-large-inventory") {
     const names = [...new Set(args.slice(1))];
     assert.ok(names.length > 0, "At least one inventory name is required");
     const prepared = await Promise.all(
@@ -999,6 +1005,9 @@ if (import.meta.main) {
         const reference = await pullImage(
           await resolve(entry.source),
           entry.source,
+          mode === "--pull-large-inventory"
+            ? LARGE_IMAGE_PULL_ATTEMPT_MS
+            : undefined,
         );
         return { name, reference };
       }),

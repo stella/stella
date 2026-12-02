@@ -89,6 +89,49 @@ test("planner image outputs bind every consumer to the inventory and authorized 
   expect(resolverCount).toBeGreaterThan(0);
 });
 
+test("the converter pulls from the authorized mirror or the same upstream pin before starting", () => {
+  const jobs = record(
+    readWorkflow(".github/workflows/converter-tests.yml")["jobs"],
+  );
+  const job = record(jobs["converter-tests"]);
+  const steps = job["steps"];
+  if (!Array.isArray(steps)) {
+    throw new TypeError("Expected converter steps");
+  }
+  const [login, pull, logout, start] = steps
+    .map(record)
+    .filter((step) =>
+      [
+        "Log in to the CI image mirror",
+        "Pull the pinned converter image",
+        "Log out of the CI image mirror",
+        "Start the converter",
+      ].includes(String(step["name"])),
+    );
+  expect(job).toHaveProperty("permissions.packages", "read");
+  expect(login).toHaveProperty(
+    "if",
+    expect.stringContaining("head.repo.fork != true"),
+  );
+  expect(login).toHaveProperty("continue-on-error", true);
+  expect(login).toHaveProperty("uses", "./.github/actions/docker-login");
+  expect(pull).toHaveProperty(
+    "env.CI_IMAGE_MIRROR_ENABLED",
+    expect.stringContaining("steps.registry.outcome == 'success'"),
+  );
+  expect(pull).toHaveProperty(
+    "run",
+    expect.stringContaining(
+      '--pull-large-inventory gotenberg >> "$GITHUB_ENV"',
+    ),
+  );
+  expect(logout).toHaveProperty("run", "docker logout ghcr.io");
+  expect(start).toHaveProperty(
+    "run",
+    expect.stringContaining("docker run --pull=never"),
+  );
+});
+
 test("planner resolution guard rejects authentication without the fork boundary", () => {
   const source = readFileSync(
     path.join(root, ".github/workflows/ci.yml"),
