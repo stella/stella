@@ -1,10 +1,9 @@
-import { panic, Result, TaggedError } from "better-result";
+import { panic, Result } from "better-result";
 
 import {
   DECISION_TEXT_FIELD_KEYS,
   TEXT_ABSENCE_REASONS,
 } from "@stll/api-contract/case-law-text-field";
-import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import {
   buildFulltextParagraphBlocks,
   readerAnchorPiecesOf,
@@ -16,7 +15,10 @@ import type { Block } from "@stll/legal-ast/document-ast";
 import { READER_TEXT_FIELDS } from "@stll/legal-ast/reader-text-fields";
 import type { ReaderTextField } from "@stll/legal-ast/reader-text-fields";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
-import { REFERENCE_BLOB_LIMITS } from "@stll/legal-atlas/reference-blob";
+import {
+  REFERENCE_BLOB_LIMITS,
+  ReferenceCoordinateError,
+} from "@stll/legal-atlas/reference-blob";
 
 import {
   decisionTopMatter,
@@ -25,22 +27,8 @@ import {
 } from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
 
-export class ReferenceCoordinateError extends TaggedError(
-  "ReferenceCoordinateError",
-)<{
-  message: string;
-  cause?: unknown;
-  reason:
-    | "invalid_fields"
-    | "no_anchored_pieces"
-    | "duplicate_piece"
-    | "projection_failed"
-    | "oversized";
-}> {
-  static {
-    declareFingerprintFields(this, ["reason"]);
-  }
-}
+export { ReferenceCoordinateError } from "@stll/legal-atlas/reference-blob";
+
 const refused = (reason: ReferenceCoordinateError["reason"], cause?: unknown) =>
   new ReferenceCoordinateError({
     message: `Reference coordinates unavailable: ${reason}`,

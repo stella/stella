@@ -11,14 +11,23 @@ import {
   parseDocumentAst,
   tableCellPieceId,
 } from "@stll/legal-ast/document-ast";
-import { REFERENCE_BLOB_LIMITS } from "@stll/legal-atlas/reference-blob";
+import {
+  REFERENCE_BLOB_LIMITS,
+  ReferenceCoordinateError as ContractCoordinateError,
+} from "@stll/legal-atlas/reference-blob";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import * as readerTextPieces from "./reader-text-pieces.logic";
 import { decisionReaderTextPieces } from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
-import { projectDecisionReferenceCoordinates } from "./reference-blob-coordinates.logic";
-import { projectReferenceReaderPieces } from "./reference-blob-projection.logic";
+import {
+  projectDecisionReferenceCoordinates,
+  ReferenceCoordinateError as AdapterCoordinateError,
+} from "./reference-blob-coordinates.logic";
+import {
+  projectReferenceReaderPieces,
+  ReferenceCoordinateError as ProjectionCoordinateError,
+} from "./reference-blob-projection.logic";
 
 const piecesOf = (input: unknown) =>
   projectReferenceReaderPieces(input).unwrap();
@@ -542,4 +551,15 @@ test("serialized body and publisher pieces share admission before either is mate
     anchors.mockRestore();
     parsing.mockRestore();
   }
+});
+
+test("coordinate refusal exports share one contract constructor and failure tag", () => {
+  expect(AdapterCoordinateError).toBe(ContractCoordinateError);
+  expect(ProjectionCoordinateError).toBe(ContractCoordinateError);
+  const error = new AdapterCoordinateError({
+    message: "Reference coordinates unavailable: oversized",
+    reason: "oversized",
+  });
+  expect(error._tag).toBe("ReferenceCoordinateError");
+  expect(error).toBeInstanceOf(ContractCoordinateError);
 });

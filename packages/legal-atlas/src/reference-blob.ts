@@ -329,6 +329,22 @@ export type ReferenceCoordinateSnapshot = {
   context: ReferenceCoordinateContext;
   pieces: ReferenceCoordinatePiece[];
 };
+export class ReferenceCoordinateError extends TaggedError(
+  "ReferenceCoordinateError",
+)<{
+  message: string;
+  cause?: unknown;
+  reason:
+    | "invalid_fields"
+    | "no_anchored_pieces"
+    | "duplicate_piece"
+    | "projection_failed"
+    | "oversized";
+}> {
+  static {
+    declareFingerprintFields(this, ["reason"]);
+  }
+}
 export const REFERENCE_BLOB_FAILURES = [
   "shape",
   "syntax",

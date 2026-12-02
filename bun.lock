@@ -1233,7 +1233,6 @@
       "dependencies": {
         "@fontsource-variable/source-serif-4": "^5.3.1",
         "@stll/api-contract": "workspace:*",
-        "@stll/errors": "workspace:*",
         "@stll/legal-ast": "workspace:*",
         "@stll/legal-atlas": "workspace:*",
         "@stll/text-normalize": "workspace:*",
