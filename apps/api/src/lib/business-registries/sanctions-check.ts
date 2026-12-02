@@ -40,6 +40,9 @@ import type { SanctionsSignedInUnavailableReason } from "@/api/lib/lists/sanctio
 // jurisdictions (which only label each list binding or informational), and
 // hands both to the shared screening service. Nothing here logs the subject.
 
+const HUNGARIAN_SANCTIONS_COVERAGE_NOTE =
+  "Screening excludes Hungary’s national terrorism sanctions list.";
+
 const COMPANY_ID_LABELS = {
   CZ: "Czech IČO (8 digits)",
   SK: "Slovak IČO (8 digits)",
@@ -343,9 +346,14 @@ export const runSanctionsCheck = async ({
     practiceJurisdictions.includes("PL") ||
     (subject.type === "company-id" && subject.country === "PL") ||
     (subject.type === "person" && subject.nationalityCodes.includes("PL"));
-  const coverage = hasPolishScope
-    ? { coverageNote: POLISH_SANCTIONS_COVERAGE_NOTE }
-    : {};
+  const hasHungarianScope =
+    practiceJurisdictions.includes("HU") ||
+    (subject.type === "person" && subject.nationalityCodes.includes("HU"));
+  const coverageNote = [
+    ...(hasPolishScope ? [POLISH_SANCTIONS_COVERAGE_NOTE] : []),
+    ...(hasHungarianScope ? [HUNGARIAN_SANCTIONS_COVERAGE_NOTE] : []),
+  ].join(" ");
+  const coverage = coverageNote ? { coverageNote } : {};
   const outcome = resolved.value;
   if (outcome.type === "unresolved") {
     if (subject.type !== "company-id") {
