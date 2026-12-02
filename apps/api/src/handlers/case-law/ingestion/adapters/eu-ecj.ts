@@ -17,6 +17,7 @@
 // parser-output-unchanged: [eu-ecj] Retry documentation changes only; decision parsing is unchanged.
 // parser-output-unchanged: fetch-stage telemetry and publisher retries only; parser decision fields are unchanged.
 // parser-output-unchanged: Reconciliation revision projections classify listing inputs without changing parsed decision output.
+// parser-output-unchanged: [eu-ecj] The explicit quarantine entry recovers missing metadata before calling the existing stored parser; ordinary replay and scheduled parsing are unchanged.
 import { panic, Result } from "better-result";
 
 import {
@@ -2241,6 +2242,60 @@ const reparseStoredRaw = (
         detail: `no fulltext parsed from the stored payload for ${celex}`,
       }
     : { type: "parsed", result };
+};
+
+/** Rebuild a quarantined variant from the binding retained with its document. */
+export const reparseEcjQuarantine = (
+  stored: StoredRawReparseInput,
+): Exclude<StoredRawReparseOutcome, { type: "supplement" }> => {
+  const parts = decodeSourceRawEnvelope(new TextDecoder().decode(stored.raw));
+  const listing = parts?.[RAW_PART.LISTING];
+  const binding =
+    listing === undefined
+      ? undefined
+      : Result.try({
+          try: (): unknown => JSON.parse(listing),
+          catch: () => undefined,
+        }).unwrapOr(undefined);
+  if (!isSparqlResult(binding)) {
+    return {
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+      detail: "No validated publisher listing binding in the stored envelope",
+    };
+  }
+  const celex = binding.celex.value;
+  const ecli = binding.ecli.value;
+  const decisionDate = binding.date.value;
+  const language = toEcjLanguage(binding.language.value);
+  const identity =
+    language === undefined
+      ? undefined
+      : ecjSourceDocumentId(celex, ecjRowLanguage(language));
+  if (
+    identity === undefined ||
+    identity !== stored.sourceDocumentId ||
+    language !== stored.language.toUpperCase() ||
+    courtFromEcli(ecli) === undefined ||
+    !ISO_DATE.test(decisionDate) ||
+    (stored.ecli !== null && stored.ecli !== ecli) ||
+    (stored.decisionDate !== null && stored.decisionDate !== decisionDate)
+  ) {
+    return {
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+      detail:
+        "The retained publisher binding does not match the stored variant",
+    };
+  }
+  const decisionType = ecjDecisionType(binding);
+  return reparseStoredRaw({
+    ...stored,
+    ecli,
+    decisionDate,
+    decisionType,
+    metadata: { celex, ecli, decisionDate, decisionType },
+  });
 };
 
 type EcjFormexRefreshOutcome =

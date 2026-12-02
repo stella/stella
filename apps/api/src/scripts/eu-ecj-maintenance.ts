@@ -11,25 +11,25 @@ import { Temporal } from "@stll/time";
 import { createScriptBackfillHealthReader } from "@/api/db/backfill-runtime";
 import { caseLawSources } from "@/api/db/schema";
 import {
+  ECJ_LANGUAGES,
   type EcjCelexVariant,
   ecjListingIdentity,
   ecjSourceDocumentId,
   fetchDecisionsByCelex,
+  isValidCelex,
   listEcjWindowVariants,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { selectHeldIdentityKeys } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   type CaseLawScriptHandles,
   createCaseLawMaintenanceCleanupHandles,
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
-import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
-import { errorTag } from "@/api/lib/errors/utils";
 import {
   type CaseLawSourceIngestionLease,
   withCaseLawSourceIngestionLease,
@@ -42,7 +42,9 @@ import {
 } from "@/api/scripts/eu-ecj-maintenance/budget";
 import {
   fenceCaseLawSourceTransactions,
+  maintenanceRawUploadAdmission,
   recoverJournal,
+  runTipDecisionStep,
   type TipRawEvidence,
   withTipAttemptJournal,
   writtenForTipSettlement,
@@ -55,6 +57,11 @@ import {
   MaintenanceJournalError,
   readJournalRecords,
 } from "@/api/scripts/eu-ecj-maintenance/journal-file";
+import {
+  type QuarantinePlan,
+  quarantinePlanSchema,
+  runQuarantineReplay,
+} from "@/api/scripts/eu-ecj-maintenance/quarantine";
 import {
   isClosedTipWindow,
   MAX_TIP_VARIANTS,
@@ -70,7 +77,10 @@ const USAGE = `Usage: legal-atlas run eu-ecj-refetch --maintenance <mode> [optio
   tip-apply --plan <tip-plan results file> --apply
 Tip commands require --max-variants <1..500> --max-requests <2..3600>
 --deadline-seconds <1..3600> --results-out <new file>.
-  journal-recover --journal <inactive tip-apply results file> --max-variants <1..500>
+  quarantine-replay --celex <id> [--plan <quarantine results file> --apply]
+    --max-variants <1..24> --max-requests 0 --deadline-seconds <1..3600>
+    --results-out <new file>
+  journal-recover --journal <inactive apply results file> --max-variants <1..500>
     --max-requests 0 --deadline-seconds <1..3600>
 Date windows are inclusive, within one UTC calendar month, and exclude today.
 The apply command rechecks both the publisher proof and held identities.
@@ -87,11 +97,19 @@ const QUERY_TIMEOUT_MS = 5000;
 const MAX_PLAN_BYTES = 256 * 1024;
 const now = () => Temporal.Now.instant().epochMilliseconds;
 
-type TipCommand =
-  { mode: "plan"; window: TipPlan["window"] } | { mode: "apply"; path: string };
+export { runTipDecisionStep };
+
+type QuarantineCommand =
+  | { mode: "plan"; celex: string }
+  | { mode: "apply"; celex: string; path: string };
+
+type MaintenanceCommand =
+  | { mode: "plan"; window: TipPlan["window"] }
+  | { mode: "apply"; path: string }
+  | QuarantineCommand;
 
 type Options = {
-  command: TipCommand;
+  command: MaintenanceCommand;
   maxVariants: number;
   maxRequests: number;
   deadlineMs: number;
@@ -116,6 +134,71 @@ type RecoveryOptions = {
   deadlineMs: number;
 };
 
+const parseQuarantineCommand = (
+  values: {
+    celex?: string | undefined;
+    apply?: boolean | undefined;
+    from?: string | undefined;
+    through?: string | undefined;
+    plan?: string | undefined;
+    "override-cooldown"?: boolean | undefined;
+  },
+  maxVariants: number,
+  maxRequests: number,
+): QuarantineCommand | undefined => {
+  const { celex } = values;
+  if (
+    celex === undefined ||
+    !isValidCelex(celex) ||
+    maxVariants > ECJ_LANGUAGES.length ||
+    maxRequests !== 0 ||
+    values.from !== undefined ||
+    values.through !== undefined ||
+    values["override-cooldown"] === true
+  ) {
+    return undefined;
+  }
+  if (values.apply === true) {
+    return values.plan
+      ? { mode: "apply", celex, path: values.plan }
+      : undefined;
+  }
+  return values.plan === undefined ? { mode: "plan", celex } : undefined;
+};
+
+const parseTipCommand = (
+  mode: string | undefined,
+  values: {
+    apply?: boolean | undefined;
+    from?: string | undefined;
+    through?: string | undefined;
+    plan?: string | undefined;
+  },
+): Exclude<MaintenanceCommand, QuarantineCommand> | undefined => {
+  if (
+    mode === "tip-plan" &&
+    values.apply !== true &&
+    values.plan === undefined &&
+    values.from !== undefined &&
+    values.through !== undefined
+  ) {
+    return {
+      mode: "plan",
+      window: { dateFrom: values.from, dateTo: values.through },
+    };
+  }
+  if (
+    mode === "tip-apply" &&
+    values.apply === true &&
+    values.plan &&
+    values.from === undefined &&
+    values.through === undefined
+  ) {
+    return { mode: "apply", path: values.plan };
+  }
+  return undefined;
+};
+
 export const parseTipOptions = (
   args: readonly string[],
 ): Options | RecoveryOptions | undefined => {
@@ -127,6 +210,7 @@ export const parseTipOptions = (
         apply: { type: "boolean" },
         "override-cooldown": { type: "boolean" },
         from: { type: "string" },
+        celex: { type: "string" },
         through: { type: "string" },
         plan: { type: "string" },
         journal: { type: "string" },
@@ -151,6 +235,7 @@ export const parseTipOptions = (
       values["max-requests"] === "0" &&
       values.apply !== true &&
       values["override-cooldown"] !== true &&
+      values.celex === undefined &&
       values.from === undefined &&
       values.through === undefined &&
       values.plan === undefined &&
@@ -162,7 +247,7 @@ export const parseTipOptions = (
         }
       : undefined;
   }
-  const maxRequests = cap(values["max-requests"], 2, 3600);
+  const maxRequests = cap(values["max-requests"], 0, 3600);
   const resultsOut = values["results-out"];
   if (
     maxRequests === undefined ||
@@ -178,41 +263,33 @@ export const parseTipOptions = (
     resultsOut,
     overrideCooldown: values["override-cooldown"] === true,
   };
-  if (
-    mode === "tip-plan" &&
-    values.apply !== true &&
-    values.plan === undefined &&
-    values.from !== undefined &&
-    values.through !== undefined
-  ) {
-    return {
-      ...budgets,
-      command: {
-        mode: "plan",
-        window: { dateFrom: values.from, dateTo: values.through },
-      },
-    };
+  if (mode === "quarantine-replay") {
+    const command = parseQuarantineCommand(values, maxVariants, maxRequests);
+    return command === undefined ? undefined : { ...budgets, command };
   }
-  if (
-    mode === "tip-apply" &&
-    values.apply === true &&
-    values.plan &&
-    values.from === undefined &&
-    values.through === undefined
-  ) {
-    return { ...budgets, command: { mode: "apply", path: values.plan } };
+  if (values.celex !== undefined || maxRequests < 2) {
+    return undefined;
   }
-  return undefined;
+  const command = parseTipCommand(mode, values);
+  return command === undefined ? undefined : { ...budgets, command };
 };
 
-const planRecordSchema = v.object({
-  type: v.literal("planned"),
-  plan: tipPlanSchema,
-});
+const planRecordSchema = v.variant("type", [
+  v.object({ type: v.literal("planned"), plan: tipPlanSchema }),
+  v.object({
+    type: v.literal("quarantine-planned"),
+    plan: quarantinePlanSchema,
+  }),
+]);
 
 const loadPlan = async (
-  path: string,
-): Promise<Result<TipPlan, MaintenanceJournalError>> => {
+  command: Extract<MaintenanceCommand, { mode: "apply" }>,
+): Promise<
+  Result<v.InferOutput<typeof planRecordSchema>, MaintenanceJournalError>
+> => {
+  const { path } = command;
+  const expectedScope =
+    "celex" in command ? "quarantine-plan-scope" : "plan-scope";
   const file = Bun.file(path);
   if (!(await file.exists()) || file.size > MAX_PLAN_BYTES) {
     return Result.err(
@@ -224,9 +301,15 @@ const loadPlan = async (
   const decoded = await Result.tryPromise({
     try: async () => {
       const { records, damage } = readJournalRecords(await file.text());
-      if (damage.length !== 0 || records.at(0)?.record.type !== "plan-scope") {
+      const scope = records.at(0)?.record;
+      if (
+        damage.length !== 0 ||
+        scope?.type !== expectedScope ||
+        ("celex" in command && scope["celex"] !== command.celex)
+      ) {
         throw new MaintenanceJournalError({
-          message: "Expected an intact tip-plan journal",
+          message:
+            "Expected an intact plan journal matching the requested scope",
         });
       }
       return records.at(-1)?.record;
@@ -235,25 +318,29 @@ const loadPlan = async (
       MaintenanceJournalError.is(error)
         ? error
         : new MaintenanceJournalError({
-            message: "Could not read the tip-plan journal",
+            message: "Could not read the plan journal",
           }),
   });
   return decoded.andThen((record) => {
     const parsed = v.safeParse(planRecordSchema, record);
     return parsed.success
-      ? Result.ok(parsed.output.plan)
+      ? Result.ok(parsed.output)
       : Result.err(
-          new MaintenanceJournalError({ message: "Expected a valid tip plan" }),
+          new MaintenanceJournalError({
+            message: "Expected a valid maintenance plan",
+          }),
         );
   });
 };
 
-type TipRunCommand =
+type RunCommand =
   | { mode: "plan"; window: TipPlan["window"] }
-  | { mode: "apply"; window: TipPlan["window"]; plan: TipPlan };
+  | { mode: "apply"; window: TipPlan["window"]; plan: TipPlan }
+  | { mode: "plan"; celex: string }
+  | { mode: "apply"; celex: string; plan: QuarantinePlan };
 
 type RunOptions = {
-  command: TipRunCommand;
+  command: RunCommand;
   signal: AbortSignal;
   deadlineMs: number;
   overrideCooldown: boolean;
@@ -286,6 +373,51 @@ const openReadOnlyHandles = async (signal: AbortSignal) =>
     },
   });
 
+const runQuarantineWithHandles = async (
+  options: RunOptions & { command: Extract<RunCommand, { celex: string }> },
+  ingestionDb: CaseLawScriptHandles["ingestionDb"],
+  sourceId: SafeId<"caseLawSource">,
+  healthy: () => Promise<boolean>,
+) => {
+  const { command, maxVariants, signal, journal, onSettlementFailure } =
+    options;
+  const inputs = {
+    celex: command.celex,
+    sourceId,
+    ingestionDb,
+    maxVariants,
+    signal,
+    healthy,
+    journal,
+  };
+  if (command.mode === "plan") {
+    return await runQuarantineReplay({ ...inputs, mode: "plan" });
+  }
+  const cleanup = await createCaseLawMaintenanceCleanupHandles({
+    timeoutMs: 30_000,
+    queryTimeoutMs: QUERY_TIMEOUT_MS,
+  });
+  const report = await withCaseLawSourceIngestionLease(
+    {
+      scopedDb: ingestionDb,
+      releaseDb: cleanup.ingestionDb,
+      sourceId: inputs.sourceId,
+    },
+    async (lease) => {
+      await refreshTipCredentials(signal);
+      return await runQuarantineReplay({
+        ...inputs,
+        mode: "apply",
+        plan: command.plan,
+        lease,
+        cleanupDb: cleanup.ingestionDb,
+        onSettlementFailure,
+      });
+    },
+  );
+  return report ?? ({ type: "held", reason: "source-lease" } as const);
+};
+
 const runWithHandles = async (
   options: RunOptions,
   { rootDb, ingestionDb }: CaseLawScriptHandles,
@@ -312,6 +444,14 @@ const runWithHandles = async (
   const source = await readEuSource(ingestionDb);
   if (source === undefined) {
     return { type: "source-missing" } as const;
+  }
+  if ("celex" in command) {
+    return await runQuarantineWithHandles(
+      { ...options, command },
+      ingestionDb,
+      source.id,
+      healthy,
+    );
   }
   const sourceId = source.id;
   const shared = {
@@ -411,23 +551,10 @@ const runWithHandles = async (
               lease,
               rawEvidence.recordLeaseRefusal,
             ),
-            rawUploadAdmission: {
-              beforeUpload: async (key) => {
-                await rawEvidence.recordIntent(key);
-                const admitted = await Result.tryPromise({
-                  try: async () => await lease.beforeDatabaseMark(),
-                  catch: (error) => error,
-                });
-                if (admitted.isErr()) {
-                  if (ConcurrentModificationError.is(admitted.error)) {
-                    rawEvidence.recordLeaseRefusal();
-                  }
-                  throw admitted.error;
-                }
-              },
-              onCreated: rawEvidence.recordCreated,
-              onAttached: rawEvidence.recordAttached,
-            },
+            rawUploadAdmission: maintenanceRawUploadAdmission(
+              lease,
+              rawEvidence,
+            ),
             observationOrder,
             signal,
             s3Policy: { mode: "maintenance-strict", signal },
@@ -479,9 +606,14 @@ const runMaintenance = async (options: RunOptions) => {
     requestsPerSecond: 1,
     controls: budget.controls,
     operation: async () => {
-      const cooldown = await publisherStartHold(options.overrideCooldown, now);
-      if (cooldown !== null) {
-        return cooldown;
+      if (!("celex" in command)) {
+        const cooldown = await publisherStartHold(
+          options.overrideCooldown,
+          now,
+        );
+        if (cooldown !== null) {
+          return cooldown;
+        }
       }
       if (command.mode === "plan") {
         const handles = await openReadOnlyHandles(signal);
@@ -501,27 +633,6 @@ const runMaintenance = async (options: RunOptions) => {
         : ({ type: "held", reason: "maintenance-lane" } as const);
     },
   });
-};
-
-export const runTipDecisionStep = async (
-  signal: AbortSignal,
-  process: () => ReturnType<typeof processDecision>,
-): Promise<TipWriteOutcome> => {
-  const attempted = await Result.tryPromise({
-    try: process,
-    catch: (error) => error,
-  });
-  if (attempted.isErr()) {
-    signal.throwIfAborted();
-    return { type: "pipeline-failed", reason: errorTag(attempted.error) };
-  }
-  const written = attempted.value;
-  if (written.isErr()) {
-    return { type: "pipeline-failed", reason: errorTag(written.error) };
-  }
-  return written.value.status === PROCESS_DECISION_STATUS.COMPLETE
-    ? { type: "processed" }
-    : { type: "pipeline-failed", reason: written.value.reason };
 };
 
 export const refreshTipCredentials = async (
@@ -567,7 +678,11 @@ export const summarizeMaintenance = <T extends { type: string }>(
 };
 
 export const maintenanceExitCode = (type: string): number =>
-  type === "planned" || type === "complete" || type === "variant-budget"
+  type === "planned" ||
+  type === "complete" ||
+  type === "variant-budget" ||
+  type === "quarantine-planned" ||
+  type === "quarantine-complete"
     ? 0
     : 1;
 
@@ -632,6 +747,61 @@ const runJournalRecovery = async (
   return report.type === "damaged-header" ? 1 : 0;
 };
 
+const resolveRunCommand = async (
+  command: MaintenanceCommand,
+): Promise<RunCommand> => {
+  if (command.mode === "plan") {
+    return command;
+  }
+  const loaded = await loadPlan(command);
+  if (loaded.isErr()) {
+    throw loaded.error;
+  }
+  const { value } = loaded;
+  if ("celex" in command) {
+    if (
+      value.type === "quarantine-planned" &&
+      value.plan.celex === command.celex
+    ) {
+      return { mode: "apply", celex: command.celex, plan: value.plan };
+    }
+    throw new MaintenanceJournalError({
+      message: "Expected a quarantine plan for the requested CELEX",
+    });
+  }
+  if (value.type === "planned") {
+    return { mode: "apply", window: value.plan.window, plan: value.plan };
+  }
+  throw new MaintenanceJournalError({ message: "Expected a tip plan" });
+};
+
+const journalScope = (command: RunCommand, overrideCooldown: boolean) => {
+  if ("celex" in command) {
+    return {
+      type:
+        command.mode === "apply"
+          ? "quarantine-apply-scope"
+          : "quarantine-plan-scope",
+      celex: command.celex,
+      ...(command.mode === "apply"
+        ? { candidates: command.plan.candidates, owner: journalOwner() }
+        : {}),
+    };
+  }
+  return {
+    type: command.mode === "apply" ? "apply-scope" : "plan-scope",
+    window: command.window,
+    overrideCooldown,
+    ...(command.mode === "apply"
+      ? {
+          plannedDigest: command.plan.identityDigest,
+          candidates: command.plan.candidates,
+          owner: journalOwner(),
+        }
+      : {}),
+  };
+};
+
 export const runEuEcjMaintenance = async (args: readonly string[]) => {
   if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
     console.log(USAGE);
@@ -654,18 +824,9 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
     if (!("resultsOut" in options)) {
       return await runJournalRecovery(options, signal);
     }
-    let command: TipRunCommand;
-    if (options.command.mode === "plan") {
-      command = options.command;
-    } else {
-      const loaded = await loadPlan(options.command.path);
-      if (loaded.isErr()) {
-        throw loaded.error;
-      }
-      const plan = loaded.value;
-      command = { mode: "apply", window: plan.window, plan };
-    }
+    const command = await resolveRunCommand(options.command);
     if (
+      "window" in command &&
       !isClosedTipWindow(
         command.window,
         Temporal.Now.plainDateISO("UTC").toString(),
@@ -677,18 +838,7 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
     const file = await createJournal(options.resultsOut);
     try {
       const journal = appendJournal(file);
-      await journal({
-        type: command.mode === "apply" ? "apply-scope" : "plan-scope",
-        window: command.window,
-        overrideCooldown: options.overrideCooldown,
-        ...(command.mode === "apply"
-          ? {
-              plannedDigest: command.plan.identityDigest,
-              candidates: command.plan.candidates,
-              owner: journalOwner(),
-            }
-          : {}),
-      });
+      await journal(journalScope(command, options.overrideCooldown));
       const budget = createMaintenanceBudget(signal, options.maxRequests, now);
       let settlementFailure: MaintenanceJournalError | undefined;
       const result = await Result.tryPromise({

@@ -8,7 +8,10 @@ import { caseLawDecisions } from "@/api/db/schema";
 import {
   type EcjCelexVariant,
   ecjListingIdentity,
+  isValidCelex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import type { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
 import { lockCaseLawSourceIngestionLease } from "@/api/lib/db/aggregate-lock";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
@@ -98,6 +101,48 @@ export type TipRawEvidence = {
   recordCreated: (key: string) => void;
   recordAttached: () => void;
   recordLeaseRefusal: () => void;
+};
+
+export const maintenanceRawUploadAdmission = (
+  lease: CaseLawSourceIngestionLease,
+  evidence: TipRawEvidence,
+) => ({
+  beforeUpload: async (key: string) => {
+    await evidence.recordIntent(key);
+    const admitted = await Result.tryPromise({
+      try: async () => await lease.beforeDatabaseMark(),
+      catch: (error) => error,
+    });
+    if (admitted.isErr()) {
+      if (ConcurrentModificationError.is(admitted.error)) {
+        evidence.recordLeaseRefusal();
+      }
+      throw admitted.error;
+    }
+  },
+  onCreated: evidence.recordCreated,
+  onAttached: evidence.recordAttached,
+});
+
+export const runTipDecisionStep = async (
+  signal: AbortSignal,
+  process: () => ReturnType<typeof processDecision>,
+): Promise<TipWriteOutcome> => {
+  const attempted = await Result.tryPromise({
+    try: process,
+    catch: (error) => error,
+  });
+  if (attempted.isErr()) {
+    signal.throwIfAborted();
+    return { type: "pipeline-failed", reason: errorTag(attempted.error) };
+  }
+  const written = attempted.value;
+  if (written.isErr()) {
+    return { type: "pipeline-failed", reason: errorTag(written.error) };
+  }
+  return written.value.status === PROCESS_DECISION_STATUS.COMPLETE
+    ? { type: "processed" }
+    : { type: "pipeline-failed", reason: written.value.reason };
 };
 
 type TipAttemptJournal<T> = {
@@ -236,11 +281,18 @@ const attemptRecord = v.object({
   variant: tipVariantSchema,
   attemptId: v.pipe(v.string(), v.uuid()),
 });
-const applyScope = v.object({
-  type: v.literal("apply-scope"),
-  window: tipWindowSchema,
-  owner: journalOwnerSchema,
-});
+const applyScope = v.variant("type", [
+  v.object({
+    type: v.literal("apply-scope"),
+    window: tipWindowSchema,
+    owner: journalOwnerSchema,
+  }),
+  v.object({
+    type: v.literal("quarantine-apply-scope"),
+    celex: v.pipe(v.string(), v.check(isValidCelex)),
+    owner: journalOwnerSchema,
+  }),
+]);
 const settlementType = v.object({
   type: v.picklist([
     "written",
@@ -273,9 +325,13 @@ export const recoverJournal = async ({
       await file.readFile("utf-8"),
     );
     const first = records.at(0);
-    if (first?.sequence === 1 && first.record.type === "plan-scope") {
+    if (
+      first?.sequence === 1 &&
+      (first.record.type === "plan-scope" ||
+        first.record.type === "quarantine-plan-scope")
+    ) {
       throw new MaintenanceJournalError({
-        message: "Expected a tip-apply results journal",
+        message: "Expected a maintenance apply results journal",
       });
     }
     const header = v.safeParse(
@@ -298,6 +354,14 @@ export const recoverJournal = async ({
         continue;
       }
       const { attemptId, variant } = attempt.output;
+      if (
+        header.success &&
+        header.output.type === "quarantine-apply-scope" &&
+        header.output.celex !== variant.celex
+      ) {
+        damage.push({ type: "damaged-record", line });
+        continue;
+      }
       const key = listingIdentityKey(ecjListingIdentity(variant));
       if (key === null) {
         damage.push({ type: "damaged-record", line });

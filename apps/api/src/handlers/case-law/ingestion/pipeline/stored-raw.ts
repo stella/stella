@@ -17,6 +17,7 @@ import {
   readS3ObjectBounded,
   S3ObjectBudgetError,
 } from "@/api/lib/s3";
+import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 /** A stored payload is one document; nothing here should take longer. */
 const STORED_RAW_READ_TIMEOUT_MS = 30_000;
@@ -31,6 +32,7 @@ export const readStoredRawFromS3 = async (
   key: string,
   maxBytes = LIMITS.corpusPayloadMaxDecompressedBytes,
   signal?: AbortSignal,
+  s3Policy?: S3CredentialRefreshOptions,
 ): ReturnType<StoredRawResultReader> => {
   const timeout = AbortSignal.timeout(STORED_RAW_READ_TIMEOUT_MS);
   const read = await Result.tryPromise({
@@ -39,6 +41,7 @@ export const readStoredRawFromS3 = async (
         bucket: envBase.S3_BUCKET,
         key,
         maxBytes,
+        ...(s3Policy === undefined ? {} : { s3Policy }),
         signal:
           signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
       }),
