@@ -43,10 +43,10 @@ import {
 import {
   fenceCaseLawSourceTransactions,
   maintenanceRawUploadAdmission,
-  readQuarantineResume,
   recoverJournal,
   runTipDecisionStep,
   type TipRawEvidence,
+  validateQuarantineResume,
   withTipAttemptJournal,
   writtenForTipSettlement,
 } from "@/api/scripts/eu-ecj-maintenance/journal";
@@ -83,6 +83,8 @@ Tip commands require --max-variants <1..500> --max-requests <2..3600>
     --max-variants <1..24> --max-requests 0 --deadline-seconds <1..3600>
     --results-out <new file>
     Use --resume-journal <prior apply results file> to resume the same plan.
+    Already-at-target means readable with the same content hash. Only writes
+    settled in this run count toward promotedThisRun.
   journal-recover --journal <inactive apply results file> --max-variants <1..500>
     --max-requests 0 --deadline-seconds <1..3600>
 Date windows are inclusive, within one UTC calendar month, and exclude today.
@@ -423,16 +425,13 @@ const runQuarantineWithHandles = async (
       maxVariants,
     } as const;
   }
-  const priorWritten =
-    command.resumeJournal === undefined
-      ? undefined
-      : await readQuarantineResume(command.resumeJournal, {
-          celex: command.celex,
-          planDigest: quarantinePlanDigest(command.plan),
-          identities: new Set(
-            command.plan.candidates.map(({ identity }) => identity),
-          ),
-        });
+  const { resumeJournal } = command;
+  if (resumeJournal !== undefined) {
+    await validateQuarantineResume(resumeJournal, {
+      celex: command.celex,
+      planDigest: quarantinePlanDigest(command.plan),
+    });
+  }
   signal.throwIfAborted();
   const cleanup = await createCaseLawMaintenanceCleanupHandles({
     timeoutMs: 30_000,
@@ -453,7 +452,7 @@ const runQuarantineWithHandles = async (
         lease,
         cleanupDb: cleanup.ingestionDb,
         onSettlementFailure,
-        ...(priorWritten === undefined ? {} : { priorWritten }),
+        resume: resumeJournal !== undefined,
       });
     },
   );

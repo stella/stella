@@ -45,7 +45,7 @@ const quarantineCandidate = v.strictObject({
   id: v.pipe(v.string(), v.uuid()),
   identity: v.string(),
   rawDigest: digest,
-  payloadDigest: digest,
+  contentHash: digest,
   rowFingerprint: digest,
 });
 
@@ -77,11 +77,11 @@ export const quarantinePlanDigest = (plan: QuarantinePlan) =>
       plan.celex,
       plan.maxVariants,
       plan.candidates.map(
-        ({ id, identity, rawDigest, payloadDigest, rowFingerprint }) => [
+        ({ id, identity, rawDigest, contentHash, rowFingerprint }) => [
           id,
           identity,
           rawDigest,
-          payloadDigest,
+          contentHash,
           rowFingerprint,
         ],
       ),
@@ -105,7 +105,7 @@ type QuarantineOptions = {
       cleanupDb: CaseLawIngestionHandle;
       onSettlementFailure: (error: MaintenanceJournalError) => void;
       recoverDecision?: typeof processRecoveredDecision;
-      priorWritten?: ReadonlySet<string>;
+      resume?: boolean;
     }
 );
 
@@ -232,7 +232,7 @@ const matchesQuarantine = (
 const atPlannedTarget = (row: QuarantineRow, candidate: QuarantineCandidate) =>
   row.published === true &&
   row.holdsDocument === true &&
-  row.sourceHash === candidate.payloadDigest;
+  row.sourceHash === candidate.contentHash;
 
 const parseRetainedQuarantine = (
   row: QuarantineRow,
@@ -330,7 +330,7 @@ const planQuarantine = async (
       id: row.id,
       identity,
       rawDigest: sha256Hex(raw.value),
-      payloadDigest: parsed.value.rawHash,
+      contentHash: parsed.value.rawHash,
       rowFingerprint: row.rowFingerprint,
     });
   }
@@ -348,6 +348,11 @@ const planQuarantine = async (
     failures,
   } as const;
 };
+
+const alreadyAtTarget = {
+  type: "already-at-target",
+  reason: "readable-with-same-content-hash",
+} as const;
 
 const planChanged = (reason: string) =>
   ({ type: "plan-changed", reason }) as const;
@@ -368,7 +373,7 @@ const applyCandidate = async ({
     return planChanged("row-missing");
   }
   if (atPlannedTarget(row, candidate)) {
-    return { type: "already-promoted" } as const;
+    return alreadyAtTarget;
   }
   if (!matchesQuarantine(row, candidate)) {
     return planChanged("row-changed");
@@ -382,7 +387,7 @@ const applyCandidate = async ({
     return planChanged("stored-payload-changed");
   }
   const decision = parseRetainedQuarantine(row, candidate.identity, raw.value);
-  if (decision.isErr() || decision.value.rawHash !== candidate.payloadDigest) {
+  if (decision.isErr() || decision.value.rawHash !== candidate.contentHash) {
     return planChanged("planned-content-changed");
   }
   if (!(await options.healthy())) {
@@ -426,7 +431,7 @@ const applyCandidate = async ({
     },
   );
   if (current !== undefined && atPlannedTarget(current, candidate)) {
-    return { type: written ? "promoted" : "already-promoted" } as const;
+    return written ? ({ type: "promoted" } as const) : alreadyAtTarget;
   }
   if (
     outcome.type !== "processed" &&
@@ -509,7 +514,7 @@ const applyQuarantine = async (
   options: QuarantineApplyOptions,
   identities: ReadonlyMap<string, EcjCelexVariant["language"]>,
 ) => {
-  const { celex, maxVariants, signal, plan, journal, priorWritten } = options;
+  const { celex, maxVariants, signal, plan, journal, resume } = options;
   const planned = plan.candidates.length;
   if (maxVariants !== plan.maxVariants) {
     return {
@@ -534,17 +539,10 @@ const applyQuarantine = async (
   const unplanned = quarantined.filter(
     ({ identity }) => identity === null || !knownPlanned.has(identity),
   ).length;
-  if (unplanned > 0 && priorWritten === undefined) {
+  if (unplanned > 0 && resume !== true) {
     return { type: "quarantine-plan-changed", unplanned, writes: 0 } as const;
   }
   await journal({ type: "quarantine-apply-admitted", unplanned });
-  if (priorWritten !== undefined) {
-    await journal({
-      type: "quarantine-prior-written",
-      identities: [...priorWritten],
-    });
-  }
-
   const rows = await readQuarantineRows(
     fenceCaseLawSourceTransactions(options.ingestionDb, options.lease),
     options.sourceId,
@@ -554,12 +552,10 @@ const applyQuarantine = async (
   const byIdentity = new Map(rows.map((row) => [row.sourceDocumentId, row]));
   const counts = {
     planned,
-    promoted: 0,
+    promotedThisRun: 0,
     alreadyAtTarget: 0,
     planChanged: 0,
     failed: 0,
-    promotedByThisPlan: 0,
-    foundAlreadyAtTarget: 0,
   };
   let held = false;
   // Each language has its own row and transaction. A different payload in one
@@ -585,16 +581,10 @@ const applyQuarantine = async (
     await journal({ type: "quarantine-candidate", identity, outcome });
     switch (outcome.type) {
       case "promoted":
-        counts.promoted++;
-        counts.promotedByThisPlan++;
+        counts.promotedThisRun++;
         break;
-      case "already-promoted":
+      case "already-at-target":
         counts.alreadyAtTarget++;
-        if (priorWritten?.has(identity) === true) {
-          counts.promotedByThisPlan++;
-        } else {
-          counts.foundAlreadyAtTarget++;
-        }
         break;
       case "plan-changed":
         counts.planChanged++;
@@ -609,7 +599,7 @@ const applyQuarantine = async (
     }
   }
   if (
-    counts.promoted +
+    counts.promotedThisRun +
       counts.alreadyAtTarget +
       counts.planChanged +
       counts.failed !==

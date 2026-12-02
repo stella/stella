@@ -30,7 +30,7 @@ import {
   reportMaintenance,
   summarizeMaintenance,
 } from "@/api/scripts/eu-ecj-maintenance";
-import { readQuarantineResume } from "@/api/scripts/eu-ecj-maintenance/journal";
+import { validateQuarantineResume } from "@/api/scripts/eu-ecj-maintenance/journal";
 import {
   appendJournal,
   createJournal,
@@ -199,7 +199,7 @@ test("stored replay promotes only the reviewed quarantine and refuses an observa
         });
         expect(refused).toMatchObject({
           type: "quarantine-remaining",
-          promoted: 0,
+          promotedThisRun: 0,
           planChanged: 1,
         });
         return await runQuarantineReplay({
@@ -212,7 +212,7 @@ test("stored replay promotes only the reviewed quarantine and refuses an observa
     expect(applied).toMatchObject({
       type: "quarantine-complete",
       planned: 1,
-      promoted: 1,
+      promotedThisRun: 1,
     });
     expect(records.at(-1)).toMatchObject({
       type: "quarantine-candidate",
@@ -310,7 +310,7 @@ const createReplayFixture = async (languages: ("en" | "fi" | "fr")[]) => {
       overrides: {
         maxVariants?: number;
         healthy?: () => Promise<boolean>;
-        priorWritten?: ReadonlySet<string>;
+        resume?: boolean;
         journal?: (record: unknown) => Promise<void>;
         recoverDecision?: typeof processRecoveredDecision;
       } = {},
@@ -443,7 +443,7 @@ test("resume recognizes target content after a watermark and leaves an unplanned
       ).toMatchObject({
         type: "held",
         planned: 2,
-        promoted: 1,
+        promotedThisRun: 1,
         alreadyAtTarget: 0,
         planChanged: 0,
         failed: 1,
@@ -477,24 +477,20 @@ test("resume recognizes target content after a watermark and leaves an unplanned
     expect(recover).toHaveBeenCalledTimes(1);
     expect(await readDecisions()).toEqual(beforeResume);
 
-    const written = await readQuarantineResume(priorPath, {
+    await validateQuarantineResume(priorPath, {
       celex,
       planDigest: quarantinePlanDigest(plan),
-      identities: new Set(plan.candidates.map(({ identity }) => identity)),
     });
-    expect(written).toEqual(new Set([`${celex}:en`]));
     expect(
-      await apply(plan, { priorWritten: written, recoverDecision: recover }),
+      await apply(plan, { resume: true, recoverDecision: recover }),
     ).toMatchObject({
       type: "quarantine-remaining",
       remaining: 1,
       planned: 2,
-      promoted: 1,
+      promotedThisRun: 1,
       alreadyAtTarget: 1,
       planChanged: 0,
       failed: 0,
-      promotedByThisPlan: 2,
-      foundAlreadyAtTarget: 0,
     });
     const edges = await readEdges();
     expect(edges.filter((edge) => edge.citing === first.id)).toEqual(
@@ -507,16 +503,14 @@ test("resume recognizes target content after a watermark and leaves an unplanned
     const promoted = await readDecisions();
     expect(promoted.map(({ id }) => id)).toEqual(fixture.ids);
     expect(promoted.map(({ sourceHash }) => sourceHash)).toEqual(
-      plan.candidates.map(({ payloadDigest }) => payloadDigest),
+      plan.candidates.map(({ contentHash }) => contentHash),
     );
     expect(await apply(plan, { recoverDecision: recover })).toMatchObject({
       type: "quarantine-complete",
-      promoted: 0,
+      promotedThisRun: 0,
       alreadyAtTarget: 2,
       planChanged: 0,
       failed: 0,
-      promotedByThisPlan: 0,
-      foundAlreadyAtTarget: 2,
     });
     expect(recover).toHaveBeenCalledTimes(2);
     expect(await readDecisions()).toEqual(promoted);
@@ -532,7 +526,7 @@ test("resume recognizes target content after a watermark and leaves an unplanned
     const newerContent = await readDecisions();
     expect(await apply(plan, { recoverDecision: recover })).toMatchObject({
       type: "quarantine-incomplete",
-      promoted: 0,
+      promotedThisRun: 0,
       alreadyAtTarget: 1,
       planChanged: 1,
       failed: 0,
@@ -562,7 +556,7 @@ test("a failed middle language leaves it quarantined and still promotes the thir
     expect(result).toMatchObject({
       type: "quarantine-remaining",
       planned: 3,
-      promoted: 2,
+      promotedThisRun: 2,
       alreadyAtTarget: 0,
       planChanged: 0,
       failed: 1,
@@ -577,6 +571,71 @@ test("a failed middle language leaves it quarantined and still promotes the thir
       identity: `${celex}:fi`,
       outcome: { type: "failed", reason: "Error" },
     });
+  } finally {
+    await fixture.client.close();
+  }
+}, 120_000);
+
+// timeout: Applies the embedded schema and checks the public view of the promoted row.
+test("a readable row with the same content hash keeps its different converter metadata", async () => {
+  const fixture = await createReplayFixture(["en"]);
+  try {
+    const { db, ids, apply, readDecisions, shared } = fixture;
+    const [id] = ids;
+    if (id === undefined) {
+      panic("Expected the recorded English row");
+    }
+    const original = await fixture.plan();
+    const alternateRaw = (await readFixture()).replace(
+      "converter_version:9.16.0",
+      "converter_version:99.1.0",
+    );
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRaw: alternateRaw })
+      .where(eq(caseLawDecisions.id, id));
+    const alternate = await fixture.plan();
+    expect(alternate.candidates[0]?.rawDigest).not.toBe(
+      original.candidates[0]?.rawDigest,
+    );
+    expect(alternate.candidates[0]?.contentHash).toBe(
+      original.candidates[0]?.contentHash,
+    );
+    expect(await apply(alternate)).toMatchObject({
+      type: "quarantine-complete",
+      promotedThisRun: 1,
+      alreadyAtTarget: 0,
+    });
+
+    const readPublic = async () =>
+      await withPublicLawReaderRole(db, async (tx) =>
+        (await decisionRecordQuery(asTestRaw(tx), id)).at(0),
+      );
+    const publicBefore = await readPublic();
+    expect(publicBefore?.metadata).toMatchObject({
+      converterVersion: "99.1.0",
+    });
+    const rowBefore = await readDecisions();
+    const recover = mock(replayInDatabase);
+    expect(await apply(original, { recoverDecision: recover })).toMatchObject({
+      type: "quarantine-complete",
+      promotedThisRun: 0,
+      alreadyAtTarget: 1,
+      planChanged: 0,
+      failed: 0,
+      remaining: 0,
+    });
+    expect(shared.journal).toHaveBeenCalledWith({
+      type: "quarantine-candidate",
+      identity: `${celex}:en`,
+      outcome: {
+        type: "already-at-target",
+        reason: "readable-with-same-content-hash",
+      },
+    });
+    expect(recover).not.toHaveBeenCalled();
+    expect(await readDecisions()).toEqual(rowBefore);
+    expect(await readPublic()).toEqual(publicBefore);
   } finally {
     await fixture.client.close();
   }

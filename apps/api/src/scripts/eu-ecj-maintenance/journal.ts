@@ -308,14 +308,11 @@ const quarantineResumeScope = v.object({
   planDigest: v.string(),
   owner: journalOwnerSchema,
 });
-const inheritedQuarantineWrites = v.object({
-  identities: v.pipe(v.array(v.string()), v.maxLength(24)),
-});
-
-export const readQuarantineResume = async (
+/** Validate continuity with an admitted run of this plan. */
+export const validateQuarantineResume = async (
   path: string,
-  scope: { celex: string; planDigest: string; identities: ReadonlySet<string> },
-) => {
+  scope: { celex: string; planDigest: string },
+): Promise<void> => {
   const file = await openJournalForRecovery(path);
   try {
     if ((await file.stat()).size > MAX_JOURNAL_BYTES) {
@@ -324,8 +321,7 @@ export const readQuarantineResume = async (
       });
     }
     const { records } = readJournalRecords(await file.readFile("utf-8"));
-    // Attribute only the contiguous, checksummed prefix. An interrupted tail
-    // may lose attribution without preventing the separate target-state check.
+    // Use the contiguous prefix to check admission and the prior process.
     const broken = records.findIndex(
       ({ sequence, linked }, index) => !linked || sequence !== index + 1,
     );
@@ -350,49 +346,6 @@ export const readQuarantineResume = async (
         message: "Cannot establish that the prior applying process has stopped",
       });
     }
-    const written = new Set<string>();
-    const intents = new Map<string, string>();
-    for (const { record } of prefix) {
-      if (record.type === "quarantine-prior-written") {
-        const inherited = v.safeParse(inheritedQuarantineWrites, record);
-        if (inherited.success) {
-          for (const identity of inherited.output.identities) {
-            if (scope.identities.has(identity)) {
-              written.add(identity);
-            }
-          }
-        }
-      }
-      if (record.type !== "intent" && record.type !== "settled") {
-        continue;
-      }
-      const parsed = v.safeParse(attemptRecord, record);
-      if (!parsed.success || parsed.output.variant.celex !== scope.celex) {
-        continue;
-      }
-      const { attemptId, variant } = parsed.output;
-      const identity = ecjListingIdentity(variant);
-      if (
-        identity.type !== "document" ||
-        !scope.identities.has(identity.sourceDocumentId)
-      ) {
-        continue;
-      }
-      if (record.type === "intent") {
-        intents.set(attemptId, identity.sourceDocumentId);
-      } else if (intents.get(attemptId) === identity.sourceDocumentId) {
-        intents.delete(attemptId);
-        const outcome = v.safeParse(settlementType, record["outcome"]);
-        if (
-          outcome.success &&
-          outcome.output.type === "written" &&
-          record["recovered"] !== true
-        ) {
-          written.add(identity.sourceDocumentId);
-        }
-      }
-    }
-    return written;
   } finally {
     await file.close();
   }
