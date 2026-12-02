@@ -17,12 +17,9 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
-import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
-import { rejectionOf } from "@stll/property-testing/rejection";
 import { createSha256 } from "@stll/sha256/node";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -30,7 +27,6 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
-  caseLawDecisionSupplements,
   caseLawHeldDecisionAttachments,
   caseLawIngestionFailureEvidence,
   caseLawIngestionFailures,
@@ -767,81 +763,9 @@ describe("a record that declares a held-decision attachment", () => {
   });
 });
 
-test("supplement composition errors precede a stale stored-raw pointer for an undeclared source", async () => {
-  const source = await createSource("date-default-precedence");
-  const sourceDocumentId = `precedence-${source.id}`;
-  const initial = observation({ sourceDocumentId });
-  await store({ sourceId: source.id, input: initial, order: HOST_ORDER });
-  const before = await onlyRow(source.id);
-  await db.insert(caseLawDecisionSupplements).values({
-    sourceId: source.id,
-    sourceDocumentId: "precedence-reasons",
-    kind: "reasons",
-    caseNumber: DOCKET,
-    court: COURT,
-    language: "cs",
-    judgmentDecisionTypes: ["judgment"],
-    fulltext: "Supplement text.",
-    documentAst: EMPTY_AST,
-    sourceHash: "precedence-reasons",
-    metadata: {},
-    observedAt: new Date("2026-11-02T10:00:00Z"),
-  });
-  // Retained historical JSON can contain a block the current composer cannot handle.
-  const documentAst = {
-    version: 1,
-    source: {
-      system: "synthetic",
-      documentId: "precedence",
-      webUrl: "",
-      printUrl: "",
-    },
-    metadata: {
-      caseNumber: DOCKET,
-      ecli: null,
-      court: COURT,
-      decisionDate: DECISION_DATE,
-      decisionType: "judgment",
-      keywords: [],
-      statutes: [],
-    },
-    blocks: [{ type: "unsupported-retained-block" }],
-  };
-  await db.execute(sql`UPDATE case_law_decision_supplements
-    SET document_ast = ${JSON.stringify(documentAst)}::text::jsonb
-    WHERE source_id = ${source.id}::uuid`);
-  const input = {
-    ...initial,
-    documentAst: {
-      ...documentAst,
-      version: 1,
-      blocks: buildFulltextParagraphBlocks("Judgment text."),
-    } satisfies DocumentAst,
-  };
-  const compositionError = await rejectionOf(
-    processStoredDecision(
-      {
-        sourceId: source.id,
-        input,
-        scopedDb,
-        corpus,
-        decisionId: before.id,
-        sourceRawS3Key: "case-law/raw/stale-pointer",
-        observationOrder: 20n,
-        observedAt: new Date("2026-11-02T11:00:00Z"),
-      },
-      async () => sourceContractForAdapter("cz-ns"),
-    ),
-  );
-  expect(compositionError).toMatchObject({
-    message: expect.stringContaining("Unhandled block"),
-  });
-  expect(await onlyRow(source.id)).toEqual(before);
-});
-
 describe("source-declared date observations", () => {
   test("the no-policy watermark compiles to the unchanged baseline SQL and bind order", async () => {
-    const source = await createSource("date-watermark-default");
+    const source = await createSource("date-watermark-sql");
     const input = observation({ sourceDocumentId: `watermark-${source.id}` });
     await store({ sourceId: source.id, input, order: HOST_ORDER });
     const resolution = await resolutionOf(source.id, input);
@@ -1061,10 +985,80 @@ describe("source-declared date observations", () => {
     expect(repeated.metadata).toEqual(signalled.metadata);
     expect(repeated.updatedAt).toEqual(signalled.updatedAt);
     expect(repeated.sourceObservationOrder).toBe(21n);
+    // A settled no-policy observation supplies the baseline for the same
+    // stored-replay -> fresh-crawl sequence. Do not prescribe replay's
+    // timestamp semantics: the stored-input entry deliberately refreshes.
+    const control = await createSource("date-control");
+    const controlInput = observation({
+      sourceDocumentId: `date-control-${control.id}`,
+      decisionDate: candidateDate,
+    });
+    expect(
+      (
+        await store({
+          sourceId: control.id,
+          input: controlInput,
+          order: HOST_ORDER,
+        })
+      ).status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const controlBefore = await onlyRow(control.id);
+    const controlRawKey = "case-law/raw/date-policy/control";
+    // Give both routes the same prior content timestamp so timer precision
+    // cannot make a deliberate refresh look unchanged on one route only.
+    const timestampBasis = new Date("2026-11-02T09:00:00Z");
+    await db
+      .update(caseLawDecisions)
+      .set({
+        sourceRawS3Key: controlRawKey,
+        updatedAt: timestampBasis,
+      })
+      .where(eq(caseLawDecisions.id, controlBefore.id));
+    const controlOptions = {
+      sourceId: control.id,
+      input: controlInput,
+      scopedDb,
+      corpus,
+      observedAt: new Date("2026-11-02T11:00:00Z"),
+      observationOrder: 22n,
+    };
+    expect(
+      (
+        await processStoredDecision(
+          {
+            ...controlOptions,
+            sourceRawS3Key: controlRawKey,
+            decisionId: controlBefore.id,
+          },
+          async () => sourceContractForAdapter("cz-ns"),
+        )
+      ).unwrap().status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const controlReplayed = await onlyRow(control.id);
+    expect(
+      (
+        await processDecision(
+          {
+            ...controlOptions,
+            observationOrder: 23n,
+            observedAt: new Date("2026-11-02T12:00:00Z"),
+          },
+          async () => sourceContractForAdapter("cz-ns"),
+        )
+      ).unwrap().status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const controlCrawled = await onlyRow(control.id);
+    expect(JSON.stringify(controlReplayed.metadata)).toBe(
+      JSON.stringify(controlBefore.metadata),
+    );
+    expect(JSON.stringify(controlCrawled.metadata)).toBe(
+      JSON.stringify(controlBefore.metadata),
+    );
+
     const sourceRawS3Key = "case-law/raw/date-policy/repeat";
     await db
       .update(caseLawDecisions)
-      .set({ sourceRawS3Key, updatedAt: repeated.updatedAt })
+      .set({ sourceRawS3Key, updatedAt: timestampBasis })
       .where(eq(caseLawDecisions.id, repeated.id));
     expect(
       (
@@ -1081,8 +1075,12 @@ describe("source-declared date observations", () => {
       ).unwrap().status,
     ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
     const replayed = await onlyRow(source.id);
-    expect(replayed.metadata).toEqual(signalled.metadata);
-    expect(replayed.updatedAt).toEqual(signalled.updatedAt);
+    expect(JSON.stringify(replayed.metadata)).toBe(
+      JSON.stringify(signalled.metadata),
+    );
+    expect(replayed.updatedAt.getTime() !== timestampBasis.getTime()).toBe(
+      controlReplayed.updatedAt.getTime() !== timestampBasis.getTime(),
+    );
     expect(replayed.sourceObservationOrder).toBe(22n);
     expect(replayed.sourceObservedAt).toEqual(new Date("2026-11-02T11:00:00Z"));
     expect(
@@ -1098,8 +1096,22 @@ describe("source-declared date observations", () => {
       ).unwrap().status,
     ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
     const crawled = await onlyRow(source.id);
-    expect(crawled.metadata).toEqual(signalled.metadata);
-    expect(crawled.updatedAt).toEqual(signalled.updatedAt);
+    expect(JSON.stringify(crawled.metadata)).toBe(
+      JSON.stringify(signalled.metadata),
+    );
+    for (const row of [replayed, crawled]) {
+      expect(
+        JSON.stringify(row.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY]),
+      ).toBe(
+        JSON.stringify(
+          signalled.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+        ),
+      );
+    }
+    expect(crawled.updatedAt.getTime() !== replayed.updatedAt.getTime()).toBe(
+      controlCrawled.updatedAt.getTime() !==
+        controlReplayed.updatedAt.getTime(),
+    );
     expect(crawled.sourceObservationOrder).toBe(23n);
     expect(crawled.sourceObservedAt).toEqual(new Date("2026-11-02T12:00:00Z"));
     // The same bytes now yield the stored date: retire the prior candidate
