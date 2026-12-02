@@ -5,22 +5,18 @@ import type {
   EntityCheckSource,
   EntityCheckUnavailableReason,
 } from "@stll/business-registries/entity-checks";
-import {
-  isIcoShape,
-  lookupByIco,
-  normalizeIco,
-  type RpoEntity,
-} from "@stll/business-registries/rpo";
-import {
-  observeRegistryRequest,
-  type RegistryRequestObservation,
-} from "@stll/business-registries/shared/request-observer";
+import type { RpoEntity } from "@stll/business-registries/rpo";
+import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { Temporal } from "@stll/time";
 
 import { deployedPublisherGateClient } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import {
+  lookupRpoByIco,
+  parseRpoIco,
+} from "@/api/lib/business-registries/dispatch";
 import type { CounterpartyCheckSubject } from "@/api/lib/business-registries/entity-checks";
 import {
   parseSkTaxSnapshot,
@@ -132,7 +128,7 @@ const reserve = async (
 const refresh = async (
   source: SkTaxExport,
   permit: ThirdPartyOutboundPermit,
-  observer: RegistryRequestObservation,
+  observeRequest: () => void,
 ): Promise<ReadSnapshot> => {
   const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
   if (!isLocalDevOpen()) {
@@ -141,7 +137,7 @@ const refresh = async (
       return Result.err("source-error");
     }
   }
-  observeRegistryRequest(observer);
+  observeRequest();
   const response = await safeOutboundFetchBytes({
     permit,
     url: SK_TAX_EXPORTS[source].url,
@@ -175,7 +171,7 @@ export const createSkTaxSnapshotCache = (
   const read = async (
     source: SkTaxExport,
     permit: ThirdPartyOutboundPermit,
-    observer: RegistryRequestObservation,
+    observeRequest: () => void,
   ): Promise<ReadSnapshot> => {
     const clock = now();
     const cache = snapshotCaches.get(source) ?? {};
@@ -194,7 +190,7 @@ export const createSkTaxSnapshotCache = (
     delete cache.ready;
     cache.retryAfter = clock + RETRY_INTERVAL_MS;
     const inflight = Result.tryPromise({
-      try: async () => await load(source, permit, observer),
+      try: async () => await load(source, permit, observeRequest),
       catch: () => "source-error" as const,
     });
     const resultPromise = inflight.then((result): ReadSnapshot =>
@@ -247,6 +243,7 @@ type SkTaxCheckOptions = {
   subject: CounterpartyCheckSubject;
   permit: ThirdPartyOutboundPermit;
   observer: RegistryRequestObservation;
+  observeSnapshotRequest: () => void;
   signal: AbortSignal | undefined;
   snapshots?: SkTaxSnapshotCache;
   lookup?: typeof lookupCompany;
@@ -276,7 +273,7 @@ const lookupCompany = async (
     }
   }
 
-  const entity = await lookupByIco(ico, { observer, signal });
+  const entity = await lookupRpoByIco(ico, { observer, signal });
   return entity.mapError(() => "source-error");
 };
 
@@ -285,6 +282,7 @@ type CompanyScreenOptions = {
   ico: string;
   permit: ThirdPartyOutboundPermit;
   observer: RegistryRequestObservation;
+  observeSnapshotRequest: () => void;
   signal: AbortSignal;
   snapshots: SkTaxSnapshotCache;
   lookup: typeof lookupCompany;
@@ -302,7 +300,7 @@ const found = (finding: Finding, record: SkTaxRecord, sourceDataAsOf: string) =>
 
 type VatScreenOptions = Pick<
   CompanyScreenOptions,
-  "ico" | "permit" | "observer" | "signal" | "snapshots"
+  "ico" | "permit" | "observeSnapshotRequest" | "signal" | "snapshots"
 > & {
   snapshot: SkTaxSnapshot;
   row: SkTaxFact | undefined;
@@ -311,7 +309,7 @@ type VatScreenOptions = Pick<
 const screenVat = async ({
   ico,
   permit,
-  observer,
+  observeSnapshotRequest,
   signal,
   snapshots,
   snapshot,
@@ -321,7 +319,7 @@ const screenVat = async ({
   const cancellations = await snapshots.read(
     "vatCancellation",
     permit,
-    observer,
+    observeSnapshotRequest,
   );
   signal.throwIfAborted();
   if (cancellations.isErr()) {
@@ -376,6 +374,7 @@ const screenCompany = async ({
   ico,
   permit,
   observer,
+  observeSnapshotRequest,
   signal,
   snapshots,
   lookup,
@@ -412,7 +411,7 @@ const screenCompany = async ({
     return unavailable("source-error", "company-identity-incomplete");
   }
 
-  const snapshot = await snapshots.read(list, permit, observer);
+  const snapshot = await snapshots.read(list, permit, observeSnapshotRequest);
   signal.throwIfAborted();
   if (snapshot.isErr()) {
     return unavailable(snapshot.error);
@@ -433,7 +432,7 @@ const screenCompany = async ({
       return await screenVat({
         ico,
         permit,
-        observer,
+        observeSnapshotRequest,
         signal,
         snapshots,
         snapshot: snapshot.value,
@@ -476,15 +475,16 @@ export const runSkTaxCheck = async ({
   subject,
   permit,
   observer,
+  observeSnapshotRequest,
   signal,
   snapshots = deployedSnapshotCache,
   lookup = lookupCompany,
 }: SkTaxCheckOptions): Promise<Result<SkTaxCheckResult, HandlerError>> => {
-  if (
-    subject.type !== "company-id" ||
-    subject.country !== "SK" ||
-    !isIcoShape(subject.value)
-  ) {
+  const ico =
+    subject.type === "company-id" && subject.country === "SK"
+      ? parseRpoIco(subject.value)
+      : null;
+  if (ico === null) {
     return Result.err(
       new HandlerError({
         status: 400,
@@ -494,7 +494,6 @@ export const runSkTaxCheck = async ({
       }),
     );
   }
-  const ico = normalizeIco(subject.value);
   const base = {
     kind: check,
     source: SOURCES[check],
@@ -510,6 +509,7 @@ export const runSkTaxCheck = async ({
             ico,
             permit,
             observer,
+            observeSnapshotRequest,
             signal: deadline,
             snapshots,
             lookup,

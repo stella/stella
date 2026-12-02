@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { contactBirthDateSchema } from "@stll/api-contract/contact-date";
 import {
   ENTITY_CHECK_KINDS,
+  observeRegistryRequest,
   runEntityCheck,
 } from "@stll/business-registries/entity-checks";
 import type {
@@ -350,7 +351,14 @@ export const runEntityCheckShared = async ({
   Result<CounterpartyCheckResult, HandlerError>
 > => {
   if (isSkTaxCheck(check)) {
-    return await runSkTaxCheck({ check, observer, permit, subject, signal });
+    return await runSkTaxCheck({
+      check,
+      observer,
+      observeSnapshotRequest: () => observeRegistryRequest(observer),
+      permit,
+      subject,
+      signal,
+    });
   }
   if (check !== "sanctions") {
     return await runRegisterCheck({

@@ -37,6 +37,7 @@ const company = parseEntity({
 const args = {
   lookup: () => Promise.resolve(Result.ok(company)),
   observer: "unobserved",
+  observeSnapshotRequest: () => {},
   permit: grantThirdPartyOutboundPermit(),
   subject: { type: "company-id", country: "SK", value: ICO },
   signal: undefined,
@@ -291,7 +292,8 @@ test("a late VAT invalidation preserves the replacement", async () => {
     },
     () => now,
   );
-  const read = () => snapshots.read("vat", args.permit, args.observer);
+  const read = () =>
+    snapshots.read("vat", args.permit, args.observeSnapshotRequest);
   const previous = (await read()).unwrap();
   snapshots.expire("vat", previous);
   now = 60_001;

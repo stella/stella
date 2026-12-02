@@ -1,3 +1,4 @@
+export { observeRegistryRequest } from "../shared/request-observer.js";
 export {
   CZ_INSOLVENCY_MATCH_BASES,
   CZ_INSOLVENCY_PHASES,
