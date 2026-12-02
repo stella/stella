@@ -112,3 +112,50 @@ test("ignores noninteractive icons", async () => {
     ),
   ).toEqual([]);
 });
+
+const lintTooltipName = (source: readonly string[]) =>
+  lintSingleRule("tooltip-is-not-a-name", source.join("\n"), {
+    plugin: "icon-button-requires-tooltip",
+    sourcePath: "source.tsx",
+  });
+
+test("tooltip content does not name the icon control it wraps", async () => {
+  expect(
+    await lintTooltipName([
+      'const a = <Tooltip content="More" render={<MenuTrigger render={<Button size="icon-xs" />} />}><EllipsisIcon /></Tooltip>;',
+      'const b = <Tooltip content="Close" render={<Button size="icon" />}><XIcon /></Tooltip>;',
+      'const c = <Tooltip content="Close" render={<Button variant="ghost" />}><XIcon /></Tooltip>;',
+      'const d = <TooltipTrigger render={<Button size="icon-xs" />}><XIcon /></TooltipTrigger>;',
+      "const e = <TooltipTrigger><XIcon /></TooltipTrigger>;",
+      'const f = <Tooltip content="Close" render={<span />}><Button size="icon"><XIcon /></Button></Tooltip>;',
+      'const g = <Tooltip content="Back" render={<Button size="icon-xs"><MinimizeIcon /></Button>} />;',
+    ]),
+  ).toEqual([1, 2, 3, 4, 5, 6, 7]);
+});
+
+test("accepts a name on any element of the trigger", async () => {
+  expect(
+    await lintTooltipName([
+      'const a = <Tooltip content="More" render={<MenuTrigger aria-label="More" render={<Button size="icon-xs" />} />}><EllipsisIcon /></Tooltip>;',
+      'const b = <Tooltip content="More" render={<MenuTrigger render={<Button aria-labelledby="more" size="icon-xs" />} />}><EllipsisIcon /></Tooltip>;',
+      'const c = <TooltipTrigger aria-label="Close" render={<Button size="icon-xs" />}><XIcon /></TooltipTrigger>;',
+      'const d = <Tooltip content="Close" render={<span />}><Button aria-label="Close" size="icon"><XIcon /></Button></Tooltip>;',
+      'const e = <Tooltip content="Open" render={<Button size="icon-sm" render={<a href="/x"><ExternalLinkIcon /><span className="sr-only">Open</span></a>} />} />;',
+      'const f = <Tooltip content="Open" render={<Button size="icon"><OpenIcon /><span className="sr-only">{label}</span></Button>} />;',
+    ]),
+  ).toEqual([]);
+});
+
+// A visible label names the control, a non-interactive trigger has nothing to
+// name, and a spread may carry the name.
+test("ignores labelled, non-interactive and spread triggers", async () => {
+  expect(
+    await lintTooltipName([
+      'const a = <Tooltip content="Save" render={<Button size="sm" />}><SaveIcon />Save</Tooltip>;',
+      'const b = <Tooltip content="Synced" render={<span />}><CheckIcon /></Tooltip>;',
+      'const c = <Tooltip content="Close" render={<Button size="icon" {...triggerProps} />}><XIcon /></Tooltip>;',
+      'const d = <Tooltip content="Open" render={<Button size="icon" />}><CopyFeedback label="Copy" /></Tooltip>;',
+      "const e = <TooltipRoot><XIcon /></TooltipRoot>;",
+    ]),
+  ).toEqual([]);
+});
