@@ -42,6 +42,7 @@ import {
   createRootSafeDb,
   createRootScopedDb,
 } from "@/api/lib/root-scoped-db";
+import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
 type DescriptionRun = Pick<
   typeof documentProcessingRuns.$inferSelect,
@@ -251,7 +252,11 @@ export const executeDescriptionRun = async ({
           deadlineMs: DESCRIPTION_GENERATION_TIMEOUT_MS,
           outputSchema: documentDescriptionOutputSchema,
         },
-        dependencies.completionDeps(writeSafeDb),
+        {
+          ...dependencies.completionDeps(writeSafeDb),
+          generateObject: async (cloud) =>
+            await generateTanStackObjectForTask(cloud),
+        },
       ),
   );
   if (Result.isError(admitted)) {

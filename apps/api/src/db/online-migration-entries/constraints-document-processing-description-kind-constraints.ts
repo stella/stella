@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "constraints-document-processing-description-kind-constraints",
-  revision: 1628,
+  revision: 1629,
   lifecycle: "pending",
   type: "constraints",
   values: [...DOCUMENT_PROCESSING_DESCRIPTION_KIND_CONSTRAINTS],
