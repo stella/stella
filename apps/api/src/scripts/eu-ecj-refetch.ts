@@ -66,6 +66,7 @@ const USAGE = `Usage: bun run src/scripts/eu-ecj-refetch.ts [options]
   --failed-out <path>  Where failed CELEX are written (default ${DEFAULT_FAILED_OUT}).
   --missing-languages  Instead: fill in language versions no row holds, month
                        by month (see --missing-languages --help).
+  --maintenance       Run a bounded maintenance mode (see --maintenance --help).
 
 A publisher rate-limit stop exits 1; resume after its reported cooldown.`;
 
@@ -533,6 +534,11 @@ export const runEuEcjRefetch = async (
     missingLanguages = runEuEcjLanguageBackfill,
   }: EuEcjRefetchOptions = {},
 ): Promise<number> => {
+  if (argv[0] === "--maintenance") {
+    const { runEuEcjMaintenance } =
+      await import("@/api/scripts/eu-ecj-maintenance");
+    return await runEuEcjMaintenance(argv.slice(1));
+  }
   if (argv.includes(MISSING_LANGUAGES_FLAG)) {
     return await missingLanguages(
       argv.filter((arg) => arg !== MISSING_LANGUAGES_FLAG),
