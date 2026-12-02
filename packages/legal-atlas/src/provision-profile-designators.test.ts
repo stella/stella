@@ -14,6 +14,7 @@ import {
   provisionProfileProblems,
   readableProfile,
 } from "./provision-citation-profile";
+import type { SubdivisionPath } from "./provision-citation-resolve";
 import {
   readAnchorCitation,
   readSectionSubdivisions,
@@ -131,7 +132,12 @@ describe("a paragraph inside an article", () => {
 
   test("a subdivision reader given no unit reads no paragraph", () => {
     expect(readSectionSubdivisions("§ 1", POLISH_STYLE)).toBeNull();
-    expect(readSectionSubdivisions("§ 1", POLISH_STYLE, "article")).toEqual({
+    const subdivisions: SubdivisionPath | null = readSectionSubdivisions(
+      "§ 1",
+      POLISH_STYLE,
+      "article",
+    );
+    expect(subdivisions).toEqual({
       paragraph: "1",
       subsection: null,
       letter: null,

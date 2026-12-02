@@ -21,6 +21,7 @@ import {
 } from "@stll/legal-atlas/eu-provision-citations";
 import { provisionCitationProfileFor } from "@stll/legal-atlas/provision-citation-profiles";
 import {
+  checkProvisionPath,
   renderProvisionAnchor,
   resolveProvisionCitation,
 } from "@stll/legal-atlas/provision-citation-resolve";
@@ -421,6 +422,10 @@ type SearchProvisionRead =
   | { type: "resolved"; provision: CaseLawProvisionFilter }
   | { type: "refused"; result: InternalToolErrorResult };
 
+/** The refusal when a provision's own profile cannot spell the path a filter seeks. */
+const UNSPELLED_PROVISION =
+  "The provision's path cannot be spelled in its act's anchors";
+
 const provisionRefusal = (
   message: string,
   hint: string,
@@ -469,16 +474,16 @@ const resolveSearchProvision = (
       );
     }
     const { reference } = euCitation;
-    return {
-      type: "resolved",
-      provision: caseLawProvisionFilterOf({
-        jurisdiction: "EU",
-        work: euCitation.act.celex,
-        path: reference,
-        anchorOf: (named) =>
-          euProvisionAnchor({ ...named, openEnded: false, sentence: null }),
-      }),
-    };
+    const provision = caseLawProvisionFilterOf({
+      jurisdiction: "EU",
+      work: euCitation.act.celex,
+      path: reference,
+      anchorOf: (named) =>
+        euProvisionAnchor({ ...named, openEnded: false, sentence: null }),
+    });
+    return provision === null
+      ? provisionRefusal(UNSPELLED_PROVISION, EU_PROVISION_FILTER_HINT)
+      : { type: "resolved", provision };
   }
   const profile = provisionCitationProfileFor(country);
   if (profile === null) {
@@ -493,15 +498,26 @@ const resolveSearchProvision = (
     citedOn,
   });
   switch (read.status) {
-    case "resolved":
-      return {
-        type: "resolved",
-        provision: caseLawProvisionFilterOf({
-          work: read.workIdentifier,
-          path: read,
-          anchorOf: (path) => renderProvisionAnchor(profile, path),
-        }),
-      };
+    case "resolved": {
+      // The filter seeks a shortened path of the resolved one: its anchor is
+      // minted only once the profile's check has passed that path.
+      const provision = caseLawProvisionFilterOf({
+        work: read.workIdentifier,
+        path: read,
+        anchorOf: (path) => {
+          const checked = checkProvisionPath(profile, path);
+          return checked.isOk()
+            ? renderProvisionAnchor(profile, checked.value)
+            : null;
+        },
+      });
+      return provision === null
+        ? provisionRefusal(
+            UNSPELLED_PROVISION,
+            'Name the provision as its act prints it, for example "§ 316 odst. 2 ZP".',
+          )
+        : { type: "resolved", provision };
+    }
     case "no_provision":
       return provisionRefusal(
         "The provision names no section",

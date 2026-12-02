@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, type Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
@@ -35,6 +35,8 @@ import {
   encodeProvisionSelectionWire,
   MAX_STORED_SELECTION_BYTES,
   type ProvisionSelectionData,
+  type ProvisionSelectionDecodeError,
+  type ProvisionSelectionEncodeError,
   provisionSelectionSchema,
   readCanonicalRoman,
 } from "./provision-path-schema";
@@ -172,8 +174,8 @@ const stored = (
 
 const outcome = (
   result:
-    | ReturnType<typeof decodeProvisionSelectionWithProfile>
-    | ReturnType<typeof encodeProvisionSelectionWithProfile>,
+    | Result<unknown, ProvisionSelectionDecodeError>
+    | Result<unknown, ProvisionSelectionEncodeError>,
 ) => {
   if (result.isOk()) {
     return "ok";
@@ -183,6 +185,10 @@ const outcome = (
     ? error.reason
     : error.problem.reason;
 };
+
+/** A result's value or its error, compared as plain data. */
+const valueOrError = (result: Result<unknown, unknown>): unknown =>
+  result.isOk() ? result.value : result.error;
 
 const BASE: ProvisionSelectionData = {
   unit: "section",
@@ -504,7 +510,7 @@ describe("the size limit", () => {
     expect(outcome(encoded)).toBe("ok");
     if (encoded.isOk()) {
       const decoded = decodeProvisionSelectionWithProfile(CZECH, encoded.value);
-      expect(decoded.isOk() ? decoded.value : decoded.error).toEqual(atBound);
+      expect(valueOrError(decoded)).toEqual(atBound);
     }
     const pastBound = { ...BASE, subsection: "1".repeat(65) };
     expect(outcome(encodeProvisionSelectionWithProfile(CZECH, pastBound))).toBe(
@@ -539,7 +545,7 @@ describe("the stored form", () => {
     );
     if (encoded.isOk()) {
       const decoded = decodeProvisionSelection(CZECH, encoded.value);
-      expect(decoded.isOk() ? decoded.value : decoded.error).toEqual(selection);
+      expect(valueOrError(decoded)).toEqual(selection);
     }
   });
 
@@ -881,9 +887,7 @@ describe("every path a profile's reader produces", () => {
                 generated.profile,
                 encoded.value,
               );
-              expect(decoded.isOk() ? decoded.value : decoded.error).toEqual(
-                selection,
-              );
+              expect(valueOrError(decoded)).toEqual(selection);
             }
           }
         },
@@ -914,9 +918,7 @@ describe("every path a profile's reader produces", () => {
             generated.profile,
             encoded.value,
           );
-          expect(decoded.isOk() ? decoded.value : decoded.error).toEqual(
-            selection,
-          );
+          expect(valueOrError(decoded)).toEqual(selection);
         }
       }
     },
@@ -1144,39 +1146,167 @@ describe("for every input", () => {
   });
 });
 
+/** The checks the wire makes before any profile, on a payload a profile may also refuse. */
+const STORED_FORM_REASONS: readonly (string | null)[] = [
+  "not-canonical",
+  "sentence-shape",
+  "not-canonical-bytes",
+];
+
+type Decoded = { class: string; reason: string | null; value: unknown };
+
+/** A decode result as its outcome class, its refusal reason and its value. */
+const decodedThrough = (
+  result:
+    | Result<unknown, ProvisionSelectionDecodeError>
+    | Result<unknown, { reason: "malformed"; problem: { reason: string } }>,
+): Decoded => {
+  if (result.isOk()) {
+    return { class: "ok", reason: null, value: result.value };
+  }
+  return result.error.reason === "malformed"
+    ? { class: "malformed", reason: result.error.problem.reason, value: null }
+    : { class: result.error.reason, reason: null, value: null };
+};
+
+/** The stored text read without a profile, then checked by one. */
+const wireThenCheck = (profile: typeof CZECH, raw: unknown): Decoded => {
+  const wire = decodeProvisionSelectionWire(raw);
+  if (wire.isErr()) {
+    return decodedThrough(wire);
+  }
+  const checked = checkProvisionSelection(profile, wire.value);
+  return checked.isOk()
+    ? { class: "ok", reason: null, value: checked.value }
+    : { class: "malformed", reason: checked.error.reason, value: null };
+};
+
+/** Why the profile refuses the payload stored in `raw`, read on its own. */
+const profileReasonOf = (
+  profile: typeof CZECH,
+  raw: unknown,
+): string | null => {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const parsed: unknown = JSON.parse(raw);
+  const payload =
+    typeof parsed === "object" && parsed !== null && "selection" in parsed
+      ? parsed.selection
+      : null;
+  const encoded = encodeProvisionSelectionWithProfile(profile, payload);
+  return encoded.isOk() ? null : encoded.error.problem.reason;
+};
+
+/** A selection the Czech and Slovak profiles refuse but the wire stores. */
+const PROFILE_INVALID = { ...BASE, book: "6" };
+
+/**
+ * Stored texts for one profile: its readers' selections and their
+ * mutations, stored canonically or not, and texts wrong in two ways at
+ * once, so the order of the checks shows.
+ */
+const storedFor = (generated: Generated): fc.Arbitrary<unknown> =>
+  fc.oneof(
+    {
+      weight: 6,
+      arbitrary: fc
+        .tuple(
+          inputsFor(generated),
+          fc.constantFrom("canonical", "canonical", "reversed", "as read"),
+        )
+        .map(([input, order]) => stored(ordered(input, order))),
+    },
+    {
+      weight: 4,
+      arbitrary: fc.constantFrom<unknown>(
+        // Over the limit, and a payload the profile refuses.
+        stored({ ...PROFILE_INVALID, subsection: "1".repeat(9000) }),
+        // An unknown variant, and a payload no version reads.
+        stored({ ...PROFILE_INVALID, annex: "1" }, { version: 2 }),
+        stored("not a selection", { kind: "annex" }),
+        // A broken envelope around a payload the profile refuses.
+        JSON.stringify({
+          version: 1,
+          kind: "section-path",
+          selection: PROFILE_INVALID,
+          extra: 1,
+        }),
+        `{"version":1,"version":1,"kind":"section-path","selection":${JSON.stringify(PROFILE_INVALID)}}`,
+        // Keys out of order, and a payload the profile refuses.
+        stored(ordered(PROFILE_INVALID, "reversed")),
+        // A stored form the wire refuses, and a profile that refuses it too.
+        stored({ ...BASE, book: "06" }),
+        stored({ ...BASE, sentence: "05" }),
+        // Not text at all.
+        null,
+        undefined,
+        42,
+        { version: 1 },
+      ),
+    },
+  );
+
 /** The admitted profiles' generators: the old functions take only these. */
 const ADMITTED_GENERATED = GENERATED.filter(
   ({ profile }) => profile === CZECH || profile === SLOVAK,
 );
 
 describe("the stored form before a profile is known", () => {
-  test("the profile's encode and decode equal the wire encode and decode followed by the profile's check", () => {
-    let both = 0;
+  test("decoding through the profile equals decoding the wire and then checking, class and reason", () => {
+    const seen = new Set<string>();
     assertProperty(
-      "the profile's encode and decode equal the wire encode and decode followed by the profile's check",
+      "decoding through the profile equals decoding the wire and then checking, class and reason",
       fc.property(
         fc.constantFrom(...ADMITTED_GENERATED).chain((generated) =>
           fc.record({
-            generated: fc.constant(generated),
+            profile: fc.constant(generated.profile === CZECH ? CZECH : SLOVAK),
+            raw: storedFor(generated),
+          }),
+        ),
+        ({ profile, raw }) => {
+          const old = decodedThrough(decodeProvisionSelection(profile, raw));
+          const later = wireThenCheck(profile, raw);
+          seen.add(`${old.class}:${old.reason ?? "null"}`);
+          // The same outcome class, always: ok, unknown-variant or malformed.
+          expect(later.class).toBe(old.class);
+          expect(later.value).toEqual(old.value);
+          if (later.reason !== old.reason) {
+            // Only where the payload fails both the profile and a stored-form
+            // or byte check the wire makes first: the profile's decoder still
+            // names the profile's reason, as before the split.
+            expect(STORED_FORM_REASONS).toContain(later.reason);
+            expect(old.reason).toBe(profileReasonOf(profile, raw));
+          }
+        },
+      ),
+    );
+    // Ok, each envelope refusal, and payload refusals were all compared.
+    for (const outcomeSeen of [
+      "ok:null",
+      "unknown-variant:null",
+      "malformed:too-large",
+      "malformed:not-text",
+      "malformed:envelope",
+      "malformed:undeclared-book",
+      "malformed:schema",
+    ]) {
+      expect([...seen]).toContain(outcomeSeen);
+    }
+  });
+
+  test("encoding through the profile equals encoding the wire and then checking, class and reason", () => {
+    assertProperty(
+      "encoding through the profile equals encoding the wire and then checking, class and reason",
+      fc.property(
+        fc.constantFrom(...ADMITTED_GENERATED).chain((generated) =>
+          fc.record({
+            profile: fc.constant(generated.profile === CZECH ? CZECH : SLOVAK),
             input: inputsFor(generated),
           }),
         ),
-        ({ generated, input }) => {
-          // Only admitted profiles reach the old functions.
-          const profile = generated.profile === CZECH ? CZECH : SLOVAK;
-          if (!v.is(provisionSelectionSchema, input)) {
-            // Not a selection at all: both refuse it before any profile.
-            expect(outcome(encodeProvisionSelectionWire(input))).toBe("schema");
-            // The profile's encoder, ungated, refuses it the same way.
-            expect(
-              outcome(encodeProvisionSelectionWithProfile(profile, input)),
-            ).toBe("schema");
-            return;
-          }
-          const encoded = encodeProvisionSelection(profile, input);
-          const old = encoded.isOk()
-            ? decodeProvisionSelection(profile, encoded.value)
-            : null;
+        ({ profile, input }) => {
+          const old = encodeProvisionSelectionWithProfile(profile, input);
           const wire = encodeProvisionSelectionWire(input);
           const read = wire.isOk()
             ? decodeProvisionSelectionWire(wire.value)
@@ -1185,19 +1315,24 @@ describe("the stored form before a profile is known", () => {
             read?.isOk() === true
               ? checkProvisionSelection(profile, read.value)
               : null;
-          const oldValue: unknown = old?.isOk() === true ? old.value : null;
-          const newValue: unknown =
-            checked?.isOk() === true ? checked.value : null;
-          expect(newValue).toEqual(oldValue);
-          if (encoded.isOk()) {
-            both += 1;
+          const oldReason = old.isOk() ? null : old.error.problem.reason;
+          let laterReason: string | null = null;
+          if (wire.isErr()) {
+            laterReason = wire.error.problem.reason;
+          } else if (checked?.isErr() === true) {
+            laterReason = checked.error.reason;
+          }
+          expect(laterReason === null).toBe(oldReason === null);
+          if (old.isOk()) {
             // One stored form: the profile's bytes are the wire's bytes.
-            expect(wire.isOk() ? wire.value : wire.error).toBe(encoded.value);
+            expect(wire.isOk() ? wire.value : wire.error).toBe(old.value);
+          }
+          if (laterReason !== oldReason) {
+            expect(STORED_FORM_REASONS).toContain(laterReason);
           }
         },
       ),
     );
-    expect(both).toBeGreaterThan(20);
   });
 
   test("whatever a profile's check accepts, the wire stores and reads back unchanged", () => {
@@ -1228,11 +1363,13 @@ describe("the stored form before a profile is known", () => {
     );
   });
 
-  test("decoding never throws, whatever the stored text", () => {
+  test("decoding never throws, whatever it is given", () => {
     assertProperty(
-      "decoding never throws, whatever the stored text",
+      "decoding never throws, whatever it is given",
       fc.property(
         fc.oneof(
+          // Any value at all, not only text: null, numbers, objects.
+          fc.anything(),
           fc.string(),
           fc.json(),
           anySelection.map((selection) => stored(selection)),

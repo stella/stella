@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
@@ -77,7 +78,7 @@ export type ResolvedProvisionCitation = {
 };
 
 export type ProvisionCitationResolution =
-  | ResolvedProvisionCitation
+  | ProfileChecked<ResolvedProvisionCitation>
   | { status: "no_provision" }
   /**
    * The text names several provisions or a range (`§ 316 odst. 2 a 3`,
@@ -581,6 +582,27 @@ export type ProvisionPath = Pick<
 >;
 
 /**
+ * A path a profile's check produced: what its check, its resolver and its
+ * subdivision reader return, and the only paths its renderers take. A path
+ * read from storage without a profile is not one until the profile's check
+ * has passed it.
+ */
+export type ProfileChecked<T> = T & v.Brand<"ProfileChecked">;
+
+/**
+ * Marks a value a profile's check passed. Only the reader's core and the
+ * path codec mark values; neither entry exports this.
+ */
+export const profileChecked = <T extends object>(value: T): ProfileChecked<T> =>
+  v.parse(
+    v.pipe(
+      v.custom<T>(() => true),
+      v.brand("ProfileChecked"),
+    ),
+    value,
+  );
+
+/**
  * Refuse a profile no check registered: a copy of a checked one keeps its
  * type but not its check.
  */
@@ -608,6 +630,12 @@ const anchoredLevelsInOrder = (
  * (`odst. 2 písm. g)`): empty when the path names the whole section.
  */
 export const renderSubdivisionCitation = (
+  profile: ReadableProfile,
+  path: ProfileChecked<SubdivisionPath>,
+): string => subdivisionCitationOf(profile, path);
+
+/** How a path's subdivisions read printed, for a path the core is building. */
+const subdivisionCitationOf = (
   profile: ReadableProfile,
   path: SubdivisionPath,
 ): string => {
@@ -681,7 +709,7 @@ const renderCitation = (
   const parts = [
     `${provision.unit === "article" ? terms.article : terms.section} ${printedSection(profile, provision)}`,
   ];
-  const subdivisions = renderSubdivisionCitation(profile, provision);
+  const subdivisions = subdivisionCitationOf(profile, provision);
   if (subdivisions !== "") {
     parts.push(subdivisions);
   }
@@ -693,6 +721,12 @@ const renderCitation = (
  * segment per named level, the same anchor a resolved citation carries.
  */
 export const renderProvisionAnchor = (
+  profile: ReadableProfile,
+  path: ProfileChecked<ProvisionPath>,
+): string => anchorOf(profile, path);
+
+/** The anchor of a path the core is building or checking. */
+const anchorOf = (
   profile: ReadableProfile,
   resolved: ProvisionPath,
 ): string => {
@@ -934,7 +968,7 @@ const emittedByGrammar = (
 export const checkProvisionPathWithProfile = (
   profile: ReadableProfile,
   path: ProvisionPath,
-): Result<ProvisionPath, ProvisionPathRefusal> => {
+): Result<ProfileChecked<ProvisionPath>, ProvisionPathRefusal> => {
   checked(profile);
   const designator = designatorRefusal(profile, path);
   if (designator !== null) {
@@ -957,9 +991,9 @@ export const checkProvisionPathWithProfile = (
   if (outside !== null && !emittedByGrammar(profile, path)) {
     return Result.err({ reason: "value-shape", part: outside });
   }
-  const read = parseAnchor(profile, renderProvisionAnchor(profile, path));
+  const read = parseAnchor(profile, anchorOf(profile, path));
   return read !== null && samePath(read, path)
-    ? Result.ok(path)
+    ? Result.ok(profileChecked(path))
     : Result.err({ reason: "anchor-round-trip" });
 };
 
@@ -1012,7 +1046,7 @@ const parseAnchor = (
     letter: valueOf("letter"),
     point: valueOf("point"),
   };
-  return renderProvisionAnchor(profile, path) === anchor ? path : null;
+  return anchorOf(profile, path) === anchor ? path : null;
 };
 
 /**
@@ -1277,7 +1311,7 @@ export const readSectionSubdivisions = (
   profile: JurisdictionProfile,
   /** The unit of the section the text follows; a term bound to a unit needs it. */
   unit: SectionUnit | null = null,
-): SubdivisionPath | null => {
+): ProfileChecked<SubdivisionPath> | null => {
   const normalized = normalize(text);
   const { path, end, repeated } = readSubdivisionPath(
     normalized,
@@ -1285,7 +1319,9 @@ export const readSectionSubdivisions = (
     compiledFor(profile),
     unit,
   );
-  return repeated || normalized.slice(end).trim() !== "" ? null : path;
+  return repeated || normalized.slice(end).trim() !== ""
+    ? null
+    : profileChecked(path);
 };
 
 type ActRefusal = Extract<
@@ -1459,16 +1495,16 @@ export const resolveProvisionCitationWithProfile = ({
     ...designatorParts(section.groups ?? {}),
     ...path,
   };
-  return {
-    status: "resolved",
+  return profileChecked({
+    status: "resolved" as const,
     ...resolved,
-    anchor: renderProvisionAnchor(resolver.profile, resolved),
+    anchor: anchorOf(resolver.profile, resolved),
     citation: renderCitation(
       resolver.profile,
       resolved,
       resolved.workIdentifier,
     ),
-  };
+  });
 };
 
 type ActCitationResolution =

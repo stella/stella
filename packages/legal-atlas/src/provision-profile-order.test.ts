@@ -17,6 +17,7 @@ import {
 } from "./provision-citation-profile";
 import { PROFILED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import {
+  checkProvisionPathWithProfile,
   renderProvisionAnchor,
   renderSubdivisionCitation,
   resolveProvisionCitationWithProfile,
@@ -96,14 +97,15 @@ describe("subdivision order", () => {
   });
 
   test("the default order keeps the letter above the point", () => {
-    const path = {
+    // Renderers take a path the profile's check passed.
+    const path = checkProvisionPathWithProfile(readableProfile(CZ_PROFILE), {
       unit: "section",
       section: 5,
       sectionSuffix: "a",
       subsection: "1",
       letter: "b",
       point: "2",
-    } as const;
+    }).unwrap("the Czech profile spells this path");
     expect(renderProvisionAnchor(readableProfile(CZ_PROFILE), path)).toBe(
       "par_5a-odst_1-pism_b-bod_2",
     );
@@ -297,14 +299,14 @@ describe("the registered profiles", () => {
   );
 
   test("a renderer takes only a checked profile", () => {
-    const path = {
+    const path = checkProvisionPathWithProfile(readableProfile(CZ_PROFILE), {
       unit: "section",
       section: 5,
       sectionSuffix: null,
       subsection: "1",
       letter: null,
       point: null,
-    } as const;
+    }).unwrap("the Czech profile spells this path");
     // @ts-expect-error an unchecked profile is not a readable one
     expect(() => renderProvisionAnchor(CZ_PROFILE, path)).toThrow(
       "must pass readableProfile",

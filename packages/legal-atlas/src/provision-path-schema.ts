@@ -12,6 +12,7 @@ import {
   type AdmittedProfile,
   assertAdmittedProfile,
 } from "./provision-citation-profiles";
+import type { ProfileChecked } from "./provision-citation-resolve";
 import {
   checkProvisionSelectionWithProfile,
   decodeProvisionSelectionWithProfile,
@@ -37,6 +38,7 @@ export {
   provisionSelectionSchema,
   SECTION_PATH_KIND,
 } from "./provision-path-codec";
+export type { ProfileChecked } from "./provision-citation-resolve";
 export { readCanonicalRoman } from "./roman-numeral";
 
 /** The stored form of a selection an admitted profile can spell, or why not. */
@@ -54,8 +56,11 @@ export const encodeProvisionSelection = (
  */
 export const decodeProvisionSelection = (
   profile: AdmittedProfile,
-  raw: string,
-): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> => {
+  raw: unknown,
+): Result<
+  ProfileChecked<ProvisionSelectionData>,
+  ProvisionSelectionDecodeError
+> => {
   assertAdmittedProfile(profile);
   return decodeProvisionSelectionWithProfile(profile, raw);
 };
@@ -68,7 +73,10 @@ export const decodeProvisionSelection = (
 export const checkProvisionSelection = (
   profile: AdmittedProfile,
   selection: ProvisionSelectionData,
-): Result<ProvisionSelectionData, ProvisionSelectionProblem> => {
+): Result<
+  ProfileChecked<ProvisionSelectionData>,
+  ProvisionSelectionProblem
+> => {
   assertAdmittedProfile(profile);
   return checkProvisionSelectionWithProfile(profile, selection);
 };

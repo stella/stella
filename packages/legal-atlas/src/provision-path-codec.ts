@@ -28,6 +28,8 @@ import type { ReadableProfile } from "./provision-citation-profile";
 import {
   checkProvisionPathWithProfile,
   nonCanonicalStoredPart,
+  type ProfileChecked,
+  profileChecked,
   type ProvisionPath,
   type ProvisionPathRefusal,
 } from "./provision-citation-resolve-core";
@@ -105,6 +107,8 @@ export type ProvisionSelectionDecodeError =
         | ProvisionSelectionProblem
         /** Past `MAX_STORED_SELECTION_BYTES`: refused before it is parsed. */
         | { reason: "too-large" }
+        /** Not a string at all. */
+        | { reason: "not-text" }
         | { reason: "not-json" }
         /** Not exactly `version`, `kind`, `selection`, once each, in order. */
         | { reason: "envelope" }
@@ -154,7 +158,10 @@ const storesSentence = (profile: ReadableProfile, sentence: string) =>
 const checkSelection = (
   profile: ReadableProfile,
   input: unknown,
-): Result<ProvisionSelectionData, ProvisionSelectionProblem> => {
+): Result<
+  ProfileChecked<ProvisionSelectionData>,
+  ProvisionSelectionProblem
+> => {
   const parsed = v.safeParse(provisionSelectionSchema, input);
   if (!parsed.success) {
     return Result.err({ reason: "schema" });
@@ -172,8 +179,8 @@ const checkSelection = (
   ) {
     return Result.err({ reason: "sentence-shape" });
   }
-  return checkProvisionPathWithProfile(profile, pathOf(selection)).map(
-    () => selection,
+  return checkProvisionPathWithProfile(profile, pathOf(selection)).map(() =>
+    profileChecked(selection),
   );
 };
 
@@ -249,7 +256,7 @@ export const encodeProvisionSelectionWire = (
 export const checkProvisionSelectionWithProfile = (
   profile: ReadableProfile,
   selection: ProvisionSelectionData,
-): Result<ProvisionSelectionData, ProvisionSelectionProblem> =>
+): Result<ProfileChecked<ProvisionSelectionData>, ProvisionSelectionProblem> =>
   checkSelection(profile, selection);
 
 /**
@@ -327,8 +334,12 @@ const malformed = (
  * its payload unread.
  */
 const readEnvelope = (
-  raw: string,
+  raw: unknown,
 ): Result<unknown, ProvisionSelectionDecodeError> => {
+  // Stored text is a string; anything else a caller hands over is damage.
+  if (typeof raw !== "string") {
+    return malformed({ reason: "not-text" });
+  }
   if (tooLarge(raw)) {
     return malformed({ reason: "too-large" });
   }
@@ -356,12 +367,10 @@ const readEnvelope = (
 };
 
 /** The payload, checked, where `raw` is exactly its canonical encoding. */
-const readPayload = (
-  raw: string,
-  check: (
-    payload: unknown,
-  ) => Result<ProvisionSelectionData, ProvisionSelectionProblem>,
-): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> => {
+const readPayload = <Selection extends ProvisionSelectionData>(
+  raw: unknown,
+  check: (payload: unknown) => Result<Selection, ProvisionSelectionProblem>,
+): Result<Selection, ProvisionSelectionDecodeError> => {
   const payload = readEnvelope(raw);
   if (payload.isErr()) {
     return Result.err(payload.error);
@@ -383,9 +392,11 @@ const readPayload = (
  */
 export const decodeProvisionSelectionWithProfile = (
   profile: ReadableProfile,
-  raw: string,
-): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> =>
-  readPayload(raw, (payload) => checkSelection(profile, payload));
+  raw: unknown,
+): Result<
+  ProfileChecked<ProvisionSelectionData>,
+  ProvisionSelectionDecodeError
+> => readPayload(raw, (payload) => checkSelection(profile, payload));
 
 /**
  * A stored selection, read before any profile is known: the same envelope
@@ -394,6 +405,6 @@ export const decodeProvisionSelectionWithProfile = (
  * spell it.
  */
 export const decodeProvisionSelectionWire = (
-  raw: string,
+  raw: unknown,
 ): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> =>
   readPayload(raw, checkStored);

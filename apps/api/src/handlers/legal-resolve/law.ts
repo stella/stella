@@ -45,6 +45,7 @@ import {
   assertAdmittedProfile,
 } from "@stll/legal-atlas/provision-citation-profiles";
 import {
+  checkProvisionPath,
   nominativeTitle,
   readSectionSubdivisions,
   renderProvisionAnchor,
@@ -316,16 +317,21 @@ const citedProvisions = (
       unit === "section"
         ? designator
         : `${profile.citationTerms.article} ${designator}`;
+    // The cited anchor is minted only from a path the profile's check passed.
+    const checkedPath = subdivided
+      ? checkProvisionPath(profile, {
+          unit,
+          section: sectionNumber.value,
+          sectionSuffix: suffix,
+          ...subdivisions,
+        })
+      : null;
     return {
       anchor: `${statuteAnchorKindPrefix(profile.anchor, unit)}${designator}`,
-      citedAnchor: subdivided
-        ? renderProvisionAnchor(profile, {
-            unit,
-            section: sectionNumber.value,
-            sectionSuffix: suffix,
-            ...subdivisions,
-          })
-        : undefined,
+      citedAnchor:
+        checkedPath?.isOk() === true
+          ? renderProvisionAnchor(profile, checkedPath.value)
+          : undefined,
       section: subdivided ? `${named} ${spelledSubdivisions}` : named,
     };
   });
