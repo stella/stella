@@ -27,6 +27,7 @@ import { SENTENCE_NUMBER_SOURCE } from "./provision-citation-grammars";
 import type { ReadableProfile } from "./provision-citation-profile";
 import {
   checkProvisionPathWithProfile,
+  nonCanonicalStoredPart,
   type ProvisionPath,
   type ProvisionPathRefusal,
 } from "./provision-citation-resolve-core";
@@ -131,11 +132,6 @@ const pathOf = ({
   ...path
 }: ProvisionSelectionData): ProvisionPath => path;
 
-/**
- * The one check both directions share: the complete input against the
- * schema, its path against the profile, its sentence against the profile's
- * sentence terms.
- */
 const SENTENCE_NUMBER = new RegExp(
   String.raw`^(?:${SENTENCE_NUMBER_SOURCE})$`,
   "u",
@@ -150,6 +146,11 @@ const storesSentence = (profile: ReadableProfile, sentence: string) =>
   (SENTENCE_NUMBER.test(sentence) && !/^0\d/u.test(sentence)) ||
   Object.values(profile.ordinalWords).includes(sentence);
 
+/**
+ * The one check both directions share for a profile: the complete input
+ * against the schema, its path against the profile, its sentence against
+ * the profile's sentence terms.
+ */
 const checkSelection = (
   profile: ReadableProfile,
   input: unknown,
@@ -176,6 +177,32 @@ const checkSelection = (
   );
 };
 
+/** A sentence as any profile's readers store it: its number, no leading zeros. */
+const STORED_SENTENCE = /^(?:0|[1-9]\d*)$/u;
+
+/**
+ * The check the stored form needs before any profile is known: the
+ * complete input against the schema, and every value in the form some
+ * profile's readers store it. Whatever `checkSelection` accepts for a
+ * profile, this accepts.
+ */
+const checkStored = (
+  input: unknown,
+): Result<ProvisionSelectionData, ProvisionSelectionProblem> => {
+  const parsed = v.safeParse(provisionSelectionSchema, input);
+  if (!parsed.success) {
+    return Result.err({ reason: "schema" });
+  }
+  const selection = parsed.output;
+  const part = nonCanonicalStoredPart(pathOf(selection));
+  if (part !== null) {
+    return Result.err({ reason: "not-canonical", part });
+  }
+  return selection.sentence === null || STORED_SENTENCE.test(selection.sentence)
+    ? Result.ok(selection)
+    : Result.err({ reason: "sentence-shape" });
+};
+
 const serialize = (selection: ProvisionSelectionData): string =>
   JSON.stringify({
     version: PROVISION_SELECTION_VERSION,
@@ -200,6 +227,30 @@ export const encodeProvisionSelectionWithProfile = (
   checkSelection(profile, selection)
     .map(serialize)
     .mapError((problem) => ({ reason: "unencodable" as const, problem }));
+
+/**
+ * The stored form of a selection before any profile is known (a path whose
+ * act or citing country is not yet read): the same envelope and bytes the
+ * profile's encoder writes, checked against the schema, the abuse bounds
+ * and the form some profile's readers store values in. Whether a profile
+ * can spell it is `checkProvisionSelection`'s question, asked later.
+ */
+export const encodeProvisionSelectionWire = (
+  selection: unknown,
+): Result<string, ProvisionSelectionEncodeError> =>
+  checkStored(selection)
+    .map(serialize)
+    .mapError((problem) => ({ reason: "unencodable" as const, problem }));
+
+/**
+ * Whether a profile can spell a selection read from its stored form: the
+ * same check the profile's encoder and decoder make.
+ */
+export const checkProvisionSelectionWithProfile = (
+  profile: ReadableProfile,
+  selection: ProvisionSelectionData,
+): Result<ProvisionSelectionData, ProvisionSelectionProblem> =>
+  checkSelection(profile, selection);
 
 /**
  * The most UTF-8 bytes a stored selection may have, checked before it is
@@ -270,15 +321,14 @@ const malformed = (
   Result.err({ reason: "malformed", problem });
 
 /**
- * A stored selection, read for a profile. The envelope is read first: a
- * version or kind this reader does not know is `unknown-variant`; anything
- * else that is not the canonical encoding of a selection the profile can
- * spell is `malformed`.
+ * The payload of a stored selection of this version and kind, or why there
+ * is none: the size first, then the envelope, read whatever its version or
+ * kind; a version or kind this reader does not know is `unknown-variant`,
+ * its payload unread.
  */
-export const decodeProvisionSelectionWithProfile = (
-  profile: ReadableProfile,
+const readEnvelope = (
   raw: string,
-): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> => {
+): Result<unknown, ProvisionSelectionDecodeError> => {
   if (tooLarge(raw)) {
     return malformed({ reason: "too-large" });
   }
@@ -302,7 +352,21 @@ export const decodeProvisionSelectionWithProfile = (
     // A newer writer's variant: its payload is not this reader's to judge.
     return Result.err({ reason: "unknown-variant", version, kind });
   }
-  const checkedSelection = checkSelection(profile, selection);
+  return Result.ok(selection);
+};
+
+/** The payload, checked, where `raw` is exactly its canonical encoding. */
+const readPayload = (
+  raw: string,
+  check: (
+    payload: unknown,
+  ) => Result<ProvisionSelectionData, ProvisionSelectionProblem>,
+): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> => {
+  const payload = readEnvelope(raw);
+  if (payload.isErr()) {
+    return Result.err(payload.error);
+  }
+  const checkedSelection = check(payload.value);
   if (checkedSelection.isErr()) {
     return malformed(checkedSelection.error);
   }
@@ -310,3 +374,26 @@ export const decodeProvisionSelectionWithProfile = (
     ? Result.ok(checkedSelection.value)
     : malformed({ reason: "not-canonical-bytes" });
 };
+
+/**
+ * A stored selection, read for a profile. The envelope is read first: a
+ * version or kind this reader does not know is `unknown-variant`; anything
+ * else that is not the canonical encoding of a selection the profile can
+ * spell is `malformed`.
+ */
+export const decodeProvisionSelectionWithProfile = (
+  profile: ReadableProfile,
+  raw: string,
+): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> =>
+  readPayload(raw, (payload) => checkSelection(profile, payload));
+
+/**
+ * A stored selection, read before any profile is known: the same envelope
+ * and outcomes, with the selection checked as `encodeProvisionSelectionWire`
+ * checks it. `checkProvisionSelection` asks later whether a profile can
+ * spell it.
+ */
+export const decodeProvisionSelectionWire = (
+  raw: string,
+): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> =>
+  readPayload(raw, checkStored);

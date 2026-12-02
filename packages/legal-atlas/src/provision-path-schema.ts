@@ -13,15 +13,19 @@ import {
   assertAdmittedProfile,
 } from "./provision-citation-profiles";
 import {
+  checkProvisionSelectionWithProfile,
   decodeProvisionSelectionWithProfile,
   encodeProvisionSelectionWithProfile,
   type ProvisionSelectionData,
   type ProvisionSelectionDecodeError,
   type ProvisionSelectionEncodeError,
+  type ProvisionSelectionProblem,
 } from "./provision-path-codec";
 
 export { provisionDesignatorSchema } from "@stll/legal-ast/provision-reference";
 export {
+  decodeProvisionSelectionWire,
+  encodeProvisionSelectionWire,
   MAX_STORED_SELECTION_BYTES,
   PROVISION_SELECTION_VERSION,
   type ProvisionPathData,
@@ -54,4 +58,17 @@ export const decodeProvisionSelection = (
 ): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> => {
   assertAdmittedProfile(profile);
   return decodeProvisionSelectionWithProfile(profile, raw);
+};
+
+/**
+ * Whether an admitted profile can spell a selection read from its stored
+ * form (`decodeProvisionSelectionWire`): the same check its encoder and
+ * decoder make. A refusal is typed; the caller degrades that one target.
+ */
+export const checkProvisionSelection = (
+  profile: AdmittedProfile,
+  selection: ProvisionSelectionData,
+): Result<ProvisionSelectionData, ProvisionSelectionProblem> => {
+  assertAdmittedProfile(profile);
+  return checkProvisionSelectionWithProfile(profile, selection);
 };

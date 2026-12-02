@@ -21,14 +21,18 @@ import {
 import { ADMITTED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import {
   checkProvisionPathWithProfile,
+  checkProvisionSelectionWithProfile,
   decodeProvisionSelectionWithProfile,
   encodeProvisionSelectionWithProfile,
   resolveProvisionCitationWithProfile,
 } from "./provision-citation-resolve-tools";
 import * as entry from "./provision-path-schema";
 import {
+  checkProvisionSelection,
   decodeProvisionSelection,
+  decodeProvisionSelectionWire,
   encodeProvisionSelection,
+  encodeProvisionSelectionWire,
   MAX_STORED_SELECTION_BYTES,
   type ProvisionSelectionData,
   provisionSelectionSchema,
@@ -1140,6 +1144,187 @@ describe("for every input", () => {
   });
 });
 
+/** The admitted profiles' generators: the old functions take only these. */
+const ADMITTED_GENERATED = GENERATED.filter(
+  ({ profile }) => profile === CZECH || profile === SLOVAK,
+);
+
+describe("the stored form before a profile is known", () => {
+  test("the profile's encode and decode equal the wire encode and decode followed by the profile's check", () => {
+    let both = 0;
+    assertProperty(
+      "the profile's encode and decode equal the wire encode and decode followed by the profile's check",
+      fc.property(
+        fc.constantFrom(...ADMITTED_GENERATED).chain((generated) =>
+          fc.record({
+            generated: fc.constant(generated),
+            input: inputsFor(generated),
+          }),
+        ),
+        ({ generated, input }) => {
+          // Only admitted profiles reach the old functions.
+          const profile = generated.profile === CZECH ? CZECH : SLOVAK;
+          if (!v.is(provisionSelectionSchema, input)) {
+            // Not a selection at all: both refuse it before any profile.
+            expect(outcome(encodeProvisionSelectionWire(input))).toBe("schema");
+            // The profile's encoder, ungated, refuses it the same way.
+            expect(
+              outcome(encodeProvisionSelectionWithProfile(profile, input)),
+            ).toBe("schema");
+            return;
+          }
+          const encoded = encodeProvisionSelection(profile, input);
+          const old = encoded.isOk()
+            ? decodeProvisionSelection(profile, encoded.value)
+            : null;
+          const wire = encodeProvisionSelectionWire(input);
+          const read = wire.isOk()
+            ? decodeProvisionSelectionWire(wire.value)
+            : null;
+          const checked =
+            read?.isOk() === true
+              ? checkProvisionSelection(profile, read.value)
+              : null;
+          const oldValue: unknown = old?.isOk() === true ? old.value : null;
+          const newValue: unknown =
+            checked?.isOk() === true ? checked.value : null;
+          expect(newValue).toEqual(oldValue);
+          if (encoded.isOk()) {
+            both += 1;
+            // One stored form: the profile's bytes are the wire's bytes.
+            expect(wire.isOk() ? wire.value : wire.error).toBe(encoded.value);
+          }
+        },
+      ),
+    );
+    expect(both).toBeGreaterThan(20);
+  });
+
+  test("whatever a profile's check accepts, the wire stores and reads back unchanged", () => {
+    assertProperty(
+      "whatever a profile's check accepts, the wire stores and reads back unchanged",
+      fc.property(
+        anyProfile.chain((generated) =>
+          fc.record({
+            generated: fc.constant(generated),
+            input: inputsFor(generated),
+          }),
+        ),
+        ({ generated, input }) => {
+          const encoded = encodeProvisionSelectionWithProfile(
+            generated.profile,
+            input,
+          );
+          if (encoded.isErr()) {
+            return;
+          }
+          const wire = encodeProvisionSelectionWire(input);
+          expect(wire.isOk() ? wire.value : wire.error).toBe(encoded.value);
+          const read = decodeProvisionSelectionWire(encoded.value);
+          const value: unknown = read.isOk() ? read.value : read.error;
+          expect(value).toEqual(input);
+        },
+      ),
+    );
+  });
+
+  test("decoding never throws, whatever the stored text", () => {
+    assertProperty(
+      "decoding never throws, whatever the stored text",
+      fc.property(
+        fc.oneof(
+          fc.string(),
+          fc.json(),
+          anySelection.map((selection) => stored(selection)),
+          anySelection.map((selection) =>
+            stored(selection, { version: 2, kind: "annex" }),
+          ),
+        ),
+        (raw) => {
+          for (const decode of [
+            () => decodeProvisionSelectionWire(raw),
+            () => decodeProvisionSelection(CZECH, raw),
+          ]) {
+            const outcomeOf = (): string => {
+              const decoded = decode();
+              return decoded.isOk() ? "ok" : decoded.error.reason;
+            };
+            expect(["ok", "unknown-variant", "malformed"]).toContain(
+              outcomeOf(),
+            );
+          }
+        },
+      ),
+    );
+  });
+
+  test("a path stored before its profile is known is refused, typed, by a profile that cannot spell it", () => {
+    const hungarian = {
+      ...BASE,
+      book: "6",
+      section: 519,
+      sectionSuffix: "A",
+    };
+    const encoded = encodeProvisionSelectionWire(hungarian);
+    expect(outcome(encoded)).toBe("ok");
+    const read = encoded.isOk()
+      ? decodeProvisionSelectionWire(encoded.value)
+      : null;
+    expect(read?.isOk()).toBe(true);
+    if (read?.isOk() === true) {
+      expect(read.value).toEqual(hungarian);
+      const czech = checkProvisionSelection(CZECH, read.value);
+      expect(czech.isErr() ? czech.error : "accepted").toEqual({
+        reason: "undeclared-book",
+      });
+      const hungarianStyle = checkProvisionSelectionWithProfile(
+        HUNGARIAN_STYLE,
+        read.value,
+      );
+      expect(hungarianStyle.isOk()).toBe(true);
+    }
+  });
+
+  test.each([
+    ["an unknown key", { ...BASE, annex: "1" }, "schema"],
+    [
+      "a subsection with a leading zero",
+      { ...BASE, subsection: "01" },
+      "not-canonical",
+    ],
+    ["a capital letter", { ...BASE, letter: "G" }, "not-canonical"],
+    ["a book with a leading zero", { ...BASE, book: "06" }, "not-canonical"],
+    [
+      "a suffix of two letters",
+      { ...BASE, sectionSuffix: "ab" },
+      "not-canonical",
+    ],
+    [
+      "a sentence with a leading zero",
+      { ...BASE, sentence: "05" },
+      "sentence-shape",
+    ],
+    ["a sentence as a word", { ...BASE, sentence: "druhá" }, "sentence-shape"],
+  ])("the wire refuses %s, in both directions", (_name, selection, problem) => {
+    const input: unknown = selection;
+    expect(outcome(encodeProvisionSelectionWire(input))).toBe(problem);
+    expect(outcome(decodeProvisionSelectionWire(stored(input)))).toBe(problem);
+  });
+
+  test("the wire reads the same envelope cases as the profile's decoder", () => {
+    for (const raw of [
+      "{",
+      stored(BASE, { version: 2 }),
+      `{"version":1,"version":2,"kind":"section-path","selection":${JSON.stringify(BASE)}}`,
+      `{${"x".repeat(MAX_STORED_SELECTION_BYTES)}`,
+    ]) {
+      expect(outcome(decodeProvisionSelectionWire(raw))).toBe(
+        outcome(decodeProvisionSelection(CZECH, raw)),
+      );
+    }
+  });
+});
+
 describe("every profile-taking function of the entry refuses an unregistered profile", () => {
   const copy: typeof CZECH = { ...CZECH };
   const raw = stored(BASE);
@@ -1152,8 +1337,14 @@ describe("every profile-taking function of the entry refuses an unregistered pro
       entry.encodeProvisionSelection(profile, BASE),
     decodeProvisionSelection: (profile: typeof CZECH) =>
       entry.decodeProvisionSelection(profile, raw),
+    checkProvisionSelection: (profile: typeof CZECH) =>
+      entry.checkProvisionSelection(profile, BASE),
   } as const;
-  const TAKES_NO_PROFILE = ["readCanonicalRoman"];
+  const TAKES_NO_PROFILE = [
+    "readCanonicalRoman",
+    "encodeProvisionSelectionWire",
+    "decodeProvisionSelectionWire",
+  ];
 
   test("lists every exported function", () => {
     const exported = Object.entries(entry)

@@ -764,22 +764,19 @@ export type ProvisionPathPart =
 const CANONICAL_SMALL_NUMBER = /^(?:0|[1-9]\d?)$/u;
 
 /**
- * The first part of a path not in the form the readers store it, or null:
- * a whole section number, a one-letter suffix (lower case, or a capital
- * after a slash), and every other value in `plainValue` form.
+ * The first part of a path not in the form any profile's readers store it,
+ * or null: a whole section number, a one-letter suffix, books and
+ * superscripts without leading zeros, and every other value in `plainValue`
+ * form. Needs no profile: what a stored path may look like before anyone
+ * knows which profile reads it.
  */
-const nonCanonicalPart = (
-  profile: ReadableProfile,
+export const nonCanonicalStoredPart = (
   path: ProvisionPath,
 ): ProvisionPathPart | null => {
   if (!Number.isSafeInteger(path.section) || path.section < 0) {
     return "section";
   }
-  const capital = new Set(profile.sectionNumberShapes).has("slash-capital");
-  if (
-    path.sectionSuffix !== null &&
-    !(capital ? /^[A-Z]$/u : /^[a-z]$/u).test(path.sectionSuffix)
-  ) {
+  if (path.sectionSuffix !== null && !/^[A-Za-z]$/u.test(path.sectionSuffix)) {
     return "sectionSuffix";
   }
   for (const part of ["book", "sectionSuperscript"] as const) {
@@ -795,6 +792,26 @@ const nonCanonicalPart = (
     }
   }
   return null;
+};
+
+/**
+ * The first part of a path not in the form this profile's readers store
+ * it, or null: the stored form, with a suffix in the profile's case (lower,
+ * or a capital after a slash).
+ */
+const nonCanonicalPart = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): ProvisionPathPart | null => {
+  const stored = nonCanonicalStoredPart(path);
+  if (stored !== null) {
+    return stored;
+  }
+  const capital = new Set(profile.sectionNumberShapes).has("slash-capital");
+  return path.sectionSuffix !== null &&
+    !(capital ? /^[A-Z]$/u : /^[a-z]$/u).test(path.sectionSuffix)
+    ? "sectionSuffix"
+    : null;
 };
 
 /** The path's designator parts the profile would not read, as a refusal. */
