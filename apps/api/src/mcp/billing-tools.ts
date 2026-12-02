@@ -85,6 +85,7 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
+  fullReadPage,
   listDetailInput,
   listIdsInput,
   resolveListSelection,
@@ -577,13 +578,8 @@ const loadUserNames = async ({
 const listTimeEntriesArgsSchema = nullAsAbsent(
   v.pipe(
     v.strictObject({
-      matter_id: v.optional(
-        uuidInputSchema(
-          "Matter ID to list time entries in; required unless one id is " +
-            'read with detail "full".',
-        ),
-      ),
-      ids: listIdsInput(uuidInputSchema("Time entry ID")),
+      matter_id: v.optional(uuidInputSchema("Matter to list in")),
+      ids: listIdsInput(),
       detail: listDetailInput(),
       document_id: v.optional(
         v.pipe(
@@ -1382,13 +1378,8 @@ const handleResolveRateTool: McpToolHandler<
 const listInvoicesArgsSchema = nullAsAbsent(
   v.pipe(
     v.strictObject({
-      matter_id: v.optional(
-        uuidInputSchema(
-          "Matter ID to list invoices in; required unless one id is read " +
-            'with detail "full".',
-        ),
-      ),
-      ids: listIdsInput(uuidInputSchema("Invoice ID")),
+      matter_id: v.optional(uuidInputSchema("Matter to list in")),
+      ids: listIdsInput(),
       detail: listDetailInput(),
       document_type: v.optional(
         v.pipe(
@@ -1678,7 +1669,7 @@ const handleListInvoicesTool: TypedMcpToolHandler<
       invoicePageCursor.encode(item.createdAtCursor, item.id),
   });
 
-  const invoiceList: ListedInvoice[] = page.items.map(
+  let invoiceList: ListedInvoice[] = page.items.map(
     ({
       createdAtCursor: _createdAtCursor,
       paidAmount,
@@ -1696,11 +1687,12 @@ const handleListInvoicesTool: TypedMcpToolHandler<
   );
   if (selection.full !== undefined) {
     // A full read answers the one invoice it names, or says it is not there.
-    const [invoice] = invoiceList;
-    if (invoice === undefined || detail === undefined) {
+    const found = fullReadPage(invoiceList, selection.full);
+    if (found === undefined || detail === undefined) {
       return notFoundResult("Invoice not found or not accessible");
     }
-    invoice.detail = detail;
+    found[0].detail = detail;
+    invoiceList = found;
   }
 
   const payload = projectionPayload(LIST_INVOICES_PROJECTION, {
@@ -1773,11 +1765,9 @@ const BILLING_TOOL_DEFINITIONS = [
     description:
       "List time entries in a matter: pass matter_id, or one id in ids " +
       'with detail "full" to read that entry wherever it is; ' +
-      "optionally filtered by document_id (the " +
-      "item the time was logged against), user_id, a date-worked range (date_from/" +
-      "date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, " +
-      "user, date, minutes, rate (minor currency units), currency, narrative, " +
-      "and status. The response includes visibility: all_entries for billing " +
+      "filter by document_id, user_id, date worked and status. " +
+      "Rates are in minor currency " +
+      "units. The response includes visibility: all_entries for billing " +
       "reviewers, or own_entries when the caller can see only their own time; " +
       "own_entries is not a matter total.",
     inputSchema: listTimeEntriesArgsSchema,
@@ -1900,10 +1890,9 @@ const BILLING_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List invoices in a matter (pass matter_id). Returns id, number " +
-      "(null before numbering), document type, original invoice id, " +
-      "reference, status, dates, currency and total (integer minor units). " +
-      'One id in ids with detail "full" adds that invoice\'s lines with ' +
+      "List invoices in a matter (pass matter_id). number is null before " +
+      "numbering; totals are integer minor units. " +
+      'detail "full" adds the invoice\'s lines with ' +
       "their recorded source values, totals with the VAT breakdown, taxable " +
       "supply date, seller profile id, buyer, and attached time entries and " +
       "expenses; a client invoice needs access to every matter it bills.",

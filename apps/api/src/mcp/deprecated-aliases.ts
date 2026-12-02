@@ -4,7 +4,6 @@ import { panic } from "better-result";
 import {
   legacySingleReadKeys,
   MCP_ALIAS_ARRAY_ITEMS,
-  MCP_LIST_DETAIL_INPUT,
   MCP_LIST_IDS_INPUT,
   MCP_LIST_ITEM_DETAIL,
   mcpDeprecatedAliasesFor,
@@ -21,6 +20,10 @@ import type {
   McpToolInputSchema,
   McpToolOutputSchema,
 } from "@/api/mcp/tool-types";
+import {
+  mcpOutputSchemaSource,
+  publishMcpOutputSchemaPart,
+} from "@/api/mcp/valibot-tool-definition";
 
 /**
  * The server's side of the deprecated names: what the listing declares and
@@ -133,6 +136,16 @@ const pickProperties = (
   );
 };
 
+const requiredAmong = (
+  schema: unknown,
+  fields: readonly string[],
+): readonly string[] => {
+  const required: unknown = isRecord(schema) ? schema["required"] : undefined;
+  return Array.isArray(required)
+    ? fields.filter((field) => required.includes(field))
+    : [];
+};
+
 /** The schema of one key of the earlier one-record answer, from the listed record's. */
 const legacyKeySchema = (
   source: McpSingleReadLegacyKey,
@@ -153,12 +166,20 @@ const legacyKeySchema = (
       return propertiesOf(item)[source.field];
     }
     case "fields": {
+      const properties = {
+        ...pickProperties(item, source.item),
+        ...pickProperties(detail, source.detail),
+      };
+      // A field the listed record or its detail always carries is one the
+      // earlier key always carried too.
+      const required = [
+        ...requiredAmong(item, source.item),
+        ...requiredAmong(detail, source.detail),
+      ];
       return {
         type: "object",
-        properties: {
-          ...pickProperties(item, source.item),
-          ...pickProperties(detail, source.detail),
-        },
+        properties,
+        ...(required.length === 0 ? {} : { required }),
       };
     }
     default: {
@@ -176,25 +197,33 @@ const declareSingleRead = (
   single: McpDeprecatedSingleRead,
   side: McpDeprecatedAlias["side"],
   schema: object,
+  full: Record<string, unknown> | undefined,
 ): void => {
   const properties = propertiesOf(schema);
   if (side === "input") {
-    const ids = properties[MCP_LIST_IDS_INPUT];
-    const id: unknown = isRecord(ids) ? ids["items"] : undefined;
-    if (isRecord(id) && !(single.old in properties)) {
+    if (MCP_LIST_IDS_INPUT in properties && !(single.old in properties)) {
+      // Stated as briefly as a listing allows, in keywords every reader of
+      // a listing accepts: the name stays accepted, and its value is
+      // validated as the one id of `ids` after the move.
       properties[single.old] = {
-        ...id,
-        description: `Deprecated: send ${MCP_LIST_IDS_INPUT} with ${MCP_LIST_DETAIL_INPUT} "full".`,
+        type: "string",
+        description: `Use ${MCP_LIST_IDS_INPUT}`,
       };
     }
     return;
   }
-  const items = properties[single.items];
+  // The earlier answer's keys sat at the root, so each is declared as a root
+  // key is: from the record as the handler declares it, where the published
+  // page widens what lies as deep as a record's detail.
+  const items = propertiesOf(full ?? schema)[single.items];
   const item: unknown = isRecord(items) ? items["items"] : undefined;
   for (const source of single.legacy) {
     const legacy = legacyKeySchema(source, item);
     if (legacy !== undefined && !(source.key in properties)) {
-      properties[source.key] = legacy;
+      properties[source.key] =
+        full !== undefined && isRecord(legacy)
+          ? publishMcpOutputSchemaPart(legacy, 1)
+          : legacy;
     }
   }
 };
@@ -217,7 +246,7 @@ const withAliasProperties = <TSchema extends object>(
   }
   const next = structuredClone(schema);
   if (single !== undefined) {
-    declareSingleRead(single, side, next);
+    declareSingleRead(single, side, next, mcpOutputSchemaSource(schema));
   }
   for (const alias of aliases) {
     for (const node of objectSchemasAt(next, alias.within)) {

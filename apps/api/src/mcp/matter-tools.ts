@@ -165,6 +165,7 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
+  fullReadPage,
   listDetailInput,
   listIdsInput,
   resolveListSelection,
@@ -1496,7 +1497,14 @@ const listTasksArgsSchema = nullAsAbsent(
     matter_id: v.optional(
       uuidInputSchema("Matter ID to list tasks in; omit for every matter"),
     ),
-    ids: listIdsInput(entityIdInputSchema("Task entity ID")),
+    // A task is an entity: the kind is what has its matter access checked.
+    ids: listIdsInput(
+      v.pipe(
+        v.string(),
+        v.uuid(),
+        v.metadata({ "x-stella-resource-kind": "entity" }),
+      ),
+    ),
     detail: listDetailInput(),
     assignee: v.optional(
       v.pipe(
@@ -1700,14 +1708,15 @@ const handleListTasksTool: TypedMcpToolHandler<
     );
   }
 
-  const tasks: ListedTask[] = listed.value.items.map((task) => ({ ...task }));
-  if (fullTask !== undefined) {
+  let tasks: ListedTask[] = listed.value.items.map((task) => ({ ...task }));
+  if (selection.full !== undefined) {
     // A full read answers the one task it names, or says it is not there.
-    const [task] = tasks;
-    if (task === undefined) {
+    const found = fullReadPage(tasks, selection.full);
+    if (found === undefined || fullTask === undefined) {
       return notFoundResult("Not found");
     }
-    task.detail = fullTask;
+    found[0].detail = fullTask;
+    tasks = found;
   }
   const payload = projectionPayload(LIST_TASKS_PROJECTION, {
     tasks,
@@ -2932,9 +2941,8 @@ const MATTER_TOOL_DEFINITIONS = [
     description:
       "List tasks. Pass matter_id to list one matter's tasks, or omit it to " +
       "list tasks across every matter you can read; filter by status, due " +
-      "date (date_from/date_to, ISO YYYY-MM-DD), or assignee. Soonest due " +
-      "first, undated last. Each task names its matter (id, name, " +
-      'reference). One id in ids with detail "full" adds that task\'s ' +
+      "date, or assignee. Soonest due first, undated last. " +
+      'detail "full" adds the task\'s ' +
       "fields, assignees, and linked entities.",
     inputSchema: listTasksArgsSchema,
     access: "read",

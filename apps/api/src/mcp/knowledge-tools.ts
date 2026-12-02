@@ -93,6 +93,7 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
+  fullReadPage,
   listDetailInput,
   listIdsInput,
   resolveListSelection,
@@ -153,12 +154,10 @@ import {
 
 const listClausesArgsSchema = nullAsAbsent(
   v.strictObject({
-    ids: listIdsInput(uuidInputSchema("Clause id")),
+    ids: listIdsInput(),
     detail: listDetailInput(),
     version_id: v.optional(
-      uuidInputSchema(
-        'With one id and detail "full": this version\'s body, as `version`, instead of the current clause',
-      ),
+      uuidInputSchema("With detail full: this version's body, as `version`"),
     ),
     category_id: v.optional(
       uuidInputSchema("List only clauses filed under this category"),
@@ -407,13 +406,13 @@ const handleListClausesTool: TypedMcpToolHandler<
         updatedAt: updatedAt.toISOString(),
       }),
   );
-  if (full !== undefined) {
+  if (full !== undefined && selection.full !== undefined) {
     // A full read answers the one clause it names, or says it is not there.
-    const [clause] = clauses;
-    if (clause === undefined) {
+    const found = fullReadPage(clauses, selection.full);
+    if (found === undefined) {
       return notFoundResult("Clause not found");
     }
-    clauses = [{ ...clause, ...full.value }];
+    clauses = [{ ...found[0], ...full.value }];
   }
 
   // Sequential await, not Promise.all: a single safeDb client cannot multiplex
@@ -916,7 +915,7 @@ const handleDeleteClauseTool: TypedMcpToolHandler<
 
 const listPlaybooksArgsSchema = nullAsAbsent(
   v.strictObject({
-    ids: listIdsInput(uuidInputSchema("Playbook id")),
+    ids: listIdsInput(),
     detail: listDetailInput(),
     limit: v.optional(
       v.pipe(
@@ -1058,16 +1057,17 @@ const handleListPlaybooksTool: TypedMcpToolHandler<
       "mcp.handleListPlaybooksTool.listed_error",
     );
   }
-  const items: ListedPlaybook[] = listed.value.items.map((item) => ({
+  let items: ListedPlaybook[] = listed.value.items.map((item) => ({
     ...item,
   }));
   if (selection.full !== undefined) {
     // A full read answers the one playbook it names, or says it is not there.
-    const [item] = items;
-    if (item === undefined || detail === undefined) {
+    const found = fullReadPage(items, selection.full);
+    if (found === undefined || detail === undefined) {
       return notFoundResult("Playbook not found");
     }
-    item.detail = detail;
+    found[0].detail = detail;
+    items = found;
   }
 
   const payload = projectionPayload(LIST_PLAYBOOKS_PROJECTION, {
@@ -1795,9 +1795,8 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
     description:
       "List the clause library for this organization (newest first), " +
       "optionally filtered by category_id or a text query; set " +
-      "include_categories to also return the category tree. Returns each " +
-      "clause's id, title, category, language, and current version. One id " +
-      'in ids with detail "full" adds that clause\'s body, usage notes, ' +
+      "include_categories to also return the category tree. " +
+      'detail "full" adds the clause\'s body, usage notes, ' +
       "variants, and version history; add version_id to read one version's " +
       "body instead.",
     inputSchema: listClausesArgsSchema,
@@ -1880,8 +1879,7 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
     },
     description:
       "List the review playbooks in this organization (newest first). " +
-      "Returns each playbook's id, name, and description. One id in ids " +
-      'with detail "full" adds that playbook\'s positions (the issues it ' +
+      'detail "full" adds the playbook\'s positions (the issues it ' +
       "reviews, their questions, tiered rules, and ideal language) and scope.",
     inputSchema: listPlaybooksArgsSchema,
     access: "read",

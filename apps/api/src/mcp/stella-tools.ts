@@ -167,6 +167,7 @@ import {
 } from "@/api/mcp/input-schemas";
 import { legalFileReadError } from "@/api/mcp/legal-file-read-error";
 import {
+  fullReadPage,
   listDetailInput,
   listIdsInput,
   resolveListSelection,
@@ -310,14 +311,12 @@ const defaultReadWorkspaceMembersHandler: typeof readWorkspaceMembersHandler =
 
 const listMattersArgsSchema = nullAsAbsent(
   v.strictObject({
-    ids: listIdsInput(uuidInputSchema("Matter ID")),
+    ids: listIdsInput(),
     detail: listDetailInput(),
     status: v.optional(
       v.pipe(
         v.picklist(["active", "all"]),
-        v.description(
-          "Filter by matter status; default active, or all with ids",
-        ),
+        v.description("Default active; all with ids"),
       ),
     ),
     limit: v.optional(
@@ -551,8 +550,8 @@ export const STELLA_TOOL_DEFINITIONS = [
     description:
       "List the matters you can access (filter with status, page with " +
       "cursor); list first when the user does not name a matter or you need " +
-      'matter IDs for follow-up tools. One id in ids with detail "full" ' +
-      "adds that matter's overview: counts, recent entities, linked " +
+      'matter IDs for follow-up tools. detail "full" ' +
+      "adds the matter's overview: counts, recent entities, linked " +
       "contacts, and members.",
     inputSchema: listMattersArgsSchema,
     access: "read",
@@ -937,7 +936,7 @@ const handleListMattersTool: TypedMcpToolHandler<
     cursorForItem: (item) => encodePaginationCursor([item.id]),
   });
 
-  const matters: ListedMatter[] = page.items.map((matter) => ({
+  let matters: ListedMatter[] = page.items.map((matter) => ({
     id: matter.id,
     name: matter.name,
     reference: matter.reference,
@@ -948,16 +947,17 @@ const handleListMattersTool: TypedMcpToolHandler<
 
   if (selection.full !== undefined) {
     // A full read answers the one matter it names, or says it is not there.
-    const [matter] = matters;
+    const found = fullReadPage(matters, selection.full);
     const workspaceId = selectedIds?.at(0);
-    if (matter === undefined || workspaceId === undefined) {
+    if (found === undefined || workspaceId === undefined) {
       return notFoundResult("Matter not found or not accessible");
     }
     const detail = await readMatterDetail({ context, workspaceId });
     if (!detail.ok) {
       return detail.refusal;
     }
-    matter.detail = detail.value;
+    found[0].detail = detail.value;
+    matters = found;
   }
 
   // An empty page carries no tenant text to anonymize, so return the finished

@@ -129,6 +129,7 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
+  fullReadPage,
   listDetailInput,
   listIdsInput,
   resolveListSelection,
@@ -457,7 +458,7 @@ export const CONFIGURE_TEMPLATE_FIELDS_TOOL_DEFINITION = defineValibotMcpTool({
  * rather than the raw ones. */
 const listTemplatesArgsSchema = nullAsAbsent(
   v.strictObject({
-    ids: listIdsInput(uuidInputSchema("Template id")),
+    ids: listIdsInput(),
     detail: listDetailInput(),
     limit: v.optional(
       v.pipe(
@@ -484,9 +485,8 @@ const LIST_TEMPLATES_TOOL_DEFINITION = defineValibotMcpTool({
   },
   description:
     "List the organization's document templates (NDAs, powers of attorney, " +
-    "leases): each template's id, name, field count, tags and usage " +
-    "guidance. Use one whose whenToUse matches the request; skip any whose " +
-    'whenNotToUse applies. One id in ids with detail "full" adds that ' +
+    "leases). Use one whose whenToUse matches the request; skip any whose " +
+    'whenNotToUse applies. detail "full" adds the ' +
     "template's full field configuration, named conditions and formula " +
     "fields, in the shape configure_template_fields " +
     `accepts (see ${TEMPLATE_FIELD_REFERENCE_URI}), and the response carries ` +
@@ -750,16 +750,17 @@ const handleListTemplatesTool: TypedMcpToolHandler<
   // Templates are organization-scoped, so the org id is the anonymization
   // scope. Only the org-authored free text (name, usage guidance, tags) is
   // redacted; ids and field counts pass through.
-  const listed: ListedTemplate[] = page.items.map(
+  let listed: ListedTemplate[] = page.items.map(
     ({ cursorCreatedAt: _cursorCreatedAt, ...item }) => item,
   );
   if (selection.full !== undefined) {
     // A full read answers the one template it names, or says it is not there.
-    const [template] = listed;
-    if (template === undefined || detail === undefined) {
+    const found = fullReadPage(listed, selection.full);
+    if (found === undefined || detail === undefined) {
       return notFoundResult("Template not found");
     }
-    template.detail = detail;
+    found[0].detail = detail;
+    listed = found;
   }
   const payload = projectionPayload(LIST_TEMPLATES_PROJECTION, {
     templates: listed,

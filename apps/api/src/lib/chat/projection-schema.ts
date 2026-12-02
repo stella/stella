@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { MCP_LIST_ITEM_DETAIL } from "@stll/api-contract/mcp-deprecated-aliases";
 import { isSafeIdValue } from "@stll/api-contract/safe-id";
 
 import { captureError } from "@/api/lib/analytics/capture";
@@ -1307,7 +1308,14 @@ const renderObjectShape = (
   }
   const fields: RenderedField[] = [];
   for (const [key, child] of Object.entries(entries)) {
-    const rendered = renderFieldShape(child, depth, false);
+    // What a full read adds to a listed record is the answer the read is
+    // made for, so it is rendered as a top-level answer is: collapsed at the
+    // record's depth, the model would not see the keys it then reads.
+    const rendered = renderFieldShape(
+      child,
+      key === MCP_LIST_ITEM_DETAIL ? 0 : depth,
+      false,
+    );
     if (rendered.render) {
       fields.push({ key, optional: rendered.optional, shape: rendered.shape });
     }

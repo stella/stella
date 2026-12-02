@@ -17,27 +17,43 @@ import { structuredErrorResult } from "@/api/mcp/tool-utils";
  * reads them through `resolveListSelection`, so the rule is stated once.
  */
 
-/** `ids`: the records a page is kept to. `id` validates one of them. */
-export const listIdsInput = <TId extends v.GenericSchema<string>>(id: TId) =>
-  v.optional(
-    v.pipe(
-      v.array(id),
-      v.nonEmpty(),
-      v.maxLength(LIMITS.mcpListPageSizeMax),
-      v.description('Only these ids; one id with detail "full".'),
-    ),
-  );
+const listedId = v.pipe(v.string(), v.uuid());
 
-/** `detail`: how much of each record a page carries. */
+/**
+ * `ids`: the records a page is kept to. `id` validates one of them, and is
+ * passed only when the id carries metadata another surface reads.
+ *
+ * Both inputs are described in a few words and state no bound: every tool
+ * that takes them says in its description what a full read of its record
+ * adds, and the listing is read at connect, where each repeated sentence is
+ * paid for once per tool. `resolveListSelection` refuses an empty or an
+ * oversized list, with a hint.
+ */
+export const listIdsInput = (id: v.GenericSchema<string> = listedId) =>
+  v.optional(v.pipe(v.array(id), v.description("Only these")));
+
+/** `detail`: how much of each record a page carries. The first level is the default. */
 export const listDetailInput = () =>
   v.optional(
     v.pipe(
       v.picklist(MCP_LIST_DETAIL_LEVELS),
-      v.description(
-        '"full" adds `detail` to the one record in ids. Default "summary".',
-      ),
+      v.description("full: one id in ids"),
     ),
   );
+
+/**
+ * The page of a full read: the one record it named, out of what was listed
+ * for it. The record is found by its id, never by its position, so a page
+ * that holds anything else cannot have another record's detail attached.
+ * `undefined` when the listing does not hold the record.
+ */
+export const fullReadPage = <TRecord extends { id: string }>(
+  records: readonly TRecord[],
+  id: string,
+): [TRecord] | undefined => {
+  const record = records.find((listed) => listed.id === id);
+  return record === undefined ? undefined : [record];
+};
 
 type ListSelection =
   | { ok: true; ids: readonly string[] | undefined; full: string | undefined }
@@ -71,6 +87,21 @@ export const resolveListSelection = ({
   detail?: McpListDetailLevel | undefined;
   cursor?: string | undefined;
 }): ListSelection => {
+  if (ids?.length === 0) {
+    return refusal(
+      MCP_LIST_IDS_INPUT,
+      `${MCP_LIST_IDS_INPUT} names at least one record`,
+      `Pass at least one id, or omit ${MCP_LIST_IDS_INPUT} to list every record.`,
+    );
+  }
+  if (ids !== undefined && ids.length > LIMITS.mcpListPageSizeMax) {
+    const most = String(LIMITS.mcpListPageSizeMax);
+    return refusal(
+      MCP_LIST_IDS_INPUT,
+      `${MCP_LIST_IDS_INPUT} names at most ${most} records`,
+      `Pass at most ${most} ids per call.`,
+    );
+  }
   if (detail !== "full") {
     return { ok: true, ids, full: undefined };
   }
