@@ -572,6 +572,28 @@ const unreadPrefixValue =
 const prefixRange =
   /^(?:[-–—]|\.{2,3}|(?:to|through|bis|až|do|à|al)(?!\p{L}))[\t\p{Zs}]{0,16}/iu;
 
+const RELATIVE_CLAUSE_PROSE =
+  /^(?:which|ktorej|ktorom|ktorých|které|kterém|kterých|níž|němž|której|którym|których|lequel|laquelle|lesquels|lesquelles|cui|quale|quali|der|dem|denen|deren|amely(?:ben|nek|et|ekben|eknek)?)[\t\p{Zs}]{1,16}\p{L}/iu;
+
+// A value-free noun followed by a separator and an explicit relative clause
+// is prose outside the path. Printed values and unclassified punctuation do
+// not receive this exception.
+const missingValueClauseProse = (tail: string): boolean => {
+  if (unreadPrefixValue.test(tail)) {
+    return false;
+  }
+  const separated = pathSeparator(tail);
+  if (!separated.separated) {
+    return false;
+  }
+  const relation = RELATION.exec(separated.rest);
+  return (
+    RELATIVE_CLAUSE_PROSE.test(separated.rest) ||
+    (relation !== null &&
+      RELATIVE_CLAUSE_PROSE.test(separated.rest.slice(relation[0].length)))
+  );
+};
+
 // Diagnostic lexing only: unknown values/ranges can veto a truncated suffix,
 // but are never converted to a designator or a binding. Unknown prose after a
 // completed term ends the previous reference (for example a national title).
@@ -593,7 +615,7 @@ const unreadPathPrefixAt = (raw: string): boolean => {
       const tail = unit.rest.trimStart();
       const unread = unreadPrefixValue.exec(tail);
       if (unread === null) {
-        return true;
+        return !missingValueClauseProse(tail);
       }
       rest = tail.slice(unread[0].length).trimStart();
       bareValue = false;
@@ -664,11 +686,12 @@ export const hasUnreadInstrumentPathPrefix = (leading: string): boolean => {
   }
   const scope = leading.slice(boundary);
   const last = [...scope.matchAll(UNIT_START)].at(-1);
-  const unit = last === undefined ? undefined : readUnit(last[0])?.unit;
+  const unit = last === undefined ? null : readUnit(scope.slice(last.index));
   if (
-    unit !== undefined &&
-    unadmittedContainer.has(unit) &&
-    pathPrefixConnectorEnd.test(scope)
+    unit !== null &&
+    unadmittedContainer.has(unit.unit) &&
+    pathPrefixConnectorEnd.test(scope) &&
+    !missingValueClauseProse(unit.rest)
   ) {
     return true;
   }

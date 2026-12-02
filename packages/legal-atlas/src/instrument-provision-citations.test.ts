@@ -861,6 +861,42 @@ describe("direct instrument identity and path evidence", () => {
     });
   });
 
+  test.each([
+    `V časti, v ktorej sa domáhali ochrany podľa čl. 46 ods. 1 Ústavy Slovenskej republiky a práva podľa čl. 6 ods. 1 ${SLOVAK}`,
+    `In the part, in which the court discusses the claim under Article 6 paragraph 1 of the ${CONVENTION}`,
+  ])(
+    "an unvalued level noun in relative-clause prose is outside the path: %s",
+    (text) => {
+      const rows = locateInstrumentProvisionCitations(text);
+      expect(rows).toHaveLength(1);
+      expect(rows.at(0)?.reference).toEqual({
+        unit: "article",
+        designator: "6",
+        parts: [{ unit: "paragraph", designator: "1" }],
+      });
+    },
+  );
+
+  test.each([
+    "part",
+    "part,",
+    "part *",
+    "part : in which the court discusses",
+    "part, opaque caption of",
+    "part, in which (*) of",
+    "part A of",
+    "part A, additional caption of",
+    "part [opaque] of",
+  ])(
+    "a missing or printed level value never gains a prose exception: %s",
+    (prefix) => {
+      const text = `${prefix} Article 6 of the ${CONVENTION}`;
+      expect(locateInstrumentResults(text)).toEqual(
+        locateEuProvisionCitations(text),
+      );
+    },
+  );
+
   test("a later amending instrument cannot claim an earlier instrument's path", () => {
     const text =
       "art. 11 ust. 1 lit. a) rozporządzenia Rady (EWG) nr 574/72 z dnia 21 marca 1972 r. w sprawie wykonywania rozporządzenia (EWG) nr 1408/71";
