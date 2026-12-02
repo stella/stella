@@ -34,15 +34,15 @@ const NativeText = ({
   style?: CSSProperties;
 }) => <span style={style}>{children}</span>;
 
-mock.module("lucide-react-native", () => ({
+await mock.module("lucide-react-native", () => ({
   LayersIcon: () => <svg data-icon="layers" />,
 }));
-mock.module("react-native", () => ({
+await mock.module("react-native", () => ({
   Text: NativeText,
   View: NativeView,
   useColorScheme: () => "dark",
 }));
-mock.module("react-native-svg", () => ({
+await mock.module("react-native-svg", () => ({
   default: ({ children }: { children: ReactNode }) => <svg>{children}</svg>,
   Path: () => <path />,
 }));
@@ -57,7 +57,7 @@ const variableColour = (variable: string) => {
   }
 };
 
-mock.module("uniwind", () => ({
+await mock.module("uniwind", () => ({
   useCSSVariable: (value: string[]) => value.map(variableColour),
 }));
 

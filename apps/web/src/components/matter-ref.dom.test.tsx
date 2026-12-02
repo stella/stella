@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, expectTypeOf, test } from "bun:test";
@@ -72,7 +72,7 @@ test("a table matter group has independent link and collapse controls", async ()
   expect(toggles).toBe(1);
 });
 
-const renderMatterSurface = async (content: ReactNode) => {
+const renderMatterSurface = async (content: ReactElement) => {
   const rootRoute = router.createRootRoute({ component: router.Outlet });
   const indexRoute = router.createRoute({
     getParentRoute: () => rootRoute,
