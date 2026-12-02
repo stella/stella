@@ -11,7 +11,10 @@ import {
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { reparseEcjQuarantine } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import {
+  euEcjAdapter,
+  reparseEcjQuarantine,
+} from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import {
   parseTipOptions,
   runEuEcjMaintenance,
@@ -143,6 +146,48 @@ describe("EU quarantine replay", () => {
     expect(
       reparseEcjQuarantine({ ...quarantine, decisionDate: "2024-01-19" }).type,
     ).toBe("rejected");
+  });
+
+  test("replays invalid UTF-8 bytes like the ordinary stored parser", async () => {
+    const ordinary = euEcjAdapter.reparseStoredRaw;
+    const original = reparseEcjQuarantine(quarantine);
+    if (ordinary === undefined || original.type !== "parsed") {
+      throw new Error("Expected the recorded decision to be reparseable");
+    }
+    const { decisionType } = original.result;
+    const marker = "invalid-byte-marker";
+    const malformed = Buffer.from(
+      encodeSourceRawEnvelope({
+        listing: JSON.stringify(binding),
+        document: document.replace(
+          "made by decision",
+          () => `${marker} made by decision`,
+        ),
+      }),
+    );
+    const offset = malformed.indexOf(marker);
+    expect(offset).toBeGreaterThanOrEqual(0);
+    malformed[offset] = 0xff;
+    const stored = { ...quarantine, raw: malformed };
+    const regular = await ordinary({
+      ...stored,
+      ecli: binding.ecli.value,
+      decisionDate: binding.date.value,
+      decisionType: decisionType ?? null,
+      metadata: {
+        celex: binding.celex.value,
+        ecli: binding.ecli.value,
+        decisionDate: binding.date.value,
+        decisionType,
+      },
+    });
+    if (regular.type !== "parsed") {
+      throw new Error(
+        "Expected the ordinary stored parser to decode the fixture",
+      );
+    }
+    expect(regular.result.fulltext).toContain("\uFFFDnvalid-byte-marker");
+    expect(reparseEcjQuarantine(stored)).toEqual(regular);
   });
 
   test("recovers only intents for the journal's quarantined decision", async () => {

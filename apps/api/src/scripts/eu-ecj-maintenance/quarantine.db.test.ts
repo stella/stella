@@ -751,7 +751,7 @@ test("a hung raw credential refresh times out the affected row and the next row 
     const refresh = mock(async (policy?: S3CredentialRefreshOptions) => {
       expect(policy?.signal).toBe(deadline);
       fireDeadline?.();
-      return await new Promise<void>(() => {});
+      await new Promise<void>(() => {});
     });
     const guard = createS3CredentialGuard({ isStale: () => true, refresh });
     const get = mock(async () => bytes);

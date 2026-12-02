@@ -275,7 +275,7 @@ const matchesQuarantine = (
 
 const atPlannedTarget = (row: QuarantineRow, candidate: QuarantineCandidate) =>
   row.published === true &&
-  row.holdsDocument === true &&
+  row.holdsDocument &&
   row.sourceHash === candidate.contentHash;
 
 const parseRetainedQuarantine = (
@@ -305,8 +305,7 @@ const parseRetainedQuarantine = (
     return Result.err(decision.plainTextOutcome.error.reason);
   }
   return decision.sourceDocumentId === identity &&
-    decision.isListingOnly !== true &&
-    decision.plainTextOutcome.type === "accepted"
+    decision.isListingOnly !== true
     ? Result.ok(decision)
     : Result.err("document-or-identity");
 };
@@ -554,7 +553,7 @@ const readFencedQuarantineScope = async (
 const attemptCandidate = async (
   input: Parameters<typeof applyCandidate>[0],
 ): Promise<Awaited<ReturnType<typeof applyCandidate>>> => {
-  let journalFailed = false;
+  const journalState = { failed: false };
   const result = await Result.tryPromise({
     try: async () =>
       await applyCandidate({
@@ -565,7 +564,7 @@ const attemptCandidate = async (
             try {
               await input.options.journal(record);
             } catch (error) {
-              journalFailed = true;
+              journalState.failed = true;
               throw error;
             }
           },
@@ -573,7 +572,7 @@ const attemptCandidate = async (
       }),
     catch: (error) => error,
   });
-  if (journalFailed) {
+  if (journalState.failed) {
     if (result.isErr()) {
       throw result.error;
     }

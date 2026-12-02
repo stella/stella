@@ -17,7 +17,7 @@
 // parser-output-unchanged: [eu-ecj] Retry documentation changes only; decision parsing is unchanged.
 // parser-output-unchanged: fetch-stage telemetry and publisher retries only; parser decision fields are unchanged.
 // parser-output-unchanged: Reconciliation revision projections classify listing inputs without changing parsed decision output.
-// parser-output-unchanged: [eu-ecj] The explicit quarantine entry recovers missing metadata before calling the existing stored parser; ordinary replay and scheduled parsing are unchanged.
+// parser-output-unchanged: [eu-ecj] Quarantine recovers missing metadata and passes the shared stored decoder's parts to the existing parser. Ordinary replay and scheduled parsing are unchanged.
 import { panic, Result } from "better-result";
 
 import {
@@ -2115,9 +2115,10 @@ const ECJ_REPARSABLE_CONTENT_TYPES = new Set([
  * rather than the one it would write today.
  */
 const ecjStoredRawParts = (
-  raw: string,
+  bytes: Uint8Array,
   contentType: string | null,
 ): SourceRawParts | null => {
+  const raw = new TextDecoder().decode(bytes);
   const envelope = decodeSourceRawEnvelope(raw);
   if (envelope !== null) {
     return envelope;
@@ -2148,6 +2149,7 @@ const nonEmptyString = (value: unknown): string | undefined =>
  */
 const reparseStoredRaw = (
   stored: StoredRawReparseInput,
+  decodedParts?: SourceRawParts,
 ): Exclude<StoredRawReparseOutcome, { type: "supplement" }> => {
   if (
     stored.contentType !== null &&
@@ -2184,8 +2186,8 @@ const reparseStoredRaw = (
   const publishedLanguage = ECJ_LANGUAGES.find(
     (supported) => supported === language.toUpperCase(),
   );
-  const raw = new TextDecoder().decode(stored.raw);
-  const parts = ecjStoredRawParts(raw, stored.contentType);
+  const parts =
+    decodedParts ?? ecjStoredRawParts(stored.raw, stored.contentType);
   const html = parts?.[RAW_PART.DOCUMENT];
   if (parts === null || html === undefined) {
     return {
@@ -2248,7 +2250,7 @@ const reparseStoredRaw = (
 export const reparseEcjQuarantine = (
   stored: StoredRawReparseInput,
 ): Exclude<StoredRawReparseOutcome, { type: "supplement" }> => {
-  const parts = decodeSourceRawEnvelope(new TextDecoder().decode(stored.raw));
+  const parts = ecjStoredRawParts(stored.raw, stored.contentType);
   const listing = parts?.[RAW_PART.LISTING];
   const binding =
     listing === undefined
@@ -2257,7 +2259,7 @@ export const reparseEcjQuarantine = (
           try: (): unknown => JSON.parse(listing),
           catch: () => undefined,
         }).unwrapOr(undefined);
-  if (!isSparqlResult(binding)) {
+  if (parts === null || !isSparqlResult(binding)) {
     return {
       type: "rejected",
       rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
@@ -2289,13 +2291,16 @@ export const reparseEcjQuarantine = (
     };
   }
   const decisionType = ecjDecisionType(binding);
-  return reparseStoredRaw({
-    ...stored,
-    ecli,
-    decisionDate,
-    decisionType,
-    metadata: { celex, ecli, decisionDate, decisionType },
-  });
+  return reparseStoredRaw(
+    {
+      ...stored,
+      ecli,
+      decisionDate,
+      decisionType,
+      metadata: { celex, ecli, decisionDate, decisionType },
+    },
+    parts,
+  );
 };
 
 type EcjFormexRefreshOutcome =
@@ -2330,8 +2335,7 @@ export const refreshEcjStoredFormex = async ({
   signal,
   fetchFormex: fetchRequest,
 }: RefreshEcjStoredFormexOptions): Promise<EcjFormexRefreshOutcome> => {
-  const raw = new TextDecoder().decode(stored.raw);
-  const parts = ecjStoredRawParts(raw, stored.contentType);
+  const parts = ecjStoredRawParts(stored.raw, stored.contentType);
   if (parts === null) {
     return { type: "write-rejected", rejection: "invalid-envelope" };
   }
