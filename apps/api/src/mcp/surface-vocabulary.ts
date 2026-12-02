@@ -166,21 +166,24 @@ const tablesOf = (value: unknown): Map<string, unknown> =>
  * whole file as parsed JSON, so the section decides what is compared and no
  * table is named here.
  *
- * A reworded reason is the same entry and a new key is growth. A table the
- * base lacked is a rule that change starts to hold, so it enters with the
- * gaps that rule found; a base without the section predates the split and
- * compares nothing.
+ * A reworded reason is the same entry and a new key is growth. So is every
+ * entry of a table the base lacks: a new rule is brought in with the
+ * catalogue already meeting it, and the tables an exception may sit in are
+ * the closed set this module's schema names.
+ *
+ * `base` is `null` only where the revision has no file at all, which is the
+ * one change that introduces it: nothing is compared there.
  */
 export const surfaceExceptionGrowth = (
   current: unknown,
   base: unknown,
 ): string[] => {
+  if (base === null) {
+    return [];
+  }
   const baseTables = tablesOf(tablesOf(base).get(SHRINK_ONLY_SECTION));
   const tables = tablesOf(tablesOf(current).get(SHRINK_ONLY_SECTION));
   return [...tables].flatMap(([table, entries]) => {
-    if (!baseTables.has(table)) {
-      return [];
-    }
     const prior = tablesOf(baseTables.get(table));
     return [...tablesOf(entries)].flatMap(([key, value]) => {
       if (!prior.has(key)) {

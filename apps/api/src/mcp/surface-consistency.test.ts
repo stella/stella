@@ -476,16 +476,17 @@ describe("MCP surface vocabulary", () => {
       { cwd },
     );
     expect(present.exitCode).toBe(0);
-    if (new TextDecoder().decode(present.stdout).trim() === "") {
-      // The revision predates the tables: this change is where they start.
-      return;
-    }
-    const prior = Bun.spawnSync(
-      ["git", "show", `${revision}:${SURFACE_VOCABULARY_PATH}`],
-      { cwd },
-    );
-    expect(prior.exitCode).toBe(0);
-    const base: unknown = JSON.parse(new TextDecoder().decode(prior.stdout));
+    // A revision without the file is the change that introduces it.
+    const fileAt = (): unknown => {
+      const prior = Bun.spawnSync(
+        ["git", "show", `${revision}:${SURFACE_VOCABULARY_PATH}`],
+        { cwd },
+      );
+      expect(prior.exitCode).toBe(0);
+      return JSON.parse(new TextDecoder().decode(prior.stdout));
+    };
+    const base: unknown =
+      new TextDecoder().decode(present.stdout).trim() === "" ? null : fileAt();
     expect(
       surfaceExceptionGrowth(FILE, base),
       `An entry was added to the exceptions of ${SURFACE_VOCABULARY_PATH}, or a ceiling in them rose. That section only shrinks and its ceilings only fall: bring the tool to the rule (reuse the settled name, or rename with an alias row; shorten a description or a schema) instead of listing it past the rule.`,
@@ -529,16 +530,76 @@ describe("MCP surface vocabulary", () => {
       "inputNameExceptions.list_things.offset",
       "snakeCaseOutputDebt.list_things.items.thing_id",
     ]);
-    // A table the base lacked is a rule that starts with the gaps it found.
+  });
+
+  test("a table the base lacks brings no entries with it", () => {
+    const current = {
+      vocabulary: {},
+      exceptions: {
+        inputNameExceptions: { "read_things.page": "random access here" },
+        toolNameExceptions: {
+          search_gazette_laws: "kept",
+          thing_coverage: "kept",
+        },
+        connectBudgetCeilings: { tools: 10 },
+      },
+    };
+    // The base has the file: a table it lacks is refused entry by entry,
+    // whether the base's section is there or not.
+    expect(
+      surfaceExceptionGrowth(current, {
+        vocabulary: {},
+        exceptions: {
+          inputNameExceptions: { "read_things.page": "random access here" },
+        },
+      }),
+    ).toEqual([
+      "toolNameExceptions.search_gazette_laws",
+      "toolNameExceptions.thing_coverage",
+      "connectBudgetCeilings.tools",
+    ]);
+    expect(surfaceExceptionGrowth(current, { vocabulary: {} })).toEqual([
+      "inputNameExceptions.read_things.page",
+      "toolNameExceptions.search_gazette_laws",
+      "toolNameExceptions.thing_coverage",
+      "connectBudgetCeilings.tools",
+    ]);
+    // An empty table is a rule the catalogue already meets.
     expect(
       surfaceExceptionGrowth(
-        {
-          ...base,
-          exceptions: { toolNameExceptions: { search_gazette_laws: "kept" } },
-        },
-        base,
+        { exceptions: { toolNameExceptions: {} } },
+        { exceptions: {} },
       ),
     ).toEqual([]);
+  });
+
+  test("only the change that introduces the file starts with entries", () => {
+    const current = {
+      vocabulary: {},
+      exceptions: { toolNameExceptions: { search_gazette_laws: "kept" } },
+    };
+    expect(surfaceExceptionGrowth(current, null)).toEqual([]);
+    expect(surfaceExceptionGrowth(current, {})).toEqual([
+      "toolNameExceptions.search_gazette_laws",
+    ]);
+  });
+
+  test("the tables an exception may sit in are a closed set", () => {
+    expect(
+      parseSurfaceVocabulary({
+        ...FILE,
+        exceptions: {
+          ...SURFACE_EXCEPTIONS,
+          descriptionLengthDebt: {
+            list_things: "kept for now, shortened later",
+          },
+        },
+      }),
+    ).toEqual({
+      ok: false,
+      issue:
+        'exceptions.descriptionLengthDebt: Invalid key: Expected never but received "descriptionLengthDebt"',
+    });
   });
 
   test("a ceiling moves down, never up", () => {
