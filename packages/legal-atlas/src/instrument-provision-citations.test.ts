@@ -16,6 +16,11 @@ import {
   readInstrumentProvisionPaths,
 } from "./eu-provision-citations";
 import { assertInstrumentAdditivity } from "./instrument-provision-additivity.test-support";
+import {
+  admitsMeasuredInstrumentClause,
+  hasInstrumentPathQualifier,
+  hasUnreadInstrumentPathPrefix,
+} from "./instrument-provision-path";
 import { instrumentSpanIndex } from "./instrument-span-index";
 
 const locateEuProvisionCitations: typeof locateLegacyProvisions = (
@@ -861,19 +866,102 @@ describe("direct instrument identity and path evidence", () => {
     });
   });
 
-  test.each([
-    `Súd konal v časti, v ktorej sa domáhali ochrany podľa čl. 46 ods. 1 Ústavy Slovenskej republiky a práva podľa čl. 6 ods. 1 ${SLOVAK}`,
-    `In the part, in which the court discusses the claim under Article 6 paragraph 1 of the ${CONVENTION}`,
-  ])(
-    "an unvalued level noun in relative-clause prose is outside the path: %s",
-    (text) => {
-      const rows = locateInstrumentProvisionCitations(text);
-      expect(rows).toHaveLength(1);
-      expect(rows.at(0)?.reference).toEqual({
-        unit: "article",
-        designator: "6",
-        parts: [{ unit: "paragraph", designator: "1" }],
-      });
+  const measuredClause =
+    "v časti, v ktorej sa domáhali porušenia základného práva na súdnu ochranu podľa čl. 46 ods. 1 Ústavy Slovenskej republiky (ďalej len ,,ústava“) a práva na spravodlivé súdne konanie podľa ";
+
+  test("the measured valueless clause has its own later citation introducer", () => {
+    expect(hasInstrumentPathQualifier(measuredClause)).toBe(false);
+    expect(hasUnreadInstrumentPathPrefix(measuredClause)).toBe(false);
+    const rows = locateInstrumentProvisionCitations(
+      `Súd konal ${measuredClause}čl. 6 ods. 1 ${SLOVAK}`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows.at(0)?.reference).toEqual({
+      unit: "article",
+      designator: "6",
+      parts: [{ unit: "paragraph", designator: "1" }],
+    });
+  });
+
+  const exceptionRefusals = [
+    // Delayed values, intervening adjectives/abbreviations and oblique ordinals.
+    ...[
+      "II",
+      "II.",
+      "2",
+      "a",
+      "a)",
+      "(a)",
+      "[a]",
+      "druhej",
+      "tretej",
+      "druhé",
+      "třetí",
+      "prv.",
+      "označenej II",
+      "označené II",
+      "I",
+      "i",
+      "V",
+      "v",
+    ].map((value) =>
+      measuredClause.replace("porušenia", () => `${value} porušenia`),
+    ),
+    // A designation carried past the earlier independent reference still vetoes.
+    ...["II", "2", "a)", "druhej", "třetí", "prv."].map((value) =>
+      measuredClause.replace("a práva", () => `a ${value} práva`),
+    ),
+    // An ownership construction or an absent fresh introducer never releases it.
+    measuredClause.replace(/podľa $/u, ""),
+    measuredClause.replace(/podľa $/u, "z "),
+    measuredClause.replace(/podľa $/u, "of "),
+    "v časti, v ktorej je označená II, z ",
+    "v části, ve které je označena II, z ",
+    // Only the measured lowercase preposition and level form are admitted.
+    ...["I", "i", "V"].map((value) =>
+      measuredClause.replace(/^v/u, () => value),
+    ),
+    ...["časť", "část", "části", "Časti", "ČASŤ"].map((value) =>
+      measuredClause.replace("časti", () => value),
+    ),
+    // Unmeasured languages and prose openers retain the veto by default.
+    "the part, which is designated II, of ",
+    "the part, in which the court discusses the claim under ",
+    "la partie, dans laquelle le tribunal statue selon ",
+    "v časti, v ktorej a podľa ",
+    // Unknown values in earlier independent-looking frames are not consumed.
+    measuredClause.replace("čl. 46", "čl. II"),
+    measuredClause.replace("ods. 1", "ods. druhého"),
+    measuredClause.replace("čl. 46", "čl. opaque"),
+  ];
+
+  test.each(exceptionRefusals)(
+    "the clause exception itself vetoes an unclassified or valued frame: %s",
+    (leading) => {
+      // Prove the adjacent-qualifier guard does not short-circuit these cases.
+      // Invoke the unread-prefix check directly: every input reaches its own
+      // missing-value unit decision, independently of discovery or identity.
+      const unit =
+        /(?<!\p{L})(?:časti|časť|části|část|partie|part)(?!\p{L})/iu.exec(
+          leading,
+        );
+      expect(unit).not.toBeNull();
+      if (unit === null) {
+        throw new Error("Missing clause level in fixture");
+      }
+      expect(
+        admitsMeasuredInstrumentClause(
+          leading.slice(unit.index + unit[0].length),
+          leading.slice(0, unit.index),
+          leading.slice(unit.index),
+        ),
+      ).toBe(false);
+      expect(hasInstrumentPathQualifier(leading)).toBe(false);
+      expect(hasUnreadInstrumentPathPrefix(leading)).toBe(true);
+      const text = `${leading}čl. 6 ods. 1 ${SLOVAK}`;
+      expect(locateInstrumentResults(text)).toEqual(
+        locateEuProvisionCitations(text),
+      );
     },
   );
 

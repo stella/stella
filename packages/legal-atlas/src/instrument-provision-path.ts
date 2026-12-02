@@ -572,81 +572,122 @@ const unreadPrefixValue =
 const prefixRange =
   /^(?:[-–—]|\.{2,3}|(?:to|through|bis|až|do|à|al)(?!\p{L}))[\t\p{Zs}]{0,16}/iu;
 
-const RELATIVE_CLAUSE_PROSE =
-  /^(?:which|ktorej|ktorom|ktorých|které|kterém|kterých|níž|němž|której|którym|których|lequel|laquelle|lesquels|lesquelles|cui|quale|quali|der|dem|denen|deren|amely(?:ben|nek|et|ekben|eknek)?)[\t\p{Zs}]{1,16}\p{L}/iu;
-
-const PROSE_INTRODUCERS = new Set([
-  "the",
-  "a",
-  "an",
-  "az",
-  "la",
-  "le",
-  "les",
-  "il",
-  "lo",
-  "gli",
-  "un",
-  "une",
-  "una",
-  "im",
-  "am",
-  "nel",
-  "nella",
-  "do",
-  "z",
+// The only measured independent-clause frame is Slovak: “v časti, v ktorej
+// sa domáhali ... podľa [an independent reference] ... podľa [this path]”.
+// No multilingual prose fallback: every intervening word is classified below.
+// A printed designation cannot disappear inside a relative clause. Numbers
+// are consumed only inside a complete, separately introduced national citation.
+const CLAUSE_PROSE_WORDS = new Set([
+  "porušenia",
+  "základného",
+  "práva",
   "na",
-  "under",
+  "súdnu",
+  "ochranu",
+  "spravodlivé",
+  "súdne",
+  "konanie",
+  // The coordinator is consumed only with the earlier complete citation.
 ]);
+const CLAUSE_SPACE = /^[\t\p{Zs}]{1,16}/u;
+const CLAUSE_INTRODUCER = /^podľa[\t\p{Zs}]{1,16}/u;
 
-// Values and unclassified preceding tokens keep the veto. Only a closed
-// prose introducer proves that the following level noun has no prior value.
-const hasPrecedingValue = (leading: string): boolean => {
-  const match = /(\S{1,64})[\t\p{Zs}]{1,16}$/u.exec(leading.slice(-96));
-  const token = match?.[1];
-  if (token === undefined || /^[,;:.!?]{1,16}$/u.test(token)) {
-    return false;
+// This is an independent printed reference, not a value of the earlier part.
+// Its path, title and optional transparent name note must all be consumed.
+const independentNationalClause = (text: string): string | null => {
+  if (!/^čl\.[\t\p{Zs}]{1,16}[1-9]\d{0,4}(?![\p{L}\p{N}])/u.test(text)) {
+    return null;
   }
-  if (token.length === 64) {
-    return true;
-  }
-  const value = readValue(token);
+  const article = readTerm(text);
   if (
-    value !== null &&
-    (value.ordinal || /^\p{Lu}/u.test(token) || /[.)\],]$/u.test(token))
+    article?.term.unit !== "article" ||
+    !/^[1-9]\d{0,4}$/u.test(article.term.values[0] ?? "")
   ) {
-    return true;
+    return null;
   }
-  const word = token.replace(/[,;:.!?]{1,16}$/u, "");
-  if (word !== word.toLowerCase() || !/^\p{L}{1,63}$/u.test(word)) {
-    return true;
+  if (
+    !/^ods\.[\t\p{Zs}]{1,16}[1-9]\d{0,4}(?![\p{L}\p{N}])/u.test(
+      gap(article.rest),
+    )
+  ) {
+    return null;
   }
-  if (PROSE_INTRODUCERS.has(word)) {
-    return false;
+  const paragraph = readTerm(gap(article.rest));
+  if (
+    paragraph?.term.unit !== "paragraph" ||
+    !/^[1-9]\d{0,4}$/u.test(paragraph.term.values[0] ?? "")
+  ) {
+    return null;
   }
-  const spaced = `${word} `;
-  return (
-    RELATION.exec(spaced)?.[0] !== spaced &&
-    CONJUNCTION.exec(spaced)?.[0] !== spaced
-  );
+  const title =
+    /^Ústavy[\t\p{Zs}]{1,16}Slovenskej[\t\p{Zs}]{1,16}republiky(?!\p{L})/u.exec(
+      gap(paragraph.rest),
+    );
+  if (title === null) {
+    return null;
+  }
+  const rest = gap(paragraph.rest).slice(title[0].length);
+  const note = /^[\t\p{Zs}]{1,16}\(ďalej len ,,ústava“\)/u.exec(rest);
+  return rest.slice(note?.[0].length ?? 0);
 };
 
-// A value-free noun followed by a separator and an explicit relative clause
-// is prose outside the path. Printed values and unclassified punctuation do
-// not receive this exception.
-const missingValueClauseProse = (tail: string, leading: string): boolean => {
-  if (hasPrecedingValue(leading) || unreadPrefixValue.test(tail)) {
+const independentlyIntroducedClause = (text: string): boolean => {
+  let rest = text;
+  let words = 0;
+  for (let steps = 0; steps < 96; steps++) {
+    const introducer = CLAUSE_INTRODUCER.exec(rest);
+    if (introducer !== null) {
+      rest = rest.slice(introducer[0].length);
+      if (rest === "") {
+        return words > 0;
+      }
+      const independent = independentNationalClause(rest);
+      if (independent === null) {
+        return false;
+      }
+      const space = CLAUSE_SPACE.exec(independent);
+      if (space === null) {
+        return false;
+      }
+      const rights = /^a[\t\p{Zs}]{1,16}práva[\t\p{Zs}]{1,16}/u.exec(
+        independent.slice(space[0].length),
+      );
+      if (rights === null) {
+        return false;
+      }
+      rest = independent.slice(space[0].length + rights[0].length);
+      continue;
+    }
+    const word = /^(\p{L}{1,32})[\t\p{Zs}]{1,16}/u.exec(rest);
+    if (word === null || !CLAUSE_PROSE_WORDS.has(word[1] ?? "")) {
+      return false;
+    }
+    words++;
+    rest = rest.slice(word[0].length);
+  }
+  return false;
+};
+
+export const admitsMeasuredInstrumentClause = (
+  tail: string,
+  leading: string,
+  unitText: string,
+): boolean => {
+  // Only the measured lowercase preposition and level form are admitted.
+  // I/i, V/v, opaque labels and preposed/oblique ordinals are not folded.
+  if (
+    !/(?:^|[\t\p{Zs}])v[\t\p{Zs}]{1,16}$/u.test(leading) ||
+    !/^časti(?![\p{L}\p{N}])/u.test(unitText)
+  ) {
     return false;
   }
-  const separated = pathSeparator(tail);
-  if (!separated.separated) {
-    return false;
-  }
-  const relation = RELATION.exec(separated.rest);
+  const opener =
+    /^,[\t\p{Zs}]{1,16}v[\t\p{Zs}]{1,16}ktorej[\t\p{Zs}]{1,16}sa[\t\p{Zs}]{1,16}domáhali[\t\p{Zs}]{1,16}/u.exec(
+      tail,
+    );
   return (
-    RELATIVE_CLAUSE_PROSE.test(separated.rest) ||
-    (relation !== null &&
-      RELATIVE_CLAUSE_PROSE.test(separated.rest.slice(relation[0].length)))
+    opener !== null &&
+    independentlyIntroducedClause(tail.slice(opener[0].length))
   );
 };
 
@@ -674,7 +715,9 @@ const unreadPathPrefixAt = (raw: string, leading: string): boolean => {
       const unread = unreadPrefixValue.exec(tail);
       if (unread === null) {
         const beforeUnit = leading + raw.slice(0, raw.length - rest.length);
-        return sawValue || !missingValueClauseProse(tail, beforeUnit);
+        return (
+          sawValue || !admitsMeasuredInstrumentClause(tail, beforeUnit, rest)
+        );
       }
       sawValue = true;
       rest = tail.slice(unread[0].length).trimStart();
@@ -738,6 +781,13 @@ export const hasUnreadInstrumentPathPrefix = (
       (match) => match.index + match[0].length,
     ),
   );
+  // An unclassified stop inside this candidate clause cannot erase its level
+  // noun before the closed exception is checked (for example a delayed prv.).
+  // Keeping the frame can only veto an addition, never join across a sentence.
+  const clauseStart =
+    /(?<!\p{L})časti,[\t\p{Zs}]{1,16}v[\t\p{Zs}]{1,16}ktorej[\t\p{Zs}]{1,16}sa[\t\p{Zs}]{1,16}domáhali[\t\p{Zs}]/u.exec(
+      leading,
+    )?.index;
   let boundary = 0;
   for (const mark of leading.matchAll(/[.;!?\r\n\u2028\u2029]/gu)) {
     const end = mark.index + mark[0].length;
@@ -748,7 +798,10 @@ export const hasUnreadInstrumentPathPrefix = (
           /\d/u.test(leading.at(end) ?? "")) ||
         leading.at(end) === "." ||
         leading.at(mark.index - 1) === ".");
-    if (!internalDot) {
+    if (
+      !internalDot &&
+      (clauseStart === undefined || mark.index < clauseStart)
+    ) {
       boundary = end;
     }
   }
@@ -760,9 +813,10 @@ export const hasUnreadInstrumentPathPrefix = (
     unit !== null &&
     unadmittedContainer.has(unit.unit) &&
     pathPrefixConnectorEnd.test(scope) &&
-    !missingValueClauseProse(
+    !admitsMeasuredInstrumentClause(
       unit.rest,
       context.slice(0, contextOffset + boundary + unitStart),
+      scope.slice(unitStart),
     )
   ) {
     return true;
