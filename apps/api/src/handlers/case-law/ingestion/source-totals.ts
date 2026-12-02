@@ -816,15 +816,15 @@ export const readSourceReportedTotals = async (
   );
 
 /** Run an operator's count sweep, subject to opt-in for publishers that require it. */
-export const pollActiveSourceTotals = <T>(
+export const pollActiveSourceTotals = async <T>(
   keys: readonly string[],
   poll: (key: string) => Promise<T>,
   activation = readIngestionAdapterActivation(),
 ) =>
-  Promise.all(
+  await Promise.all(
     keys
       .filter((key) => !isOptInAdapterInactive(key, activation))
-      .map((key) => poll(key)),
+      .map(async (key) => await poll(key)),
   );
 
 export type SourceTotalProbeLease = Pick<
