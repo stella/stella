@@ -530,7 +530,7 @@ export const subdivisionOrderOf = (
  * A spelling as a reader matches it: folded to ASCII, lower case, without a
  * final period. Two spellings with one key are one term.
  */
-export const spellingKey = (text: string) =>
+const spellingKey = (text: string) =>
   foldToAscii(normalizeUnicode(text.trim(), "NFC"))
     .toLowerCase()
     .replace(/\.$/u, "");
@@ -648,9 +648,13 @@ const LIST_SEPARATORS = [",", ";", "-", "–", "—"] as const;
  * - one wrapper on two levels where a level has no term to tell them apart.
  */
 const wrapperProblems = (profile: JurisdictionProfile): string[] => {
-  const words = [
+  const termTexts = [
     ...profile.sectionTerms.map(({ text }) => text),
     ...profile.subdivisionTerms.map(({ text }) => text),
+  ];
+  const termCount = termTexts.length;
+  const words = [
+    ...termTexts,
     ...profile.enumerationConnectors,
     ...profile.rangeConnectors,
     ...profile.andFollowingMarkers,
@@ -702,6 +706,55 @@ const wrapperProblems = (profile: JurisdictionProfile): string[] => {
       }),
     ];
   });
+  // Marks and terms are matched in the reader's normal form: one it would
+  // change could never match what it reads.
+  const changedByNormalising = (text: string) =>
+    normalizeUnicode(text, "NFC") !== text;
+  for (const [level, spec] of levels) {
+    const marks = [
+      ...(spec.wrappers ?? []).flatMap(([open, close]) => [open, close]),
+      ...(spec.closers ?? []),
+    ].filter((mark) => mark !== "");
+    if (marks.some(changedByNormalising)) {
+      problems.push(
+        `levelValues: ${level} has a mark the reader's normalisation changes`,
+      );
+    }
+    // A term holding a mark would let the mark's value swallow part of it
+    // (`a) pont)`). A term's own final period is the reader's optional
+    // period, never part of a value.
+    for (const term of words.slice(0, termCount)) {
+      const stem = term.endsWith(".") ? term.slice(0, -1) : term;
+      const held = marks.filter((mark) => stem.includes(mark));
+      if (held.length > 0) {
+        problems.push(
+          `levelValues: the term "${term}" holds ${level}'s mark "${held.join('", "')}"`,
+        );
+      }
+    }
+  }
+  // A subdivision term that begins one of another level is read in its
+  // place (`pont` inside `pont)`): the reader takes the first term that
+  // matches, whatever follows it.
+  for (const term of profile.subdivisionTerms) {
+    for (const other of profile.subdivisionTerms) {
+      if (
+        other.level !== term.level &&
+        other.text.length > term.text.length &&
+        other.text.toLowerCase().startsWith(term.text.toLowerCase())
+      ) {
+        problems.push(
+          `subdivisionTerms: "${term.text}" (${term.level}) begins "${other.text}" (${other.level})`,
+        );
+      }
+    }
+  }
+  const changedTerms = words.slice(0, termCount).filter(changedByNormalising);
+  if (changedTerms.length > 0) {
+    problems.push(
+      `terms: "${changedTerms.join('", "')}" change under the reader's normalisation`,
+    );
+  }
   // One wrapper on two levels: only terms tell their values apart.
   for (const [index, [level, spec]] of levels.entries()) {
     for (const [otherLevel, otherSpec] of levels.slice(index + 1)) {

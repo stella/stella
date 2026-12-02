@@ -31,6 +31,7 @@ import {
   readableProfile,
   SECTION_UNITS,
   type SectionUnit,
+  SUBDIVISION_LEVELS,
   type SubdivisionLevel,
   subdivisionOrderOf,
   type TermPosition,
@@ -351,7 +352,10 @@ type CompiledResolver = {
     /** Read only straight after a section number of one of these units. */
     after: readonly SectionUnit[] | undefined;
   }[];
-  /** Whether the profile reads `§ 316/2` as subsection 2 (no wrapped subsections). */
+  /**
+   * Whether the profile reads `§ 316/2` as subsection 2: not where any level
+   * wraps a value in `/`, whose `/2` it would take.
+   */
   slashSubsection: boolean;
   gazette: RegExp;
   collections: readonly { pattern: RegExp; canonical: string }[];
@@ -535,7 +539,12 @@ const compile = (profile: ReadableProfile): CompiledResolver => ({
     level: term.level,
     after: term.after,
   })),
-  slashSubsection: levelValueOf(profile, "subsection").wrappers === undefined,
+  // `§ 316/2` would take the `/2` of a value some level wraps in `/`.
+  slashSubsection: !SUBDIVISION_LEVELS.some((level) =>
+    (levelValueOf(profile, level).wrappers ?? []).some(
+      ([open, close]) => open.includes("/") || close.includes("/"),
+    ),
+  ),
   gazette: /(?:č\.\s*)?(?<number>\d{1,5})\s*\/\s*(?<year>\d{4})(?![\p{N}])/iu,
   collections: profile.collections.flatMap(({ canonical, spellings }) =>
     spellings.map((spelling) => ({

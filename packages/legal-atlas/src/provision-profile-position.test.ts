@@ -24,6 +24,7 @@ import {
   renderProvisionAnchor,
   resolveProvisionCitationWithProfile,
 } from "./provision-citation-resolve-tools";
+import { roundTripReport } from "./provision-profile-round-trip.test-support";
 
 const TODAY = "2026-10-14";
 
@@ -365,7 +366,9 @@ describe("a profile whose marks a reader could misread", () => {
 
 /**
  * Marks a declaration may draw on: mostly usual ones, now and then one a
- * reader could misread, so both loading and refused declarations come up.
+ * reader could misread (with letters or digits, separators, marks that
+ * normalising changes, full-width look-alikes), so both loading and
+ * refused declarations come up.
  */
 const mark = (usual: readonly string[], hostile: readonly string[]) =>
   fc.oneof(
@@ -374,11 +377,11 @@ const mark = (usual: readonly string[], hostile: readonly string[]) =>
   );
 const OPEN = mark(
   ["", "(", "[", "/", "<"],
-  ["(1", "((", ",", "-", "§", " ", "a"],
+  ["(1", "((", ",", "-", "§", " ", "a", "（", "‹"],
 );
 const CLOSE = mark(
   [")", "]", "/", ".", ".)", "./", ">"],
-  ["))", ",", "1", "-"],
+  ["))", ",", "1", "-", "\u037E", "）", "›"],
 );
 
 const wrappersArbitrary = fc.option(
@@ -409,6 +412,9 @@ const declarationArbitrary = fc
     letter: wrappersArbitrary,
     point: wrappersArbitrary,
     letterClosers: fc.option(fc.constant([")"]), { nil: undefined, freq: 2 }),
+    // A numbered letter (`26)`), and point terms sharing the letter's stem.
+    letterShape: fc.constantFrom("letters", "letters-or-digits"),
+    pointTerm: fc.constantFrom("alpont", "pontja", "pont)"),
   })
   .map((drawn): JurisdictionProfile => ({
     ...HUNGARIAN_TERMS,
@@ -416,6 +422,7 @@ const declarationArbitrary = fc
       ...HUNGARIAN_TERMS.citationTerms,
       section: drawn.sectionCitation,
       subsection: drawn.subsectionCitation,
+      point: drawn.pointTerm,
     },
     sectionTerms: [
       {
@@ -431,7 +438,7 @@ const declarationArbitrary = fc
         position: drawn.subsectionPosition,
       },
       { text: "pont", level: "letter", position: drawn.letterPosition },
-      { text: "alpont", level: "point", position: drawn.pointPosition },
+      { text: drawn.pointTerm, level: "point", position: drawn.pointPosition },
     ],
     levelValues: {
       subsection: {
@@ -441,7 +448,7 @@ const declarationArbitrary = fc
           : { wrappers: drawn.subsection }),
       },
       letter: {
-        shape: "letters",
+        shape: drawn.letterShape,
         ...(drawn.letter === undefined ? {} : { wrappers: drawn.letter }),
         ...(drawn.letterClosers === undefined
           ? {}
@@ -466,7 +473,7 @@ const pathArbitrary = fc.record({
       .map(([number, suffix]) => `${String(number)}${suffix}`),
     { nil: null },
   ),
-  letter: fc.option(fc.constantFrom("a", "b", "z"), { nil: null }),
+  letter: fc.option(fc.constantFrom("a", "b", "z", "26"), { nil: null }),
   point: fc.option(fc.constantFrom("a", "c"), { nil: null }),
 });
 
@@ -479,6 +486,12 @@ const REVIEWED: JurisdictionProfile = {
   },
 };
 
+/**
+ * A search aid, not the guarantee: generated declarations hunt for reader
+ * faults across the space the new fields open. What a shipped profile is
+ * held to is the round-trip self-check over its own concrete declaration
+ * (`provision-profile-round-trip.test.ts`).
+ */
 describe("every profile that loads", () => {
   test("prints every path it can spell as a citation that reads back to the same path", () => {
     let loaded = 0;
@@ -521,7 +534,7 @@ describe("every profile that loads", () => {
         });
       }),
       {
-        numRuns: 400,
+        numRuns: 800,
         // The reviewed declaration first: it must be refused at load.
         examples: [
           [
@@ -541,5 +554,86 @@ describe("every profile that loads", () => {
     expect(provisionProfileProblems(REVIEWED).length).toBeGreaterThan(0);
     expect(loaded).toBeGreaterThan(40);
     expect(readBack).toBeGreaterThan(40);
+  });
+});
+
+describe("the constructed Hungarian-style profile", () => {
+  test("passes the round-trip self-check every shipped profile must pass", () => {
+    const report = roundTripReport(HUNGARIAN_STYLE, TODAY);
+    expect(report.checked).toBeGreaterThan(100);
+    expect(report.failures.slice(0, 10)).toEqual([]);
+  });
+});
+
+describe("the load checks for marks a reader would misread", () => {
+  test("turn the `316/2` shorthand off where a level wraps a value in `/`", () => {
+    const profile = readableProfile({
+      ...HUNGARIAN_TERMS,
+      levelValues: {
+        ...HUNGARIAN_TERMS.levelValues,
+        subsection: { shape: "digits-suffix" },
+        letter: { shape: "letters-or-digits", wrappers: [["/", "/"]] },
+      },
+    });
+    const resolution = resolveProvisionCitationWithProfile({
+      text: "Ptk. 5. § /26/ pont",
+      profile,
+      citedOn: TODAY,
+      context: "typed-citation",
+    });
+    expect(
+      resolution.status === "resolved"
+        ? { subsection: resolution.subsection, letter: resolution.letter }
+        : resolution.status,
+    ).toEqual({ subsection: null, letter: "26" });
+  });
+
+  test("refuse a mark the reader's normalisation changes", () => {
+    expect(
+      provisionProfileProblems({
+        ...HUNGARIAN_TERMS,
+        levelValues: {
+          ...HUNGARIAN_TERMS.levelValues,
+          subsection: { shape: "digits-suffix", wrappers: [["(", ";"]] },
+        },
+      }),
+    ).toContain(
+      "levelValues: subsection has a mark the reader's normalisation changes",
+    );
+  });
+
+  test("refuse a subdivision term that begins one of another level", () => {
+    expect(
+      provisionProfileProblems({
+        ...HUNGARIAN_TERMS,
+        levelValues: {
+          ...HUNGARIAN_TERMS.levelValues,
+          letter: { shape: "letters" },
+          point: { shape: "letters" },
+        },
+        citationTerms: { ...HUNGARIAN_TERMS.citationTerms, point: "pontx" },
+        subdivisionTerms: [
+          ...HUNGARIAN_TERMS.subdivisionTerms.filter(
+            ({ level }) => level !== "point",
+          ),
+          { text: "pontx", level: "point", position: "after-value" },
+        ],
+      }),
+    ).toContain('subdivisionTerms: "pont" (letter) begins "pontx" (point)');
+  });
+
+  test("refuse a term that holds a mark of its profile", () => {
+    expect(
+      provisionProfileProblems({
+        ...HUNGARIAN_TERMS,
+        citationTerms: { ...HUNGARIAN_TERMS.citationTerms, point: "pont)" },
+        subdivisionTerms: [
+          ...HUNGARIAN_TERMS.subdivisionTerms.filter(
+            ({ level }) => level !== "point",
+          ),
+          { text: "pont)", level: "point", position: "after-value" },
+        ],
+      }),
+    ).toContain('levelValues: the term "pont)" holds letter\'s mark ")"');
   });
 });
