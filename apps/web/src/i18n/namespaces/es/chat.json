@@ -39,6 +39,7 @@
       "seatRequired": "Pide a un administrador de la organización que te asigne una plaza.",
       "title": "Conectar proveedor de IA"
     },
+    "ranOnYourComputer": "Ejecutado en tu ordenador · {harness}",
     "refinePlaceholder": "¿Cómo debe la IA ajustar la redacción?",
     "rewriteDisabled": "Espere a que se pueda editar el texto.",
     "rewriteDraftChanged": "El borrador cambió, por lo que no se aplicó la reescritura.",
@@ -816,6 +817,7 @@
     "sourcePlaceholder": "Chat sobre {title}",
     "sourcePlaceholderAction": "Chat sobre",
     "sources": "Fuentes:",
+    "steerPrompt": "Enviar al agente mientras trabaja",
     "steerRefused": {
       "cannotSteer": "Este agente no acepta mensajes mientras trabaja.",
       "noRun": "El agente no se está ejecutando en tu ordenador ahora mismo.",

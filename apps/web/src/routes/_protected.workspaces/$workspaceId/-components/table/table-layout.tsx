@@ -214,7 +214,10 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   }
 
   return (
-    <MobileTableOrientationGate>
+    <MobileTableOrientationGate
+      fit="container"
+      view={{ workspaceId, viewId: view.id }}
+    >
       <FindHighlightScope highlight={find.highlight}>
         <WorkspaceTable
           hasNextPage={hasNextPage}

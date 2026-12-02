@@ -39,6 +39,7 @@
       "seatRequired": "Paluge organisatsiooni administraatoril teile koht määrata.",
       "title": "Ühenda AI teenusepakkuja"
     },
+    "ranOnYourComputer": "Käivitati teie arvutis · {harness}",
     "refinePlaceholder": "Kuidas peaks AI sõnastust kohandama?",
     "rewriteDisabled": "Oodake, kuni teksti saab muuta.",
     "rewriteDraftChanged": "Mustand muutus, seega ümberkirjutust ei rakendatud.",
@@ -816,6 +817,7 @@
     "sourcePlaceholder": "Vestle teemal {title}",
     "sourcePlaceholderAction": "Vestle teemal",
     "sources": "Allikad:",
+    "steerPrompt": "Saada agendile töö ajal",
     "steerRefused": {
       "cannotSteer": "See agent ei võta töö ajal sõnumeid vastu.",
       "noRun": "Agent ei tööta praegu teie arvutis.",

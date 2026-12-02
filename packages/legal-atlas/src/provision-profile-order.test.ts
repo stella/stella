@@ -15,12 +15,12 @@ import {
   SUBDIVISION_LEVELS,
   type SubdivisionLevel,
 } from "./provision-citation-profile";
-import { PROVISION_CITATION_PROFILES } from "./provision-citation-profiles";
+import { PROFILED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import {
   renderProvisionAnchor,
   renderSubdivisionCitation,
-  resolveProvisionCitation,
-} from "./provision-citation-resolve";
+  resolveProvisionCitationWithProfile,
+} from "./provision-citation-resolve-tools";
 import { SK_PROFILE } from "./sk-provision-citation-profile";
 
 const TODAY = "2026-10-14";
@@ -68,7 +68,11 @@ const POLISH_STYLE: JurisdictionProfile = {
 };
 
 const resolvedAnchor = (profile: JurisdictionProfile, text: string) => {
-  const result = resolveProvisionCitation({ text, profile, citedOn: TODAY });
+  const result = resolveProvisionCitationWithProfile({
+    text,
+    profile,
+    citedOn: TODAY,
+  });
   return result.status === "resolved"
     ? { anchor: result.anchor, citation: result.citation }
     : result.status;
@@ -246,7 +250,7 @@ describe("a profile a reader may be built from", () => {
       expect(provisionProfileProblems(profile)).toContain(problem);
       expect(() => readableProfile(profile)).toThrow(problem);
       expect(() =>
-        resolveProvisionCitation({
+        resolveProvisionCitationWithProfile({
           text: "§ 5 o. s. ř.",
           profile,
           citedOn: TODAY,
@@ -269,13 +273,16 @@ describe("a profile a reader may be built from", () => {
 });
 
 describe("the registered profiles", () => {
-  test.each(Object.entries(PROVISION_CITATION_PROFILES))(
+  test.each(Object.entries(PROFILED_PROVISION_PROFILES))(
     "%s is readable and builds a reader",
     (_jurisdiction, profile) => {
       expect(provisionProfileProblems(profile)).toEqual([]);
       expect(
-        resolveProvisionCitation({ text: "§ 1", profile, citedOn: TODAY })
-          .status,
+        resolveProvisionCitationWithProfile({
+          text: "§ 1",
+          profile,
+          citedOn: TODAY,
+        }).status,
       ).toBe("no_act");
     },
   );
@@ -294,7 +301,7 @@ describe("the registered profiles", () => {
       "must pass readableProfile",
     );
     const copy = {
-      ...PROVISION_CITATION_PROFILES.CZE,
+      ...PROFILED_PROVISION_PROFILES.CZE,
       subdivisionOrder: [],
     };
     expect(() => renderProvisionAnchor(copy, path)).toThrow(
@@ -338,7 +345,7 @@ describe("the registered profiles", () => {
   });
 
   test("a checked profile cannot be changed", () => {
-    const profile = PROVISION_CITATION_PROFILES.CZE;
+    const profile = PROFILED_PROVISION_PROFILES.CZE;
     expect(() => {
       // @ts-expect-error a checked profile is read-only
       profile.subdivisionOrder = [];
@@ -351,7 +358,7 @@ describe("the registered profiles", () => {
   });
 
   test("the check fixes the default order and freezes what it holds", () => {
-    const checked = PROVISION_CITATION_PROFILES.CZE;
+    const checked = PROFILED_PROVISION_PROFILES.CZE;
     expect("subdivisionOrder" in CZ_PROFILE).toBe(false);
     expect(checked.subdivisionOrder).toEqual([...SUBDIVISION_LEVELS]);
     expect(Object.isFrozen(checked.subdivisionOrder)).toBe(true);

@@ -34,6 +34,9 @@ export const DATA_INVARIANT_ID = {
   sanctionsScreeningCompleteness: "sanctions.screening_completeness",
   caseLawIngestionDailyBand: "case_law.ingestion_daily_band",
   caseLawSearchCanaries: "case_law.search_canaries",
+  caseLawRedistributionUnlisted: "case_law.redistribution_unlisted",
+  caseLawRedistributionWithheldListed:
+    "case_law.redistribution_withheld_listed",
   caseLawCalendarCounts: "case_law.calendar_counts",
   queryExpansionDictionaries: "legal_search.expansion_dictionaries",
 } as const;
@@ -65,8 +68,12 @@ type Findings<Reason extends string> = readonly [
   ...DataInvariantFinding<Reason>[],
 ];
 
-/** Why an invariant had nothing to check on this deployment. */
-type DataInvariantSkipReason = "not-configured" | "feature-off";
+/**
+ * Why an invariant had nothing to check on this deployment: not configured,
+ * its feature off, or what it reads not built yet (`not-ready`, an index the
+ * online phase has still to build).
+ */
+type DataInvariantSkipReason = "not-configured" | "feature-off" | "not-ready";
 
 export type DataInvariantVerdict<Reason extends string> =
   | { status: "held"; checked: number }

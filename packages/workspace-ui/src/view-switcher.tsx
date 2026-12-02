@@ -194,7 +194,7 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
       overflowControl={
         <>
           {overflowTabs.length > 0 && (
-            <div className="flex shrink-0 translate-y-1 items-center">
+            <div className="flex shrink-0 items-center">
               <Menu>
                 <MenuTrigger
                   aria-label={overflowLabel}
@@ -472,7 +472,7 @@ const WorkspaceViewTab = <View extends WorkspaceViewSwitcherItem>({
         />
       </WorkspaceViewTabFace>
       {actions === null || actions === undefined ? null : (
-        <div className="absolute inset-e-0 top-1/2 mt-1 -translate-y-1/2">
+        <div className="absolute inset-e-0 top-1/2 -translate-y-1/2">
           {actions}
         </div>
       )}

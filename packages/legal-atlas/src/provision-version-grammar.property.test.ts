@@ -5,11 +5,11 @@ import fc from "fast-check";
 import { STATED_DATE_RELATIONS } from "@stll/api-contract/provision-applied-version";
 import { assertProperty } from "@stll/property-testing";
 
-import { PROVISION_CITATION_JURISDICTIONS } from "./provision-citation-profile";
-import { PROVISION_CITATION_PROFILES } from "./provision-citation-profiles";
+import { PROFILED_PROVISION_JURISDICTIONS } from "./provision-citation-profile";
+import { PROFILED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import { parseProvisionAppliedVersion } from "./provision-version-grammar";
 
-const profiles = Object.values(PROVISION_CITATION_PROFILES);
+const profiles = Object.values(PROFILED_PROVISION_PROFILES);
 const date = fc
   .record({
     year: fc.integer({ min: 1918, max: 9999 }),
@@ -25,7 +25,7 @@ const prefix = fc.string({ maxLength: 50 }).map((value) => `${value}; `);
 
 test("every registered profile requires an explicit version grammar", () => {
   expect(profiles.map((profile) => profile.jurisdiction).toSorted()).toEqual(
-    [...PROVISION_CITATION_JURISDICTIONS].toSorted(),
+    [...PROFILED_PROVISION_JURISDICTIONS].toSorted(),
   );
   for (const profile of profiles) {
     expect(

@@ -84,6 +84,7 @@ import type {
   HandlerErrorClaim,
   HandlerErrorCode,
   HandlerErrorConfirmationDetail,
+  HandlerErrorMatter,
   HandlerErrorMissingRequiredField,
   HandlerErrorStatusCode,
   HandlerErrorValidationIssue,
@@ -395,6 +396,9 @@ type SafeErrorBody = {
   /** Every required field a rejected fill was missing, in full (see
    *  HandlerErrorMissingRequiredField). Optional everywhere. */
   requiredFields?: HandlerErrorMissingRequiredField[];
+  /** The matters a refusal is about, by id and name (see HandlerErrorMatter).
+   *  Optional everywhere. */
+  matters?: HandlerErrorMatter[];
 };
 
 const safeHandlerErrorResponseSchema = v.looseObject({
@@ -2066,6 +2070,7 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   ...(error.claim ? { claim: error.claim } : {}),
   ...error.stepUp,
   ...(error.requiredFields ? { requiredFields: error.requiredFields } : {}),
+  ...(error.matters ? { matters: error.matters } : {}),
 });
 
 /**

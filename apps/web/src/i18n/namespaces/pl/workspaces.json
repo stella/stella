@@ -1310,7 +1310,8 @@
         "locked": "Zablokowana",
         "unlock": "Odblokuj komórkę"
       },
-      "portraitDescription": "Tabele na telefonie wymagają szerszego widoku. Obróć urządzenie poziomo, aby kontynuować.",
+      "portraitDescription": "Obróć urządzenie poziomo, aby zobaczyć całą tabelę, lub pokaż ją tutaj mimo to.",
+      "portraitReveal": "Pokaż mimo to",
       "portraitTitle": "Obróć do poziomu",
       "tightContent": "Kompaktowo",
       "wrapContent": "Zawijaj tekst"
