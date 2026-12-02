@@ -24,4 +24,35 @@ describe("Form", () => {
     expect(markup).not.toContain("flex-col");
     expect(markup).not.toContain("gap-4");
   });
+
+  test("an inline form wraps onto the next line instead of overflowing", () => {
+    const markup = renderToStaticMarkup(<Form layout="inline" />);
+
+    expect(markup).toContain("flex-wrap");
+  });
+
+  test("a sections form adds no space and lets its body shrink", () => {
+    const markup = renderToStaticMarkup(<Form layout="sections" />);
+
+    expect(markup).toContain("flex-col");
+    expect(markup).toContain("min-h-0");
+    expect(markup).not.toMatch(/\bgap-/u);
+  });
+
+  test("className places the form beside its layout classes", () => {
+    const markup = renderToStaticMarkup(
+      <Form className="mt-7 flex-1" layout="sections" />,
+    );
+
+    expect(markup).toContain("mt-7");
+    expect(markup).toContain("flex-1");
+    expect(markup).toContain("min-h-0");
+  });
+
+  test("density is not offered where sections own their spacing", () => {
+    // @ts-expect-error: `sections` takes no density.
+    const form = <Form density="compact" layout="sections" />;
+
+    expect(form.props.layout).toBe("sections");
+  });
 });

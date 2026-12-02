@@ -127,7 +127,7 @@ export const SellerProfileForm = ({
       return (
         <form.Field key={name} name="vatPayer">
           {(field) => (
-            <Field name={field.name} className="justify-center">
+            <Field className="self-center" name={field.name}>
               <SwitchField
                 checked={field.state.value}
                 description={t("billing.sellerProfiles.vatPayerHelp")}
@@ -207,7 +207,7 @@ export const SellerProfileForm = ({
     <Form
       dirty={dirty}
       onDiscard={() => form.reset()}
-      className="flex flex-col gap-4"
+      layout="sections"
       errors={errors}
       onSubmit={(event) => {
         event.preventDefault();

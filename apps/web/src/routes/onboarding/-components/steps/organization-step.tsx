@@ -73,7 +73,7 @@ export const OrganizationStep = ({
         description={t("onboarding.orgSubtitle")}
       />
       <Form
-        className="mt-8 flex flex-1 flex-col"
+        className="mt-8 flex-1"
         errors={formErrors}
         onSubmit={(e) => {
           e.preventDefault();

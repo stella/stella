@@ -241,7 +241,8 @@ export const CatalogueStep = ({
       {/* display:contents keeps the fragment's flex layout untouched while
           still giving Enter native implicit form submission. */}
       <Form
-        className="contents"
+        className="flex-1"
+        layout="sections"
         onSubmit={(e) => {
           e.preventDefault();
           onNext();

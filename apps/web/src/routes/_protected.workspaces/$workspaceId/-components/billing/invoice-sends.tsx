@@ -98,7 +98,9 @@ export const SendInvoiceForm = ({
   const userId = useAuthenticatedUser().id;
   const sends = queryView(
     useQuery(invoiceSendsOptions({ workspaceId, invoiceId, userId })),
-    { isEmpty: () => false },
+    {
+      isEmpty: () => false,
+    },
   );
   useQueryViewError(sends, "SendInvoiceForm:query");
 
@@ -215,7 +217,7 @@ const SendInvoiceFields = ({
 
   return (
     <Form
-      className="m-4 flex flex-col gap-4"
+      className="m-4"
       dirty={dirty}
       errors={formErrors}
       onDiscard={() => form.reset()}

@@ -15,9 +15,12 @@ import {
 } from "./button-classes";
 import type { ButtonTokenVariant } from "./button.shared";
 import {
-  FIELD_CLASS_NAME,
   FIELD_DESCRIPTION_CLASS_NAME,
+  fieldBoxClassName,
 } from "./field-classes";
+import type { FieldDensity, FieldLayout } from "./field-classes";
+import { formBoxClassName } from "./form-classes";
+import type { FormArrangement } from "./form-classes";
 import {
   INPUT_CONTROL_CLASS_NAME,
   INPUT_ELEMENT_CLASS_NAME,
@@ -368,28 +371,27 @@ export const ChoiceFace = ({
   </span>
 );
 
-/**
- * How a field's face lays out its parts, in `Form`'s names: `stack` puts the
- * caption over the control over its lines (the field's column), `inline` a
- * checkbox or switch beside its caption.
- */
-type FieldFaceLayout = "stack" | "inline";
-
-const FIELD_FACE_LAYOUT_CLASS_NAMES = {
-  stack: "",
-  inline: "flex-row items-center",
-} as const satisfies Record<FieldFaceLayout, string>;
+type FormFaceProps = FormArrangement & {
+  children: ReactNode;
+  /** Places the box, as on `Form`. */
+  className?: string | undefined;
+  /** The live form's landmark (`search`). */
+  role?: "search" | undefined;
+};
 
 /**
- * How close a field's face sets its parts: `snug` a step closer (a checkbox
- * row over its line).
+ * A form's box, as `Form` draws it: a pending view's column of field faces
+ * takes the live form's `layout` and `density`, so the two share one box.
  */
-type FieldFaceDensity = "default" | "snug";
-
-const FIELD_FACE_DENSITY_CLASS_NAMES = {
-  default: "",
-  snug: "gap-1",
-} as const satisfies Record<FieldFaceDensity, string>;
+export const FormFace = (props: FormFaceProps) => (
+  <div
+    className={cn(formBoxClassName(props), props.className)}
+    data-slot="form-face"
+    role={props.role}
+  >
+    {props.children}
+  </div>
+);
 
 /**
  * A form field's face, as `Field` draws it: the caption, the control's face
@@ -398,21 +400,16 @@ const FIELD_FACE_DENSITY_CLASS_NAMES = {
 export const FieldFace = ({
   children,
   className,
-  density = "default",
-  layout = "stack",
+  density,
+  layout,
 }: {
   children: ReactNode;
   className?: string | undefined;
-  density?: FieldFaceDensity | undefined;
-  layout?: FieldFaceLayout | undefined;
+  density?: FieldDensity | undefined;
+  layout?: FieldLayout | undefined;
 }) => (
   <div
-    className={cn(
-      FIELD_CLASS_NAME,
-      FIELD_FACE_LAYOUT_CLASS_NAMES[layout],
-      FIELD_FACE_DENSITY_CLASS_NAMES[density],
-      className,
-    )}
+    className={cn(fieldBoxClassName({ density, layout }), className)}
     data-slot="field-face"
   >
     {children}

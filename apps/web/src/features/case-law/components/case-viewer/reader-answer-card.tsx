@@ -347,7 +347,8 @@ export const ReaderAnswerCard = ({
           </div>
           {answer.mine && generationMode === "enabled" && (
             <Form
-              className="mt-1 flex flex-col gap-1"
+              className="mt-1"
+              density="compact"
               onSubmit={(event) => {
                 event.preventDefault();
                 submit();

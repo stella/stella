@@ -132,7 +132,8 @@ const RuleRow = ({
         </p>
       ) : null}
       <Form
-        className="flex flex-wrap items-center gap-2"
+        density="compact"
+        layout="inline"
         onSubmit={(event) => {
           event.preventDefault();
           if (changed) {
@@ -144,17 +145,20 @@ const RuleRow = ({
           aria-describedby={invalidSite ? errorId : undefined}
           aria-invalid={invalidSite}
           aria-label={t("matterRuleValue")}
-          className="min-w-0 flex-1"
+          className="min-w-0 grow basis-48"
           onChange={(event) => setValue(event.target.value)}
           value={value}
         />
-        <Button type="submit" variant="outline">
-          {tClipboard("save")}
-        </Button>
-        <Button onClick={onDelete} type="button" variant="ghost">
-          <Trash2Icon aria-hidden="true" />
-          {t("matterRuleDelete")}
-        </Button>
+        {/* The actions wrap together, below the value when it needs the row. */}
+        <div className="flex gap-2">
+          <Button type="submit" variant="outline">
+            {tClipboard("save")}
+          </Button>
+          <Button onClick={onDelete} type="button" variant="ghost">
+            <Trash2Icon aria-hidden="true" />
+            {t("matterRuleDelete")}
+          </Button>
+        </div>
       </Form>
       {invalidSite ? (
         <p className="text-destructive text-xs" id={errorId}>
