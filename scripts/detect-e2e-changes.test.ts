@@ -533,7 +533,7 @@ describe("detect-e2e-changes", () => {
     );
     expect(requiredExpression(collabRedis["if"])).toBe(
       githubExpression(
-        "!cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true')))",
+        "!cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true')))",
       ),
     );
     expect(requiredExpression(collabRedis["run"])).toBe(
@@ -2136,30 +2136,28 @@ test("browser image runner preserves argv, cwd, verdict and only browser inputs,
   mkdirSync(cache, { recursive: true });
   writeFileSync(
     path.join(directory, "bun"),
-    '#!/usr/bin/env bash\ncase "$*" in\n  "-p process.execPath") echo /native/bun ;;\n  "pm cache") printf "%s\\n" "$BUN_INSTALL_CACHE_DIR" ;;\n  *) exit 4 ;;\nesac\n',
+    `#!/usr/bin/env bash
+case "$*" in
+  "-p process.execPath") echo /native/bun ;;
+  "pm cache") printf '%s\\n' "$BUN_INSTALL_CACHE_DIR" ;;
+  "$GITHUB_WORKSPACE/scripts/ci-service-images.ts --pull-large-image "*)
+    [[ "$3" == "$(cat "$GITHUB_WORKSPACE/.github/actions/setup-playwright/image.txt")" ]] || exit 4
+    echo prepare >> "$DOCKER_CALLS"
+    printf '%s\\n' "$3"
+    exit "${shellExpansion("DOCKER_PULL_STATUS:-0")}"
+    ;;
+  *) exit 4 ;;
+esac
+`,
     { mode: 0o755 },
   );
   const credentialFile = path.join(directory, "registry-credential");
   const dockerCalls = path.join(directory, "docker-calls");
-  mkdirSync(path.join(root, "scripts"), { recursive: true });
-  writeFileSync(
-    path.join(root, "scripts/retry.sh"),
-    '#!/usr/bin/env bash\n"$@"\n',
-  );
   writeFileSync(
     path.join(directory, "docker"),
     `#!/usr/bin/env bash
 set -euo pipefail
 case "$1" in
-  image)
-    [[ "$2" == inspect ]]
-    echo inspect >> "$DOCKER_CALLS"
-    [[ "$DOCKER_IMAGE_CACHED" == true ]]
-    ;;
-  pull)
-    echo pull >> "$DOCKER_CALLS"
-    exit "${shellExpansion("DOCKER_PULL_STATUS:-0")}"
-    ;;
   logout)
     [[ "$2" == ghcr.io ]]
     echo logout >> "$DOCKER_CALLS"
@@ -2188,16 +2186,12 @@ esac
     DOCKER_CREDENTIAL_FILE: credentialFile,
   };
   try {
-    for (const { offline, cached, packageDirectory } of [
-      { offline: false, cached: true },
-      { offline: false, cached: false },
-      { offline: true, cached: true },
-      { offline: true, cached: false },
-    ].flatMap((scenario) =>
-      ["apps/web", "apps/landing"].map((selectedDirectory) => ({
-        ...scenario,
-        packageDirectory: selectedDirectory,
-      })),
+    for (const { offline, packageDirectory } of [false, true].flatMap(
+      (offlineMode) =>
+        ["apps/web", "apps/landing"].map((packagePath) => ({
+          offline: offlineMode,
+          packageDirectory: packagePath,
+        })),
     )) {
       for (const workspace of ["apps/web", "apps/landing"]) {
         rmSync(path.join(root, workspace, "node_modules"), {
@@ -2227,7 +2221,6 @@ esac
           cwd: path.join(root, "apps/web"),
           env: {
             ...runnerEnv,
-            DOCKER_IMAGE_CACHED: String(cached),
             ...(packageDirectory === "apps/landing"
               ? { PLAYWRIGHT_PACKAGE_DIR: packageDirectory }
               : {}),
@@ -2238,11 +2231,11 @@ esac
       );
       expect(result.exitCode, new TextDecoder().decode(result.stderr)).toBe(17);
       expect(existsSync(credentialFile)).toBe(false);
-      expect(readFileSync(dockerCalls, "utf-8").trim().split("\n")).toEqual(
-        cached
-          ? ["inspect", "logout", "run"]
-          : ["inspect", "pull", "logout", "run"],
-      );
+      expect(readFileSync(dockerCalls, "utf-8").trim().split("\n")).toEqual([
+        "prepare",
+        "logout",
+        "run",
+      ]);
       const args = new TextDecoder().decode(result.stdout).trim().split("\n");
       expect(args.at(args.indexOf("--network") + 1)).toBe(
         offline ? "none" : "host",
@@ -2298,7 +2291,6 @@ esac
         cwd: path.join(root, "apps/web"),
         env: {
           ...runnerEnv,
-          DOCKER_IMAGE_CACHED: "false",
           DOCKER_PULL_STATUS: "23",
         },
         stdout: "pipe",
@@ -2307,7 +2299,7 @@ esac
       expect(result.exitCode).toBe(failure === "validation" ? 1 : 23);
       expect(existsSync(credentialFile)).toBe(false);
       expect(readFileSync(dockerCalls, "utf-8").trim().split("\n")).toEqual(
-        failure === "validation" ? ["logout"] : ["inspect", "pull", "logout"],
+        failure === "validation" ? ["logout"] : ["prepare", "logout"],
       );
     }
   } finally {
