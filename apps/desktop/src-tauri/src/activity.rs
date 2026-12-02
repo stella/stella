@@ -213,6 +213,20 @@ pub struct ActivitySegment {
   pub end: DateTime<Utc>,
 }
 
+impl ActivitySegment {
+  /// Whether `next` is the same stretch going on: the same app, details,
+  /// matter and call, starting where this one ends.
+  pub(crate) fn continues_into(&self, next: &Self) -> bool {
+    self.app_identifier == next.app_identifier
+      && self.window_title == next.window_title
+      && self.document == next.document
+      && self.browser_host == next.browser_host
+      && self.matter_id == next.matter_id
+      && self.call == next.call
+      && self.end == next.start
+  }
+}
+
 macro_rules! define_gap_kinds {
   (
     $(#[$display_meta:meta])* $display:ident { $($(#[$dv_meta:meta])* $dv:ident),+ $(,)? }
@@ -1222,18 +1236,20 @@ fn push_merged(segments: &mut Vec<ActivitySegment>, mut segment: ActivitySegment
     return;
   }
   if let Some(last) = segments.last_mut()
-    && last.app_identifier == segment.app_identifier
-    && last.window_title == segment.window_title
-    && last.document == segment.document
-    && last.browser_host == segment.browser_host
-    && last.matter_id == segment.matter_id
-    && last.call == segment.call
-    && last.end == segment.start
+    && last.continues_into(&segment)
   {
     last.end = segment.end;
     return;
   }
   segments.push(segment);
+}
+
+/// Scrubs what the store kept before the current detectors. History that
+/// cannot be read now is scrubbed when it is read, or by a later sweep.
+fn scrub_history(store: &ActivityStore) {
+  if store.scrub_history().is_err() {
+    tracing::warn!("activity history could not be scrubbed");
+  }
 }
 
 struct UnreadableRecoveryOptions {
@@ -1329,7 +1345,10 @@ impl ActivityManager {
           })
           .and_then(|_| store.recorded_until(earliest))
         {
-          Ok(floor) => (ActivityPersistence::Encrypted(store), settings, floor),
+          Ok(floor) => {
+            scrub_history(&store);
+            (ActivityPersistence::Encrypted(store), settings, floor)
+          }
           Err(error) => {
             tracing::warn!("activity recording boundary could not be loaded");
             (
@@ -2582,7 +2601,11 @@ impl ActivityManager {
     }
     let earliest = self.earliest_date(local_date(now));
     let deleted = match &self.persistence {
-      ActivityPersistence::Encrypted(store) => store.delete_days_before(earliest)?,
+      ActivityPersistence::Encrypted(store) => {
+        let deleted = store.delete_days_before(earliest)?;
+        scrub_history(store);
+        deleted
+      }
       _ => 0,
     };
     let Ok(pending_dates) = self.pending_dates() else {

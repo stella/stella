@@ -4,6 +4,9 @@
 //! activity store, never sent anywhere, and naming matters by id only. Each
 //! save names the revision it read, so the activity window and Settings
 //! (`activity_matter_rules`) never overwrite each other.
+//!
+//! Nothing is learned from what `detail_scrub` replaces. A rule the
+//! member wrote is never changed for it: Settings asks them to review it.
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
@@ -12,6 +15,7 @@ use crate::{
   activity::{self, ActivityAppState},
   activity_commands::lock_error,
   activity_store::ActivityStore,
+  detail_scrub::{self, SCRUB_VERSION},
   local_window::{ActivityAccountFeature, ActivityCaller, LocalCaller},
 };
 
@@ -91,6 +95,21 @@ pub struct MatterLearning {
 pub struct StoredMatterLearning {
   pub(crate) revision: u64,
   pub(crate) learning: MatterLearning,
+  /// The scrub detectors the learning passed; files written before
+  /// scrubbing have 0.
+  #[serde(default)]
+  pub(crate) scrub_version: u32,
+}
+
+impl StoredMatterLearning {
+  /// Without what was learned from anything scrubbed now.
+  pub(crate) fn brought_current(mut self) -> Self {
+    if self.scrub_version < SCRUB_VERSION {
+      self.learning.drop_scrubbed();
+      self.scrub_version = SCRUB_VERSION;
+    }
+    self
+  }
 }
 
 #[cfg(test)]
@@ -114,6 +133,7 @@ impl StoredMatterLearning {
         }],
         tallies: vec![],
       },
+      scrub_version: SCRUB_VERSION,
     }
   }
 }
@@ -155,7 +175,40 @@ pub(crate) fn validate_rules(rules: &[MatterRule]) -> Result<(), String> {
   }
 }
 
+/// Whether scrubbing changes what `value` names in `field`. App names and
+/// site hosts are never scrubbed.
+fn names_a_hit(field: MatterRuleField, value: &str) -> bool {
+  match field {
+    MatterRuleField::Title => detail_scrub::title_has_hit(value),
+    MatterRuleField::DocumentPath => detail_scrub::document_has_hit(value),
+    MatterRuleField::App | MatterRuleField::BrowserHost => false,
+  }
+}
+
 impl MatterLearning {
+  /// Drops the words and tallies learned from a credential or account
+  /// number: scrubbed titles never show them again. Rules stay as the
+  /// member wrote them.
+  fn drop_scrubbed(&mut self) {
+    self
+      .learned
+      .retain(|association| !detail_scrub::is_scrubbed_word(&association.token));
+    self
+      .tallies
+      .retain(|tally| !names_a_hit(tally.field, &tally.value));
+  }
+
+  /// The member's rules that name a credential or account number, which
+  /// scrubbed details no longer show: Settings asks to review them.
+  pub(crate) fn rules_to_review(&self) -> Vec<String> {
+    self
+      .rules
+      .iter()
+      .filter(|rule| names_a_hit(rule.field, &rule.value))
+      .map(|rule| rule.id.clone())
+      .collect()
+  }
+
   fn validate(&self) -> Result<(), String> {
     validate_rules(&self.rules)?;
     let learned = self.learned.len() <= MAX_LEARNED
@@ -244,6 +297,7 @@ fn save_locked(
     return Ok(MatterLearningSave::Conflict);
   }
   change(&mut stored.learning);
+  stored.learning.drop_scrubbed();
   stored.learning.validate()?;
   stored.revision += 1;
   store.save_matter_learning(&stored)?;
@@ -314,6 +368,41 @@ mod tests {
     assert_eq!(json["learning"]["learned"][0]["atMs"], 1_790_000_000_000.0);
     let parsed: StoredMatterLearning = serde_json::from_value(json).unwrap();
     assert_eq!(parsed, stored);
+  }
+
+  #[test]
+  fn a_save_never_keeps_a_word_learned_from_an_account_number() {
+    let root = std::env::temp_dir()
+      .join(format!("stella-matter-learning-{}", uuid::Uuid::new_v4()));
+    let store = ActivityStore::new([7; 32], root.clone());
+    store
+      .save_matter_learning(&StoredMatterLearning::fixture())
+      .unwrap();
+    let rule = MatterRule {
+      id: "card".into(),
+      field: MatterRuleField::Title,
+      op: MatterRuleOp::Contains,
+      value: "Úhrada 4000 0000 0000 0002".into(),
+      matter_id: "00000000-0000-4000-8000-000000000001".into(),
+    };
+    let outcome = save_locked(&store, 3, |learning| {
+      learning.learned.push(LearnedAssociation {
+        token: "4000000000000002".into(),
+        ..learning.learned[0].clone()
+      });
+      learning.rules.push(rule.clone());
+    })
+    .unwrap();
+    assert_eq!(outcome, MatterLearningSave::Saved { revision: 4 });
+    let saved = store.load_matter_learning_checked().unwrap().unwrap();
+    assert_eq!(
+      saved.learning.learned,
+      StoredMatterLearning::fixture().learning.learned
+    );
+    // The member's rule is kept as written, and flagged.
+    assert_eq!(saved.learning.rules.last(), Some(&rule));
+    assert_eq!(saved.learning.rules_to_review(), ["card"]);
+    ActivityStore::remove(&root).unwrap();
   }
 
   #[test]

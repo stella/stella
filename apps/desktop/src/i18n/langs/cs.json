@@ -238,6 +238,7 @@
     "matterRulePreviewProtected": "Stávající přiřazení a záznamy beze změny",
     "matterRulePreviewRemoved": "Čas, který už toto pravidlo nepřiřadí",
     "matterRulePreviewTitle": "Náhled pro {date}",
+    "matterRuleReview": "Toto pravidlo obsahuje heslo, přístupový token nebo číslo účtu, karty či rodné číslo, které stella už nezaznamenává, takže už nic nezařadí. Upravte ho, nebo ho smažte.",
     "matterRuleValue": "Hledaný text",
     "matterRulesDescription": "Pravidla, která jste přijali, zařazují odpovídající aktivitu do spisu. Ta i to, co se stella naučí z vašich potvrzených záznamů, zůstávají v tomto počítači.",
     "matterRulesEmpty": "Zatím žádná pravidla. Když stejné okno nebo složku dvakrát potvrdíte u jednoho spisu, stella pravidlo nabídne.",

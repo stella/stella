@@ -238,6 +238,7 @@
     "matterRulePreviewProtected": "Affectations et saisies existantes conservées",
     "matterRulePreviewRemoved": "Temps que cette règle n’affecte plus",
     "matterRulePreviewTitle": "Aperçu du {date}",
+    "matterRuleReview": "Cette règle contient un mot de passe, un jeton d’accès ou un numéro de compte, de carte ou d’identification personnelle, que stella n’enregistre plus : elle ne classe donc plus rien. Modifiez-la ou supprimez-la.",
     "matterRuleValue": "Texte recherché",
     "matterRulesDescription": "Les règles que vous avez acceptées classent l’activité correspondante dans un dossier. Elles, ainsi que ce que stella apprend de vos saisies confirmées, restent sur cet ordinateur.",
     "matterRulesEmpty": "Aucune règle pour l’instant. Lorsque vous confirmez deux fois la même fenêtre ou le même dossier de fichiers pour un dossier, stella en propose une.",

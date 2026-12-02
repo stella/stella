@@ -19,11 +19,18 @@ use crate::{
 /// The rules alone, for Settings: never the learned weights, which come from
 /// window titles.
 #[derive(Debug, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(
+  tag = "type",
+  rename_all = "camelCase",
+  rename_all_fields = "camelCase"
+)]
 pub enum MatterRulesRead {
   Stored {
     revision: u64,
     rules: Vec<MatterRule>,
+    /// Rules that name a credential or account number, which recorded
+    /// details no longer show.
+    review_rule_ids: Vec<String>,
   },
   Unavailable,
 }
@@ -37,6 +44,7 @@ pub fn activity_get_matter_rules(
   Ok(match read(&app, &state, &caller)? {
     Some(stored) => MatterRulesRead::Stored {
       revision: stored.revision,
+      review_rule_ids: stored.learning.rules_to_review(),
       rules: stored.learning.rules,
     },
     None => MatterRulesRead::Unavailable,
