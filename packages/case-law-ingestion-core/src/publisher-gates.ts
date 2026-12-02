@@ -1,3 +1,4 @@
+// parser-output-unchanged: Polish VAT and KRS reserve new source-specific request slots. Existing case-law adapters keep their request budgets and parse the same payloads.
 // parser-output-unchanged: the Finanční správa and Ministry of the Interior gate entries are new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
