@@ -25,6 +25,7 @@ import { PROVIDER_ERROR_TEXT_MAX_BYTES } from "@/api/lib/errors/redacted-provide
 import { normalizeHuggingFaceBaseURL } from "@/api/lib/huggingface";
 import { sanitizeCredentialText } from "@/api/lib/observability/credential-text";
 import type {
+  BoundedMetadataTransferPolicy,
   SafeOutboundFetchBody,
   SafeOutboundFetchResponse,
   SafeOutboundHeaders,
@@ -33,15 +34,22 @@ import { AZURE_FOUNDRY_FAMILY_RUNTIME } from "@/api/lib/tanstack-ai-models";
 
 const DEFAULT_VALIDATION_TIMEOUT_MS = 5000;
 const PROBE_MAX_BYTES = 1_000_000;
-type ProbeFetch = (opts: {
-  body?: SafeOutboundFetchBody;
-  headers?: SafeOutboundHeaders;
-  maxBytes: number;
-  method?: string;
-  permit: ThirdPartyOutboundPermit;
-  timeoutMs: number;
-  url: string | URL;
-}) => ReturnType<typeof safeOutboundFetchBytes>;
+type ProbeFetch = (
+  opts: {
+    body?: SafeOutboundFetchBody;
+    headers?: SafeOutboundHeaders;
+    method?: string;
+    permit: ThirdPartyOutboundPermit;
+    url: string | URL;
+  } & (
+    | { maxBytes: number; timeoutMs: number; transfer?: never }
+    | {
+        maxBytes?: never;
+        timeoutMs?: never;
+        transfer: BoundedMetadataTransferPolicy;
+      }
+  ),
+) => ReturnType<typeof safeOutboundFetchBytes>;
 
 const PROVIDER_PROBE_VALUES = [
   "google",
@@ -367,14 +375,15 @@ const callFamily = async ({
     apiKey,
     baseURL: runtime.baseURL(resource),
   });
+  // A probe asks for a reply of a few tokens: a total deadline and the
+  // metadata cap bound it whole.
   const response = await fetchBytes({
     permit,
     url,
     body,
     headers,
-    maxBytes: PROBE_MAX_BYTES,
     method: "POST",
-    timeoutMs,
+    transfer: { type: "bounded-metadata", totalTimeoutMs: timeoutMs },
   });
   if (Result.isError(response)) {
     throw response.error;

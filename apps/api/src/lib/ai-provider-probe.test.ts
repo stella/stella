@@ -1,11 +1,13 @@
 import { Result, TaggedError } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
 import type { ProbeProviderOptions } from "@/api/lib/ai-provider-probe";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type {
+  BoundedMetadataTransferPolicy,
   SafeOutboundFetchBody,
   SafeOutboundFetchError,
   SafeOutboundFetchResponse,
@@ -34,6 +36,7 @@ type SafeOutboundFetchCall = {
   headers: Headers;
   method: string;
   maxBytes: number;
+  transfer: BoundedMetadataTransferPolicy | undefined;
   body: unknown;
 };
 
@@ -58,21 +61,33 @@ const calls: SafeOutboundFetchCall[] = [];
 
 const parseRequestBody = (text: string): unknown => JSON.parse(text);
 
-const mockSafeOutboundFetchBytes = async (opts: {
-  body?: SafeOutboundFetchBody;
-  headers?: SafeOutboundHeaders;
-  maxBytes: number;
-  method?: string;
-  timeoutMs: number;
-  url: string | URL;
-}): Promise<Result<SafeOutboundFetchResponse, SafeOutboundFetchError>> => {
+/** The fixed body cap of a bounded-metadata transfer. */
+const BOUNDED_METADATA_MAX_BYTES = 64 * 1024;
+
+const mockSafeOutboundFetchBytes = async (
+  opts: {
+    body?: SafeOutboundFetchBody;
+    headers?: SafeOutboundHeaders;
+    method?: string;
+    url: string | URL;
+  } & (
+    | { maxBytes: number; timeoutMs: number; transfer?: never }
+    | {
+        maxBytes?: never;
+        timeoutMs?: never;
+        transfer: BoundedMetadataTransferPolicy;
+      }
+  ),
+): Promise<Result<SafeOutboundFetchResponse, SafeOutboundFetchError>> => {
   const url = opts.url instanceof URL ? opts.url : new URL(opts.url);
   const headers = new Headers(opts.headers);
+  const maxBytes = opts.maxBytes ?? BOUNDED_METADATA_MAX_BYTES;
   calls.push({
     url,
     headers,
     method: opts.method ?? "GET",
-    maxBytes: opts.maxBytes,
+    maxBytes,
+    transfer: opts.transfer,
     body:
       typeof opts.body === "string" ? parseRequestBody(opts.body) : undefined,
   });
@@ -89,7 +104,7 @@ const mockSafeOutboundFetchBytes = async (opts: {
       ? response.body
       : JSON.stringify(response.body),
   );
-  if (bodyBytes.byteLength > opts.maxBytes) {
+  if (bodyBytes.byteLength > maxBytes) {
     return Result.err(
       new MockSafeOutboundFetchError({
         message: "Response exceeds transport limit",
@@ -739,12 +754,6 @@ const largeModelListOptions = [
   { provider: "anthropic", apiKey: "fixture-key" },
   { provider: "openrouter", apiKey: "fixture-key" },
   {
-    provider: "azure_foundry",
-    apiKey: "fixture-key",
-    endpoint: "https://example.openai.azure.com/openai/v1",
-    azureDeployments: [{ name: "fixture-deployment", family: "openai" }],
-  },
-  {
     provider: "huggingface",
     apiKey: "fixture-key",
     endpoint: "https://example.endpoints.huggingface.cloud/v1",
@@ -792,6 +801,35 @@ for (const options of largeModelListOptions) {
   test(`refuses oversized error diagnostics without truncation for ${options.provider}`, async () =>
     assertOversizedError(options));
 }
+
+test("bounds an Azure deployment probe whole, as metadata", async () => {
+  const options = {
+    provider: "azure_foundry",
+    apiKey: "fixture-key",
+    endpoint: "https://example.openai.azure.com/openai/v1",
+    azureDeployments: [{ name: "fixture-deployment", family: "openai" }],
+  } as const;
+  nextResponse = {
+    kind: "ok",
+    status: 200,
+    body: { status: "completed", output: [] },
+  };
+  expect(await probeProvider(options)).toMatchObject({ valid: true });
+  expect(calls.at(0)?.transfer).toEqual({
+    type: "bounded-metadata",
+    totalTimeoutMs: 5000,
+  });
+  // A reply of a few tokens never nears the cap; one past it fails the
+  // transfer.
+  nextResponse = {
+    kind: "ok",
+    status: 200,
+    body: { status: "completed", padding: "x".repeat(70 * 1024) },
+  };
+  expect(await rejectionOf(probeProvider(options))).toMatchObject({
+    message: "Response exceeds transport limit",
+  });
+});
 
 test("retains a full short diagnostic from a large error response", async () => {
   const message = "The configured project does not have access to this model.";

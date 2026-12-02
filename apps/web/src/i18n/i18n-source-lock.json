@@ -4943,7 +4943,7 @@
   "organization.aiConfig.apiKeySaved": "Saved key {key}",
   "organization.aiConfig.apiKeyUpdatePlaceholder": "Enter new key to update",
   "organization.aiConfig.azure.addDeployment": "Add deployment",
-  "organization.aiConfig.azure.chooseDeployments": "Choose an Azure deployment for each mode under Advanced.",
+  "organization.aiConfig.azure.chooseDeployments": "Choose an Azure deployment for each required mode under Advanced.",
   "organization.aiConfig.azure.deploymentDuplicate": "{deployment} is already listed.",
   "organization.aiConfig.azure.deploymentInvalid": "A deployment name starts with a letter or digit and uses only letters, digits, dots, hyphens and underscores, up to 64 characters.",
   "organization.aiConfig.azure.deploymentLimit": "The list is full. Remove a deployment to add another.",
