@@ -4,10 +4,8 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import type { EcjCelexVariant } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
-import {
-  createMaintenanceBudget,
-  parseTipOptions,
-} from "@/api/scripts/eu-ecj-maintenance";
+import { parseTipOptions } from "@/api/scripts/eu-ecj-maintenance";
+import { createMaintenanceBudget } from "@/api/scripts/eu-ecj-maintenance/budget";
 import {
   isClosedTipWindow,
   runTipWindow,
@@ -67,10 +65,18 @@ describe("EU tip maintenance", () => {
     expect(budget.stopped()).toEqual({ type: "request-budget" });
 
     const refused = createMaintenanceBudget(signal, 2);
+    refused.controls.observeResponse({
+      status: 429,
+      retryAfter: "1",
+      fetchStage: "document",
+    });
     refused.controls.onRefusal(1234);
     expect(refused.controls.checkBeforeSend().isErr()).toBe(true);
     expect(refused.stopped()).toEqual({
       type: "publisher-refusal",
+      status: 429,
+      retryAfter: "1",
+      fetchStage: "document",
       retryAt: 1234,
     });
   });
@@ -133,9 +139,9 @@ describe("EU tip maintenance", () => {
       maxVariants: 1,
       ingest: async ({ language }: EcjCelexVariant) => {
         writes.push(language);
-        return { type: "processed" } as const;
       },
-      record: async () => {},
+      recordProof: async () => {},
+      recordHeld: async () => {},
     } as const;
     expect(
       await runTipWindow({ ...apply, list: async () => [english] }),
@@ -148,13 +154,12 @@ describe("EU tip maintenance", () => {
         ...apply,
         held: async () => new Set(["document:62021CJ0128:en"]),
       }),
-    ).toEqual({ type: "complete", attempted: 1, processed: 1 });
+    ).toEqual({ type: "complete", attempted: 1 });
     expect(writes).toEqual(["FR"]);
     writes.length = 0;
     expect(await runTipWindow(apply)).toEqual({
       type: "variant-budget",
       attempted: 1,
-      processed: 1,
     });
     expect(writes).toEqual(["EN"]);
   });

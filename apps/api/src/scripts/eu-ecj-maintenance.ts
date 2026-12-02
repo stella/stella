@@ -4,7 +4,10 @@ import { open } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
 
-import { withPublisherRequestRateLimit } from "@stll/case-law-adapters/publisher-policy";
+import {
+  deferPublisherGate,
+  withPublisherRequestRateLimit,
+} from "@stll/case-law-adapters/publisher-policy";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
@@ -29,13 +32,25 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
+import { errorTag } from "@/api/lib/errors/utils";
 import {
   type CaseLawSourceIngestionLease,
   withCaseLawSourceIngestionLease,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import {
+  createMaintenanceBudget,
+  publisherStartHold,
+  type PublisherStop,
+} from "@/api/scripts/eu-ecj-maintenance/budget";
+import {
+  heldForTipSettlement,
+  type Journal,
+  withTipAttemptJournal,
+} from "@/api/scripts/eu-ecj-maintenance/journal";
+import {
   isClosedTipWindow,
+  MAX_TIP_VARIANTS,
   runTipWindow,
   type TipPlan,
   tipPlanSchema,
@@ -49,7 +64,8 @@ const USAGE = `Usage: legal-atlas run eu-ecj-refetch --maintenance <mode> [optio
 Both require --max-variants <1..500> --max-requests <2..3600>
 --deadline-seconds <1..3600> --results-out <new file>.
 Date windows are inclusive, within one UTC calendar month, and exclude today.
-The apply command rechecks both the publisher proof and held identities.`;
+The apply command rechecks both the publisher proof and held identities.
+--override-cooldown permits starting during a recorded cooldown; shared publisher pacing still applies.`;
 
 const QUERY_TIMEOUT_MS = 5000;
 const MAX_PLAN_BYTES = 256 * 1024;
@@ -64,6 +80,7 @@ type Options = {
   maxRequests: number;
   deadlineMs: number;
   resultsOut: string;
+  overrideCooldown: boolean;
 };
 
 const cap = (input: string | undefined, min: number, max: number) => {
@@ -86,6 +103,7 @@ export const parseTipOptions = (
       args: rest,
       options: {
         apply: { type: "boolean" },
+        "override-cooldown": { type: "boolean" },
         from: { type: "string" },
         through: { type: "string" },
         plan: { type: "string" },
@@ -100,7 +118,7 @@ export const parseTipOptions = (
     return undefined;
   }
   const { values } = parsed.value;
-  const maxVariants = cap(values["max-variants"], 1, 500);
+  const maxVariants = cap(values["max-variants"], 1, MAX_TIP_VARIANTS);
   const maxRequests = cap(values["max-requests"], 2, 3600);
   const deadlineSeconds = cap(values["deadline-seconds"], 1, 3600);
   const resultsOut = values["results-out"];
@@ -117,6 +135,7 @@ export const parseTipOptions = (
     maxRequests,
     deadlineMs: deadlineSeconds * 1000,
     resultsOut,
+    overrideCooldown: values["override-cooldown"] === true,
   };
   if (
     mode === "tip-plan" &&
@@ -171,73 +190,10 @@ type TipRunCommand =
   | { mode: "plan"; window: TipPlan["window"] }
   | { mode: "apply"; window: TipPlan["window"]; plan: TipPlan };
 
-type Stop =
-  | { type: "cancelled" }
-  | { type: "deadline" }
-  | { type: "held"; reason: "load" | "maintenance-lane" | "source-lease" }
-  | { type: "publisher-refusal"; retryAt: number }
-  | { type: "request-budget" };
-
-export const createMaintenanceBudget = (
-  signal: AbortSignal,
-  maxRequests: number,
-) => {
-  let stop: Stop | undefined;
-  let requests = 0;
-  const stopped = (): Stop | undefined => {
-    if (stop !== undefined) {
-      return stop;
-    }
-    if (signal.aborted) {
-      return signal.reason instanceof DOMException &&
-        signal.reason.name === "TimeoutError"
-        ? { type: "deadline" }
-        : { type: "cancelled" };
-    }
-    return undefined;
-  };
-  const check = () => {
-    const reason = stopped();
-    return reason === undefined ? Result.ok() : Result.err(reason);
-  };
-  return {
-    stopped,
-    assertOpen: () => {
-      const reason = stopped();
-      if (reason !== undefined) {
-        throw reason;
-      }
-    },
-    requests: () => requests,
-    hold: () => {
-      stop = { type: "held", reason: "load" };
-    },
-    controls: {
-      retry: "durable" as const,
-      check: async () => check(),
-      checkBeforeSend: check,
-      chargeRequest: async () => {
-        if (requests >= maxRequests) {
-          stop = { type: "request-budget" };
-          return Result.err(stop);
-        }
-        requests++;
-        return Result.ok();
-      },
-      onRefusal: (retryAt: number) => {
-        stop = { type: "publisher-refusal", retryAt };
-      },
-      raiseFailure: (failure: unknown): never => {
-        throw failure;
-      },
-    },
-  };
-};
-
-type Journal = (record: unknown) => Promise<void>;
 type RunOptions = {
   command: TipRunCommand;
   signal: AbortSignal;
+  overrideCooldown: boolean;
   maxVariants: number;
   budget: ReturnType<typeof createMaintenanceBudget>;
   journal: Journal;
@@ -284,9 +240,16 @@ const runWithHandles = async (
     maxVariants,
     signal,
     list: async (window: TipPlan["window"]) => {
-      const variants = await listEcjWindowVariants({ ...window, signal });
+      const listed = await Result.tryPromise(
+        async () => await listEcjWindowVariants({ ...window, signal }),
+      );
+      if (listed.isErr()) {
+        budget.stopFailedListing();
+        budget.assertOpen();
+        throw listed.error;
+      }
       budget.assertOpen();
-      return variants;
+      return listed.value;
     },
     held: async (variants: readonly EcjCelexVariant[]) =>
       await selectHeldIdentityKeys(ingestionDb, {
@@ -311,16 +274,26 @@ const runWithHandles = async (
       signal.throwIfAborted();
       return { type: "rejected", reason: "load" };
     }
-    await journal({ type: "started", variant });
-    const decisions = await lease.beforeRemoteEffect(
+    const fetched = await Result.tryPromise(
       async () =>
-        await fetchDecisionsByCelex({
-          celexNumbers: [variant.celex],
-          languages: [variant.language],
-          signal,
-        }),
+        await lease.beforeRemoteEffect(
+          async () =>
+            await fetchDecisionsByCelex({
+              celexNumbers: [variant.celex],
+              languages: [variant.language],
+              signal,
+            }),
+        ),
     );
     budget.assertOpen();
+    const publisherError = budget.lastServerError();
+    if (publisherError !== undefined) {
+      return { type: "publisher-server-error", ...publisherError };
+    }
+    if (fetched.isErr()) {
+      throw fetched.error;
+    }
+    const decisions = fetched.value;
     const [decision] = decisions;
     if (decision === undefined) {
       return { type: "unavailable" };
@@ -362,25 +335,38 @@ const runWithHandles = async (
       },
       resolveSource,
     );
-    return written.isOk() &&
-      written.value.status === PROCESS_DECISION_STATUS.COMPLETE
+    if (written.isErr()) {
+      return { type: "pipeline-failed", reason: errorTag(written.error) };
+    }
+    return written.value.status === PROCESS_DECISION_STATUS.COMPLETE
       ? { type: "processed" }
-      : { type: "rejected", reason: "ingestion-pipeline" };
+      : { type: "rejected", reason: written.value.reason };
   };
   const report = await withCaseLawSourceIngestionLease(
     { scopedDb: ingestionDb, releaseDb: cleanup.ingestionDb, sourceId },
     async (lease) => {
       await refreshS3();
       await refreshCorpusS3();
-      return await runTipWindow({
-        ...shared,
-        mode: "apply",
-        plan: command.plan,
+      return await withTipAttemptJournal({
+        journal,
+        readHeld: heldForTipSettlement(cleanup.ingestionDb, lease),
         ingest: async (variant) => await ingest(variant, lease),
-        record: async (variant, outcome) => {
-          await journal({ type: "variant", variant, outcome });
-          budget.assertOpen();
-        },
+        work: async (attempt) =>
+          await runTipWindow({
+            ...shared,
+            mode: "apply",
+            plan: command.plan,
+            ingest: async (variant) => {
+              await attempt(variant);
+              budget.assertOpen();
+            },
+            recordProof: async (reading, digest, listed) => {
+              await journal({ type: "proof-reading", reading, digest, listed });
+            },
+            recordHeld: async (variants) => {
+              await journal({ type: "skipped-held", variants });
+            },
+          }),
       });
     },
   );
@@ -394,6 +380,10 @@ const runMaintenance = async (options: RunOptions) => {
     requestsPerSecond: 1,
     controls: budget.controls,
     operation: async () => {
+      const cooldown = await publisherStartHold(options.overrideCooldown, now);
+      if (cooldown !== null) {
+        return cooldown;
+      }
       if (command.mode === "plan") {
         const handles = await openCaseLawReadOnlySession({
           boundedRead: {
@@ -421,6 +411,24 @@ const runMaintenance = async (options: RunOptions) => {
   });
 };
 
+const persistPublisherStop = async (stop: PublisherStop) => {
+  const persisted = await Result.tryPromise(
+    async () =>
+      await deferPublisherGate(
+        "cellar-eu",
+        Math.max(0, stop.retryAt - now()),
+        AbortSignal.timeout(QUERY_TIMEOUT_MS),
+      ),
+  );
+  return persisted.isOk()
+    ? { ...stop, retryAt: Math.max(stop.retryAt, persisted.value) }
+    : {
+        ...stop,
+        cooldownPersistence: "unverified",
+        cooldownError: errorTag(persisted.error),
+      };
+};
+
 export const runEuEcjMaintenance = async (args: readonly string[]) => {
   if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
     console.log(USAGE);
@@ -437,8 +445,8 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
     interrupted.signal,
     AbortSignal.timeout(options.deadlineMs),
   ]);
-  process.once("SIGINT", interrupt);
-  process.once("SIGTERM", interrupt);
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", interrupt);
   try {
     let command: TipRunCommand;
     if (options.command.mode === "plan") {
@@ -465,14 +473,25 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
     try {
       const journal: Journal = async (record) => {
         await file.writeFile(`${JSON.stringify(record)}\n`);
+        await file.sync();
       };
-      const budget = createMaintenanceBudget(signal, options.maxRequests);
+      if (command.mode === "apply") {
+        await journal({
+          type: "apply-scope",
+          window: command.window,
+          plannedDigest: command.plan.identityDigest,
+          candidates: command.plan.candidates,
+          overrideCooldown: options.overrideCooldown,
+        });
+      }
+      const budget = createMaintenanceBudget(signal, options.maxRequests, now);
       const result = await Result.tryPromise(
         async () =>
           await runMaintenance({
             command,
             signal,
             maxVariants: options.maxVariants,
+            overrideCooldown: options.overrideCooldown,
             budget,
             journal,
           }),
@@ -480,7 +499,12 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
       const summary =
         budget.stopped() ??
         (result.isOk() ? result.value : { type: "failed" as const });
-      const report = { ...summary, requests: budget.requests() };
+      const stopDetails =
+        summary.type === "publisher-refusal" ||
+        summary.type === "publisher-transient"
+          ? await persistPublisherStop(summary)
+          : summary;
+      const report = { ...stopDetails, requests: budget.requests() };
       await journal(report);
       console.log(JSON.stringify(report));
       if (result.isErr() && summary.type === "failed") {

@@ -18,6 +18,8 @@ const variantSchema = v.strictObject({
   language: v.picklist(ECJ_LANGUAGES),
 });
 
+export const MAX_TIP_VARIANTS = 500;
+
 export const tipPlanSchema = v.strictObject({
   version: v.literal(1),
   window: v.strictObject({
@@ -26,7 +28,7 @@ export const tipPlanSchema = v.strictObject({
   }),
   identityDigest: v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/u)),
   listed: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
-  candidates: v.array(variantSchema),
+  candidates: v.pipe(v.array(variantSchema), v.maxLength(MAX_TIP_VARIANTS)),
 });
 
 export type TipPlan = v.InferOutput<typeof tipPlanSchema>;
@@ -54,7 +56,13 @@ export const isClosedTipWindow = (
 export type TipWriteOutcome =
   | { type: "processed" }
   | { type: "unavailable" }
-  | { type: "rejected"; reason: string };
+  | { type: "rejected"; reason: string }
+  | { type: "pipeline-failed"; reason: string }
+  | {
+      type: "publisher-server-error";
+      status: number;
+      retryAfter: string | null;
+    };
 
 type TipOptions = {
   window: TipWindow;
@@ -67,11 +75,13 @@ type TipOptions = {
   | {
       mode: "apply";
       plan: TipPlan;
-      ingest: (variant: EcjCelexVariant) => Promise<TipWriteOutcome>;
-      record: (
-        variant: EcjCelexVariant,
-        outcome: TipWriteOutcome,
+      ingest: (variant: EcjCelexVariant) => Promise<void>;
+      recordProof: (
+        reading: 1 | 2,
+        digest: string,
+        listed: number,
       ) => Promise<void>;
+      recordHeld: (variants: readonly EcjCelexVariant[]) => Promise<void>;
     }
 );
 
@@ -93,20 +103,26 @@ export const runTipWindow = async (options: TipOptions) => {
   const { window, signal, maxVariants } = options;
   signal.throwIfAborted();
   const first = keyedVariants(await options.list(window));
+  const keys = [...first.keys()].toSorted();
+  const identityDigest = sha256Hex(JSON.stringify(keys));
+  if (options.mode === "apply") {
+    await options.recordProof(1, identityDigest, first.size);
+  }
   signal.throwIfAborted();
   const second = keyedVariants(await options.list(window));
-  if (
-    first.size !== second.size ||
-    [...first.keys()].some((key) => !second.has(key))
-  ) {
+  if (options.mode === "apply") {
+    const secondDigest = sha256Hex(
+      JSON.stringify([...second.keys()].toSorted()),
+    );
+    await options.recordProof(2, secondDigest, second.size);
+  }
+  if (first.size !== second.size || keys.some((key) => !second.has(key))) {
     return {
       type: "listing-changed",
       first: first.size,
       second: second.size,
     } as const;
   }
-  const keys = [...first.keys()].toSorted();
-  const identityDigest = sha256Hex(JSON.stringify(keys));
   if (
     options.mode === "apply" &&
     options.plan.identityDigest !== identityDigest
@@ -141,24 +157,22 @@ export const runTipWindow = async (options: TipOptions) => {
   }
   signal.throwIfAborted();
   const held = await options.held([...candidates.values()]);
+  await options.recordHeld(
+    [...candidates].flatMap(([key, variant]) =>
+      held.has(key) ? [variant] : [],
+    ),
+  );
   let attempted = 0;
-  let processed = 0;
   for (const [key, variant] of candidates) {
     if (held.has(key)) {
       continue;
     }
     if (attempted >= maxVariants) {
-      return { type: "variant-budget", attempted, processed } as const;
+      return { type: "variant-budget", attempted } as const;
     }
     signal.throwIfAborted();
     attempted++;
-    // A publisher stop can interrupt the attempt. Its started identity is
-    // recorded by the caller before entering the publisher path.
-    const outcome = await options.ingest(variant);
-    await options.record(variant, outcome);
-    if (outcome.type === "processed") {
-      processed++;
-    }
+    await options.ingest(variant);
   }
-  return { type: "complete", attempted, processed } as const;
+  return { type: "complete", attempted } as const;
 };
