@@ -157,7 +157,7 @@ const mentionIsWorkspaceAccessible = (
 
 const replaceMentionsWithAnchors = (
   html: string,
-  accessibleWorkspaceIds: string[],
+  accessibleWorkspaceIds: readonly string[],
 ): {
   html: string;
   mentions: ChatMention[];
@@ -248,16 +248,34 @@ const replaceMentionsWithAnchors = (
   };
 };
 
+declare const chatMessageMarkdownBrand: unique symbol;
+
+/**
+ * A member's message as the server keeps it and hands it on: the composer's
+ * HTML read by `normalizeChatMessageHtml` (sanitized, mentions the member
+ * may see as links, Markdown). Whatever takes a member's words onward (a
+ * message handed to a turn that runs) takes this, so composer markup cannot
+ * reach it unread.
+ */
+export type ChatMessageMarkdown = string & {
+  readonly [chatMessageMarkdownBrand]: true;
+};
+
+const chatMessageMarkdown = (markdown: string): ChatMessageMarkdown =>
+  // SAFETY: the brand carries no runtime data; this module is its only
+  // minter, and only `normalizeChatMessageHtml`'s output reaches it.
+  markdown.trim() as ChatMessageMarkdown;
+
 export const normalizeChatMessageHtml = (
   html: string,
-  accessibleWorkspaceIds: string[],
+  accessibleWorkspaceIds: readonly string[],
 ): {
   mentions: ChatMention[];
   sourceScopes: ChatSourceScope[];
-  text: string;
+  text: ChatMessageMarkdown;
 } => {
   if (!html.trim()) {
-    return { mentions: [], sourceScopes: [], text: "" };
+    return { mentions: [], sourceScopes: [], text: chatMessageMarkdown("") };
   }
 
   const sanitizedHtml = sanitizeHtml(html);
@@ -266,7 +284,7 @@ export const normalizeChatMessageHtml = (
     mentions,
     sourceScopes,
   } = replaceMentionsWithAnchors(sanitizedHtml, accessibleWorkspaceIds);
-  const text = htmlToMarkdown(parsedHtml).trim();
+  const text = chatMessageMarkdown(htmlToMarkdown(parsedHtml));
 
   return {
     mentions,

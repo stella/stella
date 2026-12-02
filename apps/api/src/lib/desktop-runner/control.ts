@@ -87,6 +87,7 @@ import {
   type StoredRunEvent,
 } from "@/api/lib/desktop-runner/store";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import type { ChatMessageMarkdown } from "@/api/lib/markdown/chat-message";
 import { logger } from "@/api/lib/observability/logger";
 
 type ReadyHarnessReport = Extract<
@@ -881,7 +882,8 @@ type SteerChatTurnOptions = {
   owner: RunOwner;
   chat: ChatRunBinding;
   inputId: string;
-  text: string;
+  /** The member's words as a sent message keeps them, never composer HTML. */
+  text: ChatMessageMarkdown;
 };
 
 const steerChatTurn = async (

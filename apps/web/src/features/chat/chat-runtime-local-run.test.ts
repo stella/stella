@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { CHAT_MESSAGE_EMPTY_ERROR_CODE } from "@stll/api-contract";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
@@ -43,7 +44,11 @@ const computerEvent = (value: ChatLocalRunComputerEvent) => ({
  * A server whose running turn the page rejoins: the run log replays what the
  * test sends, and the stream stays open until the test ends it.
  */
-const installRunningTurn = () => {
+const installRunningTurn = ({
+  steerAnswer = () =>
+    // Taken to the computer; the turn's stream says what became of it.
+    Response.json({ steer: { type: "queued" } }),
+}: { steerAnswer?: () => Response } = {}) => {
   const encoder = new TextEncoder();
   let sent = 0;
   let joined: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -80,8 +85,7 @@ const installRunningTurn = () => {
             : new Request(new URL(url, "http://localhost"), init);
         steers.push(await request.json());
         steerPosted.resolve(undefined);
-        // Taken to the computer; the turn's stream says what became of it.
-        return Response.json({ steer: { type: "queued" } });
+        return steerAnswer();
       }
       const pathname = new URL(url, "http://localhost").pathname;
       if (/\/requests\/[^/]+\/answer$/u.test(pathname)) {
@@ -390,6 +394,42 @@ test("a message handed to the running turn is always one the page queued, at the
       value: { inputId, status: "steered" },
     });
     expect(await steering).toEqual({ type: "steered" });
+
+    server.send({ type: "RUN_FINISHED", runId: RUN_ID, threadId: THREAD_ID });
+    server.end();
+    await awaitSnapshot(runtime, (snapshot) => !snapshot.isLoading);
+  } finally {
+    unsubscribe();
+  }
+});
+
+test("words the API refuses to hand the running turn settle the steer at once, and the turn runs on", async () => {
+  const server = installRunningTurn({
+    steerAnswer: () =>
+      Response.json(
+        {
+          code: CHAT_MESSAGE_EMPTY_ERROR_CODE,
+          message: "Chat message has no text",
+        },
+        { status: 422 },
+      ),
+  });
+  const runtime = openLoadedTurn(CHAT_TURN_STEERING.steerable);
+  const unsubscribe = runtime.subscribe(() => undefined);
+  try {
+    server.send({ type: "RUN_STARTED", runId: RUN_ID, threadId: THREAD_ID });
+    await awaitSnapshot(runtime, (snapshot) => snapshot.isLoading);
+
+    // No stream will ever say what became of it: the message stays queued
+    // for the turn's end instead of waiting for it.
+    expect(
+      await runtime.steerLocalTurn({
+        inputId: "018f0000-0000-7000-8000-0000000000c2",
+        text: "<p></p>",
+        revision: 0,
+      }),
+    ).toEqual({ type: "unsettled" });
+    expect(runtime.getSnapshot().isLoading).toBe(true);
 
     server.send({ type: "RUN_FINISHED", runId: RUN_ID, threadId: THREAD_ID });
     server.end();
