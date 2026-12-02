@@ -2298,8 +2298,8 @@ export const createAuth = (
           dependencies: {
             isLocalDev: isLocalDevOpen,
             isTransactionalEmailConfigured,
-            sendAlert: (recipient, alertEvent) =>
-              sendAccountSecurityAlertNow({
+            sendAlert: async (recipient, alertEvent) =>
+              await sendAccountSecurityAlertNow({
                 email: recipient,
                 event: alertEvent,
                 request: endpoint?.request,
