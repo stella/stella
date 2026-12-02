@@ -66,6 +66,16 @@ describe("addition ownership and complete path consumption", () => {
     "The court applied Article 6(1). GDPR did not apply.",
     "The court applied Article 6. Paragraph 1 of GDPR did not apply.",
     "The court applied Article 6 and 7. Paragraph 1 of GDPR did not apply.",
+    `Article 6(1). Point a of the ${CONVENTION}`,
+    `first and second subparagraph of Article 6 of the ${CONVENTION}`,
+    `první a druhý subparagraph of Article 6 of the ${CONVENTION}`,
+    `prvý a druhý subparagraph of Article 6 of the ${CONVENTION}`,
+    `pierwszy i drugi subparagraph of Article 6 of the ${CONVENTION}`,
+    `első és második subparagraph of Article 6 of the ${CONVENTION}`,
+    `one and two subparagraph of Article 6 of the ${CONVENTION}`,
+    `jeden a dva subparagraph of Article 6 of the ${CONVENTION}`,
+    `jeden i dwa subparagraph of Article 6 of the ${CONVENTION}`,
+    `egy és kettő subparagraph of Article 6 of the ${CONVENTION}`,
     "Annex I and second of GDPR",
     "Annex I, III and second of GDPR",
     "Article 6 paragraph 1 and paragraph 3 of GDPR",
@@ -94,6 +104,15 @@ describe("addition ownership and complete path consumption", () => {
 
   test("an explicit number cannot hide an unread protocol modifier", () => {
     const text = `Second Protocol No. 1 to the ${CONVENTION}`;
+    expect(
+      inspectInstrumentReferences(text).some(
+        (row) => row.status === "resolved",
+      ),
+    ).toBe(false);
+  });
+
+  test("a trailing protocol number cannot restore a refused title modifier", () => {
+    const text = `Second Protocol to the ${CONVENTION} (Protocol No. 1)`;
     expect(
       inspectInstrumentReferences(text).some(
         (row) => row.status === "resolved",
@@ -192,6 +211,7 @@ describe("instrument provision paths", () => {
 
   test.each([
     "Article 6 paragraph 1 unknown subunit 2",
+    "Article 6(1). Point a",
     "Article 6 subparagraph",
     "Annex I-III",
     "Articles 5 to 9",
@@ -325,7 +345,6 @@ describe("direct instrument identity and path evidence", () => {
     "Artikel 6 Abs. 1 der Konvention zum Schutze der Menschenrechte und Grundfreiheiten",
     "Article 6 paragraphe 1 de la Convention de sauvegarde des droits de l’homme et des libertés fondamentales",
     "art. 6 comma 1 della Convenzione per la salvaguardia dei diritti dell’uomo e delle libertà fondamentali",
-    "az emberi jogok és az alapvető szabadságok védelméről szóló egyezmény 6. cikke (1) bekezdése",
   ])("uses the complete direct international title: %s", (text) => {
     const rows = locateInstrumentProvisionCitations(text);
     expect(rows).toHaveLength(1);
@@ -466,15 +485,30 @@ describe("direct instrument identity and path evidence", () => {
     },
   );
 
+  test("a number-first international path awaits its own admission shape", () => {
+    const text =
+      "az emberi jogok és az alapvető szabadságok védelméről szóló egyezmény 6. cikke (1) bekezdése";
+    expect(locateInstrumentResults(text)).toEqual(
+      locateEuProvisionCitations(text),
+    );
+    expect(
+      inspectInstrumentReferences(text).some(
+        (row) => row.status === "resolved",
+      ),
+    ).toBe(true);
+  });
+
   test.each([
     "GDPR Article 6",
     "under the GDPR Article 6",
     "1. az (EU) 2016/679 rendelet 6. cikke",
     `Protocol No. 7 to the ${CONVENTION} Article 6`,
   ])(
-    "a complete instrument-first citing frame retains its own identity: %s",
+    "instrument-first frames retain only the unchanged baseline: %s",
     (text) => {
-      expect(locateInstrumentProvisionCitations(text)).toHaveLength(1);
+      expect(locateInstrumentResults(text)).toEqual(
+        locateEuProvisionCitations(text),
+      );
     },
   );
 
@@ -896,17 +930,13 @@ describe("direct instrument identity and path evidence", () => {
     "second subparagraph of Article 6",
     "letter (a) of Article 6",
   ])(
-    "adds a fully read EU path without loosening identity rules: %s",
+    "unadmitted shapes remain representable but do not add citations: %s",
     (path) => {
-      const rows = locateInstrumentProvisionCitations(
-        `${path} of Regulation (EU) 2016/679`,
+      expect(readInstrumentProvisionPaths(path).status).toBe("resolved");
+      const text = `${path} of Regulation (EU) 2016/679`;
+      expect(locateInstrumentResults(text)).toEqual(
+        locateEuProvisionCitations(text),
       );
-      expect(rows).toHaveLength(1);
-      expect(rows.at(0)?.identity).toMatchObject({
-        namespace: "eu",
-        kind: "regulation",
-        celex: "32016R0679",
-      });
       expect(
         locateInstrumentProvisionCitations(`${path} of Regulation 2016/679`),
       ).toEqual([]);

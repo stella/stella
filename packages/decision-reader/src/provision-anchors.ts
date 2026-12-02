@@ -309,6 +309,7 @@ export type InstrumentProvisionAnchorSource = {
   occurrence: {
     pieceId: string;
     pieceText: string;
+    /** The boundaries of `citation.provisionSpan` within `pieceText`. */
     start: number;
     end: number;
     text: string;
@@ -393,6 +394,12 @@ const instrumentExpansionIndices = (
     : { type: "expanded", indices: shared };
 };
 
+const instrumentOccurrenceMatchesCitation = ({
+  citation: { provisionSpan },
+  occurrence: { start, end },
+}: InstrumentProvisionAnchorSource): boolean =>
+  start === provisionSpan.start && end === provisionSpan.end;
+
 /** A complete, marked expansion may replace its indexed baseline only for placement. */
 const expandedInstrumentSources = (
   groups: readonly InstrumentPlacementGroup[],
@@ -428,6 +435,7 @@ const expandedInstrumentSources = (
         index < 0 ||
         source === undefined ||
         "identity" in source.citation ||
+        !instrumentOccurrenceMatchesCitation(source) ||
         source.occurrence.pieceId !== group.pieceId ||
         source.occurrence.pieceText !== first.occurrence.pieceText ||
         source.occurrence.start < group.span.start ||
@@ -536,7 +544,11 @@ export const locateInstrumentProvisionAnchors = ({
       failures.push({ id: source.id, reason: "span-out-of-bounds" });
       continue;
     }
-    if (piece !== pieceText || piece.slice(start, end) !== text) {
+    if (
+      !instrumentOccurrenceMatchesCitation(source) ||
+      piece !== pieceText ||
+      piece.slice(start, end) !== text
+    ) {
       failures.push({ id: source.id, reason: "reference-unlocatable" });
       continue;
     }

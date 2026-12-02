@@ -248,6 +248,43 @@ describe("rich instrument provision placement", () => {
     ]);
   });
 
+  test("identical article text cannot move an extracted citation to another instrument", () => {
+    const printed = "Article 6 GDPR; Article 6 TFEU";
+    const blocks = [paragraph("repeated-path", printed)];
+    const provisions = instrumentSources("repeated-path", printed);
+    const second = { start: 16, end: 25 };
+    expect(provisions.map(({ citation }) => citation.provisionSpan)).toEqual([
+      { start: 0, end: 9 },
+      second,
+    ]);
+    const moved = provisions.slice(0, 1).map((source) => ({
+      ...source,
+      occurrence: { ...source.occurrence, ...second },
+    }));
+    const rejected = locateInstrumentProvisionAnchors({
+      blocks,
+      provisions: moved,
+    });
+    expect(rejected.anchorsByPieceId).toEqual({});
+    expect(rejected.failures).toEqual([
+      { id: "repeated-path-0", reason: "reference-unlocatable" },
+    ]);
+
+    const current = locateInstrumentProvisionAnchors({
+      blocks,
+      provisions: provisions.slice(1),
+    });
+    expect(current.failures).toEqual([]);
+    expect(current.anchorsByPieceId["repeated-path"]).toMatchObject([
+      {
+        ...second,
+        targets: [
+          { id: "repeated-path-1", citation: { act: { kind: "tfeu" } } },
+        ],
+      },
+    ]);
+  });
+
   test("changed printed text and split projection pieces cannot use stale evidence", () => {
     for (const blocks of [
       [paragraph("international-piece", text.replace("ods. 1", "ods. 2"))],

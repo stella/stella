@@ -395,6 +395,7 @@ const conventionReference = (
   let protocolTitle = false;
   let printedProtocolNumber: string | undefined;
   let parsedProtocolTitle = false;
+  let protocolFrameAdmitted = false;
   let contradictoryPrefix = false;
   let protocolWork:
     (typeof ECHR_PROTOCOL_WORKS)[keyof typeof ECHR_PROTOCOL_WORKS] | undefined;
@@ -420,10 +421,11 @@ const conventionReference = (
         : PROTOCOL_WORKS.get(
             protocolNumber === null ? number : String(protocolNumber),
           );
-    supported = supportedProtocolPrefix({
+    protocolFrameAdmitted = supportedProtocolPrefix({
       leading: leading.slice(0, protocol.index),
       titleSupported: supported,
     });
+    supported = protocolFrameAdmitted;
     if (
       number === undefined &&
       /^(?:Dodatkov|Prv\p{L}{1,8} dodatkov|Additional Protocol|First Protocol|Protocol to|Protocole additionnel|Zusatzprotokoll|Protocollo addizionale)/iu.test(
@@ -474,7 +476,7 @@ const conventionReference = (
       reason = "instrument-continuation";
     } else {
       protocolWork = qualifiedWork;
-      supported = true;
+      supported = protocolFrameAdmitted;
     }
   }
   const work = protocolWork ?? "ets-005";

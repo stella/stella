@@ -1,3 +1,20 @@
+/**
+ * Addition admission is closed by printed shape, independently of the richer
+ * path data type and its general reader:
+ * - one unit-first numeric article alone, or with one numeric paragraph and
+ *   an optional lettered point (explicit labels or parenthesized shorthand);
+ * - one article followed by a numeric point and a lettered point, both labelled;
+ * - one article with two or three numeric paragraphs under one paragraph label;
+ * - two or three explicitly repeated article frames, or two numeric articles
+ *   under one article label; each frame must fit a shape above;
+ * - one article with the single value-first paragraph ordinal druhého/druhom;
+ * - one annex with a literal canonical uppercase Roman label and no children.
+ * Names must be directly identified; paths precede them in the same sentence.
+ * An earlier failed path frame is not replaced by a successful suffix.
+ * Other roots, levels, ordinals, number words, ranges, orders and unclassified
+ * punctuation are not admission shapes. The general reader remains available
+ * to represent paths that a later audited admission rule may support.
+ */
 import * as v from "valibot";
 
 import {
@@ -81,6 +98,28 @@ const UNIT_READERS = UNIT_WORDS.map(({ unit, pattern }) => ({
 const UNIT_START = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?:${UNIT_WORDS.map(({ pattern }) => pattern).join("|")})(?![\p{L}\p{N}])`,
   "giu",
+);
+
+const additionLabel = (unit: Unit): string =>
+  String.raw`(?:${UNIT_WORDS.filter((entry) => entry.unit === unit)
+    .map(({ pattern }) => pattern)
+    .join("|")})(?![\p{L}\p{N}])`;
+const ADDITION_GAP = String.raw`[\t\p{Zs}]{1,16}`;
+const ADDITION_SPACE = String.raw`[\t\p{Zs}]{0,16}`;
+const ADDITION_NUMBER = String.raw`[1-9]\d{0,4}`;
+const ADDITION_JOIN = `(?:${ADDITION_SPACE},${ADDITION_SPACE}|${ADDITION_GAP}(?:and|oraz|a|i|et|und|e|és)${ADDITION_GAP})`;
+const ADDITION_ARTICLE = `${additionLabel("article")}${ADDITION_GAP}${ADDITION_NUMBER}`;
+const ADDITION_PARAGRAPH = `${ADDITION_GAP}${additionLabel("paragraph")}${ADDITION_GAP}${ADDITION_NUMBER}`;
+const ADDITION_POINT = String.raw`${ADDITION_GAP}${additionLabel("point")}${ADDITION_GAP}[a-z]\)?`;
+const ADDITION_SHORTHAND = String.raw`${ADDITION_SPACE}\(${ADDITION_NUMBER}\)`;
+const ADDITION_PARAGRAPH_FRAME = String.raw`${ADDITION_ARTICLE}(?:${ADDITION_PARAGRAPH}|${ADDITION_SHORTHAND})(?:${ADDITION_POINT}|${ADDITION_SPACE}\([a-z]\))?`;
+const ADDITION_TWO_POINTS = `${ADDITION_ARTICLE}${ADDITION_GAP}${additionLabel("point")}${ADDITION_GAP}${ADDITION_NUMBER}${ADDITION_POINT}`;
+const ADDITION_PARAGRAPH_LIST = `${ADDITION_ARTICLE}${ADDITION_PARAGRAPH}(?:${ADDITION_JOIN}${ADDITION_NUMBER}){1,2}`;
+const ADDITION_ORDINAL_PARAGRAPH = `${ADDITION_ARTICLE}${ADDITION_GAP}(?:druhého|druhom)${ADDITION_GAP}${additionLabel("paragraph")}`;
+const ADDITION_FRAME = `(?:${ADDITION_PARAGRAPH_FRAME}|${ADDITION_TWO_POINTS}|${ADDITION_PARAGRAPH_LIST}|${ADDITION_ARTICLE})`;
+const ADDITION_PATH = new RegExp(
+  `^(?:${ADDITION_FRAME}(?:${ADDITION_JOIN}${ADDITION_FRAME}){0,2}|${ADDITION_ARTICLE}${ADDITION_JOIN}${ADDITION_NUMBER}|${ADDITION_ORDINAL_PARAGRAPH}|${additionLabel("annex")}${ADDITION_GAP}[IVXLCDM]{1,10})$`,
+  "iu",
 );
 
 const ORDINALS: Readonly<Record<string, string>> = {
@@ -329,7 +368,11 @@ const readArticleShorthand = (text: string, terms: Term[]): string | null => {
   let rest = text;
   while (rest.startsWith("(") && readTerm(rest) === null) {
     const value = readValue(rest);
-    if (value === null || terms.at(0)?.unit !== "article") {
+    if (
+      value === null ||
+      terms.at(0)?.unit !== "article" ||
+      (value.sentenceStop && gap(value.rest) !== "")
+    ) {
       return null;
     }
     const previous = terms.at(-1);
@@ -502,6 +545,23 @@ export const readInstrumentProvisionPaths = (
     groups.push(terms);
   }
   return finishPathGroups(groups);
+};
+
+/** Full phrase classification; a successful suffix is not an admission. */
+export const admitsInstrumentAdditionPath = (raw: string): boolean => {
+  if (raw.length > 512 || !ADDITION_PATH.test(raw)) {
+    return false;
+  }
+  const reading = readInstrumentProvisionPaths(raw);
+  return (
+    reading.status === "resolved" &&
+    reading.references.every(
+      (path) =>
+        path.unit !== "annex" ||
+        (path.designator === path.designator.toUpperCase() &&
+          readCanonicalRoman(path.designator) !== null),
+    )
+  );
 };
 
 export const startsInstrumentProvisionPath = (text: string): boolean => {

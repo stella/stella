@@ -8,6 +8,7 @@ import { Temporal } from "@stll/time";
 
 import { normalizeEuLegalIdentifier } from "./eu-legal-identity";
 import {
+  admitsInstrumentAdditionPath,
   hasInstrumentPathQualifier,
   instrumentPathStarts,
   readInstrumentProvisionPaths,
@@ -1478,7 +1479,10 @@ const beforeInstrumentPath = (
     boundary = match.index + match[0].length;
   }
   const scope = before.slice(boundary);
-  const starts = instrumentPathStarts(scope);
+  // Additions cannot retry a suffix after an earlier path frame failed.
+  // Only the first owned path token in this sentence can start the phrase.
+  const firstStart = instrumentPathStarts(scope).at(0);
+  const starts = firstStart === undefined ? [] : [firstStart];
   let unsupported: PrintedPath | null = null;
   for (const start of starts) {
     const path = scope.slice(start).replace(DIRECT_TITLE_LINK, "").trimEnd();
@@ -1752,6 +1756,18 @@ const legacyInstrumentPaths = (
   return results;
 };
 
+const admitsInstrumentAddition = (
+  text: string,
+  row: LocatedInstrumentProvisionCitation,
+): boolean =>
+  row.provisionSpan.end <= row.instrumentSpan.start &&
+  admitsInstrumentAdditionPath(
+    text.slice(row.provisionSpan.start, row.provisionSpan.end),
+  ) &&
+  /^[\t\p{Zs}]{1,16}(?:(?:of(?:[\t\p{Zs}]{1,16}the)?|du|de(?:[\t\p{Zs}]{1,16}la)?|der|des|del|della|dell[’']|de[\t\p{Zs}]{1,16}l[’'])[\t\p{Zs}]{1,16})?$/iu.test(
+    text.slice(row.provisionSpan.end, row.instrumentSpan.start),
+  );
+
 const inspectInstrumentProvisionAdditions = (
   text: string,
   options: EuCitationOptions = {},
@@ -1882,7 +1898,18 @@ const inspectInstrumentProvisionAdditions = (
       }
     }
   }
-  return resolveInstrumentClaimOverlaps(results, legacy);
+  return resolveInstrumentClaimOverlaps(results, legacy).map((row) =>
+    row.status === "resolved" && !admitsInstrumentAddition(text, row)
+      ? {
+          start: row.start,
+          end: row.end,
+          status: "unbound" as const,
+          reason: "path-unsupported" as const,
+          instrumentSpan: row.instrumentSpan,
+          provisionSpan: row.provisionSpan,
+        }
+      : row,
+  );
 };
 
 export type InstrumentCitationOptions = EuCitationOptions & {
