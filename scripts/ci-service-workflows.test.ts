@@ -185,32 +185,54 @@ const assertWorkflowImages = (jobs: Record<string, unknown>) => {
         `\${{ secrets.GITHUB_TOKEN }}`,
       );
     }
-    const services =
-      job["services"] === undefined ? {} : record(job["services"]);
-    const containers = Object.values(services);
-    if (job["container"] !== undefined) {
-      containers.push(job["container"]);
+    expect(job, jobName).not.toHaveProperty("container");
+    expect(job, jobName).not.toHaveProperty("services");
+    const steps = Array.isArray(job["steps"]) ? job["steps"].map(record) : [];
+    const start = steps.find((step) => step["id"] === "test-services");
+    if (start === undefined) {
+      continue;
     }
-    for (const rawContainer of containers) {
-      const container = record(rawContainer);
-      if (typeof container["image"] !== "string") {
+    expect(start).toHaveProperty(
+      "run",
+      expect.stringMatching(
+        /^bash (?:\.workflow-tooling\/)?scripts\/ci\/start-service-containers\.sh$/u,
+      ),
+    );
+    expect(start).toHaveProperty("timeout-minutes", 3);
+    const login = steps.find((step) =>
+      [
+        "Log in to the test service registry",
+        "Login to GitHub Container Registry",
+      ].includes(String(step["name"])),
+    );
+    const logout = steps.find((step) =>
+      [
+        "Log out of the test service registry",
+        "Drop the registry credential",
+      ].includes(String(step["name"])),
+    );
+    const serviceImages = Object.entries(record(start["env"])).filter(([key]) =>
+      key.endsWith("_IMAGE"),
+    );
+    expect(serviceImages.length).toBeGreaterThan(0);
+    for (const [key, image] of serviceImages) {
+      if (typeof image !== "string") {
         throw new TypeError("Expected image reference");
       }
-      expect(container["image"], jobName).not.toContain(
-        "ghcr.io/stella/ci-mirror/",
-      );
-      if (
-        !container["image"].includes("${{") &&
-        !/needs\.[\w-]+\.outputs\.[\w-]+/u.test(container["image"])
-      ) {
+      expect(image, jobName).not.toContain("ghcr.io/stella/ci-mirror/");
+      if (!image.includes("${{")) {
+        expect(
+          images.some(({ source }) => source === image) || image === "",
+          jobName,
+        ).toBe(true);
         continue;
       }
-      for (const source of expressionValueSources(container["image"])) {
+      for (const source of expressionValueSources(image)) {
         if (source.type === "literal") {
           expect(
             source.value === "" ||
-              images.some(({ source: image }) => image === source.value),
-            `${jobName}: unregistered image fallback`,
+              images.some(({ source: pinned }) => pinned === source.value),
+            `${jobName}: unregistered image fallback (${key})`,
           ).toBe(true);
           continue;
         }
@@ -240,13 +262,19 @@ const assertWorkflowImages = (jobs: Record<string, unknown>) => {
           producerName,
         );
         expect(job).toHaveProperty("permissions.packages", "read");
-        expect(typeof container["credentials"]).toBe("string");
-        expect(container["credentials"]).toContain(
-          `startsWith(needs.${producerName}.outputs.${outputName}, 'ghcr.io/')`,
+        expect(login).toHaveProperty(
+          "if",
+          expect.stringContaining("head.repo.fork != true"),
         );
-        expect(container["credentials"]).toContain("secrets.GITHUB_TOKEN");
-        expect(container["credentials"]).toContain("fromJSON(format(");
-        expect(container["credentials"]).toContain("|| fromJSON('{}')");
+        expect(login).toHaveProperty(
+          "with.password",
+          `\${{ secrets.GITHUB_TOKEN }}`,
+        );
+        expect(steps.indexOf(login ?? {})).toBeLessThan(steps.indexOf(start));
+        expect(logout).toHaveProperty("run", "docker logout ghcr.io");
+        expect(steps.indexOf(logout ?? {})).toBeGreaterThan(
+          steps.indexOf(start),
+        );
       }
     }
   }
@@ -261,7 +289,7 @@ test("every CI mirror service uses resolved images, required dependencies and re
   }
 });
 
-test("CI service guard rejects literal private mirror images", () => {
+test("CI service guard rejects runner-managed pulls", () => {
   expect(() =>
     assertWorkflowImages({
       services: {
@@ -270,7 +298,7 @@ test("CI service guard rejects literal private mirror images", () => {
         },
       },
     }),
-  ).toThrow("ghcr.io/stella/ci-mirror/");
+  ).toThrow("services");
 });
 
 // Keep the fixture's resolver, dependencies and credentials coupled to the real
@@ -278,13 +306,28 @@ test("CI service guard rejects literal private mirror images", () => {
 const imageWorkflowFixture = (image: string) => {
   const jobs = record(readWorkflow(".github/workflows/ci.yml")["jobs"]);
   const consumer = record(jobs["postgres-service-suites"]);
-  const services = record(consumer["services"]);
-  const database = record({ ...record(services["dev_seed_postgres"]), image });
-  const job = record({ ...consumer, services: { database } });
+  const steps = consumer["steps"];
+  if (!Array.isArray(steps)) {
+    throw new TypeError("Expected service setup steps");
+  }
+  const database = { DEV_SEED_POSTGRES_IMAGE: image };
+  const consumerSteps = steps
+    .map(record)
+    .filter(
+      (step) =>
+        step["id"] === "test-services" ||
+        String(step["name"]).endsWith("the test service registry"),
+    )
+    .map((step) =>
+      step["id"] === "test-services" ? { ...step, env: database } : { ...step },
+    );
+  const job = record({ ...consumer, steps: consumerSteps });
   return {
     jobs: { "ci-plan": jobs["ci-plan"], "postgres-service-suites": job },
     consumer: job,
-    database,
+    login: consumerSteps.find(
+      (step) => step["name"] === "Log in to the test service registry",
+    ),
   };
 };
 
@@ -356,8 +399,13 @@ test("conditional service images retain dependency, permission and credential re
   );
 
   const missingCredentials = imageWorkflowFixture(image);
-  delete missingCredentials.database["credentials"];
-  expect(() => assertWorkflowImages(missingCredentials.jobs)).toThrow("string");
+  if (missingCredentials.login === undefined) {
+    throw new TypeError("Expected login step");
+  }
+  delete missingCredentials.login["with"];
+  expect(() => assertWorkflowImages(missingCredentials.jobs)).toThrow(
+    "with.password",
+  );
 });
 
 test("mirror credentials are cleared before stack application and browser execution, including failures", () => {
@@ -385,9 +433,9 @@ test("mirror credentials are cleared before stack application and browser execut
   );
   expect(browser).toContain("trap 'docker logout ghcr.io' EXIT");
   expect(browser.indexOf("trap 'docker logout ghcr.io' EXIT")).toBeLessThan(
-    browser.indexOf('docker pull "$image"'),
+    browser.indexOf('--pull-large-image "$image"'),
   );
-  expect(browser.indexOf('docker pull "$image"')).toBeLessThan(
+  expect(browser.indexOf('--pull-large-image "$image"')).toBeLessThan(
     browser.indexOf("\ndocker logout ghcr.io\n"),
   );
   expect(browser.indexOf("\ndocker logout ghcr.io\n")).toBeLessThan(

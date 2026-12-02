@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+services=()
+for selection in \
+  "postgres:${POSTGRES_IMAGE:-}" \
+  "postgres-clean:${POSTGRES_CLEAN_IMAGE:-}" \
+  "dev_seed_postgres:${DEV_SEED_POSTGRES_IMAGE:-}" \
+  "redis:${REDIS_IMAGE:-}" \
+  "valkey:${VALKEY_IMAGE:-}" \
+  "dev_seed_rustfs:${DEV_SEED_RUSTFS_IMAGE:-}"; do
+  if [[ -n "${selection#*:}" ]]; then
+    services+=("${selection%%:*}")
+  fi
+done
+if (( ${#services[@]} == 0 )); then
+  echo '::error::No test service images were selected' >&2
+  exit 1
+fi
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+compose_file="$script_dir/test-services.yml"
+bun "$script_dir/../ci-service-images.ts" --pull-compose -f "$compose_file" -- "${services[@]}"
+docker compose -f "$compose_file" up --pull never --wait --wait-timeout 60 "${services[@]}"
+for service in "${services[@]}"; do
+  id=$(docker compose -f "$compose_file" ps --quiet --no-trunc "$service")
+  [[ "$id" =~ ^[a-f0-9]{64}$ ]]
+  printf '%s=%s\n' "$service" "$id" >> "$GITHUB_OUTPUT"
+done

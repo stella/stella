@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
-import { existsSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { isPathStrictlyInside } from "../packages/portable-path/src/index";
+import {
+  isPathStrictlyInside,
+  repoRelativePath,
+} from "../packages/portable-path/src/index";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
 
@@ -470,7 +480,12 @@ const logLookup = (
 const inspectWithDocker = async (reference: string, timeoutMs: number) => {
   const child = Bun.spawn(
     ["docker", "buildx", "imagetools", "inspect", reference],
-    { stdout: "ignore", stderr: "pipe", timeout: timeoutMs },
+    {
+      stdout: "ignore",
+      stderr: "pipe",
+      timeout: timeoutMs,
+      killSignal: "SIGKILL",
+    },
   );
   const detail = await new Response(child.stderr).text();
   const exited = await child.exited;
@@ -481,8 +496,10 @@ const inspectWithDocker = async (reference: string, timeoutMs: number) => {
   };
 };
 
-const mirrorAvailable = async (reference: string) => {
-  const lookup = await inspectMirror(reference, inspectWithDocker, Bun.sleep);
+const mirrorAvailable = async (reference: string, deadlineMs?: number) => {
+  const lookup = await inspectMirror(reference, inspectWithDocker, Bun.sleep, {
+    deadlineMs,
+  });
   if (lookup.state === "available") {
     logLookup(reference, "mirror");
     return true;
@@ -505,18 +522,210 @@ const TRUSTED_STAGE_IMAGES: Record<string, Record<string, string>> = {
   },
 };
 
-const stageImageAvailable = async (stage: string, reference: string) => {
-  const child = Bun.spawn(
-    ["docker", "buildx", "imagetools", "inspect", reference],
-    { stdout: "ignore", stderr: "ignore" },
-  );
-  const available = (await child.exited) === 0;
-  if (!available) {
-    process.stderr.write(
-      `Stage image unavailable: ${reference}; building the ${stage} stage\n`,
-    );
+const trustedStageImages = (file: string) =>
+  TRUSTED_STAGE_IMAGES[repoRelativePath(process.cwd(), path.resolve(file))] ??
+  {};
+
+// Three attempts plus backoff and cache checks fit inside the two-minute
+// smoke step, even with its bounded mirror lookup.
+const PULL_ATTEMPT_MS = 30_000;
+const LARGE_IMAGE_PULL_ATTEMPT_MS = 85_000;
+const PULL_BACKOFF_MS = [2000, 5000];
+const SMOKE_MIRROR_LOOKUP_MS = 10_000;
+
+type PullAttempt =
+  | { kind: "pulled" }
+  | { kind: "manifest-unknown" }
+  | { kind: "not-found" }
+  | { kind: "authentication" }
+  | { kind: "rate-limited" }
+  | { kind: "timeout" }
+  | { kind: "unavailable" };
+
+export const classifyPullFailure = (detail: string): PullAttempt => {
+  if (
+    /\b(?:unauthorized|authentication required|access denied|denied|401 Unauthorized|403 Forbidden)\b/iu.test(
+      detail,
+    )
+  ) {
+    return { kind: "authentication" };
   }
-  return available;
+  if (/toomanyrequests:.*pull rate limit/iu.test(detail)) {
+    return { kind: "rate-limited" };
+  }
+  if (
+    /(?:status(?: code)?[: ]+|^|\s)(?:429|5[0-9]{2})\s+[a-z]|too many requests|toomanyrequests/iu.test(
+      detail,
+    )
+  ) {
+    return { kind: "unavailable" };
+  }
+  if (/\bmanifest unknown\b/iu.test(detail)) {
+    return { kind: "manifest-unknown" };
+  }
+  if (/\bnot found\s*$/iu.test(detail)) {
+    return { kind: "not-found" };
+  }
+  return { kind: "unavailable" };
+};
+
+type PullResult =
+  | { kind: "pulled" }
+  | { kind: "digest-missing" }
+  | { kind: "registry-authentication" }
+  | { kind: "registry-unavailable"; lastFailure: PullAttempt["kind"] };
+
+/** A bare 404 can mask a transient registry or authorization failure. */
+export const pullPinnedImage = async (
+  attemptPull: (timeoutMs: number, attempt: number) => Promise<PullAttempt>,
+  wait: (delayMs: number) => Promise<void>,
+  attemptTimeoutMs = PULL_ATTEMPT_MS,
+): Promise<PullResult> => {
+  const failures: PullAttempt["kind"][] = [];
+  for (const [index, delay] of [0, ...PULL_BACKOFF_MS].entries()) {
+    if (delay > 0) {
+      await wait(delay);
+    }
+    const attempt = await attemptPull(attemptTimeoutMs, index);
+    if (attempt.kind === "pulled") {
+      return attempt;
+    }
+    failures.push(attempt.kind);
+  }
+  if (failures.slice(-2).every((kind) => kind === "manifest-unknown")) {
+    return { kind: "digest-missing" };
+  }
+  if (failures.slice(-2).every((kind) => kind === "authentication")) {
+    return { kind: "registry-authentication" };
+  }
+  return {
+    kind: "registry-unavailable",
+    lastFailure: failures.at(-1) ?? "unavailable",
+  };
+};
+
+const dockerCommand = async (args: string[], timeout: number) => {
+  const child = Bun.spawn(["docker", ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout,
+    killSignal: "SIGKILL",
+  });
+  const [status, output, detail] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  return {
+    ok: status === 0,
+    timedOut: child.signalCode !== null,
+    output,
+    detail,
+  };
+};
+
+const isPinnedReference = (reference: string) =>
+  /^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[a-f0-9]{64}$/u.test(reference);
+
+const pullImage = async (
+  reference: string,
+  source = reference,
+  attemptTimeoutMs = PULL_ATTEMPT_MS,
+) => {
+  assert.ok(
+    isPinnedReference(reference) && isPinnedReference(source),
+    "Expected a digest-pinned image",
+  );
+  assert.equal(
+    reference.split("@").at(-1),
+    source.split("@").at(-1),
+    "Source and mirror digests must match",
+  );
+  let selected = reference;
+  const result = await pullPinnedImage(
+    async (timeout, attempt) => {
+      selected = attempt === 0 ? reference : source;
+      const cached = await dockerCommand(["image", "inspect", selected], 2000);
+      if (cached.ok) {
+        return { kind: "pulled" };
+      }
+      process.stderr.write(
+        `Pulling pinned image ${selected} (attempt ${attempt + 1})\n`,
+      );
+      const pull = await dockerCommand(["pull", "--quiet", selected], timeout);
+      if (pull.ok) {
+        return { kind: "pulled" };
+      }
+      return pull.timedOut
+        ? { kind: "timeout" }
+        : classifyPullFailure(pull.detail);
+    },
+    Bun.sleep,
+    attemptTimeoutMs,
+  );
+  switch (result.kind) {
+    case "pulled":
+      return selected;
+    case "digest-missing":
+      process.stderr.write(
+        `::error title=digest-missing::Pinned image digest missing: ${selected}\n`,
+      );
+      return undefined;
+    case "registry-authentication":
+      process.stderr.write(
+        `::error title=registry-authentication::Registry authentication failed for ${selected}\n`,
+      );
+      return undefined;
+    case "registry-unavailable":
+      process.stderr.write(
+        `::error title=registry-unavailable::Registry unavailable for ${selected} (last pull: ${result.lastFailure})\n`,
+      );
+      return undefined;
+  }
+};
+
+const materializeStageImage = async (stage: string, reference: string) => {
+  if (!(await pullImage(reference))) {
+    process.exit(1);
+  }
+  const directory = mkdtempSync(
+    path.join(process.env["RUNNER_TEMP"] ?? tmpdir(), `stella-${stage}-`),
+  );
+  // The scratch image has no command. Create a stopped container solely to
+  // copy its files into a local named context for any Buildx driver/platform.
+  const container = await dockerCommand(
+    ["create", "--pull=never", reference, "/unused"],
+    10_000,
+  );
+  const id = container.output.trim();
+  assert.ok(
+    container.ok && /^[a-f0-9]{64}$/u.test(id),
+    `Cannot create local context for ${stage}`,
+  );
+  try {
+    const copy = await dockerCommand(["cp", `${id}:/.`, directory], 15_000);
+    assert.ok(copy.ok, `Cannot copy local context for ${stage}`);
+    const entries = readdirSync(directory, { withFileTypes: true });
+    const modelFiles = entries.filter(
+      (entry) => entry.isFile() && entry.name.endsWith(".onnx"),
+    );
+    assert.ok(
+      modelFiles.length > 0,
+      `No models in the local context for ${stage}`,
+    );
+    for (const entry of entries) {
+      if (!modelFiles.includes(entry)) {
+        rmSync(path.join(directory, entry.name), {
+          recursive: true,
+          force: true,
+        });
+      }
+    }
+  } finally {
+    const removed = await dockerCommand(["rm", id], 10_000);
+    assert.ok(removed.ok, `Cannot remove temporary container for ${stage}`);
+  }
+  return directory;
 };
 
 export const dockerfileImages = (text: string) => [
@@ -695,7 +904,11 @@ if (import.meta.main) {
     resolveImageReference({
       reference,
       enabled,
-      available: mirrorAvailable,
+      available: (mirror) =>
+        mirrorAvailable(
+          mirror,
+          mode === "--pull-inventory" ? SMOKE_MIRROR_LOOKUP_MS : undefined,
+        ),
       disabled: (mirror) => {
         logLookup(mirror, "disabled");
       },
@@ -703,7 +916,58 @@ if (import.meta.main) {
         logLookup(unlistedReference, "not-in-inventory");
       },
     });
-  if (mode === "--image") {
+  if (mode === "--pull-images") {
+    const images = [...new Set(args.slice(1))];
+    assert.ok(images.length > 0, "At least one pinned image is required");
+    const results = await Promise.all(images.map((image) => pullImage(image)));
+    process.exit(results.every(Boolean) ? 0 : 1);
+  } else if (mode === "--pull-stage-images") {
+    const file = args.at(1);
+    assert.ok(file, "A Dockerfile path is required");
+    const results = await Promise.all(
+      Object.values(trustedStageImages(file)).map((reference) =>
+        pullImage(reference),
+      ),
+    );
+    process.exit(results.every(Boolean) ? 0 : 1);
+  } else if (mode === "--pull-large-image") {
+    const reference = args.at(1);
+    assert.ok(reference, "A pinned image is required");
+    const source =
+      mirrorImages.find((image) => mirrorImageReference(image) === reference)
+        ?.source ?? reference;
+    const pulled = await pullImage(
+      reference,
+      source,
+      LARGE_IMAGE_PULL_ATTEMPT_MS,
+    );
+    if (pulled === undefined) {
+      process.exit(1);
+    }
+    process.stdout.write(`${pulled}\n`);
+  } else if (mode === "--pull-inventory") {
+    const names = [...new Set(args.slice(1))];
+    assert.ok(names.length > 0, "At least one inventory name is required");
+    const prepared = await Promise.all(
+      names.map(async (name) => {
+        const entry = mirrorImages.find((image) => image.name === name);
+        assert.ok(entry, `Unknown inventory image: ${name}`);
+        const reference = await pullImage(
+          await resolve(entry.source),
+          entry.source,
+        );
+        return { name, reference };
+      }),
+    );
+    if (prepared.some(({ reference }) => reference === undefined)) {
+      process.exit(1);
+    }
+    for (const { name, reference } of prepared) {
+      process.stdout.write(
+        `${name.toUpperCase().replaceAll("-", "_")}_IMAGE=${reference}\n`,
+      );
+    }
+  } else if (mode === "--image") {
     const reference = args.at(1);
     assert.ok(reference, "An image reference is required");
     process.stdout.write(`${await resolve(reference)}\n`);
@@ -713,6 +977,46 @@ if (import.meta.main) {
     process.stdout.write(
       `${JSON.stringify(await composeImageOverrides(await Bun.file(file).text(), resolve, path.dirname(path.resolve(file))))}\n`,
     );
+  } else if (mode === "--pull-compose") {
+    // Let Compose evaluate profiles, dependencies, and image overrides first.
+    const separator = args.indexOf("--");
+    assert.ok(separator !== -1, "Compose services must follow --");
+    const config = await dockerCommand(
+      [
+        "compose",
+        ...args.slice(1, separator),
+        "config",
+        "--format",
+        "json",
+        ...args.slice(separator + 1),
+      ],
+      5000,
+    );
+    assert.ok(config.ok, "Cannot read resolved Compose service images");
+    const document: unknown = JSON.parse(config.output);
+    assert.ok(
+      typeof document === "object" &&
+        document !== null &&
+        "services" in document,
+    );
+    assert.ok(
+      typeof document.services === "object" && document.services !== null,
+    );
+    const images = new Set<string>();
+    for (const service of Object.values(document.services)) {
+      if (
+        typeof service === "object" &&
+        service !== null &&
+        "image" in service &&
+        typeof service.image === "string"
+      ) {
+        images.add(service.image);
+      }
+    }
+    const results = await Promise.all(
+      [...images].map((image) => pullImage(image)),
+    );
+    process.exit(results.every(Boolean) ? 0 : 1);
   } else if (mode === "--resolve") {
     const lines = await Promise.all(
       mirrorImages.map(
@@ -729,36 +1033,31 @@ if (import.meta.main) {
     assert.ok(file, "A Dockerfile path is required");
     const images = dockerfileImages(await Bun.file(file).text());
     const contexts: string[] = [];
-    for (const image of images) {
-      const resolved = await resolve(image);
-      if (mode === "--pull") {
-        const child = Bun.spawn(
-          [
-            "bash",
-            path.join(import.meta.dir, "retry.sh"),
-            "docker",
-            "pull",
-            resolved,
-          ],
-          {
-            stdout: "inherit",
-            stderr: "inherit",
-          },
-        );
-        const status = await child.exited;
-        if (status !== 0) {
-          process.exit(childExitStatus(child));
-        }
-      } else if (resolved !== image) {
+    const resolvedImages = await Promise.all(
+      images.map(async (image) => ({
+        image,
+        resolved: await resolve(image),
+      })),
+    );
+    if (mode === "--pull") {
+      const results = await Promise.all(
+        resolvedImages.map(({ resolved }) => pullImage(resolved)),
+      );
+      process.exit(results.every(Boolean) ? 0 : 1);
+    }
+    for (const { image, resolved } of resolvedImages) {
+      if (resolved !== image) {
         contexts.push(`${image}=docker-image://${resolved}`);
       }
     }
-    if (enabled && mode !== "--pull") {
-      const stages = TRUSTED_STAGE_IMAGES[path.normalize(file)] ?? {};
-      for (const [stage, reference] of Object.entries(stages)) {
-        if (await stageImageAvailable(stage, reference)) {
-          contexts.push(`${stage}=docker-image://${reference}`);
-        }
+    const localContexts: string[] = [];
+    if (enabled) {
+      for (const [stage, reference] of Object.entries(
+        trustedStageImages(file),
+      )) {
+        const directory = await materializeStageImage(stage, reference);
+        localContexts.push(directory);
+        contexts.push(`${stage}=${directory}`);
       }
     }
     if (mode === "--build-contexts") {
@@ -777,7 +1076,13 @@ if (import.meta.main) {
         ],
         { stdout: "inherit", stderr: "inherit" },
       );
-      await child.exited;
+      try {
+        await child.exited;
+      } finally {
+        for (const directory of localContexts) {
+          rmSync(directory, { recursive: true, force: true });
+        }
+      }
       process.exit(childExitStatus(child));
     }
   } else if (mode === "--list" && args.at(1) !== undefined) {

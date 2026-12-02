@@ -93,7 +93,8 @@ jobs:
         run: |
           bun scripts/ci-service-images.ts --compose docker-compose.yml > "$RUNNER_TEMP/ci-compose.json"
           export COMPOSE_FILE="$PWD/docker-compose.yml:$RUNNER_TEMP/ci-compose.json"
-          bash scripts/retry.sh docker compose --profile dev up -d --wait postgres valkey
+          bun scripts/ci-service-images.ts --pull-compose --profile dev -- postgres valkey
+          bash scripts/retry.sh docker compose --profile dev up --pull never -d --wait postgres valkey
 
       - name: Log out of the CI image mirror
         if: always()

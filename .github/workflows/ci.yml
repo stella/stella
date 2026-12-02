@@ -3379,10 +3379,8 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.ci-plan.outputs.ui_playground_matrix) }}
-    container:
-      image: ${{ needs.ci-plan.outputs.playwright_image }}
-      credentials: ${{ startsWith(needs.ci-plan.outputs.playwright_image, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-      options: --init --ipc=host
+    env:
+      CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     permissions:
       contents: read
       packages: read
@@ -3491,25 +3489,6 @@ jobs:
           echo "required=false" >> "$GITHUB_OUTPUT"
 
       - name: Setup Bun
-        timeout-minutes: 2
-        if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
-        env:
-          NPM_TOKEN: ""
-        # The Playwright image has npm but no unzip. Install Bun's native
-        # package without lifecycle scripts or another apt dependency.
-        run: |
-          version=$(node -p 'require("./package.json").packageManager.split("@")[1]')
-          bootstrap="$RUNNER_TEMP/bun-bootstrap"
-          bin="$HOME/.bun/bin"
-          bash scripts/retry.sh npm install --prefix "$bootstrap" --ignore-scripts --no-audit --no-fund --no-save "@oven/bun-linux-x64@$version"
-          mkdir -p "$bin"
-          ln -s "$bootstrap/node_modules/@oven/bun-linux-x64/bin/bun" "$bin/bun"
-          ln -s "$bin/bun" "$bin/bunx"
-          echo "$bin" >> "$GITHUB_PATH"
-          "$bin/bun" --version
-
-      # setup-bun reuses the matching ~/.bun/bin/bun above, avoiding unzip.
-      - name: Restore Bun install cache
         if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -3544,7 +3523,24 @@ jobs:
           cd ../web
           cp .env.example .env
 
+      - name: Login to GitHub Container Registry for browser images
+        if: (steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true') && github.event.pull_request.head.repo.fork != true && github.token != '' && startsWith(needs.ci-plan.outputs.playwright_image, 'ghcr.io/')
+        timeout-minutes: 2
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull pinned browser runtime
+        if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
+        timeout-minutes: 6
+        env:
+          CI_PLAYWRIGHT_IMAGE: ${{ needs.ci-plan.outputs.playwright_image }}
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
+
       - name: Install UI browser test runtime
+        id: browser-runtime
         timeout-minutes: 6
         if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
         uses: ./.github/actions/setup-playwright
@@ -3552,13 +3548,13 @@ jobs:
           # The pinned image includes both desktop engines and screenshot fonts.
           # Verify launches without downloading browsers or invoking apt.
           browsers: chromium webkit
-          dependency-mode: preinstalled
+          dependency-mode: container
 
       - *configure_flaky_quarantine
 
       - name: Test UI browser interactions
         # On a pull request the UI leg runs only the changed component specs.
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (matrix.suite == 'ui' && steps.ui-browser-tests.outputs.required == 'true') }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.browser-runtime.outcome == 'success' && (matrix.suite == 'ui' && steps.ui-browser-tests.outputs.required == 'true') }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/test-ui-browser-interactions.json
           EVENT_NAME: ${{ github.event_name }}
@@ -3566,22 +3562,23 @@ jobs:
           LEG: ${{ matrix.suite }}
         run: |
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            bun --filter @stll/ui test:browser
+            bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/ui test:browser
             exit 0
           fi
           listed=$(bun scripts/ci-browser-suites.ts specs ui-components)
           [[ -n "$listed" ]] || { echo "No changed specs in this suite."; exit 0; }
           mapfile -t specs <<< "$listed"
-          bun --filter @stll/ui test:browser -- "${specs[@]}"
+          bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/ui test:browser -- "${specs[@]}"
 
       - name: Test desktop browser interactions
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (startsWith(matrix.suite, 'desktop-') && steps.desktop-browser-tests.outputs.required == 'true') }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.browser-runtime.outcome == 'success' && (startsWith(matrix.suite, 'desktop-') && steps.desktop-browser-tests.outputs.required == 'true') }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/test-desktop-browser-interactions.json
           S: ${{ matrix.suite }}
+        timeout-minutes: 20
         run: |
           cd apps/desktop
-          bun run test:browser -- --shard="${S#desktop-}/3"
+          bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun run test:browser -- --shard="${S#desktop-}/3"
 
       - name: Upload desktop browser failures
         if: startsWith(matrix.suite, 'desktop-') && failure() && steps.desktop-browser-tests.outputs.required == 'true'
@@ -3593,20 +3590,21 @@ jobs:
           if-no-files-found: ignore
 
       - name: Test UI playground visuals
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (startsWith(matrix.suite, 'playground-') && steps.ui-browser-tests.outputs.required == 'true') }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.browser-runtime.outcome == 'success' && (startsWith(matrix.suite, 'playground-') && steps.ui-browser-tests.outputs.required == 'true') }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/test-ui-playground-visuals.json
           SELECTED_SPECS: ${{ toJSON(matrix.specs) }}
+        timeout-minutes: 20
         run: |
           cd apps/web
           # Selected specs are repository paths; Playwright matches them
           # against each test file's absolute path.
           mapfile -t specs < <(bun -e 'for (const spec of JSON.parse(process.env.SELECTED_SPECS ?? "[]")) console.log(spec)')
-          bun run test:e2e:ui-playground "${specs[@]}"
+          bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun run test:e2e:ui-playground "${specs[@]}"
 
       - name: Test extension browser boundary
         # On a pull request the UI leg runs only the changed extension specs.
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (matrix.suite == 'ui' && steps.extension-browser-tests.outputs.required == 'true') }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.browser-runtime.outcome == 'success' && (matrix.suite == 'ui' && steps.extension-browser-tests.outputs.required == 'true') }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/test-extension-browser-boundary.json
           EVENT_NAME: ${{ github.event_name }}
@@ -3614,13 +3612,13 @@ jobs:
           LEG: ${{ matrix.suite }}
         run: |
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            bun --filter @stll/extension test:e2e
+            bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/extension test:e2e
             exit 0
           fi
           listed=$(bun scripts/ci-browser-suites.ts specs extension)
           [[ -n "$listed" ]] || { echo "No changed specs in this suite."; exit 0; }
           mapfile -t specs <<< "$listed"
-          bun --filter @stll/extension test:e2e -- "${specs[@]}"
+          bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/extension test:e2e -- "${specs[@]}"
 
       - name: Upload browser test timings
         if: always()
@@ -3987,63 +3985,6 @@ jobs:
       contents: read
       packages: read
       actions: write
-    services:
-      postgres:
-        image: ${{ needs.ci-plan.outputs.postgres }}
-        credentials: ${{ startsWith(needs.ci-plan.outputs.postgres, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        env:
-          POSTGRES_USER: stella_owner
-          POSTGRES_PASSWORD: stella
-          POSTGRES_DB: stella
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U stella_owner -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      valkey:
-        image: ${{ needs.ci-plan.outputs.valkey }}
-        credentials: ${{ startsWith(needs.ci-plan.outputs.valkey, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "valkey-cli ping"
-          --health-interval 2s
-          --health-timeout 2s
-          --health-retries 10
-      # The dev seed's own cluster and object store, on the first shard only
-      # (an empty image starts no container). Migrations create cluster-wide
-      # roles, so a second database beside the suites' cannot be migrated.
-      dev_seed_postgres:
-        image: ${{ matrix.shard == 1 && needs.ci-plan.outputs.dev_seed_required == 'true' && needs.ci-plan.outputs.postgres || '' }}
-        credentials: ${{ startsWith(needs.ci-plan.outputs.postgres, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        env:
-          POSTGRES_USER: stella_owner
-          POSTGRES_PASSWORD: stella
-          POSTGRES_DB: stella
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd "pg_isready -U stella_owner -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      dev_seed_rustfs:
-        image: ${{ matrix.shard == 1 && needs.ci-plan.outputs.dev_seed_required == 'true' && needs.ci-plan.outputs.rustfs || '' }}
-        credentials: ${{ startsWith(needs.ci-plan.outputs.rustfs, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        env:
-          # The credentials apps/api/.env.example and docker-compose.yml share.
-          RUSTFS_ACCESS_KEY: stella-rustfs-dev
-          RUSTFS_SECRET_KEY: stella-rustfs-dev-secret
-        ports:
-          - 9000:9000
-        options: >-
-          --health-cmd "curl -f http://localhost:9000/health"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     steps:
       - *checkout_input_sha
 
@@ -4069,6 +4010,29 @@ jobs:
 
       # Run 38089283216: filtered API/CLI installs took 8–13 seconds,
       # cheaper than restoring the 919 MB shared install store.
+      - name: Log in to the test service registry
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        timeout-minutes: 2
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start pinned test services
+        id: test-services
+        timeout-minutes: 3
+        env:
+          POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
+          VALKEY_IMAGE: ${{ needs.ci-plan.outputs.valkey }}
+          DEV_SEED_POSTGRES_IMAGE: ${{ matrix.shard == 1 && needs.ci-plan.outputs.dev_seed_required == 'true' && needs.ci-plan.outputs.postgres || '' }}
+          DEV_SEED_RUSTFS_IMAGE: ${{ matrix.shard == 1 && needs.ci-plan.outputs.dev_seed_required == 'true' && needs.ci-plan.outputs.rustfs || '' }}
+        run: bash scripts/ci/start-service-containers.sh
+
+      - name: Log out of the test service registry
+        if: always()
+        run: docker logout ghcr.io
+
       - name: Install dependencies
         run: bun scripts/ci-install.ts "$RUNNER_TEMP/bun-install/postgres.log" --frozen-lockfile --ignore-scripts --filter @stll/api --filter @stll/cli
         env:
@@ -4079,11 +4043,11 @@ jobs:
       - &configure_test_postgres_parity
         name: Configure test Postgres parity
         run: |
-          bash scripts/configure-test-postgres.sh "${{ job.services.postgres.id }}" stella_owner
+          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
 
       - name: Configure dev seed Postgres parity
         if: matrix.shard == 1 && needs.ci-plan.outputs.dev_seed_required == 'true'
-        run: bash scripts/configure-test-postgres.sh "${{ job.services.dev_seed_postgres.id }}" stella_owner
+        run: bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.dev_seed_postgres }}" stella_owner
 
       - &upload_failed_bun_install_logs_matrix
         name: Upload failed Bun install logs
@@ -4154,7 +4118,7 @@ jobs:
 
       - name: Run Postgres-gated API suites
         id: postgres-tests
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.postgres_suites_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.postgres_suites_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
         working-directory: apps/api
         env:
           CI_POSTGRES_TEST_SHARD: ${{ matrix.shard }}
@@ -4220,47 +4184,34 @@ jobs:
       contents: read
       packages: read
       actions: write
-    services:
-      redis:
-        image: ${{ needs.ci-plan.outputs.redis }}
-        credentials: ${{ startsWith(needs.ci-plan.outputs.redis, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        ports:
-          - 6380:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 2s
-          --health-timeout 2s
-          --health-retries 10
-
-      postgres:
-        image: ${{ needs.ci-plan.outputs.postgres }}
-        credentials: ${{ startsWith(needs.ci-plan.outputs.postgres, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        env:
-          POSTGRES_USER: stella_owner
-          POSTGRES_PASSWORD: stella
-          POSTGRES_DB: stella
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U stella_owner -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      valkey:
-        image: ${{ needs.ci-plan.outputs.valkey }}
-        credentials: ${{ startsWith(needs.ci-plan.outputs.valkey, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "valkey-cli ping"
-          --health-interval 2s
-          --health-timeout 2s
-          --health-retries 10
-
     steps:
       - *checkout_input_sha
 
       - *setup_bun_package_json
+
+      - name: Log in to the test service registry
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        timeout-minutes: 2
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start pinned test services
+        id: test-services
+        timeout-minutes: 3
+        env:
+          REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis }}
+          POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
+          VALKEY_IMAGE: ${{ needs.ci-plan.outputs.valkey }}
+          REDIS_PORT: "6380"
+          REDIS_HEALTH_INTERVAL: 2s
+        run: bash scripts/ci/start-service-containers.sh
+
+      - name: Log out of the test service registry
+        if: always()
+        run: docker logout ghcr.io
 
       - name: Install dependencies
         uses: $/.github/actions/ci-install
@@ -4280,7 +4231,7 @@ jobs:
         run: bun run src/db/migrate.ts
 
       - name: Login to GHCR for corpus engine
-        if: ${{ !cancelled() && needs.ci-plan.outputs.corpus_suites_required == 'true' && startsWith(needs.ci-plan.outputs.quickwit, 'ghcr.io/') }}
+        if: ${{ !cancelled() && steps.test-services.outcome == 'success' && needs.ci-plan.outputs.corpus_suites_required == 'true' && startsWith(needs.ci-plan.outputs.quickwit, 'ghcr.io/') }}
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -4288,11 +4239,15 @@ jobs:
           password: ${{ github.token }}
 
       - name: Start corpus engine
-        if: ${{ !cancelled() && needs.ci-plan.outputs.corpus_suites_required == 'true' }}
+        if: ${{ !cancelled() && steps.test-services.outcome == 'success' && needs.ci-plan.outputs.corpus_suites_required == 'true' }}
+        timeout-minutes: 3
+        env:
+          QUICKWIT_IMAGE: ${{ needs.ci-plan.outputs.quickwit }}
         run: |
-          docker run -d --name corpus-engine \
+          bun scripts/ci-service-images.ts --pull-images "$QUICKWIT_IMAGE"
+          docker run --pull=never -d --name corpus-engine \
             -p 127.0.0.1:7290:7280 -p 127.0.0.1:7291:7280 \
-            ${{ needs.ci-plan.outputs.quickwit }} run
+            "$QUICKWIT_IMAGE" run
           curl --fail --silent --show-error --retry 30 --retry-connrefused \
             --retry-all-errors --retry-delay 1 --retry-max-time 60 --max-time 2 \
             http://127.0.0.1:7290/health/readyz
@@ -4303,7 +4258,7 @@ jobs:
 
       - name: Select statute recall base from the target branch
         timeout-minutes: 5
-        if: ${{ !cancelled() && needs.ci-plan.outputs.corpus_suites_required == 'true' }}
+        if: ${{ !cancelled() && steps.test-services.outcome == 'success' && needs.ci-plan.outputs.corpus_suites_required == 'true' }}
         env:
           TARGET_BASE_SHA: ${{ needs.ci-plan.outputs.target_base_sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
@@ -4319,7 +4274,7 @@ jobs:
           echo "STATUTE_RECALL_BASE_REF=$base" >> "$GITHUB_ENV"
 
       - name: Run corpus engine suites
-        if: ${{ !cancelled() && needs.ci-plan.outputs.corpus_suites_required == 'true' }}
+        if: ${{ !cancelled() && steps.test-services.outcome == 'success' && needs.ci-plan.outputs.corpus_suites_required == 'true' }}
         working-directory: apps/api
         env:
           DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
@@ -4340,16 +4295,16 @@ jobs:
       - *configure_flaky_quarantine
 
       - name: Run Valkey-gated API suites
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.valkey_suites_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.valkey_suites_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
         working-directory: apps/api
         env:
           REDIS_URL: redis://127.0.0.1:6379
         run: bun run test:valkey
 
       - name: Run cross-replica collaboration suite
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}
         env:
-          STELLA_COLLAB_TEST_REDIS_CONTAINER_ID: ${{ job.services.redis.id }}
+          STELLA_COLLAB_TEST_REDIS_CONTAINER_ID: ${{ steps.test-services.outputs.redis }}
           STELLA_COLLAB_TEST_REDIS_URL: redis://127.0.0.1:6380
         run: bun --filter @stll/collab test src/server.test.ts
 
@@ -4434,32 +4389,6 @@ jobs:
       DB_LOAD_GATE_EBS_SIGNAL: disabled
       DB_LOAD_GATE_BUSY_WINDOWS: "[]"
 
-    services:
-      postgres:
-        image: ${{ needs.ci-plan.outputs.postgres || 'docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328' }}
-        credentials: ${{ startsWith(needs.ci-plan.outputs.postgres, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        env:
-          POSTGRES_USER: stella_owner
-          POSTGRES_PASSWORD: stella
-          POSTGRES_DB: stella
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U stella_owner -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      redis:
-        image: ${{ needs.ci-plan.outputs.redis || 'docker.io/library/redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53' }}
-        credentials: ${{ startsWith(needs.ci-plan.outputs.redis, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -4471,6 +4400,27 @@ jobs:
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: Log in to the test service registry
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        timeout-minutes: 2
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start pinned test services
+        id: test-services
+        timeout-minutes: 3
+        env:
+          POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres || 'docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328' }}
+          REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis || 'docker.io/library/redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53' }}
+        run: bash scripts/ci/start-service-containers.sh
+
+      - name: Log out of the test service registry
+        if: always()
+        run: docker logout ghcr.io
+
       - name: Install dependencies
         timeout-minutes: 2
         run: bash scripts/retry.sh bun ci --ignore-scripts
@@ -4481,8 +4431,8 @@ jobs:
 
       - name: Test Postgres owner replacement and helper replay
         run: |
-          bash scripts/configure-test-postgres.integration.sh "${{ job.services.postgres.id }}" stella_owner
-          bash scripts/configure-test-postgres.sh "${{ job.services.postgres.id }}" stella_owner
+          bash scripts/configure-test-postgres.integration.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
+          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
 
       - name: Apply all migrations to fresh Postgres
         working-directory: apps/api
@@ -4596,32 +4546,6 @@ jobs:
       contents: read
       packages: read # pull the promoted release's API image
       actions: write
-    services:
-      postgres:
-        image: ${{ needs.ci-plan.outputs.postgres }}
-        credentials: ${{ startsWith(needs.ci-plan.outputs.postgres, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        env:
-          POSTGRES_USER: stella_owner
-          POSTGRES_PASSWORD: stella
-          POSTGRES_DB: stella
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U stella_owner -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      redis:
-        image: ${{ needs.ci-plan.outputs.redis }}
-        credentials: ${{ startsWith(needs.ci-plan.outputs.redis, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -4646,8 +4570,6 @@ jobs:
           # the real npm token to dependency lifecycle scripts.
           NPM_TOKEN: ""
 
-      - *configure_test_postgres_parity
-
       # The base image is pulled here, in workflow-owned steps, and the
       # registry credential is discarded before any checked-out script runs:
       # a pull request must not inherit a token that reads private packages.
@@ -4668,11 +4590,14 @@ jobs:
             scripts/retry.sh
             scripts/ci-service-images.ts
             scripts/ci-service-images.json
+            scripts/ci/start-service-containers.sh
+            scripts/ci/test-services.yml
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts
           sparse-checkout-cone-mode: false
 
       - name: Login to GitHub Container Registry
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -4686,9 +4611,24 @@ jobs:
         run: |
           bash .workflow-tooling/scripts/retry.sh docker pull --quiet "$BASE_IMAGE"
 
+      - name: Start pinned test services
+        id: test-services
+        timeout-minutes: 3
+        env:
+          POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
+          REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis }}
+        run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
+
+      - name: Pull the OCR models for the candidate build
+        timeout-minutes: 2
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        run: bun .workflow-tooling/scripts/ci-service-images.ts --pull-stage-images apps/api/Dockerfile
+
       - name: Drop the registry credential
         if: always()
         run: docker logout ghcr.io
+
+      - *configure_test_postgres_parity
 
       # The script owns the budgets: base and seed, then the upgrade and its
       # fixed-point rerun, each bounded by REHEARSAL_MIGRATE_BUDGET_SECONDS.
@@ -5993,7 +5933,14 @@ jobs:
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           submodules: true
 
-      - *ci_image_mirror_login
+      - name: Log in to the CI image mirror
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        timeout-minutes: 2
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - *setup_bun_cached
 
       - name: Checkout workflow tooling
@@ -6040,17 +5987,13 @@ jobs:
       - name: Pull API smoke service images
         timeout-minutes: 2
         env:
-          POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
-          REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis }}
+          CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
         run: bash scripts/ci/pull-api-smoke-images.sh
 
       - *logout_ghcr
 
       - name: Rehearse migrations and boot packaged entrypoints
         timeout-minutes: 2
-        env:
-          POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
-          REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis }}
         run: |
           set -euo pipefail
           bash scripts/smoke-api-image.sh stella-api-release:ci 2>&1 | tee "$RUNNER_TEMP/api-image-smoke.log"

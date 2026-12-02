@@ -71,9 +71,10 @@ test("the rehearsal step and job timeouts derive from the script's own budget", 
 
 test("real readiness retains service, image and credential ownership", () => {
   expect(script).toContain('--compose "$repo_root/docker-compose.yml"');
-  expect(script).toContain("pull rustfs gotenberg rustfs-setup");
+  expect(script).toContain("--pull-compose");
+  expect(script).toContain("-- rustfs gotenberg rustfs-setup");
   expect(script).toContain("--wait-timeout 60 rustfs gotenberg");
-  expect(script).toContain("run --rm --no-deps rustfs-setup");
+  expect(script).toContain("run --pull never --rm --no-deps rustfs-setup");
   expect(script).toContain("services.rustfs.environment.RUSTFS_ACCESS_KEY");
   expect(script).toContain("services.rustfs.environment.RUSTFS_SECRET_KEY");
   expect(script).toContain("S3_CREDENTIALS_PROVIDER=env");

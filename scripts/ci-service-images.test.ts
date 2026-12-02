@@ -21,6 +21,7 @@ import {
 import {
   BRANCH_PIN_LIMITS,
   branchPins,
+  classifyPullFailure,
   collectImageReferences,
   compareCiMirrorReferences,
   compareMirrorImages,
@@ -32,6 +33,7 @@ import {
   lookupLine,
   MIRROR_LOOKUP_DEADLINE_MS,
   mirrorImageReference,
+  pullPinnedImage,
   redactDiagnostic,
   repositoryIdentity,
   resolveImageReference,
@@ -1801,3 +1803,242 @@ describe("lookups at run time", () => {
     ).toHaveLength(3);
   });
 });
+
+describe("pinned image pull policy", () => {
+  const ambiguous =
+    "Error response from daemon: failed to resolve reference: not found";
+  const missing = "Error response from daemon: manifest unknown";
+  const unavailable =
+    "unexpected status from HEAD request: 503 Service Unavailable";
+
+  test("retries an ambiguous not-found and a registry outage within the smoke budget", async () => {
+    const attempts: number[] = [];
+    const waits: number[] = [];
+    const errors = [ambiguous, unavailable];
+    const result = await pullPinnedImage(
+      async (timeout) => {
+        attempts.push(timeout);
+        const failure = errors.shift();
+        return failure === undefined
+          ? { kind: "pulled" }
+          : classifyPullFailure(failure);
+      },
+      async (delay) => {
+        waits.push(delay);
+      },
+    );
+    expect(result).toEqual({ kind: "pulled" });
+    expect(attempts).toEqual([30_000, 30_000, 30_000]);
+    expect(waits).toEqual([2000, 5000]);
+    expect(
+      [...attempts, ...waits].reduce((total, ms) => total + ms, 0),
+    ).toBeLessThan(110_000);
+  });
+
+  test.each([
+    [[missing, missing, missing], { kind: "digest-missing" }],
+    [[unavailable, missing, missing], { kind: "digest-missing" }],
+    [
+      [missing, unavailable, missing],
+      { kind: "registry-unavailable", lastFailure: "manifest-unknown" },
+    ],
+    [
+      [ambiguous, ambiguous, ambiguous],
+      { kind: "registry-unavailable", lastFailure: "not-found" },
+    ],
+    [
+      [unavailable, unavailable, unavailable],
+      { kind: "registry-unavailable", lastFailure: "unavailable" },
+    ],
+    [
+      Array.from({ length: 3 }, () => "403 Forbidden: denied"),
+      { kind: "registry-authentication" },
+    ],
+  ])("types failures after retries (%j)", async (errors, expected) => {
+    const pending = [...errors];
+    const result = await pullPinnedImage(
+      async () => {
+        const error = pending.shift();
+        expect(error).toBeDefined();
+        return classifyPullFailure(error ?? "");
+      },
+      async () => {},
+    );
+    expect(pending).toEqual([]);
+    expect(result).toEqual(expected);
+  });
+
+  test("classifies an explicit rate limit and gives 503 precedence over a stale manifest message", () => {
+    expect(
+      classifyPullFailure(
+        "toomanyrequests: You have reached your pull rate limit",
+      ),
+    ).toEqual({ kind: "rate-limited" });
+    expect(
+      classifyPullFailure("503 Service Unavailable: manifest unknown"),
+    ).toEqual({ kind: "unavailable" });
+  });
+});
+
+test("the private OCR pin is pulled once and passed to BuildKit as local files", async () => {
+  const root = fixture({
+    "apps/api/Dockerfile": "FROM scratch AS ocr-models",
+    "bin/docker": `#!/bin/bash
+case "$1" in
+  image) exit 1 ;;
+  pull) printf '%s\\n' "$3" > "$RUNNER_TEMP/pulled-image" ;;
+  create)
+    test "$2" = "--pull=never" || exit 2
+    test "$3" = "$(cat "$RUNNER_TEMP/pulled-image")" || exit 2
+    echo "${"a".repeat(64)}"
+    ;;
+  cp) echo model > "$3/model.onnx"; touch "$3/.dockerenv" ;;
+  rm) touch "$RUNNER_TEMP/container-removed" ;;
+  buildx)
+    test "$2" = build || exit 2
+    test "$4" = "--build-context" || exit 2
+    context=${"$"}{5#ocr-models=}
+    test "$(cat "$context/model.onnx")" = model || exit 2
+    test ! -e "$context/.dockerenv" || exit 2
+    printf '%s\\n' "$context" > "$RUNNER_TEMP/build-context"
+    ;;
+  *) exit 2 ;;
+esac
+`,
+  });
+  chmodSync(path.join(root, "bin/docker"), 0o755);
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      path.join(import.meta.dir, "ci-service-images.ts"),
+      "--build",
+      "apps/api/Dockerfile",
+      "--",
+      ".",
+    ],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+        RUNNER_TEMP: root,
+        CI_IMAGE_MIRROR_ENABLED: "true",
+      },
+    },
+  );
+  expect(await child.exited).toBe(0);
+  expect(readFileSync(path.join(root, "pulled-image"), "utf-8").trim()).toMatch(
+    /^ghcr\.io\/stella\/ocr-models@sha256:[a-f0-9]{64}$/u,
+  );
+  const directory = readFileSync(
+    path.join(root, "build-context"),
+    "utf-8",
+  ).trim();
+  expect(directory).toStartWith(path.join(root, "stella-ocr-models-"));
+  expect(existsSync(directory)).toBe(false);
+  expect(existsSync(path.join(root, "container-removed"))).toBe(true);
+});
+
+// timeout: the CLI test exercises the production retry backoff before reporting a missing digest.
+test.each(["healthy", "unhealthy", "missing-digest"])(
+  "provisions pre-pulled Compose services and publishes IDs only after readiness (%s)",
+  async (state) => {
+    const postgres = mirrorImages.find(
+      ({ name }) => name === "postgres",
+    )?.source;
+    const redis = mirrorImages.find(({ name }) => name === "redis")?.source;
+    expect(postgres).toBeDefined();
+    expect(redis).toBeDefined();
+    const root = fixture({
+      "bin/docker": `#!/bin/bash
+set -euo pipefail
+case "$1" in
+  image) exit 1 ;;
+  pull)
+    printf 'pull %s\\n' "$3" >> "$SERVICE_FIXTURE/events"
+    if [[ "$SERVICE_STATE" == missing-digest && "$3" == "$REDIS_IMAGE" ]]; then
+      echo 'Error response from daemon: manifest unknown' >&2
+      exit 1
+    fi
+    ;;
+  compose)
+    [[ "$2" == -f && "$3" == */scripts/ci/test-services.yml ]]
+    shift 3
+    case "$1" in
+      config)
+        [[ "$*" == "config --format json postgres postgres-clean redis" ]]
+        printf '%s\\n' '{"services":{"postgres":{"image":"${postgres}"},"postgres-clean":{"image":"${postgres}"},"redis":{"image":"${redis}"}}}'
+        ;;
+      up)
+        [[ "$*" == "up --pull never --wait --wait-timeout 60 postgres postgres-clean redis" ]]
+        printf 'start\\n' >> "$SERVICE_FIXTURE/events"
+        [[ "$SERVICE_STATE" == healthy ]]
+        ;;
+      ps)
+        [[ "$2 $3" == "--quiet --no-trunc" ]]
+        case "$4" in
+          postgres) echo "${"a".repeat(64)}" ;;
+          postgres-clean) echo "${"b".repeat(64)}" ;;
+          redis) echo "${"c".repeat(64)}" ;;
+          *) exit 2 ;;
+        esac
+        ;;
+      *) exit 2 ;;
+    esac
+    ;;
+  *) exit 2 ;;
+esac
+`,
+      events: "",
+      output: "",
+    });
+    chmodSync(path.join(root, "bin/docker"), 0o755);
+    const child = Bun.spawn(
+      ["bash", path.join(import.meta.dir, "ci/start-service-containers.sh")],
+      {
+        cwd: root,
+        env: {
+          PATH: `${path.join(root, "bin")}:${path.dirname(process.execPath)}:${process.env["PATH"] ?? ""}`,
+          SERVICE_FIXTURE: root,
+          SERVICE_STATE: state,
+          POSTGRES_IMAGE: postgres,
+          POSTGRES_CLEAN_IMAGE: postgres,
+          REDIS_IMAGE: redis,
+          GITHUB_OUTPUT: path.join(root, "output"),
+        },
+        stderr: "pipe",
+      },
+    );
+    const [exit, diagnostic] = await Promise.all([
+      child.exited,
+      new Response(child.stderr).text(),
+    ]);
+    const events = readFileSync(path.join(root, "events"), "utf-8")
+      .trim()
+      .split("\n");
+    const output = readFileSync(path.join(root, "output"), "utf-8");
+    expect(events.filter((event) => event === `pull ${postgres}`)).toHaveLength(
+      1,
+    );
+    expect(events.filter((event) => event === `pull ${redis}`)).toHaveLength(
+      state === "missing-digest" ? 3 : 1,
+    );
+    if (state === "missing-digest") {
+      expect(exit).toBe(1);
+      expect(diagnostic).toContain("title=digest-missing");
+      expect(events).not.toContain("start");
+      expect(output).toBe("");
+    } else if (state === "unhealthy") {
+      expect(exit).toBe(1);
+      expect(events.at(-1)).toBe("start");
+      expect(output).toBe("");
+    } else {
+      expect(exit, diagnostic).toBe(0);
+      expect(events.at(-1)).toBe("start");
+      expect(output).toBe(
+        `postgres=${"a".repeat(64)}\npostgres-clean=${"b".repeat(64)}\nredis=${"c".repeat(64)}\n`,
+      );
+    }
+  },
+  20_000,
+);

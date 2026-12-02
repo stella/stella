@@ -68,7 +68,7 @@ runs:
       # the foreground so we still block on its success. `compose run`
       # propagates the one-shot command's exit code without stopping the
       # already-running RustFS dependency. The whole bring-up is retried:
-      # image pulls and `--wait` health checks occasionally fail transiently
+      # `--wait` health checks occasionally fail transiently
       # on CI runners. Tear the stack down between attempts so a half-started
       # stack does not poison the retry.
       shell: bash
@@ -85,21 +85,19 @@ runs:
         # into argv words so an empty input adds no arguments at all.
         read -ra extra_services <<< "$EXTRA_SERVICES"
 
+        if ! bun scripts/ci-service-images.ts --pull-compose --profile dev -- postgres rustfs valkey rustfs-setup "${extra_services[@]}" 2>&1 | tee "$stack_log"; then
+          if grep -Fq 'last pull: rate-limited' "$stack_log"; then
+            echo "::error title=e2e-stack-rate-limited::kind=infra class=e2e-stack-rate-limited Docker Hub rate-limited E2E infrastructure pulls; browser tests did not run"
+          fi
+          exit 1
+        fi
         for attempt in 1 2 3; do
           : > "$stack_log"
-          if docker compose --profile dev up -d --wait postgres rustfs valkey "${extra_services[@]}" 2>&1 \
+          if docker compose --profile dev up --pull never -d --wait postgres rustfs valkey "${extra_services[@]}" 2>&1 \
             | tee "$stack_log" \
-            && docker compose --profile dev run --rm --no-deps rustfs-setup 2>&1 \
+            && docker compose --profile dev run --pull never --rm --no-deps rustfs-setup 2>&1 \
               | tee -a "$stack_log"; then
             exit 0
-          fi
-
-          if grep -Eqi 'toomanyrequests:.*pull rate limit' "$stack_log"; then
-            # Browser tests cannot run without the stack, so the job fails with
-            # a typed infrastructure reason instead of passing without them.
-            echo "::error title=e2e-stack-rate-limited::kind=infra class=e2e-stack-rate-limited Docker Hub rate-limited E2E infrastructure pulls; browser tests did not run"
-            docker compose --profile dev down --volumes --remove-orphans || true
-            exit 1
           fi
 
           echo "::warning::docker stack start failed (attempt ${attempt}/3); tearing down and retrying"

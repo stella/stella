@@ -71,9 +71,9 @@ jobs:
       - name: Start the converter
         timeout-minutes: 5
         run: |
-          image=$(jq -r '.[] | select(.name == "gotenberg") | .source' scripts/ci-service-images.json)
-          test -n "$image"
-          docker run --detach --name converter --publish 127.0.0.1:3000:3000 "$image"
+          assignment="$(bun scripts/ci-service-images.ts --pull-inventory gotenberg)"
+          image=${assignment#GOTENBERG_IMAGE=}
+          docker run --pull=never --detach --name converter --publish 127.0.0.1:3000:3000 "$image"
           for _ in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:3000/health >/dev/null; then
               exit 0

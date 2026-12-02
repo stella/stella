@@ -39,20 +39,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-    services:
-      postgres:
-        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-        env:
-          POSTGRES_USER: stella_owner
-          POSTGRES_PASSWORD: stella
-          POSTGRES_DB: stella
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U stella_owner -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - name: Checkout tested revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,6 +52,13 @@ jobs:
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: Start pinned test services
+        id: test-services
+        timeout-minutes: 3
+        env:
+          POSTGRES_IMAGE: docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        run: bash scripts/ci/start-service-containers.sh
+
       - name: Install dependencies
         timeout-minutes: 2
         run: bash scripts/retry.sh bun ci --ignore-scripts
@@ -74,7 +67,7 @@ jobs:
 
       - name: Configure test Postgres parity
         run: |
-          bash scripts/configure-test-postgres.sh "${{ job.services.postgres.id }}" stella_owner
+          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
 
       - name: Apply database migrations
         run: bun --filter @stll/api db:migrate
