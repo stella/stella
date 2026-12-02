@@ -91,24 +91,30 @@
 // reaches. Regenerate with `bun scripts/test-timing-ledger.ts --write`.
 
 import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import { parseSync } from "oxc-parser";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import ledger from "../scripts/test-timing-ledger.json" with { type: "json" };
 import { createBudgetLedger } from "./budget-ledger.ts";
 import {
   type AstNode,
   filenameForContext,
+  getPropertyName,
   isAstNode,
   isIdentifier,
   isIdentifierReference,
+  isMemberAccess,
   memberPropertyName,
   patternKeyFor,
   resolveImportedExpressionForEnforcement,
   resolveVariable,
   type ScopeContext,
   stableInitializer,
+  staticStringValue,
   unwrapExpression,
 } from "./utils.ts";
 
+const CI_FIXTURE_DELAY_RULE = "no-ci-fixture-delay";
 const REAL_TIME_WAIT_RULE = "no-real-time-wait";
 const POLLING_LOOP_RULE = "no-polling-loop";
 const TIMEOUT_RULE = "no-unreasoned-timeout";
@@ -246,7 +252,7 @@ const isFunctionNode = (node: unknown): node is AstNode =>
 
 // Every node under `root` that runs when `root` runs: nested functions are
 // skipped, since their bodies run on their own schedule.
-const ownNodes = (root: unknown): AstNode[] => {
+const ownNodes = (root: unknown, includeFunctions = false): AstNode[] => {
   const out: AstNode[] = [];
   const pending: unknown[] = [root];
   while (pending.length > 0) {
@@ -259,7 +265,11 @@ const ownNodes = (root: unknown): AstNode[] => {
       continue;
     }
     out.push(current);
-    if (current !== root && FUNCTION_TYPES.has(current.type)) {
+    if (
+      !includeFunctions &&
+      current !== root &&
+      FUNCTION_TYPES.has(current.type)
+    ) {
       continue;
     }
     for (const [key, value] of Object.entries(current)) {
@@ -1254,9 +1264,393 @@ const isFileExistenceWait = (context: ScopeContext, call: AstNode): boolean => {
   return false;
 };
 
+const CI_FILE = /(?:^|\/)scripts\/ci-[^/]+\.test\.ts$/u;
+
+const DIRECT_TIMER_NAMES = ["setTimeout", "setInterval"];
+const TIMER_MODULE_NAMES = [
+  "node:timers",
+  "timers",
+  "node:timers/promises",
+  "timers/promises",
+];
+
+const directTimer = (context: ScopeContext, callee: unknown) => {
+  const name = DIRECT_TIMER_NAMES.find((timer) =>
+    isGlobalFunction(context, callee, timer),
+  );
+  if (name !== undefined) {
+    return name;
+  }
+  const owner = resolveImportedExpressionForEnforcement(context, callee);
+  return owner !== null &&
+    TIMER_MODULE_NAMES.includes(owner.source) &&
+    DIRECT_TIMER_NAMES.includes(owner.imported)
+    ? owner.imported
+    : undefined;
+};
+
+const isTimerModule = (node: unknown) =>
+  TIMER_MODULE_NAMES.includes(staticStringValue(node) ?? "");
+
+const isTimerRequire = (node: unknown) =>
+  isAstNode(node) &&
+  node.type === "CallExpression" &&
+  isIdentifier(node.callee, "require") &&
+  Array.isArray(node.arguments) &&
+  isTimerModule(node.arguments.at(0));
+
+const embeddedJavaScriptWait = (source: string): string | undefined => {
+  const { program, errors } = parseSync("worker.js", source, { range: true });
+  if (errors.length > 0) {
+    return undefined;
+  }
+  const nodes = ownNodes(program, true);
+  const aliases = new Set(DIRECT_TIMER_NAMES);
+  const namespaces = new Set(["globalThis"]);
+  const addBinding = (bindings: Set<string>, binding: unknown) => {
+    if (isIdentifier(binding)) {
+      bindings.add(binding.name);
+    }
+  };
+  for (const node of nodes) {
+    if (
+      node.type === "ImportDeclaration" &&
+      isTimerModule(node.source) &&
+      Array.isArray(node.specifiers)
+    ) {
+      for (const specifier of node.specifiers.filter(isAstNode)) {
+        if (specifier.type === "ImportSpecifier") {
+          if (aliases.has(getPropertyName(specifier.imported) ?? "")) {
+            addBinding(aliases, specifier.local);
+          }
+        } else {
+          addBinding(namespaces, specifier.local);
+        }
+      }
+    }
+    if (node.type === "VariableDeclarator" && isTimerRequire(node.init)) {
+      addBinding(namespaces, node.id);
+      if (isAstNode(node.id) && Array.isArray(node.id.properties)) {
+        for (const property of node.id.properties.filter(isAstNode)) {
+          if (
+            DIRECT_TIMER_NAMES.includes(getPropertyName(property.key) ?? "")
+          ) {
+            addBinding(aliases, property.value);
+          }
+        }
+      }
+    }
+  }
+  for (const node of nodes) {
+    if (node.type !== "CallExpression") {
+      continue;
+    }
+    const name = getPropertyName(node.callee);
+    if (name !== null && aliases.has(name)) {
+      return name;
+    }
+    if (
+      isMemberAccess(node.callee, "Bun", "sleep") ||
+      isMemberAccess(node.callee, "Bun", "sleepSync")
+    ) {
+      return "Bun.sleep";
+    }
+    if (isAstNode(node.callee) && node.callee.type === "MemberExpression") {
+      const property = memberPropertyName(node.callee);
+      const object = node.callee.object;
+      if (
+        property !== null &&
+        DIRECT_TIMER_NAMES.includes(property) &&
+        (isTimerRequire(object) ||
+          (isIdentifier(object) && namespaces.has(object.name)))
+      ) {
+        return property;
+      }
+    }
+  }
+  return undefined;
+};
+
+// Scan shell words in command position. Quoted arguments and comments are
+// consumed as a unit so e.g. printf 'sleep 1' is ordinary output.
+const embeddedShellWait = (source: string): string | undefined => {
+  const tokens =
+    /#[^\n]*|'[^']*'|"(?:\\.|[^"\\])*"|\r?\n|[;&|()]|[^\s'";&|()]+/gu;
+  let command = true;
+  for (const [word] of source.matchAll(tokens)) {
+    if (word.startsWith("#")) {
+      continue;
+    }
+    if (/^[\s;&|()]$/u.test(word) || word === "\r\n") {
+      command = true;
+      continue;
+    }
+    if (
+      command &&
+      !/^(?:if|then|elif|else|while|until|do|!|exec|command|\w+=.*)$/u.test(
+        word,
+      )
+    ) {
+      if (/^(?:.*\/)?sleep$/u.test(word.replace(/^['"]|['"]$/gu, ""))) {
+        return "shell sleep";
+      }
+      command = false;
+    }
+  }
+  return undefined;
+};
+
+const propertyValue = (node: unknown, key: string): unknown => {
+  if (
+    !isAstNode(node) ||
+    node.type !== "ObjectExpression" ||
+    !Array.isArray(node.properties)
+  ) {
+    return undefined;
+  }
+  return node.properties.find(
+    (property): property is AstNode =>
+      isAstNode(property) &&
+      property.type === "Property" &&
+      getPropertyName(property.key) === key,
+  )?.value;
+};
+
+const arrayElements = (node: unknown): readonly unknown[] | undefined =>
+  isAstNode(node) &&
+  node.type === "ArrayExpression" &&
+  Array.isArray(node.elements)
+    ? node.elements
+    : undefined;
+
+const initializedFixtureValue = (context: ScopeContext, value: unknown) => {
+  const node = unwrapExpression(value);
+  if (!isIdentifierReference(node)) {
+    return node;
+  }
+  const variable = resolveVariable(context, node);
+  return variable === null
+    ? node
+    : unwrapExpression(stableInitializer(variable));
+};
+
+type FixtureSource = { type: "shell" | "javascript"; value: unknown };
+
+const fixtureText = (node: unknown): string | null => {
+  const literal = staticStringValue(node);
+  if (
+    literal !== null ||
+    !isAstNode(node) ||
+    node.type !== "TemplateLiteral" ||
+    !Array.isArray(node.quasis)
+  ) {
+    return literal;
+  }
+  // Inspect the literal parts while leaving runtime substitutions opaque.
+  return node.quasis
+    .map((quasi) => {
+      const value = isAstNode(quasi) ? quasi.value : undefined;
+      return typeof value === "object" &&
+        value !== null &&
+        "cooked" in value &&
+        typeof value.cooked === "string"
+        ? value.cooked
+        : "";
+    })
+    .join("__fixtureValue");
+};
+
+const argvFixture = (argv: readonly unknown[]): FixtureSource | undefined => {
+  const executable = argv.at(0);
+  const name = staticStringValue(executable)?.split("/").at(-1);
+  if (name === "sleep") {
+    return { type: "shell", value: executable };
+  }
+  const type =
+    name === "sh" || name === "bash" || name === "zsh"
+      ? "shell"
+      : name === "node" ||
+          name === "bun" ||
+          isMemberAccess(executable, "process", "execPath")
+        ? "javascript"
+        : undefined;
+  if (type === undefined) {
+    return undefined;
+  }
+  const flag = argv.findIndex((value) => {
+    const option = staticStringValue(value);
+    return type === "javascript"
+      ? option === "-e" || option === "--eval"
+      : option !== null && /^-[A-Za-z]*c[A-Za-z]*$/u.test(option);
+  });
+  return flag === -1 ? undefined : { type, value: argv.at(flag + 1) };
+};
+
+const inlineFixture = (
+  context: ScopeContext,
+  call: ESTree.CallExpression,
+): FixtureSource | undefined => {
+  const callee = unwrapExpression(call.callee);
+  const first = initializedFixtureValue(context, call.arguments.at(0));
+  switch (getPropertyName(callee) ?? "") {
+    case "launchIn":
+      return { type: "shell", value: first };
+    case "runFixture":
+      return { type: "javascript", value: first };
+    case "runLoggedInstall":
+      return argvFixture(
+        arrayElements(
+          initializedFixtureValue(context, propertyValue(first, "command")),
+        ) ?? [],
+      );
+    case "writeFileSync": {
+      const file =
+        isAstNode(first) &&
+        first.type === "CallExpression" &&
+        Array.isArray(first.arguments)
+          ? staticStringValue(first.arguments.at(-1))
+          : staticStringValue(first);
+      if (file !== null && /\.(?:[cm]?js|sh)$/u.test(file)) {
+        return {
+          type: file.endsWith(".sh") ? "shell" : "javascript",
+          value: call.arguments.at(1),
+        };
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  const imported = resolveImportedExpressionForEnforcement(context, callee);
+  const childProcess =
+    imported?.source === "node:child_process" ||
+    imported?.source === "child_process";
+  if (
+    childProcess &&
+    (imported.imported === "exec" || imported.imported === "execSync")
+  ) {
+    return { type: "shell", value: first };
+  }
+  if (
+    isMemberAccess(callee, "Bun", "spawn") ||
+    isMemberAccess(callee, "Bun", "spawnSync") ||
+    (childProcess &&
+      (imported.imported === "spawn" ||
+        imported.imported === "spawnSync" ||
+        imported.imported === "execFile" ||
+        imported.imported === "execFileSync"))
+  ) {
+    const argumentsValue = initializedFixtureValue(
+      context,
+      call.arguments.at(1),
+    );
+    const argv = arrayElements(first) ??
+      arrayElements(
+        initializedFixtureValue(context, propertyValue(first, "cmd")),
+      ) ?? [first, ...(arrayElements(argumentsValue) ?? [])];
+    return argvFixture(argv);
+  }
+  return undefined;
+};
+
 export default eslintCompatPlugin({
   meta: { name: "test-timing" },
   rules: {
+    [CI_FIXTURE_DELAY_RULE]: {
+      meta: {
+        type: "problem",
+        schema: [],
+        messages: {
+          delay:
+            "`{{pattern}}` makes this CI test depend on real time. Drive an injected clock or await subprocess readiness or completion. Explain real-time behavior under test with `// real-time: <reason>`.",
+        },
+      },
+      createOnce(context) {
+        let filename = "";
+        let fakeTimers = false;
+        let sites: {
+          node: ESTree.Node;
+          pattern: string;
+          embedded: boolean;
+          fixtureSource?: unknown;
+        }[] = [];
+        return {
+          before() {
+            filename = filenameForContext(context);
+            sites = [];
+            fakeTimers = false;
+          },
+          CallExpression(node) {
+            if (!CI_FILE.test(filename)) {
+              return;
+            }
+            fakeTimers ||= installsFakeTimers(context, node);
+            const timer = directTimer(context, node.callee);
+            if (timer !== undefined) {
+              sites.push({ node, pattern: timer, embedded: false });
+            }
+            const fixture = inlineFixture(context, node);
+            const fixtureSource = initializedFixtureValue(
+              context,
+              fixture?.value,
+            );
+            const source = fixtureText(fixtureSource);
+            const wait =
+              source === null
+                ? undefined
+                : fixture?.type === "shell"
+                  ? embeddedShellWait(source)
+                  : embeddedJavaScriptWait(source);
+            if (wait !== undefined) {
+              sites.push({
+                node,
+                pattern: wait,
+                embedded: true,
+                fixtureSource,
+              });
+            }
+          },
+          "Program:exit"() {
+            if (sites.length === 0) {
+              return;
+            }
+            const comments = context.sourceCode
+              .getAllComments()
+              .filter(isSourceComment);
+            const changed = (line: number) =>
+              guardEnforcesLine({
+                guard: CI_FIXTURE_DELAY_RULE,
+                file: filename,
+                line,
+              });
+            for (const { node, pattern, embedded, fixtureSource } of sites) {
+              const range = isAstNode(fixtureSource)
+                ? fixtureSource.range
+                : node.range;
+              const start = context.sourceCode.getLocFromIndex(range[0]).line;
+              const end = context.sourceCode.getLocFromIndex(range[1]).line;
+              if (
+                (!embedded && fakeTimers) ||
+                hasTaggedCommentInAncestors({
+                  comments,
+                  node,
+                  pattern: REAL_TIME_REASON,
+                  text: context.sourceCode.text,
+                }) ||
+                (!changed(node.loc.start.line) &&
+                  !Array.from(
+                    { length: end - start + 1 },
+                    (_, index) => start + index,
+                  ).some(changed))
+              ) {
+                continue;
+              }
+              context.report({ node, messageId: "delay", data: { pattern } });
+            }
+          },
+        };
+      },
+    },
     [REAL_TIME_WAIT_RULE]: {
       meta: {
         type: "problem",

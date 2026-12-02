@@ -2990,6 +2990,12 @@ const config = defineConfig({
       },
     },
     {
+      files: ["scripts/ci-*.test.ts"],
+      rules: {
+        "test-timing/no-ci-fixture-delay": "error",
+      },
+    },
+    {
       // A raised timeout or retry needs its reason. The custom lint rule
       // tests take theirs from scripts/check-oxlint-test-timeouts.ts.
       files: ["**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs}"],

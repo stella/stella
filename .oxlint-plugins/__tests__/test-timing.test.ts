@@ -652,3 +652,90 @@ describe("no-literal-wait-timeout", () => {
     ).toEqual([9, 11]);
   });
 });
+
+describe("no-ci-fixture-delay", () => {
+  const lintFixture = async (
+    source: string,
+    sourcePath = "scripts/ci-worker.test.ts",
+  ) =>
+    lintSingleRule("no-ci-fixture-delay", source, {
+      plugin: PLUGIN,
+      sourcePath,
+    });
+
+  test("finds direct timers and subprocess fixture delays", async () => {
+    expect(
+      await lintFixture(
+        [
+          "setTimeout(() => sendReady(), 15);",
+          "globalThis.setInterval(() => sendOutput(), 30);",
+          'Bun.spawn(["sleep", "0.1"]);',
+          'Bun.spawn(["bash", "-lc", "echo ready; sleep 1"]);',
+          'const argv = [process.execPath, "-e", "setTimeout(sendReady, 100)"];',
+          "Bun.spawn({cmd: argv});",
+          'launchIn("while true; do sleep 0.1; done");',
+          'runFixture("setInterval(sendOutput, 100)");',
+          'writeFileSync(path.join(directory, "worker.cjs"), "Bun.sleep(1)");',
+          'import { exec as execute, execFile } from "node:child_process";',
+          'execute("sleep 1");',
+          'execFile("node", ["-e", "setTimeout(sendReady, 100)"]);',
+          'const worker = "setTimeout(sendReady, 100)";',
+          'Bun.spawn(["bun", "--eval", worker]);',
+          `writeFileSync(path.join(directory, "worker.cjs"), \`setTimeout(() => sendReady(\${value}), 100)\`);`,
+        ].join("\n"),
+      ),
+    ).toEqual([1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 14, 15]);
+  });
+
+  test("allows functional deadlines, event waits and inert timer text", async () => {
+    expect(
+      await lintFixture(
+        [
+          'import { jest } from "bun:test";',
+          "jest.useFakeTimers();",
+          "setTimeout(sendReady, 10);",
+          "await new Promise((resolve) => setImmediate(resolve));",
+          'const child = Bun.spawn(["worker"], {timeout: 30_000, killSignal: "SIGKILL"});',
+          "await child.exited;",
+          "const signal = AbortSignal.timeout(30_000);",
+          "await runFixture(\"process.stdout.write('setTimeout()'); // setInterval(sendOutput, 100)\");",
+          "launchIn(\"printf 'sleep 1' # sleep 1\\nread -r event < ready.fifo\");",
+          'const parserInput = { run: "sleep 1" };',
+          'writeFileSync(path.join(directory, "input.json"), JSON.stringify(parserInput));',
+          "// real-time: the worker exercises the runtime idle timer",
+          'Bun.spawn(["node", "-e", "setTimeout(closeSocket, 20)"]);',
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("fake timers in the test cannot control an external runtime", async () => {
+    expect(
+      await lintFixture(
+        [
+          'import { jest } from "bun:test";',
+          "jest.useFakeTimers();",
+          'Bun.spawn(["node", "-e", "setTimeout(sendReady, 100)"]);',
+        ].join("\n"),
+      ),
+    ).toEqual([3]);
+  });
+
+  test("finds timer module calls in child runtimes", async () => {
+    expect(
+      await lintFixture(
+        [
+          `runFixture("require('node:timers/promises').setTimeout(100)");`,
+          `runFixture("import { setTimeout as pause } from 'timers/promises'; await pause(100)");`,
+          `runFixture("const { setTimeout: pause } = require('node:timers'); pause(() => {}, 100)");`,
+        ].join("\n"),
+      ),
+    ).toEqual([1, 2, 3]);
+  });
+
+  test("limits this rule to CI script tests", async () => {
+    expect(
+      await lintFixture("setTimeout(sendReady, 15);", "scripts/worker.test.ts"),
+    ).toEqual([]);
+  });
+});
