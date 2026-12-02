@@ -1317,6 +1317,49 @@ const createTurnVisualOrigin = ({
  * thread that runs on stella. A cloud turn on a thread that runs on the
  * member's computer leaves the thread's choice as it is.
  */
+/**
+ * Stores the pins a send names on its thread. In a shared thread a pin that
+ * someone it is shared with cannot open is refused as the shared scope lock
+ * (`sharedScopeRefusalOf`).
+ */
+const storeSendPins = async ({
+  next,
+  previous,
+  recordAuditEvent,
+  safeDb,
+  threadId,
+  workspaceId,
+}: {
+  next: readonly SafeId<"workspace">[];
+  previous: readonly SafeId<"workspace">[];
+  recordAuditEvent: AuditRecorder;
+  safeDb: SafeDb;
+  threadId: SafeId<"chatThread">;
+  workspaceId: SafeId<"workspace"> | null;
+}) => {
+  const pinned = await safeDb(async (tx) => {
+    await tx
+      .update(chatThreads)
+      .set({ contextMatterIds: [...next] })
+      .where(eq(chatThreads.id, threadId));
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+      resourceId: threadId,
+      workspaceId,
+      changes: { contextMatterIds: { old: [...previous], new: [...next] } },
+    });
+  });
+  return Result.isError(pinned)
+    ? Result.err(
+        await sharedScopeRefusalOf(pinned.error, {
+          addedMatterIds: next.filter((id) => !previous.includes(id)),
+          safeDb,
+        }),
+      )
+    : Result.ok(undefined);
+};
+
 const keepThreadRunTarget = async ({
   organizationId,
   recordAuditEvent,
@@ -2360,35 +2403,16 @@ const prepareValidatedIncomingMessage = async ({
         effectiveContextMatterIds,
       )
     ) {
-      const pinned = await safeDb(async (tx) => {
-        await tx
-          .update(chatThreads)
-          .set({ contextMatterIds: effectiveContextMatterIds })
-          .where(eq(chatThreads.id, body.threadId));
-
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-          resourceId: body.threadId,
+      yield* Result.await(
+        storeSendPins({
+          next: effectiveContextMatterIds,
+          previous: thread.data.contextMatterIds,
+          recordAuditEvent,
+          safeDb,
+          threadId: body.threadId,
           workspaceId,
-          changes: {
-            contextMatterIds: {
-              old: [...thread.data.contextMatterIds],
-              new: [...effectiveContextMatterIds],
-            },
-          },
-        });
-      });
-      if (Result.isError(pinned)) {
-        return Result.err(
-          await sharedScopeRefusalOf(pinned.error, {
-            addedMatterIds: effectiveContextMatterIds.filter(
-              (id) => !thread.data.contextMatterIds.includes(id),
-            ),
-            safeDb,
-          }),
-        );
-      }
+        }),
+      );
     }
 
     const thirdPartyBoundary = createChatThirdPartyBoundary({
@@ -4034,7 +4058,10 @@ const loadStreamingToolSources = async ({
   }
   return Result.ok({
     chatToolGrants: chatToolGrants.value,
-    externalConnectors: externalMcpTools.value?.connectors ?? [],
+    externalConnectors:
+      externalMcpTools.value === undefined
+        ? []
+        : externalMcpTools.value.connectors,
     externalMcpTools: externalMcpTools.value,
   });
 };

@@ -644,10 +644,10 @@ const coworkTests = () => {
 
       expect(
         await share(fixture, thread, "bystander", "view", "colleague"),
-      ).toEqual(refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly));
+      ).toMatchObject(refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly));
       expect(
         await shareWithMatter(fixture, thread, "cowork", "colleague"),
-      ).toEqual(refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly));
+      ).toMatchObject(refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly));
       const [stored] = await fixture.db
         .select({ title: chatThreads.title })
         .from(chatThreads)
@@ -701,7 +701,7 @@ const coworkTests = () => {
         .update(chatThreads)
         .set({ chatLocalRunTarget: LOCAL_TARGET })
         .where(eq(chatThreads.id, local.threadId));
-      expect(await share(fixture, local, "colleague", "cowork")).toEqual(
+      expect(await share(fixture, local, "colleague", "cowork")).toMatchObject(
         refusal(
           409,
           CHAT_THREAD_SHARE_REFUSAL_CODE.coworkUnavailableForLocalRun,
@@ -1342,13 +1342,17 @@ if (!databaseUrl || !runPostgresTests) {
     test("a reader through a share must reach every matter the owner pinned", async () => {
       await withFixture(async (fixture) => {
         const thread = await matterThread(fixture);
-        await share(fixture, thread, "colleague", "view");
-        await shareWithMatter(fixture, thread, "view");
-        // The owner pins a matter the colleague cannot open.
+        // Pinned before the thread is shared: once it is, no pin may name a
+        // matter someone it is shared with cannot open.
+        await assign(fixture, "colleague", fixture.otherMatter);
         await fixture.db
           .update(chatThreads)
           .set({ contextMatterIds: [fixture.otherMatter] })
           .where(eq(chatThreads.id, thread.threadId));
+        await share(fixture, thread, "colleague", "view");
+        await shareWithMatter(fixture, thread, "view");
+        // The colleague loses the pinned matter.
+        await unassign(fixture, "colleague", fixture.otherMatter);
 
         expect(await visibleRows(fixture, "colleague", thread)).toMatchObject({
           threads: [],

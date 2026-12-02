@@ -32,9 +32,8 @@ import {
 import {
   CHAT_THREAD_RUN_TARGETS,
   type ChatThreadWriteAccess,
-  chatThreadWriterColumns,
   chatThreadWriterOf,
-  readableChatThreadPredicate,
+  relationalChatThreadWriter,
 } from "@/api/handlers/chat/thread-shares/access";
 import type {
   ChatMessage,
@@ -119,14 +118,14 @@ export const readThreadValidationState = async ({
 > =>
   await Result.gen(async function* () {
     const reader = { organizationId, userId };
-    const writerColumns = chatThreadWriterColumns(reader);
+    const writer = relationalChatThreadWriter(reader);
     const read = yield* Result.await(
       safeDb(async (tx) => {
         const thread = await tx.query.chatThreads.findFirst({
           where: {
             id: { eq: threadId },
             organizationId: { eq: organizationId },
-            RAW: () => readableChatThreadPredicate(reader),
+            RAW: writer.readable,
           },
           columns: {
             userId: true,
@@ -142,9 +141,7 @@ export const readThreadValidationState = async ({
           extras: {
             hasMessages: (table) =>
               sql<boolean>`exists (select 1 from ${chatMessages} where ${chatMessages.threadId} = ${table.id})`,
-            sharedRole: () => writerColumns.sharedRole,
-            shared: () => writerColumns.shared,
-            coworkShared: () => writerColumns.coworkShared,
+            ...writer.extras,
           },
           with: {
             messages: {
@@ -447,19 +444,17 @@ const loadThreadAttempt = async ({
     };
 
     const reader = { organizationId, userId };
-    const writerColumns = chatThreadWriterColumns(reader);
+    const writer = relationalChatThreadWriter(reader);
     const lookup = async () =>
       await safeDb((tx) =>
         tx.query.chatThreads.findFirst({
           where: {
             id: { eq: threadId },
             organizationId: { eq: organizationId },
-            RAW: () => readableChatThreadPredicate(reader),
+            RAW: writer.readable,
           },
           extras: {
-            sharedRole: () => writerColumns.sharedRole,
-            shared: () => writerColumns.shared,
-            coworkShared: () => writerColumns.coworkShared,
+            ...writer.extras,
           },
           columns: {
             id: true,

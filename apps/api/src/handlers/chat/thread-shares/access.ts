@@ -229,6 +229,29 @@ export const chatThreadWriterColumns = (reader: ChatThreadReader) => ({
 });
 
 /**
+ * {@link chatThreadWriterColumns} and {@link readableChatThreadPredicate} for
+ * a relational query, which names its `chat_threads` row by an alias: each
+ * reads the row again by its key in a subquery of its own, where the shared
+ * predicates find the table under its name.
+ */
+export const relationalChatThreadWriter = (reader: ChatThreadReader) => {
+  const columns = chatThreadWriterColumns(reader);
+  type Row = { id: SQLWrapper };
+  const ofRow = <T>(row: Row, column: SQLWrapper) =>
+    sql<T>`(SELECT ${column} FROM ${chatThreads} WHERE ${chatThreads.id} = ${row.id})`;
+  return {
+    readable: (row: Row) =>
+      sql`EXISTS (SELECT 1 FROM ${chatThreads} WHERE ${chatThreads.id} = ${row.id} AND ${readableChatThreadPredicate(reader)})`,
+    extras: {
+      sharedRole: (row: Row) =>
+        ofRow<ChatThreadParticipantRole | null>(row, columns.sharedRole),
+      shared: (row: Row) => ofRow<boolean>(row, columns.shared),
+      coworkShared: (row: Row) => ofRow<boolean>(row, columns.coworkShared),
+    },
+  };
+};
+
+/**
  * Whether any share of the `chat_threads` row in the enclosing statement is
  * `cowork`, whoever it covers; a probe of the thread's shares by
  * `chat_thread_shares_target_key`. A co-worker sees only the share naming
@@ -251,7 +274,7 @@ export const chatThreadCoworkSharedColumn = () =>
  * Who sends into a thread: its owner, or a co-worker (a covering share's
  * strongest role is `cowork`). Either way the turn runs as the sender.
  */
-export type ChatThreadWriter =
+type ChatThreadWriter =
   { type: "owner" } | { type: "coworker"; ownerUserId: SafeId<"user"> };
 
 /**
@@ -279,7 +302,7 @@ export const localRunUnavailableWhileCoworkingError = () =>
   });
 
 /** The refusal a `view` reader gets for sending into a thread. */
-export const viewOnlyChatThreadError = () =>
+const viewOnlyChatThreadError = () =>
   new HandlerError({
     status: 403,
     code: CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly,
