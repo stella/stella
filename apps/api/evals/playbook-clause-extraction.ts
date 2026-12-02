@@ -741,6 +741,7 @@ type RunOnceOptions = {
 
 type RunOutcome = {
   scores: CaseScore[];
+  ungraded: UngradedCase[];
   extraction: ExtractedContract["usage"];
   allRequests: RequestUsage;
 };
@@ -787,7 +788,8 @@ const runOnce = async ({
     padding,
   });
 
-  const scores = await Promise.all(
+  // One grading request that fails must not discard the other cases.
+  const results = await Promise.all(
     cases.map(async (evalCase) => {
       const position = positionOf(evalCase);
       if (!isTierStandard(position)) {
@@ -800,34 +802,59 @@ const runOnce = async ({
         variant === "cited"
           ? (extracted.passagesBySourceId.get(position.sourceId) ?? [])
           : [];
-      const { verdict, rationale } = await gradePosition({
-        position,
-        content,
-        passages,
-        contentBySourceId,
-        orgAIConfig,
-        runLabel,
+      const graded = await Result.tryPromise({
+        try: async () =>
+          await gradePosition({
+            position,
+            content,
+            passages,
+            contentBySourceId,
+            orgAIConfig,
+            runLabel,
+          }),
+        catch: (error) =>
+          error instanceof Error ? error.message : String(error),
       });
-      return scoreCase({
-        evalCase,
-        position,
-        content,
-        passages,
-        verdict,
-        rationale,
-      });
+      return Result.isError(graded)
+        ? {
+            type: "ungraded" as const,
+            caseId: evalCase.id,
+            error: graded.error,
+          }
+        : {
+            type: "scored" as const,
+            score: scoreCase({
+              evalCase,
+              position,
+              content,
+              passages,
+              verdict: graded.value.verdict,
+              rationale: graded.value.rationale,
+            }),
+          };
     }),
   );
   return {
-    scores,
+    scores: results.flatMap((result) =>
+      result.type === "scored" ? [result.score] : [],
+    ),
+    ungraded: results.flatMap((result) =>
+      result.type === "ungraded"
+        ? [{ caseId: result.caseId, error: result.error }]
+        : [],
+    ),
     extraction: extracted.usage,
     allRequests: usageSince(runUsageBefore),
   };
 };
 
+type UngradedCase = { caseId: string; error: string };
+
 type RunDetail = {
   variant: Variant;
   cases: CaseScore[];
+  /** Cases whose grading request failed, so they have no score. */
+  ungraded: UngradedCase[];
   /** The one extraction request, apart from the asks and the grading. */
   extraction: ExtractedContract["usage"];
 };
@@ -839,6 +866,9 @@ const readVariant = (value: string | null): Variant =>
     ? DEFAULT_VARIANT
     : (VARIANTS.find((variant) => variant === value) ??
       panic(`--variant takes ${VARIANTS.join(" or ")}, got "${value}"`));
+
+/** The `--pad-docx` blocks, loaded once by `checkClauseFlags`. */
+let padding: FolioAIBlock[] = [];
 
 const loadPadding = async (path: string | null): Promise<FolioAIBlock[]> =>
   path === null
@@ -864,15 +894,20 @@ const checkClauseFlags = async (
     );
   }
   const padPath = flags.get("pad-docx") ?? null;
-  if (padPath !== null && !(await Bun.file(padPath).exists())) {
+  const loaded = await Result.tryPromise({
+    try: async () => await loadPadding(padPath),
+    catch: (error) => (error instanceof Error ? error.message : String(error)),
+  });
+  if (Result.isError(loaded)) {
     return Result.err(
-      new EvalUsageError({ message: `--pad-docx found no file at ${padPath}` }),
+      new EvalUsageError({
+        message: `--pad-docx could not read ${String(padPath)}: ${loaded.error}`,
+      }),
     );
   }
+  padding = loaded.value;
   return Result.ok();
 };
-
-let loadedPadding: Promise<FolioAIBlock[]> | null = null;
 
 const runContract = async ({
   model,
@@ -888,23 +923,25 @@ const runContract = async ({
   flags: ReadonlyMap<ClauseFlag, string | null>;
 }): Promise<EvalRunResult<RunDetail>> => {
   const variant = readVariant(flags.get("variant") ?? null);
-  loadedPadding ??= loadPadding(flags.get("pad-docx") ?? null);
-  const padding = await loadedPadding;
   const startedAt = performance.now();
-  const { scores, extraction, allRequests } = await runOnce({
+  const { scores, ungraded, extraction, allRequests } = await runOnce({
     orgAIConfig: model.orgAIConfig,
     runLabel: `${modelId}-${String(repeat)}`,
     scenario,
     variant,
     padding,
   });
-  const issues = scores.flatMap((score) =>
-    score.defects.map((defect) => `${score.caseId}: ${defect}`),
-  );
+  const issues = [
+    ...ungraded.map(({ caseId, error }) => `${caseId}: not graded: ${error}`),
+    ...scores.flatMap((score) =>
+      score.defects.map((defect) => `${score.caseId}: ${defect}`),
+    ),
+  ];
+  const scoredOutcome = scores.every((score) => score.outcome === "pass")
+    ? EVAL_OUTCOME.pass
+    : EVAL_OUTCOME.fail;
   return {
-    outcome: scores.every((score) => score.outcome === "pass")
-      ? EVAL_OUTCOME.pass
-      : EVAL_OUTCOME.fail,
+    outcome: ungraded.length === 0 ? scoredOutcome : EVAL_OUTCOME.error,
     issues,
     latencyMs: Math.round(performance.now() - startedAt),
     usage: {
@@ -912,7 +949,7 @@ const runContract = async ({
       completionTokens: allRequests.outputTokens,
       totalTokens: allRequests.inputTokens + allRequests.outputTokens,
     },
-    detail: { variant, cases: scores, extraction },
+    detail: { variant, cases: scores, ungraded, extraction },
   };
 };
 
@@ -957,5 +994,5 @@ await runEvalCli({
       cell: ({ extraction }) => (extraction.durationMs / 1000).toFixed(1),
     },
   ],
-  summarize: (details) => `cases passed ${casesPassed(details)}`,
+  summarize: (details) => `scored cases passed ${casesPassed(details)}`,
 });

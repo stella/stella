@@ -511,12 +511,15 @@ const createBehaviorTools = ({
         toolName: name,
       }),
     );
+    const error = errorCodeOf(payload);
     record({
       name,
       input,
-      error: errorCodeOf(payload),
+      error,
+      // A refused save stores nothing, so every position it named would
+      // read as resent.
       resentUnchanged:
-        name === SAVE_PLAYBOOK
+        name === SAVE_PLAYBOOK && error === null
           ? findUnchangedResends({ input, before, after: allPositions(store) })
           : [],
     });
