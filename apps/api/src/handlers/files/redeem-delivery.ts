@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import type { TokenHandlerConfig, VerifyCaller } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
@@ -23,6 +24,7 @@ import {
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
+import { VISIBLE_WORKSPACE_FILTER } from "@/api/lib/workspaces/visible-workspace-sql";
 
 const STORAGE_OPEN_TIMEOUT_MS = 30_000;
 
@@ -52,32 +54,18 @@ const verifyDeliveryGrant: VerifyCaller<DeliveryGrant> = ({ params }) => {
   return grant === null ? Result.err(unavailable()) : Result.ok(grant);
 };
 
-const currentMatterAccess = async ({
-  organizationId,
-  userId,
-  workspaceId,
-}: {
-  organizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
-  workspaceId: SafeId<"workspace">;
-}) => {
-  const scopedDb = createRootMembershipScopedDb({
-    organizationId,
-    userId,
-  });
-  const workspace = await scopedDb((tx) =>
-    tx.query.workspaces.findFirst({
-      columns: { id: true },
-      where: { id: { eq: workspaceId } },
-    }),
-  );
-  return workspace !== undefined;
+type RedeemDeliveryDependencies = {
+  database?: (grantee: {
+    organizationId: SafeId<"organization">;
+    userId: SafeId<"user">;
+  }) => ScopedDb;
+  openObject?: typeof openS3ObjectStreamWithSignal;
 };
 
 export const createRedeemDeliveryEndpoint = ({
-  hasMatterAccess = currentMatterAccess,
+  database = createRootMembershipScopedDb,
   openObject = openS3ObjectStreamWithSignal,
-} = {}) =>
+}: RedeemDeliveryDependencies = {}) =>
   createSafeTokenHandler(
     config,
     verifyDeliveryGrant,
@@ -94,12 +82,21 @@ export const createRedeemDeliveryEndpoint = ({
           file.organizationId,
         );
         const userId = brandPersistedUserId(file.userId);
-        const allowed = yield* Result.await(
+        const scopedDb = database({ organizationId, userId });
+        const workspace = yield* Result.await(
           Result.tryPromise(() =>
-            hasMatterAccess({ organizationId, userId, workspaceId }),
+            scopedDb((tx) =>
+              tx.query.workspaces.findFirst({
+                columns: { id: true },
+                where: {
+                  id: { eq: workspaceId },
+                  status: VISIBLE_WORKSPACE_FILTER,
+                },
+              }),
+            ),
           ),
         );
-        if (!allowed) {
+        if (workspace === undefined) {
           return Result.err(unavailable());
         }
         const key = fileComparisonObjectKey({

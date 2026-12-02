@@ -33,7 +33,14 @@ test("a generated matter delivery checks current access before opening storage",
     },
   });
   let allowed = true;
-  const hasMatterAccess = mock(() => Promise.resolve(allowed));
+  const { scopedDb } = createScopedDbMock({
+    query: {
+      workspaces: {
+        findFirst: async () => (allowed ? { id: workspaceId } : undefined),
+      },
+    },
+  });
+  const database = mock(() => scopedDb);
   const openObject = mock(() =>
     Promise.resolve({
       body: new ReadableStream({
@@ -45,7 +52,7 @@ test("a generated matter delivery checks current access before opening storage",
       contentLength: bytes.byteLength,
     }),
   );
-  const deliver = createRedeemDeliveryEndpoint({ hasMatterAccess, openObject });
+  const deliver = createRedeemDeliveryEndpoint({ database, openObject });
   const path = new URL(delivery.downloadUrl).pathname;
   const grant = path.split("/").at(-1) ?? "";
   const redeem = () =>
@@ -71,10 +78,9 @@ test("a generated matter delivery checks current access before opening storage",
   }
   expect(response.headers.get("Location")).toBeNull();
   expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
-  expect(hasMatterAccess).toHaveBeenCalledWith({
+  expect(database).toHaveBeenCalledWith({
     organizationId,
     userId,
-    workspaceId,
   });
 
   allowed = false;
