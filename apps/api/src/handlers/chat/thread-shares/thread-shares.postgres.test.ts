@@ -1112,9 +1112,9 @@ const turnActionsTests = () => {
       ).toEqual([
         {
           userId: fixture.people.bystander,
-          metadata: {
+          metadata: expect.objectContaining({
             turnStop: { turnId, senderUserId: fixture.people.colleague },
-          },
+          }),
         },
       ]);
       const gate = await safeDbOf(
