@@ -108,6 +108,9 @@ jobs:
               !accepts(file) || file.status === 'removed' || file.status === 'renamed')) return;
             const { data: latest } = await github.rest.pulls.get({ owner, repo, pull_number: pull.number });
             if (latest.head.sha !== run.head_sha || latest.state !== 'open' || latest.draft) return;
+            // An upstream pin refresh also needs its own run's passing verdict.
+            if (latest.head.ref === 'bot/upstream-pins-refresh' && !(latest.body ?? '').split('\n')
+              .includes('Every moved generator and the tests of each package it feeds passed in the refresh run.')) return;
             core.setOutput('number', String(pull.number));
             core.setOutput('head', run.head_sha);
 

@@ -29,15 +29,24 @@ const PINS: CurrentPins = {
   reportersDb: sha("e"),
 };
 
-type Commit = { sha: string; at: number; parents: string[] };
+/**
+ * A default branch: its live head and GitHub's push record, newest first.
+ * Commit dates play no part; the resolver never reads them for branches.
+ */
+type Branch = { head: string; pushes: { at: number; after: string }[] };
+const settled = (head: string): Branch => ({
+  head,
+  pushes: [{ at: CUTOFF_MS - DAY_MS, after: head }],
+});
 
 /** A fake upstream: every pin sits at its current value unless overridden. */
 const world = (
   overrides: {
-    holidays?: Record<string, { at: number; yanked?: boolean }>;
+    holidays?: Record<string, { at: number | number[]; yanked?: boolean }>;
     tags?: { tag: string; commit: string; at: number; annotated: boolean }[];
-    courts?: Commit[];
-    reporters?: Commit[];
+    snowballMain?: Branch;
+    courts?: Branch;
+    reporters?: Branch;
     compare?: Record<string, string>;
     failing?: string;
   } = {},
@@ -50,7 +59,10 @@ const world = (
     releases: Object.fromEntries(
       Object.entries(holidays).map(([version, { at, yanked }]) => [
         version,
-        [{ upload_time_iso_8601: iso(at), yanked: yanked ?? false }],
+        [at].flat().map((upload) => ({
+          upload_time_iso_8601: iso(upload),
+          yanked: yanked ?? false,
+        })),
       ]),
     ),
   }));
@@ -90,40 +102,26 @@ const world = (
     }
   }
 
-  const branch = (repo: string, commits: Commit[]) => {
-    const [head] = commits;
-    if (head === undefined) {
-      return;
-    }
+  const branch = (repo: string, { head, pushes }: Branch) => {
     routes.set(
       `https://api.github.com/repos/${repo}/git/ref/heads/main`,
-      () => ({
-        object: { sha: head.sha },
-      }),
+      () => ({ object: { sha: head } }),
     );
-    for (const [at, commit] of commits.entries()) {
-      routes.set(
-        `https://api.github.com/repos/${repo}/commits?sha=${commit.sha}&per_page=100`,
-        () =>
-          commits.slice(at).map((entry) => ({
-            sha: entry.sha,
-            commit: { committer: { date: iso(entry.at) } },
-            parents: entry.parents.map((parent) => ({ sha: parent })),
-          })),
-      );
-    }
+    routes.set(
+      `https://api.github.com/repos/${repo}/activity?ref=refs/heads/main&direction=desc&per_page=100&page=1`,
+      () =>
+        pushes.map(({ at, after }) => ({
+          timestamp: iso(at).replace(/\.\d+Z$/u, "Z"),
+          activity_type: "push",
+          after,
+        })),
+    );
   };
-  branch(
-    "freelawproject/courts-db",
-    overrides.courts ?? [
-      { sha: sha("c"), at: CUTOFF_MS - DAY_MS, parents: [] },
-    ],
-  );
+  branch("snowballstem/snowball", overrides.snowballMain ?? settled(sha("a")));
+  branch("freelawproject/courts-db", overrides.courts ?? settled(sha("c")));
   branch(
     "freelawproject/reporters-db",
-    overrides.reporters ?? [
-      { sha: sha("e"), at: CUTOFF_MS - DAY_MS, parents: [] },
-    ],
+    overrides.reporters ?? settled(sha("e")),
   );
   for (const [range, status] of Object.entries(overrides.compare ?? {})) {
     const [repo, spec] = range.split(" ");
@@ -154,6 +152,27 @@ const world = (
   };
 };
 
+const SNOWBALL_TAGS = [
+  {
+    tag: "v3.1.1",
+    commit: sha("a"),
+    at: CUTOFF_MS - 90 * DAY_MS,
+    annotated: true,
+  },
+  {
+    tag: "v3.2.0",
+    commit: sha("b"),
+    at: CUTOFF_MS - 40 * DAY_MS,
+    annotated: false,
+  },
+  {
+    tag: "v3.2.1",
+    commit: sha("f"),
+    at: CUTOFF_MS + DAY_MS,
+    annotated: false,
+  },
+];
+
 describe("pin resolution", () => {
   test("nothing moved: an unchanged upstream yields an empty plan", async () => {
     const plan = await resolvePlan(world(), PINS, NOW);
@@ -165,7 +184,7 @@ describe("pin resolution", () => {
       world({
         holidays: {
           "0.109": { at: CUTOFF_MS - 30 * DAY_MS },
-          "0.110": { at: CUTOFF_MS },
+          "0.110": { at: [CUTOFF_MS - 2 * DAY_MS, CUTOFF_MS] },
           "0.111": { at: CUTOFF_MS + 1 },
           "0.112rc1": { at: CUTOFF_MS - DAY_MS },
         },
@@ -183,13 +202,14 @@ describe("pin resolution", () => {
     ]);
   });
 
-  test("the quarantine refuses a release one millisecond too young, and a yanked one", async () => {
+  test("the quarantine refuses a release one millisecond too young, a yanked one and one with a fresh file", async () => {
     const plan = await resolvePlan(
       world({
         holidays: {
           "0.109": { at: CUTOFF_MS - 30 * DAY_MS },
           "0.110": { at: CUTOFF_MS - DAY_MS, yanked: true },
-          "0.111": { at: CUTOFF_MS + 1 },
+          "0.111": { at: [CUTOFF_MS - 9 * DAY_MS, CUTOFF_MS + 1] },
+          "0.112": { at: CUTOFF_MS + 1 },
         },
       }),
       PINS,
@@ -200,28 +220,7 @@ describe("pin resolution", () => {
 
   test("Snowball takes the newest quarantined tag with its commit, never a fresher one", async () => {
     const plan = await resolvePlan(
-      world({
-        tags: [
-          {
-            tag: "v3.1.1",
-            commit: sha("a"),
-            at: CUTOFF_MS - 90 * DAY_MS,
-            annotated: true,
-          },
-          {
-            tag: "v3.2.0",
-            commit: sha("b"),
-            at: CUTOFF_MS - 40 * DAY_MS,
-            annotated: false,
-          },
-          {
-            tag: "v3.2.1",
-            commit: sha("f"),
-            at: CUTOFF_MS + DAY_MS,
-            annotated: false,
-          },
-        ],
-      }),
+      world({ tags: SNOWBALL_TAGS, snowballMain: settled(sha("b")) }),
       PINS,
       NOW,
     );
@@ -233,6 +232,20 @@ describe("pin resolution", () => {
         publishedAt: iso(CUTOFF_MS - 40 * DAY_MS),
       },
     ]);
+  });
+
+  test("a backdated Snowball tag whose commit reached the branch after the cutoff waits", async () => {
+    const plan = await resolvePlan(
+      world({
+        tags: SNOWBALL_TAGS,
+        compare: {
+          [`snowballstem/snowball ${sha("b")}...${sha("a")}`]: "behind",
+        },
+      }),
+      PINS,
+      NOW,
+    );
+    expect(plan.bumps).toEqual([]);
   });
 
   test("a pinned tag that now resolves to a different commit fails the whole plan", async () => {
@@ -269,21 +282,19 @@ describe("pin resolution", () => {
     });
   });
 
-  test("a branch pin follows first parents to the branch as it stood at the cutoff", async () => {
-    // main: head (fresh) -> merge (fresh, merging an old side commit) -> base.
+  test("a branch pin moves to the branch as GitHub recorded it at the cutoff", async () => {
     const plan = await resolvePlan(
       world({
-        reporters: [
-          { sha: sha("1"), at: CUTOFF_MS + 2 * DAY_MS, parents: [sha("2")] },
-          {
-            sha: sha("2"),
-            at: CUTOFF_MS + DAY_MS,
-            parents: [sha("3"), sha("4")],
-          },
-          { sha: sha("3"), at: CUTOFF_MS - DAY_MS, parents: [sha("e")] },
-          { sha: sha("e"), at: CUTOFF_MS - 9 * DAY_MS, parents: [] },
-        ],
+        reporters: {
+          head: sha("1"),
+          pushes: [
+            { at: CUTOFF_MS + DAY_MS, after: sha("1") },
+            { at: CUTOFF_MS - DAY_MS, after: sha("3") },
+            { at: CUTOFF_MS - 9 * DAY_MS, after: sha("e") },
+          ],
+        },
         compare: {
+          [`freelawproject/reporters-db ${sha("e")}...${sha("1")}`]: "ahead",
           [`freelawproject/reporters-db ${sha("e")}...${sha("3")}`]: "ahead",
         },
       }),
@@ -295,16 +306,38 @@ describe("pin resolution", () => {
         pin: "reporters-db",
         from: PINS.reportersDb,
         to: sha("3"),
-        publishedAt: iso(CUTOFF_MS - DAY_MS),
+        publishedAt: iso(CUTOFF_MS - DAY_MS).replace(/\.\d+Z$/u, "Z"),
       },
     ]);
   });
 
-  test("a branch pin never moves backwards and refuses a pin off the branch", async () => {
-    const reporters = [{ sha: sha("3"), at: CUTOFF_MS - DAY_MS, parents: [] }];
+  test("a commit pushed after the cutoff waits, whatever date it carries", async () => {
+    const plan = await resolvePlan(
+      world({
+        reporters: {
+          head: sha("1"),
+          pushes: [
+            { at: CUTOFF_MS + 60_000, after: sha("1") },
+            { at: CUTOFF_MS - 9 * DAY_MS, after: sha("e") },
+          ],
+        },
+        compare: {
+          [`freelawproject/reporters-db ${sha("e")}...${sha("1")}`]: "ahead",
+        },
+      }),
+      PINS,
+      NOW,
+    );
+    expect(plan.bumps).toEqual([]);
+  });
+
+  test("a branch pin never moves backwards and fails when it left the branch", async () => {
     const behind = await resolvePlan(
       world({
-        reporters,
+        reporters: {
+          head: sha("e"),
+          pushes: [{ at: CUTOFF_MS - DAY_MS, after: sha("3") }],
+        },
         compare: {
           [`freelawproject/reporters-db ${sha("e")}...${sha("3")}`]: "behind",
         },
@@ -313,21 +346,27 @@ describe("pin resolution", () => {
       NOW,
     );
     expect(behind.bumps).toEqual([]);
-    expect(
-      await rejectionOf(
-        resolvePlan(
-          world({
-            reporters,
-            compare: {
-              [`freelawproject/reporters-db ${sha("e")}...${sha("3")}`]:
-                "diverged",
-            },
-          }),
-          PINS,
-          NOW,
-        ),
-      ),
-    ).toMatchObject({
+    // Rewound: the live branch no longer contains the pin.
+    const rewound = world({
+      reporters: settled(sha("3")),
+      compare: {
+        [`freelawproject/reporters-db ${sha("e")}...${sha("3")}`]: "behind",
+      },
+    });
+    expect(await rejectionOf(resolvePlan(rewound, PINS, NOW))).toMatchObject({
+      message: expect.stringMatching(/is no longer in the main history/u),
+    });
+    const diverged = world({
+      reporters: {
+        head: sha("1"),
+        pushes: [{ at: CUTOFF_MS - DAY_MS, after: sha("3") }],
+      },
+      compare: {
+        [`freelawproject/reporters-db ${sha("e")}...${sha("1")}`]: "ahead",
+        [`freelawproject/reporters-db ${sha("e")}...${sha("3")}`]: "diverged",
+      },
+    });
+    expect(await rejectionOf(resolvePlan(diverged, PINS, NOW))).toMatchObject({
       message: expect.stringMatching(/is not on the main history/u),
     });
   });
@@ -335,9 +374,7 @@ describe("pin resolution", () => {
   test("a courts-db move records the digest of the file at the new commit", async () => {
     const plan = await resolvePlan(
       world({
-        courts: [
-          { sha: sha("5"), at: CUTOFF_MS - DAY_MS, parents: [sha("c")] },
-        ],
+        courts: settled(sha("5")),
         compare: {
           [`freelawproject/courts-db ${sha("c")}...${sha("5")}`]: "ahead",
         },
@@ -350,7 +387,7 @@ describe("pin resolution", () => {
         pin: "courts-db",
         from: PINS.courtsDb.commit,
         to: sha("5"),
-        publishedAt: iso(CUTOFF_MS - DAY_MS),
+        publishedAt: iso(CUTOFF_MS - DAY_MS).replace(/\.\d+Z$/u, "Z"),
         // SHA-256 of "[]".
         courtsJsonSha256:
           "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",

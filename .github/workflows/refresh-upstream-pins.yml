@@ -247,6 +247,19 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      # Draft an open proposal before a failed refresh replaces its head, so it
+      # is never ready with a failed head; the body verdict guards a new one.
+      - name: Hold an open proposal as a draft
+        if: steps.describe.outputs.failed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh pr list --repo "$GITHUB_REPOSITORY" --head "$REFRESH_BRANCH" --state open --json number,isDraft --jq '.[] | select(.isDraft | not) | .number' |
+            while read -r number; do
+              gh pr ready "$number" --repo "$GITHUB_REPOSITORY" --undo
+            done
+
       # A reserved branch replaces the current proposal; the app token lets
       # the signed refresh commit trigger the pull request checks.
       - name: Open or update the refresh PR

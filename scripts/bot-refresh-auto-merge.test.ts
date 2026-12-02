@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import * as v from "valibot";
 
-import { GENERATED_FILES, PIN_SOURCE_FILES } from "./refresh-upstream-pins";
+import {
+  GENERATED_FILES,
+  PIN_SOURCE_FILES,
+  REFRESH_PASSED,
+} from "./refresh-upstream-pins";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
 const BRANCHES = [
@@ -52,7 +56,11 @@ const fixture = (branch = "chore/provenance-update") => {
     },
     base: { ref: "main", repo: { full_name: "stella/stella" } },
   };
-  const pull = { ...structuredClone(summary), changed_files: 1 };
+  const pull = {
+    ...structuredClone(summary),
+    changed_files: 1,
+    body: `Moves pinned upstream inputs.\n\n${REFRESH_PASSED}\n`,
+  };
   const file: { filename: string; status: string; patch?: string } = {
     filename:
       {
@@ -310,6 +318,15 @@ test("the upstream pin allowlist mirrors what the refresh script may change", ()
   }
   for (const file of Object.values(PIN_SOURCE_FILES).flat()) {
     expect(selection).toContain(`'${file}'`);
+  }
+  expect(selection).toContain(`'${REFRESH_PASSED}'`);
+});
+
+test("an upstream pin refresh is armed only with its run's passing verdict", async () => {
+  for (const body of [null, "These steps failed in the refresh run."]) {
+    const input = fixture("bot/upstream-pins-refresh");
+    input.latest.body = body as unknown as string;
+    expect((await select(input)).outputs).toEqual({});
   }
 });
 

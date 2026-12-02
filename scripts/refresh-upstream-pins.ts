@@ -8,12 +8,15 @@
  * - courts-db and reporters-db: the commit each US table is derived from.
  *
  * Each pin moves to the newest upstream version published at least
- * `QUARANTINE_DAYS` before the run: the newest release or tag for holidays and
- * Snowball, the newest first-parent commit of the default branch for the two
- * databases. A pin never moves backwards and always records a full commit
- * SHA, never a branch. Any upstream error, a moved tag or a pinned commit
- * that left the default branch fails the whole resolution, so no pin moves
- * on partial information.
+ * `QUARANTINE_DAYS` before the run, by timestamps the registry or GitHub
+ * records rather than ones a committer writes: the newest PyPI release whose
+ * every file is that old; the newest Snowball tag that is that old and whose
+ * commit was on the default branch at the cutoff; and, for the two databases,
+ * the default branch as GitHub's push record shows it at the cutoff. A pin
+ * never moves backwards and always records a full commit SHA, never a
+ * branch. Any upstream error, a moved tag or a pinned commit that left the
+ * default branch fails the whole resolution, so no pin moves on partial
+ * information.
  *
  * Subcommands:
  *   resolve [--now <ISO instant>]
@@ -56,6 +59,13 @@ const MAX_PAGES = 10;
 
 const REPO_ROOT = path.join(import.meta.dir, "..");
 export const FAILURES_FILE = "failures.json";
+/**
+ * The body line of a refresh whose generators and package tests all passed.
+ * Bot Refresh Auto Merge arms only a pull request whose body carries it, so a
+ * failed refresh is never merged even if marking it a draft did not happen.
+ */
+export const REFRESH_PASSED =
+  "Every moved generator and the tests of each package it feeds passed in the refresh run.";
 
 class PinRefreshError extends Error {
   override name = "PinRefreshError";
@@ -442,11 +452,11 @@ export const resolveHolidays = async (
     if (uploads.length === 0 || uploads.some((upload) => upload.yanked)) {
       continue;
     }
-    // A release is published when its first file is.
+    // A release is as young as its newest file: pip may install any of them.
     const publishedAt = uploads
       .map((upload) => upload.at)
       .toSorted(
-        (left, right) => instantMs(left, "upload") - instantMs(right, "upload"),
+        (left, right) => instantMs(right, "upload") - instantMs(left, "upload"),
       )[0];
     if (
       publishedAt === undefined ||
@@ -551,12 +561,105 @@ const resolveTag = async (
   };
 };
 
+type BranchState = { readonly sha: string; readonly since: string };
+
+const compareStatus = async (
+  upstream: Upstream,
+  repo: string,
+  base: string,
+  head: string,
+): Promise<unknown> => {
+  const comparison = await getJson(
+    upstream,
+    `${GITHUB_API}/repos/${repo}/compare/${base}...${head}?per_page=1`,
+  );
+  return isRecord(comparison) ? comparison["status"] : undefined;
+};
+
+/** Whether `ancestor` is `descendant` or in its history. */
+const reaches = async (
+  upstream: Upstream,
+  repo: string,
+  ancestor: string,
+  descendant: string,
+): Promise<boolean> => {
+  if (ancestor === descendant) {
+    return true;
+  }
+  const status = await compareStatus(upstream, repo, ancestor, descendant);
+  return status === "ahead" || status === "identical";
+};
+
+const branchHead = async (
+  upstream: Upstream,
+  repo: string,
+): Promise<string> => {
+  const head = await getJson(
+    upstream,
+    `${GITHUB_API}/repos/${repo}/git/ref/heads/${DEFAULT_BRANCH}`,
+  );
+  const object = isRecord(head) ? head["object"] : undefined;
+  return matching(
+    isRecord(object) ? object["sha"] : undefined,
+    SHA,
+    `${repo} ${DEFAULT_BRANCH} head`,
+  );
+};
+
+/**
+ * The default branch as it stood at the cutoff, by GitHub's own record of
+ * when each push or merge landed on it. Commit and tagger dates are written
+ * by whoever makes the commit, so a backdated commit would otherwise pass the
+ * quarantine the moment it is pushed.
+ */
+const branchAt = async (
+  upstream: Upstream,
+  repo: string,
+  cutoffMs: number,
+  page = 1,
+): Promise<BranchState> => {
+  if (page > MAX_PAGES) {
+    return fail(
+      `${repo} has no ${DEFAULT_BRANCH} activity before the cutoff in ${String(MAX_PAGES)} pages`,
+    );
+  }
+  const body = await getJson(
+    upstream,
+    `${GITHUB_API}/repos/${repo}/activity?ref=refs/heads/${DEFAULT_BRANCH}&direction=desc&per_page=100&page=${String(page)}`,
+  );
+  if (!Array.isArray(body)) {
+    return fail(`${repo} activity is not a list`);
+  }
+  for (const entry of body) {
+    const since = matching(
+      isRecord(entry) ? entry["timestamp"] : undefined,
+      INSTANT,
+      `${repo} activity time`,
+    );
+    if (instantMs(since, `${repo} activity time`) <= cutoffMs) {
+      if (!isRecord(entry) || entry["activity_type"] === "branch_deletion") {
+        return fail(`${repo} ${DEFAULT_BRANCH} did not exist at the cutoff`);
+      }
+      return {
+        sha: matching(entry["after"], SHA, `${repo} activity head`),
+        since,
+      };
+    }
+  }
+  return body.length < 100
+    ? fail(`${repo} has no ${DEFAULT_BRANCH} activity before the cutoff`)
+    : branchAt(upstream, repo, cutoffMs, page + 1);
+};
+
 export const resolveSnowball = async (
   upstream: Upstream,
   current: SnowballRef,
   cutoffMs: number,
 ): Promise<Bump | undefined> => {
-  const refs = await tagRefs(upstream, SNOWBALL_REPO);
+  const [refs, mainAtCutoff] = await Promise.all([
+    tagRefs(upstream, SNOWBALL_REPO),
+    branchAt(upstream, SNOWBALL_REPO, cutoffMs),
+  ]);
   const pinned =
     refs.find((ref) => ref.tag === current.release) ??
     fail(`${SNOWBALL_REPO} no longer has the tag ${current.release}`);
@@ -571,9 +674,21 @@ export const resolveSnowball = async (
       `${SNOWBALL_REPO} ${current.release} now resolves to ${String(pinnedNow?.commit)}, not the pinned ${current.commit}; the tag moved`,
     );
   }
-  const at = candidates.findIndex(
-    (candidate) => instantMs(candidate.publishedAt, "tag date") <= cutoffMs,
+  // A tag qualifies when it is old enough by its own date and its commit was
+  // already on the default branch at the cutoff, by GitHub's push record.
+  const eligible = await Promise.all(
+    candidates.map(
+      async (candidate) =>
+        instantMs(candidate.publishedAt, "tag date") <= cutoffMs &&
+        (await reaches(
+          upstream,
+          SNOWBALL_REPO,
+          candidate.commit,
+          mainAtCutoff.sha,
+        )),
+    ),
   );
+  const at = eligible.indexOf(true);
   const [ref, candidate] = [newer[at], candidates[at]];
   return ref === undefined || candidate === undefined
     ? undefined
@@ -585,118 +700,37 @@ export const resolveSnowball = async (
       };
 };
 
-type CommitNode = {
-  readonly sha: string;
-  readonly committedAt: string;
-  readonly parent: string | undefined;
-};
-
-/**
- * The default branch as it stood at the cutoff: walk first parents from its
- * head to the first commit committed at or before the cutoff. A commit list
- * filtered by date alone could return a side-branch commit merged later.
- */
-const branchCommitAt = async (
-  upstream: Upstream,
-  repo: string,
-  cutoffMs: number,
-): Promise<CommitNode | undefined> => {
-  const head = await getJson(
-    upstream,
-    `${GITHUB_API}/repos/${repo}/git/ref/heads/${DEFAULT_BRANCH}`,
-  );
-  const headObject = isRecord(head) ? head["object"] : undefined;
-  const nodes = new Map<string, CommitNode>();
-  const load = async (from: string, pages: number): Promise<void> => {
-    if (pages > MAX_PAGES) {
-      return fail(
-        `${repo} has no commit before the cutoff in ${String(MAX_PAGES)} pages`,
-      );
-    }
-    const body = await getJson(
-      upstream,
-      `${GITHUB_API}/repos/${repo}/commits?sha=${from}&per_page=100`,
-    );
-    if (!Array.isArray(body) || body.length === 0) {
-      return fail(`${repo} listed no commits from ${from}`);
-    }
-    for (const entry of body) {
-      const commit = isRecord(entry) ? entry["commit"] : undefined;
-      const committer = isRecord(commit) ? commit["committer"] : undefined;
-      const parents = isRecord(entry) ? entry["parents"] : undefined;
-      const first: unknown = Array.isArray(parents) ? parents[0] : undefined;
-      const sha = matching(
-        isRecord(entry) ? entry["sha"] : undefined,
-        SHA,
-        `${repo} commit`,
-      );
-      nodes.set(sha, {
-        sha,
-        committedAt: matching(
-          isRecord(committer) ? committer["date"] : undefined,
-          INSTANT,
-          `${repo} ${sha} date`,
-        ),
-        parent: isRecord(first)
-          ? matching(first["sha"], SHA, `${repo} ${sha} parent`)
-          : undefined,
-      });
-    }
-    return undefined;
-  };
-  const walk = async (
-    sha: string,
-    pages: number,
-  ): Promise<CommitNode | undefined> => {
-    const known = nodes.get(sha);
-    if (known === undefined) {
-      await load(sha, pages + 1);
-      return walk(sha, pages + 1);
-    }
-    if (instantMs(known.committedAt, `${repo} ${sha} date`) <= cutoffMs) {
-      return known;
-    }
-    return known.parent === undefined
-      ? undefined
-      : await walk(known.parent, pages);
-  };
-  return walk(
-    matching(
-      isRecord(headObject) ? headObject["sha"] : undefined,
-      SHA,
-      `${repo} head`,
-    ),
-    0,
-  );
-};
-
 const resolveBranchPin = async (
   upstream: Upstream,
   repo: string,
   current: string,
   cutoffMs: number,
-): Promise<CommitNode | undefined> => {
-  const candidate = await branchCommitAt(upstream, repo, cutoffMs);
-  if (candidate === undefined || candidate.sha === current) {
+): Promise<BranchState | undefined> => {
+  const [head, atCutoff] = await Promise.all([
+    branchHead(upstream, repo),
+    branchAt(upstream, repo, cutoffMs),
+  ]);
+  // A pin that left the branch, by a rewind or a force push, fails the plan.
+  if (!(await reaches(upstream, repo, current, head))) {
+    return fail(
+      `${repo} pin ${current} is no longer in the ${DEFAULT_BRANCH} history`,
+    );
+  }
+  if (atCutoff.sha === current) {
     return undefined;
   }
-  const comparison = await getJson(
-    upstream,
-    `${GITHUB_API}/repos/${repo}/compare/${current}...${candidate.sha}?per_page=1`,
-  );
-  const status = isRecord(comparison) ? comparison["status"] : undefined;
+  const status = await compareStatus(upstream, repo, current, atCutoff.sha);
   switch (status) {
     case "ahead": {
-      return candidate;
+      return atCutoff;
     }
-    // The pin is already at or past the quarantined head; never move back.
-    case "behind":
-    case "identical": {
+    // The pin is already past the quarantined head; never move back.
+    case "behind": {
       return undefined;
     }
     default: {
       return fail(
-        `${repo} pin ${current} is not on the ${DEFAULT_BRANCH} history of ${candidate.sha} (${String(status)})`,
+        `${repo} pin ${current} is not on the ${DEFAULT_BRANCH} history of ${atCutoff.sha} (${String(status)})`,
       );
     }
   }
@@ -724,7 +758,7 @@ export const resolveCourtsDb = async (
     pin: "courts-db",
     from: current,
     to: next.sha,
-    publishedAt: next.committedAt,
+    publishedAt: next.since,
     courtsJsonSha256: sha256Hex(new Uint8Array(await courtsJson.arrayBuffer())),
   };
 };
@@ -746,7 +780,7 @@ export const resolveReportersDb = async (
         pin: "reporters-db",
         from: current,
         to: next.sha,
-        publishedAt: next.committedAt,
+        publishedAt: next.since,
       };
 };
 
@@ -1108,9 +1142,7 @@ export const renderBody = (plan: Plan, failures: readonly Failure[]): string =>
     ...plan.bumps.map(bumpRow),
     "",
     ...(failures.length === 0
-      ? [
-          "Every moved generator and the tests of each package it feeds passed in the refresh run.",
-        ]
+      ? [REFRESH_PASSED]
       : [
           "These steps failed in the refresh run, so this pull request stays a draft and is not merged automatically:",
           "",
