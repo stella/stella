@@ -10,4 +10,4 @@ export {
   type PublisherRequestGateDependencies,
   resetPublisherGateFixtures,
   withPublisherGateFixture,
-} from "@/api/lib/publisher-request-gate";
+} from "@/api/lib/rate-limit/publisher-request-gate";

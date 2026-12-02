@@ -1683,6 +1683,7 @@ jobs:
       - release-text-normalize
       - release-country-codes
       - release-agent-input
+      - release-fetch
     if: >-
       always() && !cancelled()
       && needs.pack.result == 'success'
@@ -1697,6 +1698,7 @@ jobs:
       && (!contains(fromJSON(needs.pack.outputs.packages), 'text-normalize') || needs.release-text-normalize.result == 'success')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'country-codes') || needs.release-country-codes.result == 'success')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'agent-input') || needs.release-agent-input.result == 'success')
+      && (!contains(fromJSON(needs.pack.outputs.packages), 'fetch') || needs.release-fetch.result == 'success')
     permissions:
       actions: read
       contents: write
