@@ -1424,7 +1424,10 @@
         "week": "Týždeň"
       },
       "useTemplate": "Použiť predvoľbu…",
-      "viewSettings": "Nastavenia zobrazenia"
+      "viewSettings": "Nastavenia zobrazenia",
+      "viewSettingsFiltersActive": "Nastavenia zobrazenia, filtre sú aktívne",
+      "viewSettingsFiltersAndSortActive": "Nastavenia zobrazenia, filtre a zoradenie sú aktívne",
+      "viewSettingsSortActive": "Nastavenia zobrazenia, zoradenie je aktívne"
     },
     "visibility": {
       "adminsAndAssigned": "Administrátori a priradení",

@@ -1424,7 +1424,10 @@
         "week": "Savaitė"
       },
       "useTemplate": "Naudoti išankstinį nustatymą…",
-      "viewSettings": "Rodinio nustatymai"
+      "viewSettings": "Rodinio nustatymai",
+      "viewSettingsFiltersActive": "Rodinio nustatymai, filtrai aktyvūs",
+      "viewSettingsFiltersAndSortActive": "Rodinio nustatymai, filtrai ir rikiavimas aktyvūs",
+      "viewSettingsSortActive": "Rodinio nustatymai, rikiavimas aktyvus"
     },
     "visibility": {
       "adminsAndAssigned": "Administratoriai ir priskirtieji",

@@ -1424,7 +1424,10 @@
         "week": "Nädal"
       },
       "useTemplate": "Kasuta eelseadet…",
-      "viewSettings": "Vaate seaded"
+      "viewSettings": "Vaate seaded",
+      "viewSettingsFiltersActive": "Vaate seaded, filtrid on aktiivsed",
+      "viewSettingsFiltersAndSortActive": "Vaate seaded, filtrid ja sortimine on aktiivsed",
+      "viewSettingsSortActive": "Vaate seaded, sortimine on aktiivne"
     },
     "visibility": {
       "adminsAndAssigned": "Administraatorid ja määratud",
