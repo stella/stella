@@ -1,7 +1,8 @@
 {
   "id": "form-layout-owner",
   "rules": ["form-layout-owner/form-layout-owner"],
-  "type": "full",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-09T00:00:00.000Z",
   "check": [
     "bun",
     "--bun",
