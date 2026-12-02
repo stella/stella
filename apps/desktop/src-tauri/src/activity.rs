@@ -5335,7 +5335,14 @@ mod tests {
     manager.observe(at(5), active_details("mail"));
     manager.observe(at(10), active_details("word"));
     manager.observe(at(25), active_details("word"));
-    manager.stop(at(25)).unwrap();
+    let mail = AppExclusion::new("mail", "MAIL").unwrap();
+    manager
+      .set_scoped_exclusion(
+        ScopedExclusion::new(&mail, "Osobní").unwrap(),
+        true,
+        at(25),
+      )
+      .unwrap();
     let snapshot = manager.settings_snapshot(
       local_date(at(0)),
       at(25),
@@ -5350,6 +5357,10 @@ mod tests {
         { "identifier": "word", "name": "WORD" },
         { "identifier": "mail", "name": "MAIL" },
       ])
+    );
+    assert_eq!(
+      value["scopedExclusions"],
+      serde_json::json!([{ "app": { "identifier": "mail", "name": "MAIL" }, "keyword": "Osobní" }]),
     );
     assert_eq!(value["otherAccountHistoryDays"], 2);
     assert_eq!(value["deletionStatus"], "available");
@@ -5383,6 +5394,7 @@ mod tests {
         "persistence",
         "recordingStatus",
         "retention",
+        "scopedExclusions",
         "sourceAppVisuals",
         "stoppedReason",
         "today",
