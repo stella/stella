@@ -43,6 +43,8 @@ const selection = v.parse(
   step("Select generated refresh")["with"],
 ).script;
 const script = new Script(`(async () => { ${selection} })()`);
+const passingBody: string | null =
+  `Moves pinned upstream inputs.\n\n${REFRESH_PASSED}\n`;
 const fixture = (branch = "chore/provenance-update") => {
   const summary = {
     number: 42,
@@ -59,7 +61,7 @@ const fixture = (branch = "chore/provenance-update") => {
   const pull = {
     ...structuredClone(summary),
     changed_files: 1,
-    body: `Moves pinned upstream inputs.\n\n${REFRESH_PASSED}\n`,
+    body: passingBody as string | null,
   };
   const file: { filename: string; status: string; patch?: string } = {
     filename:
@@ -325,7 +327,7 @@ test("the upstream pin allowlist mirrors what the refresh script may change", ()
 test("an upstream pin refresh is armed only with its run's passing verdict", async () => {
   for (const body of [null, "These steps failed in the refresh run."]) {
     const input = fixture("bot/upstream-pins-refresh");
-    input.latest.body = body as unknown as string;
+    input.latest.body = body;
     expect((await select(input)).outputs).toEqual({});
   }
 });

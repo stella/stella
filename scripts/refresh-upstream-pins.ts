@@ -399,7 +399,7 @@ const get = async (upstream: Upstream, url: string): Promise<Response> => {
 };
 
 const getJson = async (upstream: Upstream, url: string): Promise<unknown> =>
-  (await (await get(upstream, url)).json()) as unknown;
+  await (await get(upstream, url)).json();
 
 const getList = async (
   upstream: Upstream,
@@ -667,7 +667,9 @@ export const resolveSnowball = async (
     .filter((ref) => compareVersions(ref.tag, current.release) > 0)
     .toSorted((left, right) => compareVersions(right.tag, left.tag));
   const [pinnedNow, ...candidates] = await Promise.all(
-    [pinned, ...newer].map((ref) => resolveTag(upstream, SNOWBALL_REPO, ref)),
+    [pinned, ...newer].map(
+      async (ref) => await resolveTag(upstream, SNOWBALL_REPO, ref),
+    ),
   );
   if (pinnedNow?.commit !== current.commit) {
     return fail(
@@ -1096,9 +1098,9 @@ const adopt = async (plan: Plan, fromDir: string): Promise<void> => {
     }
   }
   await Promise.all(
-    files.map((file) =>
-      copyFile(path.join(fromDir, file), path.join(REPO_ROOT, file)),
-    ),
+    files.map(async (file) => {
+      await copyFile(path.join(fromDir, file), path.join(REPO_ROOT, file));
+    }),
   );
   for (const { status, file } of changedPaths(REPO_ROOT)) {
     const owner = owns(plan, file);
@@ -1129,6 +1131,9 @@ const bumpRow = (bump: Bump): string => {
       const repo =
         bump.pin === "courts-db" ? COURTS_DB_REPO : REPORTERS_DB_REPO;
       return `| ${bump.pin} | \`${short(bump.from)}\` | \`${short(bump.to)}\` | ${day(bump.publishedAt)} | [${short(bump.from)}...${short(bump.to)}](https://github.com/${repo}/compare/${bump.from}...${bump.to}) |`;
+    }
+    default: {
+      return fail(`no row for ${JSON.stringify(bump)}`);
     }
   }
 };
@@ -1166,7 +1171,7 @@ const readJson = async (file: string): Promise<unknown> =>
   JSON.parse(await readFile(file, "utf-8")) as unknown;
 
 const main = async (): Promise<void> => {
-  const command = process.argv[2];
+  const command = process.argv[2] ?? "";
   switch (command) {
     case "resolve": {
       const now = process.argv.includes("--now")
@@ -1184,9 +1189,9 @@ const main = async (): Promise<void> => {
       const plan = parsePlan(await readJson(option("--plan")));
       const changed = applyPlan(plan, await readSourceTexts());
       await Promise.all(
-        [...changed].map(([file, text]) =>
-          writeFile(path.join(REPO_ROOT, file), text, "utf-8"),
-        ),
+        [...changed].map(async ([file, text]) => {
+          await writeFile(path.join(REPO_ROOT, file), text, "utf-8");
+        }),
       );
       return;
     }
@@ -1216,7 +1221,7 @@ const main = async (): Promise<void> => {
     }
     default: {
       fail(
-        `usage: refresh-upstream-pins.ts resolve|apply|regenerate|adopt|body (got ${String(command)})`,
+        `usage: refresh-upstream-pins.ts resolve|apply|regenerate|adopt|body (got ${command})`,
       );
     }
   }

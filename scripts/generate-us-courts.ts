@@ -1253,9 +1253,9 @@ const writeRefreshedFiles = async (
   files: readonly RefreshedFile[],
 ): Promise<void> => {
   await Promise.all(
-    files.map(({ file, contents }) =>
-      writeFile(path.join(DATA_DIR, file), contents, "utf-8"),
-    ),
+    files.map(async ({ file, contents }) => {
+      await writeFile(path.join(DATA_DIR, file), contents, "utf-8");
+    }),
   );
 };
 

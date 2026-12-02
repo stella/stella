@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -504,8 +505,9 @@ describe("plan and report hygiene", () => {
   test("a plan carries only validated tags, versions and full commit SHAs", () => {
     expect(parsePlan(structuredClone(plan))).toEqual(plan);
     const tampered = (change: (draft: Record<string, unknown>) => void) => {
-      const draft = structuredClone(plan) as unknown as {
-        bumps: Record<string, unknown>[];
+      const draft: { cutoff: string; bumps: Record<string, unknown>[] } = {
+        cutoff: plan.cutoff,
+        bumps: plan.bumps.map((bump) => ({ ...bump })),
       };
       const [first] = draft.bumps;
       if (first !== undefined) {
@@ -591,24 +593,30 @@ describe("plan and report hygiene", () => {
 });
 
 describe("the refresh workflow", () => {
-  type Job = {
-    if?: string;
-    permissions?: Record<string, string>;
-    steps: {
-      name?: string;
-      run?: string;
-      with?: Record<string, unknown>;
-    }[];
-  };
-  const workflow = Bun.YAML.parse(
-    readFileSync(
-      new URL(
-        "../.github/workflows/refresh-upstream-pins.yml",
-        import.meta.url,
-      ),
-      "utf-8",
+  const jobSchema = v.looseObject({
+    if: v.optional(v.string()),
+    permissions: v.optional(v.record(v.string(), v.string())),
+    steps: v.array(
+      v.looseObject({
+        name: v.optional(v.string()),
+        run: v.optional(v.string()),
+        with: v.optional(v.record(v.string(), v.unknown())),
+      }),
     ),
-  ) as { jobs: Record<string, Job> };
+  });
+  type Job = v.InferOutput<typeof jobSchema>;
+  const workflow = v.parse(
+    v.looseObject({ jobs: v.record(v.string(), jobSchema) }),
+    Bun.YAML.parse(
+      readFileSync(
+        new URL(
+          "../.github/workflows/refresh-upstream-pins.yml",
+          import.meta.url,
+        ),
+        "utf-8",
+      ),
+    ),
+  );
   const job = (name: string): Job =>
     workflow.jobs[name] ?? expect.unreachable(`missing job ${name}`);
 
