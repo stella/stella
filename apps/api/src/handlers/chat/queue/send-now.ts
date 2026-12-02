@@ -16,6 +16,7 @@ import {
   queuedMessageNotFound,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
+import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
 import { othersTurnStopAuditEvent } from "@/api/handlers/chat/thread-shares/shared";
 import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -97,7 +98,13 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
             }
             // Only its sender sends a queued message ahead: it stops the
             // running turn, which may be someone else's.
-            if (queued.at(0)?.userId !== user.id) {
+            if (
+              !mayActOnChatThread("sendQueuedNow", {
+                authorId: queued.at(0)?.userId ?? null,
+                callerId: user.id,
+                ownerUserId: thread.ownerUserId,
+              })
+            ) {
               return { type: "not-sender" } as const;
             }
             const first = (

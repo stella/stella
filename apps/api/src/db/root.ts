@@ -328,6 +328,17 @@ export const discardChatLimitResume = async (
   );
 
 /**
+ * Ends what a person left in flight in a thread shared with them (their
+ * queued messages, their unsettled turn) when they leave it after losing one
+ * of its matters: they no longer pass the thread's row policies, so their own
+ * connection cannot remove their rows. The work is the caller's routine
+ * (`endInFlightCoworkOnTx`), handed the thread and the person only.
+ */
+export const endChatThreadCoworkAsSystem = async <T>(
+  run: (tx: Transaction) => Promise<T>,
+) => await withAggregateTransaction(rootDb, run);
+
+/**
  * The handed-over chat turns another task may adopt, across organizations,
  * before their members are proved again; the adoption runs on the member's
  * own connection.

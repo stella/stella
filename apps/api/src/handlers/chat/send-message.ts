@@ -217,6 +217,7 @@ import {
   refuseComputerWhileCoworking,
   sharedScopeRefusalOf,
 } from "@/api/handlers/chat/thread-shares/access";
+import { refuseHistoryRewriteByCoworker } from "@/api/handlers/chat/thread-shares/actor";
 import {
   createToolReadScopeRecorder,
   recordToolReadScope,
@@ -2927,6 +2928,12 @@ export const createSendMessage = (
       yield* refuseComputerWhileCoworking(
         body.runTarget,
         validationThreadState.writeAccess,
+      );
+      yield* refuseHistoryRewriteByCoworker(
+        requestedBody.turnIntent !== undefined ||
+          requestedBody.truncateAfterMessageId !== undefined,
+        validationThreadState.writeAccess,
+        user.id,
       );
       // Validation only builds tool schemas and never shows the model a ref;
       // the registry that does is built once this request owns the turn.

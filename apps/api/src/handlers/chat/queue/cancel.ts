@@ -17,6 +17,7 @@ import {
   queuedMessageChanged,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
+import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
 import {
   deleteChatFilesOnTx,
   handOffChatFileCleanup,
@@ -85,8 +86,11 @@ const cancelQueuedChatMessage = createSafeRootHandler(
         });
         if (
           sender !== undefined &&
-          sender !== user.id &&
-          thread.ownerUserId !== user.id
+          !mayActOnChatThread("removeQueued", {
+            authorId: sender,
+            callerId: user.id,
+            ownerUserId: thread.ownerUserId,
+          })
         ) {
           return "not-sender" as const;
         }

@@ -21,6 +21,7 @@ import {
   queuedMessageNotFound,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
+import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -91,7 +92,14 @@ const replaceQueuedChatMessage = createSafeRootHandler(
           threadId,
           tx,
         });
-        if (sender !== undefined && sender !== user.id) {
+        if (
+          sender !== undefined &&
+          !mayActOnChatThread("editQueued", {
+            authorId: sender,
+            callerId: user.id,
+            ownerUserId: thread.ownerUserId,
+          })
+        ) {
           return { type: "not-sender" } as const;
         }
         // The thread lock holds the queue still: a revision read here is the

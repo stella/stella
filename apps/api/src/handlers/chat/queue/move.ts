@@ -13,6 +13,7 @@ import {
   notQueuedMessageSender,
   queuedMessageNotFound,
 } from "@/api/handlers/chat/queue/shared";
+import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
@@ -64,8 +65,11 @@ const moveQueuedChatMessage = createSafeRootHandler(
         });
         if (
           sender !== undefined &&
-          sender !== user.id &&
-          thread.ownerUserId !== user.id
+          !mayActOnChatThread("moveQueued", {
+            authorId: sender,
+            callerId: user.id,
+            ownerUserId: thread.ownerUserId,
+          })
         ) {
           return "not-sender" as const;
         }

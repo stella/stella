@@ -321,6 +321,32 @@ export const endInFlightCoworkOnTx = async ({
 };
 
 /**
+ * The audit entry for ending a person's in-flight work in a thread apart
+ * from the share change that caused it (on the system connection, when they
+ * can no longer read the thread).
+ */
+export const coworkEndedAuditEvent = ({
+  ended,
+  threadId,
+  userId,
+}: {
+  ended: EndedInFlight;
+  threadId: SafeId<"chatThread">;
+  userId: SafeId<"user">;
+}) =>
+  ({
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+    resourceId: threadId,
+    workspaceId: null,
+    metadata: {
+      coworkEndedFor: userId,
+      endedQueuedMessageIds: ended.queuedMessageIds,
+      endedTurn: ended.turn,
+    },
+  }) satisfies AuditEvent;
+
+/**
  * Aborts the first share of a thread while one of its turns is unsettled:
  * that turn was given the owner's personal context (memory, past chats,
  * connectors) for a private thread, and its answer would land in a shared

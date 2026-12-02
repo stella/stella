@@ -137,13 +137,20 @@ describe("what a reader of a shared thread receives", () => {
     expect(promptsSeenBy("owner")).toEqual([true, false]);
     expect(promptsSeenBy("coworker")).toEqual([false, true]);
     expect(promptsSeenBy("reader")).toEqual([false, false]);
-    // A thread shared with no one is its owner's alone, whole.
+    // A thread shared with no one is its owner's alone, whole: the page is
+    // the very messages it was read as, byte for byte.
+    const privatePage = callerVisibleMessages({
+      authorship: { type: "private" },
+      callerId: "owner",
+      messages,
+    });
     expect(
-      callerVisibleMessages({
-        authorship: { type: "private" },
-        callerId: "owner",
-        messages,
-      }),
-    ).toEqual(messages);
+      privatePage.every((message, index) => message === messages[index]),
+    ).toBe(true);
+    expect(JSON.stringify(privatePage)).toBe(JSON.stringify(messages));
+    // In the shared thread the owner's own answer is as whole as before.
+    expect(
+      callerVisibleMessages({ authorship, callerId: "owner", messages }).at(0),
+    ).toBe(messages.at(0));
   });
 });

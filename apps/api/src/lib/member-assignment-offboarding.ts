@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import type { SQLWrapper } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
 import { MEMBER_REMOVAL_BUSY_CODE } from "@stll/api-contract";
@@ -23,9 +24,12 @@ import {
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
   chatLimitReminders,
+  chatQueuedMessages,
   chatThreadReaderStates,
+  chatThreads,
   chatThreadShares,
   chatToolGrants,
+  chatTurns,
   contacts,
   correspondence,
   desktopEditHandoffs,
@@ -64,6 +68,7 @@ import {
 } from "@/api/db/schema";
 import { runScopedWorkInTransaction } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
+import { endInFlightCoworkOnTx } from "@/api/handlers/chat/thread-shares/shared";
 import { ACTIVE_TASK_REASSIGNMENT_STATUSES } from "@/api/lib/account-deletion-reassignment";
 import {
   AUDIT_ACTION,
@@ -75,10 +80,12 @@ import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
 import { removeOrganizationMemberWithAuthArtifacts } from "@/api/lib/auth-artifacts";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
   lockChatOwnerStoredContentTransitionOnTx,
   tryLockAccountChatOwnerStoredContentTransitionsOnTx,
 } from "@/api/lib/chat/thread-stored-content-egress";
+import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
@@ -1658,6 +1665,61 @@ type ClearMemberConnectorAuthorizationOptions = Pick<
   "tx" | "organizationId" | "userId"
 > & { recordAuditEvent: AuditRecorder };
 
+/**
+ * Ends what a departing member left in flight in threads other members own
+ * (their queued messages, their unsettled turn), thread by thread, through
+ * the routine every lost co-working ends by. Runs on the offboarding's own
+ * connection, which every row policy admits.
+ */
+const endMemberCoworkOnTx = async ({
+  tx,
+  organizationId,
+  userId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+}) => {
+  const othersThread = (threadId: SQLWrapper) =>
+    sql`EXISTS (SELECT 1 FROM ${chatThreads} ct WHERE ct.id = ${threadId} AND ct.user_id <> ${userId})`;
+  const queued = await tx
+    .selectDistinct({ threadId: chatQueuedMessages.threadId })
+    .from(chatQueuedMessages)
+    .where(
+      and(
+        eq(chatQueuedMessages.organizationId, organizationId),
+        eq(chatQueuedMessages.userId, userId),
+        othersThread(chatQueuedMessages.threadId),
+      ),
+    );
+  const turns = await tx
+    .selectDistinct({ threadId: chatTurns.threadId })
+    .from(chatTurns)
+    .where(
+      and(
+        eq(chatTurns.organizationId, organizationId),
+        eq(chatTurns.userId, userId),
+        inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
+        othersThread(chatTurns.threadId),
+      ),
+    );
+  const threadIds = [
+    ...new Set([...queued, ...turns].map(({ threadId }) => threadId)),
+  ];
+  for (const threadId of threadIds) {
+    // db-await-in-loop: one routine per shared thread the member left work in, under that thread's own lock; bounded by the threads holding their queued messages or unsettled turn
+    await withChatRunPings(
+      async (pings) =>
+        await endInFlightCoworkOnTx({
+          of: { type: "member", userId },
+          pings,
+          threadId,
+          tx,
+        }),
+    );
+  }
+};
+
 const clearMemberConnectorAuthorization = async ({
   tx,
   organizationId,
@@ -1676,6 +1738,10 @@ const clearMemberConnectorAuthorization = async ({
         eq(outboundActions.status, "pending"),
       ),
     );
+  // What they left in flight in threads other members own and shared with
+  // them (queued messages, an unsettled turn) ends by the same routine as
+  // leaving, before the shares that let them write go.
+  await endMemberCoworkOnTx({ tx, organizationId, userId });
   // The member's own chat settings: tool grants, limit reminders, browser
   // site approvals and the agent's notes about websites. Also every share of
   // another member's thread that names them, so rejoining the organization

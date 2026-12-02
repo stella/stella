@@ -47,6 +47,7 @@ import type {
 } from "@/api/handlers/chat/chat-turn-state";
 import { isChatHistorySnapshotCurrentOnTx } from "@/api/handlers/chat/history-window";
 import type { ChatHistorySnapshot } from "@/api/handlers/chat/history-window";
+import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
 import type {
   ChatMessageRole,
   ChatTurnOutcome,
@@ -1386,7 +1387,11 @@ export const claimChatTurnForExecutionOnTx = async ({
       return null;
     }
     const awaiting = await tx
-      .select({ content: chatMessages.content, id: chatTurns.id })
+      .select({
+        content: chatMessages.content,
+        id: chatTurns.id,
+        senderUserId: chatTurns.userId,
+      })
       .from(chatTurns)
       .innerJoin(
         chatMessages,
@@ -1404,8 +1409,14 @@ export const claimChatTurnForExecutionOnTx = async ({
       )
       .limit(1);
     const awaitingTurn = awaiting.at(0);
+    // A turn's questions and approvals are its sender's to answer.
     const ownsContinuation =
       awaitingTurn !== undefined &&
+      mayActOnChatThread("answerTurn", {
+        authorId: awaitingTurn.senderUserId,
+        callerId: userId,
+        ownerUserId: null,
+      }) &&
       memberWaitsOf(
         chatMessageFromPersisted({
           content: awaitingTurn.content,

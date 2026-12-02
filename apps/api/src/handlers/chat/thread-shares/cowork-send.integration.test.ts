@@ -1,7 +1,8 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat";
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -14,7 +15,12 @@ import {
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
+import {
+  APPROVAL_TOOL_NAME,
+  approvalToolArguments,
+  createApprovalHarness,
+  pendingApprovalCallOf,
+} from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -164,5 +170,123 @@ describe("a send into a thread shared to co-work", () => {
       status: "rejected",
     });
     expect(await turnSendersOf(threadId)).toEqual([ids.userA1, ids.userA2]);
+  });
+
+  test("a second co-worker can neither answer the first's approval nor rewrite the history", async () => {
+    const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    seededThreadIds.push(threadId);
+    const runId = `run-${Bun.randomUUIDv7()}`;
+    // The approval turn is made in the private thread, where the approval
+    // tool is offered, and then handed to the first co-worker (A2) as if
+    // they had sent it once the thread was shared.
+    const owner = harnessOf(ids.userA1, [ids.wsA1, ids.wsA2]);
+    try {
+      owner.script(threadId, [
+        {
+          arguments: approvalToolArguments("NDA"),
+          toolCallId: "call-NDA",
+          toolName: APPROVAL_TOOL_NAME,
+          type: "tool-call",
+        },
+      ]);
+      expect(
+        await owner.send(
+          owner.sendContext({
+            message: {
+              id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+              parts: [{ content: "Smaž NDA", type: "text" }],
+              role: "user",
+            },
+            runId,
+            threadId,
+          }),
+        ),
+      ).toEqual({ status: "streamed" });
+    } finally {
+      await owner.close();
+    }
+    await testDb
+      .update(chatTurns)
+      .set({ userId: ids.userA2 })
+      .where(eq(chatTurns.threadId, threadId));
+    await testDb
+      .update(chatMessages)
+      .set({ userId: ids.userA2 })
+      .where(eq(chatMessages.threadId, threadId));
+    await testDb.insert(chatThreadShares).values(
+      [ids.userA2, ids.userAdmin].map((userId) => ({
+        threadId,
+        organizationId: ids.orgA,
+        targetKind: "member" as const,
+        userId,
+        role: "cowork" as const,
+        invitedByUserId: ids.userA1,
+      })),
+    );
+
+    const second = harnessOf(ids.userAdmin, [ids.wsA1, ids.wsA2]);
+    try {
+      const pending = await second.lastAssistant(threadId);
+      const call = pendingApprovalCallOf(pending.parts);
+      expect(
+        await second.send(
+          second.approveContext({
+            call,
+            interruptedRunId: runId,
+            messageId: pending.id,
+            parts: pending.parts,
+            threadId,
+          }),
+        ),
+      ).toMatchObject({ status: "rejected" });
+      expect(second.executions).toEqual([]);
+
+      const [question] = await testDb
+        .select({ id: chatMessages.id })
+        .from(chatMessages)
+        .where(
+          and(
+            eq(chatMessages.threadId, threadId),
+            eq(chatMessages.role, "user"),
+          ),
+        );
+      const regenerate = second.sendContext({
+        message: {
+          id: question?.id ?? panic("The thread holds no question"),
+          parts: [{ content: "Smaž NDA", type: "text" }],
+          role: "user",
+        },
+        runId: `run-${Bun.randomUUIDv7()}`,
+        threadId,
+      });
+      for (const props of [
+        regenerate.body.forwardedProps,
+        regenerate.body.data,
+      ]) {
+        if (props !== undefined) {
+          Object.assign(props, { turnIntent: CHAT_TURN_INTENT.regenerate });
+        }
+      }
+      expect(await second.send(regenerate)).toEqual({
+        rejection: {
+          code: 403,
+          response: expect.objectContaining({
+            code: CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly,
+          }),
+        },
+        status: "rejected",
+      });
+    } finally {
+      await second.close();
+    }
+    const [turn] = await testDb
+      .select({ status: chatTurns.status, userId: chatTurns.userId })
+      .from(chatTurns)
+      .where(eq(chatTurns.threadId, threadId));
+    expect(turn).toEqual({ status: "awaiting-user", userId: ids.userA2 });
+    expect(await messageAuthorsOf(threadId)).toEqual([
+      `user:${ids.userA2}`,
+      `assistant:${ids.userA2}`,
+    ]);
   });
 });

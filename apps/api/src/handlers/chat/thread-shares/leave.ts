@@ -8,6 +8,7 @@ import {
   CHAT_THREAD_SHARE_TARGET,
 } from "@stll/api-contract/chat-thread-shares";
 
+import { endChatThreadCoworkAsSystem } from "@/api/db/root";
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { chatThreads, chatThreadShares } from "@/api/db/schema";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/api/handlers/chat/thread-shares/access";
 import {
   CHAT_THREAD_SHARE_EVENT,
+  coworkEndedAuditEvent,
   endInFlightCoworkOnTx,
   memberShareOf,
   notParticipantError,
@@ -62,7 +64,7 @@ const leaveChatThread = createSafeRootHandler(
   }) {
     const organizationId = session.activeOrganizationId;
     const reader = { organizationId, userId: user.id };
-    yield* Result.await(
+    const left = yield* Result.await(
       withChatRunPings(
         async (pings) =>
           await abortableTx(safeDb, async (tx) => {
@@ -132,9 +134,36 @@ const leaveChatThread = createSafeRootHandler(
                 ended,
               }),
             );
+            return { readable: thread !== undefined };
           }),
       ),
     );
+    // A participant who can no longer read the thread (a matter it draws on
+    // or is pinned to is lost to them) no longer passes its row policies, so
+    // what they left in flight ends on the system connection, by the same
+    // routine, once their share is gone.
+    if (!left.readable) {
+      yield* Result.await(
+        Result.tryPromise(
+          async () =>
+            await withChatRunPings(
+              async (pings) =>
+                await endChatThreadCoworkAsSystem(async (tx) => {
+                  const ended = await endInFlightCoworkOnTx({
+                    of: { type: "member", userId: user.id },
+                    pings,
+                    threadId,
+                    tx,
+                  });
+                  await recordAuditEvent(
+                    tx,
+                    coworkEndedAuditEvent({ ended, threadId, userId: user.id }),
+                  );
+                }),
+            ),
+        ),
+      );
+    }
     broadcastToUser(user.id, organizationId, chatThreadsChangedRealtimeEvent());
     return Result.ok({ left: true });
   },
