@@ -410,11 +410,15 @@ describe("importing a SharePoint file into a matter (database)", () => {
       async () => await importItem(itemId),
     );
     const entityId = entityIdOf(first);
-    // What an import made before the link table left behind: the version's
-    // `sharepoint` source and no link.
+    // What an earlier import by another member left behind: the version's
+    // `sharepoint` source, its author, and no link.
     await testDb
       .delete(sharepointFileLinks)
       .where(eq(sharepointFileLinks.entityId, entityId));
+    await testDb
+      .update(entityVersions)
+      .set({ createdBy: ids.userA2 })
+      .where(eq(entityVersions.id, await currentVersionOf(entityId)));
     expect(await linksOf(itemId)).toEqual([]);
     const writesBefore = s3.requests.filter(({ method }) => method === "PUT");
 
@@ -436,7 +440,8 @@ describe("importing a SharePoint file into a matter (database)", () => {
         syncedVersionId: await currentVersionOf(entityId),
         remoteContentHash: sha256Hex(file.bytes),
         remoteEtag: file.eTag,
-        createdBy: ids.userA1,
+        // The earlier import's author, not the member re-importing now.
+        createdBy: ids.userA2,
       }),
     ]);
   });

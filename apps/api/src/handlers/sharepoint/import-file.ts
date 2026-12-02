@@ -147,20 +147,19 @@ type ItemLookup = Parameters<typeof findLinkedCopy>[0];
 /**
  * Read-repair for items imported before links existed: their only record is
  * the `sharepoint` source of the versions they wrote. The newest live such
- * version becomes the link's synced version, so this runs once per earlier
- * import. It is the one request-path read that filters JSONB, and only after
- * a link miss. Remove it once a bounded backfill has linked every earlier
- * import. Returns the version it linked, or `null` when the matter holds no
- * earlier import of the item.
+ * version becomes the link's synced version, attributed to that version's
+ * author. This is the one request-path read that filters JSONB. It runs on
+ * every link miss, the first import of any item included; once an item is
+ * linked, its re-imports skip it. Remove it once a bounded backfill has
+ * linked every earlier import. Returns the version it linked, or `null` when
+ * the matter holds no earlier import of the item.
  */
 const linkEarlierImport = async ({
   lookup: { safeDb, workspaceId, driveId, itemId },
   organizationId,
-  userId,
 }: {
   lookup: ItemLookup;
   organizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
 }) => {
   const containment = JSON.stringify({
     kind: "sharepoint",
@@ -172,6 +171,7 @@ const linkEarlierImport = async ({
       .select({
         entityId: entityVersions.entityId,
         entityVersionId: entityVersions.id,
+        createdBy: entityVersions.createdBy,
         source: entityVersions.source,
       })
       .from(entityVersions)
@@ -214,7 +214,7 @@ const linkEarlierImport = async ({
         remoteEtag: row.source.eTag,
         remoteContentHash: row.source.contentHash,
         syncedVersionId: row.entityVersionId,
-        createdBy: userId,
+        createdBy: row.createdBy,
       })
       .onConflictDoNothing();
     return row.entityVersionId;
@@ -236,7 +236,6 @@ const findImportedCopy = async ({
   const repaired = await linkEarlierImport({
     lookup,
     organizationId: target.organizationId,
-    userId: target.userId,
   });
   if (Result.isError(repaired)) {
     return Result.err(repaired.error);
