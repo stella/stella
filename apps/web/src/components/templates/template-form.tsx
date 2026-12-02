@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import type { ConditionNode, Operand } from "@stll/conditions";
+import { fetchWithTimeout } from "@stll/fetch";
 import { isSafeFieldPath } from "@stll/template-conditions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
@@ -94,10 +95,7 @@ import {
   getDefaultValue,
   groupFieldsByPrefix,
   isFieldVisible,
-  readAiFieldErrorPaths,
   readArrayIndices,
-  readClauseWarnings,
-  readUndecidedConditionLabels,
   runLeadingSingleFlight,
   savedFillNotices,
   visibleItemFields,
@@ -107,10 +105,11 @@ import Tooltip from "@/components/tooltip";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { toBrowserApiUrl } from "@/lib/api-origins";
 import { optionalArray } from "@/lib/arrays";
-import { DOCX_MIME, PDF_MIME, TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
+import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
+import { APIError, toAPIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -127,7 +126,7 @@ import type { PrefillSuggestionDto } from "./template-prefill-panel";
 
 type FillFormat = "docx" | "pdf";
 
-const DOCX_EXT_RE = /\.docx$/iu;
+const FILL_DOWNLOAD_TIMEOUT_MS = 60_000;
 
 const REQUIRED_MARKER = "*";
 
@@ -1452,7 +1451,6 @@ export const TemplateForm = ({
   structureErrors,
   file,
   templateId,
-  fileName,
   onBack,
   onDone,
   onValuesChange,
@@ -1992,9 +1990,8 @@ export const TemplateForm = ({
       };
       const response = await fillResponse();
 
-      setLoading(false);
-
       if (response.error) {
+        setLoading(false);
         const errorKey =
           format === "pdf"
             ? "templates.pdfConversionFailed"
@@ -2003,74 +2000,53 @@ export const TemplateForm = ({
         return;
       }
 
-      const mimeType = format === "pdf" ? PDF_MIME : DOCX_MIME;
-      const blob = await normalizeBinaryResponse(response.data, mimeType);
-      // SAFETY: the discriminated union guarantees `file` is
-      // defined when `fileName` (from server-side path) is absent.
-      const baseName = fileName ?? file.name;
-      const filename =
-        format === "pdf"
-          ? `filled-${DOCX_EXT_RE.test(baseName) ? baseName.replace(DOCX_EXT_RE, ".pdf") : `${baseName}.pdf`}`
-          : `filled-${baseName}`;
-      downloadFile(blob, filename);
+      const { download, diagnostics } = response.data;
+      const downloaded = await fetchWithTimeout(
+        toBrowserApiUrl(download.downloadUrl),
+        { timeoutMs: FILL_DOWNLOAD_TIMEOUT_MS },
+      );
+      if (!downloaded.ok) {
+        throw new APIError({
+          status: downloaded.status,
+          message: t(
+            format === "pdf"
+              ? "templates.pdfConversionFailed"
+              : "templates.fillFailed",
+          ),
+        });
+      }
+      downloadFile(await downloaded.blob(), download.fileName);
+      setLoading(false);
 
-      const aiFieldPaths = readAiFieldErrorPaths(response.response.headers);
-      if (Result.isError(aiFieldPaths)) {
-        getAnalytics().captureError(aiFieldPaths.error, {
-          fingerprintKey: "TemplateForm:failure",
-          scope: { type: "handler", handlerId: "TemplateForm:failure" },
-        });
-        stellaToast.add({
-          type: "warning",
-          title: t("common.unexpectedError"),
-        });
-      } else if (aiFieldPaths.value.length > 0) {
+      if (diagnostics.aiFieldErrors.length > 0) {
         stellaToast.add({
           type: "warning",
           title: t("templates.aiFieldsNotDrafted", {
-            list: aiFieldPaths.value.join(", "),
+            list: diagnostics.aiFieldErrors
+              .map(({ fieldPath }) => fieldPath)
+              .join(", "),
           }),
         });
       }
-
-      const undecidedLabels = readUndecidedConditionLabels(
-        response.response.headers,
-      );
-      if (Result.isError(undecidedLabels)) {
-        getAnalytics().captureError(undecidedLabels.error, {
-          fingerprintKey: "TemplateForm:failure-2",
-          scope: { type: "handler", handlerId: "TemplateForm:failure-2" },
-        });
-        stellaToast.add({
-          type: "warning",
-          title: t("common.unexpectedError"),
-        });
-      } else if (undecidedLabels.value.length > 0) {
+      if (diagnostics.undecidedConditions.length > 0) {
         stellaToast.add({
           type: "warning",
           title: t("templates.aiConditionsUndecided", {
-            list: undecidedLabels.value.join(", "),
+            list: diagnostics.undecidedConditions
+              .map(({ label, path }) => label || path)
+              .join(", "),
           }),
         });
       }
-
-      const clauseWarnings = readClauseWarnings(response.response.headers);
-      if (clauseWarnings.isErr()) {
-        getAnalytics().captureError(clauseWarnings.error, {
-          fingerprintKey: "TemplateForm:failure-3",
-          scope: { type: "handler", handlerId: "TemplateForm:failure-3" },
-        });
+      if (diagnostics.clauseWarnings.length > 0) {
         stellaToast.add({
           type: "warning",
-          title: t("common.unexpectedError"),
-        });
-      } else if (clauseWarnings.value > 0) {
-        stellaToast.add({
-          type: "warning",
-          title: t("templates.checkWarnings", { count: clauseWarnings.value }),
+          title: t("templates.checkWarnings", {
+            count: diagnostics.clauseWarnings.length,
+          }),
         });
       }
-      onDone(filename);
+      onDone(download.fileName);
     },
     [
       values,
@@ -2080,7 +2056,6 @@ export const TemplateForm = ({
       conditions,
       file,
       templateId,
-      fileName,
       t,
       onDone,
       validateAll,
@@ -2683,28 +2658,6 @@ export const TemplateForm = ({
       </Dialog>
     </Form>
   );
-};
-
-const normalizeBinaryResponse = async (
-  data: unknown,
-  mimeType: string,
-): Promise<Blob> => {
-  if (data instanceof Response) {
-    return await data.blob();
-  }
-  if (data instanceof Blob) {
-    return data;
-  }
-  if (data instanceof ArrayBuffer) {
-    return new Blob([data], { type: mimeType });
-  }
-  if (ArrayBuffer.isView(data)) {
-    const bytes = Uint8Array.from(
-      new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-    );
-    return new Blob([bytes], { type: mimeType });
-  }
-  return panic("Template fill returned a non-binary response");
 };
 
 /**
