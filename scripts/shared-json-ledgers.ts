@@ -7,6 +7,7 @@ export const SHARED_LEDGER_PATHS = [
   ".oxlint-plugins/ui-usage-ledger.json",
   "apps/api/capability-file-transport-ledger.json",
   "apps/api/src/lib/files/windowed-read-exceptions.json",
+  "apps/api/src/mcp/surface-vocabulary.json",
   "apps/api/src/mcp/write-tool-authority-ledger.json",
   "apps/api/src/tests/read-scaling/api-scaling-ledger.json",
   "apps/api/src/tests/read-scaling/mcp-scaling-ledger.json",

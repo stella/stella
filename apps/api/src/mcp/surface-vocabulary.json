@@ -1,0 +1,113 @@
+{
+  "dateInputsThatAreNotACalendarDate": {
+    "check_counterparty.subject.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date",
+    "list_audit_log.date_from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
+    "list_audit_log.date_to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
+    "save_contact.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date",
+    "search_boe_legislation.date_from": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
+    "search_boe_legislation.date_to": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it"
+  },
+  "echoedInputSubtrees": {
+    "configure_template_fields.configure": {
+      "reason": "the call that configures the remaining fields, echoed so the caller copies it",
+      "tool": "configure_template_fields"
+    },
+    "configure_template_fields.fields": {
+      "at": "fields",
+      "reason": "each field as configure_template_fields takes it back",
+      "tool": "configure_template_fields"
+    },
+    "create_template.configure": {
+      "reason": "the call that configures the new template's fields, echoed so the caller copies it",
+      "tool": "configure_template_fields"
+    },
+    "create_template.fields": {
+      "at": "fields",
+      "reason": "each field as configure_template_fields takes it back",
+      "tool": "configure_template_fields"
+    },
+    "prepare_feedback.approval_token": {
+      "at": "approval_token",
+      "reason": "the token submit_feedback takes once the person approved the report",
+      "tool": "submit_feedback"
+    },
+    "prepare_feedback.report": {
+      "reason": "the report as submit_feedback takes it, shown to the person first",
+      "tool": "submit_feedback"
+    },
+    "prepare_file_comparison.next": {
+      "reason": "the compare_documents call over the two staged files",
+      "tool": "compare_documents"
+    },
+    "prepare_file_comparison_from_links.next": {
+      "reason": "the compare_documents call over the two staged files",
+      "tool": "compare_documents"
+    }
+  },
+  "idInputNames": {
+    "annotation_id": "a reader annotation",
+    "base_upload_id": "the staged file a comparison starts from",
+    "base_version_id": "the version a comparison starts from",
+    "block_id": "a block of text inside a law or a document",
+    "category_id": "a clause category",
+    "clause_id": "a clause",
+    "client_id": "the contact a matter is for",
+    "company_id": "a company's registration number in a business register",
+    "compare_with_version_id": "the other version in a two-version read",
+    "consolidation_id": "one consolidated version of a statute",
+    "contact_id": "a contact",
+    "decision_id": "a case-law decision",
+    "decision_ids": "case-law decisions",
+    "document_id": "a matter document or folder",
+    "file_id": "a file the host attached",
+    "file_property_id": "the file property a comparison reads",
+    "guidance_id": "a regulator guidance document",
+    "id": "an entry's own id inside a list the caller sends back (contact details, site notes)",
+    "ids": "the listed records a list tool's page is kept to",
+    "law_id": "a law in the Spanish official gazette",
+    "link_entity_id": "what a task links to: a document, a folder or another task, so no narrower name fits",
+    "list_id": "a task list",
+    "list_section_id": "a section of a task list",
+    "matter_contact_id": "one contact's role on one matter",
+    "matter_id": "a matter",
+    "originating_attorney_id": "the member who brought a client in",
+    "parent_id": "the folder or category a record sits under",
+    "playbook_id": "a playbook",
+    "property_id": "a matter property (column)",
+    "remove_assignee_user_id": "the member a task is taken from",
+    "remove_source_ids": "playbook sources to remove",
+    "request_id": "the request a feedback report is about",
+    "resource_id": "an audit-log resource, read together with resource_type because the log spans every kind",
+    "responsible_attorney_id": "the member responsible for a client",
+    "source_id": "a source: a playbook position's, or a case-law publisher's",
+    "target_id": "what an annotation is on, read together with target_type (a decision or a statute)",
+    "target_upload_id": "the staged file a comparison ends at",
+    "target_version_id": "the version a comparison ends at",
+    "target_version_ids": "the versions a comparison ends at",
+    "task_id": "a task",
+    "tax_id": "a tax registration number",
+    "template_id": "a document template",
+    "time_entry_id": "a time entry",
+    "timezone_id": "an IANA time zone",
+    "unlink_link_id": "one task link to remove",
+    "user_id": "a workspace member",
+    "vat_id": "a VAT registration number",
+    "version_id": "one version of a matter document"
+  },
+  "inputNameExceptions": {
+    "read_case_law_decision.page": "a page number applies to every decision of a batch read and is random access, which one opaque cursor cannot express",
+    "search_guidance.jurisdiction": "guidance is issued by supranational bodies too (EU), which are not a country"
+  },
+  "snakeCaseOutputDebt": {
+    "search_boe_legislation.data.diario_numero": "the publisher's own field name, renamed when this tool folds into search_legislation",
+    "search_boe_legislation.data.estado_consolidacion": "the publisher's own field name, renamed when this tool folds into search_legislation",
+    "search_boe_legislation.data.fecha_actualizacion": "the publisher's own field name, renamed when this tool folds into search_legislation",
+    "search_boe_legislation.data.fecha_disposicion": "the publisher's own field name, renamed when this tool folds into search_legislation",
+    "search_boe_legislation.data.fecha_publicacion": "the publisher's own field name, renamed when this tool folds into search_legislation",
+    "search_boe_legislation.data.fecha_vigencia": "the publisher's own field name, renamed when this tool folds into search_legislation",
+    "search_boe_legislation.data.numero_oficial": "the publisher's own field name, renamed when this tool folds into search_legislation",
+    "search_boe_legislation.data.url_eli": "the publisher's own field name, renamed when this tool folds into search_legislation",
+    "search_boe_legislation.data.url_html_consolidada": "the publisher's own field name, renamed when this tool folds into search_legislation",
+    "search_boe_legislation.data.vigencia_agotada": "the publisher's own field name, renamed when this tool folds into search_legislation"
+  }
+}

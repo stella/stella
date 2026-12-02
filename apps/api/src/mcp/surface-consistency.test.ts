@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 
 import {
   MCP_ALIAS_ARRAY_ITEMS,
@@ -23,6 +24,7 @@ import {
   type McpDeprecatedAlias,
   resolveDeprecatedInputAliases,
 } from "@stll/api-contract/mcp-deprecated-aliases";
+import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import {
   CHECK_COUNTERPARTY_PROJECTION,
@@ -34,6 +36,12 @@ import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import {
+  parseSurfaceVocabulary,
+  SURFACE_VOCABULARY,
+  SURFACE_VOCABULARY_PATH,
+  surfaceVocabularyGrowth,
+} from "@/api/mcp/surface-vocabulary";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
 
 type SchemaProperty = {
@@ -137,64 +145,7 @@ const outputProperties: readonly SchemaProperty[] = wireOutputProperties.filter(
 
 // --- ids -----------------------------------------------------------------
 
-/**
- * Every id an input may be named, with the one thing it identifies. A caller
- * that read `document_id` on one tool passes `document_id` to the next, so a
- * second name for the same thing is a call that fails validation.
- */
-const ID_INPUT_NAMES: Readonly<Record<string, string>> = {
-  id: "an entry's own id inside a list the caller sends back (contact details, site notes)",
-  matter_id: "a matter",
-  document_id: "a matter document or folder",
-  version_id: "one version of a matter document",
-  compare_with_version_id: "the other version in a two-version read",
-  base_version_id: "the version a comparison starts from",
-  target_version_id: "the version a comparison ends at",
-  target_version_ids: "the versions a comparison ends at",
-  parent_id: "the folder or category a record sits under",
-  property_id: "a matter property (column)",
-  file_property_id: "the file property a comparison reads",
-  file_id: "a file the host attached",
-  template_id: "a document template",
-  contact_id: "a contact",
-  client_id: "the contact a matter is for",
-  matter_contact_id: "one contact's role on one matter",
-  originating_attorney_id: "the member who brought a client in",
-  responsible_attorney_id: "the member responsible for a client",
-  user_id: "a workspace member",
-  remove_assignee_user_id: "the member a task is taken from",
-  task_id: "a task",
-  list_id: "a task list",
-  list_section_id: "a section of a task list",
-  link_entity_id:
-    "what a task links to: a document, a folder or another task, so no narrower name fits",
-  unlink_link_id: "one task link to remove",
-  clause_id: "a clause",
-  category_id: "a clause category",
-  playbook_id: "a playbook",
-  source_id: "a source: a playbook position's, or a case-law publisher's",
-  remove_source_ids: "playbook sources to remove",
-  annotation_id: "a reader annotation",
-  target_id:
-    "what an annotation is on, read together with target_type (a decision or a statute)",
-  time_entry_id: "a time entry",
-  ids: "the listed records a list tool's page is kept to",
-  timezone_id: "an IANA time zone",
-  decision_id: "a case-law decision",
-  decision_ids: "case-law decisions",
-  consolidation_id: "one consolidated version of a statute",
-  guidance_id: "a regulator guidance document",
-  law_id: "a law in the Spanish official gazette",
-  block_id: "a block of text inside a law or a document",
-  base_upload_id: "the staged file a comparison starts from",
-  target_upload_id: "the staged file a comparison ends at",
-  resource_id:
-    "an audit-log resource, read together with resource_type because the log spans every kind",
-  request_id: "the request a feedback report is about",
-  company_id: "a company's registration number in a business register",
-  tax_id: "a tax registration number",
-  vat_id: "a VAT registration number",
-};
+const ID_INPUT_NAMES = SURFACE_VOCABULARY.idInputNames;
 
 const ID_NAME = /(?:^|_)ids?$/u;
 
@@ -221,26 +172,8 @@ const ownIdNameOf = (listToolName: string): string => {
 
 const DATE_NAME = /^(?:date|as_of)$|^date_(?:from|to|worked|of_birth)$|_date$/u;
 
-/**
- * Date inputs that are not a plain ISO calendar date, each with the reason.
- * Everything else named like a date declares `format: "date"`.
- */
-const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE: Readonly<
-  Record<string, string>
-> = {
-  "list_audit_log.date_from":
-    "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
-  "list_audit_log.date_to":
-    "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
-  "save_contact.date_of_birth":
-    "a birth date may be known only to the year or month, so it is read as a partial ISO date",
-  "check_counterparty.subject.date_of_birth":
-    "a birth date may be known only to the year or month, so it is read as a partial ISO date",
-  "search_boe_legislation.date_from":
-    "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
-  "search_boe_legislation.date_to":
-    "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
-};
+const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE =
+  SURFACE_VOCABULARY.dateInputsThatAreNotACalendarDate;
 
 const declaresCalendarDate = (schema: unknown): boolean => {
   if (!isRecord(schema)) {
@@ -286,16 +219,7 @@ const SUPERSEDED_INPUT_NAMES: Readonly<Record<string, string>> = {
   entity_id: "document_id",
 };
 
-/**
- * Top-level inputs that keep a second name for something the surface names
- * elsewhere, each with the reason it is not the same thing. Shrink only.
- */
-const INPUT_NAME_EXCEPTIONS: Readonly<Record<string, string>> = {
-  "read_case_law_decision.page":
-    "a page number applies to every decision of a batch read and is random access, which one opaque cursor cannot express",
-  "search_guidance.jurisdiction":
-    "guidance is issued by supranational bodies too (EU), which are not a country",
-};
+const INPUT_NAME_EXCEPTIONS = SURFACE_VOCABULARY.inputNameExceptions;
 
 /**
  * An input that continues something other than the next page: a search that
@@ -324,39 +248,12 @@ const PUBLISHER_LINK_SYNONYMS: ReadonlySet<string> = new Set([
   "publisherUrl",
 ]);
 
-/**
- * Output subtrees that are the next call's input, echoed so the caller copies
- * rather than infers. They are input-shaped, so they keep input casing; each
- * entry names the call that accepts the echo.
- */
-const ECHOED_INPUT_SUBTREES: Readonly<Record<string, string>> = {
-  "create_template.fields": "configure_template_fields `fields`",
-  "create_template.configure": "configure_template_fields",
-  "configure_template_fields.fields": "configure_template_fields `fields`",
-  "configure_template_fields.configure": "configure_template_fields",
-  "prepare_file_comparison.next": "compare_documents",
-  "prepare_file_comparison_from_links.next": "compare_documents",
-  "prepare_feedback.report": "submit_feedback",
-  "prepare_feedback.approval_token": "submit_feedback `approval_token`",
-};
+const ECHOED_INPUT_SUBTREES = SURFACE_VOCABULARY.echoedInputSubtrees;
 
-/**
- * Snake_case output keys still to be renamed. Shrink only.
- *
- * The Spanish gazette tool passes the publisher's own field names through.
- */
-const SNAKE_CASE_OUTPUT_DEBT: readonly string[] = [
-  "search_boe_legislation.data.diario_numero",
-  "search_boe_legislation.data.estado_consolidacion",
-  "search_boe_legislation.data.fecha_actualizacion",
-  "search_boe_legislation.data.fecha_disposicion",
-  "search_boe_legislation.data.fecha_publicacion",
-  "search_boe_legislation.data.fecha_vigencia",
-  "search_boe_legislation.data.numero_oficial",
-  "search_boe_legislation.data.url_eli",
-  "search_boe_legislation.data.url_html_consolidada",
-  "search_boe_legislation.data.vigencia_agotada",
-];
+/** The Spanish gazette tool passes the publisher's own field names through. */
+const SNAKE_CASE_OUTPUT_DEBT = Object.keys(
+  SURFACE_VOCABULARY.snakeCaseOutputDebt,
+).toSorted();
 
 const isInsideEchoedInput = (path: string): boolean =>
   Object.keys(ECHOED_INPUT_SUBTREES).some(
@@ -619,6 +516,99 @@ describe("MCP deprecated aliases", () => {
       isError: true,
     };
     expect(withDeprecatedOutputAliases("search_guidance", failed)).toBe(failed);
+  });
+});
+
+describe("MCP surface vocabulary", () => {
+  const VOCABULARY: Readonly<
+    Record<string, Readonly<Record<string, unknown>>>
+  > = SURFACE_VOCABULARY;
+
+  test("every table only shrinks from the revision this change started at", () => {
+    const cwd = fileURLToPath(new URL("../../../../", import.meta.url));
+    const revision = treeBaseRevision({ repoRoot: cwd });
+    const present = Bun.spawnSync(
+      ["git", "ls-tree", "--name-only", revision, SURFACE_VOCABULARY_PATH],
+      { cwd },
+    );
+    expect(present.exitCode).toBe(0);
+    if (new TextDecoder().decode(present.stdout).trim() === "") {
+      // The revision predates the tables: this change is where they start.
+      return;
+    }
+    const prior = Bun.spawnSync(
+      ["git", "show", `${revision}:${SURFACE_VOCABULARY_PATH}`],
+      { cwd },
+    );
+    expect(prior.exitCode).toBe(0);
+    const base: unknown = JSON.parse(new TextDecoder().decode(prior.stdout));
+    expect(isRecord(base)).toBe(true);
+    expect(
+      surfaceVocabularyGrowth(VOCABULARY, isRecord(base) ? base : {}),
+      `An entry was added to ${SURFACE_VOCABULARY_PATH}. Its tables only shrink: bring the tool to the rule (reuse the settled name, or rename with an alias row) instead of listing it past the rule.`,
+    ).toEqual([]);
+  });
+
+  test("an added entry is growth, a removed or reworded one is not", () => {
+    const base = {
+      idInputNames: { matter_id: "a matter", task_id: "a task" },
+      snakeCaseOutputDebt: {},
+    };
+    expect(
+      surfaceVocabularyGrowth(
+        {
+          idInputNames: { matter_id: "the matter a record belongs to" },
+          snakeCaseOutputDebt: {},
+        },
+        base,
+      ),
+    ).toEqual([]);
+    expect(
+      surfaceVocabularyGrowth(
+        {
+          idInputNames: { matter_id: "a matter", engagement_id: "a matter" },
+          snakeCaseOutputDebt: { "list_things.items.thing_id": "kept" },
+        },
+        base,
+      ),
+    ).toEqual([
+      "idInputNames.engagement_id",
+      "snakeCaseOutputDebt.list_things.items.thing_id",
+    ]);
+    // A table the base lacked is a rule that starts with the gaps it found.
+    expect(
+      surfaceVocabularyGrowth(
+        { toolNameDebt: { search_gazette_laws: "kept" } },
+        base,
+      ),
+    ).toEqual([]);
+  });
+
+  test("an entry without a stated reason is refused", () => {
+    const tables = {
+      idInputNames: {},
+      dateInputsThatAreNotACalendarDate: {},
+      inputNameExceptions: {},
+      echoedInputSubtrees: {},
+      snakeCaseOutputDebt: {},
+    };
+    expect(parseSurfaceVocabulary(tables).ok).toBe(true);
+    expect(
+      parseSurfaceVocabulary({
+        ...tables,
+        inputNameExceptions: { "list_things.page": "legacy" },
+      }),
+    ).toEqual({
+      ok: false,
+      issue:
+        "inputNameExceptions.list_things.page: A reason states why in a sentence",
+    });
+    expect(
+      parseSurfaceVocabulary({
+        ...tables,
+        echoedInputSubtrees: { "make_thing.next": { tool: "save_thing" } },
+      }).ok,
+    ).toBe(false);
   });
 });
 

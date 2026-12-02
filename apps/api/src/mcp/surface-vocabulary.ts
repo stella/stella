@@ -1,0 +1,122 @@
+import { panic } from "better-result";
+import * as v from "valibot";
+
+import ledger from "./surface-vocabulary.json";
+
+/**
+ * The names the tool surface settled on, and every place it does not meet its
+ * own rules yet. `surface-consistency.test.ts` reads each table from here, so
+ * a rule and its exceptions are not edited in one file: an exception is a
+ * reviewed entry of `surface-vocabulary.json`, stated with its reason.
+ *
+ * Every table only shrinks. The test compares the file with the one the change
+ * started from and refuses an entry that was not there, so a tool that does
+ * not fit a rule is brought to the rule instead of being listed past it.
+ */
+
+const wordsOf = (text: string): number =>
+  text.split(/\s+/u).filter((word) => word !== "").length;
+
+/** Why an entry is there. A reason is a sentence, not a placeholder. */
+const reason = v.pipe(
+  v.string(),
+  v.check(
+    (text) => wordsOf(text) >= REASON_WORDS,
+    "A reason states why in a sentence",
+  ),
+);
+const REASON_WORDS = 4;
+
+const reasoned = v.record(v.string(), reason);
+
+/** What a name of the vocabulary identifies: a noun phrase. */
+const named = v.record(
+  v.string(),
+  v.pipe(
+    v.string(),
+    v.check((text) => wordsOf(text) >= 2, "Say what the name identifies"),
+  ),
+);
+
+/**
+ * An output subtree that is the next call's input, echoed so the caller
+ * copies it rather than infers it. `tool` is the tool that takes the echo and
+ * `at` the input it is passed as; without `at` the subtree is that tool's
+ * whole arguments.
+ */
+const echoedSubtree = v.strictObject({
+  tool: v.string(),
+  at: v.optional(v.string()),
+  reason,
+});
+
+const surfaceVocabularySchema = v.strictObject({
+  /**
+   * Every id an input may be named, with the one thing it identifies. A
+   * caller that read `document_id` on one tool passes `document_id` to the
+   * next, so a second name for the same thing is a call that fails
+   * validation.
+   */
+  idInputNames: named,
+  /**
+   * Date inputs that are not a plain ISO calendar date. Everything else named
+   * like a date declares `format: "date"`.
+   */
+  dateInputsThatAreNotACalendarDate: reasoned,
+  /**
+   * Inputs that keep a second name for something the surface names elsewhere,
+   * each with the reason it is not the same thing.
+   */
+  inputNameExceptions: reasoned,
+  /** Input-shaped output subtrees, which keep input casing. */
+  echoedInputSubtrees: v.record(v.string(), echoedSubtree),
+  /** Snake_case output keys still to be renamed. */
+  snakeCaseOutputDebt: reasoned,
+});
+
+export type SurfaceVocabulary = v.InferOutput<typeof surfaceVocabularySchema>;
+export type EchoedInputSubtree = v.InferOutput<typeof echoedSubtree>;
+
+/** A vocabulary file's tables, or what is wrong with the first bad entry. */
+export const parseSurfaceVocabulary = (
+  value: unknown,
+): { ok: true; value: SurfaceVocabulary } | { ok: false; issue: string } => {
+  const parsed = v.safeParse(surfaceVocabularySchema, value);
+  if (parsed.success) {
+    return { ok: true, value: parsed.output };
+  }
+  const [issue] = parsed.issues;
+  const at = (issue.path ?? []).map((item) => String(item.key)).join(".");
+  return { ok: false, issue: `${at}: ${issue.message}` };
+};
+
+const loaded = parseSurfaceVocabulary(ledger);
+
+export const SURFACE_VOCABULARY: SurfaceVocabulary = loaded.ok
+  ? loaded.value
+  : panic(`surface-vocabulary.json is malformed at ${loaded.issue}`);
+
+/** Where the tables live, from the repository root. */
+export const SURFACE_VOCABULARY_PATH =
+  "apps/api/src/mcp/surface-vocabulary.json";
+
+/**
+ * The entries of `current` that `base` does not hold, as `table.key`. A
+ * reworded reason is the same entry and a new key is growth. A table the
+ * base lacked is a rule that change starts to hold, so it enters with the
+ * gaps that rule found.
+ */
+export const surfaceVocabularyGrowth = (
+  current: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+  base: Readonly<Record<string, unknown>>,
+): string[] =>
+  Object.entries(current).flatMap(([table, entries]) => {
+    const known: unknown = base[table];
+    if (typeof known !== "object" || known === null) {
+      return [];
+    }
+    const knownKeys = new Set(Object.keys(known));
+    return Object.keys(entries)
+      .filter((key) => !knownKeys.has(key))
+      .map((key) => `${table}.${key}`);
+  });
