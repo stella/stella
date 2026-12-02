@@ -78,7 +78,7 @@ const nextKey = () => {
 };
 const viewOf = <T>(queryKey: string[]) =>
   queryView(
-    new QueryObserver<T, Error>(client, {
+    new QueryObserver<T>(client, {
       queryKey,
       enabled: false,
     }).getCurrentResult(),
