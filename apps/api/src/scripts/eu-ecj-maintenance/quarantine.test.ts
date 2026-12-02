@@ -149,6 +149,9 @@ describe("EU quarantine replay", () => {
   });
 
   test("replays invalid UTF-8 bytes like the ordinary stored parser", async () => {
+    if (binding === undefined) {
+      throw new Error("Missing binding in the Cellar listing fixture");
+    }
     const ordinary = euEcjAdapter.reparseStoredRaw;
     const original = reparseEcjQuarantine(quarantine);
     if (ordinary === undefined || original.type !== "parsed") {
