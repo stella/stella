@@ -92,9 +92,9 @@ const loading = <T>() => viewOf<T>(nextKey());
 const failed = async <T>() => {
   const queryKey = nextKey();
   await client
-    .fetchQuery<T>({
+    .query({
       queryKey,
-      queryFn: async () => {
+      queryFn: async (): Promise<T> => {
         throw new Error("Read unavailable");
       },
     })
