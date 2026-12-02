@@ -6,10 +6,9 @@ import {
   isBusinessRegistryCredentialSlug,
   isBusinessRegistryExplicitOnly,
 } from "@stll/api-contract";
-import {
-  type AresCompany,
-  type AresTradeLicence,
-  RZP_LICENCE_STATUS,
+import type {
+  AresCompany,
+  AresTradeLicence,
 } from "@stll/business-registries/ares";
 import { getAresCourtName } from "@stll/business-registries/ares/court-names";
 import { getAresLegalFormName } from "@stll/business-registries/ares/legal-forms";
@@ -452,12 +451,12 @@ const AresGovernance = ({ company }: { company: AresCompany }) => (
 );
 
 const ARES_LICENCE_STATUS_LABELS = {
-  [RZP_LICENCE_STATUS.ACTIVE]: "Aktivní",
-  [RZP_LICENCE_STATUS.ENDED]: "Zaniklá",
-  [RZP_LICENCE_STATUS.INTERRUPTED]: "Přerušená",
-  [RZP_LICENCE_STATUS.PENDING]: "Dosud nevzniklá",
-  [RZP_LICENCE_STATUS.SUSPENDED]: "Pozastavená",
-  [RZP_LICENCE_STATUS.UNKNOWN]: "Neznámý stav",
+  active: "Aktivní",
+  ended: "Zaniklá",
+  interrupted: "Přerušená",
+  pending: "Dosud nevzniklá",
+  suspended: "Pozastavená",
+  unknown: "Neznámý stav",
 } satisfies Record<AresTradeLicence["status"], string>;
 
 const AresTradeRegister = ({ rzp }: { rzp: AresCompany["rzp"] }) => {

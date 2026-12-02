@@ -5,7 +5,6 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { normalizeIco, validateIco } from "@stll/business-registries/ares";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
@@ -131,6 +130,8 @@ const BillingAddress = ({
   );
 };
 
+const PLAUSIBLE_ICO = /^\d{8}$/u;
+
 const CZECH_BILLING_COUNTRIES = new Set([
   "cz",
   "česko",
@@ -143,12 +144,12 @@ const BillingSection = ({ contact }: { contact: ContactData }) => {
   const t = useTranslations();
   const canReadBilling = usePermissions({ billing: ["read"] });
   const billingCountry = contact.billingAddress?.country?.trim().toLowerCase();
-  const ico = normalizeIco(contact.registrationNumber ?? "");
+  const ico = (contact.registrationNumber ?? "").replaceAll(/[\s-]/gu, "");
   const hasCzechRegistration =
     contact.type === "organization" &&
     billingCountry !== undefined &&
     CZECH_BILLING_COUNTRIES.has(billingCountry) &&
-    validateIco(ico);
+    PLAUSIBLE_ICO.test(ico);
   return (
     <DetailSection title={t("contacts.billing.title")}>
       <DetailRows>
