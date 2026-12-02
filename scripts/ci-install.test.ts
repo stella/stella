@@ -617,26 +617,67 @@ test("silent extraction continues beyond the stall interval while files change",
   roots.push(root);
   const store = path.join(root, "store");
   mkdirSync(store);
+  const download = path.join(store, "download");
   const messages: string[] = [];
-  expect(
-    await runLoggedInstall({
-      command: [
-        process.execPath,
-        "-e",
-        'const fs = require("node:fs"); let bytes = ""; const timer = setInterval(() => { bytes += "x"; fs.writeFileSync(process.argv.at(-1), bytes); }, 30); setTimeout(() => { clearInterval(timer); process.exit(0); }, 1000)',
-        path.join(store, "download"),
-      ],
-      logFile: path.join(root, "install.log"),
-      budgetMs: 20,
-      stallMs: 300,
-      progressRoots: [store],
-      report: (message) => {
-        messages.push(message);
+  const stallMs = 300;
+  let now = 0;
+  let pollInterval = 0;
+  let poll: () => void | Promise<void> = () => undefined;
+  let exitCode: number | null = null;
+  const exited = Promise.withResolvers<number>();
+  const finish = (code: number) => {
+    exitCode ??= code;
+    exited.resolve(exitCode);
+  };
+  const install = runLoggedInstall({
+    command: ["fake-install"],
+    logFile: path.join(root, "install.log"),
+    budgetMs: 20,
+    stallMs,
+    progressRoots: [store],
+    now: () => now,
+    scheduleInterval: (callback, milliseconds) => {
+      poll = callback;
+      pollInterval = milliseconds;
+      return () => {
+        poll = () => undefined;
+      };
+    },
+    spawn: () => ({
+      pid: 123,
+      stdout: new Blob().stream(),
+      stderr: new Blob().stream(),
+      exited: exited.promise,
+      get exitCode() {
+        return exitCode;
+      },
+      signalCode: null,
+      kill: () => {
+        finish(137);
       },
     }),
-  ).toBe(0);
-  expect(messages.join("")).toContain("::warning");
-  expect(messages.join("")).not.toContain("class=install-stall");
+    inspectProcess: async () => "fake install process",
+    report: (message) => {
+      messages.push(message);
+    },
+  });
+  try {
+    // Real filesystem progress, with watchdog time advancing only after I/O.
+    for (const bytes of [1, 2, 3, 4, 5]) {
+      await Bun.write(download, "x".repeat(bytes));
+      now += pollInterval;
+      await poll();
+    }
+  } finally {
+    finish(0);
+  }
+
+  expect(await install).toBe(0);
+  expect(now).toBeGreaterThan(stallMs * 2);
+  const reported = messages.join("");
+  expect(reported).toContain("::warning title=install-budget::");
+  expect(reported).not.toContain("class=install-stall");
+  expect(reported).toContain(`max_progress_gap_ms=${pollInterval}\n`);
 });
 
 test("external installer termination preserves the platform signal evidence", async () => {

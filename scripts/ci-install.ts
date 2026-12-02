@@ -186,7 +186,10 @@ type LoggedInstallOptions = {
   record?: (descriptor: number, chunk: Uint8Array) => void;
   sampleStore?: typeof installStoreProgress;
   inspectProcess?: (pid: number, storeDirectory: string) => Promise<string>;
-  scheduleInterval?: (callback: () => void, milliseconds: number) => () => void;
+  scheduleInterval?: (
+    callback: () => void | Promise<void>,
+    milliseconds: number,
+  ) => () => void;
   spawn?: (command: readonly string[]) => {
     pid: number;
     stdout: ReadableStream<Uint8Array>;
@@ -467,7 +470,9 @@ export const runLoggedInstall = async ({
                 return;
               }
               lastProbe = now();
-              attemptScope.setSampling(probeStore());
+              const sampling = probeStore();
+              attemptScope.setSampling(sampling);
+              return sampling;
             },
             Math.min(1000, stallMs / 2),
           ),
