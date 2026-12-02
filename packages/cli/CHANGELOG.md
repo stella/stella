@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 8.9.5
+
+### Patch Changes
+
+- [#9963](https://github.com/stella/stella/pull/9963) [`c314c5e`](https://github.com/stella/stella/commit/c314c5e6aa30fd7ce2e60c94d25ae0610840eb11) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The chat fork command continues a thread shared with you in a private copy of your own, and keeps every answer when no boundary is given; the read and pin commands keep your own state of a shared thread, and message pages name who wrote each message of a shared thread.
+
 ## 8.9.4
 
 ### Patch Changes

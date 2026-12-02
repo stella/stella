@@ -1,5 +1,13 @@
 # @stll/workspace-ui
 
+## 0.25.1
+
+### Patch Changes
+
+- [#9983](https://github.com/stella/stella/pull/9983) [`2484058`](https://github.com/stella/stella/commit/2484058feb6395d3f318149de5abf91efa5fb047) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `@stll/ui/orientation-gate`: `OrientationGate` asks a phone held upright to turn sideways, centred in the area it fills, with an animated rotate hint (still under reduced motion) and a button that shows the content upright anyway; `@stll/ui/orientation-gate-face` draws the same prompt for a loading view. `ViewToolbarChrome` fades an edge its controls continue past. The view switcher's tab labels, tab actions, overflow menu and add control sit on the row's centre line with the toolbar controls beside them.
+- Updated dependencies [[`2484058`](https://github.com/stella/stella/commit/2484058feb6395d3f318149de5abf91efa5fb047), [`eaf2412`](https://github.com/stella/stella/commit/eaf2412306f9be0131e74e4ba2bca976da9351bd)]:
+  - @stll/ui@0.98.0
+
 ## 0.25.0
 
 ### Minor Changes
