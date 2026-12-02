@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -479,6 +479,74 @@ const startConfirmGateServer = () => {
     },
   };
 };
+
+test("saves a native tool's delivered file and prints its response", async () => {
+  const directory = await mkdtemp(
+    path.join(tmpdir(), "stella-native-download-"),
+  );
+  const destination = path.join(directory, "reformatted.docx");
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request, serving) {
+      if (new URL(request.url).pathname === "/delivery") {
+        return new Response("rendered file");
+      }
+      if (request.method === "GET") {
+        return new Response(null, { status: 405 });
+      }
+      const requestBody = v.parse(
+        v.object({
+          method: v.optional(v.string()),
+          id: v.optional(v.union([v.string(), v.number()])),
+        }),
+        await request.json(),
+      );
+      const lifecycle = respondToMcpLifecycle(requestBody);
+      if (lifecycle !== null) {
+        return lifecycle;
+      }
+      const structuredContent = {
+        download: {
+          downloadUrl: new URL("/delivery", serving.url).toString(),
+          fileName: "reformatted.docx",
+        },
+        note: { numbering: "keep_source" },
+      };
+      return Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+          structuredContent,
+        },
+      });
+    },
+  });
+  try {
+    const tty = makeTtyContext({
+      serverUrl: server.url.origin,
+      stdinData: "",
+      isTTY: false,
+    });
+    await runLeafCommand({
+      context: tty.context,
+      flags: { save: destination, json: true },
+      spec: {
+        ...specWith([]),
+        commandPath: ["template", "reformat-download"],
+        toolName: "reformat_into_template_download",
+        downloadable: true,
+      },
+    });
+    expect(await readFile(destination, "utf-8")).toBe("rendered file");
+    expect(tty.stdoutText()).toContain("keep_source");
+    expect(tty.stderrText()).toContain("Saved 13 bytes");
+    expect(tty.exitCode()).toBeUndefined();
+  } finally {
+    await server.stop(true);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 const INVOKE_SPEC: LeafCommandSpec = {
   commandPath: ["capability", "write"],
