@@ -17,6 +17,9 @@ import { describe, expect, test } from "bun:test";
 import {
   MCP_ALIAS_ARRAY_ITEMS,
   MCP_DEPRECATED_ALIASES,
+  MCP_DEPRECATED_SINGLE_READS,
+  MCP_LIST_DETAIL_INPUT,
+  MCP_LIST_IDS_INPUT,
   type McpDeprecatedAlias,
   resolveDeprecatedInputAliases,
 } from "@stll/api-contract/mcp-deprecated-aliases";
@@ -26,6 +29,7 @@ import { isRecord } from "@/api/lib/type-guards";
 import { measureConnectTool } from "@/api/mcp/connect-tool-weights";
 import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
+import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
 
@@ -94,11 +98,17 @@ const aliasPath = ({ tool, within, old }: McpDeprecatedAlias): string =>
   [tool, ...within.filter((segment) => segment !== "[]"), old].join(".");
 
 const deprecatedPaths = (side: McpDeprecatedAlias["side"]): Set<string> =>
-  new Set(
-    MCP_DEPRECATED_ALIASES.filter((alias) => alias.side === side).map(
+  new Set([
+    ...MCP_DEPRECATED_ALIASES.filter((alias) => alias.side === side).map(
       aliasPath,
     ),
-  );
+    // A list tool's earlier id input, and the keys its one-record answer had.
+    ...MCP_DEPRECATED_SINGLE_READS.flatMap((row) =>
+      side === "input"
+        ? [`${row.tool}.${row.old}`]
+        : row.legacy.map(({ key }) => `${row.tool}.${key}`),
+    ),
+  ]);
 
 const wireInputProperties = collectWireProperties("inputSchema");
 const wireOutputProperties = collectWireProperties("outputSchema");
@@ -110,11 +120,16 @@ const deprecatedOutputPaths = deprecatedPaths("output");
  * table keeps alive for one release. That table is the only way a retired
  * name stays listed, so a rule never needs an exception of its own for one.
  */
+const isDeprecated = (paths: ReadonlySet<string>, path: string): boolean =>
+  paths.has(path) ||
+  // Everything under a retired key is retired with it.
+  [...paths].some((retired) => path.startsWith(`${retired}.`));
+
 const inputProperties: readonly SchemaProperty[] = wireInputProperties.filter(
-  ({ path }) => !deprecatedInputPaths.has(path),
+  ({ path }) => !isDeprecated(deprecatedInputPaths, path),
 );
 const outputProperties: readonly SchemaProperty[] = wireOutputProperties.filter(
-  ({ path }) => !deprecatedOutputPaths.has(path),
+  ({ path }) => !isDeprecated(deprecatedOutputPaths, path),
 );
 
 // --- ids -----------------------------------------------------------------
@@ -160,7 +175,7 @@ const ID_INPUT_NAMES: Readonly<Record<string, string>> = {
   target_id:
     "what an annotation is on, read together with target_type (a decision or a statute)",
   time_entry_id: "a time entry",
-  invoice_id: "an invoice",
+  ids: "the listed records a list tool's page is kept to",
   timezone_id: "an IANA time zone",
   decision_id: "a case-law decision",
   decision_ids: "case-law decisions",
@@ -188,15 +203,7 @@ const ID_NAME = /(?:^|_)ids?$/u;
  * a caller that fills every property turns a listing into a not-found.
  * Shrink only.
  */
-const LIST_TOOLS_WITH_AN_ID_MODE: readonly string[] = [
-  "list_clauses.clause_id",
-  "list_invoices.invoice_id",
-  "list_matters.matter_id",
-  "list_playbooks.playbook_id",
-  "list_tasks.task_id",
-  "list_templates.template_id",
-  "list_time_entries.time_entry_id",
-];
+const LIST_TOOLS_WITH_AN_ID_MODE: readonly string[] = [];
 
 /** `list_time_entries` lists time entries, so its own id is `time_entry_id`. */
 const ownIdNameOf = (listToolName: string): string => {
@@ -320,8 +327,6 @@ const PUBLISHER_LINK_SYNONYMS: ReadonlySet<string> = new Set([
  * entry names the call that accepts the echo.
  */
 const ECHOED_INPUT_SUBTREES: Readonly<Record<string, string>> = {
-  "list_templates.fields": "configure_template_fields `fields`",
-  "list_templates.configure": "configure_template_fields",
   "create_template.fields": "configure_template_fields `fields`",
   "create_template.configure": "configure_template_fields",
   "configure_template_fields.fields": "configure_template_fields `fields`",
@@ -649,8 +654,45 @@ describe("MCP surface consistency", () => {
     );
     expect(
       idModes,
-      "A list_* tool takes the id of the thing it lists. Listing and reading one item are two intents: a caller that fills every property turns the listing into a lookup. Read one item through a read_* tool; LIST_TOOLS_WITH_AN_ID_MODE only shrinks.",
+      "A list_* tool takes the id of the thing it lists. A caller that fills every property turns the listing into a lookup: a list names records through `ids` and their depth through `detail` (see list-selection.ts).",
     ).toEqual([...LIST_TOOLS_WITH_AN_ID_MODE]);
+  });
+
+  test("a list tool that reads one record in full declares ids and detail together", () => {
+    const names = (tool: string) =>
+      new Set(
+        inputProperties
+          .filter(
+            ({ path, depth }) => depth === 0 && path.startsWith(`${tool}.`),
+          )
+          .map(({ name }) => name),
+      );
+    const tools = uniqueSorted(
+      inputProperties.map(({ path }) => path.slice(0, path.indexOf("."))),
+    ).filter((tool) => tool.startsWith("list_"));
+    expect(
+      tools.filter(
+        (tool) =>
+          names(tool).has(MCP_LIST_IDS_INPUT) !==
+          names(tool).has(MCP_LIST_DETAIL_INPUT),
+      ),
+      "`ids` and `detail` are one selection: declare both through list-selection.ts, or neither.",
+    ).toEqual([]);
+    expect(
+      MCP_DEPRECATED_SINGLE_READS.filter(
+        (row) => !names(row.tool).has(MCP_LIST_IDS_INPUT),
+      ).map((row) => row.tool),
+      "A row of MCP_DEPRECATED_SINGLE_READS names a tool that does not take `ids`.",
+    ).toEqual([]);
+  });
+
+  test("no CLI annotation flips a list into a single read by an input's presence", () => {
+    expect(
+      Object.entries(DEFAULT_MCP_CLI_ANNOTATIONS)
+        .filter(([, annotation]) => "singleReadWhen" in annotation)
+        .map(([tool]) => tool),
+      'singleReadWhen is retired: a single read is `ids` with `detail: "full"`, which the CLI renders whole on its own.',
+    ).toEqual([]);
   });
 
   test("a date input is an ISO calendar date", () => {

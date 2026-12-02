@@ -331,6 +331,22 @@ const MISSING_VERSION_ID = "00000000-0000-4000-8000-000000000005";
 const READ_ONLY_VERSION_ID = "00000000-0000-4000-8000-000000000006";
 const NON_FILE_VERSION_ID = "00000000-0000-4000-8000-000000000007";
 const MISSING_TEMPLATE_ID = "00000000-0000-4000-8000-000000000008";
+
+/** A context whose listing holds the one template a full read then describes. */
+const listedTemplateContext = () =>
+  createContext({
+    scopedDb: createScopedDb([
+      {
+        id: TEMPLATE_ID,
+        cursorCreatedAt: "2026-10-30T12:34:56.123456Z",
+        name: "Listed template",
+        fieldCount: 3,
+        tags: null,
+        whenToUse: null,
+        whenNotToUse: null,
+      },
+    ]),
+  });
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000009";
 const fakeTransaction = asTestRaw<Transaction>({});
 
@@ -854,7 +870,7 @@ describe("MCP template tools", () => {
 
     const result = await handleMcpToolCall({
       args: { template_id: TEMPLATE_ID },
-      context: createContext(),
+      context: listedTemplateContext(),
       toolName: "list_templates",
     });
 
@@ -984,7 +1000,7 @@ describe("MCP template tools", () => {
 
     const result = await handleMcpToolCall({
       args: { template_id: TEMPLATE_ID },
-      context: createContext(),
+      context: listedTemplateContext(),
       mode: "anonymized",
       toolName: "list_templates",
     });
@@ -1075,7 +1091,7 @@ describe("MCP template tools", () => {
 
     const result = await handleMcpToolCall({
       args: { template_id: TEMPLATE_ID },
-      context: createContext(),
+      context: listedTemplateContext(),
       toolName: "list_templates",
     });
 
@@ -1903,7 +1919,9 @@ describe("MCP template tools", () => {
           path: `values.${placeholder}`,
           message: "Template placeholder was not filled",
         })),
-        hint: expect.stringContaining("CLI: template list --template-id ID"),
+        hint: expect.stringContaining(
+          "CLI: template list --ids ID --detail full",
+        ),
       }),
     );
   });
@@ -4867,35 +4885,28 @@ describe("MCP template tools", () => {
   });
 
   test.each([
-    { paging: { cursor: "YWJj" }, paths: ["cursor"] },
-    { paging: { limit: 10 }, paths: ["limit"] },
-    { paging: { cursor: "YWJj", limit: 10 }, paths: ["cursor", "limit"] },
-  ])(
-    "list_templates detail rejects paging $paths",
-    async ({ paging, paths }) => {
-      const result = await handleMcpToolCall({
-        // Base64 of readable text: a cursor this surface could have issued, so
-        // the contradiction with template_id is what the call is refused for.
-        args: { template_id: TEMPLATE_ID, ...paging },
-        context: createContext(),
-        toolName: "list_templates",
-      });
+    { ids: [TEMPLATE_ID], detail: "full" },
+    { template_id: TEMPLATE_ID },
+  ])("list_templates refuses a cursor on a full read: %j", async (read) => {
+    const result = await handleMcpToolCall({
+      // Base64 of readable text: a cursor this surface could have issued, so
+      // the contradiction with the full read is what the call is refused for.
+      args: { ...read, cursor: "YWJj" },
+      context: createContext(),
+      toolName: "list_templates",
+    });
 
-      expect(result.isError).toBe(true);
-      const error = validationEnvelope(result);
-      expect(error["code"]).toBe("validation_error");
-      expect(error["message"]).toBe(
-        "Paging applies when listing templates; omit template_id to list",
-      );
-      expect(error["issues"]).toEqual(
-        paths.map((path) => ({
-          path,
-          message: `${path} applies when listing templates; omit template_id to list`,
-        })),
-      );
-      expect(describeStoredTemplateMock).not.toHaveBeenCalled();
-    },
-  );
+    expect(result.isError).toBe(true);
+    const error = validationEnvelope(result);
+    expect(error["code"]).toBe("validation_error");
+    expect(error["issues"]).toEqual([
+      {
+        path: "cursor",
+        message: 'cursor continues a listing; detail "full" reads one record',
+      },
+    ]);
+    expect(describeStoredTemplateMock).not.toHaveBeenCalled();
+  });
 
   test("create_template rejects a request with no document source", async () => {
     const result = await handleMcpToolCall({

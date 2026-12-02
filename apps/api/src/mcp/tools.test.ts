@@ -13119,23 +13119,22 @@ describe("OpenAI-compatible MCP tools", () => {
     );
   });
 
-  test("list_matters rejects matter_id combined with a list filter", async () => {
+  test.each([
+    { ids: [WORKSPACE_ID], detail: "full" },
+    { matter_id: WORKSPACE_ID },
+  ])("list_matters refuses a cursor on a full read: %j", async (read) => {
     const result = await handleMcpToolCall({
-      args: { matter_id: WORKSPACE_ID, limit: 10 },
+      args: { ...read, cursor: "YWJj" },
       context: createContext(),
       toolName: "list_matters",
     });
 
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
-    expect(error["message"]).toBe(
-      "status, limit, and cursor apply when listing matters; omit matter_id to list",
-    );
     expect(error["issues"]).toEqual([
       {
-        path: "matter_id",
-        message:
-          "status, limit, and cursor apply when listing matters; omit matter_id to list",
+        path: "cursor",
+        message: 'cursor continues a listing; detail "full" reads one record',
       },
     ]);
   });
@@ -13602,7 +13601,9 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     expect(result).toEqual({
-      content: [{ type: "text", text: "task_id does not belong to matter_id" }],
+      content: [
+        { type: "text", text: "The task does not belong to matter_id" },
+      ],
       isError: true,
     });
   });
@@ -13994,6 +13995,7 @@ describe("OpenAI-compatible MCP tools", () => {
       entries: [
         {
           id: TIME_ENTRY_ID,
+          workspaceId: WORKSPACE_ID,
           activityGroup: "client",
           entityId: "00000000-0000-4000-8000-0000000e0001",
           entityReference: {
@@ -14466,7 +14468,7 @@ describe("undeclared-argument backstop", () => {
     const result = await handleMcpToolCall({
       args: { matterId: WORKSPACE_ID },
       context: createContext(),
-      toolName: "list_matters",
+      toolName: "list_tasks",
     });
 
     const error = validationEnvelope(result);
