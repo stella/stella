@@ -615,10 +615,10 @@ test("a level the citation leaves out stays a wildcard while the read seeks the 
             path,
             // A renderer takes a path the profile's check passed.
             anchorOf: (named) => {
-              const checked = checkProvisionPath(czech, named);
-              return checked.isOk()
-                ? renderProvisionAnchor(czech, checked.value)
-                : null;
+              const anchor = checkProvisionPath(czech, named).andThen(
+                (checkedPath) => renderProvisionAnchor(czech, checkedPath),
+              );
+              return anchor.isOk() ? anchor.value : null;
             },
           });
     const provision = filter ?? panic("expected a filter for the cited path");

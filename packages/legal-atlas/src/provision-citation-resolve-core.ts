@@ -1,5 +1,4 @@
 import { panic, Result } from "better-result";
-import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
@@ -78,7 +77,7 @@ export type ResolvedProvisionCitation = {
 };
 
 export type ProvisionCitationResolution =
-  | ProfileChecked<ResolvedProvisionCitation>
+  | ResolvedProvisionCitation
   | { status: "no_provision" }
   /**
    * The text names several provisions or a range (`§ 316 odst. 2 a 3`,
@@ -582,25 +581,79 @@ export type ProvisionPath = Pick<
 >;
 
 /**
- * A path a profile's check produced: what its check, its resolver and its
- * subdivision reader return, and the only paths its renderers take. A path
- * read from storage without a profile is not one until the profile's check
- * has passed it.
+ * The token that makes a profile-checked value. Module-private: the
+ * reader's core and the path codec hold it, and no package entry exports
+ * it or anything that hands it out.
  */
-export type ProfileChecked<T> = T & v.Brand<"ProfileChecked">;
+const MINT: unique symbol = Symbol("ProfileChecked");
 
 /**
- * Marks a value a profile's check passed. Only the reader's core and the
- * path codec mark values; neither entry exports this.
+ * A value a profile's check passed, bound to that profile: an opaque object
+ * holding a frozen copy of the value. Only the profile's check, its
+ * subdivision reader and the path codec make one; a spread, an object
+ * literal, a branded value or a selection read from storage is not one,
+ * and a renderer refuses one another profile checked.
  */
-export const profileChecked = <T extends object>(value: T): ProfileChecked<T> =>
-  v.parse(
-    v.pipe(
-      v.custom<T>(() => true),
-      v.brand("ProfileChecked"),
-    ),
-    value,
-  );
+export class ProfileChecked<T extends object> {
+  readonly #value: Readonly<T>;
+  readonly #profile: ReadableProfile;
+
+  constructor(mint: typeof MINT, value: T, profile: ReadableProfile) {
+    if (mint !== MINT) {
+      panic("A profile-checked value is made only by its profile's check");
+    }
+    this.#value = Object.freeze(structuredClone(value));
+    this.#profile = profile;
+  }
+
+  /** The checked value: a frozen copy, so changing it changes nothing here. */
+  get value(): Readonly<T> {
+    return this.#value;
+  }
+
+  /** Whether `profile` is the one that checked it. */
+  checkedBy(profile: ReadableProfile): boolean {
+    return this.#profile === profile;
+  }
+
+  /**
+   * Whether a value is one a check made, whatever its static type says: an
+   * object that only looks like one (a cast, a copy) is not.
+   */
+  static made(value: unknown): value is ProfileChecked<object> {
+    return typeof value === "object" && value !== null && #value in value;
+  }
+}
+
+/**
+ * Makes a profile-checked value. Only the reader's core and the path codec
+ * call this; the core's ownership entry keeps every other module off it.
+ */
+export const profileChecked = <T extends object>(
+  profile: ReadableProfile,
+  value: T,
+): ProfileChecked<T> => new ProfileChecked(MINT, value, profile);
+
+/**
+ * Why a renderer refuses a path: another profile checked it, or no check
+ * made it at all (a value forced past its type).
+ */
+export type NotCheckedByProfile = {
+  reason: "checked-by-another-profile" | "not-checked";
+};
+
+/** The refusal for a path this profile's check did not make, or null. */
+const notCheckedBy = (
+  profile: ReadableProfile,
+  checkedPath: ProfileChecked<object>,
+): NotCheckedByProfile | null => {
+  if (!ProfileChecked.made(checkedPath)) {
+    return { reason: "not-checked" };
+  }
+  return checkedPath.checkedBy(profile)
+    ? null
+    : { reason: "checked-by-another-profile" };
+};
 
 /**
  * Refuse a profile no check registered: a copy of a checked one keeps its
@@ -631,8 +684,14 @@ const anchoredLevelsInOrder = (
  */
 export const renderSubdivisionCitation = (
   profile: ReadableProfile,
-  path: ProfileChecked<SubdivisionPath>,
-): string => subdivisionCitationOf(profile, path);
+  checkedPath: ProfileChecked<SubdivisionPath>,
+): Result<string, NotCheckedByProfile> => {
+  checked(profile);
+  const refusal = notCheckedBy(profile, checkedPath);
+  return refusal === null
+    ? Result.ok(subdivisionCitationOf(profile, checkedPath.value))
+    : Result.err(refusal);
+};
 
 /** How a path's subdivisions read printed, for a path the core is building. */
 const subdivisionCitationOf = (
@@ -722,8 +781,14 @@ const renderCitation = (
  */
 export const renderProvisionAnchor = (
   profile: ReadableProfile,
-  path: ProfileChecked<ProvisionPath>,
-): string => anchorOf(profile, path);
+  checkedPath: ProfileChecked<ProvisionPath>,
+): Result<string, NotCheckedByProfile> => {
+  checked(profile);
+  const refusal = notCheckedBy(profile, checkedPath);
+  return refusal === null
+    ? Result.ok(anchorOf(profile, checkedPath.value))
+    : Result.err(refusal);
+};
 
 /** The anchor of a path the core is building or checking. */
 const anchorOf = (
@@ -993,7 +1058,7 @@ export const checkProvisionPathWithProfile = (
   }
   const read = parseAnchor(profile, anchorOf(profile, path));
   return read !== null && samePath(read, path)
-    ? Result.ok(profileChecked(path))
+    ? Result.ok(profileChecked(profile, path))
     : Result.err({ reason: "anchor-round-trip" });
 };
 
@@ -1308,7 +1373,7 @@ const unitOfTerm = (resolver: CompiledResolver, term: string): SectionUnit => {
 
 export const readSectionSubdivisions = (
   text: string,
-  profile: JurisdictionProfile,
+  profile: ReadableProfile,
   /** The unit of the section the text follows; a term bound to a unit needs it. */
   unit: SectionUnit | null = null,
 ): ProfileChecked<SubdivisionPath> | null => {
@@ -1321,7 +1386,7 @@ export const readSectionSubdivisions = (
   );
   return repeated || normalized.slice(end).trim() !== ""
     ? null
-    : profileChecked(path);
+    : profileChecked(profile, path);
 };
 
 type ActRefusal = Extract<
@@ -1495,8 +1560,8 @@ export const resolveProvisionCitationWithProfile = ({
     ...designatorParts(section.groups ?? {}),
     ...path,
   };
-  return profileChecked({
-    status: "resolved" as const,
+  return {
+    status: "resolved",
     ...resolved,
     anchor: anchorOf(resolver.profile, resolved),
     citation: renderCitation(
@@ -1504,7 +1569,7 @@ export const resolveProvisionCitationWithProfile = ({
       resolved,
       resolved.workIdentifier,
     ),
-  });
+  };
 };
 
 type ActCitationResolution =

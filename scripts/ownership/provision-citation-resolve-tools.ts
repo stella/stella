@@ -19,6 +19,11 @@ export default {
     ],
     allowed: [
       {
+        path: "packages/legal-atlas/src/provision-checked-path.test.ts",
+        reason:
+          "Checks that a profile-checked path is made only by a check and refused by another profile's renderer.",
+      },
+      {
         path: "packages/legal-atlas/src/provision-citation-resolve.test.ts",
         reason: "Exercises the reader with built Slovak profiles.",
       },

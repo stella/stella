@@ -11,6 +11,7 @@ import {
   blankSpellingProblems,
   type JurisdictionProfile,
   provisionProfileProblems,
+  type ReadableProfile,
   readableProfile,
   SUBDIVISION_LEVELS,
   type SubdivisionLevel,
@@ -97,20 +98,27 @@ describe("subdivision order", () => {
   });
 
   test("the default order keeps the letter above the point", () => {
-    // Renderers take a path the profile's check passed.
-    const path = checkProvisionPathWithProfile(readableProfile(CZ_PROFILE), {
+    const path = {
       unit: "section",
       section: 5,
       sectionSuffix: "a",
       subsection: "1",
       letter: "b",
       point: "2",
-    }).unwrap("the Czech profile spells this path");
-    expect(renderProvisionAnchor(readableProfile(CZ_PROFILE), path)).toBe(
+    } as const;
+    // A renderer takes a path the same profile's check passed.
+    const anchorFor = (profile: ReadableProfile) =>
+      renderProvisionAnchor(
+        profile,
+        checkProvisionPathWithProfile(profile, path).unwrap(
+          "the profile spells this path",
+        ),
+      ).unwrap("the profile checked this path");
+    expect(anchorFor(readableProfile(CZ_PROFILE))).toBe(
       "par_5a-odst_1-pism_b-bod_2",
     );
     expect(
-      renderProvisionAnchor(
+      anchorFor(
         readableProfile({
           ...CZ_PROFILE,
           subdivisionOrder: [
@@ -121,7 +129,6 @@ describe("subdivision order", () => {
             "sentence",
           ],
         }),
-        path,
       ),
     ).toBe("par_5a-odst_1-bod_2-pism_b");
   });

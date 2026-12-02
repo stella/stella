@@ -132,12 +132,13 @@ describe("a paragraph inside an article", () => {
 
   test("a subdivision reader given no unit reads no paragraph", () => {
     expect(readSectionSubdivisions("§ 1", POLISH_STYLE)).toBeNull();
-    const subdivisions: SubdivisionPath | null = readSectionSubdivisions(
+    const subdivisions = readSectionSubdivisions(
       "§ 1",
       POLISH_STYLE,
       "article",
     );
-    expect(subdivisions).toEqual({
+    const subdivisionPath: SubdivisionPath | undefined = subdivisions?.value;
+    expect(subdivisionPath).toEqual({
       paragraph: "1",
       subsection: null,
       letter: null,

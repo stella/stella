@@ -186,9 +186,19 @@ const outcome = (
     : error.problem.reason;
 };
 
+/**
+ * The plain selection a decode or a check returned: a profile-checked value
+ * holds its selection behind `value`, and has no fields of its own to
+ * compare.
+ */
+const plain = (value: unknown): unknown =>
+  typeof value === "object" && value !== null && "value" in value
+    ? value.value
+    : value;
+
 /** A result's value or its error, compared as plain data. */
 const valueOrError = (result: Result<unknown, unknown>): unknown =>
-  result.isOk() ? result.value : result.error;
+  result.isOk() ? plain(result.value) : result.error;
 
 const BASE: ProvisionSelectionData = {
   unit: "section",
@@ -1098,7 +1108,7 @@ describe("for every input", () => {
             profile,
             encoded.value,
           );
-          const read: unknown = decoded.isOk() ? decoded.value : decoded.error;
+          const read: unknown = valueOrError(decoded);
           expect(read).toEqual(input);
         } else {
           refused += 1;
@@ -1133,7 +1143,7 @@ describe("for every input", () => {
             decodedCount += 1;
             const again = encodeProvisionSelectionWithProfile(
               profile,
-              decoded.value,
+              decoded.value.value,
             );
             expect(again.isOk() ? again.value : again.error).toBe(raw);
           }
@@ -1162,7 +1172,7 @@ const decodedThrough = (
     | Result<unknown, { reason: "malformed"; problem: { reason: string } }>,
 ): Decoded => {
   if (result.isOk()) {
-    return { class: "ok", reason: null, value: result.value };
+    return { class: "ok", reason: null, value: plain(result.value) };
   }
   return result.error.reason === "malformed"
     ? { class: "malformed", reason: result.error.problem.reason, value: null }
@@ -1177,7 +1187,7 @@ const wireThenCheck = (profile: typeof CZECH, raw: unknown): Decoded => {
   }
   const checked = checkProvisionSelection(profile, wire.value);
   return checked.isOk()
-    ? { class: "ok", reason: null, value: checked.value }
+    ? { class: "ok", reason: null, value: plain(checked.value) }
     : { class: "malformed", reason: checked.error.reason, value: null };
 };
 

@@ -305,35 +305,41 @@ const citedProvisions = (
   }
   const suffix = match?.at(2)?.toLowerCase() ?? null;
   const designator = `${number}${suffix ?? ""}`;
-  const subdivided =
-    subdivisions.subsection !== null ||
-    subdivisions.letter !== null ||
-    subdivisions.point !== null;
+  const { subsection, letter, point } = subdivisions.value;
+  const subdivided = subsection !== null || letter !== null || point !== null;
   const spelledSubdivisions = renderSubdivisionCitation(profile, subdivisions);
+  if (spelledSubdivisions.isErr()) {
+    return [];
+  }
   const units: readonly SectionUnit[] =
     term === undefined ? SECTION_UNITS : [term.unit];
-  return units.map((unit) => {
+  return units.flatMap((unit): CitedProvision[] => {
     const named =
       unit === "section"
         ? designator
         : `${profile.citationTerms.article} ${designator}`;
-    // The cited anchor is minted only from a path the profile's check passed.
-    const checkedPath = subdivided
-      ? checkProvisionPath(profile, {
-          unit,
-          section: sectionNumber.value,
-          sectionSuffix: suffix,
-          ...subdivisions,
-        })
-      : null;
-    return {
-      anchor: `${statuteAnchorKindPrefix(profile.anchor, unit)}${designator}`,
-      citedAnchor:
-        checkedPath?.isOk() === true
-          ? renderProvisionAnchor(profile, checkedPath.value)
-          : undefined,
-      section: subdivided ? `${named} ${spelledSubdivisions}` : named,
-    };
+    const anchor = `${statuteAnchorKindPrefix(profile.anchor, unit)}${designator}`;
+    if (!subdivided) {
+      return [{ anchor, citedAnchor: undefined, section: named }];
+    }
+    // A cited subdivision is read only through a path the profile's check
+    // passed. One it cannot spell (`§ 100000 odst. 1`) names no provision
+    // here: the candidate is dropped, never answered with its whole section.
+    const citedAnchor = checkProvisionPath(profile, {
+      unit,
+      section: sectionNumber.value,
+      sectionSuffix: suffix,
+      ...subdivisions.value,
+    }).andThen((checkedPath) => renderProvisionAnchor(profile, checkedPath));
+    return citedAnchor.isOk()
+      ? [
+          {
+            anchor,
+            citedAnchor: citedAnchor.value,
+            section: `${named} ${spelledSubdivisions.value}`,
+          },
+        ]
+      : [];
   });
 };
 

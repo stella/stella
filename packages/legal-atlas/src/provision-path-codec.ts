@@ -180,7 +180,7 @@ const checkSelection = (
     return Result.err({ reason: "sentence-shape" });
   }
   return checkProvisionPathWithProfile(profile, pathOf(selection)).map(() =>
-    profileChecked(selection),
+    profileChecked(profile, selection),
   );
 };
 
@@ -232,7 +232,7 @@ export const encodeProvisionSelectionWithProfile = (
   selection: unknown,
 ): Result<string, ProvisionSelectionEncodeError> =>
   checkSelection(profile, selection)
-    .map(serialize)
+    .map((checked) => serialize(checked.value))
     .mapError((problem) => ({ reason: "unencodable" as const, problem }));
 
 /**
@@ -367,10 +367,12 @@ const readEnvelope = (
 };
 
 /** The payload, checked, where `raw` is exactly its canonical encoding. */
-const readPayload = <Selection extends ProvisionSelectionData>(
+const readPayload = <Read>(
   raw: unknown,
-  check: (payload: unknown) => Result<Selection, ProvisionSelectionProblem>,
-): Result<Selection, ProvisionSelectionDecodeError> => {
+  check: (payload: unknown) => Result<Read, ProvisionSelectionProblem>,
+  /** The plain selection a read value holds, to compare its bytes. */
+  plainOf: (read: Read) => ProvisionSelectionData,
+): Result<Read, ProvisionSelectionDecodeError> => {
   const payload = readEnvelope(raw);
   if (payload.isErr()) {
     return Result.err(payload.error);
@@ -379,7 +381,7 @@ const readPayload = <Selection extends ProvisionSelectionData>(
   if (checkedSelection.isErr()) {
     return malformed(checkedSelection.error);
   }
-  return serialize(checkedSelection.value) === raw
+  return serialize(plainOf(checkedSelection.value)) === raw
     ? Result.ok(checkedSelection.value)
     : malformed({ reason: "not-canonical-bytes" });
 };
@@ -396,7 +398,12 @@ export const decodeProvisionSelectionWithProfile = (
 ): Result<
   ProfileChecked<ProvisionSelectionData>,
   ProvisionSelectionDecodeError
-> => readPayload(raw, (payload) => checkSelection(profile, payload));
+> =>
+  readPayload(
+    raw,
+    (payload) => checkSelection(profile, payload),
+    (checked) => checked.value,
+  );
 
 /**
  * A stored selection, read before any profile is known: the same envelope
@@ -407,4 +414,4 @@ export const decodeProvisionSelectionWithProfile = (
 export const decodeProvisionSelectionWire = (
   raw: unknown,
 ): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> =>
-  readPayload(raw, checkStored);
+  readPayload(raw, checkStored, (selection) => selection);

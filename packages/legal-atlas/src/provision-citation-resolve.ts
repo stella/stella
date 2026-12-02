@@ -7,6 +7,8 @@
  * and offline measurement; the ownership lint keeps shipped modules off
  * that entry and off the core.
  */
+import type { Result } from "better-result";
+
 import type { SectionUnit } from "./provision-citation-profile";
 import {
   type AdmittedProfile,
@@ -15,6 +17,7 @@ import {
 import {
   checkProvisionPathWithProfile,
   nominativeTitle as nominativeTitleWithProfile,
+  type NotCheckedByProfile,
   type ProfileChecked,
   type ProvisionPath,
   readSectionSubdivisions as readSectionSubdivisionsWithProfile,
@@ -27,6 +30,7 @@ import {
 
 export {
   anchorProvisionCitation,
+  type NotCheckedByProfile,
   type ProfileChecked,
   type ProvisionPath,
   type ProvisionPathPart,
@@ -80,13 +84,15 @@ export const readSectionSubdivisions = (
 export const renderProvisionAnchor = (
   profile: AdmittedProfile,
   path: ProfileChecked<ProvisionPath>,
-): string => renderProvisionAnchorWithProfile(admitted(profile), path);
+): Result<string, NotCheckedByProfile> =>
+  renderProvisionAnchorWithProfile(admitted(profile), path);
 
 /** A subdivision path the profile produced, as printed, by an admitted profile. */
 export const renderSubdivisionCitation = (
   profile: AdmittedProfile,
   path: ProfileChecked<SubdivisionPath>,
-): string => renderSubdivisionCitationWithProfile(admitted(profile), path);
+): Result<string, NotCheckedByProfile> =>
+  renderSubdivisionCitationWithProfile(admitted(profile), path);
 
 /** A declined title back in the nominative, by an admitted profile. */
 export const nominativeTitle = (

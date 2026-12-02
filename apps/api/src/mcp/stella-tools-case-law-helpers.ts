@@ -505,10 +505,10 @@ const resolveSearchProvision = (
         work: read.workIdentifier,
         path: read,
         anchorOf: (path) => {
-          const checked = checkProvisionPath(profile, path);
-          return checked.isOk()
-            ? renderProvisionAnchor(profile, checked.value)
-            : null;
+          const anchor = checkProvisionPath(profile, path).andThen(
+            (checkedPath) => renderProvisionAnchor(profile, checkedPath),
+          );
+          return anchor.isOk() ? anchor.value : null;
         },
       });
       return provision === null

@@ -141,16 +141,17 @@ describe("admission is a runtime fact, not only a type", () => {
 describe("every profile-taking reader of the public entry refuses an unregistered profile", () => {
   const copy: AdmittedProfile = { ...ADMITTED_PROVISION_PROFILES.CZE };
   const real = ADMITTED_PROVISION_PROFILES.CZE;
+  const plainPath = {
+    unit: "section",
+    section: 1,
+    sectionSuffix: null,
+    subsection: null,
+    letter: null,
+    point: null,
+  } as const;
   // Renderers take what the profile's check and reader produced.
   const path = facade
-    .checkProvisionPath(real, {
-      unit: "section",
-      section: 1,
-      sectionSuffix: null,
-      subsection: null,
-      letter: null,
-      point: null,
-    })
+    .checkProvisionPath(real, plainPath)
     .unwrap("the Czech profile spells this path");
   const subdivision =
     facade.readSectionSubdivisions("odst. 1", real) ??
@@ -181,7 +182,7 @@ describe("every profile-taking reader of the public entry refuses an unregistere
     nominativeTitle: (profile: AdmittedProfile) =>
       facade.nominativeTitle("zákona o obcích", profile),
     checkProvisionPath: (profile: AdmittedProfile) =>
-      facade.checkProvisionPath(profile, path),
+      facade.checkProvisionPath(profile, plainPath),
   } as const;
   /** Takes a jurisdiction code and reads the admitted lookup itself. */
   const TAKES_NO_PROFILE = ["anchorProvisionCitation"];

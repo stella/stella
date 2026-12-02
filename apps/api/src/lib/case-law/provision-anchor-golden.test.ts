@@ -254,7 +254,7 @@ const mint = (): Golden => {
           checkProvisionPath(profile, provision).unwrap(
             `${profile.jurisdiction} spells ${label}`,
           ),
-        );
+        ).unwrap(`${profile.jurisdiction} checked ${label}`);
     }
   }
   for (const [jurisdiction, anchor] of STORED) {
