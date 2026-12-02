@@ -41,9 +41,9 @@
       "name": "configure_template_fields",
       "nameChars": 25,
       "descriptionChars": 405,
-      "inputSchemaChars": 5212,
-      "totalChars": 5642,
-      "estimatedTokens": 2316
+      "inputSchemaChars": 5230,
+      "totalChars": 5660,
+      "estimatedTokens": 2323
     },
     {
       "name": "create_organization",
@@ -280,10 +280,10 @@
     {
       "name": "lookup_business_registry",
       "nameChars": 24,
-      "descriptionChars": 347,
-      "inputSchemaChars": 633,
-      "totalChars": 1004,
-      "estimatedTokens": 388
+      "descriptionChars": 620,
+      "inputSchemaChars": 1056,
+      "totalChars": 1700,
+      "estimatedTokens": 655
     },
     {
       "name": "mint_web_handoff",
@@ -687,7 +687,7 @@
     }
   ],
   "totals": {
-    "characters": 147192,
-    "estimatedTokens": 58446
+    "characters": 147906,
+    "estimatedTokens": 58720
   }
 }
