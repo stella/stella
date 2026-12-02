@@ -166,7 +166,7 @@ const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
-const { MEMBER_SESSION } =
+const { memberSessionFor } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { sessionOptions } = await import("@/lib/auth-queries");
 const { organizationOptions } = await import("@/lib/organization/queries");
@@ -189,15 +189,12 @@ const share = messages.chat.share;
 const renderDialog = (threadRef: ThreadRef) => {
   const queryClient = createAppQueryClient();
   // The owner is signed in: a share write refreshes their reads of the chat.
-  queryClient.setQueryData(sessionOptions.queryKey, {
-    ...MEMBER_SESSION,
-    user: { ...MEMBER_SESSION.user, id: OWNER.userId },
-    session: {
-      ...MEMBER_SESSION.session,
-      userId: OWNER.userId,
-      activeOrganizationId: ORGANIZATION_ID,
-    },
-  });
+  const ownerSession = memberSessionFor({ userId: OWNER.userId, locale: "en" });
+  const signedIn = {
+    user: ownerSession.user,
+    session: { ...ownerSession.session, activeOrganizationId: ORGANIZATION_ID },
+  };
+  queryClient.setQueryData(sessionOptions.queryKey, signedIn);
   const joinedAt = new Date("2026-01-05T08:00:00.000Z");
   queryClient.setQueryData(organizationOptions(ORGANIZATION_ID).queryKey, {
     createdAt: joinedAt,
