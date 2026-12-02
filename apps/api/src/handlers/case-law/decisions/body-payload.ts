@@ -50,6 +50,17 @@ export const resolveDecisionBodyPayload = async ({
 
 type ResolvedBody = Awaited<ReturnType<typeof resolveDecisionBodyPayload>>;
 
+/** Attach an optional read to an already selected empty-body projection. */
+export const withDecisionBodyFulltext = (
+  body: ResolvedBody,
+  text: { payload: string | null; unavailable: boolean },
+): ResolvedBody => ({
+  ...body,
+  projection: decisionBodyWithFulltext(body.projection, text.payload),
+  fulltext: text.payload,
+  unavailable: body.unavailable || text.unavailable,
+});
+
 const resolvedBodies = new WeakMap<object, ResolvedBody>();
 
 /** Reuse the response's exact selected projection without adding wire fields. */
@@ -107,7 +118,8 @@ export const preserveHostTopMatter = (
       fallback.projection.topMatter.abstract,
     liftedBlockIds: new Set<string>(),
   };
-  const hostBlocks = host.ast?.blocks ?? [];
+  const hostBlocks =
+    host.ast === null ? host.projection.visibleBlocks : host.ast.blocks;
   const extraTopMatter = topMatterBlocks(selected).filter(
     (block) => !hostBlocks.includes(block),
   );

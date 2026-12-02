@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
@@ -15,52 +15,52 @@ import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { sha256Hex } from "@stll/sha256/bun";
+import { createTestState } from "@stll/test-state";
 
-import { databaseRelations } from "@/api/db/database-relations";
-import {
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import type { CollectionDocumentPart } from "@/api/lib/legal-search/collection-document-part";
+import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+
+import type { ReaderSourceOptions } from "./reader";
+
+// The failure/preservation regression requires real corpus reads against
+// the hermetic object server, not the preload's column-only default.
+const testState = createTestState({ file: import.meta.path, config: {} });
+testState.setEnv("CORPUS_STORAGE_MODE", "dual-write");
+const { databaseRelations } = await import("@/api/db/database-relations");
+const {
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawHeldDecisionAttachments,
   caseLawSources,
-} from "@/api/db/schema";
-import { envBase } from "@/api/env-base";
-import { createSafeId } from "@/api/lib/branded-types";
-import {
-  caseLawPublicReadDb,
-  type CaseLawPublicReadTransaction,
-} from "@/api/lib/case-law-public-read-db";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
-import {
-  COLLECTION_DOCUMENT_BODY_CONTENT_TYPE,
-  encodeCollectionDocumentBody,
-} from "@/api/lib/legal-search/collection-document-part";
-import type { CollectionDocumentPart } from "@/api/lib/legal-search/collection-document-part";
-import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
-import { HELD_DECISION_MATCH_BASIS } from "@/api/lib/legal-search/held-decision-attachment-values";
-import {
-  RAW_SOURCE_FAMILY,
-  rawDocumentPayloadKey,
-} from "@/api/lib/legal-search/raw-source-storage";
-import { DECISION_READER_TOOL_SET } from "@/api/mcp/decision-reader-tools";
-import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
-import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import {
-  createTestPglite,
-  withPublicLawReaderRole,
-} from "@/api/tests/pglite-test-db";
-
-import {
-  COLLECTION_EMPTY_EVIDENCE_KIND,
-  readCollectionBody,
-} from "./collection-body";
-import { readDecisionHandler } from "./get";
-import {
-  projectDecisionReader,
-  readDecisionSuccessResponseSchema,
-} from "./read-response";
-import { readDecisionReaderSource, type ReaderSourceOptions } from "./reader";
+} = await import("@/api/db/schema");
+const { envBase, corpusStorageMode } = await import("@/api/env-base");
+const { createSafeId } = await import("@/api/lib/branded-types");
+const { caseLawPublicReadDb } =
+  await import("@/api/lib/case-law-public-read-db");
+const { withRedistributableSubject } =
+  await import("@/api/lib/case-law/public-subject");
+const { COLLECTION_DOCUMENT_BODY_CONTENT_TYPE, encodeCollectionDocumentBody } =
+  await import("@/api/lib/legal-search/collection-document-part");
+const { HELD_DECISION_MATCH_BASIS } =
+  await import("@/api/lib/legal-search/held-decision-attachment-values");
+const { RAW_SOURCE_FAMILY, rawDocumentPayloadKey } =
+  await import("@/api/lib/legal-search/raw-source-storage");
+const { DECISION_READER_TOOL_SET } =
+  await import("@/api/mcp/decision-reader-tools");
+const { caseLawSourceRow } =
+  await import("@/api/tests/helpers/case-law-source-row");
+const { startFakeS3 } = await import("@/api/tests/helpers/fake-s3");
+const { asTestRaw } = await import("@/api/tests/helpers/test-tool-set");
+const { createTestPglite, withPublicLawReaderRole } =
+  await import("@/api/tests/pglite-test-db");
+const { COLLECTION_EMPTY_EVIDENCE_KIND, readCollectionBody } =
+  await import("./collection-body");
+const { readDecisionHandler } = await import("./get");
+const { projectDecisionReader, readDecisionSuccessResponseSchema } =
+  await import("./read-response");
+const { readDecisionReaderSource } = await import("./reader");
 
 const sourceId = createSafeId<"caseLawSource">();
 const collectionSourceId = createSafeId<"caseLawSource">();
@@ -121,7 +121,7 @@ const blocks = async (id = decisionId) =>
   });
 
 // timeout: constructing the embedded database and its role policies is bounded setup, not a request wait.
-beforeAll(async () => {
+testState.beforeAll(async () => {
   client = await createTestPglite();
   fixture = createFixture(client);
   store = startFakeS3();
@@ -790,6 +790,7 @@ test("an empty retained snapshot does not attest an empty publisher page", async
 });
 
 test("already preferred collection keeps every paragraph, anchor and citation offset", async () => {
+  expect(corpusStorageMode).toBe("dual-write");
   const id = createSafeId<"caseLawDecision">();
   await fixture.db
     .insert(caseLawSources)
@@ -936,7 +937,7 @@ test("already preferred collection keeps every paragraph, anchor and citation of
     plainText: "Different host headnote.",
     inlines: [{ type: "text" as const, text: "Different host headnote." }],
   };
-  for (const hostAst of [
+  for (const [index, hostAst] of [
     null,
     { ...collectionAst, blocks: [hostNote] },
     {
@@ -952,18 +953,42 @@ test("already preferred collection keeps every paragraph, anchor and citation of
         },
       ],
     },
-  ]) {
+    { ...collectionAst, blocks: [hostNote] },
+  ].entries()) {
     await fixture.db
       .update(caseLawDecisions)
       .set({
         documentAst: hostAst,
+        fulltext: null,
+        textS3Key: index === 3 ? `${id}/unreadable-host-text.zst` : null,
+        contentHash: index === 3 ? "a".repeat(64) : null,
         metadata: {
           legalSentence: "Host field headnote.",
           abstract: "Host field abstract.",
         },
       })
       .where(eq(caseLawDecisions.id, id));
+    const requestsBefore = store.requests.length;
     const actual = await readApi(id);
+    expect(
+      store.requests
+        .slice(requestsBefore)
+        .filter(
+          ({ key: requestedKey }) =>
+            requestedKey === `${id}/unreadable-host-text.zst`,
+        ),
+    ).toHaveLength(0);
+    expect({
+      hasDocument: actual.hasDocument,
+      documentPending: actual.documentPending,
+      documentReadFailed: actual.documentReadFailed,
+      documentUnavailable: actual.documentUnavailable,
+    }).toEqual({
+      hasDocument: true,
+      documentPending: false,
+      documentReadFailed: false,
+      documentUnavailable: false,
+    });
     expect(actual.bodySource).toMatchObject({
       textSource: "collection",
       extent: "complete",

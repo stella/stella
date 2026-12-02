@@ -244,7 +244,7 @@ export const readDecisionReaderSource = defineWindowedRead(
           ast = {
             ...template,
             blocks: [
-              ...(ast?.blocks ?? []),
+              ...template.blocks,
               ...buildFulltextParagraphBlocks(body.content.text),
             ],
           };

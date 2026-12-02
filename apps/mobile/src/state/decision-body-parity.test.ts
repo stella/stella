@@ -117,3 +117,49 @@ test.each(scenarios)(
     }
   },
 );
+
+const legacyBlocks = [
+  {
+    type: "paragraph",
+    id: "legacy-publisher-note",
+    role: "headnotes",
+    inlines: [{ type: "text", text: note }],
+  },
+  {
+    type: "paragraph",
+    id: "legacy-body",
+    inlines: [{ type: "text", text: judgment }],
+  },
+];
+
+test.each([
+  { name: "loose body", blocks: legacyBlocks },
+  { name: "loose headnote", blocks: legacyBlocks.slice(0, 1) },
+  { name: "empty loose envelope", blocks: [] },
+  { name: "unsupported loose blocks", blocks: [{ type: "unsupported" }] },
+])("mobile preserves the accepted envelope: $name", async ({ blocks }) => {
+  const response = {
+    id: "00000000-0000-7000-8000-000000000001",
+    caseNumber: "1 Cdo 1/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    sourceUrl: "https://example.test/decision",
+    documentAst: { blocks },
+    fulltext: "An alternative plaintext body.",
+  };
+  const result = await readDecision({
+    decisionId: response.id,
+    serverUrl: "https://example.test",
+    fetch: async () => await Promise.resolve(Response.json(response)),
+  });
+  if (Result.isError(result)) {
+    panic("Expected the previously accepted envelope to parse");
+  }
+  expect(result.value.documentAst).toBeNull();
+  const page = decisionPage({ decision: result.value, decided: null, labels });
+  const previous = readerBlocks(blocks, response.sourceUrl);
+  expect(page.blocks).toEqual(
+    previous.length > 0 ? previous : plainTextBlocks(response.fulltext),
+  );
+  expect(page.bodyUnavailable).toBe(false);
+});

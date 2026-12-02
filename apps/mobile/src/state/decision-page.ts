@@ -50,13 +50,16 @@ export const decisionPage = ({
     fulltext: decision.fulltext,
   });
   const existing = readerBlocks(
-    decision.documentAst?.blocks ?? [],
+    decision.blocks ?? decision.documentAst?.blocks ?? [],
     decision.sourceUrl,
   );
   // Preserve structured paragraphs already rendered on the phone; only an
   // empty judgment body gains the shared plaintext fallback.
+  // A loose envelope was already renderable before canonical parsing was
+  // introduced. Its nonempty mobile result remains authoritative.
+  const preservedLegacy = decision.documentAst === null && existing.length > 0;
   let blocks = existing;
-  if (body.content.type === "fulltext") {
+  if (!preservedLegacy && body.content.type === "fulltext") {
     blocks =
       decision.documentAst === null
         ? plainTextBlocks(body.content.text)
@@ -79,7 +82,7 @@ export const decisionPage = ({
         ? null
         : { label: labels.headnote, text: decision.headnote },
     blocks,
-    bodyUnavailable: body.content.type === "absent",
+    bodyUnavailable: !preservedLegacy && body.content.type === "absent",
     unavailable: labels.textUnavailable,
     source:
       decision.sourceUrl === null || !isWebUrl(decision.sourceUrl)

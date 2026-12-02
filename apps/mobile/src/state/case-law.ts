@@ -188,6 +188,14 @@ export const headnoteText = (headnote: unknown): string | null => {
   return text === "" ? null : text;
 };
 
+const documentSchema = v.object({ blocks: v.array(v.unknown()) });
+
+/** Retain the block envelope accepted by earlier mobile readers. */
+const legacyDecisionBlocks = (raw: unknown): readonly unknown[] | null => {
+  const parsed = v.safeParse(documentSchema, raw);
+  return parsed.success ? parsed.output.blocks : null;
+};
+
 const absentField = {
   type: TEXT_FIELD_TYPE.ABSENT,
   reason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
@@ -238,6 +246,7 @@ export type Decision = {
   readonly headnote: string | null;
   /** The structured text's blocks, as the web's reader draws them. */
   readonly documentAst: DocumentAst | null;
+  readonly blocks: readonly unknown[] | null;
   readonly caseNumberType: DecisionPrimaryReferenceType;
   readonly textFields: ReadDecisionTextFields;
   /** Plain judgment text when the structured document has no body. */
@@ -272,6 +281,7 @@ export const readDecision = async ({
     decisionType: decision.decisionType ?? null,
     headnote: headnoteText(decision.headnote),
     documentAst: parseDocumentAst(decision.documentAst),
+    blocks: legacyDecisionBlocks(decision.documentAst),
     caseNumberType: decision.caseNumberType,
     textFields: decision.textFields,
     fulltext: decision.fulltext ?? null,

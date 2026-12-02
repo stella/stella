@@ -1,11 +1,15 @@
 import { panic, Result } from "better-result";
 import { afterAll, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
+import path from "node:path";
 import * as v from "valibot";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import {
+  type DocumentAst,
+  parseDocumentAst,
+} from "@stll/legal-ast/document-ast";
 import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { createTestState } from "@stll/test-state";
 
@@ -137,6 +141,39 @@ afterAll(async () => {
   await client.close();
 });
 
+const mobilePageOf = async (
+  response: ReturnType<typeof projectDecisionReader>,
+) => {
+  const child = Bun.spawn(
+    [process.execPath, "scripts/decision-page-response.fixture.ts"],
+    {
+      cwd: path.resolve(import.meta.dir, "../../../../../mobile"),
+      stdin: new Blob([JSON.stringify(response)]),
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const [exitCode, output, error] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  if (exitCode !== 0) {
+    panic(`Mobile response reader failed: ${error}`);
+  }
+  const parsed: unknown = JSON.parse(output);
+  return v.parse(
+    v.object({
+      page: v.object({
+        bodyUnavailable: v.boolean(),
+        blocks: v.array(v.unknown()),
+      }),
+      previousBlocks: v.array(v.unknown()),
+    }),
+    parsed,
+  );
+};
+
 const cases = [
   { shape: "top matter", ast: ast(false), text: "", reason: "emptyPayload" },
   { shape: "plaintext", ast: {}, text: judgment, reason: null },
@@ -219,6 +256,14 @@ test.each(cases)(
     });
     const before = store.requests.length;
     const response = await read(id);
+    // Every baseline fixture retains its selected structured paragraphs,
+    // including formal anchors and publisher text, before any body addition.
+    expect(parseDocumentAst(response.documentAst)?.blocks ?? null).toEqual(
+      parseDocumentAst(scenario.ast)?.blocks ?? null,
+    );
+    if (scenario.shape === "structured body and plaintext") {
+      expect(response.fulltext).toBeNull();
+    }
     expect(resolvedDecisionBodyOf(response)).toBeDefined();
     expect(response.bodyUnavailableReason).toBe(scenario.reason);
     // Pointer-based legacy presence is deliberately independent of rendered truth.
@@ -226,6 +271,21 @@ test.each(cases)(
     expect(response.documentUnavailable).toBe(false);
     expect(response.documentPending).toBe(scenario.shape === "unreadable");
     expect(response.documentReadFailed).toBe(scenario.shape === "unreadable");
+    const mobile = await mobilePageOf(projectDecisionReader(response));
+    expect(mobile.page.bodyUnavailable).toBe(scenario.reason !== null);
+    expect(JSON.stringify(mobile.page.blocks).includes(judgment)).toBe(
+      scenario.reason === null,
+    );
+    if (
+      scenario.shape === "plaintext" ||
+      scenario.shape === "structured body and plaintext"
+    ) {
+      expect(mobile.page.blocks).toEqual(mobile.previousBlocks);
+    } else {
+      expect(mobile.page.blocks.slice(0, mobile.previousBlocks.length)).toEqual(
+        mobile.previousBlocks,
+      );
+    }
     const pieces = decisionReaderTextPieces(response);
     expect(pieces.some(({ text }) => text === judgment)).toBe(
       scenario.reason === null,

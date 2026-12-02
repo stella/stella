@@ -36,6 +36,7 @@ import {
   preserveHostTopMatter,
   resolveDecisionBodyPayload,
   selectedDecisionBodyPayload,
+  withDecisionBodyFulltext,
   withResolvedDecisionBody,
 } from "@/api/handlers/case-law/decisions/body-payload";
 import {
@@ -556,27 +557,26 @@ const readHostDecisionBody = async ({
     hostAstIsUsable && astProjection === "wire"
       ? await payloadReaders.readSections(storedAst)
       : null;
-  // The added top-matter fallback performs at most one bounded text-object
-  // read. It does not open a second normalized-sections read for that AST.
-  const body = await resolveDecisionBodyPayload({
-    ast: readerAst,
-    caseNumberType: decision.caseNumberType,
-    textFields,
-    unavailable: astRead.unavailable,
-    readFulltext: async () =>
-      await resolveFulltext({
+  // Preserve the established selection path: a usable AST suppresses text
+  // I/O until the complete baseline document has been selected.
+  const textRead = hostAstIsUsable
+    ? { payload: null, unavailable: false }
+    : await resolveFulltext({
         textS3Key: decision.textS3Key,
         contentHash: decision.contentHash,
         decisionId,
         tx,
         readTombstones,
-        ...(hostAstIsUsable
-          ? { timeoutMs: requestBoundedTimeoutMs(2000) }
-          : {}),
-      }),
+      });
+  const fulltext = textRead.payload;
+  let corpusPayloadUnavailable = astRead.unavailable || textRead.unavailable;
+  const body = await resolveDecisionBodyPayload({
+    ast: readerAst,
+    caseNumberType: decision.caseNumberType,
+    textFields,
+    unavailable: corpusPayloadUnavailable,
+    readFulltext: () => textRead,
   });
-  const fulltext = body.fulltext;
-  let corpusPayloadUnavailable = body.unavailable;
 
   let hostSectionsPresent = false;
   if (!hostAstIsUsable && !fulltext && decision.redactedAt === null) {
@@ -600,14 +600,14 @@ const readHostDecisionBody = async ({
     body,
     // Stored sections alone do not make a read readable: such a row stays
     // pending, so the on-demand document fetch still runs for it.
-    hasReadableDocument: body.projection.content.type !== "absent",
+    hasLegacyReadableDocument: hostAstIsUsable || Boolean(fulltext),
     projectionDigest: astRead.projectionDigest,
     documentAstSource: astRead.source,
   };
 };
 
 /** One selection owner for API, MCP and human readers; host payloads win. */
-const resolveDecisionBody = async ({
+const resolveDecisionBodyBaseline = async ({
   tx,
   decision,
   decisionId,
@@ -640,7 +640,8 @@ const resolveDecisionBody = async ({
   let collectionDigest: string | null = null;
   // Stored sections still count as a host body when choosing between the
   // host and a collection.
-  const canonicalHasBody = host.hasReadableDocument || host.hostSectionsPresent;
+  const canonicalHasBody =
+    host.hasLegacyReadableDocument || host.hostSectionsPresent;
   if (collectionContext.status === "collection" && canonicalHasBody) {
     bodySource = collectionContext.bodySource;
   }
@@ -648,10 +649,8 @@ const resolveDecisionBody = async ({
     collectionContext.status === "unavailable" ||
     (collectionContext.status === "collection" &&
       collectionContext.preferredBody === "collection");
-  // Only the newly admitted empty-host-body path gains host supplements.
-  // Existing collection selection keeps every previously rendered block/id.
-  const supplementsPreviouslyEmptyHost =
-    !needsComposition && !canonicalHasBody && hasUsableAst(host.readerAst);
+  let collectionAttempted = false;
+  let selectedFromHost = true;
   const canReadCollection =
     !corpusPayloadUnavailable && decision.redactedAt === null;
   if (canReadCollection && (needsComposition || !canonicalHasBody)) {
@@ -665,6 +664,7 @@ const resolveDecisionBody = async ({
       sections = null;
     }
 
+    collectionAttempted = true;
     const collection = await readCollectionBody({
       tx,
       decisionId,
@@ -699,9 +699,8 @@ const resolveDecisionBody = async ({
             unavailable: false,
           }),
         });
-        selectedBody = supplementsPreviouslyEmptyHost
-          ? preserveHostTopMatter(host.body, collectionBody)
-          : collectionBody;
+        selectedBody = collectionBody;
+        selectedFromHost = false;
         readerAst = selectedBody.ast;
         documentAst = readerAst ?? collection.documentAst;
         sections = null;
@@ -735,6 +734,7 @@ const resolveDecisionBody = async ({
     textFields,
   });
   return {
+    supplement: { collectionSelection, collectionAttempted, selectedFromHost },
     bodyPayload,
     documentAst:
       readerAst !== null && astProjection === "wire"
@@ -748,6 +748,139 @@ const resolveDecisionBody = async ({
     corpusPayloadUnavailable,
     projectionDigest: collectionDigest ?? host.projectionDigest,
     documentAstSource: host.documentAstSource,
+  };
+};
+
+type BaselineDecisionBody = Awaited<
+  ReturnType<typeof resolveDecisionBodyBaseline>
+>;
+
+/** Optional collection content is considered only after the old reader body is empty. */
+const supplementCollectionBody = async (
+  baseline: Omit<BaselineDecisionBody, "supplement">,
+  options: ResolveDecisionBodyOptions,
+  selection: BaselineDecisionBody["supplement"]["collectionSelection"],
+) => {
+  const { decision, decisionId, tx, textFields, astProjection } = options;
+  const collection = await readCollectionBody({
+    tx,
+    decisionId,
+    selection,
+    identity: {
+      caseNumber: decision.caseNumber,
+      ecli: decision.ecli ?? undefined,
+      court: decision.court,
+      decisionDate: decision.decisionDate ?? undefined,
+      decisionType: decision.decisionType ?? undefined,
+    },
+  });
+  if (collection.status !== "present") {
+    return {
+      ...baseline,
+      bodyPayload: {
+        ...baseline.bodyPayload,
+        unavailable:
+          baseline.bodyPayload.unavailable ||
+          collection.status === "unavailable",
+      },
+    };
+  }
+  const fallback = await resolveDecisionBodyPayload({
+    ast: hasUsableAst(collection.documentAst) ? collection.documentAst : null,
+    caseNumberType: decision.caseNumberType,
+    textFields,
+    readFulltext: () => ({ payload: collection.fulltext, unavailable: false }),
+  });
+  if (fallback.projection.content.type === "absent") {
+    return baseline;
+  }
+  const bodyPayload = preserveHostTopMatter(baseline.bodyPayload, fallback);
+  const { ast } = bodyPayload;
+  return {
+    ...baseline,
+    bodyPayload,
+    documentAst:
+      ast !== null && astProjection === "wire"
+        ? omitDerivablePlainText(ast)
+        : ast,
+    sections: null,
+    fulltext: collection.fulltext,
+    bodySource: collection.bodySource,
+    hasReadableDocument: true,
+    projectionDigest:
+      ast === null ? sha256Hex(collection.fulltext) : await digestAst(ast),
+  };
+};
+
+const supplementEmptyDecisionBody = async (
+  baseline: Omit<BaselineDecisionBody, "supplement">,
+  options: ResolveDecisionBodyOptions,
+  supplement: BaselineDecisionBody["supplement"],
+) => {
+  const { decision, decisionId, tx, readTombstones } = options;
+  const bodyPayload = withDecisionBodyFulltext(
+    baseline.bodyPayload,
+    await resolveFulltext({
+      textS3Key: decision.textS3Key,
+      contentHash: decision.contentHash,
+      decisionId,
+      tx,
+      readTombstones,
+      timeoutMs: requestBoundedTimeoutMs(2000),
+    }),
+  );
+  // An optional read cannot change old selection, legacy flags or metadata.
+  if (bodyPayload.unavailable) {
+    return { ...baseline, bodyPayload };
+  }
+  if (bodyPayload.projection.content.type !== "absent") {
+    return {
+      ...baseline,
+      bodyPayload,
+      fulltext: bodyPayload.fulltext,
+      hasReadableDocument: true,
+    };
+  }
+  if (supplement.collectionAttempted) {
+    return baseline;
+  }
+  return await supplementCollectionBody(
+    baseline,
+    options,
+    supplement.collectionSelection,
+  );
+};
+
+/** Select exactly as before; additions can only fill an empty selected body. */
+const resolveDecisionBody = async (options: ResolveDecisionBodyOptions) => {
+  const { supplement, ...baseline } =
+    await resolveDecisionBodyBaseline(options);
+  if (
+    baseline.bodyPayload.projection.content.type !== "absent" ||
+    !supplement.selectedFromHost ||
+    !hasUsableAst(baseline.bodyPayload.ast) ||
+    baseline.corpusPayloadUnavailable ||
+    options.decision.redactedAt !== null
+  ) {
+    return baseline;
+  }
+  const attempt = await Result.tryPromise(
+    async () =>
+      await supplementEmptyDecisionBody(baseline, options, supplement),
+  );
+  if (Result.isOk(attempt)) {
+    return attempt.value;
+  }
+  captureError(
+    attempt.error,
+    handlerErrorContext("decisions.optionalBodySupplement", {
+      decisionId: options.decisionId,
+      step: "readDecision.optionalBodySupplement",
+    }),
+  );
+  return {
+    ...baseline,
+    bodyPayload: { ...baseline.bodyPayload, unavailable: true },
   };
 };
 
@@ -881,6 +1014,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       redacted: decision.redactedAt !== null,
       hasReadableDocument,
       hasLegacyReadableDocument,
+      readerPayloadUnavailable: bodyPayload.unavailable,
       corpusPayloadUnavailable,
       documentUrl: decision.documentUrl,
       corpusServed:
@@ -1233,10 +1367,12 @@ const resolveReaderDocumentState = async ({
 const resolveReadDocumentStates = async ({
   redacted,
   hasLegacyReadableDocument,
+  readerPayloadUnavailable,
   ...input
 }: ResolveDocumentStateInput & {
   redacted: boolean;
   hasLegacyReadableDocument: boolean;
+  readerPayloadUnavailable: boolean;
 }) => {
   if (redacted) {
     return {
@@ -1251,7 +1387,11 @@ const resolveReadDocumentStates = async ({
       ...input,
       hasReadableDocument: hasLegacyReadableDocument,
     })),
-    ...(await resolveReaderDocumentState(input)),
+    ...(await resolveReaderDocumentState({
+      ...input,
+      corpusPayloadUnavailable:
+        input.corpusPayloadUnavailable || readerPayloadUnavailable,
+    })),
   };
 };
 
