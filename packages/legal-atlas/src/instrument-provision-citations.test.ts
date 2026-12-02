@@ -827,9 +827,7 @@ describe("direct instrument identity and path evidence", () => {
       expect(locateInstrumentResults(text)).toEqual(
         locateEuProvisionCitations(text),
       );
-      expect(
-        text.slice(row?.instrumentSpan.start, row?.instrumentSpan.end),
-      ).toStartWith(head);
+      expect(text.slice(row?.start, row?.end)).toStartWith(head);
     },
   );
 
