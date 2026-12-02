@@ -8,7 +8,7 @@ import {
 } from "@stll/infosoud";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { infoSoudFileNumberSchema } from "@/api/lib/infosoud/lookup";
+import { infoSoudFileNumberSchema } from "@/api/lib/infosoud/client";
 
 export { getInfoSoudClient } from "@/api/lib/infosoud/client";
 

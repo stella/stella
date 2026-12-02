@@ -1,17 +1,18 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { CZ_INSOLVENCY_PHASES } from "@stll/business-registries/entity-checks";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 
+import {
+  CZ_INSOLVENCY_PHASES,
+  lookupIsirProceeding,
+} from "@/api/lib/business-registries/entity-checks";
 import {
   infoSoudCourtSchema,
   infoSoudFileNumberSchema,
   lookupInfoSoudCase,
-} from "@/api/lib/infosoud/lookup";
+} from "@/api/lib/infosoud/client";
 import { INFO_SOUD_LOOKUP_OUTPUT } from "@/api/lib/infosoud/result";
-
-import { lookupIsirProceeding } from "./isir";
 
 export const COURT_PROCEEDING_TOOL = "lookup_court_proceeding";
 
