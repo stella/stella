@@ -35,7 +35,7 @@ type TierPositionCheck =
     }
   | { kind: "escalation"; fragment: string; defect: string }
   | { kind: "sourceId"; sourceId: string; defect: string }
-  | { kind: "purpose"; defect: string };
+  | { kind: "purpose"; equals?: string; defect: string };
 
 type PositionCheck =
   /** `missing` is the only defect when the issue is not a graded tiers position. */
@@ -108,7 +108,10 @@ const tierPositionDefects = (
     case "sourceId":
       return position.sourceId === check.sourceId ? [] : [check.defect];
     case "purpose":
-      return position.purpose === undefined ? [check.defect] : [];
+      return position.purpose !== undefined &&
+        (check.equals === undefined || position.purpose === check.equals)
+        ? []
+        : [check.defect];
     default:
       check satisfies never;
       return panic(`Unhandled tier position check: ${String(check)}`);

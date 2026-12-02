@@ -744,20 +744,6 @@ const runScenario = async ({
       break;
     }
   }
-  const playbooks = store.playbooks();
-  const defects = scoreScenario(scenario, {
-    surface,
-    documentedReads: new Set(skill.documentedChatReads),
-    events,
-    replies,
-    playbooks,
-  });
-  // What the tool stored must be what the HTTP route would have accepted.
-  if (
-    playbooks.some(({ positions }) => !v.is(playbookPositionsSchema, positions))
-  ) {
-    defects.push("the stored positions do not parse as positionSchema");
-  }
   const count = (name: string) =>
     events.filter((event) => event.name === name).length;
   const detail = {
@@ -778,11 +764,25 @@ const runScenario = async ({
   if (error !== null) {
     return {
       outcome: EVAL_OUTCOME.error,
-      issues: [error, ...defects],
+      issues: [error],
       latencyMs,
       usage: usage ?? null,
       detail,
     };
+  }
+  const playbooks = store.playbooks();
+  const defects = scoreScenario(scenario, {
+    surface,
+    documentedReads: new Set(skill.documentedChatReads),
+    events,
+    replies,
+    playbooks,
+  });
+  // What the tool stored must be what the HTTP route would have accepted.
+  if (
+    playbooks.some(({ positions }) => !v.is(playbookPositionsSchema, positions))
+  ) {
+    defects.push("the stored positions do not parse as positionSchema");
   }
   return {
     outcome: defects.length === 0 ? EVAL_OUTCOME.pass : EVAL_OUTCOME.fail,

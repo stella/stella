@@ -1,10 +1,12 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import { PassThrough } from "node:stream";
 
 import {
   EVAL_OUTCOME,
   EvalUsageError,
   parseEvalCliArgs,
+  redirectEvalConsole,
   renderEvalReport,
   runEval,
   summarizeEvalRuns,
@@ -117,14 +119,13 @@ describe("runEval", () => {
   });
 
   test.each([
-    ["*s", ["passes", "fails", "throws"]],
-    ["*a*s", ["passes", "fails"]],
-    ["pass*", ["passes"]],
-    ["f*l*", ["fails"]],
-    ["fails", ["fails"]],
-  ])("the scenario filter %j selects %j", async (scenarioFilter, expected) => {
+    { scenarioFilter: "*s", expected: ["passes", "fails", "throws"] },
+    { scenarioFilter: "*a*s", expected: ["passes", "fails"] },
+    { scenarioFilter: "pass*", expected: ["passes"] },
+    { scenarioFilter: "f*l*", expected: ["fails"] },
+    { scenarioFilter: "fails", expected: ["fails"] },
+  ])("selects the scenarios in %j", async ({ scenarioFilter, expected }) => {
     const records = (await run({ scenarioFilter })).unwrap();
-
     expect(records.map((record) => record.scenarioId)).toEqual(expected);
   });
 
@@ -200,6 +201,24 @@ test("a run detail that JSON cannot hold is a type error", () => {
   const columns: EvalColumn<{ score: () => number }>[] = [];
 
   expect(columns).toEqual([]);
+});
+
+test("redirects console.write diagnostics with string and binary chunks", async () => {
+  const output = new PassThrough();
+  output.setEncoding("utf-8");
+  const target = { ...console };
+  redirectEvalConsole(target, output);
+
+  target.log("log");
+  const bytes = new TextEncoder().encode("_binary_");
+  expect(
+    await target.write(
+      "✓ ",
+      bytes.subarray(1, -1),
+      new Uint8Array([10]).buffer,
+    ),
+  ).toBe(11);
+  expect(output.read()).toBe("log\n✓ binary\n");
 });
 
 describe("summarizeEvalRuns", () => {

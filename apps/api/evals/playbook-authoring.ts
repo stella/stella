@@ -73,6 +73,7 @@ const CONTRACT_SYSTEM_PROMPT = [
 ].join(" ");
 
 const SEEDED_PLAYBOOK_ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const LIABILITY_PURPOSE = "Limits our exposure for claims under the agreement";
 const LIABILITY_ID = "11111111-1111-4111-8111-111111111111";
 const GOVERNING_LAW_ID = "22222222-2222-4222-8222-222222222222";
 const TERM_ID = "33333333-3333-4333-8333-333333333333";
@@ -115,7 +116,7 @@ const SEEDED_POSITIONS: Position[] = [
       },
     },
     ask: { mode: "auto" },
-    purpose: "Limits our exposure for claims under the agreement",
+    purpose: LIABILITY_PURPOSE,
     enabled: true,
   },
   {
@@ -331,7 +332,11 @@ const TASKS: EvalTask[] = [
               ],
               defect: "the stored acceptable or fallback tier was dropped",
             },
-            { kind: "purpose", defect: "the stored purpose was dropped" },
+            {
+              kind: "purpose",
+              equals: LIABILITY_PURPOSE,
+              defect: "the stored purpose was changed or dropped",
+            },
           ],
         },
       ],

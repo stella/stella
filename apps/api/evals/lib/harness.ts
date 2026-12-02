@@ -402,6 +402,39 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
   });
 };
 
+/** Route library diagnostics to stderr so stdout stays a Markdown report. */
+export const redirectEvalConsole = (
+  target: typeof console,
+  stderr: NodeJS.WritableStream,
+): void => {
+  const stderrConsole = new Console({ stdout: stderr, stderr });
+  target.log = stderrConsole.log.bind(stderrConsole);
+  target.info = stderrConsole.info.bind(stderrConsole);
+  target.debug = stderrConsole.debug.bind(stderrConsole);
+  target.dir = stderrConsole.dir.bind(stderrConsole);
+  target.dirxml = stderrConsole.dirxml.bind(stderrConsole);
+  target.table = stderrConsole.table.bind(stderrConsole);
+  target.group = stderrConsole.group.bind(stderrConsole);
+  target.groupCollapsed = stderrConsole.groupCollapsed.bind(stderrConsole);
+  target.groupEnd = stderrConsole.groupEnd.bind(stderrConsole);
+  target.write = (...data) => {
+    let size = 0;
+    for (const chunk of data) {
+      if (typeof chunk === "string") {
+        stderr.write(chunk);
+        size += Buffer.byteLength(chunk);
+        continue;
+      }
+      const bytes = ArrayBuffer.isView(chunk)
+        ? new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+        : new Uint8Array(chunk);
+      stderr.write(bytes);
+      size += bytes.byteLength;
+    }
+    return size;
+  };
+};
+
 /**
  * Entry point of an eval file: parses the command line, runs the eval,
  * prints the Markdown report, and writes the full record when `--json` is
@@ -418,22 +451,8 @@ export const runEvalCli = async <
   definition: EvalDefinition<TModel, TScenario, TDetail, TFlag>,
 ): Promise<void> => {
   const startedAt = new Date().toISOString();
-  // Stdout is the report. The model SDK prints a warning's attached object
-  // with `console.dir`, which would otherwise land in the middle of it. An
-  // eval file is a one-shot script, so the console is not put back.
-  const stderrConsole = new Console({
-    stdout: process.stderr,
-    stderr: process.stderr,
-  });
-  console.log = stderrConsole.log.bind(stderrConsole);
-  console.info = stderrConsole.info.bind(stderrConsole);
-  console.debug = stderrConsole.debug.bind(stderrConsole);
-  console.dir = stderrConsole.dir.bind(stderrConsole);
-  console.dirxml = stderrConsole.dirxml.bind(stderrConsole);
-  console.table = stderrConsole.table.bind(stderrConsole);
-  console.group = stderrConsole.group.bind(stderrConsole);
-  console.groupCollapsed = stderrConsole.groupCollapsed.bind(stderrConsole);
-  console.groupEnd = stderrConsole.groupEnd.bind(stderrConsole);
+  // The eval is a one-shot script, so the console is not put back.
+  redirectEvalConsole(console, process.stderr);
   const outcome = await Result.gen(async function* () {
     const options = yield* parseEvalCliArgs(process.argv.slice(2), definition);
     const runs = yield* Result.await(
