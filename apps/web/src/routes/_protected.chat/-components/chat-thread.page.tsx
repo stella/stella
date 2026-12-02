@@ -1089,19 +1089,11 @@ export const ChatThreadPage = ({
                       onFocusChange={setComposerFocused}
                       onSubmit={handleSend}
                       onQueue={handleQueue}
-                      // A turn waiting on the member holds a sent message in the
-                      // queue until it runs again, so only a working turn is
-                      // named as taking it now.
-                      sendSteers={
-                        !turnAwaitsMember &&
-                        isChatSendSteering(
-                          composerSendState({
-                            isGenerating,
-                            turnAwaitsMember,
-                            steering: turnSteering,
-                          }),
-                        )
-                      }
+                      sendSteers={composerSendSteers({
+                        isGenerating,
+                        turnAwaitsMember,
+                        steering: turnSteering,
+                      })}
                     />,
                   )}
                 </>
@@ -1137,6 +1129,16 @@ const composerSendState = ({
   }
   return isGenerating ? { type: "working", steering } : { type: "idle" };
 };
+
+/**
+ * Whether the composer names its send as taking the running turn now. A turn
+ * waiting on the member holds a sent message in the queue until it runs
+ * again, so only a working turn is named as taking it.
+ */
+const composerSendSteers = (
+  state: Parameters<typeof composerSendState>[0],
+): boolean =>
+  !state.turnAwaitsMember && isChatSendSteering(composerSendState(state));
 
 type ChatWebSearchSeedProps = {
   threadRef: ChatThreadRef;
