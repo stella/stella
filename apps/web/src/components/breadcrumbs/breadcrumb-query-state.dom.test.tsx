@@ -86,6 +86,7 @@ const persistedThread = {
   lastActivityAt: null,
   threadRevision: null,
   activeSkill: null,
+  access: { type: "owner" as const, sharing: "private" as const },
   threadExists: true,
   usedAnonymization: false,
   webSearchAvailable: false,
