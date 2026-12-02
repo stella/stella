@@ -17,7 +17,7 @@
 // Design and approach references are not copies and need no notice. They are
 // exempt in two ways, both defined below in one vocabulary: phrasings without
 // a provenance verb ("informed by X", "as X does", "following X", "after X")
-// never match, and a provenance verb whose sentence names a design subject
+// never match, and a provenance verb whose own subject is a design word
 // ("Approach adapted from X") is a design reference.
 //
 // (Each verb below sits in backticks so this header is not itself a claim.)
@@ -71,8 +71,10 @@ export const PROVENANCE_VERB_QUALIFIERS = [
 export const PROVENANCE_NOUNS = ["port of"] as const;
 
 /**
- * Subjects that make a provenance verb a design reference when they precede
- * it in the same sentence: "Approach adapted from X" copies no code.
+ * Subjects that make a provenance verb a design reference when one is the
+ * verb's own subject, the word right before it (a linking "is", "was", "are"
+ * or "were" aside): "Approach adapted from X" copies no code, while "The
+ * pattern matching code was copied from X" does.
  */
 export const DESIGN_REFERENCE_SUBJECTS = [
   "approach",
@@ -130,7 +132,7 @@ const PROVENANCE_CLAIM = new RegExp(
 const HAS_PROVENANCE_CLAIM = new RegExp(PROVENANCE_CLAIM.source, "iu");
 
 const DESIGN_SUBJECT = new RegExp(
-  `\\b(?:${DESIGN_REFERENCE_SUBJECTS.join("|")})\\b`,
+  `\\b(?:${DESIGN_REFERENCE_SUBJECTS.join("|")})(?:\\s+(?:is|was|are|were))?\\s*$`,
   "iu",
 );
 
@@ -210,12 +212,11 @@ export const findThirdPartyClaims = (text: string): ThirdPartyClaim[] => {
     }
     const paragraphStart = lastEndBefore(text, PARAGRAPH_END, offset);
     const paragraphEnd = firstEndFrom(text, PARAGRAPH_END, offset);
-    const claim = text.slice(offset, paragraphEnd);
     const paragraph = text.slice(paragraphStart, paragraphEnd);
     const repository = CODE_HOST_REPOSITORY.exec(paragraph)?.[1] ?? null;
     if (
-      !LICENCE_IDENTIFIER.test(claim) &&
-      !LICENCE_PHRASE.test(claim) &&
+      !LICENCE_IDENTIFIER.test(paragraph) &&
+      !LICENCE_PHRASE.test(paragraph) &&
       repository === null
     ) {
       continue;
@@ -253,15 +254,30 @@ const ALWAYS_SHIPPED = /^(?:LICENSE|LICENCE)(?:\.\w+)?$/iu;
 const join = (directory: string, name: string): string =>
   directory === "" ? name : `${directory}/${name}`;
 
-const globPattern = (glob: string): RegExp =>
-  new RegExp(
-    `^${glob
-      .split("*")
-      .map(escapeRegex)
-      .join("[^/]*")
-      .replaceAll("[^/]*[^/]*", ".*")}(?:/.*)?$`,
-    "u",
-  );
+// A `files` entry as npm reads it: `**/` spans zero or more directories,
+// `**` any path, `*` and `?` stay within one segment, and an entry that
+// names a directory ships everything under it.
+const GLOB_TOKEN = /\*\*\/|\*\*|\*|\?|[^*?]+/gu;
+
+const globPattern = (glob: string): RegExp => {
+  const body = (glob.match(GLOB_TOKEN) ?? [])
+    .map((token) => {
+      switch (token) {
+        case "**/":
+          return "(?:.*/)?";
+        case "**":
+          return ".*";
+        case "*":
+          return "[^/]*";
+        case "?":
+          return "[^/]";
+        default:
+          return escapeRegex(token);
+      }
+    })
+    .join("");
+  return new RegExp(`^${body}(?:/.*)?$`, "u");
+};
 
 const ships = (manifest: PackageManifest, file: string): boolean => {
   if (manifest.files === null) {

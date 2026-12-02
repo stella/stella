@@ -109,6 +109,21 @@ describe("provenance vocabulary", () => {
     ).toEqual([]);
   });
 
+  test("a licence named before the verb still marks the claim", () => {
+    expect(projects("MIT-licensed code ported from alpha.")).toEqual(["alpha"]);
+  });
+
+  test("a design word that is not the verb's subject does not exempt it", () => {
+    expect(
+      projects(
+        "The pattern matching implementation was copied from alpha (MIT).",
+      ),
+    ).toEqual(["alpha"]);
+    expect(projects("The retry pattern was adapted from beta (MIT).")).toEqual(
+      [],
+    );
+  });
+
   test("a generic source with no link names no project", () => {
     expect(projects("Copied from upstream (MIT).")).toEqual([null]);
   });
@@ -155,6 +170,24 @@ describe("notice files", () => {
     expect(
       checkThirdPartyNotices(file, "Adapted from alpha (MIT).", shipping),
     ).toEqual([]);
+  });
+
+  test("files globs follow npm: globstar spans zero directories", () => {
+    const file = "packages/widgets/src/picker.tsx";
+    const shipped = (files: readonly string[]) =>
+      noticeFilesFor(
+        file,
+        repository({
+          manifests: [ROOT, { ...WIDGETS, files }],
+          notices: { "packages/widgets/src/picker.LICENSE": "alpha" },
+        }),
+      );
+    expect(shipped(["**/NOTICE"])).toEqual(["packages/widgets/NOTICE"]);
+    expect(shipped(["src/*.LICENSE"])).toEqual([
+      "packages/widgets/src/picker.LICENSE",
+    ]);
+    expect(shipped(["src/*.ts"])).toEqual([]);
+    expect(shipped(["src"])).toEqual(["packages/widgets/src/picker.LICENSE"]);
   });
 
   test("a scoped package name matches its bare name and case is ignored", () => {
