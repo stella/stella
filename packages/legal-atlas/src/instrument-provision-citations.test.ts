@@ -307,6 +307,38 @@ describe("direct instrument identity and path evidence", () => {
     });
   });
 
+  test.each([
+    "Protocol No. 2 to the Treaty on European Union (2016) Article 6",
+    "Protocol No. 2 to\nthe Treaty on European Union (2016) Article 6",
+    "Treaty of Lisbon amending the Treaty on European Union (2016) Article 6",
+    "Directive (EU) 2019/1937 amending Regulation (EU) 2016/679 Article 6",
+    `Act implementing the ${CONVENTION} Article 6`,
+  ])(
+    "an enclosing title cannot donate an article to its embedded parent: %s",
+    (text) => {
+      expect(locateInstrumentProvisionCitations(text)).toEqual([]);
+      expect(
+        inspectInstrumentProvisionCitations(text).some(
+          (item) =>
+            item.status === "unbound" &&
+            item.reason === "unsupported-instrument",
+        ),
+      ).toBe(true);
+    },
+  );
+
+  test.each([
+    "GDPR Article 6",
+    "under the GDPR Article 6",
+    "1. az (EU) 2016/679 rendelet 6. cikke",
+    `Protocol No. 7 to the ${CONVENTION} Article 6`,
+  ])(
+    "a complete instrument-first citing frame retains its own identity: %s",
+    (text) => {
+      expect(locateInstrumentProvisionCitations(text)).toHaveLength(1);
+    },
+  );
+
   test("all direct named list members retain their printed occurrence", () => {
     const text = `čl. 5 ods. 3 a 4 a čl. 6 ods. 1 ${SLOVAK}`;
     const rows = locateInstrumentProvisionCitations(text);

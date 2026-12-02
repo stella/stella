@@ -1378,6 +1378,73 @@ const DIRECT_TITLE_LINK =
 const DIRECT_AFTER_END =
   /^(?:$|[;:!?\r\n\u2028\u2029]|\.(?:\s|$)|[\t\p{Zs}]{1,16}(?:szerint|alapján|értelmében|alkalmazásában)(?!\p{L}))/iu;
 
+const INSTRUMENT_FIRST_FRAMES = new Set([
+  "",
+  "a",
+  "az",
+  "the",
+  "der",
+  "des",
+  "die",
+  "das",
+  "le",
+  "la",
+  "du",
+  "de la",
+  "de l'",
+  "de l’",
+  "l'",
+  "l’",
+  "il",
+  "lo",
+  "i",
+  "gli",
+  "del",
+  "della",
+  "dell'",
+  "dell’",
+  "under",
+  "under the",
+  "according to",
+  "according to the",
+  "pursuant to",
+  "pursuant to the",
+  "podle",
+  "podľa",
+  "w rozumieniu",
+  "na podstawie",
+  "zgodnie z",
+  "gemäß",
+  "nach",
+  "conformément à",
+  "conformément à la",
+  "ai sensi del",
+  "ai sensi della",
+]);
+
+/** A fully read citing frame, not a parent name inside an unparsed outer title.
+ * Periods and line breaks are not boundaries here: an abbreviation or a
+ * wrapped "Protocol ... to" must not hide an article's enclosing instrument.
+ */
+const directInstrumentFirstFrame = (text: string, start: number): boolean => {
+  const offset = Math.max(0, start - PATH_WINDOW);
+  const leading = text.slice(offset, start);
+  let boundary = 0;
+  for (const match of leading.matchAll(/[;!?]/gu)) {
+    boundary = match.index + match[0].length;
+  }
+  if (offset > 0 && boundary === 0) {
+    return false;
+  }
+  const frame = leading
+    .slice(boundary)
+    .trim()
+    .replaceAll(/\s{1,16}/gu, " ")
+    .replace(/^(?:[1-9]\d{0,5}\.|\[[1-9]\d{0,5}\]) ?/u, "")
+    .toLowerCase();
+  return INSTRUMENT_FIRST_FRAMES.has(frame);
+};
+
 type PrintedPath = {
   span: EuCitationSpan;
   reading: ReturnType<typeof readInstrumentProvisionPaths>;
@@ -1591,6 +1658,46 @@ const resolveInstrumentClaimOverlaps = (
   return kept.toSorted((a, b) => a.start - b.start);
 };
 
+const legacyInstrumentPaths = (
+  instrument: LocatedInstrumentReference,
+  legacy: readonly EuProvisionCitationAnalysis[],
+  directAfter: boolean,
+): InstrumentProvisionCitationAnalysis[] => {
+  const results: InstrumentProvisionCitationAnalysis[] = [];
+  const instrumentSpan = { start: instrument.start, end: instrument.end };
+  for (const item of legacy) {
+    if (
+      item.status !== "resolved" ||
+      item.instrumentSpan.start !== instrument.start ||
+      item.instrumentSpan.end !== instrument.end
+    ) {
+      continue;
+    }
+    const reference = instrumentReferenceFromLegacy(item.reference);
+    if (item.provisionSpan.start >= instrument.end && !directAfter) {
+      results.push({
+        start: item.start,
+        end: item.end,
+        status: "unbound",
+        reason: "unsupported-instrument",
+        instrumentSpan,
+        provisionSpan: item.provisionSpan,
+      });
+      continue;
+    }
+    if (reference !== null) {
+      results.push({
+        ...item,
+        status: "resolved",
+        identity: instrument.identity,
+        evidence: instrument.evidence,
+        reference,
+      });
+    }
+  }
+  return results;
+};
+
 export const inspectInstrumentProvisionCitations = (
   text: string,
   options: EuCitationOptions = {},
@@ -1600,6 +1707,7 @@ export const inspectInstrumentProvisionCitations = (
   const instruments = inspectInstrumentReferences(text, options);
   for (const [index, instrument] of instruments.entries()) {
     const instrumentSpan = { start: instrument.start, end: instrument.end };
+    const directAfter = directInstrumentFirstFrame(text, instrument.start);
     let previousEnd = 0;
     for (const prior of instruments.slice(0, index)) {
       if (prior.end <= instrument.start) {
@@ -1614,31 +1722,23 @@ export const inspectInstrumentProvisionCitations = (
       afterInstrumentPath(text, instrument, nextStart),
     ].filter((path) => path !== null);
     if (paths.length === 0 && instrument.status === "resolved") {
-      for (const item of legacy) {
-        if (
-          item.status !== "resolved" ||
-          item.instrumentSpan.start !== instrument.start ||
-          item.instrumentSpan.end !== instrument.end
-        ) {
-          continue;
-        }
-        const reference = instrumentReferenceFromLegacy(item.reference);
-        if (reference !== null) {
-          results.push({
-            ...item,
-            status: "resolved",
-            identity: instrument.identity,
-            evidence: instrument.evidence,
-            reference,
-          });
-        }
-      }
+      results.push(...legacyInstrumentPaths(instrument, legacy, directAfter));
     }
     for (const { span: provisionSpan, reading, legacyCompatible } of paths) {
       const span = {
         start: Math.min(provisionSpan.start, instrument.start),
         end: Math.max(provisionSpan.end, instrument.end),
       };
+      if (provisionSpan.start >= instrument.end && !directAfter) {
+        results.push({
+          ...span,
+          status: "unbound",
+          reason: "unsupported-instrument",
+          instrumentSpan,
+          provisionSpan,
+        });
+        continue;
+      }
       if (instrument.status === "unbound" || reading.status === "unbound") {
         // Existing fully read article paths keep the compatibility reader's
         // established scope handling. No unsupported legacy prefix is accepted.
