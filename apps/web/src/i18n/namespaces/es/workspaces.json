@@ -1424,7 +1424,8 @@
         "week": "Semana"
       },
       "useTemplate": "Usar preajuste…",
-      "viewSettings": "Configuración de vista"
+      "viewSettings": "Configuración de vista",
+      "viewSettingsActive": "{activity, select, filters {Configuración de vista, filtros activos} sort {Configuración de vista, ordenación activa} other {Configuración de vista, filtros y ordenación activos}}"
     },
     "visibility": {
       "adminsAndAssigned": "Administradores y asignados",

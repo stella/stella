@@ -21,12 +21,18 @@ import {
   SheetTitle,
 } from "@stll/ui/sheet";
 
+import type { ViewLayout } from "@/lib/types";
+
+import { entityViewToolbarActivity } from "./defaults.logic";
+
 export const EntityViewToolbarOverflow = ({
+  layout,
   filters,
   sorts,
   settings,
 }: EntityViewToolbarOverflowProps) => {
   const t = useTranslations();
+  const activity = entityViewToolbarActivity(layout);
   const opener = useRef<HTMLButtonElement>(null);
   const [panel, setPanel] = useState<{
     id: "filters" | "sorts" | "settings";
@@ -58,10 +64,28 @@ export const EntityViewToolbarOverflow = ({
     <>
       <Menu>
         <MenuTrigger
-          aria-label={t("workspaces.views.viewSettings")}
-          render={<Button ref={opener} size="icon-xs" variant="ghost" />}
+          aria-label={
+            activity === null
+              ? t("workspaces.views.viewSettings")
+              : t("workspaces.views.viewSettingsActive", { activity })
+          }
+          render={
+            <Button
+              className="relative"
+              ref={opener}
+              size="icon-xs"
+              variant="ghost"
+            />
+          }
         >
           <EllipsisIcon />
+          {activity !== null && (
+            <span
+              aria-hidden
+              className="bg-primary absolute end-1 top-1 size-1.5 rounded-full"
+              data-slot="view-settings-active-indicator"
+            />
+          )}
         </MenuTrigger>
         <MenuPopup align="end">
           {sections.map(({ id, title, Icon, content }) =>
@@ -112,6 +136,7 @@ export const EntityViewToolbarOverflow = ({
 };
 
 type EntityViewToolbarOverflowProps = {
+  layout: Pick<ViewLayout, "filters" | "sorts">;
   filters: ReactNode;
   sorts: ReactNode;
   settings: ReactNode;

@@ -7640,6 +7640,7 @@
   "workspaces.views.timeline.week": "Week",
   "workspaces.views.useTemplate": "Use preset…",
   "workspaces.views.viewSettings": "View settings",
+  "workspaces.views.viewSettingsActive": "{activity, select, filters {View settings, filters active} sort {View settings, sorting active} other {View settings, filters and sorting active}}",
   "workspaces.visibility.adminsAndAssigned": "Admins and assigned",
   "workspaces.visibility.adminsAndAssignedDescription": "Owners, admins and people assigned to the matter",
   "workspaces.visibility.allMembers": "Whole team",

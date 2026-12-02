@@ -1424,7 +1424,8 @@
         "week": "الأسبوع"
       },
       "useTemplate": "استخدام الإعداد المسبق…",
-      "viewSettings": "إعدادات العرض"
+      "viewSettings": "إعدادات العرض",
+      "viewSettingsActive": "{activity, select, filters {إعدادات العرض، عوامل التصفية نشطة} sort {إعدادات العرض، الفرز نشط} other {إعدادات العرض، عوامل التصفية والفرز نشطة}}"
     },
     "visibility": {
       "adminsAndAssigned": "المسؤولون والمُسنَدون",

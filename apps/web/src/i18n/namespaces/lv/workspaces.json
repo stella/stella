@@ -1424,7 +1424,8 @@
         "week": "Nedēļa"
       },
       "useTemplate": "Lietot iepriekšiestatījumu…",
-      "viewSettings": "Skata iestatījumi"
+      "viewSettings": "Skata iestatījumi",
+      "viewSettingsActive": "{activity, select, filters {Skata iestatījumi, filtri ir aktīvi} sort {Skata iestatījumi, kārtošana ir aktīva} other {Skata iestatījumi, filtri un kārtošana ir aktīvi}}"
     },
     "visibility": {
       "adminsAndAssigned": "Administratori un piešķirtie",

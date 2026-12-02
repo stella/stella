@@ -1424,7 +1424,8 @@
         "week": "Week"
       },
       "useTemplate": "Use preset…",
-      "viewSettings": "View settings"
+      "viewSettings": "View settings",
+      "viewSettingsActive": "{activity, select, filters {View settings, filters active} sort {View settings, sorting active} other {View settings, filters and sorting active}}"
     },
     "visibility": {
       "adminsAndAssigned": "Admins and assigned",

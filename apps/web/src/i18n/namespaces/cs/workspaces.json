@@ -1424,7 +1424,8 @@
         "week": "Týden"
       },
       "useTemplate": "Použít předvolbu…",
-      "viewSettings": "Nastavení zobrazení"
+      "viewSettings": "Nastavení zobrazení",
+      "viewSettingsActive": "{activity, select, filters {Nastavení zobrazení, filtry jsou aktivní} sort {Nastavení zobrazení, řazení je aktivní} other {Nastavení zobrazení, filtry a řazení jsou aktivní}}"
     },
     "visibility": {
       "adminsAndAssigned": "Administrátoři a přiřazení",

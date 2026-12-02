@@ -1424,7 +1424,8 @@
         "week": "Hét"
       },
       "useTemplate": "Előbeállítás használata…",
-      "viewSettings": "Nézetbeállítások"
+      "viewSettings": "Nézetbeállítások",
+      "viewSettingsActive": "{activity, select, filters {Nézetbeállítások, a szűrők aktívak} sort {Nézetbeállítások, a rendezés aktív} other {Nézetbeállítások, a szűrők és a rendezés aktívak}}"
     },
     "visibility": {
       "adminsAndAssigned": "Adminisztrátorok és hozzárendeltek",
