@@ -600,6 +600,7 @@ describe("the refresh workflow", () => {
       v.looseObject({
         name: v.optional(v.string()),
         run: v.optional(v.string()),
+        uses: v.optional(v.string()),
         with: v.optional(v.record(v.string(), v.unknown())),
       }),
     ),
@@ -633,8 +634,13 @@ describe("the refresh workflow", () => {
     const regenerate = job("regenerate");
     expect(regenerate.permissions).toEqual({ contents: "read" });
     expect(JSON.stringify(regenerate)).not.toContain("secrets.");
-    const bun = regenerate.steps.find((step) => step.name === "Setup Bun");
-    expect(bun?.with?.["save"]).toBe(false);
+    const bun = regenerate.steps.filter((step) =>
+      step.uses?.startsWith("oven-sh/setup-bun@"),
+    );
+    expect(bun.map((step) => step.with?.["no-cache"])).toEqual([true]);
+    expect(JSON.stringify(regenerate.steps)).not.toMatch(
+      /setup-bun-cached|ci-install|ci-store-save|actions\/cache/u,
+    );
   });
 
   test("only a refresh of main publishes, never a dry run or a pull request", () => {

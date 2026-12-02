@@ -731,10 +731,6 @@
     "kind": "priority",
     "qualifier": "Publishes refreshed upstream pins as a signed-commit pull request."
   },
-  "candidate:.github/workflows/refresh-upstream-pins.yml/regenerate": {
-    "kind": "ordinary",
-    "qualifier": "Read-only regeneration of moved upstream pins; uploads the regenerated files as an artifact without publication, secrets or repository writes."
-  },
   "candidate:.github/workflows/release-desktop.yml/build": {
     "kind": "priority",
     "qualifier": "Builds and publishes desktop installers and updater artifacts with platform signing and Windows signature and timestamp verification."

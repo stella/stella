@@ -39,7 +39,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || 'refresh' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -77,6 +77,10 @@ jobs:
             scripts/generate-us-reporters.ts
             packages/deadlines/scripts/export-holidays.py
             packages/legal-morphology/src/snowball/base-stemmer.ts
+            packages/api-contract/src/us-court-vocabulary.ts
+            packages/scripts/src/generated-artifact-format.ts
+            scripts/generated-artifacts.ts
+            scripts/generated-source-hash.ts
           sparse-checkout-cone-mode: false
 
       # The resolver imports only Node builtins and the SHA-256 owner's
@@ -85,7 +89,6 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
-          no-cache: true
 
       - name: Resolve quarantined upstream versions
         id: resolve
@@ -126,12 +129,12 @@ jobs:
           persist-credentials: false
           ref: ${{ needs.resolve.outputs.base }}
 
-      # Restore only: upstream code runs in this job, so it never saves a cache.
+      # Upstream code runs in this job, so it restores and saves no cache.
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          save: false
-          bun-version-file: "package.json"
+          bun-version-file: package.json
+          no-cache: true
 
       - name: Install dependencies
         timeout-minutes: 5
@@ -176,6 +179,10 @@ jobs:
 
   publish:
     needs: [resolve, regenerate]
+    # One proposal branch: publishes queue, and none is cancelled midway.
+    concurrency:
+      group: ${{ github.workflow }}-publish
+      cancel-in-progress: false
     if: >-
       github.repository == 'stella/stella'
       && github.ref == 'refs/heads/main'
@@ -200,7 +207,6 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
-          no-cache: true
 
       # The pin constants come from this checkout's own script and the
       # validated plan, never from the regenerate job's working tree.
