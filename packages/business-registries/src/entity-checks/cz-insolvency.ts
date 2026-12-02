@@ -347,13 +347,11 @@ const normalizeCourtName = (name: string | null): string | null =>
     ? null
     : normalizeUnicode(name, "NFC")
         .toLowerCase()
-        .replaceAll(/\s*[-–—]\s*/gu, " – ")
+        .replaceAll(/[-–—]/gu, " – ")
         .replaceAll(/\s+/gu, " ")
         .trim();
 
-const KNOWN_COURT_NAMES = new Set(
-  CZ_INSOLVENCY_COURT_NAMES.map(normalizeCourtName),
-);
+const KNOWN_COURT_NAMES = CZ_INSOLVENCY_COURT_NAMES.map(normalizeCourtName);
 
 // The request schema omits senate and court. The upstream count includes
 // every row for its broader query, so a truncated reply cannot tell us the
@@ -394,7 +392,8 @@ const filterFileNumber = (
   );
   if (
     sameSenate.some(
-      (row) => !KNOWN_COURT_NAMES.has(normalizeCourtName(row.finding.court)),
+      (row) =>
+        !KNOWN_COURT_NAMES.includes(normalizeCourtName(row.finding.court)),
     )
   ) {
     return Result.err(

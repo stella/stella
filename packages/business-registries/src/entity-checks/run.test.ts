@@ -523,6 +523,23 @@ describe("Czech insolvency proceeding lookup", () => {
     });
   });
 
+  test("matches a branch court across equivalent publisher punctuation", async () => {
+    const body = await recorded();
+    const headCourt = "Krajský soud v Ostravě";
+    const branchCourt = `${headCourt} – pobočka v Olomouci`;
+    const branch = body.replace(headCourt, () => branchCourt);
+    const pending = body.replace(
+      headCourt,
+      () => `${headCourt}   -pobočka v Olomouci`,
+    );
+    stubFetch([{ body: branch }, { body: pending }]);
+    expect((await lookup("KSOL 25 INS 10525/2016")).unwrap()).toMatchObject({
+      type: "found",
+      docket: { courtCode: "KSOL" },
+      findings: [{ court: branchCourt, phase: "ongoing" }],
+    });
+  });
+
   test.each([
     [
       "missing court",
