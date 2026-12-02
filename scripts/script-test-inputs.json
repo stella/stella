@@ -225,6 +225,10 @@
     "scripts/dependency-audit-scope.test.ts": ["**"],
     "scripts/dependency-audit-workflow.test.ts": ["**"],
     "scripts/dependency-review-workflow.test.ts": ["**"],
+    "scripts/deployment-capability-gates.test.ts": [
+      "apps/api/src/**",
+      "apps/web/src/**"
+    ],
     "scripts/design-lint-baseline.test.ts": ["**"],
     "scripts/desktop-release-artifacts.test.ts": ["**"],
     "scripts/desktop-release-step.test.ts": ["**"],

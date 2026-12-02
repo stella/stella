@@ -1,11 +1,13 @@
 import { Result, TaggedError } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
 import type { ProbeProviderOptions } from "@/api/lib/ai-provider-probe";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type {
+  BoundedMetadataTransferPolicy,
   SafeOutboundFetchBody,
   SafeOutboundFetchError,
   SafeOutboundFetchResponse,
@@ -34,11 +36,21 @@ type SafeOutboundFetchCall = {
   headers: Headers;
   method: string;
   maxBytes: number;
+  transfer: BoundedMetadataTransferPolicy | undefined;
+  body: unknown;
 };
 
 type MockResponse =
-  | { kind: "ok"; status: number; body: unknown }
+  | {
+      kind: "ok";
+      status: number;
+      body: unknown;
+      headers?: Record<string, string>;
+    }
   | { kind: "error"; message: string };
+
+/** Answers by URL when a test needs different replies per endpoint. */
+let respondTo: ((url: URL) => MockResponse) | undefined;
 
 let nextResponse: MockResponse = {
   kind: "ok",
@@ -47,35 +59,52 @@ let nextResponse: MockResponse = {
 };
 const calls: SafeOutboundFetchCall[] = [];
 
-const mockSafeOutboundFetchBytes = async (opts: {
-  body?: SafeOutboundFetchBody;
-  headers?: SafeOutboundHeaders;
-  maxBytes: number;
-  method?: string;
-  timeoutMs: number;
-  url: string | URL;
-}): Promise<Result<SafeOutboundFetchResponse, SafeOutboundFetchError>> => {
+const parseRequestBody = (text: string): unknown => JSON.parse(text);
+
+/** The fixed body cap of a bounded-metadata transfer. */
+const BOUNDED_METADATA_MAX_BYTES = 64 * 1024;
+
+const mockSafeOutboundFetchBytes = async (
+  opts: {
+    body?: SafeOutboundFetchBody;
+    headers?: SafeOutboundHeaders;
+    method?: string;
+    url: string | URL;
+  } & (
+    | { maxBytes: number; timeoutMs: number; transfer?: never }
+    | {
+        maxBytes?: never;
+        timeoutMs?: never;
+        transfer: BoundedMetadataTransferPolicy;
+      }
+  ),
+): Promise<Result<SafeOutboundFetchResponse, SafeOutboundFetchError>> => {
   const url = opts.url instanceof URL ? opts.url : new URL(opts.url);
   const headers = new Headers(opts.headers);
+  const maxBytes = opts.maxBytes ?? BOUNDED_METADATA_MAX_BYTES;
   calls.push({
     url,
     headers,
     method: opts.method ?? "GET",
-    maxBytes: opts.maxBytes,
+    maxBytes,
+    transfer: opts.transfer,
+    body:
+      typeof opts.body === "string" ? parseRequestBody(opts.body) : undefined,
   });
 
-  if (nextResponse.kind === "error") {
+  const response = respondTo?.(url) ?? nextResponse;
+  if (response.kind === "error") {
     return Result.err(
-      new MockSafeOutboundFetchError({ message: nextResponse.message }),
+      new MockSafeOutboundFetchError({ message: response.message }),
     );
   }
 
   const bodyBytes = new TextEncoder().encode(
-    typeof nextResponse.body === "string"
-      ? nextResponse.body
-      : JSON.stringify(nextResponse.body),
+    typeof response.body === "string"
+      ? response.body
+      : JSON.stringify(response.body),
   );
-  if (bodyBytes.byteLength > opts.maxBytes) {
+  if (bodyBytes.byteLength > maxBytes) {
     return Result.err(
       new MockSafeOutboundFetchError({
         message: "Response exceeds transport limit",
@@ -87,9 +116,12 @@ const mockSafeOutboundFetchBytes = async (opts: {
       bodyBytes.byteOffset,
       bodyBytes.byteOffset + bodyBytes.byteLength,
     ),
-    headers: new Headers({ "content-type": "application/json" }),
-    ok: nextResponse.status >= 200 && nextResponse.status < 300,
-    status: nextResponse.status,
+    headers: new Headers({
+      "content-type": "application/json",
+      ...response.headers,
+    }),
+    ok: response.status >= 200 && response.status < 300,
+    status: response.status,
   });
 };
 
@@ -107,6 +139,7 @@ const probeProvider = async (
 
 beforeEach(() => {
   calls.length = 0;
+  respondTo = undefined;
   nextResponse = {
     kind: "ok",
     status: 200,
@@ -133,117 +166,358 @@ describe("probeProvider", () => {
     );
   });
 
-  test("passes the configured Azure API version to the Foundry probe", async () => {
-    const result = await probeProvider({
-      provider: "azure_foundry",
-      apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-      apiVersion: "2024-06-01",
-    });
+  const OPENAI_CHAT = { name: "chat-prod", family: "openai" } as const;
+  const OPENAI_FAST = { name: "fast-prod", family: "openai" } as const;
+  const CLAUDE = { name: "claude-review", family: "anthropic" } as const;
 
-    expect(result).toEqual({ valid: true });
-    const call = calls.at(0);
-    if (!call) {
-      throw new Error("expected a captured request");
-    }
-    expect(call.url.pathname).toBe("/openai/v1/models");
-    expect(call.url.searchParams.get("api-version")).toBe("2024-06-01");
-    expect(call.headers.get("api-key")).toBe("azure-key");
-  });
-
-  test("uses the Azure default API version when none is configured", async () => {
-    const result = await probeProvider({
-      provider: "azure_foundry",
-      apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-    });
-
-    expect(result).toEqual({ valid: true });
-    const call = calls.at(0);
-    if (!call) {
-      throw new Error("expected a captured request");
-    }
-    expect(call.url.searchParams.get("api-version")).toBe("v1");
-  });
-
-  test("Azure probe accepts when every expected deployment is listed", async () => {
+  test("Azure probe makes one Responses call per OpenAI deployment and records the served model", async () => {
     nextResponse = {
       kind: "ok",
       status: 200,
+      // The Responses body names the deployment; the header names the model.
+      body: { object: "response", status: "completed", model: "chat-prod" },
+      headers: { "x-ms-served-model": "gpt-5.4-mini-2026-03-17" },
+    };
+
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com/openai/v1",
+      azureDeployments: [OPENAI_CHAT, OPENAI_FAST],
+    });
+
+    expect(result).toEqual({
+      valid: true,
+      azureDeployments: [
+        { ...OPENAI_CHAT, servedModel: "gpt-5.4-mini-2026-03-17" },
+        { ...OPENAI_FAST, servedModel: "gpt-5.4-mini-2026-03-17" },
+      ],
+    });
+    expect(
+      calls.map(({ url, method, headers, body }) => ({
+        url: url.toString(),
+        method,
+        apiKey: headers.get("api-key"),
+        body,
+      })),
+    ).toEqual(
+      ["chat-prod", "fast-prod"].map((deployment) => ({
+        url: "https://example.openai.azure.com/openai/v1/responses?api-version=v1",
+        method: "POST",
+        apiKey: "azure-key",
+        body: {
+          model: deployment,
+          input: "Reply with OK.",
+          max_output_tokens: 16,
+          store: false,
+        },
+      })),
+    );
+  });
+
+  test("Azure probe sends one Messages call per Claude deployment to the resource's Foundry host", async () => {
+    nextResponse = {
+      kind: "ok",
+      status: 200,
+      body: { type: "message", model: "claude-opus-5-5" },
+    };
+
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.cognitiveservices.azure.com/openai/v1",
+      azureDeployments: [CLAUDE],
+    });
+
+    expect(result).toEqual({
+      valid: true,
+      azureDeployments: [{ ...CLAUDE, servedModel: "claude-opus-5-5" }],
+    });
+    expect(
+      calls.map(({ url, method, headers, body }) => ({
+        url: url.toString(),
+        method,
+        apiKey: headers.get("x-api-key"),
+        version: headers.get("anthropic-version"),
+        body,
+      })),
+    ).toEqual([
+      {
+        url: "https://example.services.ai.azure.com/anthropic/v1/messages",
+        method: "POST",
+        apiKey: "azure-key",
+        version: "2023-06-01",
+        body: {
+          model: "claude-review",
+          max_tokens: 1,
+          messages: [{ role: "user", content: "Reply with OK." }],
+        },
+      },
+    ]);
+  });
+
+  test("Azure probe calls a project endpoint's resource with api-version v1", async () => {
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.services.ai.azure.com/api/projects/contracts",
+      azureDeployments: [OPENAI_CHAT],
+    });
+
+    expect(result).toMatchObject({ valid: true });
+    expect(calls.at(0)?.url.toString()).toBe(
+      "https://example.services.ai.azure.com/openai/v1/responses?api-version=v1",
+    );
+  });
+
+  test("Azure probe needs a deployment to call", async () => {
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com/openai/v1",
+    });
+
+    expect(result).toEqual({
+      valid: false,
+      error: "Add at least one Azure AI Foundry deployment",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("Azure probe refuses a host outside Azure before any request", async () => {
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://gateway.example.com/openai/v1",
+      azureDeployments: [OPENAI_CHAT, CLAUDE],
+    });
+
+    expect(result).toMatchObject({
+      valid: false,
+      error: expect.stringContaining(
+        "Endpoint must be an Azure OpenAI or Azure AI Foundry host",
+      ),
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("Azure probe names the deployment Azure does not know, on either API", async () => {
+    nextResponse = {
+      kind: "ok",
+      status: 404,
       body: {
-        object: "list",
-        data: [
-          { id: "gpt-5-chat" },
-          { id: "gpt-5-mini" },
-          { id: "gpt-5-reasoning" },
-        ],
+        error: {
+          type: "not_found_error",
+          code: "DeploymentNotFound",
+          message: "The API deployment typo-deployment does not exist.",
+        },
+      },
+    };
+
+    for (const family of ["openai", "anthropic"] as const) {
+      const result = await probeProvider({
+        provider: "azure_foundry",
+        apiKey: "azure-key",
+        endpoint: "https://example.openai.azure.com",
+        azureDeployments: [{ name: "typo-deployment", family }],
+      });
+
+      expect(result).toEqual({
+        valid: false,
+        code: "ai_config_azure_model_not_enabled",
+        error:
+          'Deployment "typo-deployment": Azure AI Foundry rejected the key, ' +
+          "endpoint or deployment (HTTP 404): The API deployment " +
+          "typo-deployment does not exist.",
+      });
+    }
+  });
+
+  test("Azure probe names a deployment whose model the Responses API does not serve", async () => {
+    nextResponse = {
+      kind: "ok",
+      status: 400,
+      body: {
+        error: {
+          code: "OperationNotSupported",
+          message:
+            "The responses operation does not work with the specified model, mistral-large. Please choose different model and try again.",
+        },
       },
     };
 
     const result = await probeProvider({
       provider: "azure_foundry",
       apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-      expectedAzureDeployments: ["gpt-5-chat", "gpt-5-mini"],
+      endpoint: "https://example.services.ai.azure.com",
+      azureDeployments: [{ name: "mistral-large", family: "openai" }],
     });
 
-    expect(result).toEqual({ valid: true });
+    expect(result).toMatchObject({
+      valid: false,
+      code: "ai_config_azure_model_not_enabled",
+      error: expect.stringContaining('Deployment "mistral-large"'),
+    });
   });
 
-  test("Azure probe rejects when an expected deployment is missing", async () => {
+  // What the resource answers live: the Claude endpoint refuses an OpenAI
+  // deployment with the 401 it gives a wrong key.
+  const WRONG_ENDPOINT: MockResponse = {
+    kind: "ok",
+    status: 401,
+    body: {
+      error: {
+        type: "authentication_error",
+        code: "401",
+        message:
+          "Access denied due to invalid subscription key or wrong API endpoint.",
+      },
+    },
+  };
+
+  test("Azure probe says a deployment listed under the wrong family belongs to the other", async () => {
+    respondTo = (url) =>
+      url.pathname.startsWith("/anthropic/")
+        ? WRONG_ENDPOINT
+        : { kind: "ok", status: 200, body: { model: "chat-prod" } };
+
+    const asClaude = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: [{ name: "chat-prod", family: "anthropic" }],
+    });
+    expect(asClaude).toEqual({
+      valid: false,
+      error:
+        'Deployment "chat-prod" is not a Claude model: it answers as an ' +
+        "OpenAI model. Choose OpenAI as its model family.",
+    });
+
+    respondTo = (url) =>
+      url.pathname.startsWith("/openai/")
+        ? {
+            kind: "ok",
+            status: 400,
+            body: {
+              error: {
+                code: "OperationNotSupported",
+                message:
+                  "The responses operation does not work with the specified model.",
+              },
+            },
+          }
+        : { kind: "ok", status: 200, body: { model: "claude-review" } };
+    const asOpenAI = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: [{ name: "claude-review", family: "openai" }],
+    });
+    expect(asOpenAI).toEqual({
+      valid: false,
+      error:
+        'Deployment "claude-review" is not an OpenAI model: it answers as ' +
+        "a Claude model. Choose Claude as its model family.",
+    });
+  });
+
+  test("Azure probe keeps a wrong key a rejected setting when no family answers", async () => {
+    nextResponse = WRONG_ENDPOINT;
+
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: [CLAUDE],
+    });
+
+    expect(result).toMatchObject({
+      valid: false,
+      error: expect.stringContaining(
+        'Deployment "claude-review": Azure AI Foundry rejected the key, ' +
+          "endpoint or deployment (HTTP 401)",
+      ),
+    });
+    // The chosen family, then each other family once.
+    expect(calls.map(({ url }) => url.pathname)).toEqual([
+      "/anthropic/v1/messages",
+      "/openai/v1/responses",
+    ]);
+  });
+
+  test("Azure probe accepts a deployment at its rate limit, with no served model", async () => {
+    // Azure checks the key and resolves the deployment before it rate limits.
+    nextResponse = {
+      kind: "ok",
+      status: 429,
+      body: {
+        error: {
+          code: "429",
+          message:
+            "Your requests to gpt-4.1-mini for chat-prod in swedencentral have exceeded request rate limit.",
+        },
+      },
+    };
+
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: [OPENAI_CHAT, CLAUDE],
+    });
+
+    expect(result).toEqual({
+      valid: true,
+      azureDeployments: [OPENAI_CHAT, CLAUDE],
+    });
+  });
+
+  test("Azure probe refuses a Responses reply that failed, and accepts one cut at its output limit", async () => {
     nextResponse = {
       kind: "ok",
       status: 200,
-      body: { object: "list", data: [{ id: "gpt-5-chat" }] },
+      body: {
+        object: "response",
+        status: "failed",
+        error: {
+          code: "server_error",
+          message: "The model failed to respond.",
+        },
+      },
     };
 
-    const result = await probeProvider({
+    const failed = await probeProvider({
       provider: "azure_foundry",
       apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-      expectedAzureDeployments: ["gpt-5-chat", "typo-deployment"],
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: [OPENAI_CHAT],
     });
 
-    expect(result).toEqual({
-      valid: false,
-      error: "Azure Foundry deployment not found: typo-deployment",
-    });
-  });
-
-  test("Azure probe treats a malformed list-models body as zero deployments", async () => {
-    nextResponse = { kind: "ok", status: 200, body: "not-an-object" };
-
-    const result = await probeProvider({
-      provider: "azure_foundry",
-      apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-      expectedAzureDeployments: ["any-deployment"],
-    });
-
-    expect(result).toEqual({
-      valid: false,
-      error: "Azure Foundry deployment not found: any-deployment",
-    });
-  });
-
-  test("Azure probe surfaces a non-2xx response with the upstream detail", async () => {
-    nextResponse = {
-      kind: "ok",
-      status: 401,
-      body: { error: { message: "Invalid API key" } },
-    };
-
-    const result = await probeProvider({
-      provider: "azure_foundry",
-      apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-    });
-
-    expect(result).toEqual({
+    expect(failed).toEqual({
       valid: false,
       error:
-        "Azure Foundry rejected the key or endpoint (HTTP 401): Invalid API key",
+        'Deployment "chat-prod": Azure AI Foundry returned no reply: The model failed to respond.',
     });
+
+    nextResponse = {
+      kind: "ok",
+      status: 200,
+      body: {
+        object: "response",
+        status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+      },
+    };
+
+    const cut = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: [OPENAI_CHAT],
+    });
+
+    expect(cut).toEqual({ valid: true, azureDeployments: [OPENAI_CHAT] });
   });
 
   test("Azure probe propagates outbound fetch errors", async () => {
@@ -255,6 +529,7 @@ describe("probeProvider", () => {
         provider: "azure_foundry",
         apiKey: "azure-key",
         endpoint: "https://example.openai.azure.com/openai/v1",
+        azureDeployments: [OPENAI_CHAT],
       });
     } catch (error) {
       caught = error;
@@ -479,12 +754,6 @@ const largeModelListOptions = [
   { provider: "anthropic", apiKey: "fixture-key" },
   { provider: "openrouter", apiKey: "fixture-key" },
   {
-    provider: "azure_foundry",
-    apiKey: "fixture-key",
-    endpoint: "https://example.openai.azure.com/openai/v1",
-    expectedAzureDeployments: ["fixture-deployment"],
-  },
-  {
     provider: "huggingface",
     apiKey: "fixture-key",
     endpoint: "https://example.endpoints.huggingface.cloud/v1",
@@ -509,7 +778,7 @@ const assertLargeModelList = async (
     new TextEncoder().encode(JSON.stringify(body)).byteLength,
   ).toBeGreaterThan(64 * 1024);
   nextResponse = { kind: "ok", status: 200, body };
-  expect(await probeProvider(options)).toEqual({ valid: true });
+  expect(await probeProvider(options)).toMatchObject({ valid: true });
   expect(calls.at(0)?.maxBytes).toBe(1_000_000);
 };
 
@@ -532,6 +801,35 @@ for (const options of largeModelListOptions) {
   test(`refuses oversized error diagnostics without truncation for ${options.provider}`, async () =>
     assertOversizedError(options));
 }
+
+test("bounds an Azure deployment probe whole, as metadata", async () => {
+  const options = {
+    provider: "azure_foundry",
+    apiKey: "fixture-key",
+    endpoint: "https://example.openai.azure.com/openai/v1",
+    azureDeployments: [{ name: "fixture-deployment", family: "openai" }],
+  } as const;
+  nextResponse = {
+    kind: "ok",
+    status: 200,
+    body: { status: "completed", output: [] },
+  };
+  expect(await probeProvider(options)).toMatchObject({ valid: true });
+  expect(calls.at(0)?.transfer).toEqual({
+    type: "bounded-metadata",
+    totalTimeoutMs: 5000,
+  });
+  // A reply of a few tokens never nears the cap; one past it fails the
+  // transfer.
+  nextResponse = {
+    kind: "ok",
+    status: 200,
+    body: { status: "completed", padding: "x".repeat(70 * 1024) },
+  };
+  expect(await rejectionOf(probeProvider(options))).toMatchObject({
+    message: "Response exceeds transport limit",
+  });
+});
 
 test("retains a full short diagnostic from a large error response", async () => {
   const message = "The configured project does not have access to this model.";
@@ -570,7 +868,10 @@ const assertCatalogueProbe = async (
         ? "sk-ant-oat-fixture"
         : "fixture-key",
     ...(fixture.provider === "azure_foundry"
-      ? { endpoint: "https://fixture.openai.azure.com" }
+      ? {
+          endpoint: "https://fixture.openai.azure.com",
+          azureDeployments: [{ name: "fixture-deployment", family: "openai" }],
+        }
       : {}),
   });
   expect(result).toMatchObject({ valid: false, code });

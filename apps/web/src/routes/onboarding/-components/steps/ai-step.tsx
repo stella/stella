@@ -58,6 +58,7 @@ const INITIAL_ROW_STATES: RowStateMap = {
   openrouter: { status: "idle" },
   mistral: { status: "idle" },
   bedrock: { status: "idle" },
+  azure_foundry: { status: "idle" },
 };
 
 export const AIStep = ({
@@ -219,6 +220,9 @@ export const AIStep = ({
         : { status: "idle" },
       bedrock: stillPresent.has("bedrock")
         ? current.bedrock
+        : { status: "idle" },
+      azure_foundry: stillPresent.has("azure_foundry")
+        ? current.azure_foundry
         : { status: "idle" },
     };
     const resetProviders = new Map<

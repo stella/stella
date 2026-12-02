@@ -1,3 +1,5 @@
+import type { ModelRuntimeTarget } from "@stll/ai-catalog/deployment-capabilities";
+
 import {
   TEXT_CSV_MIME_TYPE,
   TEXT_MARKDOWN_MIME_TYPE,
@@ -7,7 +9,6 @@ import {
   modelAcceptsPdfDocumentInput,
   modelAcceptsTextualDocumentInput,
 } from "@/api/lib/tanstack-ai-models";
-import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const TEXTUAL_DOCUMENT_MIME_TYPES: ReadonlySet<string> = new Set([
@@ -32,7 +33,7 @@ export const modelAcceptsDocumentAttachment = ({
   model,
   mimeType,
 }: {
-  model: Pick<ResolvedTanStackTextModel, "modelId" | "provider">;
+  model: ModelRuntimeTarget;
   mimeType: string;
 }): boolean => {
   if (mimeType === PDF_MIME_TYPE) {

@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { AZURE_FOUNDRY_MODEL_FAMILIES } from "@stll/ai-catalog/deployment-capabilities";
+import type { AzureFoundryModelFamily } from "@stll/ai-catalog/deployment-capabilities";
 import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
 /**
  * Lightweight provider key health-check. Calls the provider's
@@ -9,12 +11,12 @@ import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
  */
 import type { ProviderSetupErrorCode } from "@stll/api-contract/provider-setup";
 
-import { env } from "@/api/env";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import {
-  AZURE_FOUNDRY_DEFAULT_API_VERSION,
-  normalizeAzureFoundryBaseURL,
+import { azureFoundryResource } from "@/api/lib/azure-foundry";
+import type {
+  AzureFoundryDeployment,
+  AzureFoundryResource,
 } from "@/api/lib/azure-foundry";
 import { anthropicWorkspaceHeaders } from "@/api/lib/chat/anthropic-config";
 import { PROVIDER_DATA_POLICY } from "@/api/lib/chat/provider-data-policy";
@@ -23,22 +25,31 @@ import { PROVIDER_ERROR_TEXT_MAX_BYTES } from "@/api/lib/errors/redacted-provide
 import { normalizeHuggingFaceBaseURL } from "@/api/lib/huggingface";
 import { sanitizeCredentialText } from "@/api/lib/observability/credential-text";
 import type {
+  BoundedMetadataTransferPolicy,
   SafeOutboundFetchBody,
   SafeOutboundFetchResponse,
   SafeOutboundHeaders,
 } from "@/api/lib/safe-outbound-fetch";
+import { AZURE_FOUNDRY_FAMILY_RUNTIME } from "@/api/lib/tanstack-ai-models";
 
 const DEFAULT_VALIDATION_TIMEOUT_MS = 5000;
 const PROBE_MAX_BYTES = 1_000_000;
-type ProbeFetch = (opts: {
-  body?: SafeOutboundFetchBody;
-  headers?: SafeOutboundHeaders;
-  maxBytes: number;
-  method?: string;
-  permit: ThirdPartyOutboundPermit;
-  timeoutMs: number;
-  url: string | URL;
-}) => ReturnType<typeof safeOutboundFetchBytes>;
+type ProbeFetch = (
+  opts: {
+    body?: SafeOutboundFetchBody;
+    headers?: SafeOutboundHeaders;
+    method?: string;
+    permit: ThirdPartyOutboundPermit;
+    url: string | URL;
+  } & (
+    | { maxBytes: number; timeoutMs: number; transfer?: never }
+    | {
+        maxBytes?: never;
+        timeoutMs?: never;
+        transfer: BoundedMetadataTransferPolicy;
+      }
+  ),
+) => ReturnType<typeof safeOutboundFetchBytes>;
 
 const PROVIDER_PROBE_VALUES = [
   "google",
@@ -53,9 +64,22 @@ const PROVIDER_PROBE_VALUES = [
 
 type ProviderProbeValue = (typeof PROVIDER_PROBE_VALUES)[number];
 
+type ProviderProbeFailure = {
+  valid: false;
+  error: string;
+  code?: ProviderSetupErrorCode;
+};
+
+/**
+ * A passing probe. An Azure AI Foundry probe also returns each deployment
+ * with the model Azure reported serving it, which the save records.
+ */
 export type ProviderProbeResult =
-  | { valid: true }
-  | { valid: false; error: string; code?: ProviderSetupErrorCode };
+  | {
+      valid: true;
+      azureDeployments?: readonly AzureFoundryDeployment[] | undefined;
+    }
+  | ProviderProbeFailure;
 
 type ProbeTarget = {
   url: URL;
@@ -102,11 +126,23 @@ const PROVIDER_LABELS: Record<ProviderProbeValue, string> = {
   anthropic: "Anthropic",
   bedrock: "Bedrock",
   openai: "OpenAI",
-  azure_foundry: "Azure Foundry",
+  azure_foundry: "Azure AI Foundry",
   openrouter: "OpenRouter",
   mistral: "Mistral",
   huggingface: "Hugging Face",
 };
+
+/** What a failed probe may have rejected, in the words the admin entered. */
+const PROVIDER_REJECTED_SETTING = {
+  google: "key",
+  anthropic: "key",
+  bedrock: "key",
+  openai: "key",
+  azure_foundry: "key, endpoint or deployment",
+  openrouter: "key",
+  mistral: "key",
+  huggingface: "key or endpoint",
+} as const satisfies Record<ProviderProbeValue, string>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -151,7 +187,7 @@ const providerProbeFailure = ({
   apiKey,
   provider,
   response,
-}: ProviderProbeFailureOptions): ProviderProbeResult => {
+}: ProviderProbeFailureOptions): ProviderProbeFailure => {
   const label = PROVIDER_LABELS[provider];
   const detail = extractDetail(response, apiKey);
   if (
@@ -167,10 +203,7 @@ const providerProbeFailure = ({
   const parsed = parseJsonBody(response);
   const error = isRecord(parsed?.["error"]) ? parsed["error"] : parsed;
   const code = identifyProviderSetupError({ provider, error });
-  const rejected =
-    provider === "azure_foundry" || provider === "huggingface"
-      ? "key or endpoint"
-      : "key";
+  const rejected = PROVIDER_REJECTED_SETTING[provider];
   const summary = `${label} rejected the ${rejected} (HTTP ${response.status})`;
   return {
     valid: false,
@@ -188,9 +221,9 @@ export type ProbeProviderOptions = {
   permit: ThirdPartyOutboundPermit;
   provider: ProviderProbeValue;
   anthropicWorkspaceId?: string | undefined;
-  endpoint?: string;
-  apiVersion?: string;
-  expectedAzureDeployments?: readonly string[];
+  endpoint?: string | undefined;
+  /** The Azure AI Foundry deployments to call, each on its family's API. */
+  azureDeployments?: readonly AzureFoundryProbeInput[] | undefined;
   timeoutMs?: number;
   fetchBytes?: ProbeFetch;
 };
@@ -201,8 +234,7 @@ export const probeProvider = async ({
   permit,
   endpoint,
   anthropicWorkspaceId,
-  apiVersion,
-  expectedAzureDeployments,
+  azureDeployments,
   timeoutMs = DEFAULT_VALIDATION_TIMEOUT_MS,
   fetchBytes = safeOutboundFetchBytes,
 }: ProbeProviderOptions): Promise<ProviderProbeResult> => {
@@ -218,8 +250,7 @@ export const probeProvider = async ({
     return await probeAzureFoundry({
       apiKey,
       endpoint,
-      apiVersion,
-      expectedDeployments: expectedAzureDeployments,
+      deployments: azureDeployments,
       timeoutMs,
       fetchBytes,
       permit,
@@ -314,19 +345,151 @@ const probeHuggingFace = async ({
   });
 };
 
+const AZURE_FOUNDRY_RATE_LIMITED_STATUS = 429;
+
+type AzureFoundryProbeInput = Pick<AzureFoundryDeployment, "name" | "family">;
+
+type FamilyCallOptions = {
+  apiKey: string;
+  deployment: string;
+  family: AzureFoundryModelFamily;
+  fetchBytes: ProbeFetch;
+  permit: ThirdPartyOutboundPermit;
+  resource: AzureFoundryResource;
+  timeoutMs: number;
+};
+
+/** One minimal call on a family's API, through the DNS-pinned fetch. */
+const callFamily = async ({
+  apiKey,
+  deployment,
+  family,
+  fetchBytes,
+  permit,
+  resource,
+  timeoutMs,
+}: FamilyCallOptions): Promise<SafeOutboundFetchResponse> => {
+  const runtime = AZURE_FOUNDRY_FAMILY_RUNTIME[family];
+  const { url, headers, body } = runtime.probe.request({
+    deployment,
+    apiKey,
+    baseURL: runtime.baseURL(resource),
+  });
+  // A probe asks for a reply of a few tokens: a total deadline and the
+  // metadata cap bound it whole.
+  const response = await fetchBytes({
+    permit,
+    url,
+    body,
+    headers,
+    method: "POST",
+    transfer: { type: "bounded-metadata", totalTimeoutMs: timeoutMs },
+  });
+  if (Result.isError(response)) {
+    throw response.error;
+  }
+  return response.value;
+};
+
+/**
+ * Azure answers 429 only after it accepted the key and found the deployment,
+ * so a deployment at its rate limit is a usable one: the save goes through
+ * rather than calling a busy quota a rejected setting.
+ */
+const answered = (response: SafeOutboundFetchResponse): boolean =>
+  response.ok || response.status === AZURE_FOUNDRY_RATE_LIMITED_STATUS;
+
+/**
+ * The family a deployment that failed on its chosen family's API answers
+ * on instead, if any. Azure does not say a deployment belongs to another
+ * family: a Claude endpoint answers an OpenAI deployment with the same 401
+ * as a wrong key. Calling the other families tells the two apart, and costs
+ * a request only when validation already failed.
+ */
+const answeringFamily = async (
+  options: FamilyCallOptions,
+): Promise<AzureFoundryModelFamily | undefined> => {
+  const others = AZURE_FOUNDRY_MODEL_FAMILIES.filter(
+    (family) => family !== options.family,
+  );
+  const answers = await Promise.all(
+    others.map(async (family) => await callFamily({ ...options, family })),
+  );
+  return others.find((_family, index) => {
+    const response = answers[index];
+    return response !== undefined && answered(response);
+  });
+};
+
+type DeploymentProbeResult =
+  { valid: true; deployment: AzureFoundryDeployment } | ProviderProbeFailure;
+
+const probeAzureFoundryDeployment = async ({
+  deployment: { name, family },
+  ...options
+}: Omit<FamilyCallOptions, "deployment" | "family"> & {
+  deployment: AzureFoundryProbeInput;
+}): Promise<DeploymentProbeResult> => {
+  const call = { ...options, deployment: name, family };
+  const response = await callFamily(call);
+  if (answered(response)) {
+    const { probe } = AZURE_FOUNDRY_FAMILY_RUNTIME[family];
+    const body = response.ok ? parseJsonBody(response) : undefined;
+    const failed = response.ok ? probe.generationFailure(body) : undefined;
+    if (failed !== undefined) {
+      return {
+        valid: false,
+        error: `Deployment "${name}": Azure AI Foundry returned no reply: ${failed}`,
+      };
+    }
+    const servedModel = response.ok
+      ? probe.servedModel({ headers: response.headers, body })
+      : undefined;
+    return {
+      valid: true,
+      deployment: {
+        name,
+        family,
+        ...(servedModel === undefined ? {} : { servedModel }),
+      },
+    };
+  }
+  const other = await answeringFamily(call);
+  if (other !== undefined) {
+    const chosen = AZURE_FOUNDRY_FAMILY_RUNTIME[family];
+    const actual = AZURE_FOUNDRY_FAMILY_RUNTIME[other];
+    return {
+      valid: false,
+      error:
+        `Deployment "${name}" is not ${chosen.modelNoun}: it answers as ` +
+        `${actual.modelNoun}. Choose ${actual.label} as its model family.`,
+    };
+  }
+  const failure = providerProbeFailure({
+    apiKey: options.apiKey,
+    provider: "azure_foundry",
+    response,
+  });
+  return { ...failure, error: `Deployment "${name}": ${failure.error}` };
+};
+
+/**
+ * Validate an Azure AI Foundry config with one real call per deployment on
+ * its family's API, the request every chat and agent turn makes: a key,
+ * endpoint or deployment the runtime could not use fails here, at save time.
+ * A passing deployment comes back with the model Azure reported serving it.
+ */
 const probeAzureFoundry = async ({
   apiKey,
   endpoint,
-  apiVersion,
-  expectedDeployments,
+  deployments,
   timeoutMs,
   fetchBytes,
   permit,
 }: {
   apiKey: string;
   endpoint: string | undefined;
-  apiVersion: string | undefined;
-  expectedDeployments: readonly string[] | undefined;
+  deployments: readonly AzureFoundryProbeInput[] | undefined;
   timeoutMs: number;
   fetchBytes: ProbeFetch;
   permit: ThirdPartyOutboundPermit;
@@ -334,69 +497,51 @@ const probeAzureFoundry = async ({
   if (!endpoint?.trim()) {
     return {
       valid: false,
-      error: "Azure Foundry endpoint is required",
+      error: "Azure AI Foundry endpoint is required",
     };
   }
-
-  const normalized = normalizeAzureFoundryBaseURL(endpoint);
-  if (!normalized.ok) {
-    return { valid: false, error: normalized.error };
-  }
-
-  const url = new URL(`${normalized.baseURL}/v1/models`);
-  url.searchParams.set("api-version", resolveAzureApiVersion(apiVersion));
-  const response = await fetchBytes({
-    permit,
-    url,
-    headers: { "api-key": apiKey },
-    maxBytes: PROBE_MAX_BYTES,
-    method: "GET",
-    timeoutMs,
-  });
-
-  if (Result.isError(response)) {
-    throw response.error;
-  }
-
-  if (!response.value.ok) {
-    return providerProbeFailure({
-      apiKey,
-      provider: "azure_foundry",
-      response: response.value,
-    });
-  }
-
-  if (!expectedDeployments || expectedDeployments.length === 0) {
-    return { valid: true };
-  }
-
-  const deployments = extractAzureDeployments(response.value);
-  const missing = expectedDeployments.filter(
-    (deployment) => !deployments.has(deployment),
-  );
-  if (missing.length > 0) {
+  if (deployments === undefined || deployments.length === 0) {
     return {
       valid: false,
-      error: `Azure Foundry deployment not found: ${missing.join(", ")}`,
+      error: "Add at least one Azure AI Foundry deployment",
     };
   }
-  return { valid: true };
-};
 
-const extractAzureDeployments = (
-  response: SafeOutboundFetchResponse,
-): ReadonlySet<string> => {
-  const body = parseJsonBody(response);
-  if (!body || !Array.isArray(body["data"])) {
-    return new Set<string>();
+  const resource = azureFoundryResource(endpoint);
+  if (!resource.ok) {
+    return { valid: false, error: resource.error };
   }
-  const ids = body["data"].flatMap((entry: unknown) =>
-    isRecord(entry) && typeof entry["id"] === "string" ? [entry["id"]] : [],
-  );
-  return new Set<string>(ids);
-};
 
-const resolveAzureApiVersion = (apiVersion: string | undefined): string =>
-  apiVersion?.trim() ||
-  env.AZURE_API_VERSION ||
-  AZURE_FOUNDRY_DEFAULT_API_VERSION;
+  const results = await Promise.all(
+    deployments.map(
+      async (deployment) =>
+        await probeAzureFoundryDeployment({
+          apiKey,
+          deployment,
+          fetchBytes,
+          permit,
+          resource: resource.resource,
+          timeoutMs,
+        }),
+    ),
+  );
+
+  const failures = results.flatMap((result) => (result.valid ? [] : [result]));
+  const firstFailure = failures.at(0);
+  if (firstFailure === undefined) {
+    return {
+      valid: true,
+      azureDeployments: results.flatMap((result) =>
+        result.valid ? [result.deployment] : [],
+      ),
+    };
+  }
+  const sharedCode = failures.every(({ code }) => code === firstFailure.code)
+    ? firstFailure.code
+    : undefined;
+  return {
+    valid: false,
+    ...(sharedCode === undefined ? {} : { code: sharedCode }),
+    error: failures.map(({ error }) => error).join("; "),
+  };
+};
