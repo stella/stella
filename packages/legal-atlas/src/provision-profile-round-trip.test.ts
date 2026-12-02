@@ -6,6 +6,11 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { PROVISION_PATH_STRUCTURES } from "./eu-provision-path";
+import {
+  pathRoundTripReport,
+  SAMPLE_LABELS,
+} from "./eu-provision-path-round-trip.test-support";
 import { PROFILED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import { roundTripReport } from "./provision-profile-round-trip.test-support";
 
@@ -34,5 +39,24 @@ describe("every registered provision profile", () => {
       expect(report.failures.slice(0, 10)).toEqual([]);
     },
     60_000, // timeout: thousands of printed citations read back per profile
+  );
+});
+
+describe("every registered path structure", () => {
+  test.each(Object.entries(PROVISION_PATH_STRUCTURES))(
+    "%s reads back every root shape it can spell",
+    (name, structure) => {
+      const samples = SAMPLE_LABELS[name];
+      // A structure registered later brings its sample labels with it.
+      expect(samples).toBeDefined();
+      if (samples === undefined) {
+        return;
+      }
+      const report = pathRoundTripReport(structure, samples);
+      expect(report.checked).toBeGreaterThan(1000);
+      expect(report.legacy).toBeGreaterThan(0);
+      expect(report.failures.slice(0, 10)).toEqual([]);
+    },
+    60_000, // timeout: thousands of paths printed, read and stored per structure
   );
 });
