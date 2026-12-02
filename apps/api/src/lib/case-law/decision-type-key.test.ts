@@ -83,7 +83,7 @@ test("French wording classifies only for the Council of Europe jurisdiction", ()
   for (const [stated, kind] of Object.entries({
     arrêt: "judgment",
     décision: "decision",
-  })) {
+  } as const)) {
     expect(classifiedDecisionTypeKind(stated, "CZE")).toBeNull();
     expect(classifiedDecisionTypeKind(stated, "COE")).toBe(kind);
     expect(decisionTypeFilter(stated)).toEqual({ type: "stated", stated });

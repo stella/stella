@@ -1,3 +1,4 @@
+// parser-output-unchanged: The HUDOC timeout label only identifies gate reservation failures.
 // parser-output-unchanged: Polish VAT and KRS reserve new source-specific request slots. Existing case-law adapters keep their request budgets and parse the same payloads.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -67,6 +68,7 @@ const PUBLISHER_GATE_TIMEOUT_LABEL = {
   "birosag-hu": "birosag-hu publisher gate reservation",
   "eureka-mf": "eureka-mf publisher gate reservation",
   "cellar-eu": "cellar-eu publisher gate reservation",
+  "hudoc-echr": "hudoc-echr publisher gate reservation",
   "bfdi-de": "bfdi-de publisher gate reservation",
   "fcl-uk": "fcl-uk publisher gate reservation",
   "tjdft-jus-br": "tjdft-jus-br publisher gate reservation",
