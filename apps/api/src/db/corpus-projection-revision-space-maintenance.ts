@@ -4,7 +4,6 @@ import * as v from "valibot";
 import { initialBatchState } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "../env-online-index";
-import { tryHoldCorpusProjectionWritersForMaintenance } from "../lib/db/aggregate-lock";
 import type { RequiredMigrationIndex } from "../lib/db/migration-history";
 import type {
   OnlineMaintenanceUnit,
@@ -16,8 +15,7 @@ const NAME = "corpus-projection-revision-space";
 const TABLE = "corpus_index_projection_revisions";
 const SWEEP_JOB = "corpusIndex.sweepSupersededRevisions.minutely";
 const RETRY_AFTER_MS = 60_000;
-// A replacement can reach the original size. Leave another 4 GiB for WAL
-// and unrelated storage growth while each replacement is being built.
+// Reserve space for WAL and unrelated writes during a rebuild.
 const STORAGE_RESERVE_BYTES = 4 * 1024 ** 3;
 
 const index = (suffix: string, lastColumn: string) =>
@@ -33,15 +31,23 @@ const TRANSACTION = index("transaction_unique", "transaction_id");
 const INDEXES = [PRIMARY, TRANSACTION] as const;
 
 const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
-const indexStateSchema = v.object({ oid: count, bytes: count });
-const snapshotSchema = v.object({
-  contents: v.string(),
-  heapBytes: count,
-  totalBytes: count,
+const indexStateSchema = v.object({
+  oid: count,
+  bytes: count,
+  signature: v.string(),
 });
 const receiptSchema = v.object({
+  version: v.literal(2),
+  initialOids: v.tuple([count, count]),
+  attemptIndexes: v.tuple([indexStateSchema, indexStateSchema]),
+  completed: v.boolean(),
+});
+const oldReceiptSchema = v.object({
   version: v.literal(1),
-  originalIndexes: v.tuple([indexStateSchema, indexStateSchema]),
+  originalIndexes: v.tuple([
+    v.object({ oid: count }),
+    v.object({ oid: count }),
+  ]),
   completed: v.boolean(),
 });
 type Receipt = v.InferOutput<typeof receiptSchema>;
@@ -53,9 +59,13 @@ const readIndex = async (
   const row = (
     await connection.query(
       `SELECT i.indexrelid::bigint::float8 AS oid,
-            pg_relation_size(i.indexrelid)::float8 AS bytes
+            pg_relation_size(i.indexrelid)::float8 AS bytes,
+            jsonb_build_array(pg_get_indexdef(i.indexrelid), i.indisunique,
+              pg_get_expr(i.indpred, i.indrelid), i.indkey::text, i.indclass::text,
+              i.indcollation::text, idx.reltablespace::text, c.oid::text)::text AS signature
      FROM pg_catalog.pg_index AS i
      JOIN pg_catalog.pg_constraint AS c ON c.conindid = i.indexrelid
+     JOIN pg_catalog.pg_class AS idx ON idx.oid = i.indexrelid
      WHERE i.indrelid = 'public.corpus_index_projection_revisions'::regclass
        AND i.indexrelid = to_regclass('public.' || $1)
        AND c.conrelid = i.indrelid AND c.conname = $1 AND c.contype = $2
@@ -70,30 +80,6 @@ const readIndex = async (
   ).at(0);
   return v.parse(indexStateSchema, row);
 };
-
-// The foreign key to the generation registry makes these ranges exhaustive.
-const readSnapshot = async (connection: OnlineMigrationConnection) =>
-  v.parse(
-    snapshotSchema,
-    (
-      await connection.query(
-        `WITH revisions AS (
-       SELECT g.family, g.generation, r.rows, r.latest
-       FROM public.corpus_index_generations AS g
-       CROSS JOIN LATERAL (
-         SELECT count(*) AS rows, max(revision)::text AS latest
-         FROM public.corpus_index_projection_revisions
-         WHERE family = g.family AND generation = g.generation
-       ) AS r
-     )
-     SELECT COALESCE(jsonb_agg(jsonb_build_array(family, generation, rows, latest)
-                               ORDER BY family, generation), '[]'::jsonb)::text AS contents,
-            pg_relation_size('public.corpus_index_projection_revisions')::float8 AS "heapBytes",
-            pg_total_relation_size('public.corpus_index_projection_revisions')::float8 AS "totalBytes"
-     FROM revisions`,
-      )
-    ).at(0),
-  );
 
 const readReceipt = async (connection: OnlineMigrationConnection) => {
   const row = (
@@ -110,7 +96,19 @@ const readReceipt = async (connection: OnlineMigrationConnection) => {
     row,
   );
   const value: unknown = JSON.parse(receiptCursor);
-  return v.parse(receiptSchema, value);
+  const receipt = v.parse(
+    v.variant("version", [receiptSchema, oldReceiptSchema]),
+    value,
+  );
+  return receipt.version === 2
+    ? receipt
+    : {
+        initialOids: [
+          receipt.originalIndexes[0].oid,
+          receipt.originalIndexes[1].oid,
+        ] as const,
+        completed: receipt.completed,
+      };
 };
 
 const saveReceipt = async (
@@ -139,17 +137,12 @@ const isSweepPaused = async (connection: OnlineMigrationConnection) =>
     )
   ).length === 1;
 
-const deferWriterWindow = (): OnlineMigrationOutcome => ({
+const defer = (step: string, reason: string): OnlineMigrationOutcome => ({
   type: "deferred",
-  step: "writer-window",
+  step,
+  reason,
   retryAfterMs: RETRY_AFTER_MS,
 });
-
-const verifyContents = (before: string, after: string) => {
-  if (before !== after) {
-    panic("Corpus revision contents changed during maintenance");
-  }
-};
 
 export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit =
   {
@@ -164,55 +157,53 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
         : { type: "incomplete", reason: "Storage maintenance is unfinished" },
     repair: async (
       connection,
-      { reindex, hasIndexArtifacts, markStep, readFreeStorage },
+      { reindex, hasIndexArtifacts, markStep, readFreeStorage, writerWindow },
     ) => {
       markStep("writer-window");
-      if (
-        !(await isSweepPaused(connection)) ||
-        !(await tryHoldCorpusProjectionWritersForMaintenance(connection))
-      ) {
-        return deferWriterWindow();
+      if (!(await isSweepPaused(connection))) {
+        return defer("writer-window", "sweep-not-paused");
       }
       markStep("baseline");
-      const before = await readSnapshot(connection);
-      let receipt = await readReceipt(connection);
-      if (receipt === undefined) {
-        receipt = {
-          version: 1,
+      const baseline = await writerWindow(async () => {
+        const previous = await readReceipt(connection);
+        const first = await readIndex(connection, PRIMARY);
+        const second = await readIndex(connection, TRANSACTION);
+        const receipt: Receipt = {
+          version: 2,
           completed: false,
-          originalIndexes: [
-            await readIndex(connection, PRIMARY),
-            await readIndex(connection, TRANSACTION),
-          ],
+          initialOids:
+            previous === undefined
+              ? [first.oid, second.oid]
+              : [previous.initialOids[0], previous.initialOids[1]],
+          attemptIndexes: [first, second],
         };
         await saveReceipt(connection, receipt);
+        return receipt;
+      });
+      if (baseline.type === "deferred") {
+        return defer("baseline", baseline.reason);
       }
+      const receipt = baseline.value;
       for (const [position, target] of INDEXES.entries()) {
         markStep("writer-window");
         if (!(await isSweepPaused(connection))) {
-          return deferWriterWindow();
+          return defer("writer-window", "sweep-not-paused");
         }
         markStep(target.name);
-        const original =
-          receipt.originalIndexes.at(position) ??
-          panic("Missing original index receipt");
-        const current = await readIndex(connection, target);
-        const rebuild = current.oid === original.oid;
-        // A failed copy can consume the very space needed for a retry.
-        // Remove a verified invalid artifact before checking room for a new copy.
         if (await hasIndexArtifacts(target)) {
           const cleaned = await reindex(target, false);
           if (cleaned.type === "deferred") {
             return cleaned;
           }
         }
-        if (rebuild) {
+        const original =
+          receipt.attemptIndexes.at(position) ??
+          panic("Missing current index receipt");
+        if (original.oid === receipt.initialOids.at(position)) {
           markStep("free-storage");
           const requiredBytes =
-            Math.max(
-              current.bytes,
-              ...receipt.originalIndexes.map(({ bytes }) => bytes),
-            ) + STORAGE_RESERVE_BYTES;
+            Math.max(...receipt.attemptIndexes.map(({ bytes }) => bytes)) +
+            STORAGE_RESERVE_BYTES;
           const storage = await readFreeStorage();
           if (
             storage.type === "unavailable" ||
@@ -221,11 +212,12 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
             process.stdout.write(
               `${JSON.stringify({ event: "online.maintenance_storage_deferred", index: target.name, storage, requiredBytes })}\n`,
             );
-            return {
-              type: "deferred",
-              step: "free-storage",
-              retryAfterMs: RETRY_AFTER_MS,
-            };
+            return defer(
+              "free-storage",
+              storage.type === "unavailable"
+                ? storage.reason
+                : "insufficient-storage",
+            );
           }
           markStep(target.name);
           const outcome = await reindex(target, true);
@@ -233,31 +225,29 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
             return outcome;
           }
         }
-        const finished = await readIndex(connection, target);
-        if (
-          finished.oid === original.oid ||
-          finished.bytes > original.bytes ||
-          (await hasIndexArtifacts(target))
-        ) {
-          return panic(`Concurrent rebuild of ${target.name} did not verify`);
-        }
-        process.stdout.write(
-          `${JSON.stringify({ event: "online.maintenance_index", name: target.name, beforeBytes: original.bytes, afterBytes: finished.bytes })}\n`,
-        );
       }
       markStep("verify");
-      const after = await readSnapshot(connection);
-      verifyContents(before.contents, after.contents);
-      process.stdout.write(
-        `${JSON.stringify({ event: "online.maintenance_storage", name: NAME, beforeHeapBytes: before.heapBytes, afterHeapBytes: after.heapBytes, beforeTotalBytes: before.totalBytes, afterTotalBytes: after.totalBytes })}\n`,
-      );
-      for (const target of INDEXES) {
-        await readIndex(connection, target);
-        if (await hasIndexArtifacts(target)) {
-          return panic(`Concurrent rebuild of ${target.name} left artifacts`);
+      const verified = await writerWindow(async () => {
+        for (const [position, target] of INDEXES.entries()) {
+          const original =
+            receipt.attemptIndexes.at(position) ??
+            panic("Missing current index receipt");
+          const finished = await readIndex(connection, target);
+          if (
+            finished.oid === receipt.initialOids.at(position) ||
+            finished.signature !== original.signature ||
+            (await hasIndexArtifacts(target))
+          ) {
+            panic(`Concurrent rebuild of ${target.name} did not verify`);
+          }
+          process.stdout.write(
+            `${JSON.stringify({ event: "online.maintenance_index", name: target.name, beforeBytes: original.bytes, afterBytes: finished.bytes })}\n`,
+          );
         }
-      }
-      await saveReceipt(connection, { ...receipt, completed: true });
-      return { type: "complete" };
+        await saveReceipt(connection, { ...receipt, completed: true });
+      });
+      return verified.type === "deferred"
+        ? defer("verify", verified.reason)
+        : { type: "complete" };
     },
   };

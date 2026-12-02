@@ -53,8 +53,7 @@ export const createOnlineIndexHold = (): OnlineIndexHoldRef => ({
 export type OnlineIndexEbsSource =
   ConfiguredEbsConfiguration | { type: "reader"; read: () => Promise<Signal> };
 
-// Two passes over a 2.24 GiB heap plus two 2.60 GiB index equivalents
-// take about 33 minutes at 5 MiB/s. Allow 45 minutes for each rebuild.
+// Observer deadline for one concurrent maintenance statement.
 const PROJECTION_MAINTENANCE_BUDGET_MS = 45 * 60_000;
 
 export type OnlineIndexGateOptions = {
@@ -124,29 +123,6 @@ const cancelIndexBackend = async (
     return panic("Invalid online index cancellation response");
   }
   return response["cancelled"];
-};
-
-const projectionWriterWaiting = async (
-  observer: OnlineMigrationConnection,
-  pid: number,
-): Promise<boolean> => {
-  const row = (
-    await observer.query(
-      `SELECT EXISTS (
-        SELECT 1 FROM pg_catalog.pg_locks AS waiter
-        WHERE waiter.locktype = 'advisory'
-          AND waiter.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-          AND waiter.classid = 1937007986::oid AND waiter.objid = 1::oid
-          AND waiter.objsubid = 2 AND NOT waiter.granted
-          AND $1 = ANY(pg_blocking_pids(waiter.pid))
-      ) AS blocked`,
-      [pid],
-    )
-  ).at(0);
-  if (!isRecord(row) || typeof row["blocked"] !== "boolean") {
-    return panic("Invalid projection writer-wait observation");
-  }
-  return row["blocked"];
 };
 
 type ObservedIndexWorkOptions = {
@@ -233,26 +209,18 @@ const runObservedIndexWork = async ({
     try: async () => {
       while (!hasCompleted()) {
         await wait(
-          deadline === undefined ? config.pollMs : 25,
+          deadline === undefined ? config.pollMs : Math.min(config.pollMs, 250),
           completed.signal,
         );
         if (hasCompleted()) {
           break;
         }
         if (deadline !== undefined) {
-          const expired = performance.now() >= deadline;
-          const writerWaiting =
-            !expired && (await projectionWriterWaiting(observer, pid));
-          if (hasCompleted()) {
-            break;
-          }
-          if (expired || writerWaiting) {
+          if (performance.now() >= deadline) {
             cancellation.abort();
             emit({
               decision: "cancel",
-              reason: expired
-                ? "Projection maintenance wall-clock budget exhausted"
-                : "Projection writer waiting for maintenance fence",
+              reason: "Projection maintenance wall-clock budget exhausted",
             });
             await cancelIndexBackend(observer, pid);
             break;
@@ -542,7 +510,7 @@ type CreateOnlineIndexGateOptions = OnlineIndexGateOptions & {
   tableName: string;
   name: string;
   kind: "index_build" | "index_repair";
-  protectProjectionWriters?: boolean | undefined;
+  boundedMaintenance?: boolean | undefined;
 };
 
 /** The observer must be a different physical session: CIC monopolizes its session. */
@@ -552,7 +520,7 @@ export const createOnlineIndexGate = ({
   tableName,
   name,
   kind,
-  protectProjectionWriters,
+  boundedMaintenance,
   projectionMaintenanceBudgetMs = PROJECTION_MAINTENANCE_BUDGET_MS,
   config = readOnlineIndexConfig(),
   hold = createOnlineIndexHold(),
@@ -706,7 +674,7 @@ export const createOnlineIndexGate = ({
         wait,
         emit,
         cancelBackend,
-        projectionMaintenanceBudgetMs: protectProjectionWriters
+        projectionMaintenanceBudgetMs: boundedMaintenance
           ? projectionMaintenanceBudgetMs
           : undefined,
       });

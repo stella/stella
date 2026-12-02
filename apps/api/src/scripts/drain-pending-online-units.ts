@@ -60,9 +60,10 @@ const emitMaintenanceTerminal = (
   type: OnlineMaintenanceTerminal["type"],
   step: string,
   retryAfterMs?: number,
+  reason?: string,
 ) => {
   process.stdout.write(
-    `${JSON.stringify({ event: "online.maintenance_terminal", type, step, retryAfterMs })}\n`,
+    `${JSON.stringify({ event: "online.maintenance_terminal", type, step, retryAfterMs, reason })}\n`,
   );
 };
 
@@ -90,6 +91,7 @@ const runMaintenance = async () => {
     terminal.type,
     terminal.step,
     terminal.type === "deferred-busy" ? terminal.retryAfterMs : undefined,
+    terminal.type === "deferred-busy" ? terminal.reason : undefined,
   );
   if (terminal.type === "failed-step") {
     printError("[online-maintenance] failed:", terminal.cause);

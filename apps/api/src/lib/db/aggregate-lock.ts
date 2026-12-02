@@ -135,7 +135,7 @@ export const tryShareCorpusSchemaLaneForMaintenance = async (
   ).granted;
 
 /** Projection append, generation changes and fenced pruning use this key.
- * The caller owns the physical connection and closes it to release the fence. */
+ * This lock ends with the caller’s bounded transaction. */
 export const tryHoldCorpusProjectionWritersForMaintenance = async (
   connection: Pick<OnlineMigrationConnection, "query">,
 ) =>
@@ -143,7 +143,7 @@ export const tryHoldCorpusProjectionWritersForMaintenance = async (
     grantedLock,
     (
       await connection.query(
-        "SELECT pg_try_advisory_lock(1937007986, 1) AS granted",
+        "SELECT pg_try_advisory_xact_lock(1937007986, 1) AS granted",
       )
     ).at(0),
   ).granted;

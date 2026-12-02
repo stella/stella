@@ -27,6 +27,7 @@ import type {
   OnlineTableGate,
 } from "./online-ddl";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
+import { createMaintenanceWriterWindow } from "./online-maintenance-writer-window";
 import type {
   OnlineMaintenanceUnit,
   OnlineMigrationConnection,
@@ -414,12 +415,18 @@ type PendingOnlineUnitOptions = Omit<OnlineRepairOptions, "scope"> & {
 
 export type OnlineMaintenanceTerminal =
   | { type: "done"; step: string }
-  | { type: "deferred-busy"; step: string; retryAfterMs?: number }
+  | {
+      type: "deferred-busy";
+      step: string;
+      reason: string;
+      retryAfterMs?: number;
+    }
   | { type: "failed-step"; step: string; cause: unknown };
 
 const deferredBusy = (step: string): OnlineMaintenanceTerminal => ({
   type: "deferred-busy",
   step,
+  reason: "lane-busy",
 });
 
 /** A selected unit owns a physical session. Closing it releases both lane
@@ -466,6 +473,10 @@ export const runSelectedOnlineMaintenance = async (
         });
         const outcome = await unit.repair(connection, {
           markStep,
+          writerWindow: createMaintenanceWriterWindow(
+            connection,
+            reserveObserver,
+          ),
           readFreeStorage,
           reindex: async (index, rebuild) =>
             await runOnlineMaintenanceReindex({
@@ -481,6 +492,7 @@ export const runSelectedOnlineMaintenance = async (
           return {
             type: "deferred-busy",
             step: outcome.step,
+            reason: outcome.reason ?? "index-gate-deferred",
             retryAfterMs: outcome.retryAfterMs,
           };
         }
@@ -1450,20 +1462,30 @@ const runOnlineMaintenanceReindex = async ({
   index: RequiredMigrationIndex;
   rebuild: boolean;
 }): Promise<OnlineMigrationOutcome> => {
-  const run = async (work: (session: GatedTableSession) => Promise<void>) =>
-    await tables.run({
-      target: index,
-      kind: "index_repair",
-      protectProjectionWriters: true,
-      work: async (session) => {
-        const state = await readIndexState(session, index);
-        if (state.type !== "present" || !state.isValid || !state.isReady) {
-          panic(`Maintenance requires a usable canonical index ${index.name}`);
-        }
-        assertIndexDefinition(index, state);
-        await work(session);
-      },
-    });
+  const run = async (work: (session: GatedTableSession) => Promise<void>) => {
+    const statementTimeout = await readStatementTimeout(connection);
+    const lockTimeout = await readLockTimeout(connection);
+    try {
+      return await tables.run({
+        target: index,
+        kind: "index_repair",
+        boundedMaintenance: true,
+        work: async (session) => {
+          const state = await readIndexState(session, index);
+          if (state.type !== "present" || !state.isValid || !state.isReady) {
+            panic(
+              `Maintenance requires a usable canonical index ${index.name}`,
+            );
+          }
+          assertIndexDefinition(index, state);
+          await work(session);
+        },
+      });
+    } finally {
+      await connection.query(RESTORE_STATEMENT_TIMEOUT_SQL, [statementTimeout]);
+      await connection.query(RESTORE_LOCK_TIMEOUT_SQL, [lockTimeout]);
+    }
+  };
   const artifacts = await readReindexArtifacts(connection, index);
   for (const artifact of artifacts) {
     const recognized = (["_ccnew", "_ccold"] as const).some((suffix) => {

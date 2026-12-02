@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import type { RequiredMigrationIndex } from "../lib/db/migration-history";
 import type { OnlineTableGate } from "./online-ddl";
+import type { RunMaintenanceWriterWindow } from "./online-maintenance-writer-window";
 
 /**
  * The connection the online phase of a migration runs on, and the shape of a
@@ -81,7 +82,7 @@ export type OnlineRepairCompletion =
  */
 export type OnlineMigrationOutcome =
   | { type: "complete" }
-  | { type: "deferred"; step: string; retryAfterMs: number };
+  | { type: "deferred"; step: string; retryAfterMs: number; reason?: string };
 
 /** A code-owned step follows its source's live postcondition on every boot. */
 export type CodeOwnedOnlineStep = {
@@ -135,6 +136,7 @@ export type OnlineMaintenanceUnit = Omit<OnlineRepair, "repair"> & {
     connection: OnlineMigrationConnection,
     operations: {
       markStep: (step: string) => void;
+      writerWindow: RunMaintenanceWriterWindow;
       readFreeStorage: () => Promise<RdsFreeStorageReading>;
       reindex: (
         index: RequiredMigrationIndex,
