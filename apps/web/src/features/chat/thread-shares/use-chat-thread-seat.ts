@@ -90,6 +90,12 @@ export const useChatThreadSeat = ({
     viewer: shared
       ? {
           userId: user.id,
+          self: {
+            type: "member",
+            id: user.id,
+            name: user.name ?? user.email,
+            image: user.image ?? null,
+          },
           seat,
           senderOf: (userId) => queueSenderOf(members, userId),
         }

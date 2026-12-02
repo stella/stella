@@ -883,7 +883,7 @@ export const ChatThreadPage = ({
                               data.authorship,
                               olderAuthors,
                             )}
-                            onAnswerEdited={ownerOnly(refreshAnswers)}
+                            onAnswerEdited={writerOnly(refreshAnswers)}
                             answerRewriteAvailability={
                               data.usedAnonymization
                                 ? "anonymized"
@@ -934,7 +934,7 @@ export const ChatThreadPage = ({
                             loadOlderError={loadOlderError}
                             messages={messages}
                             onLoadOlder={loadOlder}
-                            onAskUserEditAndRerun={ownerOnly(
+                            onAskUserEditAndRerun={writerOnly(
                               handleAskUserEditAndRerun,
                             )}
                             onAskUserEditingChange={handleAskUserEditingChange}
@@ -947,11 +947,11 @@ export const ChatThreadPage = ({
                             }
                             onOpenCreatedDocument={handleOpenCreatedDocument}
                             onOpenPlaybook={handleOpenPlaybook}
-                            onContinuePausedTurn={ownerOnly(
+                            onContinuePausedTurn={writerOnly(
                               handleContinuePausedTurn,
                             )}
-                            onResend={ownerOnly(resendLatestMessage)}
-                            onSendWithoutAnonymization={ownerOnly(
+                            onResend={writerOnly(resendLatestMessage)}
+                            onSendWithoutAnonymization={writerOnly(
                               sendWithoutAnonymization,
                             )}
                             queue={writerOnly(queue)}
@@ -962,7 +962,7 @@ export const ChatThreadPage = ({
                             computerWait={computerWait}
                             threadRef={threadRef}
                             turnSentAt={turnSentAt}
-                            userMessageEdit={ownerOnly(userMessageEdit)}
+                            userMessageEdit={writerOnly(userMessageEdit)}
                             workspaceId={workspaceId}
                           />
                         </ChatLocalRunQuestionContext>

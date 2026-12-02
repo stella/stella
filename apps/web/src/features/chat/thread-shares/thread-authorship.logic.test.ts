@@ -21,7 +21,9 @@ const FORMER_COLLEAGUE = {
 describe("message authors", () => {
   test("a private thread names no one for any message", () => {
     const authorOf = messageAuthors({ type: "private" });
-    expect(["message-1", "message-2"].map(authorOf)).toEqual([null, null]);
+    expect(
+      ["message-1", "message-2"].map((id) => authorOf({ id, role: "user" })),
+    ).toEqual([null, null]);
   });
 
   test("a shared thread names each message's author as the page gives it", () => {
@@ -34,17 +36,30 @@ describe("message authors", () => {
       ],
     };
     const authorOf = messageAuthors(authorship);
-    expect(authorOf("message-1")).toEqual(OWNER);
-    expect(authorOf("message-2")).toEqual(FORMER_COLLEAGUE);
+    expect(authorOf({ id: "message-1", role: "user" })).toEqual(OWNER);
+    expect(authorOf({ id: "message-2", role: "assistant" })).toEqual(
+      FORMER_COLLEAGUE,
+    );
   });
 
-  test("a message the page does not hold yet names no one", () => {
-    const authorOf = messageAuthors({
-      type: "shared",
-      owner: OWNER,
-      authors: [],
-    });
-    expect(authorOf("streaming-answer")).toBeNull();
+  test("an answer the page does not hold yet names no one", () => {
+    const authorOf = messageAuthors(
+      { type: "shared", owner: OWNER, authors: [] },
+      FORMER_COLLEAGUE,
+    );
+    expect(authorOf({ id: "streaming-answer", role: "assistant" })).toBeNull();
+  });
+
+  test("the member's own message on its way names them at once", () => {
+    // Only the member's own send puts an unsaved message of theirs on the
+    // page, so a message the page does not name yet is theirs.
+    const authorOf = messageAuthors(
+      { type: "shared", owner: OWNER, authors: [] },
+      OWNER,
+    );
+    expect(authorOf({ id: "optimistic-question", role: "user" })).toEqual(
+      OWNER,
+    );
   });
 });
 

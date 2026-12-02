@@ -957,6 +957,86 @@ test("a co-worker whose message would bring in a locked matter can continue in t
   expect(unexpected).toEqual([]);
 });
 
+/** The signed-in member as a shared thread names them. */
+const SELF_PERSON = {
+  type: "member" as const,
+  id: user.id,
+  name: user.name,
+  image: null,
+};
+
+/** The shared chat, its one turn sent by `sender`, as `access` reaches it. */
+const turnBy = (
+  sender: typeof OWNER_PERSON | typeof SELF_PERSON,
+  access: "owner" | "cowork",
+) =>
+  ({
+    ...coworkThread(),
+    access:
+      access === "owner"
+        ? { type: "owner" as const, sharing: "shared" as const }
+        : coworkThread().access,
+    authorship: {
+      type: "shared" as const,
+      owner: access === "owner" ? SELF_PERSON : OWNER_PERSON,
+      authors: [
+        { messageId: QUESTION_ID, author: sender },
+        { messageId: ANSWER_ID, author: sender },
+      ],
+    },
+  }) satisfies ThreadResponse;
+
+/** The per-turn actions the page offers on the chat's one turn. */
+const turnActions = async (thread: ThreadResponse) => {
+  serveSavedBuilder({ thread });
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(ANSWER);
+  const offered = [messages.common.retry, messages.chat.editMessage].filter(
+    (name) => ui.queryAllByRole("button", { name }).length > 0,
+  );
+  expect(unexpected).toEqual([]);
+  testing.cleanup();
+  return offered;
+};
+
+test("only a turn's sender may retry or edit it, the owner included", async () => {
+  // The owner on a co-worker's turn, and a co-worker on the owner's turn:
+  // neither is offered anything on the other's turn.
+  expect(await turnActions(turnBy(OWNER_PERSON, "owner"))).toEqual([]);
+  expect(await turnActions(turnBy(OWNER_PERSON, "cowork"))).toEqual([]);
+  // Each on their own turn gets retry back.
+  expect(await turnActions(turnBy(SELF_PERSON, "owner"))).toContain(
+    messages.common.retry,
+  );
+  expect(await turnActions(turnBy(SELF_PERSON, "cowork"))).toContain(
+    messages.common.retry,
+  );
+});
+
+test("a co-worker's message on its way names them, and their composer keeps its placeholder", async () => {
+  serveSavedBuilder({ thread: coworkThread() });
+  draftPrompt("Which consents are still missing?");
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(ANSWER);
+  await send(ui, 1);
+
+  // The sent message shows its sender before any read names it.
+  await testing.waitFor(() =>
+    expect(
+      [...ui.container.querySelectorAll("[data-chat-message-sender]")].some(
+        (node) => node.textContent.includes(user.name),
+      ),
+    ).toBe(true),
+  );
+  // After a turn of theirs ran, the placeholder is still the co-worker's,
+  // with no "/" menu (their queued messages leave it so too, above).
+  expect(ui.container.innerHTML).toContain(
+    messages.chat.share.coworkPlaceholder,
+  );
+  expect(ui.container.innerHTML).not.toContain(messages.chat.placeholder);
+  expect(unexpected).toEqual([]);
+});
+
 test("a viewer sees no composer, queue or notice of a co-worked chat", async () => {
   serveSavedBuilder({
     thread: sharedThread("member"),

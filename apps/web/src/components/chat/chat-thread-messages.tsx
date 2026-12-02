@@ -253,8 +253,8 @@ import {
 import { ContinueInOwnChatButton } from "@/features/chat/thread-shares/continue-in-own-chat-button";
 import { messageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
 import {
-  answerPromptsAreViewers,
   queuedMessageRights,
+  viewerActsOnTurn,
 } from "@/features/chat/thread-shares/thread-cowork.logic";
 import type { ChatThreadSeat } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
@@ -584,14 +584,13 @@ export const ChatThreadMessages = ({
   const messages = useMemo(() => dedupeById(rawMessages), [rawMessages]);
   // A reader of a shared chat answers and approves nothing: no card waits on
   // them, so each shows its settled face.
-  const authorOf = messageAuthors(authorship);
-  const awaitedAssistantMessageId = useAwaitedAnswerId({
-    authorOf,
-    authorship,
+  const authorOf = viewerMessageAuthors(authorship, viewer);
+  const turnActionFor = turnActionsBy({ authorOf, authorship, viewer });
+  const awaitedAssistantMessageId = useAwaitedAnswerId(
     messages,
     readOnly,
-    viewer,
-  });
+    turnActionFor,
+  );
   const generationActive = error === undefined && isGenerating;
   const retryableAssistantMessageId = useMemo(
     () => getRetryableAssistantMessageId(messages),
@@ -623,7 +622,9 @@ export const ChatThreadMessages = ({
       return null;
     }
     const canFork = answerCanFork({ generationActive, message, messages });
-    const author = authorOf(message.id);
+    const author = authorOf(message);
+    const turnAction = turnActionFor(message);
+    const askUserEditAndRerun = turnAction(onAskUserEditAndRerun);
     const turnRunning = activeTurnMessageIds.has(message.id);
     return (
       <ChatRenderErrorBoundary
@@ -675,7 +676,7 @@ export const ChatThreadMessages = ({
                               message.id === retryableAssistantMessageId
                             }
                             message={message}
-                            onAskUserEditAndRerun={onAskUserEditAndRerun}
+                            onAskUserEditAndRerun={askUserEditAndRerun}
                             onAskUserEditingChange={onAskUserEditingChange}
                             onAskUserSubmit={onAskUserSubmit}
                             onCreateDocumentResolve={onCreateDocumentResolve}
@@ -694,7 +695,7 @@ export const ChatThreadMessages = ({
                           <AnswerFooter
                             message={message}
                             latestMessageId={retryableAssistantMessageId}
-                            onContinue={continuePaused}
+                            onContinue={turnAction(continuePaused)}
                           >
                             <AssistantMessageActions
                               canFork={canFork}
@@ -708,7 +709,7 @@ export const ChatThreadMessages = ({
                                 !turnRunning && endedAtFailedStep(message.parts)
                               }
                               message={message}
-                              onResend={onResend}
+                              onResend={turnAction(onResend)}
                               threadRef={threadRef}
                             />
                             {!turnRunning && (
@@ -721,13 +722,11 @@ export const ChatThreadMessages = ({
                             <AssistantAnswerMetadata
                               message={message}
                               workspaceId={workspaceId}
-                              threadId={
-                                readOnly ? undefined : threadRef?.threadId
-                              }
+                              threadId={turnAction(threadRef?.threadId)}
                               disabled={
                                 generationActive || !!awaitedAssistantMessageId
                               }
-                              onAnswerEdited={onAnswerEdited}
+                              onAnswerEdited={turnAction(onAnswerEdited)}
                             />
                           </AnswerFooter>
                           {followUps?.messageId === message.id && (
@@ -738,7 +737,7 @@ export const ChatThreadMessages = ({
                     case "text":
                       return (
                         <UserMessageBody
-                          actions={userMessageEdit}
+                          actions={turnAction(userMessageEdit)}
                           author={author}
                           index={index}
                           isGenerating={generationActive}
@@ -772,7 +771,7 @@ export const ChatThreadMessages = ({
             source={branchSource}
             messages={messages}
             isGenerating={generationActive}
-            onAnswerEdited={onAnswerEdited}
+            onAnswerEdited={ownChatOnly(viewer, onAnswerEdited)}
             answerRewriteAvailability={answerRewriteAvailability}
           />
         )}
@@ -823,8 +822,8 @@ export const ChatThreadMessages = ({
               key={turn.header.id}
               messages={messages}
               scrollRef={scrollRef}
-              sender={authorOf(turn.header.id)}
-              userMessageEdit={userMessageEdit}
+              sender={authorOf(turn.header)}
+              userMessageEdit={turnActionFor(turn.header)(userMessageEdit)}
             >
               {body}
               {live.afterTurn}
@@ -2079,38 +2078,88 @@ type ChatResendOptions = {
  * The answer whose cards wait on the member, or null. A viewer answers
  * nothing, and in a shared chat an answer waits only on whoever asked for it.
  */
-const useAwaitedAnswerId = ({
-  authorOf,
-  authorship,
-  messages,
-  readOnly,
-  viewer,
-}: {
-  authorOf: (messageId: string) => ChatThreadPerson | null;
-  authorship: ChatThreadAuthorship;
-  messages: Parameters<typeof getAwaitedAssistantMessageId>[0];
-  readOnly: boolean;
-  viewer: ChatThreadViewer | undefined;
-}): string | null => {
+const useAwaitedAnswerId = (
+  messages: Parameters<typeof getAwaitedAssistantMessageId>[0],
+  readOnly: boolean,
+  turnActionFor: TurnActionsFor,
+): string | null => {
   const awaited = useMemo(
     () => (readOnly ? null : getAwaitedAssistantMessageId(messages)),
     [messages, readOnly],
   );
-  if (awaited === null || viewer === undefined) {
-    return awaited;
-  }
-  return answerPromptsAreViewers({
-    authorship,
-    authorOf: authorOf(awaited),
-    viewerUserId: viewer.userId,
-  })
-    ? awaited
-    : null;
+  // An answer's prompts are a per-turn action like any other.
+  return awaited === null
+    ? null
+    : (turnActionFor({ id: awaited, role: "assistant" })(awaited) ?? null);
 };
+
+/** A turn's per-turn actions for the member, from any message of the turn. */
+type TurnActionsFor = (message: {
+  id: string;
+  role: string;
+}) => <T>(action: T) => T | undefined;
+
+const turnActionsBy =
+  ({
+    authorOf,
+    authorship,
+    viewer,
+  }: {
+    authorOf: (message: {
+      id: string;
+      role: string;
+    }) => ChatThreadPerson | null;
+    authorship: ChatThreadAuthorship;
+    viewer: ChatThreadViewer | undefined;
+  }): TurnActionsFor =>
+  (message) =>
+    turnActionOf({ author: authorOf(message), authorship, viewer });
+
+/**
+ * A turn's per-turn actions (retry, edit, resend, continue, revision
+ * restore, a prompt's edit and rerun) for the member looking at it: each
+ * kept on a turn of their own, and left out on anyone else's.
+ */
+const turnActionOf =
+  ({
+    author,
+    authorship,
+    viewer,
+  }: {
+    author: ChatThreadPerson | null;
+    authorship: ChatThreadAuthorship;
+    viewer: ChatThreadViewer | undefined;
+  }) =>
+  <T,>(action: T): T | undefined =>
+    viewer === undefined ||
+    viewerActsOnTurn({
+      authorship,
+      authorOf: author,
+      viewerUserId: viewer.userId,
+    })
+      ? action
+      : undefined;
+
+/** Each message's author, the member's own unsaved messages naming them. */
+const viewerMessageAuthors = (
+  authorship: ChatThreadAuthorship,
+  viewer: ChatThreadViewer | undefined,
+) => messageAuthors(authorship, viewer === undefined ? null : viewer.self);
+
+/**
+ * A selection spans anyone's answers, so only a chat of the member's own
+ * offers rewriting an answer from it.
+ */
+const ownChatOnly = <T,>(
+  viewer: ChatThreadViewer | undefined,
+  action: T,
+): T | undefined => (viewer === undefined ? action : undefined);
 
 /** The member looking at a shared chat, and how its queue names a sender. */
 export type ChatThreadViewer = {
   userId: string;
+  /** The member as a shared thread names them, for their own unsaved messages. */
+  self: ChatThreadPerson;
   seat: ChatThreadSeat;
   senderOf: (userId: string) => ChatThreadPerson;
 };

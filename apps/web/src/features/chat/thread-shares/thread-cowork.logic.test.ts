@@ -3,9 +3,9 @@ import { describe, expect, test } from "bun:test";
 import type { ChatThreadAuthorship } from "@stll/api-contract/chat-thread-shares";
 
 import {
-  answerPromptsAreViewers,
   queuedMessageRights,
   queueSenderOf,
+  viewerActsOnTurn,
 } from "@/features/chat/thread-shares/thread-cowork.logic";
 import {
   type ChatThreadSeat,
@@ -84,7 +84,7 @@ describe("answer prompts", () => {
 
   test("a private chat's prompts are always its owner's", () => {
     expect(
-      answerPromptsAreViewers({
+      viewerActsOnTurn({
         authorship: { type: "private" },
         authorOf: null,
         viewerUserId: OWNER_ID,
@@ -94,14 +94,14 @@ describe("answer prompts", () => {
 
   test("in a shared chat only whoever asked answers the prompts", () => {
     expect(
-      answerPromptsAreViewers({
+      viewerActsOnTurn({
         authorship: shared,
         authorOf: COWORKER,
         viewerUserId: COWORKER_ID,
       }),
     ).toBe(true);
     expect(
-      answerPromptsAreViewers({
+      viewerActsOnTurn({
         authorship: shared,
         authorOf: COWORKER,
         viewerUserId: OWNER_ID,
@@ -111,7 +111,7 @@ describe("answer prompts", () => {
 
   test("an answer still streaming into the member's session is theirs", () => {
     expect(
-      answerPromptsAreViewers({
+      viewerActsOnTurn({
         authorship: shared,
         authorOf: null,
         viewerUserId: OTHER_COWORKER_ID,
