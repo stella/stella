@@ -341,6 +341,7 @@ export const FAILURE_TAGS = [
   "LegalSourceCompileError",
   "LegislationAmendmentObservationError",
   "LegislationCorpusReadError",
+  "LegislationCountryChangeRefused",
   "LegislationFacetsError",
   "LegislationShelfError",
   "LimiterStoreUnavailableError",

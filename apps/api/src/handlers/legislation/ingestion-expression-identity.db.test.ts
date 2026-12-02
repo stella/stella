@@ -9,6 +9,7 @@ import {
   extractStatuteDocumentIdFromRouteParam,
   parseStatutePath,
 } from "@stll/api-contract/statute-route";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -510,74 +511,188 @@ describe("legislation writer identity", () => {
     });
   });
 
-  test.each(["refresh", "new-expression"] as const)(
-    "a country %s allocates a new address without claiming another country's retained pair",
-    async (kind) => {
-      const act = kind === "refresh" ? "2040/532" : "2040/533";
+  test("a new expression in another country allocates without claiming a retained pair", async () => {
+    const act = "2040/7000";
+    const input = version({
+      act,
+      validFrom: "2024-01-01",
+      title: "Established",
+    });
+    const original = await store(input);
+    const foreign = await store({
+      ...input,
+      country: "SVK",
+      eli: `https://example.test/other/${input.eli}`,
+      expression: { publisherId: `${NAMESPACE}:country-owner-new-expression` },
+    });
+    const base = "7000-2040-sb-established";
+    const target = version({
+      act,
+      validFrom: "2025-01-01",
+      title: "Established",
+    });
+    const changed = await store({
+      ...target,
+      country: "SVK",
+      rawHash: "country-new-expression",
+    });
+    const slug = `${base}-work-${sha256Hex(JSON.stringify([SOURCE_ID, input.eli, input.language]))}`;
+    expect(await readAddress({ country: "SVK", slug: base })).toMatchObject({
+      id: foreign.id,
+    });
+    expect(await readAddress({ country: "SVK", slug })).toMatchObject({
+      id: changed.id,
+    });
+    expect(
+      await readAddress({ country: "CZE", slug: base, asOf: "2024-06-01" }),
+    ).toMatchObject({ id: original.id });
+    const [inherited] = await scopedDb(
+      async (tx) =>
+        await resolveLegislationAddressesTx(tx, [
+          {
+            ...input,
+            country: "SVK",
+            title: "Later title",
+            existingAddress: null,
+          },
+        ]),
+    );
+    expect(inherited).toEqual({ slug, outcome: "inherited" });
+  });
+
+  test.each(["publisher", "legacy"] as const)(
+    "a country-changing %s refresh is refused without changing its row or address",
+    async (identity) => {
+      const act = identity === "publisher" ? "2040/7001" : "2040/7002";
       const input = version({
         act,
         validFrom: "2024-01-01",
         title: "Established",
+        withId: identity === "publisher",
       });
       const original = await store(input);
-      const foreign = await store({
-        ...input,
-        country: "SVK",
-        eli: `https://example.test/other/${input.eli}`,
-        expression: { publisherId: `${NAMESPACE}:country-owner-${kind}` },
-      });
-      const base = `${kind === "refresh" ? "532" : "533"}-2040-sb-established`;
-      const target =
-        kind === "refresh"
-          ? input
-          : version({ act, validFrom: "2025-01-01", title: "Established" });
-      const changed = await store({
-        ...target,
-        country: "SVK",
-        rawHash: `country-${kind}`,
-      });
-      const slug = `${base}-work-${sha256Hex(JSON.stringify([SOURCE_ID, input.eli, input.language]))}`;
-      expect(await readAddress({ country: "SVK", slug: base })).toMatchObject({
-        id: foreign.id,
-      });
-      expect(await readAddress({ country: "SVK", slug })).toMatchObject({
-        id: changed.id,
-      });
-      if (kind === "new-expression") {
-        expect(
-          await readAddress({ country: "CZE", slug: base, asOf: "2024-06-01" }),
-        ).toMatchObject({ id: original.id });
-      }
-      const [inherited] = await scopedDb(
-        async (tx) =>
-          await resolveLegislationAddressesTx(tx, [
+      const before = await db
+        .select()
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.id, original.id));
+      let rawWrites = 0;
+      expect(
+        await rejectionOf(
+          processLegislationDocument(
             {
-              ...input,
+              ...version({
+                act,
+                validFrom: "2024-01-01",
+                title: "Changed title",
+              }),
               country: "SVK",
-              title: "Later title",
-              existingAddress: null,
+              rawHash: "country-correction",
+              sourceRaw: "rejected country payload",
             },
-          ]),
-      );
-      expect(inherited).toEqual({ slug, outcome: "inherited" });
+            scopedDb,
+            {
+              corpus,
+              writeSourceRaw: async () => {
+                rawWrites += 1;
+                return "legislation/raw/refused-country-fixture";
+              },
+            },
+          ),
+        ),
+      ).toMatchObject({
+        _tag: "LegislationCountryChangeRefused",
+        documentId: original.id,
+        storedCountry: "CZE",
+        requestedCountry: "SVK",
+      });
+      expect(rawWrites).toBe(0);
+      expect(
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, original.id)),
+      ).toEqual(before);
+      expect(
+        await readAddress({
+          country: "CZE",
+          slug: `${identity === "publisher" ? "7001" : "7002"}-2040-sb-established`,
+        }),
+      ).toMatchObject({ id: original.id });
     },
   );
 
+  test("a country change between observation and the locked write is refused", async () => {
+    const input = version({
+      act: "2040/7003",
+      validFrom: "2024-01-01",
+      title: "Established",
+    });
+    const original = await store(input);
+    let repaired: (typeof legislationDocuments.$inferSelect)[] = [];
+    expect(
+      await rejectionOf(
+        processLegislationDocument(
+          {
+            ...input,
+            title: "Changed title",
+            rawHash: "country-race",
+            sourceRaw: "retained test payload",
+          },
+          scopedDb,
+          {
+            corpus,
+            writeSourceRaw: async () => {
+              // A separate deliberate correction commits after the initial read.
+              await db
+                .update(legislationDocuments)
+                .set({ country: "SVK" })
+                .where(eq(legislationDocuments.id, original.id));
+              repaired = await db
+                .select()
+                .from(legislationDocuments)
+                .where(eq(legislationDocuments.id, original.id));
+              return "legislation/raw/country-race-fixture";
+            },
+          },
+        ),
+      ),
+    ).toMatchObject({
+      _tag: "LegislationCountryChangeRefused",
+      documentId: original.id,
+      storedCountry: "SVK",
+      requestedCountry: "CZE",
+    });
+    expect(
+      await db
+        .select()
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.id, original.id)),
+    ).toEqual(repaired);
+    expect(
+      await readAddress({ country: "SVK", slug: "7003-2040-sb-established" }),
+    ).toMatchObject({ id: original.id });
+  });
+
   test("inheritance selects the requested country's address even when another country has a newer expression", async () => {
     const input = version({
-      act: "2040/534",
+      act: "2040/7004",
       validFrom: "2024-01-01",
       title: "Earlier title",
     });
     const first = await store(input);
-    await store({
+    const otherCountry = await store({
       ...version({
-        act: "2040/534",
+        act: "2040/7004",
         validFrom: "2025-01-01",
         title: "Other country",
       }),
       country: "SVK",
     });
+    // Seed distinct stored addresses independently of the allocator under test.
+    await db
+      .update(legislationDocuments)
+      .set({ slug: "7004-2040-sb-other-country" })
+      .where(eq(legislationDocuments.id, otherCountry.id));
     const [address] = await scopedDb(
       async (tx) =>
         await resolveLegislationAddressesTx(tx, [
@@ -585,12 +700,12 @@ describe("legislation writer identity", () => {
         ]),
     );
     expect(address).toEqual({
-      slug: "534-2040-sb-earlier-title",
+      slug: "7004-2040-sb-earlier-title",
       outcome: "inherited",
     });
     expect(
       await readAddress({
-        slug: "534-2040-sb-earlier-title",
+        slug: "7004-2040-sb-earlier-title",
         asOf: "2024-06-01",
       }),
     ).toMatchObject({ id: first.id });
@@ -598,14 +713,14 @@ describe("legislation writer identity", () => {
 
   test("one backfill page allocates and inherits separate country pairs of the same Work", async () => {
     const input = version({
-      act: "2040/535",
+      act: "2040/7005",
       validFrom: "2024-01-01",
       title: "Czech title",
     });
     await store(input);
     const slovak = {
       ...version({
-        act: "2040/535",
+        act: "2040/7005",
         validFrom: "2025-01-01",
         title: "Slovak title",
       }),
@@ -626,8 +741,8 @@ describe("legislation writer identity", () => {
       .where(eq(legislationDocuments.eli, input.eli))
       .orderBy(asc(legislationDocuments.country));
     expect(rows).toEqual([
-      { country: "CZE", slug: "535-2040-sb-czech-title" },
-      { country: "SVK", slug: "535-2040-sb-slovak-title" },
+      { country: "CZE", slug: "7005-2040-sb-czech-title" },
+      { country: "SVK", slug: "7005-2040-sb-slovak-title" },
     ]);
     const requests = [input, slovak].map((item) => ({
       ...item,
@@ -642,8 +757,8 @@ describe("legislation writer identity", () => {
         ordered.map((item) => ({
           slug:
             item.country === "CZE"
-              ? "535-2040-sb-czech-title"
-              : "535-2040-sb-slovak-title",
+              ? "7005-2040-sb-czech-title"
+              : "7005-2040-sb-slovak-title",
           outcome: "inherited",
         })),
       );

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, asc, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -42,6 +42,7 @@ import {
   INGESTION_CHECKPOINT_STATUS,
 } from "@/api/lib/corpus-ingestion-checkpoint";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import {
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
@@ -552,6 +553,33 @@ type StoredVersion = {
   sourceRawContentType: string | null;
 } & LegislationExpressionClassification;
 
+class LegislationCountryChangeRefused extends TaggedError(
+  "LegislationCountryChangeRefused",
+)<{
+  message: string;
+  documentId: SafeId<"legislationDocument">;
+  storedCountry: string;
+  requestedCountry: string;
+}> {}
+
+/** Refuse within the existing database callback before any identity or payload write. */
+const assertStoredCountryTx = (
+  row: Pick<StoredVersion, "id" | "country"> | undefined,
+  input: LegislationDocumentInput,
+): void => {
+  if (row !== undefined && row.country !== input.country) {
+    abortTransaction(
+      new LegislationCountryChangeRefused({
+        message:
+          "An existing legislation expression cannot change country during refresh",
+        documentId: row.id,
+        storedCountry: row.country,
+        requestedCountry: input.country,
+      }),
+    );
+  }
+};
+
 type StoredVersionLookup = {
   input: LegislationDocumentInput;
   scopedDb: ScopedDb;
@@ -681,6 +709,7 @@ const commitLegislationVersion = async ({
       await lockExpressionIdentity(tx, input, publisherId);
       row = await lockStoredVersionTx(tx, byPublisherId(input, publisherId));
     }
+    assertStoredCountryTx(row, input);
     const decided = storedClassification(input, stated, row);
     // The new body reaches object storage only after this commit. Until it
     // settles, the stored pointers would serve the previous body under this
@@ -742,8 +771,13 @@ const commitLegislationVersion = async ({
 const selectStoredVersion = async (
   scopedDb: ScopedDb,
   where: SQL | undefined,
+  input: LegislationDocumentInput,
 ): Promise<StoredVersion | undefined> =>
-  await scopedDb(async (tx) => (await storedVersionQuery(tx, where)).at(0));
+  await scopedDb(async (tx) => {
+    const row = (await storedVersionQuery(tx, where)).at(0);
+    assertStoredCountryTx(row, input);
+    return row;
+  });
 
 const byPublisherId = (
   input: LegislationDocumentInput,
@@ -761,7 +795,7 @@ const findByPublisherId = async ({
 }: StoredVersionLookup & {
   publisherId: string;
 }): Promise<StoredVersion | undefined> =>
-  await selectStoredVersion(scopedDb, byPublisherId(input, publisherId));
+  await selectStoredVersion(scopedDb, byPublisherId(input, publisherId), input);
 
 type LegacyRowColumns = {
   metadata: SQLWrapper;
@@ -812,11 +846,11 @@ const legacyIdentityMatch = (
  * Give a row written before publisher identities its id, in place, so it keeps
  * its UUID and everything that references it.
  *
- * A compare-and-set, not a read then a write: the row is chosen and claimed in
- * one statement that only succeeds while its id is still null, so of two
- * writers (or a writer and the backfill) claiming the same row exactly one
- * wins and the other finds the row by its id afterwards. A row whose IRI names
- * a different version is never adopted.
+ * The existing row-lock owner reads the selected row before attachment, so
+ * its country can be verified before any identity is written. The claim is
+ * still conditional on its publisher id being null: two writers (or a writer
+ * and the backfill) cannot claim it twice. A row whose IRI names a different
+ * version is never adopted.
  *
  * Bounded by the work: the candidates are the rows of one
  * `(source, eli, language)`, reached through the ELI index, and a work holds
@@ -839,7 +873,7 @@ const claimLegacyVersion = async ({
   await scopedDb(async (tx) => {
     await declareWriterContract(tx);
     await lockExpressionIdentity(tx, input, publisherId);
-    const unclaimed = tx
+    const candidate = tx
       .select({ id: legacy.id })
       .from(legacy)
       .where(
@@ -853,6 +887,17 @@ const claimLegacyVersion = async ({
       )
       .orderBy(identity.preference, asc(legacy.id))
       .limit(1);
+    const unclaimed = await lockStoredVersionTx(
+      tx,
+      and(
+        sql`${legislationDocuments.id} = (${candidate})`,
+        isNull(legislationDocuments.publisherExpressionId),
+      ),
+    );
+    if (unclaimed === undefined) {
+      return;
+    }
+    assertStoredCountryTx(unclaimed, input);
     // audit: skip — background legislation ingestion; attaches the publisher's identity to an existing public row
     await tx
       .update(legislationDocuments)
@@ -863,7 +908,7 @@ const claimLegacyVersion = async ({
       })
       .where(
         and(
-          sql`${legislationDocuments.id} = (${unclaimed})`,
+          eq(legislationDocuments.id, unclaimed.id),
           isNull(legislationDocuments.publisherExpressionId),
         ),
       );
@@ -893,6 +938,7 @@ const findStoredVersion = async ({
         workOf(input),
         sql`${legislationDocuments.versionValidFrom} IS NOT DISTINCT FROM ${window.versionValidFrom}`,
       ),
+      input,
     );
   }
   const { publisherId } = input.expression;
