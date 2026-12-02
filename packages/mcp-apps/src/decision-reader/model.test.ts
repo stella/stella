@@ -136,7 +136,7 @@ describe("MCP decision reader paging", () => {
       }),
     );
     const provision = {
-      consolidation_id: metadata.decisionId,
+      document_id: metadata.decisionId,
       anchor: "par-1",
       cited_anchor: "par-1-1",
     };

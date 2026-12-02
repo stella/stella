@@ -774,7 +774,7 @@ describe("public decision reader database boundary", () => {
       start: 0,
       end: "§ 1 odst. 1".length,
       provision: {
-        consolidation_id: statuteId,
+        document_id: statuteId,
         anchor: "par_1",
         cited_anchor: "par_1-odst_1",
       },

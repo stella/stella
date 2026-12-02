@@ -15,7 +15,7 @@ const provision = {
   pieceId: "block48",
   start: 11,
   end: 20,
-  provision: { consolidation_id: "document1", anchor: "par_1" },
+  provision: { document_id: "document1", anchor: "par_1" },
   url: "https://stella.example/law/cze/statutes/id--document1#par_1",
 } satisfies ReaderPager["provisionAnchors"][number];
 

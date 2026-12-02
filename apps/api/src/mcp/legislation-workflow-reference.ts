@@ -214,7 +214,7 @@ const FACTS: readonly ReferenceSection[] = [
     title: "Spanish BOE legislation is a different tool",
     detail:
       `${SEARCH_BOE_LEGISLATION} queries the BOE's live service and takes ` +
-      "BOE identifiers (`BOE-A-1889-4763`) and ISO dates. It is not " +
+      "BOE identifiers (`BOE-A-1889-4763`) and YYYYMMDD dates. It is not " +
       "part of this corpus, and its ids are not ELIs.",
   },
 ];

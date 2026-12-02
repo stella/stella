@@ -166,7 +166,7 @@ const locateProvisionAnchors = async ({
       end: row.printEnd,
       url: preview.url,
       provision: {
-        consolidation_id: preview.documentId,
+        document_id: preview.documentId,
         anchor: provisionHeadingAnchor(
           row.anchor,
           statuteAnchorNestingFor(row.jurisdiction),

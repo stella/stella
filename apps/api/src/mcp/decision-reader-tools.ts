@@ -342,9 +342,7 @@ const previewTool: TypedMcpToolHandler<
         context.testDependencies?.readProvisionPreviewHandler ??
         defaultReadPreview
       )({
-        documentId: brandPersistedLegislationDocumentId(
-          provision.consolidation_id,
-        ),
+        documentId: brandPersistedLegislationDocumentId(provision.document_id),
         anchor: provision.anchor,
         citedAnchor: provision.cited_anchor,
         legislationDb: legislationPublicReadDb,

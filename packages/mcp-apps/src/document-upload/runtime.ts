@@ -9,6 +9,7 @@ import {
   DOCUMENT_VERSION_UPLOAD_TRANSPORT,
 } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
+import { resolveDeprecatedInputAliases } from "@stll/api-contract/mcp-deprecated-aliases";
 import { fetchWithTimeout } from "@stll/fetch";
 
 import { hashUploadFile } from "../file-content-hash";
@@ -301,8 +302,15 @@ export const createDocumentUploadRuntime = (
   };
   app.addEventListener("hostcontextchanged", applyHostContext);
   app.addEventListener("toolinput", ({ arguments: toolArguments }) => {
-    const { document_id: entityId } = toolArguments ?? {};
-    targetController.handleToolInput(entityId);
+    // The host hands over the arguments as the caller wrote them, so a name
+    // the surface replaced is read by the rule the server applies to it.
+    const named = resolveDeprecatedInputAliases(
+      DOCUMENT_VERSION_UPLOAD_TRANSPORT.pickerToolName,
+      toolArguments ?? {},
+    );
+    targetController.handleToolInput(
+      named.ok ? named.value["document_id"] : undefined,
+    );
   });
   app.addEventListener("toolresult", (result) =>
     targetController.handleToolResult(result.structuredContent),

@@ -86,7 +86,7 @@ describe("embedded app tool-call boundary", () => {
       name: "preview_cited_provision",
       arguments: {
         provision: {
-          consolidation_id: "00000000-0000-4000-8000-000000000001",
+          document_id: "00000000-0000-4000-8000-000000000001",
           extra: true,
         },
       },

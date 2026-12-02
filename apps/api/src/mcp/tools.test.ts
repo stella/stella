@@ -6923,6 +6923,24 @@ describe("OpenAI-compatible MCP tools", () => {
         },
       ],
     });
+
+    // The handle reads the same consolidation under its deprecated name.
+    const legacy = await handleMcpToolCall({
+      args: {
+        items: [
+          {
+            anchor: PROVISION_ANCHOR,
+            document_id: STATUTE_PRIOR_ID,
+            eli: STATUTE_ELI,
+          },
+        ],
+      },
+      context: createContext(),
+      toolName: "read_statute_provisions",
+    });
+    expect(legacy.isError).not.toBe(true);
+    expect(resolveStatuteExpressionMock).not.toHaveBeenCalled();
+    expect(parseToolPayload(legacy)).toEqual(payload);
   });
 
   test("read_statute_provisions refuses a document handle from another eli", async () => {
@@ -9574,6 +9592,12 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(second.decision?.matches).not.toHaveProperty("nextMatchesCursor");
     expect(second.decision).not.toHaveProperty("versionChanged");
 
+    // The issued cursor continues the same page under its deprecated name.
+    const legacy = await readOne({ query: "hit", resume_after: resumeAfter });
+    expect(legacy.decision?.matches?.paragraphs).toEqual(
+      second.decision?.matches?.paragraphs,
+    );
+
     serveFulltext(
       Array.from(
         { length: 30 },
@@ -11881,85 +11905,29 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(await call({ document_id: null, entity_id: id })).toEqual(reached);
   });
 
-  test.each([
-    {
-      toolName: "list_contacts",
-      deprecated: { q: "novak" },
-      current: { query: "novak" },
-    },
-    {
-      toolName: "list_audit_log",
-      deprecated: { from: "2026-01-01", to: "2026-01-31" },
-      current: { date_from: "2026-01-01", date_to: "2026-01-31" },
-    },
-    {
-      toolName: "read_case_law_decision",
-      deprecated: {
-        decision_ids: ["00000000-0000-4000-8000-0000000d0001"],
-        query: "lhůta",
-        resume_after: "not-a-cursor",
-      },
-      current: {
-        decision_ids: ["00000000-0000-4000-8000-0000000d0001"],
-        query: "lhůta",
-        matches_cursor: "not-a-cursor",
-      },
-    },
-    {
-      toolName: "read_statute_provisions",
-      deprecated: {
-        items: [
-          {
-            eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
-            anchor: "par_1",
-            document_id: "00000000-0000-4000-8000-0000000c0001",
-          },
-        ],
-      },
-      current: {
-        items: [
-          {
-            eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
-            anchor: "par_1",
-            consolidation_id: "00000000-0000-4000-8000-0000000c0001",
-          },
-        ],
-      },
-    },
-    {
-      toolName: "preview_cited_provision",
-      deprecated: {
-        provision: {
-          document_id: "00000000-0000-4000-8000-0000000c0001",
-          anchor: "par_1",
-        },
-      },
-      current: {
-        provision: {
-          consolidation_id: "00000000-0000-4000-8000-0000000c0001",
-          anchor: "par_1",
-        },
-      },
-    },
-  ])(
-    "$toolName answers its deprecated input names as it answers the current ones",
-    async ({ toolName, deprecated, current }) => {
-      const call = async (args: Record<string, unknown>) =>
-        await handleMcpToolCall({
-          mode: "advanced",
-          args,
-          context: createContext(),
-          toolName,
-        });
-      const answered = await call(current);
-      // The current names are declared, so this is not an undeclared-argument
-      // refusal, and the deprecated names get the very same answer.
-      expect(JSON.stringify(answered.content)).not.toContain(
-        Object.keys(current)[0] ?? "",
-      );
-      expect(await call(deprecated)).toEqual(answered);
-    },
-  );
+  test("list_audit_log reads its range under the deprecated bound names", async () => {
+    const call = async (args: Record<string, unknown>) =>
+      await handleMcpToolCall({
+        mode: "advanced",
+        args,
+        context: createContext(),
+        toolName: "list_audit_log",
+      });
+    const listed = await call({
+      date_from: "2026-01-01",
+      date_to: "2026-01-31",
+    });
+    expect(listed.isError).not.toBe(true);
+    const legacy = await call({ from: "2026-01-01", to: "2026-01-31" });
+    expect(legacy.isError).not.toBe(true);
+    expect(parseToolPayload(legacy)).toEqual(parseToolPayload(listed));
+
+    // The bounds are read, not dropped: a bound that is no date is refused
+    // under the deprecated name exactly as under the current one.
+    const refused = await call({ date_from: "yesterday" });
+    expect(validationEnvelope(refused)["code"]).toBe("validation_error");
+    expect(await call({ from: "yesterday" })).toEqual(refused);
+  });
 
   test("two names that disagree are refused only where the caller may see the tool", async () => {
     const disagreeing = {
@@ -12084,19 +12052,23 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "file",
       version: 1,
     };
-    const result = await handleMcpToolCall({
-      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
-      context: createContext({
-        scopedDb: createScopedDb([], null, [currentDocx], {
-          entityId: "00000000-0000-4000-8000-0000000e0001",
-          kind: "document",
-          name: "Fresh Agreement",
-          workspaceId: WORKSPACE_ID,
+    const documentId = "00000000-0000-4000-8000-0000000e0001";
+    const read = async (args: Record<string, unknown>) =>
+      await handleMcpToolCall({
+        args,
+        context: createContext({
+          scopedDb: createScopedDb([], null, [currentDocx], {
+            entityId: documentId,
+            kind: "document",
+            name: "Fresh Agreement",
+            workspaceId: WORKSPACE_ID,
+          }),
         }),
-      }),
-      toolName: "read_document",
-    });
+        toolName: "read_document",
+      });
+    const result = await read({ document_id: documentId });
 
+    expect(result.isError).not.toBe(true);
     expect(parseToolPayload(result)).toMatchObject({
       contentState: {
         status: "ready",
@@ -12108,6 +12080,17 @@ describe("OpenAI-compatible MCP tools", () => {
         sourceVersionId: "entity_version_1",
       },
     });
+
+    // The document is read under its deprecated id name, and under both
+    // names when they agree.
+    for (const args of [
+      { entity_id: documentId },
+      { entity_id: documentId, document_id: documentId },
+    ]) {
+      const legacy = await read(args);
+      expect(legacy.isError).not.toBe(true);
+      expect(parseToolPayload(legacy)).toEqual(parseToolPayload(result));
+    }
   });
 
   test("read_document reports an encrypted Office file exactly like an encrypted PDF", async () => {
@@ -13380,6 +13363,15 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(parseToolPayload(result)).toMatchObject({
       items: [{ id: CONTACT_ID }],
     });
+
+    // The deprecated filter name finds the same contact.
+    const legacy = await handleMcpToolCall({
+      args: { q: "Acme", limit: 10 },
+      context: createContext({ scopedDb: createScopedDb([contact]) }),
+      toolName: "list_contacts",
+    });
+    expect(legacy.isError).toBeUndefined();
+    expect(parseToolPayload(legacy)).toEqual(parseToolPayload(result));
   });
 
   test("list_contacts rejects unknown input instead of stripping it", async () => {

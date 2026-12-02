@@ -6,6 +6,7 @@ import { Panic, panic, Result } from "better-result";
 
 import { DOCUMENT_VERSION_UPLOAD_CAPABILITY_IDS } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
+import { resolveDeprecatedInputAliases } from "@stll/api-contract/mcp-deprecated-aliases";
 
 import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -38,10 +39,7 @@ import {
   bindApprovedMcpAuditContext,
   type McpRequestResources,
 } from "@/api/mcp/context";
-import {
-  resolveDeprecatedInputAliases,
-  withDeprecatedOutputAliases,
-} from "@/api/mcp/deprecated-aliases";
+import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
 import { finalizeToolEgress } from "@/api/mcp/egress";
 import {
   isMcpDescriptorFeatureEnabled,

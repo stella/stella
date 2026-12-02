@@ -14,15 +14,16 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { READ_CASE_LAW_DECISION_PROJECTION } from "@/api/lib/chat/projections";
-import { isRecord } from "@/api/lib/type-guards";
-import { measureConnectTool } from "@/api/mcp/connect-tool-weights";
 import {
   MCP_DEPRECATED_ALIASES,
   type McpDeprecatedAlias,
   resolveDeprecatedInputAliases,
-  withDeprecatedOutputAliases,
-} from "@/api/mcp/deprecated-aliases";
+} from "@stll/api-contract/mcp-deprecated-aliases";
+
+import { READ_CASE_LAW_DECISION_PROJECTION } from "@/api/lib/chat/projections";
+import { isRecord } from "@/api/lib/type-guards";
+import { measureConnectTool } from "@/api/mcp/connect-tool-weights";
+import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";

@@ -25,10 +25,7 @@ import {
 import { DECISION_READER_TOOL_SET } from "./decision-reader-tools";
 import { decodeReaderCursor } from "./decision-reader.logic";
 import type { ReaderSource } from "./decision-reader.logic";
-import {
-  resolveDeprecatedInputAliases,
-  withDeprecatedOutputAliases,
-} from "./deprecated-aliases";
+import { withDeprecatedOutputAliases } from "./deprecated-aliases";
 import { getStaticMcpToolOutputContract } from "./static-tool-definitions";
 import type { McpToolHandler, McpToolResponse } from "./tool-types";
 import { serializeToolResult } from "./tool-utils";
@@ -109,7 +106,7 @@ const sourceOf = (
         end: 16,
         url: "https://example.test/law/cze/statutes/fixture/v/2026-01-01#par_1-odst_1",
         provision: {
-          consolidation_id: documentId,
+          document_id: documentId,
           anchor: "par_1",
           cited_anchor: "par_1-odst_1",
         },
@@ -234,7 +231,7 @@ describe("decision reader tool contracts", () => {
         end: 8,
         url: "https://example.test/law/cze/statutes/fixture/v/2026-01-01#par_1-odst_1",
         provision: {
-          consolidation_id: documentId,
+          document_id: documentId,
           anchor: `par_${page}_${index}`,
           cited_anchor: `par_${page}_${index}`,
         },
@@ -296,16 +293,6 @@ describe("decision reader tool contracts", () => {
       expect(
         JSON.stringify(served.structuredContent).length,
       ).toBeLessThanOrEqual(READER_PAGE_MAX_CHARS);
-      if (sent.success && sent.output.content.status === "available") {
-        // An anchor's provision goes back to preview_cited_provision as read.
-        for (const { provision } of sent.output.content.provisionAnchors) {
-          expect(
-            resolveDeprecatedInputAliases("preview_cited_provision", {
-              provision,
-            }),
-          ).toEqual({ ok: true, value: { provision } });
-        }
-      }
       citations.push(
         ...result.data.content.citationAnchors.map(
           (anchor) => anchor.citationId,
@@ -433,7 +420,7 @@ describe("decision reader tool contracts", () => {
       );
       provisionIds.push(
         ...result.data.content.provisionAnchors.map(
-          (anchor) => anchor.provision.consolidation_id,
+          (anchor) => anchor.provision.document_id,
         ),
       );
       if (result.data.content.nextCursor === null) {
@@ -689,7 +676,7 @@ describe("decision reader tool contracts", () => {
     const result = await preview({
       args: {
         provision: {
-          consolidation_id: documentId,
+          document_id: documentId,
           anchor: "par_1",
           cited_anchor: "par_1-odst_1",
         },
@@ -706,7 +693,7 @@ describe("decision reader tool contracts", () => {
     );
     expect(reads).toBe(1);
     const absent = await preview({
-      args: { provision: { consolidation_id: documentId, anchor: "par_1" } },
+      args: { provision: { document_id: documentId, anchor: "par_1" } },
       context: contextWith({
         readProvisionPreviewHandler: async () =>
           status(404, { message: "Provision not found" }),
