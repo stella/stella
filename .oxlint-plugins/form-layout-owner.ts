@@ -41,6 +41,8 @@ type Owned = keyof typeof OWNED;
 /** The modules that export each owned primitive, the package root included. */
 const OWNER_MODULES: Readonly<Record<string, readonly Owned[]>> = {
   "@stll/ui": ["Field", "Form"],
+  "@stll/ui/components/field": ["Field"],
+  "@stll/ui/components/form": ["Form"],
   "@stll/ui/field": ["Field"],
   "@stll/ui/form": ["Form"],
 };
@@ -180,8 +182,11 @@ const importTarget = (variable: ScopeVariable | null): ImportTarget | null => {
   return null;
 };
 
-/** The `const` initializer a binding aliases (`const Shell = Form`), if any. */
-const aliasedIdentifier = (variable: ScopeVariable | null): string | null => {
+/**
+ * The identifier a `const` binding aliases (`const Shell = Form`), if any. It
+ * is resolved where it is written, not where the alias is used.
+ */
+const aliasedIdentifier = (variable: ScopeVariable | null): unknown => {
   for (const definition of variable?.defs ?? []) {
     const { node, parent } = definition;
     if (
@@ -193,7 +198,7 @@ const aliasedIdentifier = (variable: ScopeVariable | null): string | null => {
       isAstNode(node.init) &&
       node.init.type === "Identifier"
     ) {
-      return keyName(node.init);
+      return node.init;
     }
   }
   return null;
@@ -297,9 +302,12 @@ type LineContext = {
   sourceCode: { getLocFromIndex: (index: number) => { line: number } };
 };
 
-const lineOf = (context: LineContext, node: Ranged): number => {
-  const [start] = node.range;
-  return context.sourceCode.getLocFromIndex(start).line;
+/** Every line a node spans, so a change inside a multi-line value counts. */
+const linesOf = (context: LineContext, node: Ranged): number[] => {
+  const [start, end] = node.range;
+  const first = context.sourceCode.getLocFromIndex(start).line;
+  const last = context.sourceCode.getLocFromIndex(end).line;
+  return Array.from({ length: last - first + 1 }, (_, index) => first + index);
 };
 
 /** A spread that provably sets no `className`: an object literal without one. */
@@ -375,9 +383,10 @@ export default eslintCompatPlugin({
               : null;
           }
           const alias = aliasedIdentifier(variable);
-          return alias === null
+          const aliasName = keyName(alias);
+          return aliasName === null
             ? null
-            : ownedBinding(node, alias, new Set([...seen, name]));
+            : ownedBinding(alias, aliasName, new Set([...seen, name]));
         };
 
         const ownedElement = (name: unknown): Owned | null => {
@@ -406,14 +415,16 @@ export default eslintCompatPlugin({
         };
 
         const isComposer = (callee: unknown): boolean => {
+          // By binding, not by name: `cn as join` is the composer, a local
+          // `cn` is not.
           if (
             !isAstNode(callee) ||
             callee.type !== "Identifier" ||
-            callee.name !== COMPOSER
+            typeof callee.name !== "string"
           ) {
             return false;
           }
-          const target = importTarget(lookup(callee, COMPOSER));
+          const target = importTarget(lookup(callee, callee.name));
           return (
             target?.kind === "named" &&
             target.imported === COMPOSER &&
@@ -429,12 +440,11 @@ export default eslintCompatPlugin({
           owned: Owned,
           tokens: readonly string[] = [],
         ) => {
+          const file = filenameForContext(context);
           if (
-            !guardEnforcesLine({
-              guard: RULE_NAME,
-              file: filenameForContext(context),
-              line: lineOf(context, target),
-            })
+            !linesOf(context, target).some((line) =>
+              guardEnforcesLine({ guard: RULE_NAME, file, line }),
+            )
           ) {
             return;
           }

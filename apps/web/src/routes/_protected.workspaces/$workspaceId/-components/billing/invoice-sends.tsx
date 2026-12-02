@@ -98,9 +98,7 @@ export const SendInvoiceForm = ({
   const userId = useAuthenticatedUser().id;
   const sends = queryView(
     useQuery(invoiceSendsOptions({ workspaceId, invoiceId, userId })),
-    {
-      isEmpty: () => false,
-    },
+    { isEmpty: () => false },
   );
   useQueryViewError(sends, "SendInvoiceForm:query");
 
@@ -216,73 +214,77 @@ const SendInvoiceFields = ({
   }));
 
   return (
-    <Form
-      className="m-4"
-      dirty={dirty}
-      errors={formErrors}
-      onDiscard={() => form.reset()}
-      onSubmit={(event) => {
-        event.preventDefault();
-        detached(form.handleSubmit(), "invoice-send.submit");
-      }}
-    >
-      <div className="flex flex-col gap-1">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        <p className="text-muted-foreground text-xs">{t("linkInfo")}</p>
-      </div>
-      <form.Field name="recipients">
-        {(field) => (
-          <Field name={field.name}>
-            <Label>{t("recipients")}</Label>
-            <Textarea
-              dir="ltr"
-              onBlur={field.handleBlur}
-              onChange={(event) => field.handleChange(event.target.value)}
-              rows={3}
-              value={field.state.value}
-            />
-            <p className="text-muted-foreground text-xs">
-              {t("recipientsHint", { max: INVOICE_SEND_LIMITS.maxRecipients })}
-            </p>
-            <FieldError />
-          </Field>
-        )}
-      </form.Field>
-      <form.Field name="message">
-        {(field) => (
-          <Field name={field.name}>
-            <Label>{t("message")}</Label>
-            <Textarea
-              maxLength={INVOICE_SEND_LIMITS.messageMaxChars}
-              onBlur={field.handleBlur}
-              onChange={(event) => field.handleChange(event.target.value)}
-              placeholder={t("messagePlaceholder")}
-              rows={3}
-              value={field.state.value}
-            />
-            <FieldError />
-          </Field>
-        )}
-      </form.Field>
-      {replyTo === null ? null : (
-        <p className="text-muted-foreground text-xs">
-          {t("replyTo", { address: replyTo })}
-        </p>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button onClick={onClose} type="button" variant="ghost">
-          {rootT("common.cancel")}
-        </Button>
-        <form.Subscribe selector={(s) => s.isSubmitting}>
-          {(isSubmitting) => (
-            <Button loading={isSubmitting} type="submit">
-              <SendIcon className="size-3.5" />
-              {rootT("billing.invoices.send")}
-            </Button>
+    // The margin sits outside the form: the form fills the width it is given.
+    <div className="m-4">
+      <Form
+        dirty={dirty}
+        errors={formErrors}
+        onDiscard={() => form.reset()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          detached(form.handleSubmit(), "invoice-send.submit");
+        }}
+      >
+        <div className="flex flex-col gap-1">
+          <h2 className="text-sm font-semibold">{title}</h2>
+          <p className="text-muted-foreground text-xs">{t("linkInfo")}</p>
+        </div>
+        <form.Field name="recipients">
+          {(field) => (
+            <Field name={field.name}>
+              <Label>{t("recipients")}</Label>
+              <Textarea
+                dir="ltr"
+                onBlur={field.handleBlur}
+                onChange={(event) => field.handleChange(event.target.value)}
+                rows={3}
+                value={field.state.value}
+              />
+              <p className="text-muted-foreground text-xs">
+                {t("recipientsHint", {
+                  max: INVOICE_SEND_LIMITS.maxRecipients,
+                })}
+              </p>
+              <FieldError />
+            </Field>
           )}
-        </form.Subscribe>
-      </div>
-    </Form>
+        </form.Field>
+        <form.Field name="message">
+          {(field) => (
+            <Field name={field.name}>
+              <Label>{t("message")}</Label>
+              <Textarea
+                maxLength={INVOICE_SEND_LIMITS.messageMaxChars}
+                onBlur={field.handleBlur}
+                onChange={(event) => field.handleChange(event.target.value)}
+                placeholder={t("messagePlaceholder")}
+                rows={3}
+                value={field.state.value}
+              />
+              <FieldError />
+            </Field>
+          )}
+        </form.Field>
+        {replyTo === null ? null : (
+          <p className="text-muted-foreground text-xs">
+            {t("replyTo", { address: replyTo })}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} type="button" variant="ghost">
+            {rootT("common.cancel")}
+          </Button>
+          <form.Subscribe selector={(s) => s.isSubmitting}>
+            {(isSubmitting) => (
+              <Button loading={isSubmitting} type="submit">
+                <SendIcon className="size-3.5" />
+                {rootT("billing.invoices.send")}
+              </Button>
+            )}
+          </form.Subscribe>
+        </div>
+      </Form>
+    </div>
   );
 };
 

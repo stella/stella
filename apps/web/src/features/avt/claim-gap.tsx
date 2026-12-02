@@ -498,6 +498,7 @@ const AddFactForm = ({
 
   return (
     <Form
+      className="flex-1"
       layout="sections"
       noValidate
       onSubmit={(event) => {

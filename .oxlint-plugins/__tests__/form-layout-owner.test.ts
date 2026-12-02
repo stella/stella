@@ -71,11 +71,17 @@ describe("form-layout-owner", () => {
         'export const e = <Shell className={cn("mt-2", "[&_input]:w-full")} />;',
         'export const f = <Shell className={cn("mt-2")} />;',
         'export const g = (Shell: () => null) => <Shell className="gap-6" />;',
+        'import { cn as compose } from "@stll/ui/utils";',
+        'import { Field as Piece } from "@stll/ui/components/field";',
+        'export const h = <Shell className={compose("mt-2")} />;',
+        // The alias resolves where it is declared, past a shadowing parameter.
+        'export const i = (Shell: () => null) => <Aliased className="gap-6" />;',
+        'export const k = <Piece className="gap-2" />;',
       ].join("\n");
       expect(
         (await runSingleRule(RULE, source, { sourcePath: "surface.tsx" }))
           .lines,
-      ).toEqual([5, 6, 7, 9, 10]);
+      ).toEqual([5, 6, 7, 9, 10, 16, 17]);
     },
   );
 
