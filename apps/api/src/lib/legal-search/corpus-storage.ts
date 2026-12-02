@@ -207,6 +207,11 @@ const STORED_CORPUS_VALIDATION_SINK = failureSink({
   expected: [],
 });
 
+const MEMBER_STATUS_LOOKUP_SINK = failureSink({
+  event: "case_law.corpus.member_status_unavailable",
+  expected: [],
+});
+
 const reportedStoredValidationErrors = new WeakMap<
   StoredCorpusValidationError,
   Set<string>
@@ -809,8 +814,24 @@ export const withReadableCorpusMember = async <T>({
   Result<T, CorpusMemberTombstonedError>
 > => {
   const address = formatCorpusLocation(location);
-  const tombstoned = await readTombstones([address]);
-  if (tombstoned.has(address)) {
+  const lookup = await Result.tryPromise(
+    async () => await readTombstones([address]),
+  );
+  // Without an answer the member is not served: the read refuses it the same
+  // way, so no caller reads another copy in its place.
+  if (Result.isError(lookup)) {
+    observeFailure(lookup.error, {
+      sink: MEMBER_STATUS_LOOKUP_SINK,
+      ctx: { step: "withReadableCorpusMember.lookup" },
+    });
+    return Result.err(
+      new CorpusMemberTombstonedError({
+        message: `Corpus member status could not be read; it is not served: ${address}`,
+        location: address,
+      }),
+    );
+  }
+  if (lookup.value.has(address)) {
     return Result.err(
       new CorpusMemberTombstonedError({
         message: `Corpus member is erased and is no longer served: ${address}`,
@@ -1090,9 +1111,81 @@ export const readCorpusAtAuthoritativePointer = async <T>({
   return await read(replacement);
 };
 
-/** `Result.tryPromise` reports a rejection as an `UnhandledException` carrying it. */
-const rejectionCause = (error: unknown): unknown =>
-  error instanceof UnhandledException ? error.cause : error;
+/** How many causes one classification follows before it stops looking. */
+const MAX_CAUSE_DEPTH = 32;
+
+/** The rejection with every `Result.tryPromise` wrapper removed. */
+const rejectionCause = (error: unknown): unknown => {
+  let current = error;
+  for (
+    let depth = 0;
+    depth < MAX_CAUSE_DEPTH && current instanceof UnhandledException;
+    depth += 1
+  ) {
+    current = current.cause;
+  }
+  return current;
+};
+
+const causeOf = (error: unknown): unknown =>
+  typeof error === "object" && error !== null && "cause" in error
+    ? error.cause
+    : undefined;
+
+/**
+ * A failed corpus read, classified by the errors behind it. `raised` is the
+ * rejection with the `Result.tryPromise` wrappers removed: the error a caller
+ * re-throws or reports.
+ */
+export type CorpusReadFailure =
+  /**
+   * A member the store does not serve. Also the answer when the cause chain
+   * is cyclic or longer than the classifier follows, so no depth of wrapping
+   * makes such a member read like an ordinary failure.
+   */
+  | { kind: "unserved"; raised: unknown }
+  /** A stored copy failed validation; its reporter already recorded it. */
+  | {
+      kind: "invalid";
+      raised: unknown;
+      error: StoredCorpusValidationError;
+    }
+  /** The object is unreadable and the row has no copy to serve instead. */
+  | { kind: "unavailable"; raised: CorpusPayloadUnavailableError }
+  /** Not a corpus storage outcome: a defect in the read. */
+  | { kind: "other"; raised: unknown };
+
+/**
+ * Classify a corpus read failure by the errors behind it. Follows the cause
+ * chain through each wrapper to the underlying error.
+ */
+export const classifyCorpusReadFailure = (
+  error: unknown,
+): CorpusReadFailure => {
+  const raised = rejectionCause(error);
+  const seen = new Set<unknown>();
+  let invalid: StoredCorpusValidationError | null = null;
+  let current: unknown = error;
+  for (let depth = 0; current !== undefined && current !== null; depth += 1) {
+    if (depth === MAX_CAUSE_DEPTH || seen.has(current)) {
+      return { kind: "unserved", raised };
+    }
+    seen.add(current);
+    if (CorpusMemberTombstonedError.is(current)) {
+      return { kind: "unserved", raised };
+    }
+    if (invalid === null && StoredCorpusValidationError.is(current)) {
+      invalid = current;
+    }
+    current = causeOf(current);
+  }
+  if (invalid !== null) {
+    return { kind: "invalid", raised, error: invalid };
+  }
+  return CorpusPayloadUnavailableError.is(raised)
+    ? { kind: "unavailable", raised }
+    : { kind: "other", raised };
+};
 
 /**
  * The validation failure behind a corpus read error: raised directly by a
@@ -1104,15 +1197,8 @@ const rejectionCause = (error: unknown): unknown =>
 export const storedCorpusValidationFailure = (
   error: unknown,
 ): StoredCorpusValidationError | null => {
-  const raised = rejectionCause(error);
-  if (StoredCorpusValidationError.is(raised)) {
-    return raised;
-  }
-  if (!CorpusPayloadUnavailableError.is(raised)) {
-    return null;
-  }
-  const cause = rejectionCause(raised.cause);
-  return StoredCorpusValidationError.is(cause) ? cause : null;
+  const failure = classifyCorpusReadFailure(error);
+  return failure.kind === "invalid" ? failure.error : null;
 };
 
 type RecoverableCorpusReadOptions<T> = {
@@ -1131,15 +1217,15 @@ export const readCorpusForRecovery = async <T>({
   if (Result.isOk(outcome)) {
     return Result.ok(outcome.value);
   }
-  const raised = rejectionCause(outcome.error);
-  const invalid = storedCorpusValidationFailure(raised);
-  if (invalid === null) {
+  const failure = classifyCorpusReadFailure(outcome.error);
+  const { raised } = failure;
+  if (failure.kind !== "invalid") {
     throw raised;
   }
   if (StoredCorpusValidationError.is(raised)) {
-    reportStoredCorpusValidation(invalid, documentId);
+    reportStoredCorpusValidation(failure.error, documentId);
   }
-  return Result.err(invalid);
+  return Result.err(failure.error);
 };
 
 type CorpusReadWithFallbackInput<T> = {
@@ -1156,6 +1242,13 @@ type CorpusReadWithFallbackInput<T> = {
    * object read fails, since it usually costs a query.
    */
   fallback: () => Promise<T | null> | T | null;
+  /**
+   * What a member the store does not serve reads as. By default it is an
+   * unavailable payload, which a decision read shows as a read that failed.
+   * A read that can show its result without the text (a search preview)
+   * takes `"absent"` and gets `null`. `fallback` is not called for it.
+   */
+  whenUnserved?: "unavailable" | "absent";
 };
 
 /**
@@ -1170,6 +1263,7 @@ export const readCorpusPayloadOrFallback = async <T>({
   step,
   read,
   fallback,
+  whenUnserved = "unavailable",
 }: CorpusReadWithFallbackInput<T>): Promise<T | null> => {
   const payload = await Result.tryPromise(read);
   if (Result.isOk(payload)) {
@@ -1177,24 +1271,28 @@ export const readCorpusPayloadOrFallback = async <T>({
   }
   // This function is the one reporter of a stored copy that failed
   // validation, whether or not a Postgres copy then serves the read.
-  const raised = rejectionCause(payload.error);
+  const failure = classifyCorpusReadFailure(payload.error);
+  const { raised } = failure;
   const invalid = StoredCorpusValidationError.is(raised);
   if (invalid) {
     reportStoredCorpusValidation(raised, documentId);
   }
   // An erased member is not an outage, so it has no fallback: degrading to
   // another copy of the payload is exactly what the tombstone prevents.
-  const erased = payload.error instanceof CorpusMemberTombstonedError;
-  const postgresCopy = erased ? null : await fallback();
+  const unserved = failure.kind === "unserved";
+  if (unserved && whenUnserved === "absent") {
+    return null;
+  }
+  const postgresCopy = unserved ? null : await fallback();
   if (postgresCopy === null) {
-    throw erased
-      ? payload.error
-      : new CorpusPayloadUnavailableError({
-          message: `Corpus object is unreadable and the row has no Postgres copy: ${key}`,
-          documentId,
-          key,
-          cause: payload.error,
-        });
+    throw new CorpusPayloadUnavailableError({
+      message: unserved
+        ? `Corpus member is not served: ${key}`
+        : `Corpus object is unreadable and the row has no Postgres copy: ${key}`,
+      documentId,
+      key,
+      cause: payload.error,
+    });
   }
 
   if (!invalid) {
