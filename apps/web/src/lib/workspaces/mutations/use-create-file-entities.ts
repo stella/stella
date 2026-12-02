@@ -497,9 +497,10 @@ const runUploadBatch = async ({
       description: showProgress
         ? labels.progress(0, initialTotal)
         : labels.uploadingDescription,
-      actionProps: {
-        children: labels.cancel,
+      action: {
+        label: labels.cancel,
         onClick: () => queue.cancel(),
+        resultReportedInToast: true,
       },
     });
 
@@ -561,14 +562,14 @@ const runUploadBatch = async ({
           title: labels.partial(failedCount, total),
           description:
             successCount > 0 ? labels.progress(successCount, total) : undefined,
-          actionProps: undefined,
+          action: undefined,
         });
       } else if (failedCount === 0) {
         stellaToast.update(toastId, {
           type: "success",
           title: labels.uploadedSuccessfully,
           description: undefined,
-          actionProps: undefined,
+          action: undefined,
         });
       } else if (successCount > 0) {
         showUploadFailureToast({

@@ -100,7 +100,7 @@ const startRefusalKey = (cause: unknown) => {
 };
 
 /** Replaces the waiting toast's Cancel action once the exchange settles. */
-const NO_ACTION = { actionProps: undefined } as const;
+const NO_ACTION = { action: undefined } as const;
 
 type TextWithActionProps = {
   actionLabel: string;
@@ -158,13 +158,12 @@ export const useDesktopPdfSign = ({
     });
   };
 
-  const retryAction = (request: PdfSignRequest, toastId: string) => ({
+  const retryAction = (request: PdfSignRequest) => ({
     label: t("common.retry"),
     onClick: () => {
       if (request.authority?.() === false) {
         return;
       }
-      stellaToast.close(toastId);
       detachedUserAction(sign(request), {
         context: "use-desktop-pdf-sign.retry",
         failureMessage: t("errors.actionFailed"),
@@ -304,6 +303,7 @@ export const useDesktopPdfSign = ({
             failureMessage: t("errors.actionFailed"),
           });
         },
+        resultReportedInToast: true,
       },
       description: (
         <TextWithAction
@@ -399,10 +399,7 @@ export const useDesktopPdfSign = ({
       }
       case "expired": {
         notifyExpired({
-          retry: retryAction(
-            { authority, cancelAuthority, stamp, target },
-            toastId,
-          ),
+          retry: retryAction({ authority, cancelAuthority, stamp, target }),
           stage: outcome.stage,
           toastId,
         });
