@@ -21,6 +21,18 @@ const CLOUD_HANDOFF =
   /\bgenerate(?:Text|Object):\s*async\s*\((\w+)\)\s*=>\s*await\s+generateTanStack(?:Text|Object)ForTask\(\1\)/gu;
 const ACTION_KIND_DECLARATION = /actionKind:\s*"([a-z0-9./-]+)"/gu;
 
+/**
+ * Where an owned kind's model call is made when the file that admits it does
+ * not make it itself: a shared helper its handlers call.
+ */
+const SHARED_CALL_SITES: Readonly<
+  Partial<Record<(typeof OWNED_COMPLETION_KINDS)[number], readonly string[]>>
+> = {
+  "email.ask": ["handlers/ai/email-generation.ts"],
+  "email.draft-reply": ["handlers/ai/email-generation.ts"],
+  "email.summarize": ["handlers/ai/email-generation.ts"],
+};
+
 /** Every production source file of the API, with the action kinds it names. */
 const declaringFiles = () =>
   [...new Bun.Glob("**/*.ts").scanSync({ cwd: SOURCE_ROOT })]
@@ -83,9 +95,6 @@ describe("which action kinds go through the customer completion owner", () => {
       "documents.scan-deadlines",
       "documents.suggest-name",
       "editor.autocomplete",
-      "email.ask",
-      "email.draft-reply",
-      "email.summarize",
       "entities.suggest-placements",
       "flow.background",
       "flow.start",
@@ -134,6 +143,19 @@ describe("which action kinds go through the customer completion owner", () => {
         admitted: files.some(({ kinds }) => kinds.has(kind)),
       }).toEqual({ kind, admitted: true });
     }
+  });
+
+  test("an owned kind's shared call site reaches models only through the owner", () => {
+    const offending = [...new Set(Object.values(SHARED_CALL_SITES).flat())]
+      .filter((file) => {
+        const source = readFileSync(path.join(SOURCE_ROOT, file), "utf-8");
+        return (
+          !source.includes(OWNER_IMPORT) ||
+          MODEL_HELPER_CALL.test(source.replaceAll(CLOUD_HANDOFF, ""))
+        );
+      })
+      .toSorted();
+    expect(offending).toEqual([]);
   });
 
   test("a file that goes through the owner admits only owned kinds", () => {

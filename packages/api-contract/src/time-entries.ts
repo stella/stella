@@ -348,11 +348,12 @@ export const parsePolishedTimeEntryNarrativeResponse = (input: unknown) => {
   if (!isRecord(input) || typeof input.narrative !== "string") {
     return null;
   }
+  // Every owned action's answer says where it ran.
   const ranOn = v.safeParse(aiRanOnSchema, input["ranOn"]);
-  return {
-    narrative: input.narrative,
-    ranOn: ranOn.success ? ranOn.output : null,
-  };
+  if (!ranOn.success) {
+    return null;
+  }
+  return { narrative: input.narrative, ranOn: ranOn.output };
 };
 
 export const parseTimeEntrySuggestionEvidence = (
