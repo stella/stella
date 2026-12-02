@@ -156,7 +156,7 @@ test("providers without a runtime count the entries of their one list", async ()
   const listed = (entries: string) =>
     guard.count(
       `export const AI_PROVIDERS_WITHOUT_RUNTIME = [${entries}] as const;\nexport const OTHER = ["a", "b", "c"] as const;`,
-      { file },
+      { file, role: "head" },
     );
   expect(listed('"openai_compatible", "huggingface"')).toBe(2);
   expect(listed('"huggingface"')).toBe(1);
@@ -164,9 +164,7 @@ test("providers without a runtime count the entries of their one list", async ()
   expect(
     guard.count(
       await Bun.file(path.resolve(import.meta.dir, "..", file)).text(),
-      {
-        file,
-      },
+      { file, role: "head" },
     ),
   ).toBe(2);
 });

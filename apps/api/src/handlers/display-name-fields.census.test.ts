@@ -94,6 +94,10 @@ const IDENTIFIERS = [
   "POST /v1/folio-collab-rooms/authorize body.roomName",
   "POST /v1/chat/tool-grants body.toolName",
   "POST /v1/entities/:workspaceId/desktop-edit-handoffs body.linkedAccount.name",
+  // An Azure deployment name addresses the deployment in Azure's URLs; its
+  // schema admits only Azure's own name characters.
+  "POST /v1/ai-config/validate-provider body.deployments[].name",
+  "POST /v1/organization-settings/ai-config body.providers[].deployments[].name",
 ];
 
 /** Native MCP tool inputs, for the same reasons as the routes above. */
