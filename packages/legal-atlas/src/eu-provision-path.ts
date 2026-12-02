@@ -21,7 +21,6 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { provisionDesignatorSchema } from "@stll/legal-ast/provision-reference";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
@@ -120,9 +119,13 @@ const PARAGRAPH_LABEL = new RegExp(
   `^${digits(EU_SUBDIVISION_DIGITS)}[a-z]{0,${MAX_SUBDIVISION_SUFFIX}}$`,
   "u",
 );
-/** A point's label: a number, lower-case letters or a lower-case Roman numeral. */
+/**
+ * A point's label: a number with an optional suffix, lower-case letters
+ * (a Roman numeral among them), or numbers joined by single periods as
+ * annexes print them (`1.1`, `2.3.4`), each without a leading zero.
+ */
 const POINT_LABEL = new RegExp(
-  `^(?:${digits(EU_SUBDIVISION_DIGITS)}[a-z]{0,${MAX_SUBDIVISION_SUFFIX}}|[a-z]{1,${MAX_POINT_LETTERS}})$`,
+  `^(?:${digits(EU_SUBDIVISION_DIGITS)}[a-z]{0,${MAX_SUBDIVISION_SUFFIX}}|[a-z]{1,${MAX_POINT_LETTERS}}|[1-9]\\d*(?:\\.[1-9]\\d*)+)$`,
   "u",
 );
 /**
@@ -153,12 +156,10 @@ const LABELS: Readonly<Record<EuPathRoot | EuPathLevel, RegExp>> = {
   point: POINT_LABEL,
 };
 
-// The length first, so an oversized value is refused before any other work.
-const labelSchema = v.pipe(
-  v.string(),
-  v.maxLength(MAX_EU_LABEL_LENGTH),
-  provisionDesignatorSchema,
-);
+// The length first, so an oversized value is refused before any other
+// work. Nothing in this kind folds: a label is checked exactly as given,
+// before any normalisation, and refused rather than changed.
+const labelSchema = v.pipe(v.string(), v.maxLength(MAX_EU_LABEL_LENGTH));
 
 const childSchema = v.strictObject({
   level: v.picklist(EU_PATH_LEVELS),
@@ -215,9 +216,11 @@ const labelProblem = (
   level: EuPathRoot | EuPathLevel,
   label: string,
 ): EuPathProblem | null => {
-  // Compatibility normalisation only detects: a label it would change is
-  // refused, never folded, so stored bytes are always the encoder's.
+  // Normalisation only detects, on the raw label: one that either form
+  // would change (`Ⅳ`, the Kelvin sign) is refused, never folded, so
+  // stored bytes are always the encoder's.
   if (
+    normalizeUnicode(label, "NFC") !== label ||
     normalizeUnicode(label, "NFKC") !== label ||
     !VERSION_1_LABEL.test(label) ||
     LEADING_ZERO.test(label)
@@ -292,7 +295,8 @@ const SEGMENTS: Readonly<
 };
 
 const SEPARATOR = "-";
-const NUMBER = /^\d+$/u;
+/** A number, or numbers joined by periods: a point prints `num_` for it. */
+const NUMBER = /^\d+(?:\.\d+)*$/u;
 
 const segmentOf = (level: EuPathRoot | EuPathLevel, label: string): string =>
   level === "point"
@@ -329,9 +333,16 @@ const ROOT_OF_SEGMENT: ReadonlyMap<string, EuPathRoot> = new Map([
 
 /** At most this many segments in an anchor: the root, every level and a sentence. */
 export const MAX_EU_ANCHOR_SEGMENTS = MAX_EU_PATH_DEPTH + 2;
-/** At most this many characters in an anchor: each segment's name, label and separator. */
+/**
+ * The longest anchor the printer prints: the root and every level with
+ * a three-letter segment and a label of the longest length, a sentence of
+ * the most digits, and the separators between them.
+ */
 export const MAX_EU_ANCHOR_LENGTH =
-  MAX_EU_ANCHOR_SEGMENTS * ("xxx_".length + MAX_EU_LABEL_LENGTH + 1) - 1;
+  (1 + MAX_EU_PATH_DEPTH) * ("xxx_".length + MAX_EU_LABEL_LENGTH) +
+  "sen_".length +
+  EU_SUBDIVISION_DIGITS +
+  (MAX_EU_ANCHOR_SEGMENTS - 1);
 
 /** Why an anchor names no EU selection. */
 export type EuAnchorProblem =
@@ -353,11 +364,16 @@ export const parseEuPathAnchor = (
   if (raw.length > MAX_EU_ANCHOR_LENGTH) {
     return Result.err({ reason: "schema" });
   }
-  const pieces = raw.split(SEPARATOR, MAX_EU_ANCHOR_SEGMENTS + 1);
-  if (pieces.length > MAX_EU_ANCHOR_SEGMENTS) {
-    return Result.err({ reason: "schema" });
+  // The separators are counted on the raw text, nothing split or kept,
+  // and too many refuse it before any segment is read.
+  let separators = 0;
+  for (const character of raw) {
+    separators += character === SEPARATOR ? 1 : 0;
+    if (separators >= MAX_EU_ANCHOR_SEGMENTS) {
+      return Result.err({ reason: "schema" });
+    }
   }
-  const segments = pieces.map((segment) => {
+  const segments = raw.split(SEPARATOR).map((segment) => {
     const at = segment.indexOf("_");
     return at < 1
       ? null

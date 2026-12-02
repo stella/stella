@@ -30,6 +30,7 @@ import {
   decodeProvisionSelectionWire,
   encodeEuSelectionWire,
   encodeProvisionSelectionWire,
+  MAX_STORED_SELECTION_BYTES,
 } from "./provision-path-schema";
 
 const selection = (
@@ -276,7 +277,7 @@ const anchorText = (input: EuSelectionData): string =>
     `${SEGMENT[input.root] ?? ""}_${input.label}`,
     ...input.children.map(({ level, label }) =>
       level === "point"
-        ? `${/^\d+$/u.test(label) ? "num" : "pt"}_${label}`
+        ? `${/^\d+(?:\.\d+)*$/u.test(label) ? "num" : "pt"}_${label}`
         : `${SEGMENT[level] ?? ""}_${label}`,
     ),
     ...(input.sentence === null ? [] : [`sen_${input.sentence}`]),
@@ -310,10 +311,14 @@ const SPECIFIED = {
   subdivisionSuffix: 2,
   pointLetters: 4,
   anchorSegments: 10,
-  anchorLength: 209,
+  anchorLength: 197,
+  storedBytes: 8192,
 } as const;
 
 const nine = (count: number) => "9".repeat(count);
+/** A dotted point label of `length` characters (`1.1.1.1.1.1.1.11`). */
+const dotted = (length: number) =>
+  `${"1.".repeat(Math.floor((length - 2) / 2))}${"1".repeat(length - 2 * Math.floor((length - 2) / 2))}`;
 const one = (count: number) => `1${"0".repeat(count)}`;
 const letters = (count: number) => "abcdefgh".slice(0, count);
 
@@ -437,6 +442,36 @@ const BOUNDS: readonly [
     "label",
   ],
   [
+    "a numbered point's suffix",
+    selection("article", "1", [
+      { level: "point", label: `1${letters(SPECIFIED.subdivisionSuffix)}` },
+    ]),
+    selection("article", "1", [
+      { level: "point", label: `1${letters(SPECIFIED.subdivisionSuffix + 1)}` },
+    ]),
+    "label",
+  ],
+  [
+    "a dotted point's length",
+    selection("article", "1", [
+      { level: "point", label: dotted(SPECIFIED.labelLength) },
+    ]),
+    selection("article", "1", [
+      { level: "point", label: dotted(SPECIFIED.labelLength + 1) },
+    ]),
+    "schema",
+  ],
+  [
+    "a subparagraph's digits",
+    selection("article", "1", [
+      { level: "subparagraph", label: nine(SPECIFIED.subdivisionDigits) },
+    ]),
+    selection("article", "1", [
+      { level: "subparagraph", label: one(SPECIFIED.subdivisionDigits) },
+    ]),
+    "label",
+  ],
+  [
     "a lettered point's letters",
     selection("article", "1", [
       { level: "point", label: letters(SPECIFIED.pointLetters) },
@@ -473,6 +508,24 @@ const BOUNDS: readonly [
     "a compatibility form of a Roman numeral",
     selection("annex", "IV"),
     selection("annex", "\u2163"),
+    "unsupported-label",
+  ],
+  [
+    "the Kelvin sign, folded by canonical normalisation",
+    selection("annex", "K"),
+    selection("annex", "\u212a"),
+    "unsupported-label",
+  ],
+  [
+    "the Angstrom sign, folded by canonical normalisation",
+    selection("annex", "A"),
+    selection("annex", "\u212b"),
+    "unsupported-label",
+  ],
+  [
+    "a leading zero in a dotted point",
+    selection("article", "1", [{ level: "point", label: "1.1" }]),
+    selection("article", "1", [{ level: "point", label: "1.01" }]),
     "unsupported-label",
   ],
   [
@@ -520,6 +573,7 @@ describe("every bound, at it and one past it", () => {
       pointLetters: MAX_POINT_LETTERS,
       anchorSegments: MAX_EU_ANCHOR_SEGMENTS,
       anchorLength: MAX_EU_ANCHOR_LENGTH,
+      storedBytes: MAX_STORED_SELECTION_BYTES,
     }).toEqual(SPECIFIED);
   });
 
@@ -542,38 +596,59 @@ describe("every bound, at it and one past it", () => {
     expect(reasons).toEqual([reason, reason, reason, reason, reason]);
   });
 
-  test("an anchor's length is refused before it is split, one past the bound", () => {
-    expect(
-      errorOf(parseEuPathAnchor("x".repeat(SPECIFIED.anchorLength))),
-    ).toEqual({
-      reason: "not-an-anchor",
-    });
+  // The longest anchor the printer prints: every segment at its longest.
+  const longest = selection(
+    "annex",
+    "A".repeat(SPECIFIED.labelLength),
+    [
+      { level: "part", label: "B".repeat(SPECIFIED.labelLength) },
+      { level: "title", label: "C".repeat(SPECIFIED.labelLength) },
+      { level: "chapter", label: "D".repeat(SPECIFIED.labelLength) },
+      { level: "section", label: "E".repeat(SPECIFIED.labelLength) },
+      ...Array.from({ length: SPECIFIED.nestedPoints }, () => ({
+        level: "point" as const,
+        label: dotted(SPECIFIED.labelLength),
+      })),
+    ],
+    nine(SPECIFIED.subdivisionDigits),
+  );
+
+  test("the longest anchor, at the length and segment bounds, reads back", () => {
+    const anchor = anchorOf(longest);
+    expect(anchor.length).toBe(SPECIFIED.anchorLength);
+    expect(anchor.split("-").length).toBe(SPECIFIED.anchorSegments);
+    expect(valueOf(parseEuPathAnchor(anchor))).toEqual(longest);
+  });
+
+  test("one past the anchor's length is refused before it is split", () => {
     expect(
       errorOf(parseEuPathAnchor("x".repeat(SPECIFIED.anchorLength + 1))),
     ).toEqual({ reason: "schema" });
-    // A hostile anchor far past the bound is refused the same way.
+    // Within the length, the same text is read, and is no anchor.
+    expect(
+      errorOf(parseEuPathAnchor("x".repeat(SPECIFIED.anchorLength))),
+    ).toEqual({ reason: "not-an-anchor" });
     expect(
       errorOf(parseEuPathAnchor(`art_1${"-pt_a".repeat(100_000)}`)),
     ).toEqual({ reason: "schema" });
   });
 
-  test("an anchor's segments are counted before they are read, one past the bound", () => {
+  test("one past the segment count is refused before any segment is read", () => {
+    const junk = (count: number) =>
+      Array.from({ length: count }, () => "x").join("-");
     expect(
-      errorOf(
-        parseEuPathAnchor(
-          Array.from({ length: SPECIFIED.anchorSegments }, () => "x").join("-"),
-        ),
-      ),
-    ).toEqual({ reason: "not-an-anchor" });
-    expect(
-      errorOf(
-        parseEuPathAnchor(
-          Array.from({ length: SPECIFIED.anchorSegments + 1 }, () => "x").join(
-            "-",
-          ),
-        ),
-      ),
+      errorOf(parseEuPathAnchor(junk(SPECIFIED.anchorSegments + 1))),
     ).toEqual({ reason: "schema" });
+    expect(errorOf(parseEuPathAnchor(junk(SPECIFIED.anchorSegments)))).toEqual({
+      reason: "not-an-anchor",
+    });
+  });
+
+  test("the stored form's size is refused before it is parsed, one past the bound", () => {
+    expect(decodeReason("x".repeat(SPECIFIED.storedBytes))).toBe("not-json");
+    expect(decodeReason("x".repeat(SPECIFIED.storedBytes + 1))).toBe(
+      "too-large",
+    );
   });
 
   test("a child list past the bound is refused before its children are read", () => {
@@ -583,5 +658,25 @@ describe("every bound, at it and one past it", () => {
         checkEuSelection({ ...selection("article", "1"), children: many }),
       ),
     ).toEqual({ reason: "schema" });
+  });
+});
+
+describe("dotted points", () => {
+  test("one point `1.1` and point `1` holding point `1` are two provisions", () => {
+    const dottedPoint = selection("annex", "I", [
+      { level: "point", label: "1.1" },
+    ]);
+    const nested = selection("annex", "I", [
+      { level: "point", label: "1" },
+      { level: "point", label: "1" },
+    ]);
+    expect(anchorOf(dottedPoint)).toBe("anx_I-num_1.1");
+    expect(anchorOf(nested)).toBe("anx_I-num_1-num_1");
+    expect(valueOf(encodeEuSelectionWire(dottedPoint))).not.toBe(
+      valueOf(encodeEuSelectionWire(nested)),
+    );
+    expect(valueOf(parseEuPathAnchor("anx_I-num_1.1"))).toEqual(dottedPoint);
+    // The existing parser reads neither as anything.
+    expect(parseEuProvisionAnchor("art_1-num_1.1")).toBeNull();
   });
 });
