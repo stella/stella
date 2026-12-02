@@ -1265,8 +1265,7 @@ const isFileExistenceWait = (context: ScopeContext, call: AstNode): boolean => {
 };
 
 const CI_FILE = /(?:^|\/)scripts\/ci-[^/]+\.test\.ts$/u;
-const CI_FIXTURE_FILE =
-  ".oxlint-plugins/__fixtures__/test-timing.fixture.test.ts";
+const CI_FIXTURE_FILE = ".oxlint-plugins/__fixtures__/test-timing.fixture.tsx";
 
 const DIRECT_TIMER_NAMES = ["setTimeout", "setInterval"];
 const TIMER_MODULE_NAMES = [
