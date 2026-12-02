@@ -12,6 +12,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { withDeprecatedInputAliasSchema } from "@/api/mcp/deprecated-aliases";
 import {
   DOCUMENT_UPLOAD_APP_RESOURCE_URI,
   uploadRemoteDocumentVersion,
@@ -80,7 +81,18 @@ describe("document file upload surface", () => {
       "openai/fileParams": ["file"],
     });
     expect(listedUpload?._meta).not.toHaveProperty("ui");
-    expect(listedUpload?.inputSchema).toMatchObject({
+    // The listing is the tool's own schema after the step that declares each
+    // earlier input name beside its replacement, so a call under either name
+    // is accepted; the tool itself still requires the document and the file.
+    const listedUploadInput: unknown = listedUpload?.inputSchema;
+    expect(listedUploadInput).toEqual(
+      withDeprecatedInputAliasSchema(
+        uploadDefinition.name,
+        uploadDefinition.inputSchema,
+      ),
+    );
+    expect(listedUpload?.inputSchema.required).toEqual(["file"]);
+    expect(uploadDefinition.inputSchema).toMatchObject({
       required: ["document_id", "file"],
       properties: {
         file: {
@@ -117,7 +129,15 @@ describe("document file upload surface", () => {
       ui: { resourceUri: DOCUMENT_UPLOAD_APP_RESOURCE_URI },
     });
     expect(listedPicker?._meta).not.toHaveProperty("openai/fileParams");
-    expect(listedPicker?.inputSchema).toMatchObject({
+    const listedPickerInput: unknown = listedPicker?.inputSchema;
+    expect(listedPickerInput).toEqual(
+      withDeprecatedInputAliasSchema(
+        pickerDefinition.name,
+        pickerDefinition.inputSchema,
+      ),
+    );
+    expect(listedPicker?.inputSchema.required).toEqual([]);
+    expect(pickerDefinition.inputSchema).toMatchObject({
       required: ["document_id"],
     });
     expect(listedPicker?.inputSchema.properties).not.toHaveProperty("file");
