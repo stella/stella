@@ -1,3 +1,4 @@
+import { UnhandledException } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { randomFillSync } from "node:crypto";
 import * as v from "valibot";
@@ -18,6 +19,7 @@ import {
   CorpusMemberDigestMismatchError,
   CorpusMemberTombstonedError,
   CorpusPayloadUnavailableError,
+  STORED_CORPUS_VALIDATION_CODE,
   StoredCorpusValidationError,
   TimeoutError,
 } from "@/api/lib/errors/tagged-errors";
@@ -28,6 +30,7 @@ import {
 import type { PackedCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { corpusMemberDigest } from "@/api/lib/legal-search/corpus-pack";
 import {
+  classifyCorpusReadFailure,
   CORPUS_TRANSFER_MAX_BYTES,
   corpusContentHash,
   corpusKeys,
@@ -551,6 +554,167 @@ describe("readCorpusPayloadOrFallback", () => {
 
     expect(payload).toBeNull();
   });
+
+  describe("a member the store does not serve", () => {
+    const unserved = async (): Promise<string> =>
+      await Promise.reject(
+        new CorpusMemberTombstonedError({
+          message: "Fixture member is not served",
+          location: "pack:fixture:0:1",
+        }),
+      );
+    const counted = () => {
+      const calls = { fallbacks: 0 };
+      return {
+        calls,
+        fallback: () => {
+          calls.fallbacks += 1;
+          return "fallback payload";
+        },
+      };
+    };
+
+    test("is an unavailable payload and does not call the fallback", async () => {
+      const { calls, fallback } = counted();
+      const rejection: unknown = await readCorpusPayloadOrFallback({
+        documentId: "d1",
+        key: "corpus/text.zst",
+        step: "test",
+        read: unserved,
+        fallback,
+      }).then(
+        (payload) => payload,
+        (error: unknown) => error,
+      );
+
+      expect(rejection).toBeInstanceOf(CorpusPayloadUnavailableError);
+      expect(classifyCorpusReadFailure(rejection).kind).toBe("unserved");
+      expect(calls.fallbacks).toBe(0);
+    });
+
+    test("is absent where the caller asks for absence", async () => {
+      const { calls, fallback } = counted();
+      const payload = await readCorpusPayloadOrFallback({
+        documentId: "d1",
+        key: "corpus/text.zst",
+        step: "test",
+        read: unserved,
+        fallback,
+        whenUnserved: "absent",
+      });
+
+      expect(payload).toBeNull();
+      expect(calls.fallbacks).toBe(0);
+    });
+  });
+});
+
+describe("classifyCorpusReadFailure", () => {
+  const refusal = new CorpusMemberTombstonedError({
+    message: "Fixture member is not served",
+    location: "pack:fixture:0:1",
+  });
+  const invalid = new StoredCorpusValidationError({
+    message: "Fixture payload failed validation",
+    code: STORED_CORPUS_VALIDATION_CODE,
+    paths: ["$"],
+  });
+  const unavailable = (cause: unknown) =>
+    new CorpusPayloadUnavailableError({
+      message: "Fixture object unavailable",
+      documentId: "d1",
+      key: "corpus/text.zst",
+      cause,
+    });
+  const wrapped = (cause: unknown) => new UnhandledException({ cause });
+  const wrappedTimes = (cause: unknown, layers: number): unknown =>
+    layers === 0 ? cause : wrappedTimes(wrapped(cause), layers - 1);
+
+  test.each([
+    { name: "a bare refusal", error: refusal, kind: "unserved" },
+    { name: "a wrapped refusal", error: wrapped(refusal), kind: "unserved" },
+    {
+      name: "a refusal wrapped twice",
+      error: wrappedTimes(refusal, 2),
+      kind: "unserved",
+    },
+    {
+      name: "a refusal wrapped three times",
+      error: wrappedTimes(refusal, 3),
+      kind: "unserved",
+    },
+    {
+      name: "an unavailable payload caused by a refusal",
+      error: wrapped(unavailable(wrapped(refusal))),
+      kind: "unserved",
+    },
+    {
+      name: "a refusal under two unavailable payloads and three wrappers",
+      error: wrapped(unavailable(wrapped(unavailable(wrapped(refusal))))),
+      kind: "unserved",
+    },
+    {
+      name: "a refusal behind a plain error cause",
+      error: wrapped(new Error("read failed", { cause: refusal })),
+      kind: "unserved",
+    },
+    {
+      name: "a wrapped validation failure",
+      error: wrapped(invalid),
+      kind: "invalid",
+    },
+    {
+      name: "a validation failure wrapped three times",
+      error: wrappedTimes(invalid, 3),
+      kind: "invalid",
+    },
+    {
+      name: "an unavailable payload caused by a validation failure",
+      error: unavailable(wrapped(invalid)),
+      kind: "invalid",
+    },
+    {
+      name: "an unavailable payload from an outage",
+      error: wrapped(unavailable(wrapped(new Error("bucket unreachable")))),
+      kind: "unavailable",
+    },
+    {
+      name: "an unavailable payload wrapped twice",
+      error: wrappedTimes(unavailable(new Error("bucket unreachable")), 2),
+      kind: "unavailable",
+    },
+    {
+      name: "anything else",
+      error: wrapped(new Error("defect")),
+      kind: "other",
+    },
+  ])("classifies $name", ({ error, kind }) => {
+    expect(classifyCorpusReadFailure(error).kind).toBe(kind);
+  });
+
+  test("a cause chain beyond its bound is not served", () => {
+    expect(
+      classifyCorpusReadFailure(wrappedTimes(new Error("deep"), 40)).kind,
+    ).toBe("unserved");
+  });
+
+  test("a cyclic cause chain is not served", () => {
+    const first = new Error("first");
+    const second = new Error("second", { cause: first });
+    Object.assign(first, { cause: second });
+    expect(classifyCorpusReadFailure(wrapped(second)).kind).toBe("unserved");
+  });
+
+  test("keeps the unwrapped rejection for a caller to re-throw", () => {
+    const outage = unavailable(new Error("bucket unreachable"));
+    expect(classifyCorpusReadFailure(wrappedTimes(outage, 3)).raised).toBe(
+      outage,
+    );
+    expect(classifyCorpusReadFailure(wrapped(refusal))).toEqual({
+      kind: "unserved",
+      raised: refusal,
+    });
+  });
 });
 
 describe("empty corpus payload hashes", () => {
@@ -888,6 +1052,65 @@ describe("readCorpusBytesAt", () => {
     expect(asked).toEqual([[address]]);
   });
 
+  describe("a member whose status the store cannot read", () => {
+    const failedLookup = async (): Promise<ReadonlySet<string>> =>
+      await Promise.reject(new Error("status lookup failed"));
+
+    test("is refused without asking the store for its bytes", async () => {
+      const location = packedAt(10, 5);
+      let ranges = 0;
+      const rejection: unknown = await readCorpusBytesAt({
+        location,
+        maxBytes: 1024,
+        signal: new AbortController().signal,
+        readObject: neverObject,
+        readRange: async (options) => {
+          ranges += 1;
+          return await fakeRange(options);
+        },
+        readTombstones: failedLookup,
+      }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+      expect(rejection).toBeInstanceOf(CorpusMemberTombstonedError);
+      expect(rejection).toMatchObject({
+        location: formatCorpusLocation(location),
+      });
+      expect(ranges).toBe(0);
+    });
+
+    test("reads as an unavailable payload and never calls the fallback", async () => {
+      let fallbacks = 0;
+      const rejection: unknown = await readCorpusPayloadOrFallback({
+        documentId: "d1",
+        key: formatCorpusLocation(packedAt(10, 5)),
+        step: "test",
+        read: async () =>
+          await readCorpusBytesAt({
+            location: packedAt(10, 5),
+            maxBytes: 1024,
+            signal: new AbortController().signal,
+            readObject: neverObject,
+            readRange: fakeRange,
+            readTombstones: failedLookup,
+          }),
+        fallback: () => {
+          fallbacks += 1;
+          return new Uint8Array([1]);
+        },
+      }).then(
+        (payload) => payload,
+        (error: unknown) => error,
+      );
+
+      expect(rejection).toBeInstanceOf(CorpusPayloadUnavailableError);
+      expect(classifyCorpusReadFailure(rejection).kind).toBe("unserved");
+      expect(fallbacks).toBe(0);
+    });
+  });
+
   test("a member whose bytes are not the ones its address names is refused", async () => {
     // A range read that returns the requested byte count still proves
     // nothing about which bytes came back.
@@ -930,6 +1153,26 @@ describe("readCorpusBytesAt", () => {
 
     expect([...bytes]).toEqual([1, 2, 3]);
     expect(seen).toEqual([{ key: "legal-corpus/x/text.zst", maxBytes: 77 }]);
+  });
+
+  test("an object key is read without a member status lookup", async () => {
+    // Only packed members carry a status; a standalone object is read
+    // without asking for one.
+    let lookups = 0;
+    const bytes = await readCorpusBytesAt({
+      location: { type: "object", key: "legal-corpus/x/text.zst" },
+      maxBytes: 77,
+      signal: new AbortController().signal,
+      readObject: async () => await Promise.resolve(new Uint8Array([1, 2, 3])),
+      readRange: neverRange,
+      readTombstones: async () => {
+        lookups += 1;
+        return await Promise.reject(new Error("status lookup failed"));
+      },
+    });
+
+    expect([...bytes]).toEqual([1, 2, 3]);
+    expect(lookups).toBe(0);
   });
 
   test("readCorpusText accepts a packed address as its stored key", async () => {
