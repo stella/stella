@@ -54,6 +54,7 @@ import {
   installPgliteChatRunLogRls,
   installPgliteChatSecretRls,
   installPgliteChatStoredContentEgress,
+  installPgliteChatThreadShareInviter,
   installPgliteChatTurnOrdinal,
   installPgliteChatTurnRunIdLookup,
   installPgliteCitationDoctrineRls,
@@ -443,6 +444,13 @@ export const availableSchemaRelationNames = new Set(
   installedSchemaColumns.keys(),
 );
 
+const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
+  getTableName(schema.caseLawDecisionAliases),
+  getTableName(schema.caseLawCalendarCounts),
+  getTableName(schema.caseLawCalendarDeltas),
+  getViewConfig(schema.caseLawCalendarCountsLive).name,
+]);
+
 /**
  * Role grants the harness runs after `stella`'s table privileges are set from
  * the migrations (`applyStellaTablePrivileges`). Table-level privileges of
@@ -786,11 +794,12 @@ export const ROLE_GRANT_STATEMENTS = [
   `
     GRANT USAGE ON SCHEMA public TO stella_public_law_reader
   `,
-  // Alias reader grants land only after the release declaring them optional.
+  // Alias and calendar reader grants land only after the release declaring
+  // them optional; a suite that reads them as the reader grants them itself.
   ...Object.entries(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION)
     .filter(
       ([relation, columns]) =>
-        relation !== getTableName(schema.caseLawDecisionAliases) &&
+        !READER_GRANTS_IN_A_LATER_RELEASE.has(relation) &&
         grantedPublicLawColumns(
           relation,
           columns,
@@ -995,6 +1004,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteAgentSkillRevisionTrigger(db);
   await installPgliteSyntheticMembershipTrigger(db);
   await installPgliteSharepointPolicyFence(db);
+  await installPgliteChatThreadShareInviter(db);
   await installPgliteUserFileOrganizationKeyGuard(db);
   await installPgliteConflictCheckRoutines(db);
   await installPgliteAiMemoryActiveUserGuard(db);

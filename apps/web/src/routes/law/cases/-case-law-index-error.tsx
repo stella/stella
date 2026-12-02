@@ -18,7 +18,7 @@ import {
 } from "@/features/case-law/case-law-index-search.logic";
 import { useCaseLawAskScope } from "@/features/case-law/components/case-law-search";
 import { DecisionFilterPopover } from "@/features/case-law/components/decision-filter-popover";
-import { decisionFilterFacets } from "@/features/case-law/decision-filter-facets";
+import { decisionFilterFacets } from "@/features/case-law/decision-filter-facets.logic";
 import {
   caseLawDecisionKeys,
   decisionFacetsOptions,
@@ -82,7 +82,7 @@ export const PublicCaseLawIndexError = (props: ErrorComponentProps) => {
       <DecisionFilterPopover
         activeFilterCount={activeCaseLawFilterCount(search)}
         dateRange={decisionDateRange(search)}
-        facets={facets}
+        rail={{ type: "ready", facets }}
         onDateRangeChange={(range) =>
           recoverSearch({
             ...dropCaseLawFilters(withQuery(search, query), [

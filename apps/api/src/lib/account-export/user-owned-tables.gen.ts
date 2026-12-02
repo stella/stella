@@ -30,6 +30,8 @@ export const USER_OWNED_TABLE_NAMES = [
   "chat_queue_holds",
   "chat_queued_messages",
   "chat_secrets",
+  "chat_thread_reader_states",
+  "chat_thread_shares",
   "chat_threads",
   "chat_tool_grants",
   "chat_turns",

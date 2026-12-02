@@ -445,7 +445,7 @@ export const selectActiveTaskAssignments = async (
       entityId: taskAssignees.entityId,
       organizationId: workspaces.organizationId,
       role: taskAssignees.role,
-      taskName: entities.displayName,
+      taskName: entities.name,
       workspaceId: taskAssignees.workspaceId,
       workspaceName: workspaces.name,
     })

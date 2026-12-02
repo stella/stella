@@ -3,6 +3,7 @@ import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { ENTITY_NAME_MAX_LENGTH } from "@stll/api-contract/entity-options";
 import { LEGAL_LIST_SOURCE_QUOTE_MAX_LENGTH } from "@stll/api-contract/limits";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
@@ -29,7 +30,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { ListGenerationProducer } from "@/api/lib/lists/generation/contract";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { TASK_NAME_MAX_LENGTH } from "@/api/lib/tasks/create-task-entity";
 import { isRecord } from "@/api/lib/type-guards";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -383,8 +383,10 @@ test("a candidate name longer than a task name, or an over-long quote, is refuse
   });
   const schema = submitGenerationCandidates.config.body;
 
-  expect(v.is(schema, body("x".repeat(TASK_NAME_MAX_LENGTH), "q"))).toBe(true);
-  expect(v.is(schema, body("x".repeat(TASK_NAME_MAX_LENGTH + 1), "q"))).toBe(
+  expect(v.is(schema, body("x".repeat(ENTITY_NAME_MAX_LENGTH), "q"))).toBe(
+    true,
+  );
+  expect(v.is(schema, body("x".repeat(ENTITY_NAME_MAX_LENGTH + 1), "q"))).toBe(
     false,
   );
   expect(

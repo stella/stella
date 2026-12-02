@@ -5121,9 +5121,8 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         },
         "name": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 255,
-          "description": "Task name; required when creating"
+          "description": "Task name; use an empty string when unnamed"
         },
         "status": {
           "enum": [
@@ -13072,9 +13071,8 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         },
         "name": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 255,
-          "description": "Task name; required when creating"
+          "description": "Task name; use an empty string when unnamed"
         },
         "status": {
           "enum": [

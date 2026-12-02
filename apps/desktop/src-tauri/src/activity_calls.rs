@@ -167,6 +167,13 @@ impl CallDetector {
     self.observe(&detected_apps())
   }
 
+  /// The call the last [`Self::sample`] settled on, without reading the
+  /// microphone or counting a sample: confirming a call counts samples on
+  /// the steady cadence only.
+  pub fn current(&self) -> Option<Call> {
+    self.active.clone()
+  }
+
   pub fn reset(&mut self) {
     *self = Self::default();
   }

@@ -10711,9 +10711,8 @@
         },
         "name": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 255,
-          "description": "Task name; required when creating"
+          "description": "Task name; use an empty string when unnamed"
         },
         "status": {
           "enum": ["open", "in_progress", "in_review", "done", "cancelled"],

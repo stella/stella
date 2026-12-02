@@ -13,6 +13,7 @@ import {
   UserIcon,
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
+import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import type { ColumnSortKind } from "@stll/workspace-ui/column-sort";
 
@@ -164,7 +165,14 @@ const useColumnDefFactory = (
           cell: ({ row }) => (
             <div className="flex min-w-0 items-center gap-2">
               <TruncatedText className="font-medium" dir="auto">
-                <HighlightedText text={row.original.name ?? ""} />
+                {row.original.kind === "task" ? (
+                  <TaskName
+                    name={row.original.name}
+                    renderName={(name) => <HighlightedText text={name} />}
+                  />
+                ) : (
+                  <HighlightedText text={row.original.name ?? ""} />
+                )}
               </TruncatedText>
               {row.original.kind === "document" ? (
                 <DocumentExtractionStatus

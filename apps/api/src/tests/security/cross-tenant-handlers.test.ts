@@ -12,7 +12,11 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import { CHAT_SKILL_DOCUMENT } from "@stll/api-contract";
+import {
+  CHAT_SKILL_DOCUMENT,
+  CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+} from "@stll/api-contract";
+import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
 import { desktopBillingDraftSettingsResponseSchema } from "@stll/api-contract/desktop-billing-drafts";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import {
@@ -161,6 +165,11 @@ import submitChatConnector from "@/api/handlers/chat/submit-connector";
 import submitChatSecret from "@/api/handlers/chat/submit-secret";
 import { createSuggestThreadTitle } from "@/api/handlers/chat/suggest-thread-title";
 import { RECAP_PROMPT_VERSION } from "@/api/handlers/chat/thread-recap";
+import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
+import removeChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-remove";
+import setChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-set";
+import removeChatThreadParticipant from "@/api/handlers/chat/thread-shares/remove";
+import shareChatThread from "@/api/handlers/chat/thread-shares/share";
 import { createReadBackgroundTasks } from "@/api/handlers/chat/threads/background-tasks";
 import deleteChatThread from "@/api/handlers/chat/threads/delete";
 import listChatThreads from "@/api/handlers/chat/threads/list";
@@ -3012,6 +3021,91 @@ const isolationCases: IsolationCase[] = [
     expectPositive: (result) => expect(result).toEqual({ deleted: true }),
   },
   {
+    // Thread B is the same person's, in organization B: from organization A
+    // it is not theirs to list the shares of.
+    name: "chat thread share list",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(listChatThreadShares, workspaceA, {
+        params: { threadId: chatThreadB },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(listChatThreadShares, sameUserWorkspaceB, {
+        params: { threadId: chatThreadB },
+      }),
+    expectDenied: expectRefusalCode(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE),
+    expectPositive: (result) =>
+      expect(result).toMatchObject({ matterShare: null }),
+  },
+  {
+    // Organization A cannot share thread B, not even with B's own member.
+    name: "chat thread share create",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(shareChatThread, workspaceA, {
+        params: { threadId: chatThreadB },
+        body: { userId: ids.userB1, role: "view" },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(shareChatThread, sameUserWorkspaceB, {
+        params: { threadId: chatThreadB },
+        body: { userId: ids.userB1, role: "view" },
+      }),
+    expectDenied: expectRefusalCode(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE),
+    expectPositive: (result) => expect(result).toMatchObject({ role: "view" }),
+  },
+  {
+    // Organization B reaches the thread and answers for the share itself;
+    // organization A does not reach the thread at all.
+    name: "chat thread member share remove",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(removeChatThreadParticipant, workspaceA, {
+        params: { threadId: chatThreadB, userId: ids.userAdmin },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(removeChatThreadParticipant, sameUserWorkspaceB, {
+        params: { threadId: chatThreadB, userId: ids.userAdmin },
+      }),
+    expectDenied: expectRefusalCode(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE),
+    expectPositive: expectRefusalCode(
+      404,
+      CHAT_THREAD_SHARE_REFUSAL_CODE.notParticipant,
+    ),
+  },
+  {
+    name: "chat thread matter share set",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(setChatThreadMatterShare, workspaceA, {
+        params: { threadId: chatThreadB },
+        body: { role: "view" },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(setChatThreadMatterShare, sameUserWorkspaceB, {
+        params: { threadId: chatThreadB },
+        body: { role: "view" },
+      }),
+    expectDenied: expectRefusalCode(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE),
+    // Thread B belongs to no matter: reaching that rule proves B owns it.
+    expectPositive: expectRefusalCode(
+      400,
+      CHAT_THREAD_SHARE_REFUSAL_CODE.threadHasNoMatter,
+    ),
+  },
+  {
+    name: "chat thread matter share remove",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(removeChatThreadMatterShare, workspaceA, {
+        params: { threadId: chatThreadB },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(removeChatThreadMatterShare, sameUserWorkspaceB, {
+        params: { threadId: chatThreadB },
+      }),
+    expectDenied: expectRefusalCode(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE),
+    expectPositive: expectRefusalCode(
+      404,
+      CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter,
+    ),
+  },
+  {
     // The same person's website approvals in another firm stay with that firm.
     name: "browser site grant list",
     runAAgainstB: async ({ workspaceA }) =>
@@ -5670,6 +5764,17 @@ function readerAnswerIsolationCases(): IsolationCase[] {
 function expectStatus(expectedStatus: number): (result: unknown) => void {
   return (result: unknown): void => {
     expect(getStatusCode(result)).toBe(expectedStatus);
+  };
+}
+
+/** A refusal with its status and its typed code, which tells refusals apart. */
+function expectRefusalCode(
+  expectedStatus: number,
+  code: string,
+): (result: unknown) => void {
+  return (result: unknown): void => {
+    expect(getStatusCode(result)).toBe(expectedStatus);
+    expect(recordField(recordField(result, "response"), "code")).toBe(code);
   };
 }
 

@@ -8,7 +8,7 @@ import {
 } from "./defaults.logic";
 
 test("the inbox layouts treat only their baseline agenda kind as implicit", () => {
-  const layouts = defaultEntityViews({ kanban: "Board", table: "Table" });
+  const layouts = defaultEntityViews();
   for (const { layout } of layouts) {
     expect(layout.filters.filter(isDefaultEntityViewFilter)).toEqual(
       layout.filters,

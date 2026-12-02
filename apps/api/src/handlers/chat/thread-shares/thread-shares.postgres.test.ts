@@ -1,0 +1,1170 @@
+import { panic, Result } from "better-result";
+import { describe, expect, test } from "bun:test";
+import { and, eq, inArray } from "drizzle-orm";
+
+import {
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatThreadParticipantRole,
+} from "@stll/api-contract/chat-thread-shares";
+
+import { member, organization, user } from "@/api/db/auth-schema";
+import {
+  auditLogs,
+  chatMessageRevisions,
+  chatMessages,
+  chatThreads,
+  chatThreadShares,
+  chatToolGrants,
+  chatTurns,
+  ORGANIZATION_ACCESS_STATE,
+  organizationAccessStates,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
+import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import getMessages from "@/api/handlers/chat/messages/list";
+import leaveChatThread from "@/api/handlers/chat/thread-shares/leave";
+import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
+import removeChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-remove";
+import setChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-set";
+import removeChatThreadParticipant from "@/api/handlers/chat/thread-shares/remove";
+import shareChatThread from "@/api/handlers/chat/thread-shares/share";
+import deleteThread from "@/api/handlers/chat/threads/delete";
+import getThreads from "@/api/handlers/chat/threads/list";
+import updateChatThreadPinState from "@/api/handlers/chat/threads/pin-state/update";
+import renameThread from "@/api/handlers/chat/threads/rename";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { createAuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { memberReachableMatterIds } from "@/api/lib/workspaces/authorized-workspace-ids";
+import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
+import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+// Sharing a chat thread, against the migrated schema and its row policies:
+// who can read a shared thread, when that ends, and that every write stays
+// the owner's.
+
+const databaseUrl = process.env["DATABASE_URL"];
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+const createdAt = new Date("2026-11-02T08:30:00.000Z");
+const answeredAt = new Date("2026-11-02T08:31:00.000Z");
+
+const seedFixture = async (db: GatedTestDb) => {
+  const organizationId = mintAuthProviderId<"organization">();
+  const otherOrganizationId = mintAuthProviderId<"organization">();
+  const people = {
+    /** Owns every thread here. */
+    owner: mintAuthProviderId<"user">(),
+    /** On the thread's matter; the colleague threads are shared with. */
+    colleague: mintAuthProviderId<"user">(),
+    /** In the organization; on the matter only when a test adds them. */
+    bystander: mintAuthProviderId<"user">(),
+    /** A member of another organization only. */
+    outsider: mintAuthProviderId<"user">(),
+  };
+  const names = {
+    owner: "Olga Dvořáková",
+    colleague: "Petr Kalina",
+    bystander: "Radek Šindelář",
+    outsider: "Eva Hornová",
+  } as const satisfies Record<keyof typeof people, string>;
+  const keys = ["owner", "colleague", "bystander", "outsider"] as const;
+  const matter = createSafeId<"workspace">();
+  const otherMatter = createSafeId<"workspace">();
+  // One transaction: a seed that fails part way leaves nothing behind for
+  // the cleanup that only a committed fixture reaches.
+  await db.transaction(async (tx) => {
+    await tx.insert(organization).values([
+      {
+        id: organizationId,
+        name: "Dvořáková Kalina advokáti",
+        slug: organizationId,
+        createdAt,
+      },
+      {
+        id: otherOrganizationId,
+        name: "Hornová a partneři",
+        slug: otherOrganizationId,
+        createdAt,
+      },
+    ]);
+    await tx.insert(organizationAccessStates).values(
+      [organizationId, otherOrganizationId].map((id) => ({
+        organizationId: id,
+        state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
+      })),
+    );
+    await tx.insert(user).values(
+      keys.map((key) => ({
+        id: people[key],
+        name: names[key],
+        email: `${people[key]}@kancelar-dvorakova.example`,
+      })),
+    );
+    await tx.insert(member).values([
+      ...[people.owner, people.colleague, people.bystander].map((userId) => ({
+        id: mintAuthProviderIdValue(),
+        organizationId,
+        userId,
+        role: "member",
+        createdAt,
+      })),
+      {
+        id: mintAuthProviderIdValue(),
+        organizationId: otherOrganizationId,
+        userId: people.outsider,
+        role: "member",
+        createdAt,
+      },
+    ]);
+    // Matters reached only by assignment: no client and no visibility, so
+    // organization members without an assignment do not reach them.
+    await tx.insert(workspaces).values([
+      {
+        id: matter,
+        organizationId,
+        name: "Novák v. Stavby Brno",
+        reference: `SP-${matter}`,
+      },
+      {
+        id: otherMatter,
+        organizationId,
+        name: "Kupní smlouva Holešovice",
+        reference: `KS-${otherMatter}`,
+      },
+    ]);
+    await tx.insert(workspaceMembers).values([
+      { workspaceId: matter, userId: people.owner },
+      { workspaceId: matter, userId: people.colleague },
+      { workspaceId: otherMatter, userId: people.owner },
+    ]);
+  });
+  return {
+    db,
+    organizationId,
+    otherOrganizationId,
+    people,
+    matter,
+    otherMatter,
+  };
+};
+
+type Fixture = Awaited<ReturnType<typeof seedFixture>>;
+type Person = keyof Fixture["people"];
+
+const withFixture = async (run: (fixture: Fixture) => Promise<void>) => {
+  if (!databaseUrl) {
+    panic("DATABASE_URL required for chat thread share tests");
+  }
+  await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+    const { db } = openClient();
+    const fixture = await seedFixture(db);
+    try {
+      await run(fixture);
+    } finally {
+      await db
+        .delete(chatThreads)
+        .where(eq(chatThreads.organizationId, fixture.organizationId));
+      await db
+        .delete(workspaces)
+        .where(inArray(workspaces.id, [fixture.matter, fixture.otherMatter]));
+      await deleteOrganizationsForTest(db, [
+        fixture.organizationId,
+        fixture.otherOrganizationId,
+      ]);
+      await db
+        .delete(user)
+        .where(inArray(user.id, Object.values(fixture.people)));
+    }
+  });
+};
+
+type ThreadSeed = {
+  workspaceId: SafeId<"workspace"> | null;
+  dataWorkspaceIds: SafeId<"workspace">[];
+  title: string;
+};
+
+/** A thread of the owner with a question, an answer and one earlier answer. */
+const seedThread = async (fixture: Fixture, seed: ThreadSeed) => {
+  const threadId = createSafeId<"chatThread">();
+  const questionId = createSafeId<"chatMessage">();
+  const answerId = createSafeId<"chatMessage">();
+  await fixture.db.insert(chatThreads).values({
+    id: threadId,
+    organizationId: fixture.organizationId,
+    userId: fixture.people.owner,
+    workspaceId: seed.workspaceId,
+    dataWorkspaceIds: seed.dataWorkspaceIds,
+    title: seed.title,
+  });
+  const text = (content: string) =>
+    toPersistedChatMessageContentV3({ data: [{ type: "text", content }] });
+  await fixture.db.insert(chatMessages).values([
+    {
+      id: questionId,
+      threadId,
+      workspaceId: seed.workspaceId,
+      userId: fixture.people.owner,
+      role: "user",
+      content: text("Jaká je promlčecí lhůta u vady díla?"),
+      createdAt,
+    },
+    {
+      id: answerId,
+      threadId,
+      workspaceId: seed.workspaceId,
+      userId: fixture.people.owner,
+      role: "assistant",
+      content: text("Dva roky od předání díla, § 629 občanského zákoníku."),
+      revision: 1,
+      createdAt: answeredAt,
+    },
+  ]);
+  // Row security is forced on revisions, so the owner writes their own.
+  const revised = await safeDbOf(
+    fixture,
+    "owner",
+  )(
+    async (tx) =>
+      await tx.insert(chatMessageRevisions).values({
+        id: createSafeId<"chatMessageRevision">(),
+        messageId: answerId,
+        threadId,
+        workspaceId: seed.workspaceId,
+        revision: 0,
+        content: text("Dva roky od předání díla."),
+        edit: { type: "format", format: "bold", start: 0, end: 4 },
+        createdBy: fixture.people.owner,
+      }),
+  );
+  if (Result.isError(revised)) {
+    panic("The owner could not record the earlier answer");
+  }
+  await fixture.db.insert(chatTurns).values({
+    id: createSafeId<"chatTurn">(),
+    organizationId: fixture.organizationId,
+    userId: fixture.people.owner,
+    workspaceId: seed.workspaceId,
+    threadId,
+    userMessageId: questionId,
+    timingMessageId: answerId,
+    assistantMessageId: answerId,
+    status: "completed",
+    activeDurationMs: 4000,
+    settledAt: answeredAt,
+    createdAt,
+  });
+  await fixture.db.insert(chatToolGrants).values({
+    organizationId: fixture.organizationId,
+    userId: fixture.people.owner,
+    scope: "conversation",
+    chatThreadId: threadId,
+    toolName: "web_search",
+  });
+  return { threadId, answerId, ...seed };
+};
+
+type Thread = Awaited<ReturnType<typeof seedThread>>;
+
+const matterThread = async (fixture: Fixture) =>
+  await seedThread(fixture, {
+    workspaceId: fixture.matter,
+    dataWorkspaceIds: [fixture.matter],
+    title: "Vady díla: promlčení",
+  });
+
+const safeDbOf = (fixture: Fixture, person: Person) =>
+  createMembershipSafeDb(markRlsDatabase(fixture.db), {
+    organizationId: fixture.organizationId,
+    serverValidatedWorkspaceIds: [],
+    userId: fixture.people[person],
+  });
+
+const contextOf = (
+  fixture: Fixture,
+  person: Person,
+  route: ApiRoutePath,
+  input: Record<string, unknown>,
+) => ({
+  ...input,
+  getWorkspaceAccess: async (id: SafeId<"workspace">) =>
+    (
+      await memberReachableMatterIds(fixture.db, {
+        organizationId: fixture.organizationId,
+        userId: fixture.people[person],
+        workspaceIds: [id],
+      })
+    ).has(id)
+      ? { id, status: "active" as const }
+      : null,
+  memberRole: sessionMemberRole("member"),
+  orgAIConfig: null,
+  recordAuditEvent: createAuditRecorder({
+    organizationId: fixture.organizationId,
+    userId: fixture.people[person],
+    workspaceId: null,
+    request: new Request(`https://api.stella.test${route}`),
+    server: null,
+  }),
+  request: new Request(`https://api.stella.test${route}`),
+  route,
+  safeDb: safeDbOf(fixture, person),
+  session: { activeOrganizationId: fixture.organizationId },
+  user: { id: fixture.people[person] },
+});
+
+const readThread = async (fixture: Fixture, person: Person, thread: Thread) =>
+  await getMessages.handler(
+    asTestRaw<Parameters<typeof getMessages.handler>[0]>(
+      contextOf(fixture, person, "/v1/chat/threads/:threadId/messages", {
+        params: { threadId: thread.threadId },
+        query:
+          thread.workspaceId === null
+            ? {}
+            : { workspaceId: thread.workspaceId },
+      }),
+    ),
+  );
+
+/** What the person's own row-scoped transaction sees of the thread. */
+const visibleRows = async (
+  fixture: Fixture,
+  person: Person,
+  thread: Thread,
+) => {
+  const read = await safeDbOf(
+    fixture,
+    person,
+  )(async (tx) => ({
+    threads: await tx
+      .select({ id: chatThreads.id })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, thread.threadId)),
+    messages: await tx
+      .select({ id: chatMessages.id })
+      .from(chatMessages)
+      .where(eq(chatMessages.threadId, thread.threadId)),
+    revisions: await tx
+      .select({ id: chatMessageRevisions.id })
+      .from(chatMessageRevisions)
+      .where(eq(chatMessageRevisions.threadId, thread.threadId)),
+    turns: await tx
+      .select({ id: chatTurns.id })
+      .from(chatTurns)
+      .where(eq(chatTurns.threadId, thread.threadId)),
+    toolGrants: await tx
+      .select({ id: chatToolGrants.id })
+      .from(chatToolGrants)
+      .where(eq(chatToolGrants.chatThreadId, thread.threadId)),
+  }));
+  return Result.isError(read)
+    ? panic("The visibility probe failed")
+    : read.value;
+};
+
+const share = async (
+  fixture: Fixture,
+  thread: Thread,
+  invitee: Person,
+  role: ChatThreadParticipantRole,
+  by: Person = "owner",
+) =>
+  await shareChatThread.handler(
+    asTestRaw<Parameters<typeof shareChatThread.handler>[0]>(
+      contextOf(fixture, by, "/v1/chat/threads/:threadId/shares", {
+        params: { threadId: thread.threadId },
+        body: { userId: fixture.people[invitee], role },
+      }),
+    ),
+  );
+
+const shareWithMatter = async (
+  fixture: Fixture,
+  thread: Thread,
+  role: ChatThreadParticipantRole,
+  by: Person = "owner",
+) =>
+  await setChatThreadMatterShare.handler(
+    asTestRaw<Parameters<typeof setChatThreadMatterShare.handler>[0]>(
+      contextOf(fixture, by, "/v1/chat/threads/:threadId/shares/matter", {
+        params: { threadId: thread.threadId },
+        body: { role },
+      }),
+    ),
+  );
+
+const assign = async (
+  fixture: Fixture,
+  person: Person,
+  workspaceId: SafeId<"workspace">,
+) =>
+  await fixture.db
+    .insert(workspaceMembers)
+    .values({ workspaceId, userId: fixture.people[person] });
+
+const unassign = async (
+  fixture: Fixture,
+  person: Person,
+  workspaceId: SafeId<"workspace">,
+) =>
+  await fixture.db
+    .delete(workspaceMembers)
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, workspaceId),
+        eq(workspaceMembers.userId, fixture.people[person]),
+      ),
+    );
+
+const sharesOf = async (fixture: Fixture, thread: Thread) =>
+  await fixture.db
+    .select({
+      targetKind: chatThreadShares.targetKind,
+      userId: chatThreadShares.userId,
+      role: chatThreadShares.role,
+    })
+    .from(chatThreadShares)
+    .where(eq(chatThreadShares.threadId, thread.threadId));
+
+const refusal = (status: number, code: string) => ({
+  code: status,
+  response: expect.objectContaining({ code }),
+});
+
+if (!databaseUrl || !runPostgresTests) {
+  describe.skip("chat thread shares (postgres)", () => {
+    test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {});
+  });
+} else {
+  describe("chat thread shares (postgres)", () => {
+    test("a named colleague reads the thread, its messages and revisions; an organization member on the same matter it is not shared with reads nothing", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        // The bystander can open the matter, so only the share separates them.
+        await assign(fixture, "bystander", fixture.matter);
+
+        expect(await share(fixture, thread, "colleague", "view")).toMatchObject(
+          { role: "view" },
+        );
+
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          access: { type: "participant", role: "view" },
+          messages: [
+            expect.objectContaining({ role: "user" }),
+            expect.objectContaining({ id: thread.answerId, edited: true }),
+          ],
+        });
+        const colleague = await visibleRows(fixture, "colleague", thread);
+        expect(colleague.threads).toHaveLength(1);
+        expect(colleague.messages).toHaveLength(2);
+        expect(colleague.revisions).toHaveLength(1);
+
+        expect(await readThread(fixture, "bystander", thread)).toMatchObject({
+          code: 404,
+        });
+        expect(await visibleRows(fixture, "bystander", thread)).toEqual({
+          threads: [],
+          messages: [],
+          revisions: [],
+          turns: [],
+          toolGrants: [],
+        });
+
+        expect(await readThread(fixture, "owner", thread)).toMatchObject({
+          access: { type: "owner" },
+        });
+      });
+    });
+
+    test("the owner's per-person chat state stays invisible to a participant, who follows the thread's turns", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await share(fixture, thread, "colleague", "view");
+
+        const owner = await visibleRows(fixture, "owner", thread);
+        const colleague = await visibleRows(fixture, "colleague", thread);
+        // The probe reaches rows that exist: the owner sees both kinds.
+        expect(owner.turns).toHaveLength(1);
+        expect(owner.toolGrants).toHaveLength(1);
+        expect(colleague.messages).toHaveLength(2);
+        // Which turn runs is what a reader follows the answer by.
+        expect(colleague.turns).toEqual(owner.turns);
+        expect(colleague.toolGrants).toEqual([]);
+      });
+    });
+
+    test("the thread list marks a thread shared with the reader and its role", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await share(fixture, thread, "colleague", "view");
+        const listOf = async (person: Person) => {
+          const listed = await getThreads.handler(
+            asTestRaw<Parameters<typeof getThreads.handler>[0]>(
+              contextOf(fixture, person, "/v1/chat/threads", {
+                query: { limit: 50 },
+              }),
+            ),
+          );
+          if ("code" in listed) {
+            return panic(`The thread list refused: ${String(listed.code)}`);
+          }
+          return listed.workspaces.flatMap((group) => group.threads);
+        };
+
+        expect(await listOf("colleague")).toEqual([
+          expect.objectContaining({
+            id: thread.threadId,
+            access: {
+              type: "participant",
+              role: "view",
+              owner: expect.objectContaining({
+                type: "member",
+                id: fixture.people.owner,
+              }),
+              via: "member",
+            },
+            pinState: "unpinned",
+            // The reader's own marker: they have not read its answer yet.
+            readState: "unread",
+          }),
+        ]);
+        expect(await listOf("owner")).toEqual([
+          expect.objectContaining({
+            id: thread.threadId,
+            access: { type: "owner", sharing: "shared" },
+          }),
+        ]);
+        expect(await listOf("bystander")).toEqual([]);
+      });
+    });
+
+    test("leaving the organization deletes the shares naming the person, so rejoining restores none of them", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await share(fixture, thread, "colleague", "view");
+        const membership = async () =>
+          (
+            await fixture.db
+              .select({ id: member.id })
+              .from(member)
+              .where(
+                and(
+                  eq(member.organizationId, fixture.organizationId),
+                  eq(member.userId, fixture.people.colleague),
+                ),
+              )
+          ).at(0) ?? panic("The colleague's membership was not seeded");
+        const { id: memberId } = await membership();
+
+        await fixture.db.transaction(async (tx) => {
+          await removeOrganizationMemberInTransaction(tx, {
+            organizationId: fixture.organizationId,
+            userId: fixture.people.colleague,
+            memberId,
+            actor: { type: "user", userId: fixture.people.owner },
+          });
+        });
+        expect(await sharesOf(fixture, thread)).toEqual([]);
+
+        // Rejoining, even onto the thread's matter, grants nothing by itself.
+        await fixture.db.insert(member).values({
+          id: mintAuthProviderIdValue(),
+          organizationId: fixture.organizationId,
+          userId: fixture.people.colleague,
+          role: "member",
+          createdAt,
+        });
+        await assign(fixture, "colleague", fixture.matter);
+        expect(await visibleRows(fixture, "colleague", thread)).toMatchObject({
+          threads: [],
+          messages: [],
+          revisions: [],
+        });
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          code: 404,
+        });
+        expect(
+          await listChatThreadShares.handler(
+            asTestRaw<Parameters<typeof listChatThreadShares.handler>[0]>(
+              contextOf(fixture, "owner", "/v1/chat/threads/:threadId/shares", {
+                params: { threadId: thread.threadId },
+              }),
+            ),
+          ),
+        ).toEqual({ participants: [], matterShare: null });
+      });
+    });
+
+    test("a member of another organization cannot be named", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        expect(await share(fixture, thread, "outsider", "view")).toMatchObject(
+          refusal(400, CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeNotMember),
+        );
+        expect(await sharesOf(fixture, thread)).toEqual([]);
+      });
+    });
+
+    test("a share is refused while the colleague cannot open a matter the thread draws on, and names that matter", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await seedThread(fixture, {
+          workspaceId: fixture.matter,
+          dataWorkspaceIds: [fixture.matter, fixture.otherMatter],
+          title: "Vady díla a kupní smlouva",
+        });
+        const refused = await share(fixture, thread, "colleague", "view");
+        // One matcher: Bun's toMatchObject writes the matchers it used into
+        // the received object, so a second look at it would see those.
+        expect(refused).toMatchObject({
+          code: 400,
+          response: {
+            code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess,
+            message: expect.stringContaining("Kupní smlouva Holešovice"),
+            // The same matter as data, for the client to word the refusal.
+            matters: [
+              { id: fixture.otherMatter, name: "Kupní smlouva Holešovice" },
+            ],
+          },
+        });
+        expect(await sharesOf(fixture, thread)).toEqual([]);
+
+        await assign(fixture, "colleague", fixture.otherMatter);
+        expect(await share(fixture, thread, "colleague", "view")).toMatchObject(
+          { role: "view" },
+        );
+      });
+    });
+
+    test("access ends the moment the share is removed, and while the participant cannot open a matter the thread draws on", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await seedThread(fixture, {
+          workspaceId: fixture.matter,
+          dataWorkspaceIds: [fixture.matter, fixture.otherMatter],
+          title: "Vady díla a kupní smlouva",
+        });
+        await assign(fixture, "colleague", fixture.otherMatter);
+        await share(fixture, thread, "colleague", "view");
+        expect(
+          (await visibleRows(fixture, "colleague", thread)).messages,
+        ).toHaveLength(2);
+
+        // Losing a matter whose content the thread holds hides it at once.
+        await unassign(fixture, "colleague", fixture.otherMatter);
+        expect(await visibleRows(fixture, "colleague", thread)).toMatchObject({
+          threads: [],
+          messages: [],
+          revisions: [],
+        });
+        await assign(fixture, "colleague", fixture.otherMatter);
+        expect(
+          (await visibleRows(fixture, "colleague", thread)).threads,
+        ).toHaveLength(1);
+
+        // Losing the thread's own matter hides its messages and revisions
+        // too, not only the thread row.
+        await unassign(fixture, "colleague", fixture.matter);
+        expect(await visibleRows(fixture, "colleague", thread)).toMatchObject({
+          threads: [],
+          messages: [],
+          revisions: [],
+        });
+        await assign(fixture, "colleague", fixture.matter);
+
+        expect(
+          await removeChatThreadParticipant.handler(
+            asTestRaw<
+              Parameters<typeof removeChatThreadParticipant.handler>[0]
+            >(
+              contextOf(
+                fixture,
+                "owner",
+                "/v1/chat/threads/:threadId/shares/members/:userId",
+                {
+                  params: {
+                    threadId: thread.threadId,
+                    userId: fixture.people.colleague,
+                  },
+                },
+              ),
+            ),
+          ),
+        ).toEqual({ removed: true });
+        expect(await visibleRows(fixture, "colleague", thread)).toMatchObject({
+          threads: [],
+          messages: [],
+          revisions: [],
+        });
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          code: 404,
+        });
+      });
+    });
+
+    test("a participant cannot change the thread: write routes refuse and row policies keep it unchanged", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await share(fixture, thread, "colleague", "view");
+        const params = { threadId: thread.threadId };
+        const query = { workspaceId: thread.workspaceId };
+
+        expect(
+          await renameThread.handler(
+            asTestRaw<Parameters<typeof renameThread.handler>[0]>(
+              contextOf(
+                fixture,
+                "colleague",
+                "/v1/chat/threads/:threadId/title",
+                {
+                  params,
+                  query,
+                  body: { title: "Přejmenováno" },
+                },
+              ),
+            ),
+          ),
+        ).toMatchObject({ code: 404 });
+        expect(
+          await updateChatThreadPinState.handler(
+            asTestRaw<Parameters<typeof updateChatThreadPinState.handler>[0]>(
+              contextOf(
+                fixture,
+                "colleague",
+                "/v1/chat/threads/:threadId/pin-state",
+                { params, query, body: { pinState: "pinned" } },
+              ),
+            ),
+          ),
+          // A reader's pin is their own; the owner's stays as it was.
+        ).toEqual({ pinState: "pinned" });
+        expect(
+          (
+            await fixture.db
+              .select({ pinnedAt: chatThreads.pinnedAt })
+              .from(chatThreads)
+              .where(eq(chatThreads.id, thread.threadId))
+          ).at(0),
+        ).toEqual({ pinnedAt: null });
+        expect(
+          await deleteThread.handler(
+            asTestRaw<Parameters<typeof deleteThread.handler>[0]>(
+              contextOf(fixture, "colleague", "/v1/chat/threads/:threadId", {
+                params,
+                query,
+              }),
+            ),
+          ),
+        ).toMatchObject(refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly));
+
+        const colleagueDb = safeDbOf(fixture, "colleague");
+        const updated = await colleagueDb(
+          async (tx) =>
+            await tx
+              .update(chatThreads)
+              .set({ title: "Přejmenováno" })
+              .where(eq(chatThreads.id, thread.threadId))
+              .returning({ id: chatThreads.id }),
+        );
+        expect(Result.isOk(updated) ? updated.value : "failed").toEqual([]);
+        const editedMessages = await colleagueDb(
+          async (tx) =>
+            await tx
+              .update(chatMessages)
+              .set({ revision: 7 })
+              .where(eq(chatMessages.threadId, thread.threadId))
+              .returning({ id: chatMessages.id }),
+        );
+        expect(
+          Result.isOk(editedMessages) ? editedMessages.value : "failed",
+        ).toEqual([]);
+        const deletedMessages = await colleagueDb(
+          async (tx) =>
+            await tx
+              .delete(chatMessages)
+              .where(eq(chatMessages.threadId, thread.threadId))
+              .returning({ id: chatMessages.id }),
+        );
+        expect(
+          Result.isOk(deletedMessages) ? deletedMessages.value : "failed",
+        ).toEqual([]);
+        const sent = await colleagueDb(
+          async (tx) =>
+            await tx.insert(chatMessages).values({
+              threadId: thread.threadId,
+              workspaceId: thread.workspaceId,
+              userId: fixture.people.colleague,
+              role: "user",
+              content: toPersistedChatMessageContentV3({
+                data: [{ type: "text", content: "Doplňuji dotaz." }],
+              }),
+            }),
+        );
+        expect(Result.isError(sent)).toBe(true);
+        const revised = await colleagueDb(
+          async (tx) =>
+            await tx.insert(chatMessageRevisions).values({
+              messageId: thread.answerId,
+              threadId: thread.threadId,
+              workspaceId: thread.workspaceId,
+              revision: 1,
+              content: toPersistedChatMessageContentV3({
+                data: [{ type: "text", content: "Upraveno." }],
+              }),
+              edit: { type: "format", format: "bold", start: 0, end: 4 },
+              createdBy: fixture.people.colleague,
+            }),
+        );
+        expect(Result.isError(revised)).toBe(true);
+
+        const [stored] = await fixture.db
+          .select({ title: chatThreads.title, pinnedAt: chatThreads.pinnedAt })
+          .from(chatThreads)
+          .where(eq(chatThreads.id, thread.threadId));
+        expect(stored).toEqual({
+          title: "Vady díla: promlčení",
+          pinnedAt: null,
+        });
+        // Revisions force row security on every role, so the owner counts
+        // what is stored.
+        const storedRows = await visibleRows(fixture, "owner", thread);
+        expect(storedRows.messages).toHaveLength(2);
+        expect(storedRows.revisions).toHaveLength(1);
+      });
+    });
+
+    test("the owner-only share routes refuse a participant as owner-only and a stranger as not found", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await assign(fixture, "bystander", fixture.matter);
+        await share(fixture, thread, "colleague", "view");
+        const ownerOnly = refusal(
+          403,
+          CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly,
+        );
+        const params = { threadId: thread.threadId };
+
+        expect(
+          await share(fixture, thread, "bystander", "view", "colleague"),
+        ).toMatchObject(ownerOnly);
+        expect(
+          await shareWithMatter(fixture, thread, "view", "colleague"),
+        ).toMatchObject(ownerOnly);
+        expect(
+          await listChatThreadShares.handler(
+            asTestRaw<Parameters<typeof listChatThreadShares.handler>[0]>(
+              contextOf(
+                fixture,
+                "colleague",
+                "/v1/chat/threads/:threadId/shares",
+                {
+                  params,
+                },
+              ),
+            ),
+          ),
+        ).toMatchObject(ownerOnly);
+        expect(
+          await removeChatThreadMatterShare.handler(
+            asTestRaw<
+              Parameters<typeof removeChatThreadMatterShare.handler>[0]
+            >(
+              contextOf(
+                fixture,
+                "colleague",
+                "/v1/chat/threads/:threadId/shares/matter",
+                { params },
+              ),
+            ),
+          ),
+        ).toMatchObject(ownerOnly);
+        expect(
+          await listChatThreadShares.handler(
+            asTestRaw<Parameters<typeof listChatThreadShares.handler>[0]>(
+              contextOf(
+                fixture,
+                "bystander",
+                "/v1/chat/threads/:threadId/shares",
+                {
+                  params,
+                },
+              ),
+            ),
+          ),
+        ).toMatchObject({ code: 404 });
+        expect(await sharesOf(fixture, thread)).toEqual([
+          {
+            targetKind: "member",
+            userId: fixture.people.colleague,
+            role: "view",
+          },
+        ]);
+      });
+    });
+
+    test("a matter share covers whoever can open the matter, as they gain or lose it, without rows of its own", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        expect(await shareWithMatter(fixture, thread, "view")).toMatchObject({
+          role: "view",
+        });
+
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          access: { type: "participant", role: "view" },
+        });
+        expect(
+          (await visibleRows(fixture, "bystander", thread)).threads,
+        ).toEqual([]);
+
+        await assign(fixture, "bystander", fixture.matter);
+        expect(await readThread(fixture, "bystander", thread)).toMatchObject({
+          access: { type: "participant", role: "view" },
+        });
+        expect(
+          (await visibleRows(fixture, "bystander", thread)).messages,
+        ).toHaveLength(2);
+
+        await unassign(fixture, "bystander", fixture.matter);
+        expect(await visibleRows(fixture, "bystander", thread)).toMatchObject({
+          threads: [],
+          messages: [],
+          revisions: [],
+        });
+        expect(await sharesOf(fixture, thread)).toEqual([
+          { targetKind: "matter", userId: null, role: "view" },
+        ]);
+      });
+    });
+
+    test("the data scope of every matter the thread draws on still applies to each reader of a matter share", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await seedThread(fixture, {
+          workspaceId: fixture.matter,
+          dataWorkspaceIds: [fixture.matter, fixture.otherMatter],
+          title: "Vady díla a kupní smlouva",
+        });
+        await shareWithMatter(fixture, thread, "view");
+        expect(await visibleRows(fixture, "colleague", thread)).toMatchObject({
+          threads: [],
+          messages: [],
+        });
+        await assign(fixture, "colleague", fixture.otherMatter);
+        expect(
+          (await visibleRows(fixture, "colleague", thread)).messages,
+        ).toHaveLength(2);
+      });
+    });
+
+    test("a person covered by a named share and the matter share reads the thread once with its role, and keeps it through the matter share alone", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await share(fixture, thread, "colleague", "view");
+        await shareWithMatter(fixture, thread, "view");
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          access: { type: "participant", role: "view" },
+        });
+
+        expect(
+          await removeChatThreadParticipant.handler(
+            asTestRaw<
+              Parameters<typeof removeChatThreadParticipant.handler>[0]
+            >(
+              contextOf(
+                fixture,
+                "owner",
+                "/v1/chat/threads/:threadId/shares/members/:userId",
+                {
+                  params: {
+                    threadId: thread.threadId,
+                    userId: fixture.people.colleague,
+                  },
+                },
+              ),
+            ),
+          ),
+        ).toEqual({ removed: true });
+        // The named share is gone; the matter share alone still covers them.
+        expect(await sharesOf(fixture, thread)).toEqual([
+          { targetKind: "matter", userId: null, role: "view" },
+        ]);
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          access: { type: "participant", role: "view" },
+        });
+      });
+    });
+
+    test("a reader through a share must reach every matter the owner pinned", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await share(fixture, thread, "colleague", "view");
+        await shareWithMatter(fixture, thread, "view");
+        // The owner pins a matter the colleague cannot open.
+        await fixture.db
+          .update(chatThreads)
+          .set({ contextMatterIds: [fixture.otherMatter] })
+          .where(eq(chatThreads.id, thread.threadId));
+
+        expect(await visibleRows(fixture, "colleague", thread)).toMatchObject({
+          threads: [],
+          messages: [],
+          revisions: [],
+        });
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          code: 404,
+        });
+        expect(await readThread(fixture, "owner", thread)).toMatchObject({
+          contextMatterIds: [fixture.otherMatter],
+        });
+
+        await assign(fixture, "colleague", fixture.otherMatter);
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          access: { type: "participant", role: "view" },
+          contextMatterIds: [fixture.otherMatter],
+        });
+      });
+    });
+
+    test("a new share must name someone who can open the matters the owner pinned", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await fixture.db
+          .update(chatThreads)
+          .set({ contextMatterIds: [fixture.otherMatter] })
+          .where(eq(chatThreads.id, thread.threadId));
+        expect(await share(fixture, thread, "colleague", "view")).toMatchObject(
+          refusal(400, CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess),
+        );
+        expect(await sharesOf(fixture, thread)).toEqual([]);
+      });
+    });
+
+    test("a thread outside any matter cannot be shared with one", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await seedThread(fixture, {
+          workspaceId: null,
+          dataWorkspaceIds: [],
+          title: "Obecný dotaz",
+        });
+        expect(await shareWithMatter(fixture, thread, "view")).toMatchObject(
+          refusal(400, CHAT_THREAD_SHARE_REFUSAL_CODE.threadHasNoMatter),
+        );
+        expect(await sharesOf(fixture, thread)).toEqual([]);
+      });
+    });
+
+    test("a named participant can leave; a reader covered only by the matter share cannot", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await assign(fixture, "bystander", fixture.matter);
+        await share(fixture, thread, "colleague", "view");
+        await shareWithMatter(fixture, thread, "view");
+        const leave = async (person: Person) =>
+          await leaveChatThread.handler(
+            asTestRaw<Parameters<typeof leaveChatThread.handler>[0]>(
+              contextOf(
+                fixture,
+                person,
+                "/v1/chat/threads/:threadId/shares/me",
+                {
+                  params: { threadId: thread.threadId },
+                },
+              ),
+            ),
+          );
+
+        expect(await leave("bystander")).toMatchObject(
+          refusal(409, CHAT_THREAD_SHARE_REFUSAL_CODE.matterShareCannotBeLeft),
+        );
+        expect(await leave("colleague")).toEqual({ left: true });
+        expect(await sharesOf(fixture, thread)).toEqual([
+          { targetKind: "matter", userId: null, role: "view" },
+        ]);
+      });
+    });
+
+    test("every change to a thread's shares leaves one audit entry naming the change", async () => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await share(fixture, thread, "colleague", "view");
+        await shareWithMatter(fixture, thread, "view");
+        await removeChatThreadMatterShare.handler(
+          asTestRaw<Parameters<typeof removeChatThreadMatterShare.handler>[0]>(
+            contextOf(
+              fixture,
+              "owner",
+              "/v1/chat/threads/:threadId/shares/matter",
+              { params: { threadId: thread.threadId } },
+            ),
+          ),
+        );
+        await leaveChatThread.handler(
+          asTestRaw<Parameters<typeof leaveChatThread.handler>[0]>(
+            contextOf(
+              fixture,
+              "colleague",
+              "/v1/chat/threads/:threadId/shares/me",
+              { params: { threadId: thread.threadId } },
+            ),
+          ),
+        );
+
+        const entries = await fixture.db
+          .select({
+            userId: auditLogs.userId,
+            changes: auditLogs.changes,
+            metadata: auditLogs.metadata,
+          })
+          .from(auditLogs)
+          .where(
+            and(
+              eq(auditLogs.organizationId, fixture.organizationId),
+              eq(auditLogs.resourceId, thread.threadId),
+            ),
+          )
+          .orderBy(auditLogs.createdAt);
+        expect(
+          entries.map(({ userId, changes, metadata }) => ({
+            userId,
+            role: changes?.["participantRole"],
+            event: metadata?.["shareEvent"],
+            target: metadata?.["shareTarget"],
+          })),
+        ).toEqual([
+          {
+            userId: fixture.people.owner,
+            role: { old: null, new: "view" },
+            event: "shared",
+            target: "member",
+          },
+          {
+            userId: fixture.people.owner,
+            role: { old: null, new: "view" },
+            event: "shared",
+            target: "matter",
+          },
+          {
+            userId: fixture.people.owner,
+            role: { old: "view", new: null },
+            event: "removed",
+            target: "matter",
+          },
+          {
+            userId: fixture.people.colleague,
+            role: { old: "view", new: null },
+            event: "left",
+            target: "member",
+          },
+        ]);
+      });
+    });
+  });
+}

@@ -19,6 +19,10 @@ export const QUERY_PERF_TABLE_SIZES = {
   case_law_population_counts: "small",
   case_law_population_seed_state: "small",
   case_law_population_projections: "large",
+  case_law_calendar_counts: "large",
+  case_law_calendar_deltas: "small",
+  case_law_calendar_projections: "large",
+  case_law_calendar_seed_state: "small",
   // One row per country-month or broad invalidation target currently being retired.
   case_law_sitemap_drain_progress: "small",
   // The slot=0 primary-key/check contract permits exactly one discovery cursor.

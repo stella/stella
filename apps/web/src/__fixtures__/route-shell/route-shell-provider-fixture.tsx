@@ -406,6 +406,8 @@ const installFixtureNetwork = () => {
       if (/^\/v1\/chat\/threads\/[0-9a-f-]{36}\/messages$/u.test(pathname)) {
         if (new URL(url).searchParams.get("allowMissingThread") === "true") {
           return Response.json({
+            access: { type: "owner" as const, sharing: "private" as const },
+            authorship: { type: "private" as const },
             activeSkill: null,
             activeTurnId: null,
             activeTurnSteering: "not_steerable",

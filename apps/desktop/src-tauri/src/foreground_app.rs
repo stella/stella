@@ -230,6 +230,76 @@ pub fn current(_app: &AppHandle) -> Option<ForegroundApp> {
   None
 }
 
+/// What holds the foreground, for a feature that attributes time to it.
+pub enum Front {
+  App(ForegroundApp),
+  /// A Windows shell window that takes the foreground for a moment on a
+  /// click; the app in use before it still is.
+  #[cfg_attr(
+    not(target_os = "windows"),
+    allow(dead_code, reason = "only Windows has passing shell windows")
+  )]
+  Passing,
+  Unknown,
+}
+
+/// [`current`], telling a passing shell window apart from an app.
+pub fn front(app: &AppHandle) -> Front {
+  #[cfg(target_os = "windows")]
+  if winsafe::HWND::GetForegroundWindow()
+    .and_then(|window| window.GetClassName().ok())
+    .is_some_and(|class| stella_desktop_macos::is_transient_shell_window_class(&class))
+  {
+    return Front::Passing;
+  }
+  current(app).map_or(Front::Unknown, Front::App)
+}
+
+/// Which of an app's windows is in front, as the system (not the app)
+/// tells it, so it answers while the app is busy. Comparable only within
+/// one run of the process that owns it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrontWindow {
+  /// The owning process.
+  process_id: u32,
+  /// The window server's number on macOS, the window handle on Windows.
+  window: usize,
+}
+
+#[cfg(test)]
+impl FrontWindow {
+  pub fn new(process_id: u32, window: usize) -> Self {
+    Self { process_id, window }
+  }
+}
+
+/// The window of `foreground` in front now: on macOS its frontmost normal
+/// window from the window server, on Windows the foreground window when
+/// `foreground` owns it.
+#[cfg(target_os = "macos")]
+pub fn front_window(foreground: &ForegroundApp) -> Option<FrontWindow> {
+  let window = stella_desktop_macos::frontmost_window_number(foreground.process_id)?;
+  Some(FrontWindow {
+    process_id: u32::try_from(foreground.process_id).ok()?,
+    window: usize::try_from(window).ok()?,
+  })
+}
+
+#[cfg(target_os = "windows")]
+pub fn front_window(foreground: &ForegroundApp) -> Option<FrontWindow> {
+  let window = winsafe::HWND::GetForegroundWindow()?;
+  let (_, process_id) = window.GetWindowThreadProcessId();
+  (process_id == foreground.process_id).then(|| FrontWindow {
+    process_id,
+    window: window.ptr().addr(),
+  })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn front_window(_foreground: &ForegroundApp) -> Option<FrontWindow> {
+  None
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;

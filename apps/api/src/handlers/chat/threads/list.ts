@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import type { SQL } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
@@ -12,15 +12,25 @@ import {
   type ChatThreadPinState,
   type ChatThreadReadState,
 } from "@stll/api-contract/chat";
+import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import { numberFromString } from "@stll/api-contract/http-input";
 import { classifyFailure } from "@stll/errors";
 
-import { chatThreads, workspaces as workspacesTable } from "@/api/db/schema";
+import {
+  chatThreadReaderStates,
+  chatThreads,
+  workspaces as workspacesTable,
+} from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
   chatThreadListCursorCodec,
   encodeChatThreadListCursor,
 } from "@/api/handlers/chat/thread-list-pagination";
+import {
+  chatThreadAccessColumns,
+  chatThreadAccessOf,
+  sharedWithReaderPredicate,
+} from "@/api/handlers/chat/thread-shares/access";
 import {
   CHAT_THREAD_CONTEXT_MATTER_SCAN_LIMIT,
   CHAT_THREAD_CONTEXT_PREVIEW_LIMIT,
@@ -31,6 +41,8 @@ import type { ChatThreadContext } from "@/api/handlers/chat/threads/list-context
 import { chatThreadHasMessages } from "@/api/handlers/chat/threads/list-visibility";
 import {
   LATEST_ANSWER,
+  SHARED_UNREAD_BESIDE_LATEST_ANSWER,
+  sharedReaderStateJoin,
   UNREAD_BESIDE_LATEST_ANSWER,
 } from "@/api/handlers/chat/threads/reader-state";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -67,6 +79,8 @@ type ChatThreadDecision =
   { type: "present"; badge: PublicDecisionBadge } | { type: "unavailable" };
 
 type ChatThreadListItem = {
+  /** How the reader reaches the thread: owner, or shared with them and the role. */
+  access: ChatThreadAccess;
   context: ChatThreadContext;
   decision: ChatThreadDecision | null;
   id: string;
@@ -119,8 +133,11 @@ const readThreadDecisions = async (
 const config = {
   contract: "patch",
   description:
-    "List your own chat threads, most recently active first, split into " +
-    "global threads and groups per matter. Threads with no messages, and " +
+    "List your own chat threads and the threads shared with you, most " +
+    "recently active first, split into global threads and groups per " +
+    "matter. Each thread says how you reach it (access: owner, or a share " +
+    "and its role); a thread shared with you carries your own pin and read " +
+    "state, never its owner's. Threads with no messages, and " +
     "threads belonging to a matter that is being deleted, are left out. " +
     "Each thread carries a bounded preview of its context: the matters and " +
     "files it drew on, with their total counts, and the case-law decision " +
@@ -162,6 +179,12 @@ const config = {
   }),
 } satisfies HandlerConfig;
 
+/**
+ * The reader's own states of a listed thread: the owner's are stored on the
+ * thread, a reader's of a thread shared with them in their own row of
+ * `chat_thread_reader_states`, which the shared stream reads in their place.
+ * The owner's states never reach anyone else.
+ */
 const readerStatesOf = ({
   pinnedAt,
   unread,
@@ -177,6 +200,67 @@ const readerStatesOf = ({
     ? CHAT_THREAD_READ_STATE.unread
     : CHAT_THREAD_READ_STATE.read,
 });
+
+/**
+ * Each stream's reader states: the owner's, stored on the thread, or the
+ * reader's own row, which the shared stream joins.
+ */
+const STREAM_READER_STATES = {
+  owned: {
+    pinnedAt: sql<Date | null>`${chatThreads.pinnedAt}`.mapWith(
+      chatThreads.pinnedAt,
+    ),
+    unread: UNREAD_BESIDE_LATEST_ANSWER,
+  },
+  shared: {
+    pinnedAt: sql<Date | null>`${chatThreadReaderStates.pinnedAt}`.mapWith(
+      chatThreads.pinnedAt,
+    ),
+    unread: SHARED_UNREAD_BESIDE_LATEST_ANSWER,
+  },
+} as const;
+
+/** Rows pinned, or not, by whoever's pin `pinnedAt` holds; all of them unasked. */
+const pinStateFilter = (
+  pinState: ChatThreadPinState | undefined,
+  pinnedAt: SQLWrapper,
+): SQL | undefined => {
+  switch (pinState) {
+    case undefined:
+      return undefined;
+    case CHAT_THREAD_PIN_STATE.pinned:
+      return isNotNull(pinnedAt);
+    case CHAT_THREAD_PIN_STATE.unpinned:
+      return isNull(pinnedAt);
+    default:
+      pinState satisfies never;
+      return panic(`Unhandled chat thread pin state: ${String(pinState)}`);
+  }
+};
+
+/**
+ * The caller's own threads and the threads shared with them are read as two
+ * keyset-ordered streams and merged, so each stays on its own index instead
+ * of one OR that defeats both. Pin and read state are each reader's own: the
+ * owner's on the thread, a reader's in their own row of
+ * `chat_thread_reader_states`, which the shared stream joins.
+ */
+const listStreamConditions = (
+  reader: { organizationId: SafeId<"organization">; userId: SafeId<"user"> },
+  pinState: ChatThreadPinState | undefined,
+) =>
+  ({
+    owned:
+      and(
+        eq(chatThreads.userId, reader.userId),
+        pinStateFilter(pinState, chatThreads.pinnedAt),
+      ) ?? sql`false`,
+    shared:
+      and(
+        sharedWithReaderPredicate(reader),
+        pinStateFilter(pinState, chatThreadReaderStates.pinnedAt),
+      ) ?? sql`false`,
+  }) as const;
 
 const THREAD_LIST_PROJECTION = {
   createdAt: chatThreads.createdAt,
@@ -206,6 +290,22 @@ type ListCursor = NonNullable<
   ReturnType<typeof chatThreadListCursorCodec.decode>
 >;
 type ListedRow = { id: SafeId<"chatThread">; updatedAtCursor: string };
+
+const compareText = (left: string, right: string) => {
+  if (left === right) {
+    return 0;
+  }
+  return left < right ? -1 : 1;
+};
+
+/**
+ * The list's order, `updated_at DESC, id DESC`, over rows read from separate
+ * streams. The cursor value is the fixed-width UTC microsecond text and ids
+ * are lowercase UUID text, so text order is the database's order.
+ */
+const newestListedFirst = (left: ListedRow, right: ListedRow) =>
+  compareText(right.updatedAtCursor, left.updatedAtCursor) ||
+  compareText(right.id, left.id);
 
 type ReadListPageOptions<Row extends ListedRow> = {
   cursor: ListCursor | null;
@@ -352,9 +452,12 @@ export const createGetThreads = ({
         );
       }
 
+      const reader = {
+        organizationId: session.activeOrganizationId,
+        userId: user.id,
+      };
       const conditions: SQL[] = [
         eq(chatThreads.organizationId, session.activeOrganizationId),
-        eq(chatThreads.userId, user.id),
         sql`(
         ${chatThreads.workspaceId} IS NULL
         OR ${workspacesTable.status} <> 'deleting'
@@ -372,13 +475,7 @@ export const createGetThreads = ({
       if (scope.scope === "workspace") {
         conditions.push(eq(chatThreads.workspaceId, scope.workspaceId));
       }
-      if (query.pinState !== undefined) {
-        conditions.push(
-          query.pinState === CHAT_THREAD_PIN_STATE.pinned
-            ? isNotNull(chatThreads.pinnedAt)
-            : isNull(chatThreads.pinnedAt),
-        );
-      }
+      const streamConditions = listStreamConditions(reader, query.pinState);
       const search = query.search?.trim();
       const searchPattern = search ? `%${escapeLike(search)}%` : null;
       // Membership-mode RLS filters workspace-scoped threads and verifies every
@@ -420,12 +517,16 @@ export const createGetThreads = ({
               ? undefined
               : or(ilike(chatThreads.title, searchPattern), matterMatch);
 
-          const readBatch = async (after: typeof cursor) => {
+          const readStream = async (
+            after: typeof cursor,
+            stream: keyof typeof streamConditions,
+          ) => {
             let listQuery = tx
               .select({
                 ...THREAD_LIST_PROJECTION,
+                ...chatThreadAccessColumns(reader),
+                ...STREAM_READER_STATES[stream],
                 matterMatched: matterMatch,
-                unread: UNREAD_BESIDE_LATEST_ANSWER,
               })
               .from(chatThreads)
               .leftJoin(
@@ -434,6 +535,13 @@ export const createGetThreads = ({
               )
               .leftJoinLateral(LATEST_ANSWER, sql`true`)
               .$dynamic();
+            if (stream === "shared") {
+              // One primary-key probe per listed row, on the shared stream only.
+              listQuery = listQuery.leftJoin(
+                chatThreadReaderStates,
+                sharedReaderStateJoin(user.id),
+              );
+            }
             if (contextMatterMatch !== null) {
               listQuery = listQuery.leftJoinLateral(
                 contextMatterMatch,
@@ -449,9 +557,27 @@ export const createGetThreads = ({
                     idColumn: chatThreads.id,
                   });
             return await listQuery
-              .where(and(...conditions, searchCondition, keyset))
+              .where(
+                and(
+                  ...conditions,
+                  streamConditions[stream],
+                  searchCondition,
+                  keyset,
+                ),
+              )
               .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id))
               .limit(limit + 1);
+          };
+
+          // Both streams resume after the same cursor, so the first
+          // `limit + 1` rows of their merge are exactly the next rows of the
+          // combined list.
+          const readBatch = async (after: typeof cursor) => {
+            const owned = await readStream(after, "owned");
+            const shared = await readStream(after, "shared");
+            return [...owned, ...shared]
+              .toSorted(newestListedFirst)
+              .slice(0, limit + 1);
           };
 
           // A withdrawn title is masked when listed, so its stored text cannot
@@ -504,7 +630,9 @@ export const createGetThreads = ({
             : CHAT_THREAD_ORIGIN.fork;
         const context = contexts.get(thread.id) ?? EMPTY_CHAT_THREAD_CONTEXT;
         const decision = decisionOf(thread.subjectDecisionId);
+        const access = chatThreadAccessOf(thread, user.id);
         const item = {
+          access,
           context,
           decision,
           id: thread.id,

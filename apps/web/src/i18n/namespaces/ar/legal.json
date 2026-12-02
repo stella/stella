@@ -177,6 +177,7 @@
       "remove": "إزالة عامل التصفية {filter}",
       "showInCountry": "عرض {filter} في {country}"
     },
+    "filtersUnavailable": "تعذّر تحميل عوامل التصفية.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "تحديثات الاجتهاد القضائي معطّلة",

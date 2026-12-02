@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { ComponentProps } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { panic } from "better-result";
@@ -18,7 +19,6 @@ import {
   ChevronRightIcon,
   LockKeyholeIcon,
   PauseIcon,
-  PlayIcon,
   Settings2Icon,
   ShieldAlertIcon,
 } from "@stll/ui/icons";
@@ -63,6 +63,7 @@ import {
   ActivitySentFacts,
   useStoredFact,
 } from "./ActivityDisclosure";
+import { ActivityRecordingControl } from "./ActivityRecordingControl";
 import "./activity-calendar.css";
 import { ActivityDayCalendar } from "./ActivityDayCalendar";
 import type {
@@ -365,20 +366,21 @@ const OpenSettingsButton = ({ onOpen }: { onOpen: () => void }) => {
 
 type DayHeaderProps = {
   onNavigate: (date: string) => void;
-  onToggleRecording: () => void;
+  onRecordingChange: ComponentProps<
+    typeof ActivityRecordingControl
+  >["onChange"];
   snapshot: ActivityDaySnapshot;
   navigationDisabled: boolean;
 };
 
 const DayHeader = ({
   onNavigate,
-  onToggleRecording,
+  onRecordingChange,
   snapshot,
   navigationDisabled,
 }: DayHeaderProps) => {
   const t = useTranslations("activity");
   const format = useFormatter();
-  const recording = snapshot.recordingStatus === "recording";
   return (
     <header className="flex flex-wrap items-center gap-3">
       <nav aria-label={t("dayNavigation")} className="flex items-center gap-1">
@@ -428,14 +430,10 @@ const DayHeader = ({
       </nav>
       <div className="flex items-center gap-3">
         <PersistenceBadge snapshot={snapshot} />
-        <Button onClick={onToggleRecording} variant="outline">
-          {recording ? (
-            <PauseIcon aria-hidden="true" />
-          ) : (
-            <PlayIcon aria-hidden="true" />
-          )}
-          {recording ? t("pause") : t("resume")}
-        </Button>
+        <ActivityRecordingControl
+          onChange={onRecordingChange}
+          state={snapshot}
+        />
       </div>
     </header>
   );
@@ -814,13 +812,8 @@ const ActivityApp = () => {
             onNavigate={(next) =>
               setDate(next === snapshot.today ? null : next)
             }
-            onToggleRecording={() =>
-              runCommand("activity_set_recording_status", {
-                status:
-                  snapshot.recordingStatus === "recording"
-                    ? "paused"
-                    : "recording",
-              })
+            onRecordingChange={(choice) =>
+              runCommand("activity_set_recording_status", choice)
             }
             snapshot={snapshot}
           />

@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_LOCAL_RUN_STEP_CONTENT_WINDOW } from "@stll/api-contract/chat-local-run-step-content";
@@ -10,7 +11,9 @@ import { numberFromString } from "@stll/api-contract/http-input";
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
+import { chatThreads } from "@/api/db/schema";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
+import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -22,6 +25,7 @@ import {
   readVisibleStepContent,
 } from "@/api/lib/desktop-runner/step-contents";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 const byteCount = (maximum: number) =>
   numberFromString(
@@ -34,7 +38,8 @@ const config = {
     "What one step of a run on your computer produced (a command's output, " +
     "a change's diff, a subagent's conversation, an image it viewed), as " +
     "stella stores it with the conversation. Text is answered in windows: " +
-    "read on from `nextStart`. A thread that is not yours is a 404.",
+    "read on from `nextStart`. A thread that is neither yours nor shared " +
+    "with you is a 404.",
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -57,7 +62,7 @@ type StepContentDependencies = {
   control: () => Pick<DesktopRunnerControl, "isStepRunOpen">;
 };
 
-/** One step's content for the member who owns its thread, and for no one else. */
+/** One step's content for whoever may read its thread, and for no one else. */
 export const createLocalRunStepContent = (
   dependencies?: StepContentDependencies,
 ) =>
@@ -83,15 +88,16 @@ export const createLocalRunStepContent = (
           }),
         );
       }
-      const owner = {
+      const reader = {
         userId: user.id,
         organizationId: session.activeOrganizationId,
       };
       // Read in the member's own scope: the database shows a step only with
-      // its thread, so a thread this member cannot see answers nothing.
+      // its thread, so a thread this member cannot read (neither theirs nor
+      // shared with them) answers nothing.
       const visible = yield* Result.await(
         readVisibleStepContent(safeDb, {
-          owner,
+          owner: reader,
           threadId,
           stepKey: sha256Hex(callId),
         }),
@@ -124,9 +130,35 @@ export const createLocalRunStepContent = (
       }
       const control =
         dependencies?.control() ?? getDesktopRunnerControl().control;
-      const open = yield* Result.await(
-        control.isStepRunOpen({ owner, threadId, runId }),
+      // The run is on the thread owner's computer, whoever reads the step.
+      const threadOwner = yield* Result.await(
+        safeDb(async (tx) =>
+          (
+            await tx
+              .select({ userId: chatThreads.userId })
+              .from(chatThreads)
+              .where(
+                and(
+                  eq(chatThreads.id, threadId),
+                  readableChatThreadPredicate(reader),
+                ),
+              )
+              .limit(1)
+          ).at(0),
+        ),
       );
+      const open =
+        threadOwner !== undefined &&
+        (yield* Result.await(
+          control.isStepRunOpen({
+            owner: {
+              userId: brandPersistedUserId(threadOwner.userId),
+              organizationId: session.activeOrganizationId,
+            },
+            threadId,
+            runId,
+          }),
+        ));
       const content = { type: open ? "arriving" : "not_stored" } as const;
       return Result.ok(stepContentAnswer(content, { start, limit }));
     },

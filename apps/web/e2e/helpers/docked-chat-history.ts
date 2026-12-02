@@ -5,6 +5,8 @@ const THREAD_ID = toSafeId<"chatThread">(
 );
 const fixtureTime = new Date().toISOString();
 export const dockedChatMessagePage = {
+  access: { type: "owner" as const, sharing: "private" as const },
+  authorship: { type: "private" as const },
   activeSkill: null,
   activeTurnId: null,
   activeTurnSteering: "not_steerable" as const,

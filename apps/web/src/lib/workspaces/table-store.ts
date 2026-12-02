@@ -22,6 +22,7 @@ import {
   userScopedStateStorage,
 } from "@/lib/account/user-scoped-storage";
 import type { WorkspaceEntity } from "@/lib/types";
+import { usePortraitRevealStore } from "@/lib/workspaces/portrait-reveal-store";
 import { viewsQueryWorkspaceId } from "@/lib/workspaces/queries/views.logic";
 import { registerStoredColumnSizing } from "@/lib/workspaces/stored-column-sizing.logic";
 import {
@@ -299,17 +300,20 @@ export const useTableStore = create<TableStore>()(
         });
       },
 
+      // The phone gate's choice lives in its own store, which a loading view
+      // can read; it goes with the view's other records.
       reconcileViews: (workspaceId, liveViewIds) => {
         const live = new Set(liveViewIds);
-        const next = pruneRecords(get(), workspaceId, (viewId) =>
-          live.has(viewId),
-        );
+        const keep = (viewId: string) => live.has(viewId);
+        usePortraitRevealStore.getState().forget(workspaceId, keep);
+        const next = pruneRecords(get(), workspaceId, keep);
         if (next) {
           set(next);
         }
       },
 
       dropMatter: (workspaceId) => {
+        usePortraitRevealStore.getState().forget(workspaceId, () => false);
         const next = pruneRecords(get(), workspaceId, () => false);
         if (next) {
           set(next);

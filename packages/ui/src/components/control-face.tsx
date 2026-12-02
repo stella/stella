@@ -343,6 +343,32 @@ export const LabelFace = ({
 );
 
 /**
+ * One row of a list of choices, as `Label` draws it (its `choice` variant),
+ * for a pending list whose options wait on data: the same row box, holding
+ * the faces the view draws in place of the control and its caption. It is
+ * no control: it takes no pointer and is hidden from assistive technology.
+ */
+export const ChoiceFace = ({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string | undefined;
+}) => (
+  <span
+    aria-hidden="true"
+    className={cn(
+      LABEL_VARIANT_CLASS_NAME.choice,
+      FACE_UNAVAILABLE_CLASS,
+      className,
+    )}
+    data-slot="choice-face"
+  >
+    {children}
+  </span>
+);
+
+/**
  * How a field's face lays out its parts, in `Form`'s names: `stack` puts the
  * caption over the control over its lines (the field's column), `inline` a
  * checkbox or switch beside its caption.
@@ -459,16 +485,25 @@ export type SplitButtonSize = "sm" | "md";
 export const SPLIT_BUTTON_ROOT_CLASS =
   "group/split hover:border-border focus-within:border-border has-[[data-popup-open]]:border-border inline-flex shrink-0 items-center rounded-lg border border-transparent p-0.5";
 
-/** The primary half, over the `sm` ghost button it is built on. */
+/**
+ * The primary half, over the `sm` ghost button it is built on. Grown to the
+ * 44px touch target on a coarse pointer, it keeps its content at the end, next
+ * to the chevron, so the two glyphs still read as one control.
+ */
 export const SPLIT_BUTTON_PRIMARY_CLASS = {
-  md: "active:bg-accent/80 rounded-md [&_svg]:mx-0 [&_svg]:size-3.5 [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5 h-8 ps-2 pe-0.5 sm:h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
-  sm: "active:bg-accent/80 rounded-md [&_svg]:mx-0 [&_svg]:size-3.5 [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5 h-7 ps-1.5 pe-0.5 sm:h-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+  md: "active:bg-accent/80 rounded-md [&_svg]:mx-0 [&_svg]:size-3.5 [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5 h-8 ps-2 pe-0.5 sm:h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-end",
+  sm: "active:bg-accent/80 rounded-md [&_svg]:mx-0 [&_svg]:size-3.5 [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5 h-7 ps-1.5 pe-0.5 sm:h-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-end",
 } as const satisfies Record<SplitButtonSize, string>;
 
-/** The chevron half, over the `sm` ghost button it is built on. */
+/**
+ * The chevron half, over the `sm` ghost button it is built on. On a coarse
+ * pointer it takes the full touch height but stays a slim column: the primary
+ * half already holds the 44px target, and a second 44px column beside it
+ * crowds compact bars such as the chat composer on a phone.
+ */
 export const SPLIT_BUTTON_TRIGGER_CLASS = {
-  md: "group-hover/split:bg-muted group-focus-within/split:bg-muted hover:bg-accent active:bg-accent/80 data-popup-open:bg-accent rounded-md [&_svg]:mx-0 h-8 w-4 px-0 sm:h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
-  sm: "group-hover/split:bg-muted group-focus-within/split:bg-muted hover:bg-accent active:bg-accent/80 data-popup-open:bg-accent rounded-md [&_svg]:mx-0 h-7 w-3.5 px-0 sm:h-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+  md: "group-hover/split:bg-muted group-focus-within/split:bg-muted hover:bg-accent active:bg-accent/80 data-popup-open:bg-accent rounded-md [&_svg]:mx-0 h-8 w-4 px-0 sm:h-8 pointer-coarse:min-h-11 pointer-coarse:w-6",
+  sm: "group-hover/split:bg-muted group-focus-within/split:bg-muted hover:bg-accent active:bg-accent/80 data-popup-open:bg-accent rounded-md [&_svg]:mx-0 h-7 w-3.5 px-0 sm:h-7 pointer-coarse:min-h-11 pointer-coarse:w-6",
 } as const satisfies Record<SplitButtonSize, string>;
 
 /** The chevron that opens the secondary surface. */

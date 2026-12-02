@@ -215,7 +215,8 @@ const matrix = buildKanbanBoardMatrix({
   subgroup,
   rows,
   resolveGroupValue,
-  uncategorizedLabel: "No value",
+  uncategorizedLabel: (propertyId) =>
+    propertyId === "status" ? "No status" : "No value",
 });
 
 <KanbanSubgroupBoard

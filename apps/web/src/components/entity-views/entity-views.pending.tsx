@@ -92,7 +92,7 @@ export const EntityViewTabIcon = ({ view }: { view: WorkspaceView }) =>
 
 /** A default view's name, which the app's messages give. */
 const defaultViewLabelKey = (view: WorkspaceView) => {
-  if (!view.id.startsWith("default:")) {
+  if (view.name !== "") {
     return null;
   }
   if (view.layout.type === "table") {
@@ -241,10 +241,7 @@ const cachedEntityViewsChrome = (
   if (cached === null) {
     return null;
   }
-  const views = entityViewsWithDefaults(
-    cached.views,
-    defaultEntityViews({ kanban: "", table: "" }),
-  );
+  const views = entityViewsWithDefaults(cached.views, defaultEntityViews());
   const activeView = selectEntityView(views, DEFAULT_ENTITY_VIEW_ID);
   return activeView === undefined
     ? null

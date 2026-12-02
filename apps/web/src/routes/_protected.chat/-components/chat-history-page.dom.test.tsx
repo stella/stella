@@ -71,6 +71,7 @@ const MATTER_B = {
 } satisfies WorkspaceNavigationItem;
 
 const thread = (id: string, title: string, updatedAt: string): ThreadSlice => ({
+  access: { type: "owner" as const, sharing: "private" as const },
   context: { fileCount: 0, files: [], matterCount: 0, matters: [] },
   createdAt: updatedAt,
   decision: null,

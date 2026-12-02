@@ -363,6 +363,10 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   "chat/get-suggested-prompts.ts": { kind: "owned-id", reason: OWNED_THREAD },
   "chat/get-thread-recap.ts": { kind: "owned-id", reason: OWNED_THREAD },
   "chat/get-thread-title.ts": { kind: "owned-id", reason: OWNED_THREAD },
+  "chat/thread-shares/list.ts": {
+    kind: "owned-id",
+    reason: "Addressed by the thread id and answered to its owner only.",
+  },
   "chat/messages/list.ts": { kind: "owned-id", reason: OWNED_THREAD },
   "chat/messages/get.ts": { kind: "owned-id", reason: OWNED_THREAD },
   "chat/messages/revisions/span-edit.ts": {

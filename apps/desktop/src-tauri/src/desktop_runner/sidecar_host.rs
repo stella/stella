@@ -452,7 +452,13 @@ fn completion_refusal(
     Some(HarnessReport::Ready(ready)) => {
       if ready.version != start.harness_version {
         Some(RejectReason::HarnessVersionUnavailable)
-      } else if !ready.capabilities.contains(&HarnessCapability::Completion) {
+      } else if !ready.capabilities.contains(&HarnessCapability::Completion)
+        || (!start.attachments.is_empty()
+          && !ready
+            .capabilities
+            .contains(&HarnessCapability::CompletionAttachments))
+      {
+        // A file the harness cannot read is refused, never dropped.
         Some(RejectReason::HarnessUnsupported)
       } else if !ready.models.iter().any(|model| {
         model.id == start.model
@@ -1384,6 +1390,7 @@ impl HarnessHost for SidecarHarnessHost {
       reasoning_effort: start.reasoning_effort,
       instructions: start.instructions,
       messages: start.messages,
+      attachments: start.attachments,
       output_schema: start.output_schema,
     });
     let outputs = match outputs {

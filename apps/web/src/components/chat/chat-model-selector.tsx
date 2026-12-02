@@ -10,7 +10,6 @@ import type {
 } from "@stll/api-contract/chat-run-target";
 import { modelSelectionLabel } from "@stll/chat/model-selector";
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
 import { CloudIcon, LaptopIcon } from "@stll/ui/icons";
 import { Menu, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -72,6 +71,22 @@ type TriggerView =
  * in the cloud, or a member who may not run turns on a computer, sees the
  * model chip alone.
  */
+/**
+ * A status-row chip keeps its width and its glyph's size in a narrow row (its
+ * label truncates inside it instead), and dims while it cannot be used, as a
+ * disabled button does.
+ */
+const STATUS_CHIP_TRIGGER_CLASS =
+  "shrink-0 aria-disabled:cursor-default aria-disabled:opacity-64 [&_svg]:shrink-0";
+
+/**
+ * A chip that cannot be used yet (its choice is still loading, or the chat is
+ * not ready) stays focusable and says why in its tooltip, as a disabled
+ * `Button` with a reason does; the menu refuses to open meanwhile.
+ */
+const unavailableChip = (unavailable: boolean) =>
+  unavailable ? ({ "aria-disabled": true } as const) : {};
+
 export const ChatComposerChips = ({
   disabled = false,
   models,
@@ -209,24 +224,24 @@ const ChatRunOnChip = ({
   const name = t("chat.runOn.chipLabel", { place: view.name });
 
   return (
-    <Menu onOpenChange={setOpen} open={open}>
+    <Menu
+      onOpenChange={(next) => {
+        setOpen(next && !disabled);
+      }}
+      open={open && !disabled}
+    >
+      {/* A quiet caption in the status row, as the matter picker beside
+          it. In a narrow status row (a side pane) the chip shows its icon
+          alone rather than shrinking with the row, so its width stays put
+          while its menu is open; the aria-label and tooltip still name the
+          place. */}
       <MenuTrigger
-        render={
-          <Button
-            aria-label={name}
-            // In a narrow status row (a side pane) the chip shows its icon
-            // alone rather than shrinking with the row, so its width stays
-            // put while its menu is open. The aria-label and tooltip still
-            // name the place.
-            data-composer-chip="run-on"
-            // Until the stored choice is known, nothing can be picked on it.
-            disabled={disabled}
-            disabledReason={t("common.loading")}
-            size="xs"
-            variant="muted"
-          />
-        }
-        tooltip={name}
+        appearance="caption"
+        aria-label={name}
+        className={STATUS_CHIP_TRIGGER_CLASS}
+        data-composer-chip="run-on"
+        {...unavailableChip(disabled)}
+        tooltip={disabled ? t("common.loading") : name}
       >
         {view.icon}
         <TruncatedText
@@ -289,33 +304,37 @@ export const ChatModelSelector = ({
     );
   }
 
+  const modelChipDisabled = disabled || models.state === "loading";
+  let modelChipTooltip: string = trigger.label;
+  if (models.state === "loading") {
+    modelChipTooltip = t("common.loading");
+  } else if (disabled) {
+    modelChipTooltip = t("chat.composer.waitForChat");
+  }
+
   return (
     <>
-      <Menu onOpenChange={setOpen} open={open}>
+      <Menu
+        onOpenChange={(next) => {
+          setOpen(next && !modelChipDisabled);
+        }}
+        open={open && !modelChipDisabled}
+      >
+        {/* A quiet caption in the status row, as the matter picker
+            beside it; a model the member chose keeps the accent fill. */}
         <MenuTrigger
-          render={
-            <Button
-              aria-label={trigger.label}
-              className={cn(
-                trigger.chosen
-                  ? "bg-accent text-accent-foreground hover:text-accent-foreground gap-1.5"
-                  : "text-muted-foreground hover:text-foreground gap-1.5",
-              )}
-              data-composer-chip="model"
-              // Until the stored choice is known, nothing can be picked on it.
-              disabled={disabled || models.state === "loading"}
-              disabledReason={
-                models.state === "loading"
-                  ? t("common.loading")
-                  : t("chat.composer.waitForChat")
-              }
-              onFocus={() => setDetailsRequested(true)}
-              onMouseEnter={() => setDetailsRequested(true)}
-              size="xs"
-              variant="ghost"
-            />
-          }
-          tooltip={trigger.label}
+          appearance="caption"
+          aria-label={trigger.label}
+          className={cn(
+            STATUS_CHIP_TRIGGER_CLASS,
+            trigger.chosen &&
+              "bg-accent text-accent-foreground hover:text-accent-foreground",
+          )}
+          data-composer-chip="model"
+          {...unavailableChip(modelChipDisabled)}
+          onFocus={() => setDetailsRequested(true)}
+          onMouseEnter={() => setDetailsRequested(true)}
+          tooltip={modelChipTooltip}
         >
           {trigger.icon}
           {/* A fixed cap, narrower in a narrow status row (a side pane),

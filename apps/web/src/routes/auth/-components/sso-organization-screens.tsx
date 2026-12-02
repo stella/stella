@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +20,7 @@ import {
 } from "@stll/ui/accordion";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { useMountEffect } from "@stll/ui/effects";
 import { Separator } from "@stll/ui/separator";
 
 import { SignInOptionButton } from "@/components/auth/sign-in-option-button";
@@ -188,6 +190,24 @@ const SignInAnotherWayButton = ({ redirectTo }: { redirectTo: string }) => {
 type OrganizationSignInProps = {
   source: SsoProviderSource;
   redirectTo: string;
+  /**
+   * The identity provider started this sign-in (`ssoStart`): the linked
+   * provider's sign-in starts without waiting for its button.
+   */
+  providerStart?: boolean | undefined;
+};
+
+/** Starts a provider-started sign-in once, when it mounts. */
+const StartProviderSignIn = ({ start }: { start: () => void }) => {
+  const started = useRef(false);
+  useMountEffect(() => {
+    if (started.current) {
+      return;
+    }
+    started.current = true;
+    start();
+  });
+  return null;
 };
 
 /**
@@ -198,6 +218,7 @@ type OrganizationSignInProps = {
 export const OrganizationSignIn = ({
   source,
   redirectTo,
+  providerStart = false,
 }: OrganizationSignInProps) => {
   const t = useTranslations();
   const launcher = useSsoLaunch(redirectTo);
@@ -220,6 +241,12 @@ export const OrganizationSignIn = ({
       );
     case "items": {
       const providers = view.items;
+      const started =
+        providerStart && source.by === "providerId"
+          ? providers.find(
+              (provider) => provider.providerId === source.providerId,
+            )
+          : undefined;
       const organization = organizationNameOf(providers);
       const look = sharedLook(providers);
       return (
@@ -240,6 +267,16 @@ export const OrganizationSignIn = ({
           title={organization ?? t("auth.sso.company.fallbackTitle")}
         >
           <div className="flex flex-col gap-3">
+            {started !== undefined && (
+              <StartProviderSignIn
+                start={() => {
+                  detached(
+                    launcher.launch({ provider: started, providerStart: true }),
+                    "sso-sign-in.provider-started",
+                  );
+                }}
+              />
+            )}
             <SsoProviderChoice launcher={launcher} providers={providers} />
             <p className="text-muted-foreground text-xs">
               {t(PASSWORD_NOTE[look])}

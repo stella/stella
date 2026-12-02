@@ -585,7 +585,7 @@ const toActivitySignals = ({
               type: "resource" as const,
               id: entityId,
               resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-              name: entityNames.get(entityId) ?? null,
+              name: entityNames.get(entityId) || null,
               action: row.action,
             }
           : {

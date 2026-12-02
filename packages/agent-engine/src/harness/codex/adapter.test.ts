@@ -1977,6 +1977,7 @@ describe("Codex completions", () => {
       transcript: [
         { role: "user", content: "Suggest a title for the lease thread." },
       ],
+      inputFiles: [],
       outputSchema,
     });
     if (Result.isError(started)) {

@@ -1,6 +1,13 @@
+"use client";
+
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 
+import { useComposedRefs } from "../effects/refs";
 import { FilterIcon } from "../icons";
+import {
+  fadeScrollEdges,
+  SCROLL_EDGE_FADE_CLASS,
+} from "../lib/scroll-edge-fade";
 import { cn } from "../lib/utils";
 import { ButtonFace } from "./control-face";
 import { ViewToolbarChipSelectIcon } from "./view-toolbar-chip-icon";
@@ -38,20 +45,27 @@ export const ViewChromeBar = ({
  * one line and scroll horizontally once they outgrow half the row on a phone,
  * or two thirds of it from `md` up, so the tabs beside them always keep room
  * for a whole tab and scroll, and a control past the edge is scrolled to rather
- * than clipped.
+ * than clipped. The scrollbar stays hidden, so an edge with controls past it
+ * fades out rather than cutting a control off flush with the screen's edge.
  */
 export const ViewToolbarChrome = ({
   className,
+  ref,
   ...props
-}: ComponentProps<"div">) => (
-  <div
-    className={cn(
-      "ms-auto flex max-w-1/2 min-w-0 shrink-0 [scrollbar-width:none] flex-nowrap items-center gap-1 overflow-x-auto px-2 py-1 [-ms-overflow-style:none] md:max-w-2/3 [&::-webkit-scrollbar]:hidden",
-      className,
-    )}
-    {...props}
-  />
-);
+}: ComponentProps<"div">) => {
+  const stripRef = useComposedRefs(fadeScrollEdges, ref);
+  return (
+    <div
+      className={cn(
+        "ms-auto flex max-w-1/2 min-w-0 shrink-0 [scrollbar-width:none] flex-nowrap items-center gap-1 overflow-x-auto px-2 py-1 [-ms-overflow-style:none] md:max-w-2/3 [&::-webkit-scrollbar]:hidden",
+        SCROLL_EDGE_FADE_CLASS,
+        className,
+      )}
+      ref={stripRef}
+      {...props}
+    />
+  );
+};
 
 /** The face of `ViewFilterButton` (./view-toolbar.tsx), for a loading view. */
 export const ViewFilterButtonFace = () => (

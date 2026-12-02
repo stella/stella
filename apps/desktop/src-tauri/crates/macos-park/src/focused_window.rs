@@ -48,6 +48,9 @@ const SECURE_TEXT_FIELD: &str = "AXSecureTextField";
 pub struct FocusedWindowDetails {
   pub window_title: Option<String>,
   pub document: Option<String>,
+  /// The window's `AXIdentifier`, only when the caller asked for it. Arc
+  /// names its private windows there and not in the title.
+  pub window_identifier: Option<String>,
 }
 
 pub fn accessibility_trusted() -> bool {
@@ -74,6 +77,13 @@ fn owned_type(reference: CFTypeRef) -> Option<CFType> {
 }
 
 fn attribute(element: &CFType, name: &str) -> Option<CFType> {
+  attribute_read(element, name).ok().flatten()
+}
+
+/// One attribute: `Ok(None)` when the element has no such attribute or no
+/// value for it, `Err` when the app did not answer (it is busy and the read
+/// timed out, say) or the read failed.
+fn attribute_read(element: &CFType, name: &str) -> Result<Option<CFType>, ()> {
   let name = CFString::new(name);
   let mut value = ptr::null();
   // SAFETY: The live AX element and CFString remain owned during the call;
@@ -85,20 +95,34 @@ fn attribute(element: &CFType, name: &str) -> Option<CFType> {
       &mut value,
     )
   };
-  if status != AX_SUCCESS {
-    return None;
+  match status {
+    AX_SUCCESS => Ok(owned_type(value)),
+    AX_ATTRIBUTE_UNSUPPORTED | AX_NO_VALUE => Ok(None),
+    _ => Err(()),
   }
-  owned_type(value)
 }
 
-fn focused_window(application: &CFType) -> Option<CFType> {
-  let window = attribute(application, "AXFocusedWindow")?;
+/// The window an app's keyboard focus is in, else its main window (an app
+/// can report no focused window while one of its windows is in front):
+/// `Ok(None)` when it has neither, `Err` when it did not answer.
+fn focused_window(application: &CFType) -> Result<Option<CFType>, ()> {
+  let window = match attribute_read(application, "AXFocusedWindow")? {
+    Some(window) => window,
+    None => match attribute_read(application, "AXMainWindow")? {
+      Some(window) => window,
+      None => return Ok(None),
+    },
+  };
   // SAFETY: The framework's type-ID query has no arguments or ownership effects.
   if window.type_of() != unsafe { AXUIElementGetTypeID() } {
-    return None;
+    return Err(());
   }
   // AX timeouts apply to each object, not to objects reached through it.
-  set_timeout(&window).then_some(window)
+  if set_timeout(&window) {
+    Ok(Some(window))
+  } else {
+    Err(())
+  }
 }
 
 fn set_timeout(element: &CFType) -> bool {
@@ -142,7 +166,7 @@ fn secure_text_field(element: &CFType) -> Option<bool> {
 
 fn string_attribute(element: &CFType, name: &str) -> Result<Option<String>, ()> {
   let Some(string) =
-    attribute(element, name).and_then(|value| value.downcast::<CFString>())
+    attribute_read(element, name)?.and_then(|value| value.downcast::<CFString>())
   else {
     return Ok(None);
   };
@@ -180,10 +204,27 @@ fn local_document_path(value: &str) -> Option<String> {
 }
 
 /// Reads one focused window without prompting or logging captured values.
-/// A focus change during the bounded reads discards the observation.
-pub fn focused_window_details(pid: i32) -> Option<FocusedWindowDetails> {
-  if pid <= 0 || !accessibility_trusted() {
-    return None;
+/// `None` when the app did not answer in time, a read failed or focus moved
+/// during the bounded reads: that says nothing about the window. An app
+/// that answered without a window, this process (which never reads its own
+/// windows, as on Windows) and a process this one may not read give empty
+/// details. With `read_identifier` the window's `AXIdentifier` is read too,
+/// under the same per-element timeout as the title. A window without one is
+/// read as usual; a failed or oversized read of it discards the observation.
+pub fn focused_window_details(
+  pid: i32,
+  read_identifier: bool,
+) -> Option<FocusedWindowDetails> {
+  let nothing = FocusedWindowDetails {
+    window_title: None,
+    document: None,
+    window_identifier: None,
+  };
+  if pid <= 0
+    || !accessibility_trusted()
+    || u32::try_from(pid).is_ok_and(|pid| pid == std::process::id())
+  {
+    return Some(nothing);
   }
   // SAFETY: A positive process ID is accepted by AX; its Create result is owned
   // below. A process exit yields failed attribute reads, not pointer misuse.
@@ -191,17 +232,27 @@ pub fn focused_window_details(pid: i32) -> Option<FocusedWindowDetails> {
   if !set_timeout(&application) {
     return None;
   }
-  let window = focused_window(&application)?;
+  let Some(window) = focused_window(&application).ok()? else {
+    return Some(nothing);
+  };
   let window_title = string_attribute(&window, "AXTitle").ok()?;
   let document = string_attribute(&window, "AXDocument")
     .ok()?
     .and_then(|value| local_document_path(&value));
-  if window != focused_window(&application)? {
+  // A private window may be named only here: a failed read withholds the
+  // observation instead of passing the window as an ordinary one.
+  let window_identifier = if read_identifier {
+    string_attribute(&window, "AXIdentifier").ok()?
+  } else {
+    None
+  };
+  if Some(window) != focused_window(&application).ok()? {
     return None;
   }
   Some(FocusedWindowDetails {
     window_title,
     document,
+    window_identifier,
   })
 }
 

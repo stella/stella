@@ -2682,6 +2682,53 @@ const PER_RULE_SUPPRESSION_METRICS: readonly RatchetMetric[] =
     count: countTrackedRuleSuppressions(rule),
   }));
 
+const SEARCH_SCORE_BASELINE_REL =
+  "apps/api/src/tests/query-perf/search-score.baseline.json";
+
+/**
+ * Every work and quality count of the scorecard baseline, keyed
+ * `shape#stage`. The scorecard fails a measurement above its baseline and one
+ * more than five percent below it; this keeps the baseline itself from rising
+ * unfunded, one key at a time, so a trade between shapes or stages is never
+ * netted out.
+ */
+const searchScoreBaselineCounts = (content: string): Record<string, number> => {
+  const parsed: unknown = JSON.parse(content);
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("shapes" in parsed) ||
+    typeof parsed.shapes !== "object" ||
+    parsed.shapes === null
+  ) {
+    return panic("search-score baseline must hold shapes");
+  }
+  const counts = new Map<string, number>();
+  for (const [shape, measurement] of Object.entries(parsed.shapes)) {
+    if (typeof measurement !== "object" || measurement === null) {
+      return panic(`search-score baseline shape ${shape} is not a measurement`);
+    }
+    for (const group of ["work", "quality"] as const) {
+      const stages: unknown = group in measurement ? measurement[group] : null;
+      if (typeof stages !== "object" || stages === null) {
+        return panic(`search-score baseline ${shape} lacks ${group}`);
+      }
+      for (const [stage, value] of Object.entries(stages)) {
+        if (typeof value !== "number" || !Number.isInteger(value)) {
+          return panic(
+            `search-score baseline ${shape}#${stage} is not a count`,
+          );
+        }
+        // A zero is an absent key: the gate reads a missing key as zero.
+        if (value > 0) {
+          counts.set(`${shape}#${stage}`, value);
+        }
+      }
+    }
+  }
+  return Object.fromEntries(counts);
+};
+
 // The count scripts/check-instruction-enforcement.ts holds equal to the
 // `[review]` tags in the instruction sources; this metric keeps it falling.
 const countReviewOnlyInstructionRules: FileCounter = (content) => {
@@ -3386,6 +3433,27 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
         file,
         columns: STATUS_TRANSITION_OWNERSHIP.enforcement.columns,
       }).length) satisfies FileCounter,
+  },
+  {
+    scope: "repo",
+    id: "search-score-baseline",
+    description:
+      "the case-law search scorecard's committed baseline, one count per shape and stage (apps/api/src/tests/query-perf/search-score.baseline.json); a count may fall freely, and a rise is a declared trade-off: an allowance naming the `shape#stage` key, its exact delta and the reason",
+    perFile: true,
+    count: (context) => {
+      const file = SEARCH_SCORE_BASELINE_REL;
+      if (
+        !existsSync(path.join(context.root, file)) ||
+        (context.trackedFiles !== undefined && !context.trackedFiles.has(file))
+      ) {
+        return { count: 0, files: {} };
+      }
+      const files = searchScoreBaselineCounts(readSource(context, file));
+      return {
+        count: Object.values(files).reduce((total, value) => total + value, 0),
+        files,
+      };
+    },
   },
   {
     scope: "repo",

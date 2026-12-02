@@ -10,8 +10,12 @@ import type {
 } from "@stll/api-contract/case-law-reviews";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { BidiText } from "@stll/ui/bidi-text";
+import { Button } from "@stll/ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
+import { ReviewStatusDot } from "@stll/ui/review-severity-dot";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import {
   APPEAL_REVIEWS_COUNTRY,
@@ -56,7 +60,7 @@ const STATUS_TONE = {
 >;
 
 /** Whether a decision is reviewed by, or itself reviews, another decision. */
-export const hasAppealReviews = (reviews: DecisionReviews): boolean =>
+const hasAppealReviews = (reviews: DecisionReviews): boolean =>
   reviews.reviewedBy.length > 0 || reviews.reviews.length > 0;
 
 type DecisionAppealReviewsProps = {
@@ -230,5 +234,55 @@ export const DecisionAppealReviews = ({
         </p>
       )}
     </section>
+  );
+};
+
+/**
+ * The review section folded into the page's top row: one quiet chip naming
+ * the review status (or the section, when the decision has no status of its
+ * own) that opens the section in a popover. The reader keeps its height on
+ * every screen; on a phone a band above the text cost a third of it.
+ */
+export const DecisionAppealReviewsHeaderButton = ({
+  reviews,
+  country,
+}: DecisionAppealReviewsProps) => {
+  const t = useTranslations();
+  if (country !== APPEAL_REVIEWS_COUNTRY || !hasAppealReviews(reviews)) {
+    return null;
+  }
+  const title = t("caseLaw.viewer.appealReviews.title");
+  const status =
+    reviews.status === "none_found"
+      ? null
+      : {
+          label: t(STATUS_LABEL[reviews.status]),
+          tone: STATUS_TONE[reviews.status],
+        };
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            aria-label={status === null ? title : `${title}: ${status.label}`}
+            // Narrow on a phone, where the top row also holds the
+            // breadcrumb and the shell's own controls.
+            className="max-w-28 sm:max-w-40"
+            size="xs"
+            variant="ghost"
+          />
+        }
+      >
+        {status !== null && <ReviewStatusDot tone={status.tone} />}
+        <TruncatedText>{status?.label ?? title}</TruncatedText>
+      </PopoverTrigger>
+      <PopoverPopup
+        align="end"
+        aria-label={title}
+        className="w-[min(24rem,calc(100vw-2rem))]"
+      >
+        <DecisionAppealReviews country={country} reviews={reviews} />
+      </PopoverPopup>
+    </Popover>
   );
 };

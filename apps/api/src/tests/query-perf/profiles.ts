@@ -6,10 +6,12 @@ export type QueryPerfTenantProfileId = (typeof QUERY_PERF_PROFILES)[number];
 /** Independent clone names isolate the corpus and redaction measurement suites. */
 export type QueryPerfProfileId =
   | QueryPerfTenantProfileId
+  | "calendar"
   | "corpus"
   | "redaction"
   | "request"
-  | "search_score";
+  | "search_score"
+  | "search_timing";
 
 /**
  * A fixture database's name: the profile, then a digest of the migrated

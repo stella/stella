@@ -287,9 +287,7 @@
     "snoozeTomorrow": "حتى الغد",
     "snoozedUntil": "مؤجل حتى {date}",
     "suggestion": {
-      "assign": "إسناد",
-      "createDeadline": "إنشاء موعد نهائي",
-      "createTask": "إنشاء مهمة"
+      "assign": "إسناد"
     },
     "verdict": {
       "safe": "آمن"
@@ -428,6 +426,7 @@
     "linkedEntities": "العناصر المرتبطة",
     "myTasksTitle": "مهامي",
     "myWorkTitle": "عملي",
+    "newDeadline": "موعد نهائي جديد",
     "newTask": "مهمة جديدة",
     "noActivity": "لا يوجد نشاط بعد",
     "noAssignees": "لا يوجد متعاونون",
@@ -438,6 +437,7 @@
     "notFound": "لم يُعثر على المهمة",
     "openWorkflowRun": "فتح تشغيل سير العمل",
     "overdue": "متأخرة",
+    "overdueDueDate": "<status>فات الموعد</status> · {date}",
     "owner": "يتولى المهمة",
     "priority": "الأولوية",
     "priorityValues": {
@@ -903,7 +903,6 @@
       "removeMemberConfirm": "هل تريد إزالة هذا العضو من الملف القانوني؟",
       "selectMemberToAdd": "اختر عضوًا لإضافته."
     },
-    "newDocument": "مستند جديد",
     "newFolder": "مجلد جديد",
     "noDocuments": "لا توجد مستندات بعد",
     "noGrouping": "بلا تجميع",
@@ -1311,7 +1310,8 @@
         "locked": "مقفلة",
         "unlock": "إلغاء قفل الخلية"
       },
-      "portraitDescription": "تحتاج الجداول إلى مساحة أوسع على الهاتف. أدر جهازك أفقيًا للمتابعة.",
+      "portraitDescription": "أدر جهازك أفقيًا لعرض الجدول كاملًا، أو اعرضه هنا على أي حال.",
+      "portraitReveal": "اعرض على أي حال",
       "portraitTitle": "أدر الجهاز إلى الوضع الأفقي",
       "tightContent": "مضغوط",
       "wrapContent": "التفاف المحتوى"

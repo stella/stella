@@ -443,6 +443,7 @@
     "scripts/scan-dependency-malware.test.ts": ["**"],
     "scripts/schema-import-changes.test.ts": ["**"],
     "scripts/schema-introspection.test.ts": ["**"],
+    "scripts/search-score-ratchet.test.ts": ["**"],
     "scripts/seed-test-determinism-baselines.test.ts": ["**"],
     "scripts/selfhost-contract.test.ts": ["**"],
     "scripts/sha256-migration-ledger.test.ts": ["**"],
