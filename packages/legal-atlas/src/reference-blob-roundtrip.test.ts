@@ -5,6 +5,7 @@ import fc from "fast-check";
 import * as v from "valibot";
 
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
+import { provisionReferenceSchema } from "@stll/legal-ast/provision-reference";
 import { READER_TEXT_FIELDS } from "@stll/legal-ast/reader-text-fields";
 import { assertProperty } from "@stll/property-testing";
 
@@ -133,18 +134,19 @@ const assemble = (model: Model) => {
   };
   const identities: ReferenceIdentity[] = [];
   const identityRefs = new Map<string, number>();
-  const instrument = (name: string): number => {
-    const found = identityRefs.get(name);
+  const instrument = (name: string, namespace = "CZE"): number => {
+    const key = JSON.stringify([namespace, name]);
+    const found = identityRefs.get(key);
     if (found !== undefined) {
       return found;
     }
     const ref = identities.length;
     identities.push({
       type: "instrument",
-      namespace: string("CZE"),
+      namespace: string(namespace),
       identifier: string(name),
     });
-    identityRefs.set(name, ref);
+    identityRefs.set(key, ref);
     return ref;
   };
   const pieces: ReferenceCoordinatePiece[] = [];
@@ -380,6 +382,42 @@ const assemble = (model: Model) => {
       placement: "unavailable",
     });
 
+    // EU selectors transform through their owner; quoted characters do not.
+    const rawEuReference = {
+      unit: "article",
+      section: spec.section,
+      sectionSuffix: null,
+      subsection: spec.subsection,
+      letter: "e\u0301",
+      point: null,
+      sentence: spec.sentence,
+      openEnded: spec.openEnded,
+    } satisfies Extract<ReferenceTarget["path"], { type: "eu" }>["reference"];
+    const eu = append(`čl. ${spec.section} písm. e\u0301 nařízení 2016/679`);
+    const euIdentity = instrument("32016R0679", "celex");
+    eu.occurrence.targets.push({
+      kind: "provision",
+      identity: { type: "determined", ref: euIdentity },
+      path: { type: "eu", version: 1, reference: rawEuReference },
+      binding: { type: "number", spanRefs: [eu.evidence("2016/679")] },
+      appliedVersion: { type: "not_stated" },
+      placement: noPlacement(),
+    });
+    eu.meaning.targets.push({
+      kind: "provision",
+      identity: "determined",
+      names: ["32016R0679"],
+      selectedName: "32016R0679",
+      printedName: null,
+      selection: v.parse(provisionReferenceSchema, rawEuReference),
+      binding: "number",
+      bindingQuotes: ["2016/679"],
+      antecedent: null,
+      versionQuotes: [],
+      version: "not_stated",
+      placement: "unavailable",
+    });
+
     if (spec.extra === "decision") {
       const docket = `${model.salt} As ${pieceIndex + 1}/2026`;
       const current = append(`Rozsudek ${docket}`);
@@ -508,7 +546,7 @@ const assemble = (model: Model) => {
   const input: ReferenceBlobInput = {
     identity: {
       decisionId: `decision-${model.salt}`,
-      sourceId: "cz-nss",
+      sourceId: "source-e\u0301",
       country: "CZE",
       language: "cs",
       context: coordinates.context,
@@ -718,6 +756,17 @@ const semanticOccurrences = (
   const string = (ref: number) => at(blob.strings, ref);
   const identity = (ref: number) => string(at(blob.identities, ref).identifier);
   const span = (ref: number) => at(blob.spans, ref);
+  const semanticSelection = (
+    path: ReferenceTarget["path"],
+  ): ProvisionSelectionData | null => {
+    if (path.type === "national") {
+      return valueOf(decodeProvisionSelectionWire(string(path.wire)));
+    }
+    if (path.type === "eu") {
+      return path.reference;
+    }
+    return null;
+  };
   return blob.occurrences.map((occurrence) => {
     const mention = span(at(occurrence.mention, 0));
     return {
@@ -797,10 +846,7 @@ const semanticOccurrences = (
           names,
           selectedName,
           printedName,
-          selection:
-            target.path.type === "national"
-              ? valueOf(decodeProvisionSelectionWire(string(target.path.wire)))
-              : null,
+          selection: semanticSelection(target.path),
           binding: target.binding.type,
           bindingQuotes: bindingRefs.map((ref) => string(span(ref)[3])),
           antecedent,
@@ -879,6 +925,25 @@ test("generated reference graphs preserve semantic content through anchored roun
           0,
         ),
       ).toBe(expectedTargets);
+      const sourceEu = graph.input.occurrences.flatMap((occurrence) =>
+        occurrence.targets.flatMap((target) =>
+          target.path.type === "eu" ? [target.path.reference] : [],
+        ),
+      );
+      const storedEu = known.occurrences.flatMap((occurrence) =>
+        occurrence.targets.flatMap((target) =>
+          target.path.type === "eu" ? [target.path.reference] : [],
+        ),
+      );
+      expect(sourceEu.length).toBeGreaterThan(0);
+      expect(
+        sourceEu.every((reference) => reference.letter === "e\u0301"),
+      ).toBe(true);
+      expect(storedEu.map((reference) => reference.letter)).toEqual(
+        sourceEu.map(() => "é"),
+      );
+      expect(known.strings).toContain("e\u0301");
+      expect(known.identity.sourceId).toBe("source-e\u0301");
       expect(semanticOccurrences(known)).toEqual(graph.expected);
       expect(known.identity).toEqual(graph.input.identity);
       expect(known.coverage).toEqual(graph.input.coverage);

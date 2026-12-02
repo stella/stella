@@ -1,15 +1,22 @@
-import { panic } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
+import {
+  DECISION_TEXT_FIELD_KEYS,
+  TEXT_ABSENCE_REASONS,
+} from "@stll/api-contract/case-law-text-field";
+import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import {
   buildFulltextParagraphBlocks,
   readerAnchorPiecesOf,
   visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
+import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { READER_TEXT_FIELDS } from "@stll/legal-ast/reader-text-fields";
 import type { ReaderTextField } from "@stll/legal-ast/reader-text-fields";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
+import { REFERENCE_BLOB_LIMITS } from "@stll/legal-atlas/reference-blob";
 
 import {
   decisionTopMatter,
@@ -17,6 +24,350 @@ import {
   supplementBlockAnchorId,
 } from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
+
+export class ReferenceCoordinateError extends TaggedError(
+  "ReferenceCoordinateError",
+)<{
+  message: string;
+  cause?: unknown;
+  reason:
+    | "invalid_fields"
+    | "no_anchored_pieces"
+    | "duplicate_piece"
+    | "projection_failed"
+    | "oversized";
+}> {
+  static {
+    declareFingerprintFields(this, ["reason"]);
+  }
+}
+const refused = (reason: ReferenceCoordinateError["reason"], cause?: unknown) =>
+  new ReferenceCoordinateError({
+    message: `Reference coordinates unavailable: ${reason}`,
+    reason,
+    cause,
+  });
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const dataRecord = (value: unknown): value is Record<string, unknown> => {
+  if (!record(value)) {
+    return false;
+  }
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
+const own = (value: Record<string, unknown>, key: string): unknown => {
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  return descriptor && "value" in descriptor ? descriptor.value : undefined;
+};
+const readerShape = (value: unknown): value is ReaderTextDecision => {
+  if (
+    !record(value) ||
+    !record(value["textFields"]) ||
+    !DECISION_PRIMARY_REFERENCE_TYPES.some(
+      (type) => type === value["caseNumberType"],
+    ) ||
+    (value["fulltext"] !== null && typeof value["fulltext"] !== "string")
+  ) {
+    return false;
+  }
+  for (const key of DECISION_TEXT_FIELD_KEYS) {
+    const field = value["textFields"][key];
+    if (!record(field)) {
+      return false;
+    }
+    if (field["type"] === "present") {
+      if (typeof field["text"] !== "string") {
+        return false;
+      }
+    } else if (
+      field["type"] !== "absent" ||
+      !TEXT_ABSENCE_REASONS.some((reason) => reason === field["reason"])
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
+
+// A conservative lexical admission budget, not another AST/JSON parser. Counting
+// all outside-string commas and array openings bounds aggregate array entries
+// before the existing AST owner allocates serialized arrays. The owner retains
+// malformed-input fallback semantics; admission does not parse JSON.
+const serializedAst = (
+  source: string,
+): Result<string, ReferenceCoordinateError> => {
+  if (source.length > REFERENCE_BLOB_LIMITS.coordinateUnits) {
+    return Result.err(refused("oversized"));
+  }
+  let entries = 0;
+  let depth = 0;
+  for (let at = 0; at < source.length; at += 1) {
+    const character = source.charAt(at);
+    if (character === '"') {
+      at += 1;
+      while (at < source.length && source.charAt(at) !== '"') {
+        at += source.charAt(at) === "\\" ? 2 : 1;
+      }
+    } else if (character === "[" || character === ",") {
+      entries += 1;
+      if (entries > REFERENCE_BLOB_LIMITS.pieces) {
+        return Result.err(refused("oversized"));
+      }
+      if (character === "[") {
+        depth += 1;
+      }
+    } else if (character === "{") {
+      depth += 1;
+    } else if (character === "]" || character === "}") {
+      depth -= 1;
+    }
+    if (depth > REFERENCE_BLOB_LIMITS.depth) {
+      return Result.err(refused("oversized"));
+    }
+  }
+  return Result.ok(source);
+};
+
+const boundedReaderValues = (
+  reader: ReaderTextDecision,
+): ReferenceCoordinateError | undefined => {
+  let nodes = 0;
+  let units = 0;
+  const ancestors = new Set<object>();
+  const walk = (
+    value: unknown,
+    depth: number,
+  ): ReferenceCoordinateError | undefined => {
+    nodes += 1;
+    if (
+      nodes > REFERENCE_BLOB_LIMITS.nodes ||
+      depth > REFERENCE_BLOB_LIMITS.depth ||
+      units > REFERENCE_BLOB_LIMITS.coordinateUnits
+    ) {
+      return refused("oversized");
+    }
+    if (typeof value === "string") {
+      units += value.length;
+      return units > REFERENCE_BLOB_LIMITS.coordinateUnits
+        ? refused("oversized")
+        : undefined;
+    }
+    if (
+      value === null ||
+      value === undefined ||
+      typeof value === "boolean" ||
+      typeof value === "number"
+    ) {
+      return undefined;
+    }
+    if (typeof value !== "object" || ancestors.has(value)) {
+      return refused("invalid_fields");
+    }
+    ancestors.add(value);
+    if (Array.isArray(value)) {
+      if (value.length > REFERENCE_BLOB_LIMITS.nodes) {
+        return refused("oversized");
+      }
+      for (let at = 0; at < value.length; at += 1) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(at));
+        if (!descriptor || !("value" in descriptor)) {
+          return refused("invalid_fields");
+        }
+        const failed = walk(descriptor.value, depth + 1);
+        if (failed) {
+          return failed;
+        }
+      }
+    } else {
+      if (!dataRecord(value)) {
+        return refused("invalid_fields");
+      }
+      const keys = Object.getOwnPropertyNames(value);
+      nodes += keys.length;
+      if (nodes > REFERENCE_BLOB_LIMITS.nodes) {
+        return refused("oversized");
+      }
+      for (const key of keys) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key);
+        if (!descriptor || !("value" in descriptor) || !descriptor.enumerable) {
+          return refused("invalid_fields");
+        }
+        units += key.length;
+        const failed = walk(descriptor.value, depth + 1);
+        if (failed) {
+          return failed;
+        }
+      }
+    }
+    ancestors.delete(value);
+    return undefined;
+  };
+  for (const value of [
+    reader.documentAst,
+    reader.textFields,
+    reader.fulltext,
+  ]) {
+    const failed = walk(value, 0);
+    if (failed) {
+      return failed;
+    }
+  }
+  return undefined;
+};
+
+const boundedReaderPieces = (
+  reader: ReaderTextDecision,
+): ReferenceCoordinateError | undefined => {
+  const paragraphCount = (text: string): number => {
+    let count = 1;
+    const boundaries = /\n{2,}/gu;
+    while (boundaries.exec(text) !== null) {
+      count += 1;
+      if (count > REFERENCE_BLOB_LIMITS.pieces) {
+        break;
+      }
+    }
+    return count;
+  };
+  if (
+    reader.fulltext !== null &&
+    reader.fulltext.length > REFERENCE_BLOB_LIMITS.coordinateUnits
+  ) {
+    return refused("oversized");
+  }
+  // Empty text never enters the production owner's fallback builder.
+  const fallbackCount = reader.fulltext ? paragraphCount(reader.fulltext) : 0;
+  if (fallbackCount > REFERENCE_BLOB_LIMITS.pieces) {
+    return refused("oversized");
+  }
+  let potentialPieces = fallbackCount;
+  if (record(reader.documentAst)) {
+    const blocks = own(reader.documentAst, "blocks");
+    if (Array.isArray(blocks)) {
+      if (blocks.length > REFERENCE_BLOB_LIMITS.pieces) {
+        return refused("oversized");
+      }
+      for (const block of blocks) {
+        if (!record(block)) {
+          continue;
+        }
+        const rows = own(block, "rows");
+        if (own(block, "type") === "table" && Array.isArray(rows)) {
+          if (rows.length > REFERENCE_BLOB_LIMITS.pieces) {
+            return refused("oversized");
+          }
+          for (const row of rows) {
+            if (Array.isArray(row)) {
+              potentialPieces += row.length;
+            }
+            if (potentialPieces > REFERENCE_BLOB_LIMITS.pieces) {
+              return refused("oversized");
+            }
+          }
+        } else if (own(block, "type") !== "image") {
+          potentialPieces += 1;
+        }
+        if (potentialPieces > REFERENCE_BLOB_LIMITS.pieces) {
+          return refused("oversized");
+        }
+      }
+    }
+  }
+  for (const key of DECISION_TEXT_FIELD_KEYS) {
+    const value = reader.textFields[key];
+    if (value.type !== "present" || value.text.length === 0) {
+      continue;
+    }
+    let count = 1;
+    // Every explicit break contains a newline; every inferred break ends at
+    // an uppercase character. Count both as a conservative allocation bound.
+    const boundaries = /[\n\p{Lu}]/gu;
+    while (boundaries.exec(value.text) !== null) {
+      count += 1;
+      if (count > REFERENCE_BLOB_LIMITS.pieces) {
+        break;
+      }
+    }
+    potentialPieces += count;
+    if (potentialPieces > REFERENCE_BLOB_LIMITS.pieces) {
+      return refused("oversized");
+    }
+  }
+  return undefined;
+};
+
+/** Shared admission for direct projection and the adapter BEFORE normalization. */
+export const admitReferenceReaderInput = (
+  input: unknown,
+): Result<ReaderTextDecision, ReferenceCoordinateError> => {
+  const attempt = Result.try({
+    try: (): Result<ReaderTextDecision, ReferenceCoordinateError> => {
+      if (!dataRecord(input)) {
+        return Result.err(refused("invalid_fields"));
+      }
+      for (const key of [
+        "caseNumberType",
+        "documentAst",
+        "fulltext",
+        "textFields",
+      ]) {
+        const descriptor = Object.getOwnPropertyDescriptor(input, key);
+        if (descriptor && !("value" in descriptor)) {
+          return Result.err(refused("invalid_fields"));
+        }
+      }
+      const rawFields = own(input, "textFields");
+      if (!record(rawFields)) {
+        return Result.err(refused("invalid_fields"));
+      }
+      const field = (key: string) => {
+        const value = own(rawFields, key);
+        if (!record(value)) {
+          return value;
+        }
+        const type = own(value, "type");
+        if (type === "present") {
+          return { type, text: own(value, "text") };
+        }
+        return { type, reason: own(value, "reason") };
+      };
+      let documentAst = own(input, "documentAst");
+      if (typeof documentAst === "string") {
+        const admitted = serializedAst(documentAst);
+        if (admitted.isErr()) {
+          return Result.err(admitted.error);
+        }
+        documentAst = admitted.value;
+      }
+      const reader = {
+        caseNumberType: own(input, "caseNumberType"),
+        documentAst,
+        fulltext: own(input, "fulltext"),
+        textFields: {
+          abstract: field("abstract"),
+          headnote: field("headnote"),
+          legalSentence: field("legalSentence"),
+          summary: field("summary"),
+        },
+      };
+      if (!readerShape(reader)) {
+        return Result.err(refused("invalid_fields"));
+      }
+      const valueFailure = boundedReaderValues(reader);
+      if (valueFailure) {
+        return Result.err(valueFailure);
+      }
+      const pieceFailure = boundedReaderPieces(reader);
+      if (pieceFailure) {
+        return Result.err(pieceFailure);
+      }
+      return Result.ok(reader);
+    },
+    catch: (cause) => refused("projection_failed", cause),
+  });
+  return attempt.isErr() ? Result.err(attempt.error) : attempt.value;
+};
 
 export type ReferenceReaderPiece = ReaderTextPiece & {
   field: ReaderTextField;
@@ -50,48 +401,68 @@ const isSupplementField = (
  * renderer and text-piece consumers retain their own unchanged entry points.
  * This piece-local input cannot carry whole-decision definitions or carry-over:
  * producers MUST NOT use it as whole-decision extraction. A joined body with a
- * reversible offset map belongs to a later change.
+ * reversible offset map belongs to the NEXT PR.
  */
 export const projectReferenceReaderPieces = (
-  decision: ReaderTextDecision,
-): ReferenceReaderPiece[] => {
-  const ast = parseDocumentAst(decision.documentAst);
-  const visible = visibleDecisionBlocks(ast, decision.caseNumberType);
-  const topMatter = decisionTopMatter({
-    blocks: visible,
-    textFields: decision.textFields,
-  });
-  const pieces: ReferenceReaderPiece[] = [];
-  for (const source of [topMatter.legalSentence, topMatter.abstract]) {
-    if (source === null) {
-      continue;
-    }
-    if (source.type === "blocks") {
-      pieces.push(...bodyPieces(source.blocks));
-      continue;
-    }
-    const field = source.pieceId;
-    if (!isSupplementField(field)) {
-      return panic(`Unknown publisher supplement field: ${field}`);
-    }
-    for (const block of editorialSupplementBlocks(source.text)) {
-      pieces.push({
-        field,
-        anchorId: supplementBlockAnchorId(field, block.start),
-        sourceStart: block.start,
-        type: block.type,
-        text: block.text,
+  input: unknown,
+): Result<ReferenceReaderPiece[], ReferenceCoordinateError> => {
+  const admitted = admitReferenceReaderInput(input);
+  if (admitted.isErr()) {
+    return Result.err(admitted.error);
+  }
+  const attempt = Result.try({
+    try: (): Result<ReferenceReaderPiece[], ReferenceCoordinateError> => {
+      const decision = admitted.value;
+      const ast = parseDocumentAst(decision.documentAst);
+      const visible = visibleDecisionBlocks(ast, decision.caseNumberType);
+      const topMatter = decisionTopMatter({
+        blocks: visible,
+        textFields: decision.textFields,
       });
-    }
-  }
-  if (visible.length > 0) {
-    pieces.push(
-      ...bodyPieces(
-        visible.filter((block) => !topMatter.liftedBlockIds.has(block.id)),
-      ),
-    );
-  } else if (decision.fulltext) {
-    pieces.push(...bodyPieces(buildFulltextParagraphBlocks(decision.fulltext)));
-  }
-  return pieces;
+      const pieces: ReferenceReaderPiece[] = [];
+      for (const source of [topMatter.legalSentence, topMatter.abstract]) {
+        if (source === null) {
+          continue;
+        }
+        if (source.type === "blocks") {
+          for (const piece of bodyPieces(source.blocks)) {
+            pieces.push(piece);
+          }
+          continue;
+        }
+        const field = source.pieceId;
+        if (!isSupplementField(field)) {
+          return panic(`Unknown publisher supplement field: ${field}`);
+        }
+        for (const block of editorialSupplementBlocks(source.text)) {
+          pieces.push({
+            field,
+            anchorId: supplementBlockAnchorId(field, block.start),
+            sourceStart: block.start,
+            type: block.type,
+            text: block.text,
+          });
+        }
+      }
+      if (visible.length > 0) {
+        for (const piece of bodyPieces(
+          visible.filter((block) => !topMatter.liftedBlockIds.has(block.id)),
+        )) {
+          pieces.push(piece);
+        }
+      } else if (decision.fulltext) {
+        for (const piece of bodyPieces(
+          buildFulltextParagraphBlocks(decision.fulltext),
+        )) {
+          pieces.push(piece);
+        }
+      }
+      if (pieces.length > REFERENCE_BLOB_LIMITS.pieces) {
+        return Result.err(refused("oversized"));
+      }
+      return Result.ok(pieces);
+    },
+    catch: (cause) => refused("projection_failed", cause),
+  });
+  return attempt.isErr() ? Result.err(attempt.error) : attempt.value;
 };

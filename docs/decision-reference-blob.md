@@ -14,6 +14,13 @@ projection uses the existing reader helpers for publisher fields, lifted matter
 and fallback coordinates; no current consumer switches to it in this slice.
 No anchored text is typed unavailable, never scanned-zero coverage.
 
+`projectReferenceReaderPieces` and the coordinate adapter share
+`admitReferenceReaderInput` before parsing or normalization. It bounds source
+size and potential piece counts before fallback or supplement arrays are built.
+Direct projection returns a typed result, including `oversized` for admission
+limits. Bounded malformed serialized AST still follows the owner's fulltext or
+legal-sentence fallback behavior.
+
 ## Coordinates and verification
 
 `projectDecisionReferenceCoordinates` returns an owned primitive snapshot with
@@ -137,7 +144,8 @@ unavailable independently.
 uncompressed blob to 16 MiB before JSON parsing. A bounded syntax scan rejects duplicate object members at
 every depth before parsing can discard them. Canonical serialization of the raw
 model must reproduce the original bytes exactly; alternate key order, whitespace
-or escapes are malformed. This is not a smaller limit on
+or escapes are malformed. The decoded known value must also retain those bytes after
+imported schema transforms; reading never silently normalizes stored values. This is not a smaller limit on
 the reader's anchored body. Unknown format versions refuse the whole blob.
 Malformed known outer coordinates, identities and evidence also refuse it.
 Known-format unknown path variants and owner envelope versions or kinds degrade
@@ -155,7 +163,12 @@ or canonicalized as known data. Both read-only unavailable markers are excluded 
 the writer schema, and encoding a degraded model refuses it. Consumers must retain
 the original wire data rather than destructively rewriting a degraded view.
 Known codec-owned canonical data rejects unsupported values, floats, cycles and
-accessors with typed results. Count and cumulative-work preflights run before
+accessors with typed results. The work bound includes structural validation and
+a reservation for optional source verification: exact quote lengths and each
+unique printed-name evidence interval and its gaps. Creation, encoding and both
+reader modes use the same admission bound. Verification consumes the reserved
+work rather than adding a reader-only charge. Coordinate hashing remains a
+separate bounded stage. Count and cumulative-work preflights run before
 schema copying or writer construction. Interned printed names and repeated
 evidence are memoized; coordinate text has a separate bound. Whole-blob byte size
 is checked by the writer before building the container. External storage owns expected blob-hash checks,

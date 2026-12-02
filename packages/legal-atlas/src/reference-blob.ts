@@ -1397,6 +1397,55 @@ const checkIdentityTable = (blob: DecisionReferenceBlob): ValidationCheck => {
   }
   return undefined;
 };
+const sourceNameKey = (identity: DateWindowIdentity): string =>
+  JSON.stringify([identity.printedName, identity.printedSpanRefs]);
+/** Reserve the same bounded source work whether actual pieces are supplied or not. */
+const coordinateWorkPlan = (
+  blob: DecisionReferenceBlob,
+): Result<number, ReferenceBlobError> => {
+  const budget = { remaining: REFERENCE_BLOB_LIMITS.workUnits };
+  for (const [, start, end] of blob.spans) {
+    if (!charge(budget, end - start)) {
+      return Result.err(failure("oversized"));
+    }
+  }
+  const seen = new Set<string>();
+  for (const occurrence of blob.occurrences) {
+    for (const target of occurrence.targets) {
+      if (target.identity.type !== "date-window") {
+        continue;
+      }
+      const key = sourceNameKey(target.identity);
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      const parts = readFragments({
+        blob,
+        refs: target.identity.printedSpanRefs,
+      });
+      const first = parts?.at(0);
+      const last = parts?.at(-1);
+      if (!parts || !first || !last || first[0] !== last[0]) {
+        return Result.err(failure("span"));
+      }
+      if (!charge(budget, last[2] - first[1])) {
+        return Result.err(failure("oversized"));
+      }
+      for (let at = 1; at < parts.length; at += 1) {
+        const previous = parts.at(at - 1);
+        const current = parts.at(at);
+        if (!previous || !current) {
+          return Result.err(failure("span"));
+        }
+        if (!charge(budget, current[1] - previous[2])) {
+          return Result.err(failure("oversized"));
+        }
+      }
+    }
+  }
+  return Result.ok(REFERENCE_BLOB_LIMITS.workUnits - budget.remaining);
+};
 const checkSourceNames = (
   blob: DecisionReferenceBlob,
   verified: VerifiedCoordinates,
@@ -1409,10 +1458,7 @@ const checkSourceNames = (
         continue;
       }
       const identity = target.identity;
-      const key = JSON.stringify([
-        identity.printedName,
-        identity.printedSpanRefs,
-      ]);
+      const key = sourceNameKey(identity);
       if (seen.has(key)) {
         continue;
       }
@@ -1488,6 +1534,9 @@ const checkCoordinates = (
     }
   }
   for (const [piece, start, end, quote] of blob.spans) {
+    if (!charge(budget, end - start)) {
+      return "oversized";
+    }
     if (
       actual.pieces.at(piece)?.text.slice(start, end) !== blob.strings.at(quote)
     ) {
@@ -2027,6 +2076,17 @@ const validateKnownBlob = (
   if (canonical.isErr()) {
     return Result.err(canonical.error);
   }
+  if (source.type === "read-view") {
+    // Compare the known view before and after imported schema transforms. Opaque
+    // paths have already been replaced in this view; original wire stays intact.
+    const beforeTransforms = canonicalReferenceJson(value);
+    if (beforeTransforms.isErr()) {
+      return Result.err(beforeTransforms.error);
+    }
+    if (beforeTransforms.value !== canonical.value) {
+      return Result.err(failure("canonical"));
+    }
+  }
   if (
     source.type !== "read-view" &&
     new TextEncoder().encode(canonical.value).length > REFERENCE_BLOB_MAX_BYTES
@@ -2045,9 +2105,6 @@ const validateKnownBlob = (
     (source.type === "read-view"
       ? checkCanonicalTables(blob, source.budget)
       : undefined) ??
-    (verified === undefined
-      ? undefined
-      : checkCoordinates(blob, verified, source.budget)) ??
     checkOccurrences(blob, nationalWires, {
       budget: source.budget,
       names: new Map(),
@@ -2055,8 +2112,37 @@ const validateKnownBlob = (
   if (source.budget.remaining < 0) {
     return Result.err(failure("oversized"));
   }
-  return failed === undefined ? Result.ok(blob) : Result.err(failure(failed));
+  if (failed !== undefined) {
+    return Result.err(failure(failed));
+  }
+  const coordinatePlan = coordinateWorkPlan(blob);
+  if (coordinatePlan.isErr()) {
+    return Result.err(coordinatePlan.error);
+  }
+  if (!charge(source.budget, coordinatePlan.value)) {
+    return Result.err(failure("oversized"));
+  }
+  // Verification consumes the reservation; it never charges a hidden second pass.
+  const coordinateFailure =
+    verified === undefined
+      ? undefined
+      : checkCoordinates(blob, verified, { remaining: coordinatePlan.value });
+  return coordinateFailure === undefined
+    ? Result.ok(blob)
+    : Result.err(failure(coordinateFailure));
 };
+
+/** The emitted writer model and reader view share this exact admission budget. */
+const validateCanonicalModel = (
+  value: unknown,
+  verified: VerifiedCoordinates | undefined,
+  nationalWires: NationalWireCache = new Map(),
+): Result<DecisionReferenceBlob, ReferenceBlobError> =>
+  validateKnownBlob(value, verified, {
+    type: "read-view",
+    nationalWires,
+    budget: { remaining: REFERENCE_BLOB_LIMITS.workUnits },
+  });
 
 export type ReferenceBlobInput = Omit<
   DecisionReferenceBlob,
@@ -2293,6 +2379,13 @@ const canonicalTables = (
   blob: DecisionReferenceBlob,
   budget: WorkBudget,
 ): Result<DecisionReferenceBlob, ReferenceBlobError> => {
+  const alreadyCanonical = checkCanonicalTables(blob, budget);
+  if (budget.remaining < 0) {
+    return Result.err(failure("oversized"));
+  }
+  if (alreadyCanonical === undefined) {
+    return Result.ok(blob);
+  }
   const result = structuredClone(blob);
   const strings = result.strings
     .map((value, original) => ({ value, original }))
@@ -2467,12 +2560,9 @@ export const createDecisionReferenceBlob = async (
     if (normalized.isErr()) {
       return Result.err(normalized.error);
     }
-    const normalizedPlan = preflightJson(normalized.value, {
-      remaining: REFERENCE_BLOB_LIMITS.workUnits,
-    });
-    return normalizedPlan.isErr()
-      ? Result.err(normalizedPlan.error)
-      : Result.ok(normalized.value);
+    // The verified input's coordinates survive remapping unchanged. Admission
+    // of the canonical result is the same gate used by encoder and decoder.
+    return validateCanonicalModel(normalized.value, undefined);
   }, "shape");
 
 type PathDegradation = {
@@ -2616,11 +2706,6 @@ export const decodeDecisionReferenceBlob = async (
       return Result.err(scanned.error);
     }
     const raw: unknown = JSON.parse(originalJson);
-    const budget = { remaining: REFERENCE_BLOB_LIMITS.workUnits };
-    const rawPlan = preflightJson(raw, budget);
-    if (rawPlan.isErr()) {
-      return Result.err(rawPlan.error);
-    }
     const canonicalRaw = canonicalJson(raw, "opaque");
     if (canonicalRaw.isErr()) {
       return Result.err(canonicalRaw.error);
@@ -2653,11 +2738,11 @@ export const decodeDecisionReferenceBlob = async (
       }
       verified = checked.value;
     }
-    const known = validateKnownBlob(degraded.value.view, verified, {
-      type: "read-view",
-      nationalWires: degraded.value.nationalWires,
-      budget,
-    });
+    const known = validateCanonicalModel(
+      degraded.value.view,
+      verified,
+      degraded.value.nationalWires,
+    );
     if (known.isErr()) {
       return Result.err(known.error);
     }
@@ -2701,7 +2786,13 @@ export const encodeDecisionReferenceBlob = async (
     if (normalized.isErr()) {
       return Result.err(normalized.error);
     }
-    const encodedJson = canonicalReferenceJson(normalized.value);
+    // Normalization has its own bounded work; no bytes may be emitted until
+    // the same canonical model has passed the reader's exact charged gate.
+    const readable = validateCanonicalModel(normalized.value, undefined);
+    if (readable.isErr()) {
+      return Result.err(readable.error);
+    }
+    const encodedJson = canonicalReferenceJson(readable.value);
     if (encodedJson.isErr()) {
       return Result.err(encodedJson.error);
     }

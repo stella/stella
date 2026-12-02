@@ -1,5 +1,7 @@
-import { expect, test } from "bun:test";
+import { panic } from "better-result";
+import { expect, spyOn, test } from "bun:test";
 
+import * as caseLawReader from "@stll/legal-ast/case-law-reader";
 import type {
   Block,
   DocumentAst,
@@ -9,11 +11,16 @@ import {
   parseDocumentAst,
   tableCellPieceId,
 } from "@stll/legal-ast/document-ast";
+import { REFERENCE_BLOB_LIMITS } from "@stll/legal-atlas/reference-blob";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { decisionReaderTextPieces } from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
+import { projectDecisionReferenceCoordinates } from "./reference-blob-coordinates.logic";
 import { projectReferenceReaderPieces } from "./reference-blob-projection.logic";
+
+const piecesOf = (input: unknown) =>
+  projectReferenceReaderPieces(input).unwrap();
 
 const paragraph = (
   id: string,
@@ -80,7 +87,7 @@ test("dark coordinates place publisher sections before body regardless of AST so
     [abstract, headnote, body],
   ]) {
     const decision = readerDecision(blocks);
-    const pieces = projectReferenceReaderPieces(decision);
+    const pieces = piecesOf(decision);
     expect(
       pieces.map(({ field, anchorId, blockId }) => ({
         field,
@@ -110,7 +117,7 @@ test("metadata legal sentence precedes a lifted AST abstract without copying its
     legalSentence: { type: "present", text: "Právní věta soudu." },
     abstract: { type: "present", text: metadataAbstract },
   };
-  const pieces = projectReferenceReaderPieces(decision);
+  const pieces = piecesOf(decision);
   expect(pieces.map(({ field, anchorId }) => [field, anchorId])).toEqual([
     ["supplement-legal-sentence", "supplement-legal-sentence:0"],
     ["body", "anchor-abstract"],
@@ -131,7 +138,7 @@ test("fulltext fallback and legal-sentence-only decisions retain the reader's an
         text: "  Právní věta soudu.\n\nDalší právní závěr. ",
       },
     };
-    const pieces = projectReferenceReaderPieces(decision);
+    const pieces = piecesOf(decision);
     expect(
       pieces
         .slice(0, 2)
@@ -165,7 +172,7 @@ test("fulltext fallback and legal-sentence-only decisions retain the reader's an
           ],
     );
   }
-  const onlyHeadnote = projectReferenceReaderPieces(
+  const onlyHeadnote = piecesOf(
     readerDecision([paragraph("headnote", "Právní věta soudu.", "headnotes")]),
   );
   expect(onlyHeadnote.map((piece) => piece.anchorId)).toEqual([
@@ -192,7 +199,7 @@ test("piece text preserves raw inline UTF-16 and table coordinates use the table
     ],
     plainText: "Vyhledávací kopie tabulky.",
   } satisfies DocumentAst["blocks"][number];
-  const pieces = projectReferenceReaderPieces(readerDecision([block, table]));
+  const pieces = piecesOf(readerDecision([block, table]));
   expect(pieces).toEqual([
     {
       field: "body",
@@ -230,7 +237,7 @@ test("metadata supplements carry their own namespace when no AST source wins", (
       ...decision.textFields,
       [field]: { type: "present", text: "Právní závěr soudu." },
     };
-    const pieces = projectReferenceReaderPieces(decision);
+    const pieces = piecesOf(decision);
     expect(
       pieces.map(({ field: pieceField, anchorId, text }) => ({
         field: pieceField,
@@ -245,4 +252,244 @@ test("metadata supplements carry their own namespace when no AST source wins", (
       },
     ]);
   }
+});
+
+test("direct and adapter projection refuse excessive fallback paragraphs before owner materialization", () => {
+  const decision = readerDecision([]);
+  decision.documentAst = null;
+  decision.fulltext = "x\n\n".repeat(REFERENCE_BLOB_LIMITS.pieces);
+  const fallback = spyOn(caseLawReader, "buildFulltextParagraphBlocks");
+  const normalization = spyOn(caseLawReader, "parseCaseLawDecisionAst");
+  try {
+    const probe = { ...decision, fulltext: "x\n\nx" };
+    expect(projectReferenceReaderPieces(probe).unwrap()).toHaveLength(2);
+    expect(
+      projectDecisionReferenceCoordinates({
+        decision: probe,
+        decisionDate: null,
+      }).unwrap().pieces,
+    ).toHaveLength(2);
+    expect(fallback).toHaveBeenCalledTimes(2);
+    expect(normalization).toHaveBeenCalledTimes(1);
+    fallback.mockClear();
+    normalization.mockClear();
+    const direct = projectReferenceReaderPieces(decision);
+    expect(direct.isErr() ? direct.error.reason : null).toBe("oversized");
+    const caller = projectDecisionReferenceCoordinates({
+      decision,
+      decisionDate: null,
+    });
+    expect(caller.isErr() ? caller.error.reason : null).toBe("oversized");
+    expect(fallback).toHaveBeenCalledTimes(0);
+    expect(normalization).toHaveBeenCalledTimes(0);
+  } finally {
+    fallback.mockRestore();
+    normalization.mockRestore();
+  }
+});
+
+test("fallback admission matches blank-line run splitting including trailing empty paragraphs", () => {
+  const decision = readerDecision([]);
+  decision.documentAst = null;
+  decision.fulltext = "x\n\n".repeat(REFERENCE_BLOB_LIMITS.pieces - 1);
+  const direct = projectReferenceReaderPieces(decision).unwrap();
+  const caller = projectDecisionReferenceCoordinates({
+    decision,
+    decisionDate: null,
+  }).unwrap();
+  expect(direct).toHaveLength(REFERENCE_BLOB_LIMITS.pieces);
+  expect(caller.pieces).toHaveLength(REFERENCE_BLOB_LIMITS.pieces);
+  expect(direct.at(-1)?.text).toBe("");
+  expect(direct.slice(0, -1).every((piece) => piece.text === "x")).toBe(true);
+});
+
+test("structured block and table-cell counts are refused before parser or normalizer allocation", () => {
+  const decision = readerDecision([]);
+  const rawCases = [
+    {
+      blocks: Array.from({ length: REFERENCE_BLOB_LIMITS.pieces + 1 }, () => ({
+        type: "paragraph",
+        inlines: [],
+        plainText: "",
+      })),
+    },
+    {
+      blocks: [
+        {
+          type: "table",
+          rows: [
+            Array.from({ length: REFERENCE_BLOB_LIMITS.pieces + 1 }, () => ({
+              inlines: [],
+              plainText: "",
+            })),
+          ],
+        },
+      ],
+    },
+  ];
+  const normalization = spyOn(caseLawReader, "parseCaseLawDecisionAst");
+  try {
+    const probe = readerDecision([paragraph("body", "Soud návrh odmítl.")]);
+    expect(
+      projectDecisionReferenceCoordinates({
+        decision: probe,
+        decisionDate: null,
+      }).isOk(),
+    ).toBe(true);
+    expect(normalization).toHaveBeenCalledTimes(1);
+    normalization.mockClear();
+    for (const documentAst of rawCases) {
+      decision.documentAst = documentAst;
+      const direct = projectReferenceReaderPieces(decision);
+      expect(direct.isErr() ? direct.error.reason : null).toBe("oversized");
+      const caller = projectDecisionReferenceCoordinates({
+        decision,
+        decisionDate: null,
+      });
+      expect(caller.isErr() ? caller.error.reason : null).toBe("oversized");
+    }
+    expect(normalization).toHaveBeenCalledTimes(0);
+  } finally {
+    normalization.mockRestore();
+  }
+});
+
+test("serialized AST admission bounds native parsing while retaining ordinary serialized input", () => {
+  const decision = readerDecision([paragraph("body", "Soud návrh odmítl.")]);
+  const valid = JSON.stringify(decision.documentAst);
+  decision.documentAst = valid;
+  expect(
+    projectReferenceReaderPieces(decision)
+      .unwrap()
+      .map((piece) => piece.text),
+  ).toEqual(["Soud návrh odmítl."]);
+  decision.documentAst = `{"blocks":[${"{},".repeat(REFERENCE_BLOB_LIMITS.pieces)}{}]}`;
+  const parsing = spyOn(JSON, "parse");
+  try {
+    const probe = { ...decision, documentAst: valid };
+    expect(projectReferenceReaderPieces(probe).isOk()).toBe(true);
+    expect(parsing).toHaveBeenCalledTimes(1);
+    parsing.mockClear();
+    const direct = projectReferenceReaderPieces(decision);
+    expect(direct.isErr() ? direct.error.reason : null).toBe("oversized");
+    const caller = projectDecisionReferenceCoordinates({
+      decision,
+      decisionDate: null,
+    });
+    expect(caller.isErr() ? caller.error.reason : null).toBe("oversized");
+    expect(parsing).toHaveBeenCalledTimes(0);
+  } finally {
+    parsing.mockRestore();
+  }
+});
+
+test("bounded malformed serialized AST retains owner fulltext and legal-only fallbacks", () => {
+  const fallback = readerDecision([]);
+  fallback.documentAst = "{";
+  fallback.fulltext = "První odstavec.\n\nDruhý odstavec.";
+  const legalOnly = readerDecision([]);
+  legalOnly.documentAst = "{";
+  legalOnly.textFields = {
+    ...legalOnly.textFields,
+    legalSentence: { type: "present", text: "Právní závěr soudu." },
+  };
+  for (const { decision, expected } of [
+    {
+      decision: fallback,
+      expected: ["První odstavec.", "Druhý odstavec."],
+    },
+    { decision: legalOnly, expected: ["Právní závěr soudu."] },
+  ]) {
+    expect(
+      projectReferenceReaderPieces(decision)
+        .unwrap()
+        .map((piece) => piece.text),
+    ).toEqual(expected);
+    expect(
+      projectDecisionReferenceCoordinates({ decision, decisionDate: null })
+        .unwrap()
+        .pieces.map((piece) => piece.text),
+    ).toEqual(expected);
+  }
+});
+
+test("projection admission reads only own data fields before owner parsing", () => {
+  const decision = readerDecision([paragraph("body", "Výrok soudu.")]);
+  decision.fulltext = "Záložní text.";
+  const parsed = parseDocumentAst(decision.documentAst);
+  if (parsed === null) {
+    panic("Missing fixture AST");
+  }
+  const inherited: unknown = Object.create(parsed);
+  const hiddenInline = Object.defineProperty(
+    { type: "text", text: "Skrytá vlastnost." },
+    "text",
+    { enumerable: false },
+  );
+  const hiddenAst = {
+    ...parsed,
+    blocks: [{ ...paragraph("hidden", "Text."), inlines: [hiddenInline] }],
+  };
+  let getterReads = 0;
+  const accessor = Object.defineProperty({ ...decision }, "documentAst", {
+    enumerable: true,
+    get: () => {
+      getterReads += 1;
+      return parsed;
+    },
+  });
+  for (const input of [
+    accessor,
+    { ...decision, documentAst: inherited },
+    { ...decision, documentAst: hiddenAst },
+  ]) {
+    const direct = projectReferenceReaderPieces(input);
+    expect(direct.isErr() ? direct.error.reason : null).toBe("invalid_fields");
+    const caller = projectDecisionReferenceCoordinates({
+      decision: input,
+      decisionDate: null,
+    });
+    expect(caller.isErr() ? caller.error.reason : null).toBe("invalid_fields");
+  }
+  expect(getterReads).toBe(0);
+});
+
+test("fallback preflight preserves owner empty-edge and CRLF splitting semantics", () => {
+  for (const fulltext of ["\n\nx\n\n", "x\n\n\n\nx", "x\r\n\r\nx"]) {
+    const decision = readerDecision([]);
+    decision.documentAst = null;
+    decision.fulltext = fulltext;
+    const expected = caseLawReader
+      .buildFulltextParagraphBlocks(fulltext)
+      .map((block) => block.plainText);
+    expect(
+      projectReferenceReaderPieces(decision)
+        .unwrap()
+        .map((piece) => piece.text),
+    ).toEqual(expected);
+    expect(
+      projectDecisionReferenceCoordinates({ decision, decisionDate: null })
+        .unwrap()
+        .pieces.map((piece) => piece.text),
+    ).toEqual(expected);
+  }
+});
+
+test("publisher field segmentation is bounded before editorial block allocation", () => {
+  const decision = readerDecision([]);
+  decision.documentAst = null;
+  decision.textFields = {
+    ...decision.textFields,
+    legalSentence: {
+      type: "present",
+      text: "x\n \n".repeat(REFERENCE_BLOB_LIMITS.pieces + 1),
+    },
+  };
+  const direct = projectReferenceReaderPieces(decision);
+  expect(direct.isErr() ? direct.error.reason : null).toBe("oversized");
+  const caller = projectDecisionReferenceCoordinates({
+    decision,
+    decisionDate: null,
+  });
+  expect(caller.isErr() ? caller.error.reason : null).toBe("oversized");
 });

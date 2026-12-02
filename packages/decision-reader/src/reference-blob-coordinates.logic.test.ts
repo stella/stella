@@ -124,9 +124,9 @@ test("blob coordinates use the normalized dark piece-local projection", () => {
   expect(display.normalizerRevision).toBe(CASE_LAW_NORMALIZER_REVISION);
   expect(display.displayRevision).toBe(REFERENCE_READER_COORDINATE_REVISION);
   expect(display.pieces).toEqual(
-    projectReferenceReaderPieces({ ...input, documentAst: normalized }).map(
-      ({ field, anchorId, text }) => ({ field, pieceId: anchorId, text }),
-    ),
+    projectReferenceReaderPieces({ ...input, documentAst: normalized })
+      .unwrap()
+      .map(({ field, anchorId, text }) => ({ field, pieceId: anchorId, text })),
   );
   expect(display.pieces.at(-1)?.pieceId).toBe("anchor-p2");
   expect(display.pieces.at(-1)?.text.length).toBe(

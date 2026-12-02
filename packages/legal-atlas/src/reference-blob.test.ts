@@ -1877,3 +1877,152 @@ test("prospective piece and string nodes refuse before coordinate hashing", asyn
     hashing.mockRestore();
   }
 });
+
+test("imported EU schema transforms cannot change known wire data during decoding", async () => {
+  const f = await fixture();
+  f.input.occurrences.push(f.occurrence(0, 0, printed.length));
+  const known = await built(f.input);
+  for (const futureSibling of [false, true]) {
+    const raw = structuredClone(known);
+    const occurrence = raw.occurrences.at(0) ?? panic("Missing occurrence");
+    const target = occurrence.targets.at(0) ?? panic("Missing target");
+    if (target.path.type !== "eu") {
+      panic("Expected EU path");
+    }
+    target.path.reference.letter = "e\u0301";
+    if (futureSibling) {
+      occurrence.targets.push({
+        ...target,
+        path: { type: "none" },
+        kind: "instrument",
+      });
+    }
+    const canonical = valueOf(canonicalReferenceJson(raw));
+    const wire = futureSibling
+      ? canonical.replace(
+          '"path":{"type":"none"}',
+          '"path":{"type":"future-path","version":2}',
+        )
+      : canonical;
+    const decoded = await decodeDecisionReferenceBlob(wire);
+    expect(decoded.isErr() ? decoded.error.reason : null).toBe("canonical");
+    target.path.reference.letter = "é";
+    const normalized = valueOf(canonicalReferenceJson(raw));
+    const acceptedWire = futureSibling
+      ? normalized.replace(
+          '"path":{"type":"none"}',
+          '"path":{"type":"future-path","version":2}',
+        )
+      : normalized;
+    const accepted = valueOf(await decodeDecisionReferenceBlob(acceptedWire));
+    expect(accepted.originalJson).toBe(acceptedWire);
+    expect(accepted.degradations.length).toBe(futureSibling ? 1 : 0);
+  }
+});
+
+const workBoundaryBlob = async (spaces: number, evidenceVariants: number) => {
+  const smallName = `A${" ".repeat(evidenceVariants)}B`;
+  const f = await fixture([
+    { field: "body", pieceId: "work-boundary", text: smallName },
+  ]);
+  const first = f.span(0, 0, 1);
+  const last = f.span(0, smallName.length - 1, smallName.length);
+  const name = f.string(smallName);
+  const targets: ReferenceTarget[] = Array.from(
+    { length: evidenceVariants },
+    (_, variant) => ({
+      ...f.target(),
+      kind: "instrument",
+      path: { type: "none" },
+      identity: {
+        type: "date-window",
+        manner: "window",
+        printedName: name,
+        printedSpanRefs: [first, f.span(0, 1, variant + 2), last],
+        candidates: [{ ref: 0, citedFrom: "2000-01-01" }],
+        singletonReason: "single-bounded-candidate",
+        selection: { type: "selected", candidate: 0 },
+      },
+    }),
+  );
+  f.input.occurrences.push({
+    mention: [first],
+    tokens: [],
+    targets,
+    recognition: { type: "reference" },
+    expansion: { type: "complete" },
+  });
+  const blob = await built(f.input);
+  const target = blob.occurrences.at(0)?.targets.at(0);
+  if (target?.identity.type !== "date-window") {
+    panic("Expected date-window target");
+  }
+  const fullName = `A${" ".repeat(spaces)}B`;
+  blob.strings[target.identity.printedName] = fullName;
+  const piece = blob.pieces.at(0) ?? panic("Missing piece");
+  piece.utf16Length = fullName.length;
+  const lastSpan =
+    blob.spans.find((span) => blob.strings.at(span[3]) === "B") ??
+    panic("Missing last quote");
+  lastSpan[1] = fullName.length - 1;
+  lastSpan[2] = fullName.length;
+  const actual = await fixture([
+    { field: "body", pieceId: "work-boundary", text: fullName },
+  ]);
+  const actualHeader = await built(actual.input);
+  blob.coordinates = actualHeader.coordinates;
+  return { blob, coordinates: actual.coordinates };
+};
+
+// timeout: The 12 MiB fixture exercises several bounded serialization and validation passes.
+test("writer and both reader modes reserve the same source work at the name boundary", async () => {
+  const { blob, coordinates } = await workBoundaryBlob(12 * 1024 * 1024, 4);
+  const encoded = await encodeDecisionReferenceBlob(blob);
+  expect(encoded.isErr() ? encoded.error.reason : null).toBe("oversized");
+  const canonical = valueOf(canonicalReferenceJson(blob));
+  for (const actual of [undefined, coordinates]) {
+    const decoded = await decodeDecisionReferenceBlob(canonical, actual);
+    expect(decoded.isErr() ? decoded.error.reason : null).toBe("oversized");
+  }
+}, 30_000);
+
+// timeout: The boundary matrix hashes and verifies 12 MiB inputs across both reader modes.
+test("emitted bounded-work models are admitted by structural and verified reader gates", async () => {
+  for (const [spaces, variants] of [
+    [4, 4],
+    [1024, 4],
+    [128 * 1024, 8],
+    [12 * 1024 * 1024, 1],
+  ] as const) {
+    const { blob, coordinates } = await workBoundaryBlob(spaces, variants);
+    const encoded = valueOf(await encodeDecisionReferenceBlob(blob));
+    const structural = valueOf(
+      await decodeDecisionReferenceBlob(encoded.canonicalJson),
+    );
+    const verified = valueOf(
+      await decodeDecisionReferenceBlob(encoded.canonicalJson, coordinates),
+    );
+    expect(structural.coordinateVerification).toBe("structural-only");
+    expect(verified.coordinateVerification).toBe(
+      "anchored-coordinates-verified",
+    );
+    expect(structural.degradations).toEqual([]);
+    expect(verified.degradations).toEqual([]);
+    expect(verified.model).toEqual(structural.model);
+    expect(verified.model.occurrences.at(0)?.targets.length).toBe(variants);
+    const created = valueOf(
+      await createDecisionReferenceBlob({
+        identity: blob.identity,
+        scope: blob.scope,
+        strings: blob.strings,
+        spans: blob.spans,
+        identities: blob.identities,
+        occurrences: blob.occurrences,
+        coverage: blob.coverage,
+        coordinates,
+      }),
+    );
+    const reencoded = valueOf(await encodeDecisionReferenceBlob(created));
+    expect(reencoded.canonicalJson).toBe(encoded.canonicalJson);
+  }
+}, 30_000);
