@@ -14,6 +14,7 @@ import * as v from "valibot";
 import {
   completeInstallStoreKey,
   installStorePath,
+  installStoreRestorePrefix,
   parseGlobalStoreMode,
   parseInstallFlags,
   pruneInstallStore,
@@ -159,6 +160,32 @@ test("workspace self versions preserve the key while installed dependency inputs
     ];
     writeFileSync(path.join(root, "bun.lock"), JSON.stringify(integrityChange));
     expect(keyFor(root)).not.toBe(baseline);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("patch contents change the exact key while preserving the restore prefix", () => {
+  const root = makeRoot();
+  try {
+    const patch = "patches/colophon@1.0.0.patch";
+    mkdirSync(path.join(root, "patches"));
+    writeFileSync(
+      path.join(root, "bun.lock"),
+      JSON.stringify({
+        ...lockFixture(),
+        patchedDependencies: { "colophon@1.0.0": patch },
+      }),
+    );
+    writeFileSync(path.join(root, patch), "original hunk");
+    const previousKey = keyFor(root);
+    writeFileSync(path.join(root, patch), "revised hunk");
+    const currentKey = keyFor(root);
+
+    expect(currentKey).not.toBe(previousKey);
+    expect(installStoreRestorePrefix(currentKey)).toBe(
+      installStoreRestorePrefix(previousKey),
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
