@@ -39,7 +39,6 @@ const SETTINGS = {
   requirement: "optional",
   provisioningMode: "invite_only",
   seatLimit: null,
-  organizationName: "Northwind Legal",
   activeSeatCount: 3,
   membersWithoutSsoCount: 0,
   providers: [

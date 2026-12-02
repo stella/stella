@@ -19,9 +19,13 @@ import { ArrowLeftIcon, ExternalLinkIcon } from "@stll/ui/icons";
 
 import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { StepProgress } from "@/components/step-progress";
+import {
+  namedProvider,
+  SSO_PROTOCOL_NAMES,
+} from "@/features/sso/sso-providers";
+import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
+import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
 import { detached } from "@/lib/detached";
-import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import { SsoProvisioningModeField } from "./sso-active";
 import {
@@ -36,7 +40,6 @@ import {
   InstructionStep,
   SpValuesStep,
 } from "./sso-guide-content";
-import { namedProvider, SSO_PROTOCOL_NAMES } from "./sso-providers";
 import {
   afterGuideSave,
   draftSamlProviderId,
@@ -65,6 +68,8 @@ type SsoSetupWizardProps = {
   /** The URL's provider id. */
   connectionId: string | undefined;
   settings: OrganizationSsoSettingsResponse;
+  /** The organization the connection is saved into; none while it loads. */
+  organizationName: string | undefined;
   onChanged: () => Promise<void>;
 };
 
@@ -97,6 +102,7 @@ export const SsoSetupWizard = ({
   connectionId,
   kind,
   onChanged,
+  organizationName,
   requestedStep,
   settings,
 }: SsoSetupWizardProps) => {
@@ -233,7 +239,7 @@ export const SsoSetupWizard = ({
             step names the one the connection is saved into. */}
         <SsoOrganizationLine
           className="ms-auto min-w-0 text-xs"
-          organizationName={settings.organizationName}
+          organizationName={organizationName}
         />
       </div>
       <StepProgress

@@ -61,14 +61,14 @@ import {
   revokeOrganizationScimToken,
   saveOrgSsoPolicy,
 } from "@/features/sso/sso-api";
+import { SSO_PROTOCOL_NAMES } from "@/features/sso/sso-providers";
+import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import { SsoDomains } from "./sso-domains";
-import { SSO_PROTOCOL_NAMES } from "./sso-providers";
 import { parseSeatLimitInput, scimBaseUrl } from "./sso-setup.logic";
 import { CopyValueField, ssoAuthOrigin } from "./sso-shared";
 

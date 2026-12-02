@@ -9,6 +9,7 @@ import { cn } from "@stll/ui/utils";
 import { CopyControl } from "@/components/copy-control";
 import { env } from "@/env";
 import { browserAuthBaseUrl } from "@/lib/api-url";
+import { SsoOrganizationLinePending } from "@/routes/_protected.settings/-organization.sso.pending";
 
 /*
  * Button sizes on the SSO pages follow the other settings pages, one size per
@@ -136,10 +137,14 @@ export const SsoOrganizationLine = ({
   className,
   organizationName,
 }: {
-  organizationName: string;
+  /** None while the organization loads. */
+  organizationName: string | undefined;
   className?: string | undefined;
 }) => {
   const t = useTranslations();
+  if (organizationName === undefined) {
+    return <SsoOrganizationLinePending />;
+  }
   return (
     <p className={cn("text-muted-foreground text-sm", className)}>
       {t.rich("settings.organization.sso.organizationLine", {

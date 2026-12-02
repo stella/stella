@@ -444,8 +444,6 @@ export const organizationSsoSettingsResponseSchema = v.object({
   requirement: v.picklist(ORGANIZATION_SSO_POLICY_REQUIREMENTS),
   provisioningMode: v.picklist(ORGANIZATION_SSO_PROVISIONING_MODES),
   seatLimit: v.nullable(v.number()),
-  /** The organization these settings, and a connection saved here, belong to. */
-  organizationName: v.string(),
   activeSeatCount: v.number(),
   /** Members with no account bound to the organization's providers yet. */
   membersWithoutSsoCount: v.number(),

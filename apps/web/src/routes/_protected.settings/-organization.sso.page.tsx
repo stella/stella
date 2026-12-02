@@ -5,6 +5,8 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { fetchOrgSsoSettings } from "@/features/sso/sso-api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { organizationOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { SsoActive } from "@/routes/_protected.settings/organization/-components/sso/sso-active";
@@ -48,6 +50,20 @@ export const OrganizationSsoPage = () => {
     await queryClient.invalidateQueries({ queryKey: SSO_SETTINGS_QUERY_KEY });
   };
 
+  // The setup and the settings act on the active organization, so the page
+  // names it from the same organization read the General page shows.
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const organizationView = queryView(
+    useQuery({
+      ...organizationOptions(activeOrganizationId),
+      select: (organization) => organization.name,
+    }),
+  );
+  // Until the name is read (or if it cannot be), the line keeps its pending
+  // face rather than naming no organization.
+  const organizationName =
+    organizationView.type === "items" ? organizationView.items : undefined;
+
   const view = queryView(settingsQuery);
   if (view.type !== "items") {
     return (
@@ -59,7 +75,7 @@ export const OrganizationSsoPage = () => {
   const settings = view.items;
 
   if (search.setup === "picker") {
-    return <SsoProviderPicker organizationName={settings.organizationName} />;
+    return <SsoProviderPicker organizationName={organizationName} />;
   }
   if (search.setup !== undefined) {
     return (
@@ -67,6 +83,7 @@ export const OrganizationSsoPage = () => {
         connectionId={search.connection}
         kind={search.setup}
         onChanged={invalidate}
+        organizationName={organizationName}
         requestedStep={
           search.step === undefined
             ? undefined
@@ -81,9 +98,7 @@ export const OrganizationSsoPage = () => {
 
   return (
     <OrganizationSsoPageShell
-      organization={
-        <SsoOrganizationLine organizationName={settings.organizationName} />
-      }
+      organization={<SsoOrganizationLine organizationName={organizationName} />}
     >
       {settings.providers.length === 0 ? (
         <SsoOverview domains={settings.domains} onChanged={invalidate} />

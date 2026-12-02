@@ -33,11 +33,12 @@ import {
   registerOidcSsoProvider,
   registerSamlSsoProvider,
 } from "@/features/sso/sso-api";
+import { namedProvider } from "@/features/sso/sso-providers";
+import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
 import type { TranslationKey } from "@/i18n/types";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import { SsoDomains } from "./sso-domains";
 import {
@@ -45,7 +46,6 @@ import {
   GuideIntro,
   SamlConnectionCheck,
 } from "./sso-guide-content";
-import { namedProvider } from "./sso-providers";
 import {
   coveredSsoDomains,
   INITIAL_SAML_METADATA_DRAFT,

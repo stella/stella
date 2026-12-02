@@ -1,12 +1,13 @@
+import type { ReactNode } from "react";
+
 import { getRouteApi } from "@tanstack/react-router";
-import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BreadcrumbItem, BreadcrumbPage } from "@stll/ui/breadcrumb";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { ssoSetupName } from "@/features/sso/sso-providers";
 import type { RouteSearchView } from "@/routes/-route-presentation";
-import { ssoSetupName } from "@/routes/_protected.settings/organization/-components/sso/sso-providers";
 
 const ssoRoute = getRouteApi("/_protected/settings/organization/sso");
 
@@ -29,17 +30,17 @@ const SsoSetupBreadcrumb = () => {
   );
 };
 
+/** Each search view's crumb, one per view a route can declare. */
+const SEARCH_VIEW_CRUMBS = {
+  "sso-setup": SsoSetupBreadcrumb,
+} as const satisfies Record<RouteSearchView["view"], () => ReactNode>;
+
 /** The last crumb while a route's search params hold one of its views open. */
 export const SearchViewBreadcrumb = ({
   view,
 }: {
   view: RouteSearchView["view"];
 }) => {
-  switch (view) {
-    case "sso-setup":
-      return <SsoSetupBreadcrumb />;
-    default:
-      view satisfies never;
-      return panic(`Unhandled search view crumb ${String(view)}`);
-  }
+  const Crumb = SEARCH_VIEW_CRUMBS[view];
+  return <Crumb />;
 };

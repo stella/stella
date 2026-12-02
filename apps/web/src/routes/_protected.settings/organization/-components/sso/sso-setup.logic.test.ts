@@ -10,10 +10,8 @@ import {
 } from "@stll/api-contract/sso";
 import { assertProperty } from "@stll/property-testing";
 
-import {
-  SSO_CONNECTION_ID_PATTERN,
-  SSO_SETUP_KIND,
-} from "@/routes/_protected.settings/-organization.sso-search.logic";
+import { SSO_SETUP_KIND } from "@/features/sso/sso-setup-kinds";
+import { SSO_CONNECTION_ID_PATTERN } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import {
   afterGuideSave,

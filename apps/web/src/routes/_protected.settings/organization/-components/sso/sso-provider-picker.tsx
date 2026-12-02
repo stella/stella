@@ -23,16 +23,16 @@ import { SearchField } from "@stll/ui/search-field";
 
 import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { CopyControl } from "@/components/copy-control";
-import { detached } from "@/lib/detached";
-import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
-import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
-
 import {
   SSO_GENERIC_PROVIDERS,
   SSO_NAMED_PROVIDERS,
   SSO_PROTOCOL_NAMES,
-} from "./sso-providers";
+} from "@/features/sso/sso-providers";
+import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
+import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
+import { detached } from "@/lib/detached";
+import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
+
 import { parseSetupContinuation, providerPickerView } from "./sso-setup.logic";
 import { SsoOrganizationLine } from "./sso-shared";
 
@@ -132,8 +132,8 @@ const ContinueSetup = ({
 export const SsoProviderPicker = ({
   organizationName,
 }: {
-  /** The organization the provider is connected for. */
-  organizationName: string;
+  /** The organization the provider is connected for; none while it loads. */
+  organizationName: string | undefined;
 }) => {
   const t = useTranslations();
   const [query, setQuery] = useState("");

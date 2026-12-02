@@ -3,11 +3,9 @@ import { panic } from "better-result";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { SsoProtocol } from "@stll/api-contract/sso";
 
-import {
-  SSO_CONNECTION_ID_PATTERN,
-  SSO_SETUP_KIND,
-} from "@/routes/_protected.settings/-organization.sso-search.logic";
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
+import { SSO_SETUP_KIND } from "@/features/sso/sso-setup-kinds";
+import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
+import { SSO_CONNECTION_ID_PATTERN } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 /*
  * The organization SSO setup guide's rules, without React: which steps each

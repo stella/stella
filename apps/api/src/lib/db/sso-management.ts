@@ -299,7 +299,7 @@ const toDomainSummary = (
  * identity providers yet: each must sign in through SSO once before the
  * organization can require it. With no provider, every member counts.
  */
-export const countMembersWithoutSsoAccount = async (
+const countMembersWithoutSsoAccount = async (
   db: Pick<SsoManagementDb, "select">,
   organizationId: SafeId<"organization">,
 ): Promise<number> => {
@@ -338,7 +338,6 @@ export const readOrganizationSsoSettings = async (
     activeSeatCount,
     pendingMembers,
     membersWithoutSsoCount,
-    organizationRows,
   ] = await withAggregateTransaction(
     db,
     async (tx) =>
@@ -371,11 +370,6 @@ export const readOrganizationSsoSettings = async (
         countOrganizationActiveSeats(tx, organizationId),
         listOrganizationPendingSsoMembers(tx, organizationId),
         countMembersWithoutSsoAccount(tx, organizationId),
-        tx
-          .select({ name: organization.name })
-          .from(organization)
-          .where(eq(organization.id, organizationId))
-          .limit(1),
       ]),
   );
   const providerRows =
@@ -392,9 +386,6 @@ export const readOrganizationSsoSettings = async (
     requirement: policy?.requirement ?? DEFAULT_ORGANIZATION_SSO_REQUIREMENT,
     provisioningMode: policy?.provisioningMode ?? "invite_only",
     seatLimit: policy?.seatLimit ?? null,
-    organizationName:
-      organizationRows.at(0)?.name ??
-      panic("SSO settings read for an organization that does not exist"),
     activeSeatCount,
     membersWithoutSsoCount,
     providers: providerRows.map((row) => toProviderSummary(row, urls)),

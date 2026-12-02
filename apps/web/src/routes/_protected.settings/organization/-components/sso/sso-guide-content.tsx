@@ -10,8 +10,8 @@ import {
   ListItemTitle,
 } from "@stll/ui/list";
 
+import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
 import type { TranslationKey } from "@/i18n/types";
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import type {
   SamlServiceProviderUrls,

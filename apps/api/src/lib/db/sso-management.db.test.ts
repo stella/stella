@@ -226,7 +226,6 @@ describe("sso-management", () => {
       orgId,
       urls,
     );
-    expect(beforeBinding.organizationName).toBe("Northwind");
     expect(beforeBinding.membersWithoutSsoCount).toBe(1);
 
     // Bind the existing member to the SSO provider -> now required succeeds.

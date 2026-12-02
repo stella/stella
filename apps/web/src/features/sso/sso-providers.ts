@@ -1,12 +1,12 @@
 import { SSO_BRAND } from "@stll/api-contract/sso";
 import type { SsoBrand, SsoProtocol } from "@stll/api-contract/sso";
 
-import type { TranslationKey } from "@/i18n/types";
 import {
   SSO_SETUP_KIND,
   SSO_SETUP_PICKER,
-} from "@/routes/_protected.settings/-organization.sso-search.logic";
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
+} from "@/features/sso/sso-setup-kinds";
+import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
+import type { TranslationKey } from "@/i18n/types";
 
 /*
  * The providers the setup names, apart from the setup's components, so the

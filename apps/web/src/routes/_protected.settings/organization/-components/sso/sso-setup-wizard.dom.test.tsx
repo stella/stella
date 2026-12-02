@@ -60,7 +60,6 @@ const settingsWith = (
   requirement: "optional",
   provisioningMode: "invite_only",
   seatLimit: null,
-  organizationName: "Northwind Legal",
   activeSeatCount: 1,
   membersWithoutSsoCount: 0,
   providers,
@@ -100,6 +99,7 @@ const mount = async ({
         connectionId={connectionId}
         kind="entra"
         onChanged={async () => {}}
+        organizationName="Northwind Legal"
         requestedStep={step}
         settings={settings}
       />
