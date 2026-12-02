@@ -1,0 +1,517 @@
+import * as v from "valibot";
+
+import {
+  type InstrumentProvisionPart,
+  type InstrumentProvisionReference,
+  instrumentProvisionReferenceSchema,
+} from "./instrument-provision-reference";
+// The facade also loads the national resolver, which imports the EU grammar.
+// Use its one owned primitive here to keep the reader graph acyclic.
+import { readCanonicalRoman } from "./roman-numeral";
+
+type Unit =
+  InstrumentProvisionReference["unit"] | InstrumentProvisionPart["unit"];
+type UnitWord = { unit: Unit; pattern: string };
+
+/** Complete words only; vocabulary is shared by all citing jurisdictions. */
+const UNIT_WORDS: readonly UnitWord[] = [
+  {
+    unit: "article",
+    pattern: String.raw`articles?|articoli?|articolo|art\.?|čl\.?|člán(?:ek|ok|ku|kem|kom)|artykuł(?:u)?|Artikel(?:s)?|cikk(?:ének|e|ét|ben)?`,
+  },
+  {
+    unit: "recital",
+    pattern: String.raw`recitals?|considérants?|Erwägungsgr(?:und|ünde|undes)|odůvodnění|odôvodneni[ae]|motyw(?:u|y)?|preambulumbekezdés|considerand[oi]`,
+  },
+  {
+    unit: "annex",
+    pattern: String.raw`annex(?:es)?|annexe(?:s)?|Anhang(?:s)?|Anhänge|příloh(?:a|y|u|ou)|príloh(?:a|y|u|ou)|załącznik(?:a|u)?|melléklet(?:e|ének|ében)?|allegat[oi]`,
+  },
+  {
+    unit: "subparagraph",
+    pattern: String.raw`subparagraphs?|pododstav(?:ec|ce|ca|ci|com)|akapit(?:u|y)?|Unterabs(?:atz|ätze|atzes)|alinéas?|albekezdés(?:e|ének)?`,
+  },
+  {
+    unit: "paragraph",
+    pattern: String.raw`paragraphs?|paragraphes?|para\.?|odst\.?|ods\.?|odstav(?:ec|ce|ci)|odsek(?:u|om)?|ust\.?|ustęp(?:u)?|Abs\.?|Absatz(?:es)?|Absätze|comm[ai]|bekezd(?:és(?:ének|ében|ét|e)?|\.)?`,
+  },
+  {
+    unit: "subpoint",
+    pattern: String.raw`subpoints?|podbod(?:u)?|podpunkt(?:u)?|Unterpunkt(?:s)?|sous-points?|sottopunt[oi]|alpont(?:ja|jának)?`,
+  },
+  {
+    unit: "point",
+    pattern: String.raw`points?|letters?|písm\.?|písmen[oa]|pism\.?|lit\.?|liter[ay]|pkt\.?|punkt(?:u)?|bod(?:u)?|Buchstab(?:e|en|ens)|Buchst\.?|Ziffer|lettres?|lett\.?|letter[ae]|punt[oi]|pont(?:jának|jában|ját|ja|ban)?`,
+  },
+  {
+    unit: "indent",
+    pattern: String.raw`indents?|Spiegelstrich(?:e|s|en)?|zarážk[ay]|tiret(?:s)?|trattin[oi]|franciabekezdés`,
+  },
+  {
+    unit: "sentence",
+    pattern: String.raw`sentences?|Satz(?:es)?|Sätze|vět[ay]|vet[ay]|zdani[ae]|phrases?|period[oi]|mondat(?:a|ának)?`,
+  },
+  {
+    unit: "part",
+    pattern: String.raw`parts?|část[ei]?|časť|časti|częś(?:ć|ci)|Teil(?:s)?|partie(?:s)?|part[ei]|rész`,
+  },
+  {
+    unit: "title",
+    pattern: String.raw`titles?|titres?|Titel(?:s)?|titol[oi]|titulu|cím`,
+  },
+  {
+    unit: "chapter",
+    pattern: String.raw`chapters?|chapitres?|Kapitel(?:s)?|kapitol[ay]|rozdział(?:u)?|capitol[oi]|fejezet`,
+  },
+  {
+    unit: "section",
+    pattern: String.raw`sections?|Abschnitt(?:s)?|oddíl(?:u)?|oddiel(?:u)?|sezion[ei]|szakasz`,
+  },
+  {
+    unit: "appendix",
+    pattern: String.raw`appendi(?:x|ces)|Appendice|dodat(?:ek|ku)|dodatok|függelék`,
+  },
+];
+
+const UNIT_READERS = UNIT_WORDS.map(({ unit, pattern }) => ({
+  unit,
+  pattern: new RegExp(String.raw`^(?:${pattern})(?![\p{L}\p{N}])`, "iu"),
+}));
+
+const UNIT_START = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?:${UNIT_WORDS.map(({ pattern }) => pattern).join("|")})(?![\p{L}\p{N}])`,
+  "giu",
+);
+
+const ORDINALS: Readonly<Record<string, string>> = {
+  first: "1",
+  second: "2",
+  third: "3",
+  fourth: "4",
+  fifth: "5",
+  premier: "1",
+  première: "1",
+  deuxième: "2",
+  seconde: "2",
+  troisième: "3",
+  primo: "1",
+  prima: "1",
+  secondo: "2",
+  seconda: "2",
+  terzo: "3",
+  terza: "3",
+  erste: "1",
+  ersten: "1",
+  erster: "1",
+  zweite: "2",
+  zweiten: "2",
+  zweiter: "2",
+  dritte: "3",
+  dritten: "3",
+  první: "1",
+  prvního: "1",
+  prvnímu: "1",
+  druhý: "2",
+  druhého: "2",
+  druhá: "2",
+  druhém: "2",
+  třetí: "3",
+  prvý: "1",
+  prvého: "1",
+  druhom: "2",
+  tretí: "3",
+  tretieho: "3",
+  pierwszy: "1",
+  pierwszego: "1",
+  drugi: "2",
+  drugiego: "2",
+  trzeci: "3",
+  trzeciego: "3",
+  első: "1",
+  második: "2",
+  harmadik: "3",
+};
+
+const HORIZONTAL_GAP = /^[\t\p{Zs}]{0,16}/u;
+const RELATION =
+  /^(?:of(?:[\t\p{Zs}]{1,16}the)?|in|within|du|de(?:[\t\p{Zs}]{1,16}la)?|der|des|von|del|della|dell[’']|de[\t\p{Zs}]{1,16}l[’']|dans|w|v|ve)(?!\p{L})[\t\p{Zs}]{0,16}/iu;
+const CONJUNCTION = /^(?:and|oraz|or|a|i|et|und|e|és)[\t\p{Zs}]{1,16}/iu;
+const VALUE =
+  /^(?:\([\t\p{Zs}]{0,8}(?<bracket>[1-9]\d{0,4}[a-z]?|[a-z]{1,2})[\t\p{Zs}]{0,8}\)|(?<digits>[1-9]\d{0,4}(?:\.[1-9]\d{0,4}){0,5}[a-z]?)|(?<word>\p{L}{1,32}))(?![\p{L}\p{N}])/iu;
+
+type ValueRead = { designator: string; rest: string; ordinal: boolean };
+const readValue = (text: string): ValueRead | null => {
+  const match = VALUE.exec(text);
+  if (match === null) {
+    return null;
+  }
+  const word = match.groups?.["word"];
+  const ordinal = word === undefined ? undefined : ORDINALS[word.toLowerCase()];
+  const literal =
+    word !== undefined &&
+    (/^[a-z]{1,2}$/iu.test(word) || readCanonicalRoman(word) !== null)
+      ? word
+      : undefined;
+  const designator =
+    match.groups?.["bracket"] ?? match.groups?.["digits"] ?? ordinal ?? literal;
+  if (designator === undefined) {
+    return null;
+  }
+  let rest = text.slice(match[0].length);
+  if (/^[).]/u.test(rest) && !/^\.\d/u.test(rest)) {
+    rest = rest.slice(1);
+  }
+  return { designator, rest, ordinal: ordinal !== undefined };
+};
+
+type Term = { unit: Unit; values: string[]; parent: boolean };
+const gap = (text: string): string =>
+  text.slice(HORIZONTAL_GAP.exec(text)?.[0].length ?? 0);
+
+const readUnit = (text: string): { unit: Unit; rest: string } | null => {
+  for (const { unit, pattern } of UNIT_READERS) {
+    const match = pattern.exec(text);
+    if (match !== null) {
+      return { unit, rest: gap(text.slice(match[0].length)) };
+    }
+  }
+  return null;
+};
+
+const ordinalDesignator = (unit: Unit, raw: string): string => {
+  if (
+    (unit === "indent" || unit === "sentence" || unit === "subparagraph") &&
+    /^[IVXLC]+$/u.test(raw)
+  ) {
+    const value = readCanonicalRoman(raw);
+    if (value !== null) {
+      return String(value);
+    }
+  }
+  return raw;
+};
+
+const readTerm = (text: string): { term: Term; rest: string } | null => {
+  const firstUnit = readUnit(text);
+  if (firstUnit !== null) {
+    const value = readValue(firstUnit.rest);
+    return value === null || (firstUnit.unit === "annex" && value.ordinal)
+      ? null
+      : {
+          term: {
+            unit: firstUnit.unit,
+            values: [ordinalDesignator(firstUnit.unit, value.designator)],
+            parent: false,
+          },
+          rest: gap(value.rest),
+        };
+  }
+  const value = readValue(text);
+  if (value === null) {
+    return null;
+  }
+  const unit = readUnit(gap(value.rest));
+  return unit === null || (unit.unit === "annex" && value.ordinal)
+    ? null
+    : {
+        term: {
+          unit: unit.unit,
+          values: [ordinalDesignator(unit.unit, value.designator)],
+          parent: false,
+        },
+        rest: unit.rest,
+      };
+};
+
+const isRoot = (unit: Unit): unit is InstrumentProvisionReference["unit"] =>
+  unit === "article" || unit === "recital" || unit === "annex";
+
+const ROOT_CHILDREN = new Set<Unit>([
+  "paragraph",
+  "subparagraph",
+  "point",
+  "subpoint",
+  "indent",
+  "sentence",
+]);
+
+const pathsOf = (
+  terms: readonly Term[],
+): InstrumentProvisionReference[] | null => {
+  const first = terms.at(0);
+  if (first === undefined) {
+    return null;
+  }
+  const rootIndex = terms.findIndex(({ unit }) => isRoot(unit));
+  if (rootIndex === -1) {
+    return null;
+  }
+  const preposed = rootIndex > 0 || terms.some(({ parent }) => parent);
+  const ordered = preposed ? terms.toReversed() : [...terms];
+  // Mixed parent relations are not a licence to rearrange a partially read path.
+  if (preposed && terms.slice(1).some(({ parent }) => !parent)) {
+    return null;
+  }
+  const root = ordered.at(0);
+  if (root === undefined || !isRoot(root.unit)) {
+    return null;
+  }
+  const rootUnit = root.unit;
+  let paths: InstrumentProvisionReference[] = root.values.map((designator) => ({
+    unit: rootUnit,
+    designator,
+    parts: [],
+  }));
+  for (const term of ordered.slice(1)) {
+    if (
+      term.unit === "annex" ||
+      term.unit === "recital" ||
+      (root.unit !== "annex" && !ROOT_CHILDREN.has(term.unit))
+    ) {
+      return null;
+    }
+    if (paths.length > 1) {
+      return null;
+    } // No guessed distribution of a later qualifier over a list.
+    const path = paths.at(0);
+    if (path === undefined) {
+      return null;
+    }
+    const childUnit = term.unit;
+    paths = term.values.map((designator) => ({
+      ...path,
+      parts: [...path.parts, { unit: childUnit, designator }],
+    }));
+  }
+  return paths.every(
+    (path) => v.safeParse(instrumentProvisionReferenceSchema, path).success,
+  )
+    ? paths
+    : null;
+};
+
+export type InstrumentPathReading =
+  | { status: "resolved"; references: InstrumentProvisionReference[] }
+  | { status: "unbound"; reason: "path-unsupported" };
+
+const unsupportedPath = (): InstrumentPathReading => ({
+  status: "unbound",
+  reason: "path-unsupported",
+});
+
+const readParents = (text: string, terms: Term[]): string | null => {
+  let rest = text;
+  while (rest !== "") {
+    const relation = RELATION.exec(rest);
+    if (relation === null) {
+      return null;
+    }
+    const next = readTerm(rest.slice(relation[0].length));
+    if (next === null || terms.length >= 32) {
+      return null;
+    }
+    next.term.parent = true;
+    terms.push(next.term);
+    rest = gap(next.rest);
+  }
+  return rest;
+};
+
+const readArticleShorthand = (text: string, terms: Term[]): string | null => {
+  let rest = text;
+  while (rest.startsWith("(") && readTerm(rest) === null) {
+    const value = readValue(rest);
+    if (value === null || terms.at(0)?.unit !== "article") {
+      return null;
+    }
+    const previous = terms.at(-1);
+    const unit =
+      previous?.unit === "article" && /^\d+$/u.test(value.designator)
+        ? "paragraph"
+        : "point";
+    if (previous?.unit === "point") {
+      return null;
+    }
+    terms.push({ unit, values: [value.designator], parent: false });
+    rest = gap(value.rest);
+  }
+  return rest;
+};
+
+const pathSeparator = (text: string) => {
+  let rest = text;
+  let separated = false;
+  if (rest.startsWith(",")) {
+    rest = gap(rest.slice(1));
+    separated = true;
+  }
+  const join = CONJUNCTION.exec(rest);
+  if (join !== null) {
+    rest = rest.slice(join[0].length);
+    separated = true;
+  }
+  return { rest, separated, conjunction: join !== null };
+};
+
+const readSiblingValues = (text: string, last: Term): string | null => {
+  const value = readValue(text);
+  if (value === null) {
+    return null;
+  }
+  last.values.push(ordinalDesignator(last.unit, value.designator));
+  let rest = gap(value.rest);
+  while (rest !== "") {
+    const tail = pathSeparator(rest);
+    if (!tail.separated || readTerm(tail.rest) !== null) {
+      break;
+    }
+    const next = readValue(tail.rest);
+    if (next === null || last.values.length >= 32) {
+      return null;
+    }
+    last.values.push(ordinalDesignator(last.unit, next.designator));
+    rest = gap(next.rest);
+  }
+  return rest;
+};
+
+const finishPathGroups = (groups: readonly Term[][]): InstrumentPathReading => {
+  const paths = groups.map(pathsOf);
+  if (paths.some((path) => path === null)) {
+    return unsupportedPath();
+  }
+  const references = paths.flatMap((path) => path ?? []);
+  const distinct = new Set(
+    references.map((reference) => JSON.stringify(reference)),
+  );
+  return references.length > 0 &&
+    references.length <= 32 &&
+    distinct.size === references.length
+    ? { status: "resolved", references }
+    : unsupportedPath();
+};
+
+/**
+ * Read the entire path, never a successful prefix. Gaps, path length, terms
+ * and expansions are bounded; ranges and implicit list distribution refuse.
+ */
+export const readInstrumentProvisionPaths = (
+  raw: string,
+): InstrumentPathReading => {
+  if (raw.length > 512 || /[\r\n\u2028\u2029]/u.test(raw)) {
+    return unsupportedPath();
+  }
+  let rest = raw.trim();
+  const groups: Term[][] = [];
+  let terms: Term[] = [];
+  let iterations = 0;
+  while (rest.length > 0 && iterations++ < 64) {
+    const term = readTerm(rest);
+    if (term === null) {
+      return unsupportedPath();
+    }
+    terms.push(term.term);
+    rest = gap(term.rest);
+    if (rest === "") {
+      break;
+    }
+    if (RELATION.test(rest)) {
+      const parents = readParents(rest, terms);
+      if (parents === null) {
+        return unsupportedPath();
+      }
+      rest = parents;
+      break;
+    }
+    const shorthand = readArticleShorthand(rest, terms);
+    if (shorthand === null) {
+      return unsupportedPath();
+    }
+    rest = shorthand;
+    if (rest === "") {
+      break;
+    }
+    const last = terms.at(-1);
+    const separator = pathSeparator(rest);
+    rest = separator.rest;
+    const nextTerm = readTerm(rest);
+    if (nextTerm !== null) {
+      const annexArticle =
+        terms.at(0)?.unit === "annex" &&
+        nextTerm.term.unit === "article" &&
+        !separator.conjunction;
+      if (separator.separated && isRoot(nextTerm.term.unit) && !annexArticle) {
+        groups.push(terms);
+        terms = [];
+      }
+      continue;
+    }
+    if (!separator.separated || last === undefined) {
+      return unsupportedPath();
+    }
+    const siblings = readSiblingValues(rest, last);
+    if (siblings === null) {
+      return unsupportedPath();
+    }
+    rest = siblings;
+    if (rest !== "") {
+      rest = pathSeparator(rest).rest;
+      if (readTerm(rest) === null) {
+        return unsupportedPath();
+      }
+      groups.push(terms);
+      terms = [];
+    }
+  }
+  if (rest !== "" || terms.length > 32) {
+    return unsupportedPath();
+  }
+  if (terms.length > 0) {
+    groups.push(terms);
+  }
+  return finishPathGroups(groups);
+};
+
+/** An adjacent unit/value, including an opaque value, cannot vanish before an article. */
+export const hasInstrumentPathQualifier = (leading: string): boolean => {
+  const last = [...leading.matchAll(UNIT_START)].at(-1);
+  if (last === undefined || readUnit(last[0])?.unit === "article") {
+    return false;
+  }
+  const text = leading.slice(last.index);
+  const term = readTerm(text);
+  if (term !== null) {
+    const tail = gap(term.rest);
+    if (tail === "") {
+      return true;
+    }
+    const relation = RELATION.exec(tail);
+    return relation !== null && tail.slice(relation[0].length) === "";
+  }
+  const value = leading.slice(last.index + last[0].length);
+  return /^[\t\p{Zs}]{0,16}(?:\[[^\]\r\n]{1,48}\]|\([^)\r\n]{1,48}\)|[a-z]?[\p{P}\p{S}]{1,16})[\t\p{Zs}]{0,16}$/iu.test(
+    value,
+  );
+};
+
+/** Candidate starts include number-first Hungarian terms and ordinal qualifiers. */
+export const instrumentPathStarts = (text: string): number[] => {
+  const starts = new Set<number>();
+  for (const match of text.matchAll(UNIT_START)) {
+    starts.add(match.index);
+    const before = text.slice(Math.max(0, match.index - 40), match.index);
+    const value =
+      /(?<![\p{L}\p{N}])(?:\(?[\p{L}\p{N}]{1,32}[.)]?)[\t\p{Zs}]{1,16}$/u.exec(
+        before,
+      );
+    const parsed = value === null ? null : readValue(value[0].trim());
+    if (
+      value !== null &&
+      parsed !== null &&
+      (parsed.ordinal || /^[\d(A-Z]/u.test(value[0]))
+    ) {
+      starts.add(Math.max(0, match.index - 40) + value.index);
+    }
+  }
+  return [...starts].toSorted((a, b) => a - b);
+};

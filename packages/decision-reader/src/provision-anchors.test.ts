@@ -5,12 +5,76 @@ import {
   EU_PROVISION_ARTICLE_LABELS,
   EU_PROVISION_PARAGRAPH_LABELS,
   EU_PROVISION_POINT_LABELS,
+  locateInstrumentProvisionCitations,
 } from "@stll/legal-atlas/eu-provision-citations";
 
 import {
+  locateInstrumentProvisionAnchors,
   locateProvisionAnchors,
   provisionOccurrenceContexts,
 } from "./provision-anchors";
+
+describe("rich instrument provision placement", () => {
+  const text =
+    "čl. 6 ods. 1 a 3 Dohovoru o ochrane ľudských práv a základných slobôd";
+  const citations = locateInstrumentProvisionCitations(text);
+  const sources = citations.map((citation, index) => ({
+    id: `international-${String(index)}`,
+    citation,
+    occurrence: {
+      pieceId: "international-piece",
+      start: citation.provisionSpan.start,
+      end: citation.provisionSpan.end,
+      text: text.slice(
+        citation.provisionSpan.start,
+        citation.provisionSpan.end,
+      ),
+    },
+  }));
+
+  test("keeps all atomic targets on one complete printed list", () => {
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("international-piece", text)],
+      provisions: sources,
+    });
+    expect(placed.failures).toEqual([]);
+    const span = placed.anchorsByPieceId["international-piece"]?.at(0);
+    expect(span?.targets).toHaveLength(2);
+    expect(span?.targets.map(({ label }) => label)).toEqual([
+      "Article 6, paragraph 1",
+      "Article 6, paragraph 3",
+    ]);
+    expect(span?.targets.every(({ precision }) => precision === "work")).toBe(
+      true,
+    );
+    expect(text.slice(span?.start, span?.end)).toBe("čl. 6 ods. 1 a 3");
+  });
+
+  test("a missing list member cannot turn the list into its first target", () => {
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("international-piece", text)],
+      provisions: sources.slice(0, 1),
+    });
+    expect(placed.anchorsByPieceId).toEqual({});
+    expect(placed.failures).toEqual([
+      { id: "international-0", reason: "ambiguous-placement" },
+    ]);
+  });
+
+  test("changed printed text and split projection pieces cannot use stale evidence", () => {
+    for (const blocks of [
+      [paragraph("international-piece", text.replace("ods. 1", "ods. 2"))],
+      [paragraph("different-piece", text)],
+    ]) {
+      const placed = locateInstrumentProvisionAnchors({
+        blocks,
+        provisions: sources,
+      });
+      expect(placed.anchorsByPieceId).toEqual({});
+      expect(placed.failures).toHaveLength(2);
+    }
+  });
+});
 
 const paragraph = (id: string, text: string): Block => ({
   id,

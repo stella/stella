@@ -1,0 +1,475 @@
+import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
+
+import {
+  euOrInternationalInstrumentIdentitySchema,
+  formatInstrumentProvisionReference,
+  inspectInstrumentProvisionCitations,
+  inspectInstrumentReferences,
+  instrumentProvisionReferenceSchema,
+  instrumentProvisionSource,
+  instrumentReferenceFromLegacy,
+  instrumentReferenceToLegacy,
+  locateEuProvisionCitations,
+  locateInstrumentProvisionCitations,
+  readInstrumentProvisionPaths,
+} from "./eu-provision-citations";
+
+const CONVENTION =
+  "Convention for the Protection of Human Rights and Fundamental Freedoms";
+const SLOVAK = "Dohovoru o ochrane ľudských práv a základných slobôd";
+
+describe("instrument provision paths", () => {
+  test.each([
+    ["Article 6 paragraph 1 point a", "Article 6, paragraph 1, point a"],
+    ["Article 6(1)(a)", "Article 6, paragraph 1, point a"],
+    ["second subparagraph of Article 6", "Article 6, subparagraph 2"],
+    ["letter (a) of Article 6", "Article 6, point a"],
+    ["Buchstabe a des Artikels 6", "Article 6, point a"],
+    [
+      "Article 6 paragraph 1 subparagraph 2 indent III",
+      "Article 6, paragraph 1, subparagraph 2, indent 3",
+    ],
+    ["Recital 12 sentence 2", "Recital 12, sentence 2"],
+    ["Annex IV point 1.2 paragraph 3", "Annex IV, point 1.2, paragraph 3"],
+    [
+      "Annex A chapter II article 3 paragraph 1",
+      "Annex A, chapter II, article 3, paragraph 1",
+    ],
+    [
+      "Article 6 paragraph 1 point a subpoint i",
+      "Article 6, paragraph 1, point a, subpoint i",
+    ],
+    [
+      "Annex I part A title II chapter I section 1 appendix B point 1.2",
+      "Annex I, part A, title II, chapter I, section 1, appendix B, point 1.2",
+    ],
+    ["point 1.2 of Annex B", "Annex B, point 1.2"],
+    ["6. cikk (1) bekezdés a) pont", "Article 6, paragraph 1, point a"],
+  ])("reads the complete hierarchy: %s", (printed, canonical) => {
+    const reading = readInstrumentProvisionPaths(printed);
+    expect(reading.status).toBe("resolved");
+    if (reading.status !== "resolved") {
+      return;
+    }
+    expect(reading.references.map(formatInstrumentProvisionReference)).toEqual([
+      canonical,
+    ]);
+    expect(readInstrumentProvisionPaths(canonical)).toEqual(reading);
+  });
+
+  test.each([
+    ["čl. 6 ods. 1 a 3", ["Article 6, paragraph 1", "Article 6, paragraph 3"]],
+    [
+      "čl. 5 ods. 1, 3 a 4",
+      [
+        "Article 5, paragraph 1",
+        "Article 5, paragraph 3",
+        "Article 5, paragraph 4",
+      ],
+    ],
+    [
+      "čl. 5 ods. 3 a 4 a čl. 6 ods. 1",
+      [
+        "Article 5, paragraph 3",
+        "Article 5, paragraph 4",
+        "Article 6, paragraph 1",
+      ],
+    ],
+    ["čl. 6 ods. 1 a čl. 13", ["Article 6, paragraph 1", "Article 13"]],
+  ])("keeps every explicitly coordinated target: %s", (printed, expected) => {
+    const reading = readInstrumentProvisionPaths(printed);
+    expect(reading.status).toBe("resolved");
+    if (reading.status === "resolved") {
+      expect(
+        reading.references.map(formatInstrumentProvisionReference),
+      ).toEqual(expected);
+    }
+  });
+
+  test.each([
+    "Article 6 paragraph 1 unknown subunit 2",
+    "Article 6 subparagraph",
+    "Annex I-III",
+    "Articles 5 to 9",
+    "Article 6 et seq.",
+    "Article 6 paragraph 01",
+    "Article 6 paragraph 1 and 2 point a",
+    "second subparagraph of Article 6 paragraph 1",
+    "Article 6\nparagraph 1",
+    "Article 6 section 2",
+    "point 1",
+    "second Annex",
+    "Annex second",
+    "Annex I point 1.2.3.4.5.6.7",
+  ])("refuses an incomplete or unsupported path: %s", (printed) => {
+    expect(readInstrumentProvisionPaths(printed)).toEqual({
+      status: "unbound",
+      reason: "path-unsupported",
+    });
+  });
+
+  test("annex Roman and letter labels remain literal and distinct", () => {
+    const roman = readInstrumentProvisionPaths("Annex I");
+    const numeric = readInstrumentProvisionPaths("Annex 1");
+    expect(roman).not.toEqual(numeric);
+    expect(roman).toMatchObject({
+      references: [{ unit: "annex", designator: "I" }],
+    });
+    expect(
+      v.safeParse(instrumentProvisionReferenceSchema, {
+        unit: "annex",
+        designator: "I",
+        parts: [],
+        unknown: true,
+      }).success,
+    ).toBe(false);
+  });
+
+  test("the flat adapter refuses richer levels and preserves fully representable paths", () => {
+    for (const printed of [
+      "Annex I",
+      "Recital 1",
+      "Article 6 subparagraph 2",
+      "Article 6 indent 1",
+    ]) {
+      const read = readInstrumentProvisionPaths(printed);
+      expect(read.status).toBe("resolved");
+      if (read.status === "resolved") {
+        for (const path of read.references) {
+          expect(instrumentReferenceToLegacy(path)).toBeNull();
+        }
+      }
+    }
+    for (const citation of locateEuProvisionCitations(
+      "Article 6(1)(a) of Regulation (EU) 2016/679",
+    )) {
+      const path = instrumentReferenceFromLegacy(citation.reference);
+      expect(path).not.toBeNull();
+      if (path !== null) {
+        expect(instrumentReferenceToLegacy(path)).toEqual(citation.reference);
+      }
+    }
+  });
+
+  test("secondary identity fields agree and namespaces cannot be mixed", () => {
+    const identity =
+      locateInstrumentProvisionCitations("Article 6 GDPR").at(0)?.identity;
+    expect(
+      v.safeParse(euOrInternationalInstrumentIdentitySchema, identity).success,
+    ).toBe(true);
+    expect(
+      v.safeParse(euOrInternationalInstrumentIdentitySchema, {
+        ...identity,
+        celex: "32016R0001",
+      }).success,
+    ).toBe(false);
+    expect(
+      v.safeParse(euOrInternationalInstrumentIdentitySchema, {
+        namespace: "eu",
+        authority: "coe",
+        work: "ets-005",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("direct instrument identity and path evidence", () => {
+  test.each([
+    "part A of Article 6 GDPR",
+    "chapter II of Article 6 GDPR",
+    "part [opaque-designator] Article 6 GDPR",
+    "part * Article 6 GDPR",
+  ])("a container cannot turn into a bare legacy article: %s", (text) => {
+    expect(locateInstrumentProvisionCitations(text)).toEqual([]);
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+  });
+  test.each([
+    `čl. 6 ods. 1 ${SLOVAK}`,
+    "čl. 6 odst. 1 Úmluvy o ochraně lidských práv a základních svobod",
+    "art. 6 ust. 1 Konwencji o ochronie praw człowieka i podstawowych wolności",
+    `Article 6 paragraph 1 of ${CONVENTION}`,
+    "Artikel 6 Abs. 1 der Konvention zum Schutze der Menschenrechte und Grundfreiheiten",
+    "Article 6 paragraphe 1 de la Convention de sauvegarde des droits de l’homme et des libertés fondamentales",
+    "art. 6 comma 1 della Convenzione per la salvaguardia dei diritti dell’uomo e delle libertà fondamentali",
+    "az emberi jogok és az alapvető szabadságok védelméről szóló egyezmény 6. cikke (1) bekezdése",
+  ])("uses the complete direct international title: %s", (text) => {
+    const rows = locateInstrumentProvisionCitations(text);
+    expect(rows).toHaveLength(1);
+    expect(rows.at(0)).toMatchObject({
+      source: "full-title",
+      identity: {
+        namespace: "international",
+        authority: "coe",
+        work: "ets-005",
+      },
+      reference: {
+        unit: "article",
+        designator: "6",
+        parts: [{ unit: "paragraph", designator: "1" }],
+      },
+      appliedVersion: { type: "not_stated" },
+    });
+    const row = rows.at(0);
+    if (row === undefined) {
+      return;
+    }
+    expect(
+      text.slice(row.evidenceSpan.start, row.evidenceSpan.end).length,
+    ).toBeGreaterThan(32);
+    expect(row.instrumentSpan).toEqual(row.evidenceSpan);
+  });
+
+  test.each([
+    `čl. 1 Dodatkového protokolu k ${SLOVAK}`,
+    `Article 1 of Protocol No 1 to the ${CONVENTION}`,
+    `Article 1 of Protocol to the ${CONVENTION}`,
+  ])("the Protocol owns the parent title: %s", (text) => {
+    const rows = locateInstrumentProvisionCitations(text);
+    expect(rows).toHaveLength(1);
+    expect(rows.at(0)?.identity).toEqual({
+      namespace: "international",
+      authority: "coe",
+      work: "ets-009",
+    });
+  });
+
+  test.each([
+    ["2", "ets-044"],
+    ["3", "ets-045"],
+    ["4", "ets-046"],
+    ["5", "ets-055"],
+    ["6", "ets-114"],
+    ["7", "ets-117"],
+    ["8", "ets-118"],
+    ["9", "ets-140"],
+    ["10", "ets-146"],
+    ["11", "ets-155"],
+    ["12", "ets-177"],
+    ["13", "ets-187"],
+    ["14", "cets-194"],
+    ["14bis", "cets-204"],
+    ["15", "cets-213"],
+    ["16", "cets-214"],
+  ] as const)(
+    "protocol number %s has its own registry work",
+    (number, work) => {
+      const rows = locateInstrumentProvisionCitations(
+        `Article 1 of Protocol No ${number} to the ${CONVENTION}`,
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows.at(0)?.identity).toEqual({
+        namespace: "international",
+        authority: "coe",
+        work,
+      });
+    },
+  );
+
+  test.each([
+    "čl. 6 Dohovoru",
+    "Article 6 of Convention",
+    "Article 6 of the Convention",
+    "Article 6 of ECHR",
+    `čl. 8 bodu 2. Úmluvy o ochraně lidských práv a základních svobod`,
+    `čl. 1 Protokolu č. 99 k ${SLOVAK}`,
+    `Article 1 of Protocol No 99 to the ${CONVENTION}`,
+    `Article 1 of First Protocol No 7 to the ${CONVENTION}`,
+    "Article 5 of Charter of Fundamental Rights and Basic Freedoms",
+    "čl. 6 Listiny základných práv a slobôd",
+    "Article 6 of Convention on the Rights of the Child",
+    `Article 6 of ${CONVENTION} Act`,
+    "Article 87 of Treaty establishing the European Community Ratification Act",
+    "čl. 2 nařízení č. 12/2019",
+    "art. 5 rozporządzenia nr 6/2002 z dnia 1 stycznia",
+    "Article 2 of Regulation 12/2010 of the Council of York",
+    "Article 2 of Regulation (EU) 2014/12",
+    "Article 2 of Regulation (EU) 2013/10",
+    "Article 2 of Regulation (EU) 1999/14",
+    "Article 5 national rule, amending Regulation (EU) 2016/679",
+    "Article 6, Regulation (EU) 2016/679",
+    "clause * of Article 6 GDPR",
+    "number (2) of Article 6 GDPR",
+    "(EU) 2016/679 rendelet 6. cikk 95/46/EK irányelv",
+    "GDPR 6. cikk TFEU",
+  ])("does not manufacture instrument evidence: %s", (text) => {
+    expect(locateInstrumentProvisionCitations(text)).toEqual([]);
+  });
+
+  test("an apparent definition does not enable a later short name", () => {
+    const text = `${CONVENTION} (hereafter Convention). Article 6 of Convention`;
+    expect(locateInstrumentProvisionCitations(text)).toEqual([]);
+    expect(inspectInstrumentReferences(text).at(-1)).toMatchObject({
+      status: "unbound",
+      reason: "definition-binding-unsupported",
+    });
+  });
+
+  test("all direct named list members retain their printed occurrence", () => {
+    const text = `čl. 5 ods. 3 a 4 a čl. 6 ods. 1 ${SLOVAK}`;
+    const rows = locateInstrumentProvisionCitations(text);
+    expect(rows).toHaveLength(3);
+    expect(
+      new Set(rows.map(({ provisionSpan }) => JSON.stringify(provisionSpan)))
+        .size,
+    ).toBe(1);
+    expect(
+      rows.map(({ reference }) =>
+        formatInstrumentProvisionReference(reference),
+      ),
+    ).toEqual([
+      "Article 5, paragraph 3",
+      "Article 5, paragraph 4",
+      "Article 6, paragraph 1",
+    ]);
+  });
+
+  test("an earlier national path does not hide an adjacent direct Convention path", () => {
+    const text = `čl. 46 ods. 1 Ústavy Slovenskej republiky a práva podľa čl. 6 ods. 1 ${SLOVAK}`;
+    const rows = locateInstrumentProvisionCitations(text);
+    expect(rows).toHaveLength(1);
+    expect(rows.at(0)?.reference).toEqual({
+      unit: "article",
+      designator: "6",
+      parts: [{ unit: "paragraph", designator: "1" }],
+    });
+  });
+
+  test("a later amending instrument cannot claim an earlier instrument's path", () => {
+    const text =
+      "art. 11 ust. 1 lit. a) rozporządzenia Rady (EWG) nr 574/72 z dnia 21 marca 1972 r. w sprawie wykonywania rozporządzenia (EWG) nr 1408/71";
+    const rows = locateInstrumentProvisionCitations(text);
+    expect(rows).toHaveLength(1);
+    expect(rows.at(0)?.identity).toMatchObject({
+      namespace: "eu",
+      celex: "31972R0574",
+    });
+  });
+
+  test("historical treaty article designators are never renumbered", () => {
+    const old = locateInstrumentProvisionCitations(
+      "Article 87 of Treaty establishing the European Community",
+    ).at(0);
+    const current =
+      locateInstrumentProvisionCitations("Article 107 TFEU").at(0);
+    expect(old).toMatchObject({
+      identity: {
+        namespace: "eu",
+        kind: "primary",
+        work: "tec",
+        edition: null,
+      },
+      reference: { designator: "87" },
+    });
+    expect(current).toMatchObject({
+      identity: {
+        namespace: "eu",
+        kind: "primary",
+        work: "tfeu",
+        edition: null,
+      },
+      reference: { designator: "107" },
+    });
+  });
+
+  test("a verified printed edition has its own proof and never changes the article", () => {
+    const text =
+      "Article 87 of Treaty establishing the European Community (2006)";
+    const row = locateInstrumentProvisionCitations(text).at(0);
+    expect(row).toMatchObject({
+      identity: { kind: "primary", work: "tec", edition: "2006" },
+      reference: { designator: "87" },
+      appliedVersion: {
+        type: "stated_version",
+        amendmentWorkIdentifier: "12006E/TXT",
+      },
+    });
+    if (row === undefined) {
+      return;
+    }
+    expect(text.slice(row.evidenceSpan.start, row.evidenceSpan.end)).toBe(
+      "Treaty establishing the European Community",
+    );
+    expect(row.appliedVersion.type).toBe("stated_version");
+    if (row.appliedVersion.type === "stated_version") {
+      expect(
+        text.slice(
+          row.appliedVersion.evidence.start,
+          row.appliedVersion.evidence.end,
+        ),
+      ).toBe(" (2006)");
+    }
+    expect(
+      locateInstrumentProvisionCitations(text.replace("2006", "2001")),
+    ).toEqual([]);
+    expect(
+      inspectInstrumentReferences(text.replace("2006", "2001")).at(0),
+    ).toMatchObject({ status: "unbound", reason: "unsupported-edition" });
+  });
+
+  test.each([
+    "Annex IV point 1.2",
+    "Recital 12",
+    "second subparagraph of Article 6",
+    "letter (a) of Article 6",
+  ])(
+    "adds a fully read EU path without loosening identity rules: %s",
+    (path) => {
+      const rows = locateInstrumentProvisionCitations(
+        `${path} of Regulation (EU) 2016/679`,
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows.at(0)?.identity).toMatchObject({
+        namespace: "eu",
+        kind: "regulation",
+        celex: "32016R0679",
+      });
+      expect(
+        locateInstrumentProvisionCitations(`${path} of Regulation 2016/679`),
+      ).toEqual([]);
+    },
+  );
+
+  test("unparsed sub-units never return a broader article", () => {
+    const rows = inspectInstrumentProvisionCitations(
+      `Article 6 paragraph 1 subparagraph ${CONVENTION}`,
+    );
+    expect(rows.some(({ status }) => status === "resolved")).toBe(false);
+    expect(rows.at(0)).toMatchObject({
+      status: "unbound",
+      reason: "path-unsupported",
+    });
+  });
+
+  test("the source explicitly distinguishes a work landing page from an article", () => {
+    const row = locateInstrumentProvisionCitations(
+      `Article 6 of ${CONVENTION}`,
+    ).at(0);
+    expect(row).toBeDefined();
+    if (row === undefined) {
+      return;
+    }
+    expect(instrumentProvisionSource(row.identity, row.reference)).toEqual({
+      href: "https://www.coe.int/en/web/conventions/full-list?module=treaty-detail&treatynum=005",
+      precision: "work",
+    });
+    const annex = locateInstrumentProvisionCitations(
+      "Annex I of Regulation (EU) 2016/679",
+    ).at(0);
+    expect(annex).toBeDefined();
+    if (annex !== undefined) {
+      expect(
+        instrumentProvisionSource(annex.identity, annex.reference).href,
+      ).not.toContain("#");
+    }
+    const primary = locateInstrumentProvisionCitations(
+      "Article 87 of Treaty establishing the European Community",
+    ).at(0);
+    expect(primary).toBeDefined();
+    if (primary !== undefined) {
+      expect(
+        instrumentProvisionSource(primary.identity, primary.reference),
+      ).toEqual({ href: null, precision: "unavailable" });
+    }
+  });
+});

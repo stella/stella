@@ -9,6 +9,11 @@ import {
   EU_PROVISION_ARTICLE_LABELS,
   EU_PROVISION_PARAGRAPH_LABELS,
   EU_PROVISION_POINT_LABELS,
+  formatInstrumentProvisionReference,
+  type InstrumentProvisionSource,
+  instrumentProvisionSource,
+  type LocatedInstrumentProvisionCitation,
+  readInstrumentProvisionPaths,
 } from "@stll/legal-atlas/eu-provision-citations";
 import { escapeRegExp } from "@stll/text-normalize";
 
@@ -293,4 +298,133 @@ export const locateProvisionAnchors = <T>({
     anchorsByPieceId.set(pieceId, kept);
   }
   return { anchorsByPieceId: Object.fromEntries(anchorsByPieceId), failures };
+};
+
+export type InstrumentProvisionAnchorSource = {
+  id: string;
+  citation: LocatedInstrumentProvisionCitation;
+  /** One contiguous published projection piece; never a joined-field offset. */
+  occurrence: { pieceId: string; start: number; end: number; text: string };
+};
+export type InstrumentProvisionAnchorTarget = InstrumentProvisionAnchorSource &
+  InstrumentProvisionSource & {
+    label: string;
+  };
+export type InstrumentProvisionAnchorSpan = {
+  start: number;
+  end: number;
+  /** All atomic targets on these words; a renderer must not select the first. */
+  targets: InstrumentProvisionAnchorTarget[];
+};
+
+/**
+ * Rich paths use their verified printed occurrence, not the flat article
+ * matcher. Lists form one placement with all targets. Missing list members,
+ * partial overlaps, changed text and split projection pieces refuse placement.
+ */
+export const locateInstrumentProvisionAnchors = ({
+  blocks,
+  provisions,
+}: {
+  blocks: readonly Block[];
+  provisions: readonly InstrumentProvisionAnchorSource[];
+}): {
+  anchorsByPieceId: Record<string, InstrumentProvisionAnchorSpan[]>;
+  failures: ProvisionPlacementFailure[];
+} => {
+  const pieces = new Map(
+    projectionPieces({ blocks: [...blocks] }).map(({ pieceId, text }) => [
+      pieceId,
+      text,
+    ]),
+  );
+  const failures: ProvisionPlacementFailure[] = [];
+  const groups = new Map<
+    string,
+    { pieceId: string; span: InstrumentProvisionAnchorSpan; expected: string[] }
+  >();
+  for (const source of provisions) {
+    const { pieceId, start, end, text } = source.occurrence;
+    const piece = pieces.get(pieceId);
+    if (
+      piece === undefined ||
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < 0 ||
+      end <= start ||
+      end > piece.length
+    ) {
+      failures.push({ id: source.id, reason: "span-out-of-bounds" });
+      continue;
+    }
+    const reading = readInstrumentProvisionPaths(text);
+    const label = formatInstrumentProvisionReference(source.citation.reference);
+    if (
+      piece.slice(start, end) !== text ||
+      reading.status !== "resolved" ||
+      !reading.references.some(
+        (reference) => formatInstrumentProvisionReference(reference) === label,
+      )
+    ) {
+      failures.push({ id: source.id, reason: "reference-unlocatable" });
+      continue;
+    }
+    const target = {
+      ...source,
+      label,
+      ...instrumentProvisionSource(
+        source.citation.identity,
+        source.citation.reference,
+      ),
+    };
+    const key = JSON.stringify([pieceId, start, end]);
+    const group = groups.get(key);
+    if (group === undefined) {
+      groups.set(key, {
+        pieceId,
+        span: { start, end, targets: [target] },
+        expected: reading.references.map(formatInstrumentProvisionReference),
+      });
+    } else {
+      group.span.targets.push(target);
+    }
+  }
+  const candidates = [...groups.values()];
+  const placements = new Map<string, InstrumentProvisionAnchorSpan[]>();
+  for (const group of candidates) {
+    const labels = group.span.targets.map(({ label }) => label);
+    const complete =
+      group.expected.length === labels.length &&
+      group.expected.every(
+        (label) => labels.filter((value) => value === label).length === 1,
+      );
+    const overlap = candidates.some(
+      (other) =>
+        other !== group &&
+        other.pieceId === group.pieceId &&
+        other.span.start < group.span.end &&
+        group.span.start < other.span.end,
+    );
+    const identities = new Set(
+      group.span.targets.map(({ citation }) =>
+        JSON.stringify(citation.identity),
+      ),
+    );
+    if (!complete || overlap || identities.size !== 1) {
+      for (const target of group.span.targets) {
+        failures.push({
+          id: target.id,
+          reason: overlap ? "span-overlap" : "ambiguous-placement",
+        });
+      }
+      continue;
+    }
+    const existing = placements.get(group.pieceId);
+    if (existing === undefined) {
+      placements.set(group.pieceId, [group.span]);
+    } else {
+      existing.push(group.span);
+    }
+  }
+  return { anchorsByPieceId: Object.fromEntries(placements), failures };
 };
