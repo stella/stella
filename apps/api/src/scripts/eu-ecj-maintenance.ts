@@ -28,6 +28,7 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
+import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import {
   type CaseLawSourceIngestionLease,
@@ -42,6 +43,7 @@ import {
 import {
   fenceCaseLawSourceTransactions,
   recoverJournal,
+  type TipRawEvidence,
   withTipAttemptJournal,
   writtenForTipSettlement,
 } from "@/api/scripts/eu-ecj-maintenance/journal";
@@ -346,6 +348,7 @@ const runWithHandles = async (
     variant: EcjCelexVariant,
     lease: CaseLawSourceIngestionLease,
     identifyWrite: (order: bigint) => void,
+    rawEvidence: TipRawEvidence,
   ): Promise<TipWriteOutcome> => {
     if (!(await healthy())) {
       signal.throwIfAborted();
@@ -396,23 +399,43 @@ const runWithHandles = async (
       sourceId,
     });
     identifyWrite(observationOrder);
-    const written = await processDecision(
-      {
-        input: decision,
-        sourceId,
-        scopedDb: fenceCaseLawSourceTransactions(ingestionDb, lease),
-        observationOrder,
-        signal,
-        observedAt: new Date(),
-      },
-      resolveSource,
+    return await runTipDecisionStep(
+      signal,
+      async () =>
+        await processDecision(
+          {
+            input: decision,
+            sourceId,
+            scopedDb: fenceCaseLawSourceTransactions(
+              ingestionDb,
+              lease,
+              rawEvidence.recordLeaseRefusal,
+            ),
+            rawUploadAdmission: {
+              beforeUpload: async (key) => {
+                await rawEvidence.recordIntent(key);
+                const admitted = await Result.tryPromise({
+                  try: async () => await lease.beforeDatabaseMark(),
+                  catch: (error) => error,
+                });
+                if (admitted.isErr()) {
+                  if (ConcurrentModificationError.is(admitted.error)) {
+                    rawEvidence.recordLeaseRefusal();
+                  }
+                  throw admitted.error;
+                }
+              },
+              onCreated: rawEvidence.recordCreated,
+              onAttached: rawEvidence.recordAttached,
+            },
+            observationOrder,
+            signal,
+            s3Policy: { mode: "maintenance-strict", signal },
+            observedAt: new Date(),
+          },
+          resolveSource,
+        ),
     );
-    if (written.isErr()) {
-      return { type: "pipeline-failed", reason: errorTag(written.error) };
-    }
-    return written.value.status === PROCESS_DECISION_STATUS.COMPLETE
-      ? { type: "processed" }
-      : { type: "pipeline-failed", reason: written.value.reason };
   };
   const report = await withCaseLawSourceIngestionLease(
     { scopedDb: ingestionDb, releaseDb: cleanup.ingestionDb, sourceId },
@@ -422,8 +445,8 @@ const runWithHandles = async (
         journal,
         onSettlementFailure: options.onSettlementFailure,
         readWritten: writtenForTipSettlement(cleanup.ingestionDb, lease),
-        ingest: async (variant, identifyWrite) =>
-          await ingest(variant, lease, identifyWrite),
+        ingest: async (variant, identifyWrite, rawEvidence) =>
+          await ingest(variant, lease, identifyWrite, rawEvidence),
         work: async (attempt) =>
           await runTipWindow({
             ...shared,
@@ -480,15 +503,36 @@ const runMaintenance = async (options: RunOptions) => {
   });
 };
 
+export const runTipDecisionStep = async (
+  signal: AbortSignal,
+  process: () => ReturnType<typeof processDecision>,
+): Promise<TipWriteOutcome> => {
+  const attempted = await Result.tryPromise({
+    try: process,
+    catch: (error) => error,
+  });
+  if (attempted.isErr()) {
+    signal.throwIfAborted();
+    return { type: "pipeline-failed", reason: errorTag(attempted.error) };
+  }
+  const written = attempted.value;
+  if (written.isErr()) {
+    return { type: "pipeline-failed", reason: errorTag(written.error) };
+  }
+  return written.value.status === PROCESS_DECISION_STATUS.COMPLETE
+    ? { type: "processed" }
+    : { type: "pipeline-failed", reason: written.value.reason };
+};
+
 export const refreshTipCredentials = async (
   signal: AbortSignal,
   refreshSource = refreshS3,
   refreshCorpus = refreshCorpusS3,
 ) => {
   signal.throwIfAborted();
-  await refreshSource({ signal });
+  await refreshSource({ mode: "maintenance-strict", signal });
   signal.throwIfAborted();
-  await refreshCorpus({ signal });
+  await refreshCorpus({ mode: "maintenance-strict", signal });
   signal.throwIfAborted();
 };
 

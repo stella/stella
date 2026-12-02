@@ -9,11 +9,19 @@ import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { EcjCelexVariant } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import { createSafeId } from "@/api/lib/branded-types";
+import {
+  openRawSourceWriteWindow,
+  RAW_SOURCE_FAMILY,
+  rawSourcePayloadKey,
+  writeCaseLawRawPayload,
+} from "@/api/lib/legal-search/raw-source-storage";
 import {
   maintenanceExitCode,
   parseTipOptions,
   refreshTipCredentials,
   runEuEcjMaintenance,
+  runTipDecisionStep,
   summarizeMaintenance,
 } from "@/api/scripts/eu-ecj-maintenance";
 import {
@@ -632,4 +640,89 @@ test("passes cancellation to both refreshes and stops between them", async () =>
     },
   );
   expect(await rejectionOf(attempt)).toBe(error);
+});
+
+test("maps a thrown decision pipeline error to a named nonzero result", async () => {
+  const plan = await runTipWindow(planOptions);
+  if (plan.type !== "planned") {
+    throw new Error("Fixture requires a plan");
+  }
+  const report = await runTipWindow({
+    ...planOptions,
+    mode: "apply",
+    plan: plan.plan,
+    ingest: () =>
+      runTipDecisionStep(signal, () =>
+        Promise.reject(new Error("fixture pipeline exception")),
+      ),
+    recordProof: () => Promise.resolve(),
+    recordHeld: () => Promise.resolve(),
+  });
+  expect(report).toMatchObject({
+    type: "failed",
+    step: "process-decision",
+    attempted: 1,
+  });
+  expect(
+    maintenanceExitCode(
+      summarizeMaintenance(Result.ok(report), undefined).type,
+    ),
+  ).toBe(1);
+});
+
+test("journals the created raw key when the lease refuses the decision write", async () => {
+  const records: unknown[] = [];
+  const key = "case-law/fixture-source/fixture-decision/fixture-raw-key";
+  await withTipAttemptJournal({
+    journal: async (record) => {
+      records.push(record);
+    },
+    readWritten: () => Promise.resolve(false),
+    ingest: async (_variant, identifyWrite, rawEvidence) => {
+      identifyWrite(7n);
+      await rawEvidence.recordIntent(key);
+      rawEvidence.recordCreated(key);
+      rawEvidence.recordLeaseRefusal();
+      return { type: "pipeline-failed", reason: "lease" };
+    },
+    work: async (attempt) => await attempt(english),
+  });
+  expect(records).toEqual([
+    expect.objectContaining({ type: "intent" }),
+    expect.objectContaining({ type: "raw-upload-intent", key }),
+    expect.objectContaining({ type: "settled", orphanRawObjectKeys: [key] }),
+  ]);
+});
+
+test("checks the lease for the exact raw object before upload", async () => {
+  const owner = {
+    family: RAW_SOURCE_FAMILY.CASE_LAW,
+    sourceId: createSafeId<"caseLawSource">(),
+    documentId: createSafeId<"caseLawDecision">(),
+  };
+  const data = Bun.gunzipSync(
+    await Bun.file(
+      new URL("__fixtures__/cellar-item.html.gz", import.meta.url),
+    ).bytes(),
+  );
+  const refused = new Error("fixture lease refused");
+  const keys: string[] = [];
+  const write = writeCaseLawRawPayload({
+    owner,
+    data,
+    contentType: "application/xhtml+xml",
+    storedKey: null,
+    storedContentType: null,
+    window: openRawSourceWriteWindow({
+      beforeUpload: async (key) => {
+        keys.push(key);
+        throw refused;
+      },
+      onCreated: () => {
+        throw new Error("No upload may start after a refused lease");
+      },
+    }),
+  });
+  expect(await rejectionOf(write)).toBe(refused);
+  expect(keys).toEqual([rawSourcePayloadKey({ owner, data })]);
 });

@@ -3796,6 +3796,7 @@ type LockCaseLawSourceIngestionLeaseOptions = {
   tx: Transaction;
   sourceId: SafeId<"caseLawSource">;
   leaseToken: SafeId<"caseLawSourceIngestionLease">;
+  strength?: "update" | "no key update";
 };
 
 /** Fence source-lease takeover until a corpus bookkeeping transaction commits. */
@@ -3803,6 +3804,7 @@ export const lockCaseLawSourceIngestionLease = async ({
   tx,
   sourceId,
   leaseToken,
+  strength = "update",
 }: LockCaseLawSourceIngestionLeaseOptions) => {
   const owned = await tx
     .select({ id: caseLawSources.id })
@@ -3814,7 +3816,7 @@ export const lockCaseLawSourceIngestionLease = async ({
         sql`${caseLawSources.ingestionLeaseExpiresAt} > now()`,
       ),
     )
-    .for("update")
+    .for(strength)
     .limit(1);
   return owned.length > 0;
 };

@@ -43,6 +43,7 @@ export const fenceCaseLawSourceTransactions =
   (
     scopedDb: CaseLawIngestionHandle,
     lease: CaseLawSourceIngestionLease,
+    onRefusal?: () => void,
   ): CaseLawIngestionHandle =>
   async (work) =>
     await scopedDb(async (tx) => {
@@ -50,8 +51,12 @@ export const fenceCaseLawSourceTransactions =
         tx,
         sourceId: lease.source.id,
         leaseToken: lease.leaseToken,
+        // Compatible with the graph writer's foreign-key KEY SHARE. A lease
+        // takeover still updates this row and waits for this transaction.
+        strength: "no key update",
       });
       if (!owned) {
+        onRefusal?.();
         throw new ConcurrentModificationError({
           message: "Case-law source ingestion lease was lost before write",
         });
@@ -88,6 +93,13 @@ export const writtenForTipSettlement =
     });
   };
 
+export type TipRawEvidence = {
+  recordIntent: (key: string) => Promise<void>;
+  recordCreated: (key: string) => void;
+  recordAttached: () => void;
+  recordLeaseRefusal: () => void;
+};
+
 type TipAttemptJournal<T> = {
   journal: Journal;
   onSettlementFailure?: (error: MaintenanceJournalError) => void;
@@ -95,6 +107,7 @@ type TipAttemptJournal<T> = {
   ingest: (
     variant: EcjCelexVariant,
     identifyWrite: (order: bigint) => void,
+    rawEvidence: TipRawEvidence,
   ) => Promise<TipWriteOutcome>;
   work: (
     attempt: (variant: EcjCelexVariant) => Promise<TipWriteOutcome>,
@@ -132,11 +145,30 @@ export const withTipAttemptJournal = async <T>({
     const attemptId = Bun.randomUUIDv7();
     await journal({ type: "intent", variant, attemptId });
     let observationOrder: bigint | undefined;
+    const created = new Set<string>();
+    let leaseRefused = false;
+    const rawEvidence: TipRawEvidence = {
+      recordIntent: async (key) =>
+        await journal({ type: "raw-upload-intent", variant, attemptId, key }),
+      recordCreated: (key) => {
+        created.add(key);
+      },
+      recordAttached: () => {
+        created.clear();
+      },
+      recordLeaseRefusal: () => {
+        leaseRefused = true;
+      },
+    };
     const result = await Result.tryPromise(
       async () =>
-        await ingest(variant, (order) => {
-          observationOrder = order;
-        }),
+        await ingest(
+          variant,
+          (order) => {
+            observationOrder = order;
+          },
+          rawEvidence,
+        ),
     );
     const pipeline: AttemptOutcome = result.isErr()
       ? { type: "interrupted", reason: errorTag(result.error) }
@@ -151,6 +183,9 @@ export const withTipAttemptJournal = async <T>({
           outcome,
           pipeline,
           observationOrder: observationOrder?.toString(),
+          ...(leaseRefused && created.size > 0
+            ? { orphanRawObjectKeys: [...created].toSorted() }
+            : {}),
         }),
     );
     if (settled.isErr()) {

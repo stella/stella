@@ -375,6 +375,7 @@ export const TAGGED_FAILURE_REASON = {
   LoopbackCallbackError: "tagged_failure",
   LoopbackTimeoutError: "tagged_failure",
   MailAuthenticationError: "tagged_failure",
+  MaintenanceJournalError: "tagged_failure",
   ManagedProviderCheckError: "tagged_failure",
   ManualCallbackParseError: "tagged_failure",
   ManualEntitlementRefusedError: "tagged_failure",
