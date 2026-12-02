@@ -1,3 +1,10 @@
+import { sql } from "drizzle-orm";
+
+import {
+  entityFeatureGateChecks,
+  entityFeatureGateColumns,
+  entityFeatureWorkspaceGateColumns,
+} from "../entity-feature-gate-columns";
 import { stateFieldsCheck } from "../state-fields";
 import {
   bytea,
@@ -5,11 +12,16 @@ import {
   p,
   pUuid,
   safeOrganizationId,
+  safeUuid,
+  safeWorkspaceId,
   sharepointConnectionPolicies,
   sharepointOAuthStatePolicies,
   timestamptz,
   user,
+  wsOrganizationPolicies,
 } from "./common";
+import { workspaces } from "./contacts";
+import { entities, entityVersions } from "./entities";
 
 /**
  * Lifecycle of a delegated Microsoft Graph connection. Two states, no
@@ -110,5 +122,96 @@ export const sharepointOAuthState = p.pgTable(
       .index("sharepoint_oauth_state_org_user_idx")
       .on(table.organizationId, table.userId),
     ...sharepointOAuthStatePolicies(),
+  ],
+);
+
+// One matter document imported from one SharePoint drive item: which item it
+// is, and the remote version the document last took from it. The import
+// writes the row in the transaction that writes the document or version, so
+// a link never names a version that did not commit. The content hash decides
+// whether a re-import changes anything; the ETag is provenance, because it
+// also changes on a rename or a metadata edit.
+export const sharepointFileLinks = p.pgTable(
+  "sharepoint_file_links",
+  {
+    ...entityFeatureGateColumns(),
+    ...entityFeatureWorkspaceGateColumns(),
+    id: pUuid<"sharepointFileLink">().primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    workspaceId: safeWorkspaceId("workspace_id").notNull(),
+    entityId: safeUuid<"entity">("entity_id").notNull(),
+    /** Microsoft Graph id of the drive (document library or OneDrive). */
+    driveId: p.text("drive_id").notNull(),
+    /** Microsoft Graph id of the file within its drive. */
+    itemId: p.text("item_id").notNull(),
+    /** Address of the file in SharePoint when it was last copied. */
+    webUrl: p.text("web_url").notNull(),
+    /** Graph ETag of the file when its bytes were last copied. */
+    remoteEtag: p.text("remote_etag").notNull(),
+    /** SHA-256 (lowercase hex) of the bytes last copied from SharePoint. */
+    remoteContentHash: p
+      .varchar("remote_content_hash", { length: 64 })
+      .notNull(),
+    /**
+     * The document version that holds those bytes. Null once that version is
+     * gone; a tombstoned version stays named here.
+     */
+    syncedVersionId: safeUuid<"entityVersion">("synced_version_id").references(
+      () => entityVersions.id,
+      { onDelete: "set null" },
+    ),
+    /** Member whose import created the link. */
+    createdBy: p
+      .text("created_by")
+      .references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    ...entityFeatureGateChecks(table),
+    // One link per document, and one document per item in a matter.
+    p.uniqueIndex("sharepoint_file_links_entity_uidx").on(table.entityId),
+    p
+      .uniqueIndex("sharepoint_file_links_item_uidx")
+      .on(table.workspaceId, table.driveId, table.itemId),
+    p
+      .index("sharepoint_file_links_workspace_organization_idx")
+      .on(table.workspaceId, table.organizationId),
+    p
+      .index("sharepoint_file_links_synced_version_idx")
+      .on(table.syncedVersionId),
+    p
+      .foreignKey({
+        columns: [table.entityId, table.workspaceId],
+        foreignColumns: [entities.id, entities.workspaceId],
+        name: "sharepoint_file_links_entity_workspace_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [table.workspaceId, table.organizationId],
+        foreignColumns: [workspaces.id, workspaces.organizationId],
+        name: "sharepoint_file_links_workspace_organization_fk",
+      })
+      .onDelete("cascade"),
+    p.check(
+      "sharepoint_file_links_remote_content_hash_check",
+      sql`${table.remoteContentHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    ...wsOrganizationPolicies("sharepoint_file_links", {
+      columns: table,
+      references: new Map([
+        [table.entityId, { target: "entities", kind: "owned-content" }],
+        [
+          table.syncedVersionId,
+          { target: "entity_versions", kind: "owned-content" },
+        ],
+      ]),
+    }),
   ],
 );

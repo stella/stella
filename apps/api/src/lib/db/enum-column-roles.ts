@@ -743,6 +743,9 @@ export const ENUM_COLUMN_ROLES = {
     location_kind: ATTRIBUTE,
     review: LIFECYCLE,
   },
+  sharepoint_file_links: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   signal_events: {
     type: ATTRIBUTE,
   },

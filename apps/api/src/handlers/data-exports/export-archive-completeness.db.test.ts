@@ -470,6 +470,7 @@ const TABLE_CLASSIFICATIONS = {
   sellerProfiles: "included",
   serviceOAuthClients: FORMAT_SCOPE_EXCLUSION,
   sharepointConnections: FORMAT_SCOPE_EXCLUSION,
+  sharepointFileLinks: FORMAT_SCOPE_EXCLUSION,
   sharepointOAuthState: FORMAT_SCOPE_EXCLUSION,
   signalEvents: FORMAT_SCOPE_EXCLUSION,
   signals: FORMAT_SCOPE_EXCLUSION,
