@@ -619,7 +619,7 @@ describe("MCP resources", () => {
       display_name: "stella",
       preferred_casing: "lowercase",
       homepage: "https://stll.app",
-      documentation: "https://stll.app/product/cli-mcp",
+      documentation: "https://stll.app/product/cli-mcp/",
       source: "https://github.com/stella/stella",
       support: "https://stll.app/support/",
       description:

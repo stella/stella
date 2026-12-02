@@ -51,6 +51,25 @@ export const extractSiteUrls = (text: string, site: URL): string[] => {
 export const pageUrlPath = (file: string): string =>
   `/${file}`.replace(/(^|\/)index\.html$/u, "$1");
 
+/** How a same-site path resolves against the files the build wrote. */
+export type BuiltPathResolution =
+  "built" | "missing-trailing-slash" | "not-built";
+
+/** `pathname` is decoded and starts with `/`. */
+export const resolveBuiltPath = (
+  files: ReadonlySet<string>,
+  pathname: string,
+): BuiltPathResolution => {
+  const path = pathname.slice(1);
+  if (path.endsWith("/") || path === "") {
+    return files.has(`${path}index.html`) ? "built" : "not-built";
+  }
+  if (files.has(`${path}/index.html`)) {
+    return "missing-trailing-slash";
+  }
+  return files.has(path) ? "built" : "not-built";
+};
+
 type FindLinkIssuesOptions = {
   site: URL;
   /** Every file in the build output, relative to its root, `/`-separated. */
@@ -76,19 +95,12 @@ export const findLinkIssues = ({
       if (target.origin !== site.origin) {
         continue;
       }
-      const path = decodeURIComponent(target.pathname).slice(1);
-      if (path.endsWith("/") || path === "") {
-        if (!files.has(`${path}index.html`)) {
-          issues.push({ type: "not-built", page, href });
-        }
-        continue;
-      }
-      if (files.has(`${path}/index.html`)) {
-        issues.push({ type: "missing-trailing-slash", page, href });
-        continue;
-      }
-      if (!files.has(path)) {
-        issues.push({ type: "not-built", page, href });
+      const resolution = resolveBuiltPath(
+        files,
+        decodeURIComponent(target.pathname),
+      );
+      if (resolution !== "built") {
+        issues.push({ type: resolution, page, href });
       }
     }
   }

@@ -2,6 +2,7 @@ import { useDeferredValue, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -226,10 +227,11 @@ const MatterCheckboxItem = ({
             e.stopPropagation();
           }}
           render={
-            <a
-              href={`/workspaces/${matter.id}`}
+            <Link
+              params={{ workspaceId: matter.id }}
               rel="noreferrer"
               target="_blank"
+              to="/workspaces/$workspaceId"
             />
           }
           size="icon-xs"

@@ -50,6 +50,20 @@ const cases = [
       "apps/web/src/routes/_protected.chat/-components/chat-index.page.tsx",
   },
   {
+    title: "allows the separate open-in-new-tab icon in the chat matter picker",
+    source:
+      'const view = <Button render={<Link to="/workspaces/$workspaceId" target="_blank" />} />;',
+    lines: [],
+    sourcePath: "apps/web/src/components/chat/chat-matter-picker.tsx",
+  },
+  {
+    title: "reports a bare name link in the chat matter picker",
+    source:
+      'const view = <Link to="/workspaces/$workspaceId" target="_blank">{matter.name}</Link>;',
+    lines: [1],
+    sourcePath: "apps/web/src/components/chat/chat-matter-picker.tsx",
+  },
+  {
     title: "allows route control flow",
     source: 'const view = <Navigate to="/workspaces/$workspaceId" />;',
     lines: [],
