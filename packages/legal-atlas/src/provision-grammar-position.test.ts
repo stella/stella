@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import type { ProvisionReference } from "@stll/legal-ast/provision-reference";
 import { MAGYAR_KOZLONY_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 
 import { createProvisionCitationGrammar } from "./provision-citation-grammars";
@@ -19,7 +20,7 @@ const POINT_MARKS = [
   ["", "."],
 ] as const;
 
-const grammar = createProvisionCitationGrammar({
+const SPEC: Parameters<typeof createProvisionCitationGrammar<"HUN">>[0] = {
   abbreviations: [
     {
       canonicalAbbreviation: "Ptk.",
@@ -90,22 +91,28 @@ const grammar = createProvisionCitationGrammar({
     },
   ],
   unit: "section",
-});
+};
+
+const grammar = createProvisionCitationGrammar(SPEC);
+
+/** A path, outermost level first, after what names its act. */
+const pathOf = (reference: ProvisionReference, act: string) =>
+  [
+    act,
+    String(reference.section),
+    reference.subsection,
+    reference.letter,
+    reference.point,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
 
 /** What the grammar locates in a text: each path, outermost level first. */
-const located = (text: string) =>
-  grammar
+const located = (text: string, read = grammar) =>
+  read
     .locateAbbreviatedProvisions(text)
     .map(({ abbreviation, reference }) =>
-      [
-        abbreviation.canonicalAbbreviation,
-        String(reference.section),
-        reference.subsection,
-        reference.letter,
-        reference.point,
-      ]
-        .filter((part) => part !== null)
-        .join(" "),
+      pathOf(reference, abbreviation.canonicalAbbreviation),
     );
 
 describe("an act standing before its chain", () => {
@@ -422,4 +429,60 @@ describe("a printed path with one deeper element after it", () => {
       expect([[], [deeper]]).toContainEqual(read);
     },
   );
+});
+
+describe("what both entry points read", () => {
+  // The locator and the label reader accept a chain through one check, so
+  // the same text reads the same through both, or is refused by both.
+  test.each([
+    ["5. § (1) bekezdés a) pontja", ["5 1 a"]],
+    ["5. § (1) bekezdése alapján a (2) bekezdésben", ["5 1"]],
+    ["6. §-a szerint", ["6"]],
+    ["5. § (1) bekezdés: a) pontja", []],
+    ["5. § [Cím] (1) bekezdése", []],
+    ["5. § (1) bekezdés szerinti a) pontja", []],
+    ["5. § (1) és (2) bekezdés, a) pontja", []],
+  ])("%s", (text, expected) => {
+    expect(
+      grammar
+        .readLabelProvisions(text)
+        .map((reference) => pathOf(reference, "")),
+    ).toEqual(expected.map((path) => ` ${path}`));
+    expect(located(`a Ptk. ${text}`)).toEqual(
+      expected.map((path) => `Ptk. ${path}`),
+    );
+  });
+});
+
+describe("the grammar's own limits", () => {
+  test("an empty connector list coordinates nothing", () => {
+    const uncoordinated = createProvisionCitationGrammar({
+      ...SPEC,
+      connectors: [],
+    });
+    expect(located("Ptk. 5. 6. §", uncoordinated)).toEqual([]);
+    expect(located("Ptk. 6. §", uncoordinated)).toEqual(["Ptk. 6"]);
+  });
+
+  test.each([
+    // A wrapper does not change which letters a value may be.
+    "Ptk. 5. § (1) bekezdés A) pontja",
+    "Ptk. 5. § A) pontja",
+  ])("never reads %s as a lower-case point", (text) => {
+    expect(located(text)).toEqual([]);
+  });
+
+  test("a deeper level after a list is refused, a shallower one is read", () => {
+    expect(located("Ptk. 5. § (1) és (2) bekezdés, a) pontja")).toEqual([]);
+    expect(located("Ptk. 5. § (1) és (2) bekezdés, 6. §")).toEqual([
+      "Ptk. 5 1",
+      "Ptk. 5 2",
+      "Ptk. 6",
+    ]);
+  });
+
+  test("two joined acts bind neither, however long the gap after them", () => {
+    expect(located(`Ptk. és Btk.${" ".repeat(150)}5. §`)).toEqual([]);
+    expect(located("Ptk. és Btk. 5. §")).toEqual([]);
+  });
 });

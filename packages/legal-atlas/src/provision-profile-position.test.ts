@@ -571,6 +571,12 @@ describe("a term with a mark after a sign no value holds", () => {
     const report = roundTripReport(printedWithIt, TODAY);
     expect(report.checked).toBeGreaterThan(100);
     expect(report.skipped.units).toEqual([]);
+    // The bound every shipped profile meets: refusing most paths would
+    // pass by reading little back.
+    expect(
+      report.skipped.refusedPaths.length /
+        (report.checked + report.skipped.refusedPaths.length),
+    ).toBeLessThanOrEqual(0.25);
     expect(report.failures.slice(0, 10)).toEqual([]);
   });
 });
@@ -658,5 +664,21 @@ describe("the load checks for marks a reader would misread", () => {
         ],
       }),
     ).toContain('levelValues: the term "pont)" holds letter\'s mark ")"');
+  });
+
+  test("refuse a mark after a letter outside the basic plane", () => {
+    // `𐐀` is two UTF-16 units; the check reads the whole code point.
+    expect(
+      provisionProfileProblems({
+        ...HUNGARIAN_TERMS,
+        citationTerms: { ...HUNGARIAN_TERMS.citationTerms, point: "pont𐐀)" },
+        subdivisionTerms: [
+          ...HUNGARIAN_TERMS.subdivisionTerms.filter(
+            ({ level }) => level !== "point",
+          ),
+          { text: "pont𐐀)", level: "point", position: "after-value" },
+        ],
+      }),
+    ).toContain('levelValues: the term "pont𐐀)" holds letter\'s mark ")"');
   });
 });

@@ -285,7 +285,11 @@ type CompiledLevel = {
 /** One value read before an after-value marker. */
 type ListedValue = { value: string; end: number; wrapped: boolean };
 
-/** How far before a chain an act standing before it is looked for. */
+/**
+ * How far before a chain an act standing before it is looked for (the
+ * act and the gap after it must fit), and how far before that act another
+ * act joined to it is looked for.
+ */
 const ACT_LOOKBACK = 160;
 
 /** How far before a chain what it may continue is looked for. */
@@ -304,6 +308,16 @@ const CLAUSE_LOOKAHEAD = 400;
 
 /** An ordinal period straight after a value printed before its marker (`41.`). */
 const ORDINAL_PERIOD = /\./uy;
+
+/**
+ * The connectors as alternatives of one group. An empty list never
+ * matches: a grammar that states no connector coordinates nothing, and an
+ * empty alternative would read bare whitespace as one (`5. 6. §`).
+ */
+const connectorAlternatives = (connectors: readonly string[]): string =>
+  connectors.length === 0
+    ? "(?!)"
+    : connectors.map(withoutNamedGroups).join("|");
 
 /**
  * Each wrapper as one whole alternative around `inner`: an opening mark
@@ -349,7 +363,7 @@ const openerSource = (
       ? ""
       : `${wrapperAlternatives(level.wrappers, `(?:${value})`)}|`
   }(?:${value})\\.?)`;
-  const joint = `\\s*(?:${connectors.map(withoutNamedGroups).join("|")})\\s*`;
+  const joint = `\\s*(?:${connectorAlternatives(connectors)})\\s*`;
   return String.raw`(?<![\p{L}\p{N}])${item}(?:${joint}${item})*\s*(?:${withoutNamedGroups(level.marker)})`;
 };
 
@@ -567,11 +581,14 @@ export const createProvisionCitationGrammar = <
       marker: sticky(marker),
       value: new RegExp(value, "uy"),
       position: position ?? "before-value",
+      // The same flags as the bare value: a wrapper does not change which
+      // letters a value may be (`A)` is no `[a-z]` value).
       wrapped:
         wrappers === undefined
           ? null
-          : sticky(
+          : new RegExp(
               wrapperAlternatives(wrappers, `(?<wrappedValue>(?:${value}))`),
+              "uy",
             ),
       wrapperOnLastOnly: wrapperOnLastOnly ?? false,
     }),
@@ -620,7 +637,9 @@ export const createProvisionCitationGrammar = <
   const headSource = openerSource(levels[0], connectors);
   const head = new RegExp(headSource, "giu");
   const firstHead = new RegExp(headSource, "iu");
-  const connector = sticky(`\\s*(?:${connectors.join("|")})\\s*`);
+  const connector = sticky(
+    `\\s*(?:${connectors.length === 0 ? "(?!)" : connectors.join("|")})\\s*`,
+  );
   const abbreviationAfter =
     abbreviations.length === 0
       ? null
@@ -648,9 +667,7 @@ export const createProvisionCitationGrammar = <
       : new RegExp(
           `(?<![\\p{L}\\p{N}])(?:${abbreviations
             .map(({ patternSource }) => `(?:${patternSource})`)
-            .join(
-              "|",
-            )})\\s*(?:${connectors.map(withoutNamedGroups).join("|")})\\s*$`,
+            .join("|")})\\s*(?:${connectorAlternatives(connectors)})\\s*$`,
           "iu",
         );
   // Whether the grammar reads markers after their values: only then is a
@@ -663,10 +680,8 @@ export const createProvisionCitationGrammar = <
    * for a grammar that reads markers after their values: the Czech and
    * Slovak grammars never build them.
    */
-  const buildNeighbourChecks = (): ((
-    text: string,
-    span: ChainSpan,
-  ) => boolean) => {
+  /** The pattern sources the neighbour checks share. */
+  const neighbourSources = () => {
     const markerSource = levels
       .map(({ marker }) => withoutNamedGroups(marker))
       .join("|");
@@ -697,47 +712,27 @@ export const createProvisionCitationGrammar = <
       )
       .concat("(?!)")
       .join("|");
-    const jointSource = `[,:;${DASHES}]|(?:${connectors
-      .map(withoutNamedGroups)
-      .join("|")})`;
-    const markerAt = sticky(`${strayMarks}(?:${markerSource})`);
-    // A value ends where a word goes on, or a year (`44/2004.` is an act's
-    // number, not a value wrapped in `/`; `b/2)` is a value).
-    const wrappedAt = sticky(
-      `(?:${wrappedSource})(?!\\p{L}|\\p{N}{4}(?!\\p{N}))`,
-    );
-    const bareAt = sticky(`(?:${bareSource})\\.?(?![\\p{L}\\p{N}])`);
-    // After the chain, a modifier is read through like a connector
-    // (`104. § új (5) bekezdése`). An article is read through only directly
-    // after what the chain read, where the value after it is a level of
-    // this citation (`§-ának az (1) bekezdése`); after a connector it starts
-    // a citation of its own (`b) pontjában és a 25. §`).
-    const modifierSources = modifiers.map(
-      (modifier) => `(?:${withoutNamedGroups(modifier)})`,
-    );
-    const forwardJointAt = sticky(
-      `\\s*(?:${[jointSource, ...modifierSources].join("|")})\\s*`,
-    );
-    const leadAt = sticky(
-      `\\s*(?:${[
-        ...articles.map((article) => `${RegExp.escape(article)}(?=\\s)`),
-        ...modifierSources,
-        "(?!)",
-      ].join("|")})\\s*`,
-    );
-    // A dash on one line, directly after the chain, prints a range; after a
-    // comma or across a line break it starts an item of a list.
-    const rangeDash = sticky(`[ \\t\\u00A0]*[${DASHES}]`);
-    // An inflection written after a term (`bek.-ének`, `§ -ban`): the term
-    // goes on, so what follows the inflection is still next to the chain.
-    const inflectionAt = sticky(
-      `[ \\t\\u00A0]?[${DASHES}]\\p{L}{2,6}(?=[\\s,;:)\\]]|$)`,
-    );
-    // A short token before a level term (`31/a. pont`, `G ) pontjának`): a
-    // value in a form no level states, still a level the chain did not read.
-    const tokenAt = sticky(`(\\S{1,8})[ \\t\\u00A0]+`);
-    const valueLike = (token: string): boolean =>
-      /\p{N}/u.test(token) || /^\P{L}*\p{L}{1,2}\P{L}*$/u.test(token);
+    const jointSource = `[,:;${DASHES}]|(?:${connectorAlternatives(connectors)})`;
+    return {
+      markerSource,
+      wrappedSource,
+      markClass,
+      strayMarks,
+      bareSource,
+      jointSource,
+    };
+  };
+
+  /**
+   * Whether the run of levels directly before a chain holds a level term
+   * the chain left unread, and is no citation of its own.
+   */
+  const buildUnreadBefore = ({
+    markerSource,
+    wrappedSource,
+    bareSource,
+    jointSource,
+  }: ReturnType<typeof neighbourSources>): ((window: string) => boolean) => {
     // A level term the chain did not read, standing directly before it on
     // its line: through spaces, connectors and an article only.
     const unreadBefore = new RegExp(
@@ -789,6 +784,56 @@ export const createProvisionCitationGrammar = <
         unreadBefore.test(line) && !topMarker.test(line.slice(runStart(line)))
       );
     };
+    return unreadPartBefore;
+  };
+
+  const buildNeighbourChecks = (): ((
+    text: string,
+    span: ChainSpan,
+  ) => boolean) => {
+    const sources = neighbourSources();
+    const { markerSource, wrappedSource, markClass, strayMarks, bareSource } =
+      sources;
+    const jointSource = sources.jointSource;
+    const unreadPartBefore = buildUnreadBefore(sources);
+    const markerAt = sticky(`${strayMarks}(?:${markerSource})`);
+    // A value ends where a word goes on, or a year (`44/2004.` is an act's
+    // number, not a value wrapped in `/`; `b/2)` is a value).
+    const wrappedAt = sticky(
+      `(?:${wrappedSource})(?!\\p{L}|\\p{N}{4}(?!\\p{N}))`,
+    );
+    const bareAt = sticky(`(?:${bareSource})\\.?(?![\\p{L}\\p{N}])`);
+    // After the chain, a modifier is read through like a connector
+    // (`104. § új (5) bekezdése`). An article is read through only directly
+    // after what the chain read, where the value after it is a level of
+    // this citation (`§-ának az (1) bekezdése`); after a connector it starts
+    // a citation of its own (`b) pontjában és a 25. §`).
+    const modifierSources = modifiers.map(
+      (modifier) => `(?:${withoutNamedGroups(modifier)})`,
+    );
+    const forwardJointAt = sticky(
+      `\\s*(?:${[jointSource, ...modifierSources].join("|")})\\s*`,
+    );
+    const leadAt = sticky(
+      `\\s*(?:${[
+        ...articles.map((article) => `${RegExp.escape(article)}(?=\\s)`),
+        ...modifierSources,
+        "(?!)",
+      ].join("|")})\\s*`,
+    );
+    // A dash on one line, directly after the chain, prints a range; after a
+    // comma or across a line break it starts an item of a list.
+    const rangeDash = sticky(`[ \\t\\u00A0]*[${DASHES}]`);
+    // An inflection written after a term (`bek.-ének`, `§ -ban`): the term
+    // goes on, so what follows the inflection is still next to the chain.
+    const inflectionAt = sticky(
+      `[ \\t\\u00A0]?[${DASHES}]\\p{L}{2,6}(?=[\\s,;:)\\]]|$)`,
+    );
+    // A short token before a level term (`31/a. pont`, `G ) pontjának`): a
+    // value in a form no level states, still a level the chain did not read.
+    const tokenAt = sticky(`(\\S{1,8})[ \\t\\u00A0]+`);
+    const valueLike = (token: string): boolean =>
+      /\p{N}/u.test(token) || /^\P{L}*\p{L}{1,2}\P{L}*$/u.test(token);
 
     // Every level's term, as a group named by its depth (the level's
     // index), read only where a word starts (`pont` in `alpontja` is none).
@@ -809,12 +854,8 @@ export const createProvisionCitationGrammar = <
       .map((article) => RegExp.escape(article))
       .concat("(?!)")
       .join("|");
-    // The token before a term, directly or past an article (`b) az pontja`).
-    const tokenBefore = /(\S+)[ \t\u00A0]*$/u;
-    const tokenBeforeArticle = new RegExp(
-      `(\\S+)[ \\t\\u00A0]+(?:${articleSource})[ \\t\\u00A0]*$`,
-      "iu",
-    );
+    // An article between a value and its term (`b) az pontja`).
+    const articleWord = new RegExp(`^(?:${articleSource})$`, "iu");
     // Any value the grammar can print for any level, bare or with stray
     // marks, in either case (`(3)`, `a./`, `1)`, `A)`), or an ordinal word
     // (`első`). A term after something else (`tényállás II/1. pontja`)
@@ -828,11 +869,17 @@ export const createProvisionCitationGrammar = <
         .join("|")})$`,
       "iu",
     );
-    const valueStandsBefore = (before: string): boolean =>
-      [tokenBefore, tokenBeforeArticle].some((pattern) => {
-        const token = pattern.exec(before)?.[1];
-        return token !== undefined && anyValue.test(token);
-      });
+    // The token directly before a term, or the one before an article
+    // there, read by splitting rather than a backtracking pattern.
+    const valueStandsBefore = (before: string): boolean => {
+      const tokens = before.trimEnd().split(/\s+/u);
+      const last = tokens.at(-1) ?? "";
+      const previous = tokens.at(-2) ?? "";
+      return (
+        anyValue.test(last) ||
+        (articleWord.test(last) && anyValue.test(previous))
+      );
+    };
 
     /**
      * Whether the clause after a chain cites a level deeper than the deepest
@@ -1271,19 +1318,22 @@ export const createProvisionCitationGrammar = <
     return { end, start: index, values };
   };
 
+  /** The next elements, and the depth of the first level they print. */
   const parseNext = (
     text: string,
     index: number,
     previous: ChainElement,
-  ): ChainElement[] | null => {
+  ): { elements: ChainElement[]; from: number } | null => {
     for (let from = 0; from < compiledLevels.length; from += 1) {
       const elements = parseElement(text, index, from, previous.values);
       if (elements !== null) {
-        return elements;
+        return { elements, from };
       }
     }
     const coordinated = parseCoordinatedValue(text, index, previous);
-    return coordinated === null ? null : [coordinated];
+    return coordinated === null
+      ? null
+      : { elements: [coordinated], from: deepestNamed(previous.values) };
   };
 
   /** The designator-led elements at `index` and every one coordinated after them. */
@@ -1293,6 +1343,7 @@ export const createProvisionCitationGrammar = <
       return null;
     }
     const elements = [...first];
+    let group = first.length;
     let position = first.at(-1)?.end ?? index;
     for (;;) {
       const joined = matchAt(connector, text, position);
@@ -1304,14 +1355,50 @@ export const createProvisionCitationGrammar = <
         break;
       }
       const next = parseNext(text, joined.index + joined[0].length, previous);
-      const last = next?.at(-1);
+      const last = next?.elements.at(-1);
       if (next === null || last === undefined) {
         break;
       }
-      elements.push(...next);
+      // A deeper level after a list (`(1) és (2) bekezdés, a) pontja`)
+      // would belong to its last value only, though it may belong to all:
+      // the citation is not read. A level as deep or shallower is a new
+      // element.
+      if (group > 1 && next.from > deepestNamed(previous.values)) {
+        return null;
+      }
+      elements.push(...next.elements);
+      group = next.elements.length;
       position = last.end;
     }
     return elements;
+  };
+
+  /**
+   * Whether a chain read at `start` is its whole citation, and where it
+   * ends with the sentence its last element names. The one acceptance
+   * both the locator and the label reader use, so the two cannot read the
+   * same text differently.
+   */
+  const acceptChain = (
+    text: string,
+    start: number,
+    elements: ChainElement[],
+    readUntil: number,
+  ): Omit<Chain, "abbreviation"> | null => {
+    const last = elements.at(-1);
+    if (last === undefined) {
+      return null;
+    }
+    const named = sentenceAfter?.(text, last.end) ?? null;
+    const end = named?.end ?? last.end;
+    return leavesUnread(text, {
+      start,
+      end,
+      readUntil,
+      depth: deepestNamed(last.values),
+    })
+      ? null
+      : { elements, end, sentence: named?.sentence ?? null };
   };
 
   type Chain = {
@@ -1350,25 +1437,19 @@ export const createProvisionCitationGrammar = <
       return null;
     }
     // Two acts joined before one chain (`Ptk. és Btk. 5. §`): which act the
-    // chain cites cannot be told, so it binds neither.
-    if (actJoinedBefore?.test(before.slice(0, lead.index)) === true) {
+    // chain cites cannot be told, so it binds neither. Read back from where
+    // the act starts, not from the window that found it, so a long gap
+    // cannot cut the first act off.
+    const aliasStart = lookbackStart + lead.index;
+    if (
+      actJoinedBefore?.test(
+        text.slice(Math.max(0, aliasStart - ACT_LOOKBACK), aliasStart),
+      ) === true
+    ) {
       return null;
     }
-    const named = sentenceAfter?.(text, last.end) ?? null;
-    const end = named?.end ?? last.end;
-    return leavesUnread(text, {
-      start: lookbackStart + lead.index,
-      end,
-      readUntil,
-      depth: deepestNamed(last.values),
-    })
-      ? null
-      : {
-          abbreviation,
-          elements,
-          end,
-          sentence: named?.sentence ?? null,
-        };
+    const accepted = acceptChain(text, aliasStart, elements, readUntil);
+    return accepted === null ? null : { abbreviation, ...accepted };
   };
 
   /**
@@ -1479,7 +1560,11 @@ export const createProvisionCitationGrammar = <
       const opener = firstHead.exec(text);
       const elements =
         opener === null ? null : readElements(text, opener.index);
-      return (elements ?? []).flatMap((element) => {
+      const accepted =
+        opener === null || elements === null
+          ? null
+          : acceptChain(text, opener.index, elements, opener.index);
+      return (accepted?.elements ?? []).flatMap((element) => {
         const reference = referenceOf(compiledLevels, element.values, unit);
         return reference === null ? [] : [reference];
       });

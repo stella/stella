@@ -641,7 +641,10 @@ const closesInside = (stem: string, mark: string): boolean => {
     at !== -1;
     at = stem.indexOf(mark, at + 1)
   ) {
-    if (at === 0 || /[\p{L}\p{N}]/u.test(stem.charAt(at - 1))) {
+    // The whole code point before the mark: a letter outside the basic
+    // plane is two UTF-16 units, and its low half alone is no letter.
+    const before = Array.from(stem.slice(0, at)).at(-1) ?? "";
+    if (at === 0 || /[\p{L}\p{N}]/u.test(before)) {
       return true;
     }
   }
