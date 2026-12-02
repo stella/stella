@@ -687,7 +687,7 @@ export const createProvisionCitationGrammar = <
   // bekezdése, Ptk.`, `40-41. §, Btk.`) is a citation of its own, not a part
   // this chain left unread.
   const topMarker = new RegExp(
-    `(?<!\\p{L})(?:${withoutNamedGroups(levels[0]?.marker ?? "(?!)")})`,
+    `(?<!\\p{L})(?:${withoutNamedGroups(levels[0].marker)})`,
     "iu",
   );
   // One piece of a run of levels: a term, a value, a joint or an article.
@@ -776,8 +776,9 @@ export const createProvisionCitationGrammar = <
       if (actBefore(clause, term.index)) {
         return false;
       }
+      const { groups } = term;
       const at = levels.findIndex(
-        (_level, index) => term?.groups?.[`depth${index}`] !== undefined,
+        (_level, index) => groups?.[`depth${index}`] !== undefined,
       );
       if (at <= depth) {
         return false;
