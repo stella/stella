@@ -2972,6 +2972,7 @@ const GENERATOR_DECLARATIONS = [
     outputs: [
       "packages/legal-morphology/src/snowball/*.gen.ts",
       "packages/legal-morphology/src/snowball/__fixtures__/*.conformance.txt",
+      "packages/legal-morphology/src/snowball/snowball.LICENSE",
     ],
     inputs: ["scripts/generate-snowball-stemmers.ts"],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS.snowball],
