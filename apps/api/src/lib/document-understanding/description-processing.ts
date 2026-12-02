@@ -28,6 +28,74 @@ import { executeDescriptionRun } from "@/api/lib/document-understanding/descript
 const DESCRIPTION_FAILURE_CODE = "description_failed";
 
 /**
+ * While the action is switched off, a refused run waits this long before it
+ * is tried again, without using an attempt: a switch has no reset time.
+ */
+const SWITCHED_OFF_RETRY_MS = 60 * 60 * 1000;
+
+/** Describe a claimed run's file and settle the run by its outcome. */
+const settleClaimedRun = async ({
+  claimToken,
+  database,
+  executeDescription,
+  run,
+}: {
+  claimToken: string;
+  database: RootDatabase;
+  executeDescription: typeof executeDescriptionRun;
+  run: Parameters<typeof completeDocumentProcessingRun>[0]["run"];
+}): Promise<Result<void, unknown>> => {
+  const source = await readCurrentDocumentSource({
+    database,
+    entityId: run.entityId,
+    fieldId: run.fieldId,
+    organizationId: run.organizationId,
+    workspaceId: run.workspaceId,
+  });
+  const described = await executeDescription({ database, run, source });
+  if (Result.isError(described)) {
+    return Result.err(described.error);
+  }
+  const outcome = described.value;
+  switch (outcome.type) {
+    case "current":
+    case "described":
+      await completeDocumentProcessingRun({ claimToken, database, run });
+      return Result.ok(undefined);
+    case "source_superseded":
+    case "no_actor":
+    case "ai_unavailable":
+      await markRunCancelled(database, run.id, claimToken, outcome.type);
+      return Result.ok(undefined);
+    case "period_exhausted":
+      await deferDocumentProcessingAttempt({
+        database,
+        runId: run.id,
+        claimToken,
+        errorCode: ACTION_ADMISSION_CODES.periodExhausted,
+        now: new Date(),
+        until: outcome.until,
+      });
+      return Result.ok(undefined);
+    case "switched_off": {
+      const now = new Date();
+      await deferDocumentProcessingAttempt({
+        database,
+        runId: run.id,
+        claimToken,
+        errorCode: "feature_disabled",
+        now,
+        until: new Date(now.getTime() + SWITCHED_OFF_RETRY_MS),
+      });
+      return Result.ok(undefined);
+    }
+    default:
+      outcome satisfies never;
+      return panic("Unhandled description run outcome");
+  }
+};
+
+/**
  * Describe the file of one queued description run and settle it. Every
  * claimed run rings the description bell once settled, so a request waiting
  * for it reads the record at once.
@@ -57,55 +125,29 @@ export const processDocumentDescriptionRun = async ({
     return;
   }
   try {
-    const source = await readCurrentDocumentSource({
-      database,
-      entityId: run.entityId,
-      fieldId: run.fieldId,
-      organizationId: run.organizationId,
-      workspaceId: run.workspaceId,
-    });
-    const described = await Result.tryPromise(
-      async () => await executeDescription({ database, run, source }),
+    // Any failure after the claim settles it through the durable retry
+    // path, so the run never waits for lease recovery.
+    const settled = await Result.tryPromise(
+      async () =>
+        await settleClaimedRun({
+          claimToken,
+          database,
+          executeDescription,
+          run,
+        }),
     ).then((attempt) => attempt.andThen((outcome) => outcome));
-    if (Result.isError(described)) {
-      // A failed generation retries like any other failed attempt.
+    if (Result.isError(settled)) {
       await failDocumentProcessingAttempt({
         database,
         runId,
         claimToken,
         errorCode: DESCRIPTION_FAILURE_CODE,
         errorMessage:
-          described.error instanceof Error
-            ? described.error.message
+          settled.error instanceof Error
+            ? settled.error.message
             : DESCRIPTION_FAILURE_CODE,
         now: new Date(),
       });
-      return;
-    }
-    const outcome = described.value;
-    switch (outcome.type) {
-      case "current":
-      case "described":
-        await completeDocumentProcessingRun({ claimToken, database, run });
-        return;
-      case "source_superseded":
-      case "no_actor":
-      case "ai_unavailable":
-        await markRunCancelled(database, runId, claimToken, outcome.type);
-        return;
-      case "period_exhausted":
-        await deferDocumentProcessingAttempt({
-          database,
-          runId,
-          claimToken,
-          errorCode: ACTION_ADMISSION_CODES.periodExhausted,
-          now: new Date(),
-          until: outcome.until,
-        });
-        return;
-      default:
-        outcome satisfies never;
-        return panic("Unhandled description run outcome");
     }
   } finally {
     descriptionRunBell().ring(runId);

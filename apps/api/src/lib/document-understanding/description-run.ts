@@ -75,7 +75,9 @@ export type DescriptionRunOutcome =
   /** The organization's AI settings do not let this member use AI now. */
   | { type: "ai_unavailable" }
   /** The action allowance's period is exhausted until `until`. */
-  | { type: "period_exhausted"; until: Date };
+  | { type: "period_exhausted"; until: Date }
+  /** The action is switched off; the run waits without using an attempt. */
+  | { type: "switched_off" };
 
 const DESCRIPTION_PERMISSIONS = {
   workspace: ["read"],
@@ -309,6 +311,9 @@ export const executeDescriptionRun = async ({
         type: "period_exhausted",
         until: new Date(error.retryAtMs),
       });
+    }
+    if (ActionAdmissionError.is(error) && error.reason === "feature_disabled") {
+      return Result.ok({ type: "switched_off" });
     }
     // Any other refusal or a failed generation fails the attempt, which
     // retries like any other failure.

@@ -855,7 +855,7 @@
       "instructionsEmpty": "Brak niestandardowych instrukcji",
       "instructionsPlaceholder": "np. Używaj polskich nazw folderów, grupuj według strony przeciwnej, daty zaczynaj od roku.",
       "instructionsTitle": "Instrukcje AI",
-      "nameOnly": "{count, plural, one {# plik oceniony tylko po nazwie, wciąż jest czytany} few {# pliki ocenione tylko po nazwie, wciąż są czytane} many {# plików ocenionych tylko po nazwie, wciąż są czytane} other {# pliku ocenionego tylko po nazwie, wciąż jest czytany}}",
+      "nameOnly": "{count, plural, one {# plik oceniony tylko po nazwie} few {# pliki ocenione tylko po nazwie} many {# plików ocenionych tylko po nazwie} other {# pliku ocenionego tylko po nazwie}}",
       "newClientHint": "Po zastosowaniu zostanie utworzony nowy kontakt.",
       "newMatterFromDocuments": "Nowa sprawa z dokumentów",
       "noChangesToApply": "Nie ma plików ani folderów do uporządkowania.",

@@ -289,8 +289,6 @@ test("says in one line which files were judged by their name only", async () => 
   }
   fireEvent.click(generate);
   await waitFor(() => {
-    expect(document.body.textContent).toContain(
-      "1 file judged by name only, still being read",
-    );
+    expect(document.body.textContent).toContain("1 file judged by name only");
   });
 });

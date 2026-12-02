@@ -67,6 +67,9 @@ export const requestDocumentDescriptionRuns = async ({
         ...request,
         id: createSafeId<"documentProcessingRun">(),
         kind: "description" as const,
+        // Scheduled now: if handing the run to its queue fails after this
+        // commits, the delivery phase hands it over again.
+        nextAttemptAt: new Date(),
         processorVersion: DOCUMENT_DESCRIPTION_VERSION,
         requestSource: "manual" as const,
       })),
@@ -127,7 +130,7 @@ export const requestDocumentDescriptionRuns = async ({
           errorCode: null,
           errorMessage: null,
           finishedAt: null,
-          nextAttemptAt: null,
+          nextAttemptAt: new Date(),
           nextDeliveryAt: null,
           requestedBy: requested.get(sourceKey(run))?.requestedBy ?? null,
           startedAt: null,

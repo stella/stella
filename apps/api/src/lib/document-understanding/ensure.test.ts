@@ -158,6 +158,21 @@ describe("waiting for descriptions", () => {
     ]);
   });
 
+  test("returns the last read when a read outlasts the bound", async () => {
+    const records = await awaitDocumentDescriptions({
+      ensured: { records: [recordOf(1, "missing")], pendingRunIds: [runId(9)] },
+      entityVersionIds: [versionId(1)],
+      // A read that never answers.
+      readRecords: async () =>
+        await Promise.withResolvers<DocumentDescriptionRead[]>().promise,
+      timeoutMs: 20, // timeout under test
+      signal: new AbortController().signal,
+    });
+    expect(records.map((record) => record.description.state)).toEqual([
+      "missing",
+    ]);
+  });
+
   test("does not wait when nothing was requested", async () => {
     let reads = 0;
     const records = await awaitDocumentDescriptions({

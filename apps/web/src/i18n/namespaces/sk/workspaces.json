@@ -855,7 +855,7 @@
       "instructionsEmpty": "Žiadne vlastné pokyny",
       "instructionsPlaceholder": "napr. Používaj slovenské názvy priečinkov, zoskupuj podľa protistrany, dátum uvádzaj s rokom na začiatku.",
       "instructionsTitle": "Pokyny pre AI",
-      "nameOnly": "{count, plural, one {# súbor posúdený len podľa názvu, ešte sa číta} few {# súbory posúdené len podľa názvu, ešte sa čítajú} many {# súboru posúdeného len podľa názvu, ešte sa číta} other {# súborov posúdených len podľa názvu, ešte sa čítajú}}",
+      "nameOnly": "{count, plural, one {# súbor posúdený len podľa názvu} few {# súbory posúdené len podľa názvu} many {# súboru posúdeného len podľa názvu} other {# súborov posúdených len podľa názvu}}",
       "newClientHint": "Pri použití sa vytvorí nový kontakt.",
       "newMatterFromDocuments": "Nový spis z dokumentov",
       "noChangesToApply": "Nie sú tu žiadne súbory ani priečinky na usporiadanie.",

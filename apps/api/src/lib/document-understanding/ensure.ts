@@ -66,8 +66,10 @@ export const ensureDocumentUnderstanding = async ({
 
 /**
  * Wait for requested descriptions, at most `timeoutMs`: the records are read
- * again only when one of the runs rings the description bell as it settles,
- * and once more when the bound runs out. Returns the last read.
+ * once the bell listens (so a run that settled while the request was being
+ * made is not missed), then again only when one of the runs rings it as it
+ * settles. Every read is bounded by the deadline too: when the bound runs
+ * out, the last completed read is returned.
  */
 export const awaitDocumentDescriptions = async ({
   ensured,
@@ -91,21 +93,35 @@ export const awaitDocumentDescriptions = async ({
   }
   const listener = descriptionRunBell().listen(ensured.pendingRunIds);
   const deadline = now() + timeoutMs;
+  /** One read, or null when the deadline comes first. */
+  const readBeforeDeadline = async () => {
+    const bound = Promise.withResolvers<null>();
+    const timer = setTimeout(
+      () => bound.resolve(null),
+      Math.max(0, deadline - now()),
+    );
+    const read = await Promise.race([
+      readRecords(entityVersionIds),
+      bound.promise,
+    ]);
+    clearTimeout(timer);
+    return read;
+  };
+  const allReady = (records: readonly DocumentDescriptionRead[]) =>
+    records.every((record) => record.description.state === "ready");
   try {
-    let records = ensured.records;
+    let records = (await readBeforeDeadline()) ?? ensured.records;
     for (;;) {
       const remaining = deadline - now();
-      if (
-        remaining <= 0 ||
-        signal.aborted ||
-        records.every((record) => record.description.state === "ready")
-      ) {
+      if (remaining <= 0 || signal.aborted || allReady(records)) {
         return records;
       }
-      // Waits for a run's ring, bounded by the deadline; one read per ring,
-      // and one when the bound runs out.
+      // Waits for a run's ring, bounded by the deadline; one read per ring.
       await listener.wait({ timeoutMs: remaining, signal });
-      records = await readRecords(entityVersionIds);
+      if (deadline - now() <= 0) {
+        return records;
+      }
+      records = (await readBeforeDeadline()) ?? records;
     }
   } finally {
     listener.close();

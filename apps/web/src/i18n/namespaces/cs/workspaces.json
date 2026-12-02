@@ -855,7 +855,7 @@
       "instructionsEmpty": "Žádné vlastní pokyny",
       "instructionsPlaceholder": "např. Používej české názvy složek, sdružuj podle protistrany, datum uvádět s rokem na začátku.",
       "instructionsTitle": "Pokyny pro AI",
-      "nameOnly": "{count, plural, one {# soubor posouzen jen podle názvu, ještě se čte} few {# soubory posouzeny jen podle názvu, ještě se čtou} many {# souboru posouzeno jen podle názvu, ještě se čte} other {# souborů posouzeno jen podle názvu, ještě se čtou}}",
+      "nameOnly": "{count, plural, one {# soubor posouzen jen podle názvu} few {# soubory posouzeny jen podle názvu} many {# souboru posouzeno jen podle názvu} other {# souborů posouzeno jen podle názvu}}",
       "newClientHint": "Při použití se vytvoří nový kontakt.",
       "newMatterFromDocuments": "Nový spis z dokumentů",
       "noChangesToApply": "Nejsou zde soubory ani složky k uspořádání.",

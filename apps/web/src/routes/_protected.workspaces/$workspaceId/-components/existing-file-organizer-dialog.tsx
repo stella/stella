@@ -116,6 +116,8 @@ type OrganizerCache = {
   rows: ExistingOrganizerRow[];
   deleteFolders: FolderDeletionSuggestion[];
   matter: OrganizerMatterDraft | null;
+  /** Files the suggestions judged by name alone. */
+  nameOnlyCount: number;
 };
 
 type FolderPreviewNode = {
@@ -268,8 +270,10 @@ const ExistingFileOrganizerBody = ({
   const [deleteFolders, setDeleteFolders] = useState<
     FolderDeletionSuggestion[]
   >(() => (cachedForFiles === null ? [] : cachedForFiles.deleteFolders));
-  // Files the suggestions judged by name alone, their content still being read.
-  const [nameOnlyCount, setNameOnlyCount] = useState(0);
+  // Files the suggestions judged by name alone.
+  const [nameOnlyCount, setNameOnlyCount] = useState(
+    () => cachedForFiles?.nameOnlyCount ?? 0,
+  );
   const suggestionRequestTokenRef = useRef(0);
 
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
@@ -747,15 +751,17 @@ const ExistingFileOrganizerBody = ({
 
       setRows(nextRows);
       setDeleteFolders(nextDeleteFolders);
-      setNameOnlyCount(
-        data.coverage.filter((file) => file.basis === "name").length,
-      );
+      const nextNameOnlyCount = data.coverage.filter(
+        (file) => file.basis === "name",
+      ).length;
+      setNameOnlyCount(nextNameOnlyCount);
       setMatterDraft(nextMatterDraft);
       setCachedSuggestions({
         key: requestKey,
         rows: nextRows,
         deleteFolders: nextDeleteFolders,
         matter: nextMatterDraft,
+        nameOnlyCount: nextNameOnlyCount,
       });
       setSuggestionStatus("ready");
     } catch (error) {
