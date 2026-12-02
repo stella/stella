@@ -422,7 +422,7 @@ describe("Czech insolvency check never reports clear without an explicit empty a
 describe("Czech insolvency proceeding lookup", () => {
   // Captured from ISIR_CUZK_WS on 2026-12-02, with debtor details and link ID
   // substituted. The pending response had the same shape and values.
-  const recorded = () => fixture("isir-file-found.xml");
+  const recorded = async () => await fixture("isir-file-found.xml");
   const fileNumber = "KSOS 25 INS 10525/2016";
   const lookup = async (input = fileNumber) =>
     await lookupCzInsolvencyProceeding({
