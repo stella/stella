@@ -130,16 +130,21 @@ export const skillExportScalingScenarios = [
         );
         if (
           isHttpStatusResponse(response) ||
-          response.fileName !== "export-scaling.zip"
+          response.download.filename !== "export-scaling.zip"
         ) {
           panic("Skill export scaling requires a successful grant");
         }
         return {
           rows: 1,
-          // An instant prints without trailing zero digits, so its length
-          // varies by the clock, not by the data.
+          // Ignore fractional-second formatting in the expiry timestamp.
           responseBytes: Buffer.byteLength(
-            JSON.stringify({ ...response, expiresAt: "" }),
+            JSON.stringify({
+              ...response,
+              download: {
+                ...response.download,
+                expiresAt: "",
+              },
+            }),
           ),
           statements: counter.count,
           transactionRoundTrips: counter.transactions,

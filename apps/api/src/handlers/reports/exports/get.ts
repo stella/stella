@@ -13,14 +13,25 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { Temporal } from "@stll/time";
+
 import { reportExports } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { getS3 } from "@/api/lib/s3";
-import { callerDownloadSource, presignDownloadUrl } from "@/api/lib/s3-presign";
+import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import type { FileDelivery } from "@/api/lib/file-delivery/delivery";
+import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
+import { readExistingFileMetadata } from "@/api/lib/files/existing-object";
+import {
+  callerDownloadSource,
+  isS3KeyInSigningScope,
+  presignDownloadUrl,
+} from "@/api/lib/s3-presign";
+import type { S3SigningScope } from "@/api/lib/s3-presign";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 import { resolvedReportResultFieldId } from "../result-field";
 
@@ -61,7 +72,7 @@ const config = {
 
 const readReportExport = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, session, user, params }) {
+  async function* ({ safeDb, workspaceId, session, user, params, request }) {
     const rows = yield* Result.await(
       safeDb((tx) =>
         tx
@@ -94,25 +105,37 @@ const readReportExport = createSafeHandler(
       );
     }
 
-    let downloadUrl: string | null = null;
+    let download: FileDelivery | null = null;
     if (
       row.status === "completed" &&
       row.mode === "download" &&
       row.resultS3Key
     ) {
       const resultS3Key = row.resultS3Key;
-      const objectExists = yield* Result.await(
-        Result.tryPromise({
-          try: async () => await getS3().exists(resultS3Key),
-          catch: (cause) =>
+      const scope = {
+        keyspace: "exports",
+        organizationId: session.activeOrganizationId,
+        workspaceId,
+      } satisfies S3SigningScope;
+      if (!isS3KeyInSigningScope(resultS3Key, scope)) {
+        return Result.err(
+          new HandlerError({
+            status: 500,
+            message: "Failed to verify the report export.",
+          }),
+        );
+      }
+      const metadata = yield* Result.await(
+        (await readExistingFileMetadata(resultS3Key, request.signal)).mapError(
+          (cause) =>
             new HandlerError({
               status: 500,
               message: "Failed to verify the report export.",
               cause,
             }),
-        }),
+        ),
       );
-      if (!objectExists) {
+      if (metadata === null) {
         yield* Result.await(
           safeDb(async (tx) => {
             // audit: skip — lifecycle bookkeeping for an already-audited
@@ -131,7 +154,11 @@ const readReportExport = createSafeHandler(
           }),
         );
       } else {
-        downloadUrl = yield* Result.await(
+        const fileName = downloadFileName(resultS3Key);
+        const expiresAt = Temporal.Now.instant()
+          .add({ seconds: DOWNLOAD_URL_EXPIRES_SECONDS })
+          .toString();
+        const downloadUrl = yield* Result.await(
           Result.tryPromise({
             try: async () =>
               await presignDownloadUrl(resultS3Key, {
@@ -139,12 +166,8 @@ const readReportExport = createSafeHandler(
                 expiresIn: DOWNLOAD_URL_EXPIRES_SECONDS,
                 source: callerDownloadSource(session),
                 readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-                fileName: downloadFileName(resultS3Key),
-                scope: {
-                  keyspace: "exports",
-                  organizationId: session.activeOrganizationId,
-                  workspaceId,
-                },
+                fileName,
+                scope,
               }),
             catch: (cause) =>
               new HandlerError({
@@ -154,6 +177,25 @@ const readReportExport = createSafeHandler(
               }),
           }),
         );
+        download = describeFileDelivery({
+          ...metadata,
+          fileName,
+          contentType: fileName.endsWith(".pdf")
+            ? PDF_MIME_TYPE
+            : DOCX_MIME_TYPE,
+          downloadUrl,
+          expiresAt,
+          owner: {
+            organizationId: scope.organizationId,
+            userId: user.id,
+            source: {
+              type: "stored",
+              workspaceId,
+              key: resultS3Key,
+              keyspace: "exports",
+            },
+          },
+        });
       }
     }
 
@@ -162,7 +204,8 @@ const readReportExport = createSafeHandler(
       error: row.error,
       resultEntityId: row.resultEntityId,
       resultFieldId: row.resultFieldId,
-      downloadUrl,
+      download,
+      ...fileDeliveryOutputAliases.nullableDownloadUrl.project(download),
     });
   },
 );
