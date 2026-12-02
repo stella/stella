@@ -33,6 +33,7 @@ import {
 } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import {
+  decisionBodyReadProjection,
   preserveHostTopMatter,
   resolveDecisionBodyPayload,
   selectedDecisionBodyPayload,
@@ -636,6 +637,7 @@ const resolveDecisionBodyBaseline = async ({
   let { documentAst, readerAst, sections, fulltext, corpusPayloadUnavailable } =
     host;
   let selectedBody = host.body;
+  let hasLegacyReadableDocument = host.hasLegacyReadableDocument;
   let bodySource: DecisionBodySource = { textSource: "host" };
   let collectionDigest: string | null = null;
   // Stored sections still count as a host body when choosing between the
@@ -700,6 +702,8 @@ const resolveDecisionBodyBaseline = async ({
           }),
         });
         selectedBody = collectionBody;
+        hasLegacyReadableDocument =
+          hasUsableAst(collection.documentAst) || Boolean(collection.fulltext);
         selectedFromHost = false;
         readerAst = selectedBody.ast;
         documentAst = readerAst ?? collection.documentAst;
@@ -724,6 +728,7 @@ const resolveDecisionBodyBaseline = async ({
     fulltext = null;
     sections = null;
     corpusPayloadUnavailable = true;
+    hasLegacyReadableDocument = false;
   }
 
   const bodyPayload = await selectedDecisionBodyPayload({
@@ -744,7 +749,7 @@ const resolveDecisionBodyBaseline = async ({
     fulltext,
     bodySource,
     hasReadableDocument: bodyPayload.projection.content.type !== "absent",
-    hasLegacyReadableDocument: hasUsableAst(readerAst) || Boolean(fulltext),
+    hasLegacyReadableDocument,
     corpusPayloadUnavailable,
     projectionDigest: collectionDigest ?? host.projectionDigest,
     documentAstSource: host.documentAstSource,
@@ -792,9 +797,22 @@ const supplementCollectionBody = async (
     readFulltext: () => ({ payload: collection.fulltext, unavailable: false }),
   });
   if (fallback.projection.content.type === "absent") {
+    if (fallback.supplementRefusal !== null) {
+      return {
+        ...baseline,
+        bodyPayload: {
+          ...baseline.bodyPayload,
+          unavailable: true,
+          supplementRefusal: fallback.supplementRefusal,
+        },
+      };
+    }
     return baseline;
   }
   const bodyPayload = preserveHostTopMatter(baseline.bodyPayload, fallback);
+  if (bodyPayload.supplementRefusal !== null) {
+    return { ...baseline, bodyPayload, hasReadableDocument: false };
+  }
   const { ast } = bodyPayload;
   return {
     ...baseline,
@@ -1029,6 +1047,15 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         )),
     });
 
+    const readerBody = await decisionBodyReadProjection({
+      body: bodyPayload,
+      documentAst,
+      fulltext,
+      projectionDigest,
+      astProjection,
+      redacted: decision.redactedAt !== null,
+    });
+
     const presentation = courtPresentation(courtWeights, {
       country: decision.country,
       court: decision.court,
@@ -1064,12 +1091,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         decisionType: decision.decisionType,
         citationCount: decision.citationCount,
         appealReviews: reviews,
-        documentAst,
+        documentAst: readerBody.documentAst,
         bodySource,
         extractionWarnings: decision.extractionWarnings,
         sections,
-        projectionDigest:
-          decision.redactedAt === null ? projectionDigest : null,
+        projectionDigest: readerBody.projectionDigest,
         documentAstSource:
           decision.redactedAt === null ? documentAstSource : null,
         sourceUrl: decision.sourceUrl,
@@ -1115,7 +1141,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         citationsNextCursor,
         languageAlternates,
         caseFile,
-        fulltext,
+        fulltext: readerBody.fulltext,
       },
       bodyPayload,
     );

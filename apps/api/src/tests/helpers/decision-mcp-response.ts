@@ -61,9 +61,12 @@ export const mcpPageOf = async (
     if (found === undefined || !("decision" in found)) {
       panic("Missing MCP passage result");
     }
+    const paragraphs = found.decision.matches?.paragraphs ?? [];
+    if (paragraphs.length === 0) {
+      panic("MCP query lost every owner of a rendered passage");
+    }
     const positions = new Set<number>();
-    for (const { position, text: paragraphText } of found.decision.matches
-      ?.paragraphs ?? []) {
+    for (const { position, text: paragraphText } of paragraphs) {
       if (positions.has(position)) {
         panic("MCP query returned multiple owners for one passage position");
       }
@@ -74,6 +77,26 @@ export const mcpPageOf = async (
       }
       owners.set(position, { position, text: paragraphText });
     }
+  }
+  const absent = await STELLA_TOOL_SET.handlers.read_case_law_decision({
+    args: {
+      decision_ids: [read.id],
+      include: [],
+      query: "NeverPresentInSyntheticBodyZZQ",
+    },
+    context,
+  });
+  if (!("status" in absent) || absent.status !== "success") {
+    panic("Expected the real MCP negative passage projection");
+  }
+  const excluded = v.parse(READ_CASE_LAW_DECISION_PROJECTION, absent.data)
+    .items[0];
+  if (
+    excluded === undefined ||
+    !("decision" in excluded) ||
+    (excluded.decision.matches?.paragraphs.length ?? 0) !== 0
+  ) {
+    panic("MCP assigned an owner to an absent passage");
   }
   return {
     status: item.status,

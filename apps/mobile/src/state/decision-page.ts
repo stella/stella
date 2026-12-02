@@ -49,7 +49,9 @@ export const decisionPage = ({
     fulltext: decision.fulltext,
   });
   const existing = readerBlocks(
-    decision.blocks ?? decision.documentAst?.blocks ?? [],
+    decision.documentAst === null
+      ? (decision.blocks ?? [])
+      : (body.ast?.blocks ?? []),
     decision.sourceUrl,
   );
   // Preserve structured paragraphs already rendered on the phone; only an

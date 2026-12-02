@@ -72,6 +72,8 @@ const { projectDecisionReader } =
 const { parseDocumentAst } = await import("@stll/legal-ast/document-ast");
 const { visibleDecisionBlocks, readerSelectionMatches } =
   await import("@stll/legal-ast/case-law-reader");
+const { projectionDigest: readerProjectionDigest } =
+  await import("@stll/legal-ast/projection-digest");
 const { locateCitationSpans } =
   await import("@stll/legal-ast/citation-passage");
 
@@ -381,20 +383,13 @@ const collectionCollisionFixtures = () => {
     inlines: [{ type: "text", text: "Same sentence." }],
   };
   return {
-    firstGenerated: secondBody,
+    firstGenerated: firstBody,
     publications: [
       {
         sectionNumber: 1,
         ast: {
           ...base,
-          blocks: [
-            {
-              ...commonContext,
-              id: secondBody.id,
-              anchorId: secondBody.anchorId,
-            },
-            ...base.blocks.slice(1),
-          ],
+          blocks: [commonContext, ...base.blocks.slice(1)],
         },
       },
       {
@@ -947,6 +942,16 @@ const snapshot = async (
               id,
               anchorId,
             })),
+            secondPassIdentities:
+              reader
+                .decisionBodyContent({
+                  ast: app.ast,
+                  caseNumberType: value.caseNumberType,
+                  textFields: value.textFields,
+                  fulltext: null,
+                })
+                .ast?.blocks.map(({ id, anchorId }) => ({ id, anchorId })) ??
+              [],
           }
         : null,
     bodyNonempty,
@@ -958,6 +963,25 @@ const snapshot = async (
       ].flatMap((source) => (source?.type === "text" ? source.blocks : [])),
       ...drawn,
     ].map(({ id, anchorId }) => ({ id, anchorId })),
+    canonicalGeneratedPieces: [
+      projection.topMatter.legalSentence,
+      projection.topMatter.abstract,
+    ]
+      .flatMap((source) =>
+        source?.type === "text"
+          ? source.blocks.map(({ anchorId, text }) => ({ anchorId, text }))
+          : [],
+      )
+      .concat(
+        projection.fulltextBlocks.map(({ anchorId, plainText }) => ({
+          anchorId,
+          text: plainText,
+        })),
+      ),
+    escapedDigestMatches:
+      ast?.readerIdentityProjection?.type !== "projected" ||
+      ast.readerIdentityProjection.hostIdentities !== "escaped" ||
+      value.projectionDigest === (await readerProjectionDigest(ast)),
     fullSelectionMatches:
       pieces.length === 0 ||
       readerSelectionMatches(
@@ -1156,8 +1180,8 @@ const addGeneratedCollisionCells = async () => {
     collision: "both",
   };
   families.push(plainFamily);
-  // The added contributor is individually valid; only composition collides
-  // with the displayed common context selected from the first contributor.
+  // The contributor's canonical body identity is distinct from its source
+  // context; it collides only when merged with the separate host top matter.
   const firstCollection = collectionCollisionFixtures().firstGenerated;
   families.push({
     family: "collection",
@@ -1216,12 +1240,22 @@ test("current real resolver and hydration gate over the synthetic matrix", async
     if (cell.generatedCollision !== undefined) {
       const host =
         hostAstOf(cell)?.blocks[0] ?? panic("Missing collision host");
+      const expectedId =
+        reader.isReservedDecisionIdentity(host.id) ||
+        host.id === cell.generatedCollision.id
+          ? reader.escapedPublisherIdentity(host.id)
+          : host.id;
+      const expectedAnchor =
+        reader.isReservedDecisionIdentity(host.anchorId) ||
+        host.anchorId === cell.generatedCollision.anchorId
+          ? reader.escapedPublisherIdentity(host.anchorId)
+          : host.anchorId;
       for (const phase of [result.stored, result.hydrated]) {
         expect(
           phase.paragraphs.filter(
             (block) =>
-              block.id === host.id &&
-              block.anchorId === host.anchorId &&
+              block.id === expectedId &&
+              block.anchorId === expectedAnchor &&
               block.text === host.plainText,
           ),
         ).toHaveLength(1);

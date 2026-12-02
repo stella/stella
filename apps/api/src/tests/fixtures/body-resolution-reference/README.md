@@ -69,13 +69,40 @@ mappings, 184 states and 46 output records remain byte-identical. A subsequent
 capture can append these seven reference outputs deliberately.
 
 Web saved selections use anchors; mobile block keys use IDs. These namespaces
-remain separate, preserving an otherwise unique field anchor when only a host
-ID matches it. Host identity tuples and text remain fixed while generated
-additions are rekeyed by the existing unique-identity owner.
+remain separate. Generated fields and plaintext retain their canonical family
+identities on every read. A host intruding into one of those families receives
+an identity encoded from only its own original value, without counters or
+unrelated-block dependence. A typed reader-identity marker survives the API AST
+boundary, so an already projected body is not escaped again. A collision with
+that deterministic escape refuses the supplement instead of choosing another
+identity; the host baseline is retained where safe, otherwise the body reports
+read failure while metadata and legacy response flags remain available.
+
+A selector at an originally colliding reserved anchor now addresses the
+generated passage only if its quote matches; otherwise it has no owner. No
+ambiguous original-host alias is installed. Other host identities remain
+unchanged. Host IDs inside reserved generated families are not produced by any
+parser in this code, and stored historical data has not been scanned for them.
+The constructed reserved-host coordinates in the original recording therefore
+have an explicit semantic exception: their host text and offsets must survive
+at the deterministic escaped identity. Their old reserved selectors must resolve
+only to a matching canonical generated owner, or to none. Historical generated
+and noncolliding selectors in every recorded coordinate must resolve to exactly
+one current owner with the same recorded text; an empty result fails.
+
+The existing selected collection projection keeps its producer's canonical
+identities. When a collection fills an empty body, those canonical additions
+keep their identities and only the colliding host is escaped. This boundary
+never assigns collection counter suffixes; the existing collection composer is
+unchanged. Escaped projections publish their new digest so prior citation or
+provision spans cannot be reused under the previous identity projection.
 
 Mobile checks cover its actual rendered blocks and separate headnote, without
 claiming hidden abstract/summary pieces are rendered. Independent metadata
 abstract/summary parity is a separate follow-up. Other-index collisions,
 unbounded collection composition, repeated/cached reads, concurrency and
-timeouts remain unverified. The bounded two-contributor collection fixture and
-current MCP projection checks do not establish those broader guarantees.
+timeouts remain unverified. The bounded two-contributor collection fixture,
+serialized second-pass checks and current MCP projection checks do not establish
+those broader guarantees. A real parser emitter of a reserved family would
+require the separate original-identity receipt design before changing this
+boundary.

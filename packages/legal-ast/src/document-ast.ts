@@ -481,6 +481,11 @@ export type DocumentAstMetadata = DecisionMetadata | GuidanceMetadata;
  * kind of metadata (every decision parser) narrows `TMetadata`, so its own
  * callers read decision fields without re-checking a union they cannot hold.
  */
+/** A rendered body records its identity boundary; stored parser output omits it. */
+export type ReaderIdentityProjection =
+  | { type: "projected"; hostIdentities: "original" | "escaped" }
+  | { type: "refused"; reason: "identityCollision" };
+
 export type DocumentAst<
   TMetadata extends DocumentAstMetadata = DocumentAstMetadata,
 > = {
@@ -488,6 +493,7 @@ export type DocumentAst<
   source: DocumentAstSource;
   metadata: TMetadata;
   blocks: Block[];
+  readerIdentityProjection?: ReaderIdentityProjection | undefined;
 };
 
 export type DecisionDocumentAst = DocumentAst<DecisionMetadata>;
@@ -1405,12 +1411,24 @@ const headMatterOrderCheck = v.check(
 
 /** The writer contract without the head-matter order rule, which rows written
  * before that rule existed may break while every other rule still holds. */
+const readerIdentityProjectionSchema = v.variant("type", [
+  v.object({
+    type: v.literal("projected"),
+    hostIdentities: v.picklist(["original", "escaped"]),
+  }),
+  v.object({
+    type: v.literal("refused"),
+    reason: v.literal("identityCollision"),
+  }),
+]);
+
 const documentAstAnyOrderSchema: v.GenericSchema<DocumentAst> = v.pipe(
   v.object({
     version: v.literal(1),
     source: documentAstSourceSchema,
     metadata: documentAstMetadataSchema,
     blocks: v.array(blockSchema),
+    readerIdentityProjection: v.optional(readerIdentityProjectionSchema),
   }),
   v.check(
     ({ blocks }) => footnoteGroupsShareLabels(blocks),
@@ -1451,6 +1469,7 @@ const persistedDocumentAstWireSchema = v.object({
   source: v.optional(documentAstSourceSchema),
   metadata: v.optional(documentAstMetadataSchema),
   blocks: v.array(persistedBlockSchema),
+  readerIdentityProjection: v.optional(readerIdentityProjectionSchema),
 });
 
 /**
@@ -1476,18 +1495,28 @@ const persistedDocumentAstWireSchema = v.object({
 export const persistedDocumentAstSchema: v.GenericSchema<unknown, DocumentAst> =
   v.pipe(
     persistedDocumentAstWireSchema,
-    v.transform(({ blocks, metadata, source }): DocumentAst => ({
-      version: 1,
-      source: source ?? emptyDocumentAstSource(),
-      metadata: metadata ?? emptyDocumentAstMetadata(),
-      blocks: withUniqueBlockIdentities(
-        blocks.map((block, index) =>
-          isUnreadBlockDraft(block)
-            ? unreadBlock(block, index)
-            : fillBlockPlainText(block),
+    v.transform(
+      ({
+        blocks,
+        metadata,
+        source,
+        readerIdentityProjection,
+      }): DocumentAst => ({
+        version: 1,
+        source: source ?? emptyDocumentAstSource(),
+        metadata: metadata ?? emptyDocumentAstMetadata(),
+        ...(readerIdentityProjection === undefined
+          ? {}
+          : { readerIdentityProjection }),
+        blocks: withUniqueBlockIdentities(
+          blocks.map((block, index) =>
+            isUnreadBlockDraft(block)
+              ? unreadBlock(block, index)
+              : fillBlockPlainText(block),
+          ),
         ),
-      ),
-    })),
+      }),
+    ),
     v.check(
       ({ blocks }) => hasUniqueBlockIdentities(blocks),
       "Block ids and anchorIds must be unique",

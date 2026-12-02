@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/case-law-text-field";
 import {
   buildFulltextParagraphBlocks,
+  isFulltextParagraphIdentity,
   readerAnchorPiecesOf,
   visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
@@ -23,13 +24,13 @@ import {
   isHeadMatterBlock,
   parseDocumentAst,
   PUBLISHER_SUMMARY_ROLES,
-  withUniqueBlockIdentities,
 } from "@stll/legal-ast/document-ast";
 import type {
   Block,
   DocumentAst,
   ParagraphBlock,
   PublisherSummaryRole,
+  ReaderIdentityProjection,
 } from "@stll/legal-ast/document-ast";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
@@ -55,27 +56,126 @@ export type AnchoredEditorialSupplementBlock = EditorialSupplementBlock & {
 
 type BlockIdentity = Pick<Block, "id" | "anchorId">;
 
-/** Host identities claim their locations before any generated family. */
+const SUPPLEMENT_PIECE_IDS = {
+  legalSentence: "supplement-legal-sentence",
+  abstract: "supplement-abstract",
+  summary: "supplement-summary",
+} as const;
+const PUBLISHER_IDENTITY_PREFIX = "publisher-identity:";
+
+export const isReservedDecisionIdentity = (value: string): boolean =>
+  isFulltextParagraphIdentity(value) ||
+  Object.values(SUPPLEMENT_PIECE_IDS).some((pieceId) => {
+    const prefix = `${pieceId}:`;
+    return (
+      value.startsWith(prefix) &&
+      /^(?:0|[1-9]\d*)$/u.test(value.slice(prefix.length))
+    );
+  });
+
+/** Injective code-point encoding, based only on this original identity. */
+export const escapedPublisherIdentity = (value: string): string => {
+  let encoded = "";
+  for (const character of value) {
+    const point = character.codePointAt(0) ?? panic("Empty identity unit");
+    encoded += point.toString(16).padStart(6, "0");
+  }
+  return `${PUBLISHER_IDENTITY_PREFIX}${encoded}`;
+};
+
+/** Generated families retain canonical identities; host intruders never use counters. */
 export const decisionGeneratedBlockIdentities = (
   host: readonly BlockIdentity[],
   generated: readonly BlockIdentity[],
-): (<T extends BlockIdentity>(block: T) => T) => {
-  if (generated.length === 0) {
-    return () => panic("Unregistered generated block");
+  boundary: "raw" | "projected" = "raw",
+) => {
+  const canonical = {
+    id: new Set(generated.map(({ id }) => id)),
+    anchorId: new Set(generated.map(({ anchorId }) => anchorId)),
+  };
+  if (
+    canonical.id.size !== generated.length ||
+    canonical.anchorId.size !== generated.length
+  ) {
+    return { type: "refused", reason: "identityCollision" } as const;
   }
-  const unique = withUniqueBlockIdentities([...host, ...generated]);
-  const identities = new Map(
-    generated.map((block, index) => [
-      block,
-      unique[host.length + index] ?? panic("Missing generated block identity"),
-    ]),
-  );
-  return <T extends BlockIdentity>(block: T): T => {
-    const identity =
-      identities.get(block) ?? panic("Unregistered generated block");
-    return identity.id === block.id && identity.anchorId === block.anchorId
-      ? block
-      : { ...block, id: identity.id, anchorId: identity.anchorId };
+  const claims = {
+    id: new Set(canonical.id),
+    anchorId: new Set(canonical.anchorId),
+  };
+  const identities = new Map<BlockIdentity, BlockIdentity>();
+  let changed = false;
+  const projectField = (
+    field: keyof BlockIdentity,
+    original: string,
+  ): string | null => {
+    const intruder =
+      canonical[field].has(original) ||
+      (boundary === "raw" && isReservedDecisionIdentity(original));
+    let value = original;
+    if (intruder) {
+      if (
+        boundary === "projected" ||
+        original.startsWith(PUBLISHER_IDENTITY_PREFIX)
+      ) {
+        return null;
+      }
+      value = escapedPublisherIdentity(original);
+      changed = true;
+    }
+    if (claims[field].has(value)) {
+      return null;
+    }
+    claims[field].add(value);
+    return value;
+  };
+  for (const block of host) {
+    const id = projectField("id", block.id);
+    const anchorId = projectField("anchorId", block.anchorId);
+    if (id === null || anchorId === null) {
+      return { type: "refused", reason: "identityCollision" } as const;
+    }
+    identities.set(block, { id, anchorId });
+  }
+  return {
+    type: "projected" as const,
+    changed,
+    host: <T extends BlockIdentity>(block: T): T => {
+      const identity =
+        identities.get(block) ?? panic("Unregistered host block");
+      return identity.id === block.id && identity.anchorId === block.anchorId
+        ? block
+        : { ...block, ...identity };
+    },
+  };
+};
+
+const projectedDecisionHostAst = (
+  ast: DocumentAst | null,
+): DocumentAst | null => {
+  if (ast === null) {
+    return null;
+  }
+  if (ast.readerIdentityProjection?.type === "refused") {
+    return { ...ast, blocks: [] };
+  }
+  if (ast.readerIdentityProjection?.type === "projected") {
+    return ast;
+  }
+  const identities = decisionGeneratedBlockIdentities(ast.blocks, []);
+  if (identities.type === "refused") {
+    return { ...ast, blocks: [], readerIdentityProjection: identities };
+  }
+  if (!identities.changed) {
+    return ast;
+  }
+  return {
+    ...ast,
+    blocks: ast.blocks.map(identities.host),
+    readerIdentityProjection: {
+      type: "projected",
+      hostIdentities: identities.changed ? "escaped" : "original",
+    },
   };
 };
 
@@ -178,10 +278,6 @@ const anchoredEditorialSupplementBlocks = (
     const anchorId = supplementBlockAnchorId(pieceId, block.start);
     return { ...block, id: anchorId, anchorId };
   });
-
-const SUPPLEMENT_LEGAL_SENTENCE_ID = "supplement-legal-sentence";
-const SUPPLEMENT_ABSTRACT_ID = "supplement-abstract";
-const SUPPLEMENT_SUMMARY_ID = "supplement-summary";
 
 /** The two named sections the reader opens a decision with. */
 type TopMatterSection = "abstract" | "legalSentence";
@@ -303,15 +399,18 @@ export const decisionTopMatter = ({
   const legalSentence = firstAvailable([
     blockSource(paragraphsWithRole(blocks, rolesForSection("legalSentence"))),
     textSource(
-      SUPPLEMENT_LEGAL_SENTENCE_ID,
+      SUPPLEMENT_PIECE_IDS.legalSentence,
       textFields[DECISION_TEXT_FIELD.LEGAL_SENTENCE],
     ),
-    textSource(SUPPLEMENT_SUMMARY_ID, textFields[DECISION_TEXT_FIELD.SUMMARY]),
+    textSource(
+      SUPPLEMENT_PIECE_IDS.summary,
+      textFields[DECISION_TEXT_FIELD.SUMMARY],
+    ),
   ]);
   const abstract = firstAvailable([
     blockSource(paragraphsWithRole(blocks, rolesForSection("abstract"))),
     textSource(
-      SUPPLEMENT_ABSTRACT_ID,
+      SUPPLEMENT_PIECE_IDS.abstract,
       textFields[DECISION_TEXT_FIELD.ABSTRACT],
     ),
   ]);
@@ -341,13 +440,33 @@ export const decisionBodyContent = ({
   fulltext: string | null;
   textFields: ReadDecisionTextFields;
 }) => {
-  const visibleBlocks = visibleDecisionBlocks(ast, caseNumberType);
-  const topMatter = decisionTopMatter({ blocks: visibleBlocks, textFields });
+  const projectedAst = projectedDecisionHostAst(ast);
+  const identityProjection: ReaderIdentityProjection =
+    projectedAst?.readerIdentityProjection ?? {
+      type: "projected",
+      hostIdentities: "original",
+    };
+  const visibleBlocks = visibleDecisionBlocks(projectedAst, caseNumberType);
+  const topMatter =
+    identityProjection.type === "refused"
+      ? {
+          legalSentence: null,
+          abstract: null,
+          liftedBlockIds: new Set<string>(),
+        }
+      : decisionTopMatter({ blocks: visibleBlocks, textFields });
   const bodyBlocks = visibleBlocks.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );
   return decisionBodyWithFulltext(
-    { visibleBlocks, topMatter, bodyBlocks, reservedBlocks: ast?.blocks ?? [] },
+    {
+      ast: projectedAst,
+      identityProjection,
+      visibleBlocks,
+      topMatter,
+      bodyBlocks,
+      reservedBlocks: projectedAst?.blocks ?? [],
+    },
     fulltext,
   );
 };
@@ -355,6 +474,8 @@ export const decisionBodyContent = ({
 /** Add a lazy plaintext read without repeating visibility or top-matter scans. */
 export const decisionBodyWithFulltext = (
   projection: {
+    ast: DocumentAst | null;
+    identityProjection: ReaderIdentityProjection;
     visibleBlocks: Block[];
     topMatter: DecisionTopMatter;
     bodyBlocks: Block[];
@@ -362,6 +483,14 @@ export const decisionBodyWithFulltext = (
   },
   fulltext: string | null,
 ) => {
+  const noFulltextBlocks: ParagraphBlock[] = [];
+  if (projection.identityProjection.type === "refused") {
+    return {
+      ...projection,
+      content: { type: "absent" as const },
+      fulltextBlocks: noFulltextBlocks,
+    };
+  }
   const content = (() => {
     if (projection.bodyBlocks.length > 0) {
       return { type: "ast" as const };
@@ -391,14 +520,40 @@ export const decisionBodyWithFulltext = (
     content.type === "fulltext"
       ? buildFulltextParagraphBlocks(content.text)
       : [];
-  const rekey = decisionGeneratedBlockIdentities(projection.reservedBlocks, [
-    ...generatedFields.flatMap(({ blocks }) => blocks),
-    ...generatedPlaintext,
-  ]);
+  const identities = decisionGeneratedBlockIdentities(
+    projection.reservedBlocks,
+    [...generatedFields.flatMap(({ blocks }) => blocks), ...generatedPlaintext],
+    "projected",
+  );
+  if (identities.type === "refused") {
+    const ast =
+      projection.ast === null
+        ? null
+        : {
+            ...projection.ast,
+            blocks: [],
+            readerIdentityProjection: identities,
+          };
+    return {
+      ...projection,
+      ast,
+      identityProjection: identities,
+      visibleBlocks: [],
+      bodyBlocks: [],
+      reservedBlocks: [],
+      topMatter: {
+        legalSentence: null,
+        abstract: null,
+        liftedBlockIds: new Set<string>(),
+      },
+      content: { type: "absent" as const },
+      fulltextBlocks: noFulltextBlocks,
+    };
+  }
   const resolvedFields = new Map(
     generatedFields.map(({ source, blocks }) => [
       source,
-      { ...source, blocks: blocks.map(rekey) },
+      { ...source, blocks },
     ]),
   );
   const resolveSource = (
@@ -416,7 +571,7 @@ export const decisionBodyWithFulltext = (
       abstract: resolveSource(projection.topMatter.abstract),
     },
     content,
-    fulltextBlocks: generatedPlaintext.map(rekey),
+    fulltextBlocks: generatedPlaintext,
   };
 };
 

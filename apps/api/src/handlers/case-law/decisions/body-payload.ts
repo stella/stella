@@ -9,7 +9,39 @@ import {
 } from "@stll/decision-reader/reader-text-pieces.logic";
 import type { TopMatterSource } from "@stll/decision-reader/reader-text-pieces.logic";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
-import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import { omitDerivablePlainText } from "@stll/legal-ast/document-ast";
+import type {
+  Block,
+  DocumentAst,
+  ReaderIdentityProjection,
+} from "@stll/legal-ast/document-ast";
+import { projectionDigest as digestAst } from "@stll/legal-ast/projection-digest";
+
+const completedBody = (
+  projection: ReturnType<typeof decisionBodyContent>,
+  fulltext: string | null,
+  unavailable: boolean,
+  priorRefusal: Extract<
+    ReaderIdentityProjection,
+    { type: "refused" }
+  > | null = null,
+) => {
+  const refused = projection.identityProjection.type === "refused";
+  const supplementRefusal: Extract<
+    ReaderIdentityProjection,
+    { type: "refused" }
+  > | null =
+    projection.identityProjection.type === "refused"
+      ? projection.identityProjection
+      : priorRefusal;
+  return {
+    ast: projection.ast,
+    projection,
+    fulltext: refused ? null : fulltext,
+    unavailable: unavailable || supplementRefusal !== null,
+    supplementRefusal,
+  };
+};
 
 /** Stored, fetched and development payloads use the same rendered-body test. */
 export const resolveDecisionBodyPayload = async ({
@@ -33,30 +65,68 @@ export const resolveDecisionBodyPayload = async ({
     textFields,
     fulltext: null,
   });
-  if (projection.content.type === "ast") {
-    return { ast, projection, fulltext: null, unavailable };
+  if (
+    projection.content.type === "ast" ||
+    projection.identityProjection.type === "refused"
+  ) {
+    return completedBody(projection, null, unavailable);
   }
   const text = await readFulltext();
-  return {
-    ast,
-    projection: decisionBodyWithFulltext(projection, text.payload),
-    fulltext: text.payload,
-    unavailable: unavailable || text.unavailable,
-  };
+  return completedBody(
+    decisionBodyWithFulltext(projection, text.payload),
+    text.payload,
+    unavailable || text.unavailable,
+  );
 };
 
 type ResolvedBody = Awaited<ReturnType<typeof resolveDecisionBodyPayload>>;
+
+/** The AST marker and digest cross the same public serialization boundary. */
+export const decisionBodyReadProjection = async ({
+  body,
+  documentAst,
+  fulltext,
+  projectionDigest,
+  astProjection,
+  redacted,
+}: {
+  body: ResolvedBody;
+  documentAst: unknown;
+  fulltext: string | null;
+  projectionDigest: string | null;
+  astProjection: "wire" | "internal";
+  redacted: boolean;
+}) => {
+  let readerDocumentAst = documentAst;
+  if (body.ast !== null) {
+    readerDocumentAst =
+      astProjection === "wire" ? omitDerivablePlainText(body.ast) : body.ast;
+  }
+  let readerProjectionDigest = projectionDigest;
+  const state = body.projection.identityProjection;
+  if (redacted || state.type === "refused") {
+    readerProjectionDigest = null;
+  } else if (state.hostIdentities === "escaped" && body.ast !== null) {
+    readerProjectionDigest = await digestAst(body.ast);
+  }
+  return {
+    documentAst: readerDocumentAst,
+    projectionDigest: readerProjectionDigest,
+    fulltext: state.type === "refused" ? null : fulltext,
+  };
+};
 
 /** Attach an optional read to an already selected empty-body projection. */
 export const withDecisionBodyFulltext = (
   body: ResolvedBody,
   text: { payload: string | null; unavailable: boolean },
-): ResolvedBody => ({
-  ...body,
-  projection: decisionBodyWithFulltext(body.projection, text.payload),
-  fulltext: text.payload,
-  unavailable: body.unavailable || text.unavailable,
-});
+): ResolvedBody =>
+  completedBody(
+    decisionBodyWithFulltext(body.projection, text.payload),
+    text.payload,
+    body.unavailable || text.unavailable,
+    body.supplementRefusal,
+  );
 
 const resolvedBodies = new WeakMap<object, ResolvedBody>();
 
@@ -101,7 +171,7 @@ export const selectedDecisionBodyPayload = async ({
   });
 };
 
-/** Keep every previously displayed host paragraph and annotation identity. */
+/** Canonical collection additions keep their identities; colliding host identities escape once. */
 export const preserveHostTopMatter = (
   host: ResolvedBody,
   fallback: ResolvedBody,
@@ -122,9 +192,12 @@ export const preserveHostTopMatter = (
   );
   const hostIdentities = new Set(hostBlocks);
   const generated = [...extraTopMatter, ...fallback.projection.bodyBlocks];
-  const rekey = decisionGeneratedBlockIdentities(hostBlocks, generated);
+  const identities = decisionGeneratedBlockIdentities(hostBlocks, generated);
+  if (identities.type === "refused") {
+    return { ...host, unavailable: true, supplementRefusal: identities };
+  }
   const replace = (block: Block): Block =>
-    hostIdentities.has(block) ? block : rekey(block);
+    hostIdentities.has(block) ? identities.host(block) : block;
   const remap = (source: TopMatterSource | null): TopMatterSource | null => {
     if (source?.type !== "blocks") {
       return source;
@@ -154,21 +227,40 @@ export const preserveHostTopMatter = (
     ...hostBlocks,
     ...fallback.projection.bodyBlocks,
   ].map(replace);
-  return {
-    ...fallback,
-    ast: template === null ? null : { ...template, blocks },
-    projection: decisionBodyWithFulltext(
+  const escaped =
+    identities.changed ||
+    [
+      host.projection.identityProjection,
+      fallback.projection.identityProjection,
+    ].some(
+      (state) =>
+        state.type === "projected" && state.hostIdentities === "escaped",
+    );
+  const identityProjection: ReaderIdentityProjection = {
+    type: "projected",
+    hostIdentities: escaped ? "escaped" : "original",
+  };
+  const ast =
+    template === null
+      ? null
+      : { ...template, blocks, readerIdentityProjection: identityProjection };
+  return completedBody(
+    decisionBodyWithFulltext(
       {
+        ast,
+        identityProjection,
         visibleBlocks: [
           ...extraTopMatter,
           ...host.projection.visibleBlocks,
           ...fallback.projection.bodyBlocks,
         ].map(replace),
         topMatter,
-        bodyBlocks: fallback.projection.bodyBlocks.map(replace),
+        bodyBlocks: fallback.projection.bodyBlocks,
         reservedBlocks: blocks,
       },
       fallback.fulltext,
     ),
-  };
+    fallback.fulltext,
+    fallback.unavailable || host.unavailable,
+  );
 };

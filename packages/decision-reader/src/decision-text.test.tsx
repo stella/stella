@@ -107,7 +107,7 @@ const decision = {
   },
 } satisfies ReaderDecision;
 
-test("publisher annotations retain accessible activation with a plaintext or absent body", () => {
+test("nonreserved annotations remain active and reserved selectors exclude mismatching host quotes", () => {
   const note = "Publisher headnote.";
   const topMatter: DocumentAst = {
     ...ast,
@@ -158,12 +158,18 @@ test("publisher annotations retain accessible activation with a plaintext or abs
           }}
         />,
       );
-      expect(markup).toContain("Open saved publisher annotation");
       expect(markup).toContain(note);
-      expect(markup).toContain('class="sr-only"');
-      expect(markup.match(/Open saved publisher annotation/gu)).toHaveLength(1);
-      if (fulltext !== null && anchorId === "fulltext:0") {
-        expect(markup).toContain('data-anchor="fulltext:0-2"');
+      if (anchorId === "fulltext:0") {
+        expect(markup).not.toContain("Open saved publisher annotation");
+        if (fulltext !== null) {
+          expect(markup).toContain('data-anchor="fulltext:0"');
+        }
+      } else {
+        expect(markup).toContain("Open saved publisher annotation");
+        expect(markup).toContain('class="sr-only"');
+        expect(markup.match(/Open saved publisher annotation/gu)).toHaveLength(
+          1,
+        );
       }
     }
   }
@@ -221,12 +227,9 @@ test("a field supplement preserves saved selectors in the web anchor namespace",
           }}
         />,
       );
-      // id-only leaves the old field anchor unique; the other cases give
-      // that old anchor to its publisher paragraph and re-key the addition.
+      // The generated field retains its canonical selector in every case.
       expect(markup.match(/Open the preserved selector/gu)).toHaveLength(1);
-      const expectedFieldAnchor =
-        collision === "id" ? anchorId : `${anchorId}-2`;
-      expect(markup).toContain(`data-anchor="${expectedFieldAnchor}"`);
+      expect(markup).toContain(`data-anchor="${anchorId}"`);
     }
   }
 });

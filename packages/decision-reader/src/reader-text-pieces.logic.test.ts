@@ -9,7 +9,10 @@ import {
 import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
 import { readerSelectionMatches } from "@stll/legal-ast/case-law-reader";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
-import { PUBLISHER_SUMMARY_ROLES } from "@stll/legal-ast/document-ast";
+import {
+  parseDocumentAst,
+  PUBLISHER_SUMMARY_ROLES,
+} from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
@@ -17,6 +20,8 @@ import {
   decisionBodyWithFulltext,
   decisionDrawnBlocks,
   decisionReaderTextPieces,
+  escapedPublisherIdentity,
+  isReservedDecisionIdentity,
 } from "./reader-text-pieces.logic";
 
 const absent = {
@@ -146,7 +151,7 @@ test("a field legal sentence survives without becoming the judgment body", () =>
   expect(projection.topMatter.legalSentence?.type).toBe("text");
 });
 
-test("plaintext supplements reserve publisher identities and saved selections", () => {
+test("plaintext canonical identities are stable when unrelated host identities grow", () => {
   const ast = summaryAst(["headnotes", "summary"]);
   ast.blocks = ast.blocks.map((block, index) => ({
     ...block,
@@ -161,9 +166,10 @@ test("plaintext supplements reserve publisher identities and saved selections", 
   };
   const projection = decisionBodyContent(input);
   const drawn = decisionDrawnBlocks(projection);
-  expect(drawn.slice(0, 2)).toEqual(ast.blocks);
+  expect(drawn[0]?.anchorId).toBe(escapedPublisherIdentity("fulltext:0"));
+  expect(drawn[1]).toEqual(ast.blocks[1]);
   expect(projection.fulltextBlocks.map(({ id }) => id)).toEqual([
-    "fulltext:0-3",
+    "fulltext:0",
     "fulltext:1",
   ]);
   for (const field of ["id", "anchorId"] as const) {
@@ -171,7 +177,9 @@ test("plaintext supplements reserve publisher identities and saved selections", 
   }
   const pieces = decisionReaderTextPieces({ ...input, documentAst: ast });
   const spans = ast.blocks.map((block) => ({
-    anchorId: block.anchorId,
+    anchorId: isReservedDecisionIdentity(block.anchorId)
+      ? escapedPublisherIdentity(block.anchorId)
+      : block.anchorId,
     startOffset: 0,
     endOffset: block.plainText.length,
     quote: block.plainText,
@@ -253,13 +261,19 @@ test("every rendered publisher field preserves selectors in each reader namespac
       );
       expect(
         pieces.filter(
-          (piece) => piece.anchorId === host.anchorId && piece.text === note,
+          (piece) =>
+            piece.anchorId ===
+              (isReservedDecisionIdentity(host.anchorId)
+                ? escapedPublisherIdentity(host.anchorId)
+                : host.anchorId) && piece.text === note,
         ),
       ).toHaveLength(1);
       expect(
         readerSelectionMatches(pieces, [
           {
-            anchorId: host.anchorId,
+            anchorId: isReservedDecisionIdentity(host.anchorId)
+              ? escapedPublisherIdentity(host.anchorId)
+              : host.anchorId,
             startOffset: 0,
             endOffset: note.length,
             quote: note,
@@ -270,4 +284,118 @@ test("every rendered publisher field preserves selectors in each reader namespac
     }
   }
   expect(fieldsChecked).toBe(3);
+});
+
+test("canonical field selectors survive host growth and serialized second projection", () => {
+  const ast = summaryAst(["headnotes"]);
+  ast.blocks = ast.blocks.map((block) => ({
+    ...block,
+    id: "supplement-abstract:0",
+    anchorId: "supplement-abstract:0",
+    plainText: "Host.",
+    inlines: [{ type: "text", text: "Host." }],
+  }));
+  const fields = {
+    ...textFields,
+    abstract: { type: TEXT_FIELD_TYPE.PRESENT, text: "Abstract." },
+  } as const;
+  const initial = decisionBodyContent({
+    ast,
+    caseNumberType,
+    textFields: fields,
+    fulltext: "Judgment.",
+  });
+  const grown = decisionBodyContent({
+    ast: {
+      ...ast,
+      blocks: [
+        ...ast.blocks,
+        {
+          ...(ast.blocks[0] ?? panic("Missing host")),
+          id: "supplement-abstract:0-2",
+          anchorId: "supplement-abstract:0-2",
+        },
+      ],
+    },
+    caseNumberType,
+    textFields: fields,
+    fulltext: "Judgment.",
+  });
+  const piecesOf = (documentAst: unknown) =>
+    decisionReaderTextPieces({
+      documentAst,
+      caseNumberType,
+      textFields: fields,
+      fulltext: "Judgment.",
+    });
+  for (const body of [initial, grown]) {
+    const pieces = piecesOf(body.ast);
+    expect(
+      pieces.filter((piece) => piece.anchorId === "supplement-abstract:0"),
+    ).toEqual([{ anchorId: "supplement-abstract:0", text: "Abstract." }]);
+    expect(
+      readerSelectionMatches(pieces, [
+        {
+          anchorId: "supplement-abstract:0",
+          startOffset: 0,
+          endOffset: 9,
+          quote: "Abstract.",
+        },
+      ]),
+    ).toBe(true);
+    expect(
+      readerSelectionMatches(pieces, [
+        {
+          anchorId: "supplement-abstract:0",
+          startOffset: 0,
+          endOffset: 5,
+          quote: "Host.",
+        },
+      ]),
+    ).toBe(false);
+    const second = decisionBodyContent({
+      ast: parseDocumentAst(JSON.stringify(body.ast)),
+      caseNumberType,
+      textFields: fields,
+      fulltext: "Judgment.",
+    });
+    expect(second.ast).toEqual(body.ast);
+    expect(piecesOf(second.ast)).toEqual(pieces);
+    expect(decisionBodyWithFulltext(body, "Judgment.").ast).toEqual(body.ast);
+  }
+  expect(initial.ast?.blocks[0]?.anchorId).toBe(grown.ast?.blocks[0]?.anchorId);
+  expect(escapedPublisherIdentity("fulltext:0")).toBe(
+    "publisher-identity:00006600007500006c00006c00007400006500007800007400003a000030",
+  );
+});
+
+test("a deterministic escape collision refuses supplementation instead of choosing another owner", () => {
+  const ast = summaryAst(["headnotes", "summary"]);
+  ast.blocks = ast.blocks.map((block, index) => ({
+    ...block,
+    id: index === 0 ? "fulltext:0" : escapedPublisherIdentity("fulltext:0"),
+    anchorId:
+      index === 0 ? "fulltext:0" : escapedPublisherIdentity("fulltext:0"),
+  }));
+  const body = decisionBodyContent({
+    ast,
+    caseNumberType,
+    textFields,
+    fulltext: "Judgment.",
+  });
+  expect(body.identityProjection).toEqual({
+    type: "refused",
+    reason: "identityCollision",
+  });
+  expect(body.content).toEqual({ type: "absent" });
+  expect(body.visibleBlocks).toEqual([]);
+  expect(body.fulltextBlocks).toEqual([]);
+  expect(
+    decisionBodyContent({
+      ast: parseDocumentAst(JSON.stringify(body.ast)),
+      caseNumberType,
+      textFields,
+      fulltext: "Judgment.",
+    }),
+  ).toEqual(body);
 });
