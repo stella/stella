@@ -50,6 +50,9 @@ const HUNGARIAN_TERMS = {
     { text: "§.", unit: "section", position: "after-value" },
     { text: "§-a", unit: "section", position: "after-value" },
     { text: "§-ában", unit: "section", position: "after-value" },
+    // The sign, its own period, then a case ending, beside a `.` closer.
+    { text: "§.-a", unit: "section", position: "after-value" },
+    { text: "§.-ában", unit: "section", position: "after-value" },
   ],
   subdivisionTerms: [
     { text: "bekezdés", level: "subsection", position: "after-value" },
@@ -295,7 +298,7 @@ describe("a profile whose marks a reader could misread", () => {
       "a mark that begins a term",
       { subsection: { shape: "digits", wrappers: [["§", ")"]] } },
       [
-        'levelValues: subsection has a wrapper mark "§" that meets "§", "§.", "§-a", "§-ában"',
+        'levelValues: subsection has a wrapper mark "§" that meets "§", "§.", "§-a", "§-ában", "§.-a", "§.-ában"',
       ],
     ],
     [
@@ -557,10 +560,30 @@ describe("every profile that loads", () => {
   });
 });
 
+describe("a term with a mark after a sign no value holds", () => {
+  test("loads, and reads back every path printed with it", () => {
+    // Printed with `§.-a`, every path's citation carries the `.` that closes
+    // points, after the section sign.
+    const printedWithIt = readableProfile({
+      ...HUNGARIAN_TERMS,
+      citationTerms: { ...HUNGARIAN_TERMS.citationTerms, section: "§.-a" },
+    });
+    const report = roundTripReport(printedWithIt, TODAY);
+    expect(report.checked).toBeGreaterThan(100);
+    expect(report.skipped.units).toEqual([]);
+    expect(report.failures.slice(0, 10)).toEqual([]);
+  });
+});
+
 describe("the constructed Hungarian-style profile", () => {
   test("passes the round-trip self-check every shipped profile must pass", () => {
     const report = roundTripReport(HUNGARIAN_STYLE, TODAY);
     expect(report.checked).toBeGreaterThan(100);
+    expect(report.skipped.units).toEqual([]);
+    expect(
+      report.skipped.refusedPaths /
+        (report.checked + report.skipped.refusedPaths),
+    ).toBeLessThanOrEqual(0.25);
     expect(report.failures.slice(0, 10)).toEqual([]);
   });
 });

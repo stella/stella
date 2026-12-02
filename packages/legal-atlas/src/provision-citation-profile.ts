@@ -631,6 +631,23 @@ const designatorProblems = (profile: JurisdictionProfile): string[] => {
   return problems;
 };
 
+/**
+ * Whether `mark` occurs in `stem` where it could close a value: at its
+ * start, or after a letter or a digit.
+ */
+const closesInside = (stem: string, mark: string): boolean => {
+  for (
+    let at = stem.indexOf(mark);
+    at !== -1;
+    at = stem.indexOf(mark, at + 1)
+  ) {
+    if (at === 0 || /[\p{L}\p{N}]/u.test(stem.charAt(at - 1))) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** What separates provisions in a list or a range, whatever the profile says. */
 const LIST_SEPARATORS = [",", ";", "-", "–", "—"] as const;
 
@@ -720,12 +737,14 @@ const wrapperProblems = (profile: JurisdictionProfile): string[] => {
         `levelValues: ${level} has a mark the reader's normalisation changes`,
       );
     }
-    // A term holding a mark would let the mark's value swallow part of it
-    // (`a) pont)`). A term's own final period is the reader's optional
-    // period, never part of a value.
+    // A mark inside a term could close a value read from the term itself
+    // (`a) pont)`), but only where what comes before it could end a value:
+    // a letter or a digit, or the text before the term. A mark after a
+    // sign no value holds (`§.-a`) closes nothing. A term's own final
+    // period is the reader's optional period, never part of a value.
     for (const term of words.slice(0, termCount)) {
       const stem = term.endsWith(".") ? term.slice(0, -1) : term;
-      const held = marks.filter((mark) => stem.includes(mark));
+      const held = marks.filter((mark) => closesInside(stem, mark));
       if (held.length > 0) {
         problems.push(
           `levelValues: the term "${term}" holds ${level}'s mark "${held.join('", "')}"`,

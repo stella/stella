@@ -48,6 +48,7 @@ import { formatWorkIdentifier } from "./provision-citation-profile";
 import type {
   JurisdictionProfile,
   SectionUnit,
+  TermPosition,
   WorkIdentifier,
 } from "./provision-citation-profile";
 import { SK_PROFILE } from "./sk-provision-citation-profile";
@@ -130,9 +131,27 @@ export type ProvisionLevel = {
   marker: string;
   /**
    * RegExp source for the value. A `value` group narrows what is kept, so
-   * typography can be matched and dropped (`(?<value>[a-z])\)?`).
+   * typography can be matched and dropped (`(?<value>[a-z])\)?`). With
+   * `wrappers`, the bare value the marks go around.
    */
   value: string;
+  /**
+   * Before its value unless stated. A level whose marker follows its value
+   * (`366. §-a`, `(2) bekezdés`) reads a list of values before one marker
+   * (`41. vagy 56. §-a`) as one provision each.
+   */
+  position?: TermPosition;
+  /**
+   * The marks a value must carry, as the profile's `LevelValueSpec.wrappers`
+   * states them: opening and closing pairs, each read whole.
+   */
+  wrappers?: readonly (readonly [open: string, close: string])[];
+  /**
+   * In a list of values before one marker, whether the values before the
+   * last may go without their marks (`b, c és d. pontja`). The last value
+   * always carries them.
+   */
+  wrapperOnLastOnly?: boolean;
 };
 
 type ProvisionCitationGrammarSpec<TJurisdiction extends CaseLawJurisdiction> = {
@@ -162,6 +181,11 @@ type ProvisionCitationGrammarSpec<TJurisdiction extends CaseLawJurisdiction> = {
    * level it names.
    */
   levels: readonly [ProvisionLevel, ...ProvisionLevel[]];
+  /**
+   * Where the act stands: after the chain (`§ 52 odst. 1 ZP`, the default),
+   * or before it (`a Ptk. 366. §-a`), with nothing but whitespace between.
+   */
+  actPosition?: "after-chain" | "before-chain";
   /**
    * The sentence a citation may name between its path and the act
    * (`§ 18 ods. 2 prvá veta SSP`, `odst. 1 věta druhá s. ř. s.`). It refines
@@ -230,6 +254,67 @@ type CompiledLevel = {
   key: ProvisionLevelKey;
   marker: RegExp;
   value: RegExp;
+  position: TermPosition;
+  /** One of the level's wrappers whole around its value, or null. */
+  wrapped: RegExp | null;
+  wrapperOnLastOnly: boolean;
+};
+
+/** One value read before an after-value marker. */
+type ListedValue = { value: string; end: number; wrapped: boolean };
+
+/** How far before a chain an act standing before it is looked for. */
+const ACT_LOOKBACK = 160;
+
+/** An ordinal period straight after a value printed before its marker (`41.`). */
+const ORDINAL_PERIOD = /\./uy;
+
+/**
+ * Each wrapper as one whole alternative around `inner`: an opening mark
+ * with its own closing mark, longest pair first.
+ */
+const wrapperAlternatives = (
+  wrappers: readonly (readonly [string, string])[],
+  inner: string,
+): string =>
+  [...wrappers]
+    .toSorted(
+      ([leftOpen, leftClose], [rightOpen, rightClose]) =>
+        rightOpen.length +
+        rightClose.length -
+        leftOpen.length -
+        leftClose.length,
+    )
+    .map(
+      ([open, close]) =>
+        `${RegExp.escape(open)}${inner}${RegExp.escape(close)}`,
+    )
+    .join("|");
+
+/** A pattern source with its named groups made plain, so it can repeat. */
+const withoutNamedGroups = (source: string): string =>
+  source.replaceAll(/\(\?<[A-Za-z][A-Za-z0-9]*>/gu, "(?:");
+
+/**
+ * Where a citation can start: the first level's marker, or, for a marker
+ * printed after its value, the list of values (wrapped or bare, with an
+ * ordinal period) that ends in the marker.
+ */
+const openerSource = (
+  level: ProvisionLevel,
+  connectors: readonly string[],
+): string => {
+  if ((level.position ?? "before-value") === "before-value") {
+    return level.marker;
+  }
+  const value = withoutNamedGroups(level.value);
+  const item = `(?:${
+    level.wrappers === undefined
+      ? ""
+      : `${wrapperAlternatives(level.wrappers, `(?:${value})`)}|`
+  }(?:${value})\\.?)`;
+  const joint = `\\s*(?:${connectors.map(withoutNamedGroups).join("|")})\\s*`;
+  return String.raw`(?<![\p{L}\p{N}])${item}(?:${joint}${item})*\s*(?:${withoutNamedGroups(level.marker)})`;
 };
 
 /** One printed element of a chain, with every level it names or inherits. */
@@ -368,6 +453,7 @@ export const createProvisionCitationGrammar = <
   const TJurisdiction extends CaseLawJurisdiction,
 >({
   abbreviations,
+  actPosition = "after-chain",
   anchors,
   connectors,
   gazette,
@@ -379,10 +465,18 @@ export const createProvisionCitationGrammar = <
   gazette: { eli: (work: GazetteWork) => string };
 } => {
   const compiledLevels: CompiledLevel[] = levels.map(
-    ({ key, marker, value }) => ({
+    ({ key, marker, value, position, wrappers, wrapperOnLastOnly }) => ({
       key,
       marker: sticky(marker),
       value: new RegExp(value, "uy"),
+      position: position ?? "before-value",
+      wrapped:
+        wrappers === undefined
+          ? null
+          : sticky(
+              wrapperAlternatives(wrappers, `(?<wrappedValue>(?:${value}))`),
+            ),
+      wrapperOnLastOnly: wrapperOnLastOnly ?? false,
     }),
   );
   const anchorLevels = levels.map(({ key }) => ({
@@ -426,8 +520,9 @@ export const createProvisionCitationGrammar = <
     }
     return referenceOf(compiledLevels, values, unit);
   };
-  const head = new RegExp(levels[0].marker, "giu");
-  const firstHead = new RegExp(levels[0].marker, "iu");
+  const headSource = openerSource(levels[0], connectors);
+  const head = new RegExp(headSource, "giu");
+  const firstHead = new RegExp(headSource, "iu");
   const connector = sticky(`\\s*(?:${connectors.join("|")})\\s*`);
   const abbreviationAfter =
     abbreviations.length === 0
@@ -436,6 +531,16 @@ export const createProvisionCitationGrammar = <
           `\\s+(?<abbreviation>${abbreviations
             .map(({ patternSource }) => `(?:${patternSource})`)
             .join("|")})`,
+        );
+  // An act standing before its chain ends where the chain starts.
+  const abbreviationBefore =
+    abbreviations.length === 0
+      ? null
+      : new RegExp(
+          `(?<![\\p{L}\\p{N}])(?<abbreviation>${abbreviations
+            .map(({ patternSource }) => `(?:${patternSource})`)
+            .join("|")})\\s*$`,
+          "iu",
         );
   const matchers = abbreviations.map((entry) => ({
     entry,
@@ -467,15 +572,157 @@ export const createProvisionCitationGrammar = <
    * level a citation leaves out (`§ 5 písm. a)`, `art. 7 pkt 3`) stays
    * unnamed; the element ends at the first designator whose value is missing.
    */
+  /** A value's kept text, its wrapper's marks dropped. */
+  const wrappedValueOf = (match: RegExpExecArray): string =>
+    canonicalDesignator(
+      (
+        match.groups?.["value"] ??
+        match.groups?.["wrappedValue"] ??
+        match[0]
+      ).toLowerCase(),
+    );
+
+  /**
+   * One value before an after-value marker at `index`: one of the level's
+   * wrappers whole, or the bare value with an ordinal period (`41.`).
+   */
+  const readListedValue = (
+    level: CompiledLevel,
+    text: string,
+    index: number,
+  ): ListedValue | null => {
+    const at = afterWhitespace(text, index);
+    const wrapped =
+      level.wrapped === null ? null : matchAt(level.wrapped, text, at);
+    if (wrapped !== null) {
+      return {
+        value: wrappedValueOf(wrapped),
+        end: wrapped.index + wrapped[0].length,
+        wrapped: true,
+      };
+    }
+    const bare = matchAt(level.value, text, at);
+    if (bare === null) {
+      return null;
+    }
+    let end = bare.index + bare[0].length;
+    if (matchAt(VALUE_BOUNDARY, text, end) === null) {
+      return null;
+    }
+    if (matchAt(ORDINAL_PERIOD, text, end) !== null) {
+      end += 1;
+    }
+    return { value: valueOf(bare), end, wrapped: false };
+  };
+
+  /**
+   * The values listed before one after-value marker (`41. vagy 56. §-a`,
+   * `(1) és (3) bekezdése`), or null where no marker closes them. The last
+   * value carries its level's marks; the others too unless the level lets
+   * them go without.
+   */
+  const readAfterValueLevel = (
+    level: CompiledLevel,
+    text: string,
+    index: number,
+  ): { values: string[]; end: number } | null => {
+    const listed: ListedValue[] = [];
+    let position = index;
+    for (;;) {
+      const item = readListedValue(level, text, position);
+      if (item === null) {
+        return null;
+      }
+      listed.push(item);
+      position = item.end;
+      const marker = matchAt(
+        level.marker,
+        text,
+        afterWhitespace(text, position),
+      );
+      if (marker !== null) {
+        const last = listed.at(-1);
+        if (
+          level.wrapped !== null &&
+          (last?.wrapped !== true ||
+            (!level.wrapperOnLastOnly &&
+              listed.some(({ wrapped }) => !wrapped)))
+        ) {
+          return null;
+        }
+        return {
+          values: listed.map(({ value }) => value),
+          end: marker.index + marker[0].length,
+        };
+      }
+      const joined = matchAt(connector, text, position);
+      if (joined === null) {
+        return null;
+      }
+      position = joined.index + joined[0].length;
+    }
+  };
+
+  /** Pads a path's values to every level. */
+  const padded = (values: readonly (string | null)[]) => [
+    ...values,
+    ...Array.from(
+      { length: compiledLevels.length - values.length },
+      () => null,
+    ),
+  ];
+
+  /**
+   * The elements a designator-led citation at `index` names, opening at
+   * level `from` and inheriting the levels above it. `§ 46 odst. 1` opens
+   * at level 0 with nothing inherited; `odst. 2` after a connector opens at
+   * level 1 inheriting section 46. A level a citation leaves out (`§ 5
+   * písm. a)`, `art. 7 pkt 3`) stays unnamed; the element ends at the first
+   * designator whose value is missing. A list of values before one marker
+   * printed after them names one element each, and nothing deeper: a deeper
+   * level written after the list names something no single element holds,
+   * so the citation is not read at all.
+   */
   const parseElement = (
     text: string,
     index: number,
     from: number,
     inherited: readonly (string | null)[],
-  ): ChainElement | null => {
+  ): ChainElement[] | null => {
     const values = [...inherited.slice(0, from)];
     let position = index;
     for (const [offset, level] of compiledLevels.slice(from).entries()) {
+      if (level.position === "after-value") {
+        const listed = readAfterValueLevel(level, text, position);
+        if (listed === null) {
+          if (offset === 0) {
+            return null;
+          }
+          values.push(null);
+          continue;
+        }
+        const [only, ...more] = listed.values;
+        if (only !== undefined && more.length === 0) {
+          values.push(only);
+          position = listed.end;
+          continue;
+        }
+        const deeper = compiledLevels.slice(from + offset + 1);
+        if (
+          deeper.some(
+            (next) =>
+              next.position === "after-value" &&
+              readAfterValueLevel(next, text, listed.end) !== null,
+          )
+        ) {
+          return null;
+        }
+        return listed.values.map((value) => ({
+          end: listed.end,
+          start: index,
+          values: padded([...values, value]),
+        }));
+      }
       const marker = matchAt(
         level.marker,
         text,
@@ -502,10 +749,29 @@ export const createProvisionCitationGrammar = <
       values.push(valueOf(value));
       position = value.index + value[0].length;
     }
-    while (values.length < compiledLevels.length) {
-      values.push(null);
+    // A deeper level printed after its value but not read (`(2) bekezdés a
+    // pontja`, a bare `a` the level's marks do not allow) names a provision
+    // inside this one: reading only this one would widen the citation.
+    const deeperUnread = compiledLevels
+      .slice(deepestNamed(values) + 1)
+      .some((next) => {
+        if (next.position !== "after-value") {
+          return false;
+        }
+        const bare = matchAt(next.value, text, afterWhitespace(text, position));
+        return (
+          bare !== null &&
+          matchAt(
+            next.marker,
+            text,
+            afterWhitespace(text, bare.index + bare[0].length),
+          ) !== null
+        );
+      });
+    if (deeperUnread) {
+      return null;
     }
-    return { end: position, start: index, values };
+    return [{ end: position, start: index, values: padded(values) }];
   };
 
   /** A bare value continuing the previous element at its deepest level. */
@@ -516,7 +782,8 @@ export const createProvisionCitationGrammar = <
   ): ChainElement | null => {
     const depth = deepestNamed(previous.values);
     const level = compiledLevels[depth];
-    if (level === undefined) {
+    // A value printed before its marker is read with that marker only.
+    if (level === undefined || level.position === "after-value") {
       return null;
     }
     const value = matchAt(level.value, text, index);
@@ -536,24 +803,25 @@ export const createProvisionCitationGrammar = <
     text: string,
     index: number,
     previous: ChainElement,
-  ): ChainElement | null => {
+  ): ChainElement[] | null => {
     for (let from = 0; from < compiledLevels.length; from += 1) {
-      const element = parseElement(text, index, from, previous.values);
-      if (element !== null) {
-        return element;
+      const elements = parseElement(text, index, from, previous.values);
+      if (elements !== null) {
+        return elements;
       }
     }
-    return parseCoordinatedValue(text, index, previous);
+    const coordinated = parseCoordinatedValue(text, index, previous);
+    return coordinated === null ? null : [coordinated];
   };
 
-  /** The designator-led element at `index` and every one coordinated after it. */
+  /** The designator-led elements at `index` and every one coordinated after them. */
   const readElements = (text: string, index: number): ChainElement[] | null => {
     const first = parseElement(text, index, 0, []);
     if (first === null) {
       return null;
     }
-    const elements = [first];
-    let position = first.end;
+    const elements = [...first];
+    let position = first.at(-1)?.end ?? index;
     for (;;) {
       const joined = matchAt(connector, text, position);
       if (joined === null) {
@@ -564,11 +832,12 @@ export const createProvisionCitationGrammar = <
         break;
       }
       const next = parseNext(text, joined.index + joined[0].length, previous);
-      if (next === null) {
+      const last = next?.at(-1);
+      if (next === null || last === undefined) {
         break;
       }
-      elements.push(next);
-      position = next.end;
+      elements.push(...next);
+      position = last.end;
     }
     return elements;
   };
@@ -582,12 +851,43 @@ export const createProvisionCitationGrammar = <
   };
 
   /**
+   * The chain an act standing before it binds: the abbreviation must end
+   * where the chain starts, with nothing but whitespace between (`a Ptk.
+   * 366. §-a`, `Pp.24.§.`). Every coordinated element is kept.
+   */
+  const parseChainAfterAct = (text: string, index: number): Chain | null => {
+    if (abbreviationBefore === null) {
+      return null;
+    }
+    const lead = abbreviationBefore.exec(
+      text.slice(Math.max(0, index - ACT_LOOKBACK), index),
+    );
+    const abbreviation = lead?.groups?.["abbreviation"];
+    const elements = readElements(text, index);
+    const last = elements?.at(-1);
+    if (abbreviation === undefined || elements === null || last === undefined) {
+      return null;
+    }
+    const named = sentenceAfter?.(text, last.end) ?? null;
+    return {
+      abbreviation,
+      elements,
+      end: named?.end ?? last.end,
+      sentence: named?.sentence ?? null,
+    };
+  };
+
+  /**
    * The chain opened by a designator at `index`, if an abbreviation closes
-   * it. Coordination is read greedily and given back one element at a time
-   * when no abbreviation follows, so a connector that opened prose rather
-   * than a further provision costs the chain nothing.
+   * it (or, for an act standing before its chain, opens it). Coordination is
+   * read greedily and given back one element at a time when no abbreviation
+   * follows, so a connector that opened prose rather than a further
+   * provision costs the chain nothing.
    */
   const parseChain = (text: string, index: number): Chain | null => {
+    if (actPosition === "before-chain") {
+      return parseChainAfterAct(text, index);
+    }
     if (abbreviationAfter === null) {
       return null;
     }
@@ -666,8 +966,13 @@ export const createProvisionCitationGrammar = <
     parseReference: (raw) => {
       // Validate designators before normalization can turn a non-ASCII letter into ASCII.
       const text = raw.trim();
-      const element = parseElement(text, 0, 0, []);
-      if (element === null || element.end !== text.length) {
+      // One provision, its own words the whole text.
+      const [element, ...more] = parseElement(text, 0, 0, []) ?? [];
+      if (
+        element === undefined ||
+        more.length > 0 ||
+        element.end !== text.length
+      ) {
         return null;
       }
       return referenceOf(compiledLevels, element.values, unit);
