@@ -400,6 +400,9 @@ export const NO_NATIVE_UI_REGISTRY = {
     LOADER_RULE,
     "hand-rolled pulsing placeholders are reported there",
   ),
+  sparkline: noNative(
+    "a small trend line; hand-drawn SVG has no single tag to point at",
+  ),
   "split-button": noNative(
     "a Button and a Menu side by side; each part has its own rule",
   ),
@@ -762,6 +765,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
     "the web's navigation chrome; the app navigates with the platform's tab bar",
   ),
   skeleton: webOnly("the app shows a Loader until content arrives"),
+  sparkline: webOnly("the app draws no usage trends"),
   "split-button": webOnly("the app has no split buttons"),
   "status-mark": webOnly("a web status glyph the app does not show"),
   "stella-mark": renderer("StellaMark from @stll/ui/stella-mark", []),
