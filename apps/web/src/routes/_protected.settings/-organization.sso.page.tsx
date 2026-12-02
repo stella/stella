@@ -6,7 +6,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { fetchOrgSsoSettings } from "@/features/sso/sso-api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { organizationOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { SsoActive } from "@/routes/_protected.settings/organization/-components/sso/sso-active";
@@ -51,12 +51,15 @@ export const OrganizationSsoPage = () => {
   };
 
   // The setup and the settings act on the active organization, so the page
-  // names it from the same organization read the General page shows.
-  const { activeOrganizationId } = useAuthenticatedUser();
+  // names it from the member's organization list the app shell already reads.
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const organizationView = queryView(
     useQuery({
-      ...organizationOptions(activeOrganizationId),
-      select: (organization) => organization.name,
+      ...organizationListOptions(userId),
+      select: (organizations) =>
+        organizations.find(
+          (organization) => organization.id === activeOrganizationId,
+        )?.name,
     }),
   );
   // Until the name is read (or if it cannot be), the line keeps its pending
