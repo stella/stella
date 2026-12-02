@@ -14,6 +14,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
 import {
   advancePublisherGateFixtureGeneration,
@@ -200,15 +201,18 @@ const defaultDependencies = (
       }
       if (args[0] === COOLDOWN_SCRIPT) {
         const duration = args.at(3);
-        if (duration !== undefined) {
-          localCooldownUntil = Math.max(
-            localCooldownUntil,
-            now + Number(duration),
-          );
+        if (duration === undefined) {
+          return Math.max(0, localCooldownUntil - now);
         }
-        return duration === undefined
-          ? Math.max(0, localCooldownUntil - now)
-          : Math.max(now, localCooldownUntil);
+        const durationMs = parseDecimalToken(duration, { min: 0 });
+        if (durationMs.isErr()) {
+          return panic("Invalid local publisher cooldown duration");
+        }
+        localCooldownUntil = Math.max(
+          localCooldownUntil,
+          now + durationMs.value,
+        );
+        return localCooldownUntil;
       }
       const cooldownUntil = cooldown === "shared" ? localCooldownUntil : 0;
       if (args[0] === TRY_RESERVE_SLOT_SCRIPT) {
