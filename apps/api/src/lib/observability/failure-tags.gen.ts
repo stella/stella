@@ -355,6 +355,7 @@ export const FAILURE_TAGS = [
   "LoopbackCallbackError",
   "LoopbackTimeoutError",
   "MailAuthenticationError",
+  "MaintenanceJournalError",
   "ManagedProviderCheckError",
   "ManualCallbackParseError",
   "ManualEntitlementRefusedError",

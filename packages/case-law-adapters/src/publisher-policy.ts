@@ -42,6 +42,7 @@ import {
   PublisherPacingStopped,
   type PublisherRequestGateDependencies,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { DAY_IN_MS } from "@stll/time";
 
 export {
@@ -186,6 +187,12 @@ type PublisherRunControls = {
   raiseFailure: (error: unknown) => never;
   retry: "durable";
   onRefusal?: (cooldownUntilEpochMs: number) => void;
+  observeResponse?: (response: {
+    status: number;
+    retryAfter: string | null;
+    fetchStage: DocumentFetchStage;
+    refused: boolean;
+  }) => Promise<Result<void, unknown>>;
   onFailure?: (error: unknown) => void;
   limitResponse?: (response: Response) => Response;
 };
