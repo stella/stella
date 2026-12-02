@@ -90,7 +90,11 @@ test("the crawl checkpoints valid neighbors and preserves a counted row with no 
   });
   expect(historical.publisherCount).toBe(4);
   expect(page.decisions.map((decision) => decision.sourceDocumentId)).toEqual(
-    historical.items.map(({ identity }) => identity.sourceDocumentId),
+    historical.items.map(({ identity }) =>
+      identity.type === "document"
+        ? identity.sourceDocumentId
+        : panic("HUDOC reconciliation must list a document identity"),
+    ),
   );
   const pending =
     historical.items.at(1) ??

@@ -31,6 +31,7 @@ import type { ReconciliationItemStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { pgTimestampCursorBoundary } from "@/api/lib/db-pagination";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { logger } from "@/api/lib/observability/logger";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
@@ -495,8 +496,15 @@ export const deferParkedSliceRetries = async (
               caseLawReconciliationItems.status,
               RECONCILIATION_ITEM_STATUS.PARKED,
             ),
-            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- retry deadlines are stored from millisecond-precision Dates
-            lt(caseLawReconciliationItems.nextAttemptAt, retryAt),
+            // The new deadline comes from the retry clock, so milliseconds are exact.
+            lt(
+              caseLawReconciliationItems.nextAttemptAt,
+              pgTimestampCursorBoundary({
+                type: "pgTimestampCursor",
+                value: retryAt.toISOString(),
+                precision: "milliseconds",
+              }),
+            ),
           ),
         )
         .returning({ id: caseLawReconciliationItems.id }),
