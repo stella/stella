@@ -1675,6 +1675,37 @@ jobs:
       RELEASE_APP_ID: ${{ secrets.STELLA_RELEASE_APP_ID }}
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}
 
+  release-fetch:
+    name: Publish @stll/fetch
+    needs:
+      - release-trigger
+      - pack
+    if: >-
+      always() && !cancelled()
+      && needs.pack.result == 'success'
+      && (github.event_name != 'workflow_run'
+      || (github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.path == '.github/workflows/release.yml'
+      && contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event)))
+      && (github.event_name == 'workflow_run'
+      || (github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || inputs.publish)))
+      && contains(fromJSON(needs.pack.outputs.packages), 'fetch')
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    with:
+      environment: release-app
+      artifact-pattern: npm-tarball-fetch
+      artifact-run-id: ${{ inputs.artifact_run_id || '' }}
+      package-files: packages/fetch/package.json
+      source-ref: ${{ needs.pack.outputs.source_sha }}
+    secrets:
+      RELEASE_APP_ID: ${{ secrets.STELLA_RELEASE_APP_ID }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}
+
   release-business-registries:
     name: Publish @stll/business-registries
     needs:
@@ -1742,37 +1773,6 @@ jobs:
       artifact-pattern: npm-tarball-mcp-kit
       artifact-run-id: ${{ inputs.artifact_run_id || '' }}
       package-files: packages/mcp-kit/package.json
-      source-ref: ${{ needs.pack.outputs.source_sha }}
-    secrets:
-      RELEASE_APP_ID: ${{ secrets.STELLA_RELEASE_APP_ID }}
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}
-
-  release-fetch:
-    name: Publish @stll/fetch
-    needs:
-      - release-trigger
-      - pack
-    if: >-
-      always() && !cancelled()
-      && needs.pack.result == 'success'
-      && (github.event_name != 'workflow_run'
-      || (github.event.workflow_run.head_repository.full_name == github.repository
-      && github.event.workflow_run.path == '.github/workflows/release.yml'
-      && contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event)))
-      && (github.event_name == 'workflow_run'
-      || (github.ref == 'refs/heads/main'
-      && (github.event_name == 'push' || inputs.publish)))
-      && contains(fromJSON(needs.pack.outputs.packages), 'fetch')
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
-    with:
-      environment: release-app
-      artifact-pattern: npm-tarball-fetch
-      artifact-run-id: ${{ inputs.artifact_run_id || '' }}
-      package-files: packages/fetch/package.json
       source-ref: ${{ needs.pack.outputs.source_sha }}
     secrets:
       RELEASE_APP_ID: ${{ secrets.STELLA_RELEASE_APP_ID }}
@@ -1874,9 +1874,9 @@ jobs:
       - release-workspace-ui
       - release-stable-stringify
       - release-agent-input
+      - release-fetch
       - release-business-registries
       - release-mcp-kit
-      - release-fetch
       - release-scan-engine
       - release-cli
     if: >-
