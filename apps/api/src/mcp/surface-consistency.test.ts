@@ -37,54 +37,19 @@ import { toMcpTools } from "@/api/mcp/gateway/list-tools";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import {
+  SCHEMA_BRANCH_KEYWORDS,
+  type SchemaProperty,
+  supersededInputs,
+  surfaceProperties,
+  uniqueSorted,
+} from "@/api/mcp/surface-rules";
+import {
   parseSurfaceVocabulary,
   SURFACE_VOCABULARY,
   SURFACE_VOCABULARY_PATH,
   surfaceVocabularyGrowth,
 } from "@/api/mcp/surface-vocabulary";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
-
-type SchemaProperty = {
-  /** `tool.outer.inner`, array items and union branches sharing the path. */
-  path: string;
-  name: string;
-  depth: number;
-  schema: unknown;
-};
-
-const SCHEMA_BRANCH_KEYWORDS = ["allOf", "anyOf", "oneOf"] as const;
-
-/** Every property a schema declares, at any depth the wire admits. */
-const collectProperties = (
-  schema: unknown,
-  path: string,
-  depth: number,
-  found: SchemaProperty[],
-): void => {
-  if (!isRecord(schema)) {
-    return;
-  }
-  if (isRecord(schema["properties"])) {
-    for (const [name, property] of Object.entries(schema["properties"])) {
-      const propertyPath = `${path}.${name}`;
-      found.push({ path: propertyPath, name, depth, schema: property });
-      collectProperties(property, propertyPath, depth + 1, found);
-    }
-  }
-  collectProperties(schema["items"], path, depth, found);
-  collectProperties(schema["additionalProperties"], path, depth, found);
-  for (const keyword of SCHEMA_BRANCH_KEYWORDS) {
-    const branches = schema[keyword];
-    if (Array.isArray(branches)) {
-      for (const branch of branches) {
-        collectProperties(branch, path, depth, found);
-      }
-    }
-  }
-};
-
-const uniqueSorted = (values: readonly string[]): string[] =>
-  [...new Set(values)].toSorted();
 
 /**
  * The wire, as a client lists it: the advanced audience carries every default
@@ -96,13 +61,7 @@ const wireTools = (["advanced", "law"] as const).flatMap((mode) =>
 
 const collectWireProperties = (
   side: "inputSchema" | "outputSchema",
-): SchemaProperty[] => {
-  const found: SchemaProperty[] = [];
-  for (const tool of wireTools) {
-    collectProperties(tool[side], tool.name, 0, found);
-  }
-  return found;
-};
+): SchemaProperty[] => surfaceProperties(wireTools, side);
 
 /** Where a deprecated name sits on the wire, in this file's path spelling. */
 const aliasPath = ({ tool, within, old }: McpDeprecatedAlias): string =>
@@ -189,35 +148,6 @@ const declaresCalendarDate = (schema: unknown): boolean => {
 };
 
 // --- filters and paging --------------------------------------------------
-
-/**
- * Names a top-level input may not carry, with the name the surface settled
- * on. A caller that learned `query` on one search sends `query` to the next.
- */
-const SUPERSEDED_INPUT_NAMES: Readonly<Record<string, string>> = {
-  q: "query",
-  search: "query",
-  term: "query",
-  keyword: "query",
-  from: "date_from",
-  to: "date_to",
-  since: "date_from",
-  until: "date_to",
-  start_date: "date_from",
-  end_date: "date_to",
-  country_code: "country",
-  nation: "country",
-  lang: "language",
-  locale_code: "language",
-  page_size: "limit",
-  per_page: "limit",
-  max_results: "limit",
-  offset: "cursor",
-  page_token: "cursor",
-  next_cursor: "cursor",
-  resume_after: "<stream>_cursor",
-  entity_id: "document_id",
-};
 
 const INPUT_NAME_EXCEPTIONS = SURFACE_VOCABULARY.inputNameExceptions;
 
@@ -721,24 +651,9 @@ describe("MCP surface consistency", () => {
   });
 
   test("a filter or paging input uses the name the surface settled on", () => {
-    const superseded = uniqueSorted(
-      inputProperties
-        .filter(
-          ({ depth, name, path }) =>
-            depth === 0 &&
-            (name in SUPERSEDED_INPUT_NAMES ||
-              name === "page" ||
-              name === "jurisdiction") &&
-            !(path in INPUT_NAME_EXCEPTIONS),
-        )
-        .map(
-          ({ path, name }) =>
-            `${path} (use ${SUPERSEDED_INPUT_NAMES[name] ?? "the settled name"})`,
-        ),
-    );
     expect(
-      superseded,
-      "A top-level input carries a name this surface replaced. A caller sends the name the last tool taught it, so a second spelling is a validation error on the first attempt.",
+      supersededInputs(inputProperties, INPUT_NAME_EXCEPTIONS),
+      "An input carries a name this surface replaced, at the top of the arguments or inside a nested object. A caller sends the name the last tool taught it, so a second spelling is a validation error on the first attempt.",
     ).toEqual([]);
 
     const exceptionsInUse = new Set(inputProperties.map(({ path }) => path));

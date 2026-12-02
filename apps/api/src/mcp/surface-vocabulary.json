@@ -96,7 +96,8 @@
   },
   "inputNameExceptions": {
     "read_case_law_decision.page": "a page number applies to every decision of a batch read and is random access, which one opaque cursor cannot express",
-    "search_guidance.jurisdiction": "guidance is issued by supranational bodies too (EU), which are not a country"
+    "search_guidance.jurisdiction": "guidance is issued by supranational bodies too (EU), which are not a country",
+    "set_practice_jurisdictions.jurisdictions.country_code": "the earlier name of country inside each entry, kept until the entry is renamed with an alias row"
   },
   "snakeCaseOutputDebt": {
     "search_boe_legislation.data.diario_numero": "the publisher's own field name, renamed when this tool folds into search_legislation",
