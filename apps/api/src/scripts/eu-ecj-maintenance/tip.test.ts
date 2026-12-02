@@ -553,10 +553,9 @@ test("ends a pipeline failure with a nonzero process-decision result", async () 
     ...planOptions,
     mode: "apply",
     plan: plan.plan,
-    ingest: () =>
-      Promise.resolve({ type: "pipeline-failed", reason: "corpus-write" }),
-    recordProof: () => Promise.resolve(),
-    recordHeld: () => Promise.resolve(),
+    ingest: async () => ({ type: "pipeline-failed", reason: "corpus-write" }),
+    recordProof: async () => {},
+    recordHeld: async () => {},
   });
   expect(report).toMatchObject({
     type: "failed",
@@ -592,7 +591,7 @@ test("reports the unsettled intent before the publisher stop when both fail", as
             throw new Error("Journal sync failed");
           }
         },
-        readWritten: () => Promise.resolve(false),
+        readWritten: async () => false,
         ingest: async () => {
           throw new Error("Publisher stopped");
         },
@@ -625,7 +624,7 @@ test("reports the pipeline failure alongside the primary settlement failure even
             throw appendFailure;
           }
         },
-        readWritten: () => Promise.resolve(false),
+        readWritten: async () => false,
         ingest: async () =>
           await runTipDecisionStep(signal, () => {
             throw new ConcurrentModificationError({ message: "Lease lost" });
@@ -685,17 +684,15 @@ test("passes cancellation to both refreshes and stops between them", async () =>
   const signals: AbortSignal[] = [];
   await refreshTipCredentials(
     running.signal,
-    (policy) => {
+    async (policy) => {
       if (policy !== undefined) {
         signals.push(policy.signal);
       }
-      return Promise.resolve();
     },
-    (policy) => {
+    async (policy) => {
       if (policy !== undefined) {
         signals.push(policy.signal);
       }
-      return Promise.resolve();
     },
   );
   expect(signals).toEqual([running.signal, running.signal]);
@@ -703,10 +700,9 @@ test("passes cancellation to both refreshes and stops between them", async () =>
   const error = new DOMException("fixture cancellation", "AbortError");
   const attempt = refreshTipCredentials(
     stopped.signal,
-    (policy) => {
+    async (policy) => {
       expect(policy?.signal).toBe(stopped.signal);
       stopped.abort(error);
-      return Promise.resolve();
     },
     () => {
       throw new Error("second refresh must not start");
@@ -724,12 +720,12 @@ test("maps a thrown decision pipeline error to a named nonzero result", async ()
     ...planOptions,
     mode: "apply",
     plan: plan.plan,
-    ingest: () =>
-      runTipDecisionStep(signal, () =>
-        Promise.reject(new Error("fixture pipeline exception")),
-      ),
-    recordProof: () => Promise.resolve(),
-    recordHeld: () => Promise.resolve(),
+    ingest: async () =>
+      await runTipDecisionStep(signal, async () => {
+        throw new Error("fixture pipeline exception");
+      }),
+    recordProof: async () => {},
+    recordHeld: async () => {},
   });
   expect(report).toMatchObject({
     type: "failed",
@@ -750,7 +746,7 @@ test("journals the created raw key when the lease refuses the decision write", a
     journal: async (record) => {
       records.push(record);
     },
-    readWritten: () => Promise.resolve(false),
+    readWritten: async () => false,
     ingest: async (_variant, identifyWrite, rawEvidence) => {
       identifyWrite(7n);
       await rawEvidence.recordIntent(key);

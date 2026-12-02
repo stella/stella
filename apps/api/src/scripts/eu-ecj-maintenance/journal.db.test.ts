@@ -117,7 +117,7 @@ test("settles a committed write after cancellation and records the held skip", a
   };
   const plan = await runTipWindow({ ...scope, mode: "plan" });
   if (plan.type !== "planned") {
-    return panic("Both fixture listing reads must agree");
+    panic("Both fixture listing reads must agree");
   }
   expect(plan.plan.candidates).toEqual([english, french]);
 

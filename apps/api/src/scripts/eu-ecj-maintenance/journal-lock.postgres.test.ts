@@ -90,7 +90,7 @@ if (databaseUrl === undefined || !runPostgres) {
                       sourceFenced.resolve();
                       return await work(tx);
                     }),
-                  () => Promise.resolve(),
+                  async () => {},
                 );
               };
               await Promise.all([graphWriter, maintenance()]);

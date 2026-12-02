@@ -134,16 +134,16 @@ export const createMaintenanceBudget = (
     },
     controls: {
       retry: "durable" as const,
-      check: () => Promise.resolve(check()),
+      check: async () => await Promise.resolve(check()),
       checkBeforeSend: check,
-      chargeRequest: () => {
+      chargeRequest: async () => {
         if (requests >= maxRequests) {
           stop = { type: "request-budget" };
-          return Promise.resolve(Result.err(stop));
+          return await Promise.resolve(Result.err(stop));
         }
         requests++;
         lastResponse = undefined;
-        return Promise.resolve(Result.ok());
+        return await Promise.resolve(Result.ok());
       },
       observeResponse: async ({
         refused,
