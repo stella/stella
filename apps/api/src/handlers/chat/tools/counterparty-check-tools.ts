@@ -37,17 +37,11 @@ export const COUNTERPARTY_CHECK_TOOL_NAME =
 const MCP_TOOL_NAME = "check_counterparty";
 
 const TOOL_DESCRIPTION =
-  "Screen a company or person against registers or sanctions lists. " +
-  "Register results: clear, found, not-registered (not a clearance), " +
-  "unavailable (not cleared), not-covered. Verify person matches by " +
-  "identity. Sanctions: per-list clear, possible-match (human review, " +
-  "not a confirmed hit), incomplete (only a bounded subset screened, no " +
-  "match: not a clearance), unavailable (not cleared; name unchecked " +
-  "lists). Overall clear only when every list was fully screened clear. " +
-  "For screened lists cite the edition and binding/informational status; " +
-  "unavailable editions were not screened. Mention pending updates. " +
-  "Use the Slovak company IČO with country SK for VAT status, tax reliability, and published arrears. " +
-  "A found tax reliability grade may be unassessed.";
+  "Verify person matches. Absent, incomplete or unavailable gives no clearance. " +
+  "Sanctions clears only if all lists are fully screened and clear. " +
+  "Treat possible matches as tentative and send for human review. " +
+  "Name unchecked lists, cite editions and binding status, and flag pending updates. " +
+  "SK tax checks use company IČO. A found reliability grade can be unassessed.";
 
 type CreateCounterpartyCheckToolsArgs = {
   scopedDb: ScopedDb;

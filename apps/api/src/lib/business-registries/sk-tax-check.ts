@@ -8,6 +8,7 @@ import type {
 import type { RpoEntity } from "@stll/business-registries/rpo";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
+import { classifyFailure } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
 import { createAdmissionRedis } from "@/api/lib/admission-redis";
@@ -564,11 +565,14 @@ export const runSkTaxCheck = async ({
   });
   if (signal?.aborted) {
     return Result.err(
-      new HandlerError({
-        status: 503,
-        code: "entity_check_cancelled",
-        message: "The check was cancelled before the source answered",
-      }),
+      classifyFailure(
+        new HandlerError({
+          status: 503,
+          code: "entity_check_cancelled",
+          message: "The check was cancelled before the source answered",
+        }),
+        "client_disconnected",
+      ),
     );
   }
   const outcome = screened.isOk() ? screened.value : screened.error;
