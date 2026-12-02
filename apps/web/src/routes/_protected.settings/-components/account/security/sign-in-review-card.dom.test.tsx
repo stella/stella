@@ -83,7 +83,7 @@ const serveReviews = () => {
 
 const toastTitles = () =>
   [...document.querySelectorAll('[data-slot="toast-title"]')].map(
-    (node) => node.textContent ?? "",
+    (node) => node.textContent,
   );
 
 test("confirming a sign-in reports it in a toast whose Undo puts the review back", async () => {
