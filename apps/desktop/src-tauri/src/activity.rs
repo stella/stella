@@ -6221,7 +6221,10 @@ mod tests {
     manager
       .set_scoped_exclusion(same_rule, true, at(25))
       .unwrap();
-    assert_eq!(manager.settings.scoped_exclusions, [rule.clone()]);
+    assert_eq!(
+      manager.settings.scoped_exclusions.as_slice(),
+      std::slice::from_ref(&rule),
+    );
 
     for time in [30, 35] {
       manager.observe(
