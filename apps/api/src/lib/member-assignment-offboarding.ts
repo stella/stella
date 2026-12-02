@@ -1728,6 +1728,7 @@ const endMemberCoworkOnTx = async ({
     );
     // What it ended is recorded, as a share change records it.
     if (ended.queuedMessageIds.length > 0 || ended.turn.type !== "none") {
+      // db-await-in-loop: one entry per thread whose work ended, beside that thread's own cleanup
       await recordAuditEvent(
         tx,
         coworkEndedAuditEvent({ ended, threadId, userId }),
