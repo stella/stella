@@ -4,8 +4,8 @@ import { Form as FormPrimitive } from "@base-ui/react/form";
 
 import { cn } from "../lib/utils";
 import { DialogFormState } from "./dialog-form-state";
-import { formBoxClassName } from "./form-classes";
-import type { FormArrangement } from "./form-classes";
+import { formBoxClassName } from "./field-classes";
+import type { FormArrangement } from "./field-classes";
 
 /**
  * Errors a server returned for the last submit, keyed by each `Field`'s

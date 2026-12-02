@@ -17,10 +17,13 @@ import type { ButtonTokenVariant } from "./button.shared";
 import {
   FIELD_DESCRIPTION_CLASS_NAME,
   fieldBoxClassName,
+  formBoxClassName,
 } from "./field-classes";
-import type { FieldDensity, FieldLayout } from "./field-classes";
-import { formBoxClassName } from "./form-classes";
-import type { FormArrangement } from "./form-classes";
+import type {
+  FieldDensity,
+  FieldLayout,
+  FormArrangement,
+} from "./field-classes";
 import {
   INPUT_CONTROL_CLASS_NAME,
   INPUT_ELEMENT_CLASS_NAME,
