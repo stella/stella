@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 
 import { sleep } from "@stll/concurrency/sleep";
 
+import { tryShareCorpusSchemaLaneForMaintenance } from "../lib/db/aggregate-lock";
+import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import type { RequiredMigrationIndex } from "../lib/db/migration-history";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
@@ -22,9 +24,15 @@ import type {
   GatedTableSession,
   OnlineConstraintValidation,
   OnlineIndexDeclaration,
+  OnlineTableGate,
 } from "./online-ddl";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
+import {
+  createMaintenanceWriterWindow,
+  type ReportWriterWindowDiagnostic,
+} from "./online-maintenance-writer-window";
 import type {
+  OnlineMaintenanceUnit,
   OnlineMigrationConnection,
   OnlineMigrationOutcome,
   OnlineMigrationPool,
@@ -188,6 +196,11 @@ export const ONLINE_VALIDATED_INDEX_NAMES: ReadonlySet<string> = new Set([
 export const ONLINE_MIGRATION_REPAIRS: readonly OnlineRepair[] =
   ONLINE_MIGRATION_ENTRIES.flatMap((entry) =>
     entry.type === "repairs" ? entry.values : [],
+  );
+
+const ONLINE_MAINTENANCE_UNITS: readonly OnlineMaintenanceUnit[] =
+  ONLINE_MIGRATION_ENTRIES.flatMap((entry) =>
+    entry.type === "maintenance" ? entry.values : [],
   );
 
 /**
@@ -401,6 +414,108 @@ const readLockTimeout = async (
 type PendingOnlineUnitOptions = Omit<OnlineRepairOptions, "scope"> & {
   /** Units to pass over this call, such as repairs the drain set aside. */
   skip?: ReadonlySet<string> | undefined;
+};
+
+export type OnlineMaintenanceTerminal =
+  | { type: "done"; step: string }
+  | {
+      type: "deferred-busy";
+      step: string;
+      reason: string;
+      retryAfterMs?: number;
+    }
+  | { type: "failed-step"; step: string; cause: unknown };
+
+const deferredBusy = (step: string): OnlineMaintenanceTerminal => ({
+  type: "deferred-busy",
+  step,
+  reason: "lane-busy",
+});
+
+/** A selected unit owns a physical session. Closing it releases both lane
+ * locks and the projection fence, including after server cancellation. */
+export const runSelectedOnlineMaintenance = async (
+  name: string,
+  pool: OnlineMigrationPool,
+  {
+    indexGate,
+    reserveObserver,
+    readFreeStorage,
+    reportWriterWindowDiagnostic,
+  }: Pick<PendingOnlineUnitOptions, "indexGate" | "reserveObserver"> & {
+    readFreeStorage: () => Promise<RdsFreeStorageReading>;
+    reportWriterWindowDiagnostic?: ReportWriterWindowDiagnostic;
+  },
+): Promise<OnlineMaintenanceTerminal> => {
+  let step = "connect";
+  const markStep = (next: string) => {
+    step = next;
+  };
+  const result = await Result.tryPromise({
+    try: async (): Promise<OnlineMaintenanceTerminal> => {
+      const connection = await pool.reserve();
+      try {
+        markStep("schema-lane");
+        if (!(await tryShareCorpusSchemaLaneForMaintenance(connection))) {
+          return deferredBusy(step);
+        }
+        markStep("online-lane");
+        if (!(await tryAcquireOnlineMigrationLock(connection))) {
+          return deferredBusy(step);
+        }
+        markStep("receipt");
+        await connection.execute(STARTUP_VALIDATION_TIMEOUT_SQL);
+        const unit =
+          ONLINE_MAINTENANCE_UNITS.find((entry) => entry.name === name) ??
+          panic(`Unknown online maintenance unit: ${name}`);
+        if ((await unit.readCompletion(connection)).type === "complete") {
+          return { type: "done", step };
+        }
+        const tables = createOnlineTableGate({
+          connection,
+          gate: indexGate,
+          reserveObserver,
+        });
+        const outcome = await unit.repair(connection, {
+          markStep,
+          writerWindow: createMaintenanceWriterWindow(
+            connection,
+            reserveObserver,
+            reportWriterWindowDiagnostic,
+          ),
+          readFreeStorage,
+          reindex: async (index, rebuild) =>
+            await runOnlineMaintenanceReindex({
+              connection,
+              tables,
+              index,
+              rebuild,
+            }),
+          hasIndexArtifacts: async (index) =>
+            (await readReindexArtifacts(connection, index)).length > 0,
+        });
+        if (outcome.type === "deferred") {
+          return {
+            type: "deferred-busy",
+            step: outcome.step,
+            reason: outcome.reason ?? "index-gate-deferred",
+            retryAfterMs: outcome.retryAfterMs,
+          };
+        }
+        markStep("receipt");
+        if ((await unit.readCompletion(connection)).type !== "complete") {
+          return panic(
+            `Online maintenance ${name} returned without a completion receipt`,
+          );
+        }
+        return { type: "done", step };
+      } finally {
+        await connection.release();
+      }
+    },
+    catch: (cause: unknown) => ({ type: "failed-step", step, cause }) as const,
+  });
+  return result.isOk() ? result.value : result.error;
 };
 
 /**
@@ -1339,6 +1454,75 @@ const cleanupFailedReindexArtifacts = async (
 ): Promise<void> => {
   const artifacts = await readReindexArtifacts(session, index);
   await cleanupReindexArtifactAt(session, index, artifacts);
+};
+
+/** Recover or rebuild a declared constraint index while retaining its enforcement. */
+const runOnlineMaintenanceReindex = async ({
+  connection,
+  tables,
+  index,
+  rebuild,
+}: {
+  connection: OnlineMigrationConnection;
+  tables: OnlineTableGate;
+  index: RequiredMigrationIndex;
+  rebuild: boolean;
+}): Promise<OnlineMigrationOutcome> => {
+  const run = async (work: (session: GatedTableSession) => Promise<void>) => {
+    const statementTimeout = await readStatementTimeout(connection);
+    const lockTimeout = await readLockTimeout(connection);
+    try {
+      return await tables.run({
+        target: index,
+        kind: "index_repair",
+        boundedMaintenance: true,
+        work: async (session) => {
+          const state = await readIndexState(session, index);
+          if (state.type !== "present" || !state.isValid || !state.isReady) {
+            panic(
+              `Maintenance requires a usable canonical index ${index.name}`,
+            );
+          }
+          assertIndexDefinition(index, state);
+          await work(session);
+        },
+      });
+    } finally {
+      await connection.query(RESTORE_STATEMENT_TIMEOUT_SQL, [statementTimeout]);
+      await connection.query(RESTORE_LOCK_TIMEOUT_SQL, [lockTimeout]);
+    }
+  };
+  const artifacts = await readReindexArtifacts(connection, index);
+  for (const artifact of artifacts) {
+    const recognized = (["_ccnew", "_ccold"] as const).some((suffix) => {
+      const prefix = reindexArtifactPrefix(index.name, suffix);
+      return (
+        artifact.name.startsWith(prefix) &&
+        /^\d*$/u.test(artifact.name.slice(prefix.length))
+      );
+    });
+    if (!recognized) {
+      return panic(`Unrecognized artifact for ${index.name}`);
+    }
+    const outcome = await run(async (session) => {
+      const constraints = await session.query(
+        "SELECT 1 FROM pg_catalog.pg_constraint WHERE conindid = to_regclass('public.' || $1)",
+        [artifact.name],
+      );
+      if (constraints.length > 0) {
+        panic(`Reindex artifact ${artifact.name} owns a constraint`);
+      }
+      await cleanupReindexArtifactAt(session, index, [artifact]);
+    });
+    if (outcome.type === "deferred") {
+      return outcome;
+    }
+  }
+  return rebuild
+    ? await run(
+        async (session) => await session.run(reindexIndexConcurrently(index)),
+      )
+    : COMPLETE;
 };
 
 const cleanupReindexArtifactAt = async (

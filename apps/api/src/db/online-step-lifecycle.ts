@@ -50,6 +50,9 @@ const STEP_LIFECYCLE: ReadonlyMap<string, OnlineLifecycle> = new Map(
         case "constraints":
           // Validated through the repairs that own them.
           return [];
+        case "maintenance":
+          // Selected explicitly by the operator. Startup never reads it.
+          return [];
         default:
           entry satisfies never;
           return panic("Online migration entry of an unknown type");
