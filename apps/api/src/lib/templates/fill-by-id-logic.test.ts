@@ -395,10 +395,7 @@ describe("fillByIdLogic records the completion decision", () => {
     expect(db.rows).toHaveLength(1);
     expect(db.rows.at(0)).toMatchObject({ status: "partial" });
     expect(db.audits.at(0)).toMatchObject({ status: "partial" });
-    // The message carries characters outside ISO-8859-1, so the header
-    // travels URI-encoded instead of failing the download.
-    const header = response.additionalHeaders.get("X-Structure-Errors");
-    expect(JSON.parse(decodeURIComponent(header ?? "[]"))).toMatchObject([
+    expect(response.diagnostics.structureErrors).toMatchObject([
       { paragraphIndex: 0, directive: "{% if oops %}" },
     ]);
   });
