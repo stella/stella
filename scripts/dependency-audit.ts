@@ -405,13 +405,33 @@ const gatedAdvisoriesFromAuditResult = ({
       }
       const id = ghsaId(advisory);
       const key = `${id}\0${pkg}`;
-      if (!byAdvisory.has(key)) {
+      const vulnerableVersions = asText(advisory["vulnerable_versions"]);
+      const existing = byAdvisory.get(key);
+      // One advisory covering several release lines arrives as one entry per
+      // line. Every line stays in the range, so no copy drops out of the gate.
+      if (existing === undefined) {
         byAdvisory.set(key, {
           id,
           severity,
           package: pkg,
           title: asText(advisory["title"]),
-          vulnerableVersions: asText(advisory["vulnerable_versions"]),
+          vulnerableVersions,
+        });
+      } else {
+        // An entry without a range keeps the merged range empty, so the
+        // assessment still fails closed on it.
+        const ranges = [
+          ...existing.vulnerableVersions.split(" || "),
+          vulnerableVersions,
+        ];
+        byAdvisory.set(key, {
+          ...existing,
+          severity: [existing.severity, severity].includes("critical")
+            ? "critical"
+            : "high",
+          vulnerableVersions: ranges.includes("")
+            ? ""
+            : [...new Set(ranges)].join(" || "),
         });
       }
     }

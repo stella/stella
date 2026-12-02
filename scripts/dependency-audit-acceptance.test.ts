@@ -1689,3 +1689,35 @@ test("baseline regeneration preserves scoped terms for each advisory identity", 
     rmSync(temporary, { force: true, recursive: true });
   }
 });
+
+test("one advisory reported once per release line keeps every line's range", async () => {
+  const entry = (vulnerableVersions: string, severity: string) => ({
+    url: "https://github.com/advisories/GHSA-37g9-w4hg-h9qr",
+    severity,
+    title: "ws advisory",
+    vulnerable_versions: vulnerableVersions,
+  });
+  const stdout = JSON.stringify({
+    ws: [
+      entry(">=8.0.0 <8.23.0", "high"),
+      entry(">=7.0.0 <7.5.14", "critical"),
+      entry(">=8.0.0 <8.23.0", "high"),
+    ],
+  });
+  const advisories = await collectGatedAdvisories({
+    delay: async () => undefined,
+    run: async () => ({ exitCode: 1, stderr: "", stdout }),
+  });
+  expect(advisories).toEqual([
+    {
+      id: "GHSA-37g9-w4hg-h9qr",
+      severity: "critical",
+      package: "ws",
+      title: "ws advisory",
+      vulnerableVersions: ">=8.0.0 <8.23.0 || >=7.0.0 <7.5.14",
+    },
+  ]);
+  const range = advisories.at(0)?.vulnerableVersions ?? "";
+  expect(Bun.semver.satisfies("7.5.13", range)).toBe(true);
+  expect(Bun.semver.satisfies("7.5.14", range)).toBe(false);
+});

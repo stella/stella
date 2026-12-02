@@ -491,6 +491,54 @@ const hasPackageWideResolution = (
     }),
   );
 
+type CombineSelectionsOptions = {
+  overridden: boolean;
+  sharedVersions: readonly string[];
+  patchedVersions: readonly string[];
+  nodeSelections: readonly NodeSelection[];
+};
+
+type NodeSelection = { copy: string; versions: readonly string[] };
+
+const sameMajor = (version: string, locked: string): boolean =>
+  version.split(".").at(0) === locked.split(".").at(0);
+
+// An override pins every copy to one release, so its copies must share one
+// patch. Otherwise each copy moves within its own requirements, and only a
+// copy left without any selectable patch blocks the fix.
+const combineSelections = ({
+  overridden,
+  sharedVersions,
+  patchedVersions,
+  nodeSelections,
+}: CombineSelectionsOptions): { versions: string[]; blockers: string[] } => {
+  const unselectableNodes = nodeSelections
+    .filter(({ versions }) => versions.length === 0)
+    .map(({ copy }) => copy);
+  if (overridden) {
+    return {
+      versions: [...sharedVersions],
+      blockers:
+        sharedVersions.length === 0
+          ? [
+              "no single patched release satisfies every affected resolution path",
+            ]
+          : [],
+    };
+  }
+  return {
+    versions: patchedVersions.filter((version) =>
+      nodeSelections.some(({ versions }) => versions.includes(version)),
+    ),
+    blockers:
+      unselectableNodes.length > 0
+        ? [
+            `no patched release satisfies every requirement of ${unselectableNodes.join(", ")}`,
+          ]
+        : [],
+  };
+};
+
 export const assessAdvisories = ({
   advisories,
   accepted,
@@ -560,7 +608,8 @@ export const assessAdvisories = ({
       keys,
       repositoryResolutions: resolutions,
     });
-    let selectableVersions = patchedVersions;
+    let sharedVersions = patchedVersions;
+    const nodeSelections: NodeSelection[] = [];
     const overridden = hasPackageWideResolution(sources, advisory.package);
     for (const node of vulnerable) {
       const nodePatches = upgradesFrom(node.version);
@@ -585,7 +634,7 @@ export const assessAdvisories = ({
             `${node.key}@${node.version}: no forward patched release`,
           );
         }
-        selectableVersions = selectableVersions.filter((version) =>
+        sharedVersions = sharedVersions.filter((version) =>
           selectableForNode.includes(version),
         );
         continue;
@@ -638,37 +687,35 @@ export const assessAdvisories = ({
         }
       }
       // A copy nothing requires can still move within its major.
-      if (
-        parents.length === 0 &&
-        !nodePatches.some(
-          (version) =>
-            version.split(".").at(0) === node.version.split(".").at(0),
-        )
-      ) {
-        blockers.push(
-          `${node.key}@${node.version}: no patched release in resolved major`,
-        );
-      }
       if (parents.length === 0) {
-        selectableForNode = selectableForNode.filter(
-          (version) =>
-            version.split(".").at(0) === node.version.split(".").at(0),
+        if (!nodePatches.some((version) => sameMajor(version, node.version))) {
+          blockers.push(
+            `${node.key}@${node.version}: no patched release in resolved major`,
+          );
+        }
+        selectableForNode = selectableForNode.filter((version) =>
+          sameMajor(version, node.version),
         );
       }
-      selectableVersions = selectableVersions.filter((version) =>
-        selectableForNode.includes(version),
-      );
+      nodeSelections.push({
+        copy: `${node.key}@${node.version}`,
+        versions: selectableForNode,
+      });
     }
+    const selection = combineSelections({
+      overridden,
+      sharedVersions,
+      patchedVersions,
+      nodeSelections,
+    });
     if (
-      selectableVersions.length === 0 &&
       patchedVersions.length > 0 &&
       pins.size === 0 &&
       blockers.length === 0
     ) {
-      blockers.push(
-        "no single patched release satisfies every affected resolution path",
-      );
+      blockers.push(...selection.blockers);
     }
+    const selectableVersions = selection.versions;
     const disposition = selectDisposition({
       advisory,
       acceptance,
