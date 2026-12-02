@@ -61,6 +61,7 @@ describe("which action kinds go through the customer completion owner", () => {
       "case-law.research-answers",
       "case-law.search-expand",
       "case-law.search-refine",
+      "cells.translate",
       "chat.background",
       "chat.generate-thread-title",
       "chat.improve-prompt",
