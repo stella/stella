@@ -1,4 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import { isDeepStrictEqual } from "node:util";
 
 import { isRecord } from "@/api/lib/type-guards";
 import type { McpToolName } from "@/api/mcp/static-tool-names";
@@ -29,6 +30,9 @@ import type {
  * - stops listing the generic `search`/`fetch` where the named tools serve;
  * - names an id in an output as it is named in an input (`entityId`, the
  *   statute `documentId`).
+ * The exception lists in `surface-consistency.test.ts` are meant to only
+ * shrink; comparing them with the merge base belongs with the repository's
+ * other shrink-only lists, not here.
  * Each of these removes or tightens something a listed client may still
  * send, which is why none of them ships beside the aliases.
  *
@@ -206,8 +210,8 @@ const pathOf = (within: readonly string[], key: string): string =>
 
 /**
  * Arguments with every deprecated input name moved to the name that replaced
- * it. A call carrying both names of one input is refused: the two could
- * disagree, and choosing one would hide which the caller meant.
+ * it. A call carrying both names of one input with different values is
+ * refused: choosing one would hide which the caller meant.
  */
 export const resolveDeprecatedInputAliases = (
   toolName: string,
@@ -226,13 +230,18 @@ export const resolveDeprecatedInputAliases = (
       if (!(alias.old in record)) {
         continue;
       }
-      if (alias.new in record) {
+      if (
+        alias.new in record &&
+        !isDeepStrictEqual(record[alias.new], record[alias.old])
+      ) {
         issues.push({
           path: pathOf(alias.within, alias.old),
-          message: `${alias.old} is a deprecated alias of ${alias.new}; send ${alias.new} only.`,
+          message: `${alias.old} is a deprecated alias of ${alias.new} and the two disagree; send ${alias.new} only.`,
         });
         continue;
       }
+      // Both names with one value is an object a response served under both
+      // keys, passed back unchanged; it is the same input stated twice.
       record[alias.new] = record[alias.old];
       // The record is this call's own clone of the arguments.
       Reflect.deleteProperty(record, alias.old);
@@ -290,8 +299,12 @@ const withAliasProperties = <TSchema extends object>(
           ...accepted,
           description: `Deprecated alias of ${alias.new}.`,
         };
-        // Either name satisfies the call, so neither is required on the
-        // wire; the handler's own schema still requires the new one.
+        // Either name satisfies a required input, so the listing requires
+        // neither; the call is still refused without one, because the
+        // handler's own schema requires the name the value arrives under.
+        // An `anyOf` of the two requirements would say so on the listing,
+        // but the release comparison reads each branch as a whole object
+        // and reports every other input as removed.
         if (Array.isArray(required)) {
           node["required"] = required.filter(
             (name: unknown) => name !== alias.new,

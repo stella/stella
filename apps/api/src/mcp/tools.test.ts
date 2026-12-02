@@ -11845,6 +11845,38 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("read_document answers to its deprecated id name, to both names when they agree, and to neither", async () => {
+    const id = "00000000-0000-4000-8000-0000000e7a5c";
+    const call = async (args: Record<string, unknown>) =>
+      await handleMcpToolCall({
+        args,
+        context: createContext({ scopedDb: createEntityKindScopedDb("task") }),
+        toolName: "read_document",
+      });
+    // The handler is reached, under the current name, in all three.
+    const reached = {
+      content: [{ type: "text", text: "Not a document or folder entity" }],
+      isError: true,
+    };
+    expect(await call({ document_id: id })).toEqual(reached);
+    expect(await call({ entity_id: id })).toEqual(reached);
+    expect(await call({ entity_id: id, document_id: id })).toEqual(reached);
+
+    const disagreeing = await call({
+      entity_id: id,
+      document_id: "00000000-0000-4000-8000-0000000e7a5d",
+    });
+    expect(disagreeing.isError).toBe(true);
+    expect(JSON.stringify(disagreeing.content)).toContain(
+      "entity_id is a deprecated alias of document_id and the two disagree",
+    );
+
+    // The listing requires neither name; the call still needs one.
+    const neither = await call({});
+    expect(neither.isError).toBe(true);
+    expect(JSON.stringify(neither.content)).toContain("document_id");
+  });
+
   test("save_document (update branch) rejects an entity that is not a document or folder", async () => {
     const result = await handleMcpToolCall({
       args: {

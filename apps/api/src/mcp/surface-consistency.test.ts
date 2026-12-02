@@ -14,6 +14,8 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { blocksDecisionOutput } from "@/api/lib/chat/decision-reader-projections";
+import { READ_CASE_LAW_DECISION_PROJECTION } from "@/api/lib/chat/projections";
 import { isRecord } from "@/api/lib/type-guards";
 import { measureConnectTool } from "@/api/mcp/connect-tool-weights";
 import {
@@ -355,9 +357,62 @@ const isInsideEchoedInput = (path: string): boolean =>
  * the surface is headed, so the distance stays visible in one place.
  */
 const MODEL_VISIBLE_TOOL_CEILING = 76;
-const MODEL_VISIBLE_TOKEN_CEILING = 55_400;
+const MODEL_VISIBLE_TOKEN_CEILING = 55_583;
 const MODEL_VISIBLE_TOOL_TARGET = 45;
 const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
+
+/**
+ * The tools whose listed output schema stops above a renamed key, with the
+ * schema their payload is validated against. An alias row for one of them is
+ * checked here, so a mistyped `within` fails instead of matching nothing.
+ */
+const PAYLOAD_SCHEMAS_THE_WIRE_LEAVES_OPEN: Readonly<Record<string, unknown>> =
+  {
+    read_case_law_decision: READ_CASE_LAW_DECISION_PROJECTION,
+    read_case_law_decision_blocks: blocksDecisionOutput,
+  };
+
+/** The entry maps a path reaches inside a payload schema, through wrappers and branches. */
+const payloadEntriesAt = (
+  schema: unknown,
+  path: readonly string[],
+): Record<string, unknown>[] => {
+  if (!isRecord(schema)) {
+    return [];
+  }
+  if (isRecord(schema["wrapped"])) {
+    return payloadEntriesAt(schema["wrapped"], path);
+  }
+  if (Array.isArray(schema["options"])) {
+    return schema["options"].flatMap((option: unknown) =>
+      payloadEntriesAt(option, path),
+    );
+  }
+  const [segment, ...rest] = path;
+  const entries = schema["entries"];
+  if (segment === undefined) {
+    return isRecord(entries) ? [entries] : [];
+  }
+  if (segment === "[]") {
+    return payloadEntriesAt(schema["item"], rest);
+  }
+  return isRecord(entries) ? payloadEntriesAt(entries[segment], rest) : [];
+};
+
+/** The value at a path of property names and array indexes, or undefined. */
+const recordAt = (value: unknown, path: readonly string[]): unknown => {
+  let current = value;
+  for (const segment of path) {
+    if (Array.isArray(current)) {
+      current = current[Number(segment)];
+    } else if (isRecord(current)) {
+      current = current[segment];
+    } else {
+      return undefined;
+    }
+  }
+  return current;
+};
 
 describe("MCP deprecated aliases", () => {
   test("every alias is listed beside the name that replaced it", () => {
@@ -371,10 +426,19 @@ describe("MCP deprecated aliases", () => {
       const absent = [old, replacement].filter(
         (path) => !listed[alias.side].has(path),
       );
-      // An output schema may leave a nested object open; a key inside it is
-      // then served under both names without either being declared.
-      const undeclaredTogether = alias.side === "output" && absent.length === 2;
-      return undeclaredTogether
+      // A listed output schema may leave a nested object open; a key inside
+      // it is then served under both names without either being declared.
+      // The row's path is checked against the payload's own schema instead.
+      const payloadSchema =
+        alias.side === "output" && absent.length === 2
+          ? PAYLOAD_SCHEMAS_THE_WIRE_LEAVES_OPEN[alias.tool]
+          : undefined;
+      const reachesReplacement =
+        payloadSchema !== undefined &&
+        payloadEntriesAt(payloadSchema, alias.within).some(
+          (entries) => alias.new in entries,
+        );
+      return reachesReplacement
         ? []
         : absent.map((path) => `${alias.side} ${path}`);
     });
@@ -396,10 +460,17 @@ describe("MCP deprecated aliases", () => {
       ok: true,
       value: { items: [{ eli: "e", consolidation_id: "a" }, { eli: "f" }] },
     });
+    // Both names with one value is one input stated twice.
     expect(
       resolveDeprecatedInputAliases("read_document", {
         entity_id: "a",
         document_id: "a",
+      }),
+    ).toEqual({ ok: true, value: { document_id: "a" } });
+    expect(
+      resolveDeprecatedInputAliases("read_document", {
+        entity_id: "a",
+        document_id: "b",
       }),
     ).toEqual({
       ok: false,
@@ -407,7 +478,7 @@ describe("MCP deprecated aliases", () => {
         {
           path: "entity_id",
           message:
-            "entity_id is a deprecated alias of document_id; send document_id only.",
+            "entity_id is a deprecated alias of document_id and the two disagree; send document_id only.",
         },
       ],
     });
@@ -416,6 +487,69 @@ describe("MCP deprecated aliases", () => {
     expect(resolveDeprecatedInputAliases("list_matters", untouched)).toEqual({
       ok: true,
       value: untouched,
+    });
+  });
+
+  test("an input with two names is listed under both and required under neither", () => {
+    const listed = (name: string) =>
+      wireTools.find((tool) => tool.name === name)?.inputSchema;
+    const readDocument = listed("read_document");
+    expect(Object.keys(readDocument?.properties ?? {})).toEqual(
+      expect.arrayContaining(["document_id", "entity_id"]),
+    );
+    expect(readDocument?.required ?? []).not.toContain("document_id");
+    expect(readDocument?.required ?? []).not.toContain("entity_id");
+    // `query` was optional on list_contacts, so neither name is asked for.
+    const listContacts = listed("list_contacts");
+    expect(listContacts?.["anyOf"]).toBeUndefined();
+    expect(Object.keys(listContacts?.properties ?? {})).toEqual(
+      expect.arrayContaining(["q", "query"]),
+    );
+  });
+
+  test("a provision anchor served under both keys reads back as one input", () => {
+    const structuredContent = {
+      content: {
+        status: "available",
+        provisionAnchors: [
+          {
+            provision: {
+              consolidation_id: "00000000-0000-4000-8000-000000000001",
+              anchor: "par_1",
+            },
+          },
+        ],
+      },
+    };
+    const served = withDeprecatedOutputAliases(
+      "read_case_law_decision_blocks",
+      {
+        content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+        structuredContent,
+      },
+    );
+    const provision = recordAt(served.structuredContent, [
+      "content",
+      "provisionAnchors",
+      "0",
+      "provision",
+    ]);
+    expect(provision).toEqual({
+      consolidation_id: "00000000-0000-4000-8000-000000000001",
+      document_id: "00000000-0000-4000-8000-000000000001",
+      anchor: "par_1",
+    });
+    // The reader passes the object back unchanged.
+    expect(
+      resolveDeprecatedInputAliases("preview_cited_provision", { provision }),
+    ).toEqual({
+      ok: true,
+      value: {
+        provision: {
+          consolidation_id: "00000000-0000-4000-8000-000000000001",
+          anchor: "par_1",
+        },
+      },
     });
   });
 
@@ -608,9 +742,10 @@ describe("MCP surface consistency", () => {
   });
 
   test("the default audience stays inside its connect budget", () => {
-    const visible = listStaticMcpToolDefinitions("default").filter((tool) =>
-      isMcpToolVisibleTo(tool, "model"),
-    );
+    // The listing a client is sent, deprecated aliases included.
+    const visible = toMcpTools(listStaticMcpToolDefinitions("default"), {
+      mode: "default",
+    }).filter((tool) => isMcpToolVisibleTo(tool, "model"));
     const tokens = visible.reduce(
       (total, tool) => total + measureConnectTool(tool).estimatedTokens,
       0,
