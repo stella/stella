@@ -184,6 +184,8 @@ type ServeOptions = {
   installed?: SkillsResponse["installed"];
   /** Whether the reader has lost the thread: its read then answers 404. */
   threadGone?: () => boolean;
+  /** Who queued each message waiting in the chat, in queue order. */
+  queuedBy?: readonly string[];
 };
 
 /** Each fork the page asked for, by its body. */
@@ -197,6 +199,7 @@ const serveSavedBuilder = ({
   thread = savedThread,
   installed = [],
   threadGone = () => false,
+  queuedBy = [],
 }: ServeOptions = {}) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -346,12 +349,25 @@ const serveSavedBuilder = ({
       if (pathname.startsWith("/api/auth/")) {
         return Response.json(null);
       }
-      // Nothing is queued in the chat.
+      // What waits in the chat's queue: nothing, unless the test queues it.
       if (
         pathname.endsWith(`/chat/threads/${threadRef.threadId}/queue`) &&
         request.method === "GET"
       ) {
-        return Response.json({ hold: null, items: [] });
+        return Response.json({
+          hold: null,
+          items: queuedBy.map((senderUserId, index) => ({
+            attachmentCount: 0,
+            createdAt: "2026-10-10T12:00:02.000Z",
+            id: `00000000-0000-7000-8000-0000000000e${index}`,
+            position: index + 1,
+            preview: `Queued by ${senderUserId}`,
+            revision: 0,
+            runTarget: null,
+            senderUserId,
+            sendMode: "raw-override",
+          })),
+        });
       }
       unexpected.push(pathname);
       return Response.json(
@@ -788,6 +804,64 @@ test("a reader of a shared chat reads it with no control that would change it", 
     }).length,
   ).toBe(1);
   expect(sends).toEqual([]);
+  expect(unexpected).toEqual([]);
+});
+
+/** The same chat for someone it was shared with to co-work in. */
+const coworkThread = () =>
+  ({
+    ...sharedThread("member"),
+    access: { ...sharedThread("member").access, role: "cowork" as const },
+  }) satisfies ThreadResponse;
+
+const OTHER_COWORKER_ID = "00000000-0000-7000-8000-0000000000b2";
+
+test("a co-worker sends as themselves and acts only on their own queued message", async () => {
+  serveSavedBuilder({
+    thread: coworkThread(),
+    queuedBy: [user.id, OTHER_COWORKER_ID],
+  });
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(`Queued by ${OTHER_COWORKER_ID}`);
+
+  // The composer is theirs, and says whom the message goes in as.
+  expect(ui.getAllByRole("textbox").length).toBeGreaterThan(0);
+  const notice = ui.container.querySelector(
+    "[data-chat-shared-context-notice]",
+  );
+  expect(notice?.textContent).toContain(
+    messages.chat.share.sendsAs.replace("{name}", () => user.name),
+  );
+  expect(notice?.textContent).toContain(messages.chat.share.personalContextOff);
+  // The chat's settings stay its owner's: no share control, no footer.
+  expect(
+    ui.queryAllByRole("button", { name: messages.chat.share.action }).length,
+  ).toBe(0);
+  expect(ui.container.querySelector("[data-chat-reader-footer]")).toBeNull();
+  const header = ui.container.querySelector("header");
+  expect(header?.textContent).toContain(messages.chat.share.roleCowork);
+  // Only their own waiting message can be sent now; the other co-worker's
+  // shows who queued it and offers nothing.
+  expect(
+    ui.queryAllByRole("button", { name: messages.chat.sendQueuedMessageNow })
+      .length,
+  ).toBe(1);
+  expect(unexpected).toEqual([]);
+});
+
+test("a viewer sees no composer, queue or notice of a co-worked chat", async () => {
+  serveSavedBuilder({
+    thread: sharedThread("member"),
+    queuedBy: [OTHER_COWORKER_ID],
+  });
+  const ui = await openThreadPage(createClient(), { ready: "reader" });
+  await ui.findByText(ANSWER);
+
+  expect(ui.queryAllByRole("textbox").length).toBe(0);
+  expect(ui.queryByText(`Queued by ${OTHER_COWORKER_ID}`)).toBeNull();
+  expect(
+    ui.container.querySelector("[data-chat-shared-context-notice]"),
+  ).toBeNull();
   expect(unexpected).toEqual([]);
 });
 

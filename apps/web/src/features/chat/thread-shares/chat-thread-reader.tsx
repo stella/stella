@@ -3,7 +3,10 @@ import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
+import {
+  CHAT_THREAD_PARTICIPANT_ROLE,
+  type ChatThreadPerson,
+} from "@stll/api-contract/chat-thread-shares";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -57,8 +60,9 @@ export const ChatThreadSharedBy = ({
 
 /**
  * The thread header for a reader of someone else's chat: who shared it,
- * that it is view only, and Leave when a share names the reader (a share
- * through the matter ends only when its owner ends it).
+ * what their share lets them do (view only, or co-work), and Leave when a
+ * share names the reader (a share through the matter ends only when its
+ * owner ends it).
  */
 export const ChatThreadReaderHeader = ({
   access,
@@ -75,7 +79,9 @@ export const ChatThreadReaderHeader = ({
         owner={access.owner}
       />
       <Badge size="sm" tone="neutral">
-        {t("folio.viewOnly")}
+        {access.role === CHAT_THREAD_PARTICIPANT_ROLE.cowork
+          ? t("chat.share.roleCowork")
+          : t("folio.viewOnly")}
       </Badge>
       {canLeaveThread(access) ? (
         <LeaveChatThreadButton threadRef={threadRef} />
@@ -241,5 +247,36 @@ export const LeaveChatThreadDialog = ({
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
+  );
+};
+
+/**
+ * Above the composer of a shared chat, for everyone who sends into it: what
+ * no answer here draws on. The API switches each of these off in a shared
+ * chat, for its owner too (`thread-context-mode.ts`).
+ */
+export const ChatSharedContextNotice = ({
+  sendsAs,
+  shared,
+}: {
+  /** The co-worker's own name: their messages go in as them. */
+  sendsAs: string | null;
+  /** Whether the chat is shared; a private chat shows nothing. */
+  shared: boolean;
+}) => {
+  const t = useTranslations();
+  if (!shared) {
+    return null;
+  }
+  return (
+    <p
+      className="text-muted-foreground px-3 pb-1 text-center text-xs text-pretty"
+      data-chat-shared-context-notice=""
+    >
+      {sendsAs === null ? null : (
+        <>{t("chat.share.sendsAs", { name: sendsAs })} </>
+      )}
+      {t("chat.share.personalContextOff")}
+    </p>
   );
 };

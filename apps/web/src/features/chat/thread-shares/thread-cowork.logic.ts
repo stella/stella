@@ -1,0 +1,86 @@
+import type {
+  ChatThreadAuthorship,
+  ChatThreadPerson,
+} from "@stll/api-contract/chat-thread-shares";
+
+import type { ChatThreadSeat } from "@/features/chat/thread-shares/thread-share-reader.logic";
+
+/** What the signed-in member may do with one message waiting in the queue. */
+export type QueuedMessageRights = {
+  sendNow: boolean;
+  edit: boolean;
+  move: boolean;
+  remove: boolean;
+};
+
+const ALL_RIGHTS: QueuedMessageRights = {
+  sendNow: true,
+  edit: true,
+  move: true,
+  remove: true,
+};
+
+/**
+ * A queued message's actions for the member looking at it, as the API allows
+ * them: its sender sends it now, edits, moves and removes it; the thread's
+ * owner moves and removes anyone's; anyone else only sees it waiting.
+ */
+export const queuedMessageRights = ({
+  seat,
+  senderUserId,
+  viewerUserId,
+}: {
+  seat: ChatThreadSeat;
+  senderUserId: string;
+  viewerUserId: string;
+}): QueuedMessageRights => {
+  if (senderUserId === viewerUserId) {
+    return ALL_RIGHTS;
+  }
+  const owner = seat.type === "owner";
+  return { sendNow: false, edit: false, move: owner, remove: owner };
+};
+
+/**
+ * Whether an answer's prompts (approvals, questions, secrets, connectors)
+ * are the member's to answer. In a shared thread they belong to whoever
+ * asked for the answer; an answer the page does not name yet is one streaming
+ * into the member's own session, since the API sends a turn's prompts to its
+ * sender alone.
+ */
+export const answerPromptsAreViewers = ({
+  authorship,
+  authorOf,
+  viewerUserId,
+}: {
+  authorship: ChatThreadAuthorship;
+  authorOf: ChatThreadPerson | null;
+  viewerUserId: string;
+}): boolean =>
+  authorship.type === "private" ||
+  authorOf === null ||
+  authorOf.id === viewerUserId;
+
+type OrganizationMember = {
+  userId: string;
+  user: { name: string; image?: string | null | undefined };
+};
+
+/**
+ * Who queued a message, as the organization's member list names them; a
+ * sender the list no longer holds left the organization.
+ */
+export const queueSenderOf = (
+  members: readonly OrganizationMember[],
+  senderUserId: string,
+): ChatThreadPerson => {
+  const member = members.find(({ userId }) => userId === senderUserId);
+  return member === undefined
+    ? { type: "former_member", id: senderUserId }
+    : {
+        type: "member",
+        id: senderUserId,
+        name: member.user.name,
+        image: member.user.image ?? null,
+      };
+};

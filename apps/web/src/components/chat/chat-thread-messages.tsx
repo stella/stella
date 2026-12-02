@@ -247,6 +247,11 @@ import {
   ChatMessageSender,
 } from "@/features/chat/thread-shares/chat-message-author";
 import { messageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
+import {
+  answerPromptsAreViewers,
+  queuedMessageRights,
+} from "@/features/chat/thread-shares/thread-cowork.logic";
+import type { ChatThreadSeat } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useMaybeStickToBottomContext } from "@/hooks/use-stick-to-bottom";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -554,6 +559,7 @@ export const ChatThreadMessages = ({
   onOpenPlaybook,
   readOnly = false,
   authorship = PRIVATE_AUTHORSHIP,
+  viewer,
   showToolCallDetails,
   showToolCalls,
   stickyUserMessages = false,
@@ -573,11 +579,14 @@ export const ChatThreadMessages = ({
   const messages = useMemo(() => dedupeById(rawMessages), [rawMessages]);
   // A reader of a shared chat answers and approves nothing: no card waits on
   // them, so each shows its settled face.
-  const awaitedAssistantMessageId = useMemo(
-    () => (readOnly ? null : getAwaitedAssistantMessageId(messages)),
-    [messages, readOnly],
-  );
   const authorOf = messageAuthors(authorship);
+  const awaitedAssistantMessageId = useAwaitedAnswerId({
+    authorOf,
+    authorship,
+    messages,
+    readOnly,
+    viewer,
+  });
   const generationActive = error === undefined && isGenerating;
   const retryableAssistantMessageId = useMemo(
     () => getRetryableAssistantMessageId(messages),
@@ -830,7 +839,7 @@ export const ChatThreadMessages = ({
           <ComputerWaitIndicator wait={computerWait} />
         )}
         {queue !== undefined && queue.items.length > 0 && (
-          <QueuedUserMessages queue={queue} />
+          <QueuedUserMessages queue={queue} viewer={viewer} />
         )}
       </ReferenceRenderScope>
     </ChatActivitySessionContext>
@@ -2020,6 +2029,12 @@ type ChatThreadMessagesProps = {
    * private thread names no one and renders as it always has.
    */
   authorship?: ChatThreadAuthorship | undefined;
+  /**
+   * Who looks at a shared chat, for what is theirs in it: the prompts of an
+   * answer they asked for, and the queued messages they may change. Omitted
+   * where the chat is the member's alone.
+   */
+  viewer?: ChatThreadViewer | undefined;
   /** Editing the user's sent messages; omitted, no message offers it. */
   userMessageEdit?: UserMessageEditActions | undefined;
   workspaceId?: string | undefined;
@@ -2034,7 +2049,53 @@ type ChatResendOptions = {
  * dimmed bubbles, each with its actions (the same list on its "…" button and
  * on right-click), and the line that says what holds them.
  */
-const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
+/**
+ * The answer whose cards wait on the member, or null. A viewer answers
+ * nothing, and in a shared chat an answer waits only on whoever asked for it.
+ */
+const useAwaitedAnswerId = ({
+  authorOf,
+  authorship,
+  messages,
+  readOnly,
+  viewer,
+}: {
+  authorOf: (messageId: string) => ChatThreadPerson | null;
+  authorship: ChatThreadAuthorship;
+  messages: Parameters<typeof getAwaitedAssistantMessageId>[0];
+  readOnly: boolean;
+  viewer: ChatThreadViewer | undefined;
+}): string | null => {
+  const awaited = useMemo(
+    () => (readOnly ? null : getAwaitedAssistantMessageId(messages)),
+    [messages, readOnly],
+  );
+  if (awaited === null || viewer === undefined) {
+    return awaited;
+  }
+  return answerPromptsAreViewers({
+    authorship,
+    authorOf: authorOf(awaited),
+    viewerUserId: viewer.userId,
+  })
+    ? awaited
+    : null;
+};
+
+/** The member looking at a shared chat, and how its queue names a sender. */
+export type ChatThreadViewer = {
+  userId: string;
+  seat: ChatThreadSeat;
+  senderOf: (userId: string) => ChatThreadPerson;
+};
+
+const QueuedUserMessages = ({
+  queue,
+  viewer,
+}: {
+  queue: ChatQueueView;
+  viewer: ChatThreadViewer | undefined;
+}) => {
   const t = useTranslations();
   const { actions, hold, items } = queue;
   // Send now over a turn that waits on the member ends what it waits on:
@@ -2107,20 +2168,40 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
         });
         const refused =
           hold?.reason === "send-refused" && hold.queuedMessageId === queued.id;
+        // In a shared chat each waiting message shows who queued it, and
+        // only what the API lets this member do with it is offered.
+        const rights =
+          viewer === undefined
+            ? { sendNow: true, edit: true, move: true, remove: true }
+            : queuedMessageRights({
+                seat: viewer.seat,
+                senderUserId: queued.senderUserId,
+                viewerUserId: viewer.userId,
+              });
+        const sender =
+          viewer === undefined ? null : viewer.senderOf(queued.senderUserId);
         const itemActions: EntityAction[] = [
-          {
-            label: t("chat.sendQueuedMessageNow"),
-            onClick: () => {
-              sendNow(queued.id);
-            },
-          },
-          {
-            label: t("common.edit"),
-            onClick: () => {
-              actions.edit(queued.id);
-            },
-          },
-          ...(up === undefined
+          ...(rights.sendNow
+            ? [
+                {
+                  label: t("chat.sendQueuedMessageNow"),
+                  onClick: () => {
+                    sendNow(queued.id);
+                  },
+                },
+              ]
+            : []),
+          ...(rights.edit
+            ? [
+                {
+                  label: t("common.edit"),
+                  onClick: () => {
+                    actions.edit(queued.id);
+                  },
+                },
+              ]
+            : []),
+          ...(!rights.move || up === undefined
             ? []
             : [
                 {
@@ -2130,7 +2211,7 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
                   },
                 },
               ]),
-          ...(down === undefined
+          ...(!rights.move || down === undefined
             ? []
             : [
                 {
@@ -2140,14 +2221,18 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
                   },
                 },
               ]),
-          {
-            label: t("chat.cancelQueuedMessage"),
-            onClick: () => {
-              actions.remove(queued.id);
-            },
-            separatorBefore: true,
-            variant: "destructive",
-          },
+          ...(rights.remove
+            ? [
+                {
+                  label: t("chat.cancelQueuedMessage"),
+                  onClick: () => {
+                    actions.remove(queued.id);
+                  },
+                  separatorBefore: true,
+                  variant: "destructive" as const,
+                },
+              ]
+            : []),
         ];
         return (
           <EntityActions
@@ -2157,6 +2242,7 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
           >
             <Message from="user">
               <div className="flex w-full items-start gap-1">
+                {sender === null ? null : <ChatMessageSender person={sender} />}
                 <MessageContent className="min-w-0 flex-1 opacity-60">
                   {text.length > 0 && (
                     <UserMessageText
@@ -2178,19 +2264,21 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
                     </span>
                   )}
                 </MessageContent>
-                <Button
-                  aria-label={t("chat.sendQueuedMessageNow")}
-                  className="mt-0.5 shrink-0"
-                  onClick={() => {
-                    sendNow(queued.id);
-                  }}
-                  size="icon-xs"
-                  title={t("chat.sendQueuedMessageNow")}
-                  variant="ghost"
-                >
-                  <ArrowUpIcon className="size-3.5" />
-                </Button>
-                <EntityActionsButton />
+                {rights.sendNow ? (
+                  <Button
+                    aria-label={t("chat.sendQueuedMessageNow")}
+                    className="mt-0.5 shrink-0"
+                    onClick={() => {
+                      sendNow(queued.id);
+                    }}
+                    size="icon-xs"
+                    title={t("chat.sendQueuedMessageNow")}
+                    variant="ghost"
+                  >
+                    <ArrowUpIcon className="size-3.5" />
+                  </Button>
+                ) : null}
+                {itemActions.length > 0 ? <EntityActionsButton /> : null}
               </div>
             </Message>
           </EntityActions>
