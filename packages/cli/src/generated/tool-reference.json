@@ -21,6 +21,13 @@
     "title": "Delete matter"
   },
   {
+    "access": "read",
+    "command": ["matter", "lookup-court-proceeding"],
+    "description": "Look up a specific Czech court proceeding by file number. Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Give the court code or full Czech court name. Use cz-isir for a specific insolvency proceeding. Include the court prefix in the file number or supply its court code separately. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "name": "lookup_court_proceeding",
+    "title": "Look up a Czech court proceeding"
+  },
+  {
     "access": "destructive",
     "command": ["matter", "link-contact"],
     "description": "Link a contact to a matter in a party role (opposing party/counsel, co-counsel, witness, expert witness, third party, judge, mediator, or other), or remove such a link. Pass contact_id with role to link. To unlink, pass matter_contact_id (precise, from list_matters) or contact_id alone; contact_id alone is rejected when the contact holds several roles on the matter. At the contact limit, unlink an existing matter_contact_id (without role) before linking another contact.",

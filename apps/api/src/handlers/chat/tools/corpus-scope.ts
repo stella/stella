@@ -136,7 +136,7 @@ export const PUBLIC_SOURCE_JURISDICTIONS = {
   boe_find_related_laws: { corpus: "legislation", country: "ESP" },
   borme_get_summary: { corpus: "legislation", country: "ESP" },
   search_boe_legislation: { corpus: "legislation", country: "ESP" },
-  infosoud_lookup_case: { corpus: "case_law", country: "CZE" },
+  lookup_court_proceeding: { corpus: "case_law", country: "CZE" },
 } as const satisfies Record<string, { corpus: ChatCorpus; country: string }>;
 
 const isPublicSourceName = (

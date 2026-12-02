@@ -12,8 +12,8 @@ import {
   PUBLIC_SOURCE_JURISDICTIONS,
   scopeCorpusRead,
 } from "@/api/handlers/chat/tools/corpus-scope";
+import { createCourtProceedingTools } from "@/api/handlers/chat/tools/court-proceeding-tools";
 import { isChatScriptRead } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
-import { createInfosoudTools } from "@/api/handlers/chat/tools/infosoud-tools";
 import { READ_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { restrictChatToolsToSourceScope } from "@/api/handlers/chat/tools/source-scope";
@@ -416,7 +416,7 @@ describe("public sources under corpus chips", () => {
     "execute_typescript",
     "list_matters_direct",
     "boe_search_legislation",
-    "infosoud_lookup_case",
+    "lookup_court_proceeding",
   ]);
 
   it("keeps InfoSoud beside a Czech case-law chip and drops Spain's BOE", () => {
@@ -425,7 +425,7 @@ describe("public sources under corpus chips", () => {
     ).toEqual([
       "execute_typescript",
       "list_matters_direct",
-      "infosoud_lookup_case",
+      "lookup_court_proceeding",
     ]);
   });
 
@@ -460,7 +460,7 @@ describe("public sources under corpus chips", () => {
   it("gives every native BOE, BORME and InfoSoud tool a jurisdiction", () => {
     for (const name of Object.keys({
       ...createBoeTools(),
-      ...createInfosoudTools(),
+      ...createCourtProceedingTools("unobserved"),
     })) {
       expect(Object.hasOwn(PUBLIC_SOURCE_JURISDICTIONS, name)).toBe(true);
     }
