@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import {
   statuteGazetteAbbreviation,
   statuteGazetteEliCollection,
@@ -14,6 +15,10 @@ import {
 } from "@stll/legal-ast/statute-anchor-scheme";
 import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
 
+import {
+  PROVISION_CITATION_GRAMMARS,
+  type ProvisionCitationGrammar,
+} from "./provision-citation-grammars";
 import {
   type ActTitleSpec,
   ANCHORED_SUBDIVISION_LEVELS,
@@ -114,6 +119,9 @@ const SUPERSCRIPT_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
  * A section designator in the shapes the profile reads. A suffix is written
  * on the number (`§ 1a`); `§ 316 a § 317` is two sections.
  */
+/** The most digits a section number the resolver reads may have. */
+const SECTION_DIGITS = 5;
+
 const sectionValueSource = (profile: JurisdictionProfile): string => {
   const shapes = new Set(profile.sectionNumberShapes);
   const book = shapes.has("book-colon")
@@ -127,7 +135,7 @@ const sectionValueSource = (profile: JurisdictionProfile): string => {
   const superscript = shapes.has("superscript")
     ? String.raw`(?:(?<superscript>[${SUPERSCRIPT_DIGITS}]{1,2})|\[(?<bracketed>\d{1,2})\]|\^(?<caret>\d{1,2}))?`
     : "";
-  return String.raw`${book}(?<number>\d{1,5})${suffix}${superscript}(?![\p{L}\p{N}])`;
+  return String.raw`${book}(?<number>\d{1,${String(SECTION_DIGITS)}})${suffix}${superscript}(?![\p{L}\p{N}])`;
 };
 
 /** What a level's value looks like in one shape. */
@@ -740,7 +748,7 @@ export type ProvisionPathRefusal =
   | { reason: "undeclared-superscript" }
   | { reason: "suffix-case" }
   | { reason: "undeclared-paragraph" }
-  | { reason: "value-shape"; level: AnchoredSubdivisionLevel }
+  | { reason: "value-shape"; part: ProvisionPathPart }
   | { reason: "not-canonical"; part: ProvisionPathPart }
   | { reason: "anchor-round-trip" };
 
@@ -752,26 +760,19 @@ export type ProvisionPathPart =
   | "sectionSuperscript"
   | AnchoredSubdivisionLevel;
 
-/** The largest section number a citation can print (`\d{1,5}`). */
-export const MAX_SECTION_NUMBER = 99_999;
-
 /** A book or a superscript as the reader stores it: no leading zeros. */
 const CANONICAL_SMALL_NUMBER = /^(?:0|[1-9]\d?)$/u;
 
 /**
- * The first part of a path not in the form the reader stores it, or null:
- * a section number it can print, a one-letter suffix (lower case, or a
- * capital after a slash), and every other value in `plainValue` form.
+ * The first part of a path not in the form the readers store it, or null:
+ * a whole section number, a one-letter suffix (lower case, or a capital
+ * after a slash), and every other value in `plainValue` form.
  */
 const nonCanonicalPart = (
   profile: ReadableProfile,
   path: ProvisionPath,
 ): ProvisionPathPart | null => {
-  if (
-    !Number.isSafeInteger(path.section) ||
-    path.section < 1 ||
-    path.section > MAX_SECTION_NUMBER
-  ) {
+  if (!Number.isSafeInteger(path.section) || path.section < 0) {
     return "section";
   }
   const capital = new Set(profile.sectionNumberShapes).has("slash-capital");
@@ -816,16 +817,6 @@ const designatorRefusal = (
     : { reason: "suffix-case" };
 };
 
-/** A stored level value as the profile spells it: Roman levels store digits. */
-const storedValuePattern = (
-  profile: ReadableProfile,
-  level: AnchoredSubdivisionLevel,
-): RegExp =>
-  new RegExp(
-    String.raw`^(?:${SHAPE_VALUES[levelValueOf(profile, level).shape]})$`,
-    "u",
-  );
-
 const sameValue = (left: unknown, right: unknown) =>
   (left ?? null) === (right ?? null);
 
@@ -845,11 +836,83 @@ const samePath = (left: ProvisionPath, right: ProvisionPath): boolean =>
     ] as const
   ).every((key) => sameValue(left[key], right[key]));
 
+/** A stored level value as the profile spells it: Roman levels store digits. */
+const storedValuePattern = (
+  profile: ReadableProfile,
+  level: AnchoredSubdivisionLevel,
+): RegExp =>
+  new RegExp(
+    String.raw`^(?:${SHAPE_VALUES[levelValueOf(profile, level).shape]})$`,
+    "u",
+  );
+
+/**
+ * The first part whose value the profile's resolver would never emit, or
+ * null: a section number past its digits, or a level value outside the
+ * level's shape in the profile.
+ */
+const outsideResolver = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): ProvisionPathPart | null => {
+  if (String(path.section).length > SECTION_DIGITS) {
+    return "section";
+  }
+  for (const level of ANCHORED_SUBDIVISION_LEVELS) {
+    const value = valueAt(path, level);
+    if (value !== null && !storedValuePattern(profile, level).test(value)) {
+      return level;
+    }
+  }
+  return null;
+};
+
+/**
+ * The extraction grammar of a jurisdiction, as any grammar: one profiled
+ * later may have none yet.
+ */
+const grammarOf = (
+  jurisdiction: CaseLawJurisdiction,
+): ProvisionCitationGrammar => PROVISION_CITATION_GRAMMARS[jurisdiction];
+
+/**
+ * Whether the extraction grammar of the profile's jurisdiction emits this
+ * path, by the grammar's own level patterns: a path it reads normalises to
+ * itself. A grammar names no book, superscript or paragraph.
+ */
+const emittedByGrammar = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): boolean => {
+  const grammar = grammarOf(profile.jurisdiction);
+  if (
+    grammar.status !== "supported" ||
+    grammar.unit !== path.unit ||
+    path.book !== undefined ||
+    path.sectionSuperscript !== undefined ||
+    path.paragraph !== undefined
+  ) {
+    return false;
+  }
+  const normalized = grammar.normalizeReference({
+    unit: path.unit,
+    section: path.section,
+    sectionSuffix: path.sectionSuffix,
+    subsection: path.subsection,
+    letter: path.letter,
+    point: path.point,
+    sentence: null,
+    openEnded: false,
+  });
+  return normalized !== null && samePath(normalized, path);
+};
+
 /**
  * The path, where the profile can spell it, or why not: every part it
- * names must be one the profile states, in the one form the reader stores
- * (`1`, never `01`), every value must have its level's stored shape, and the
- * path must come back unchanged from its anchor.
+ * names must be one the profile states, in the one form the readers store
+ * (`1`, never `01`); its values must be ones the profile's resolver or its
+ * jurisdiction's extraction grammar emits, each by its own patterns; and
+ * the path must come back unchanged from its anchor.
  */
 export const checkProvisionPathWithProfile = (
   profile: ReadableProfile,
@@ -871,11 +934,11 @@ export const checkProvisionPathWithProfile = (
   ) {
     return Result.err({ reason: "undeclared-paragraph" });
   }
-  for (const level of ANCHORED_SUBDIVISION_LEVELS) {
-    const value = valueAt(path, level);
-    if (value !== null && !storedValuePattern(profile, level).test(value)) {
-      return Result.err({ reason: "value-shape", level });
-    }
+  // A path either of the profile's readers emits: the resolver, or the
+  // extraction grammar of its jurisdiction, each by its own patterns.
+  const outside = outsideResolver(profile, path);
+  if (outside !== null && !emittedByGrammar(profile, path)) {
+    return Result.err({ reason: "value-shape", part: outside });
   }
   const read = parseAnchor(profile, renderProvisionAnchor(profile, path));
   return read !== null && samePath(read, path)

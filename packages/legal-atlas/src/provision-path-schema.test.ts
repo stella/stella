@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -8,9 +9,13 @@ import {
 import { assertProperty } from "@stll/property-testing";
 
 import { CZ_PROFILE } from "./cz-provision-citation-profile";
+import { PROVISION_CITATION_GRAMMARS } from "./provision-citation-grammars";
 import {
+  levelValueOf,
   type ReadableProfile,
   readableProfile,
+  type SubdivisionLevel,
+  subdivisionOrderOf,
 } from "./provision-citation-profile";
 import { ADMITTED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import {
@@ -81,32 +86,70 @@ const HUNGARIAN_STYLE = readableProfile({
   anchor: MAGYAR_KOZLONY_ANCHORS,
 });
 
-/** The path a citation resolves to, with a sentence and `and following` added. */
-const selectionOf = (
-  profile: ReadableProfile,
-  text: string,
-  sentence: string | null = null,
+/** A selection's path and what a citation adds, from any reader's output. */
+const selectionFrom = ({
+  unit,
+  section,
+  sectionSuffix,
+  book,
+  sectionSuperscript,
+  paragraph,
+  subsection,
+  letter,
+  point,
+  sentence = null,
   openEnded = false,
-): ProvisionSelectionData | null => {
-  const read = resolveProvisionCitationWithProfile({
-    text,
-    profile,
-    citedOn: TODAY,
-    context: "typed-citation",
-  });
-  if (read.status !== "resolved") {
-    return null;
-  }
-  const {
-    status: _status,
-    work: _work,
-    workIdentifier: _workIdentifier,
-    anchor: _anchor,
-    citation: _citation,
-    ...path
-  } = read;
-  return { ...path, sentence, openEnded };
-};
+}: Omit<ProvisionSelectionData, "sentence" | "openEnded"> & {
+  sentence?: string | null;
+  openEnded?: boolean;
+}): ProvisionSelectionData => ({
+  unit,
+  section,
+  sectionSuffix,
+  ...(book === undefined ? {} : { book }),
+  ...(sectionSuperscript === undefined ? {} : { sectionSuperscript }),
+  ...(paragraph === undefined ? {} : { paragraph }),
+  subsection,
+  letter,
+  point,
+  sentence,
+  openEnded,
+});
+
+/** What the single-citation resolver emits for a text: one path, or none. */
+const resolverReads =
+  (profile: ReadableProfile) =>
+  (text: string): ProvisionSelectionData[] => {
+    const read = resolveProvisionCitationWithProfile({
+      text,
+      profile,
+      citedOn: TODAY,
+      context: "typed-citation",
+    });
+    return read.status === "resolved" ? [selectionFrom(read)] : [];
+  };
+
+/**
+ * What a jurisdiction's extraction grammar emits for a text: every located
+ * citation, every label provision, and the text read as one reference.
+ */
+const grammarReads =
+  (jurisdiction: "CZE" | "SVK") =>
+  (text: string): ProvisionSelectionData[] => {
+    const grammar = PROVISION_CITATION_GRAMMARS[jurisdiction];
+    const parsed = grammar.parseReference(text);
+    return [
+      ...grammar
+        .locateAbbreviatedProvisions(text)
+        .map(({ reference }) => reference),
+      ...grammar.readLabelProvisions(text),
+      ...(parsed === null ? [] : [parsed]),
+    ].map(selectionFrom);
+  };
+
+/** The selection the resolver reads from one Czech citation. */
+const selectionOf = (text: string): ProvisionSelectionData | null =>
+  resolverReads(CZECH)(text).at(0) ?? null;
 
 /** An envelope around any payload, keys in the order given: what storage may hold. */
 const stored = (
@@ -145,171 +188,258 @@ const BASE: ProvisionSelectionData = {
   openEnded: false,
 };
 
-/** A printed value with leading zeros the reader drops. */
-const padded = (value: number, zeros: number) =>
-  `${"0".repeat(zeros)}${String(value)}`;
+/** A part present one time in `every`, else nothing. */
+const now = (arbitrary: fc.Arbitrary<string>, every: number) =>
+  fc.oneof(
+    { weight: every - 1, arbitrary: fc.constant("") },
+    { weight: 1, arbitrary },
+  );
 
-const SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+/** One of a list, or nothing where the list is empty. */
+const oneOf = (items: readonly string[]): fc.Arbitrary<string | null> =>
+  items.length === 0 ? fc.constant(null) : fc.constantFrom(...items);
 
-const zeros = fc.integer({ min: 0, max: 1 });
-const sentence = fc.option(fc.integer({ min: 1, max: 99 }).map(String), {
-  nil: null,
-});
+/** Digits as a court may print them: mostly small, sometimes long, now and then zero-padded. */
+const printed = (long: fc.Arbitrary<number>) =>
+  fc
+    .tuple(
+      fc.oneof(
+        { weight: 6, arbitrary: fc.integer({ min: 0, max: 30 }) },
+        { weight: 3, arbitrary: fc.integer({ min: 0, max: 9999 }) },
+        { weight: 1, arbitrary: long },
+      ),
+      fc.integer({ min: 0, max: 3 }),
+    )
+    .map(([value, pad]) => `${pad === 0 ? "0" : ""}${String(value)}`);
+
+/** A value number, sometimes past what the resolver reads (the grammar reads it). */
+const printedNumber = printed(fc.integer({ min: 10_000, max: 99_999_999 }));
+
+/** A section number, up to the five digits a citation prints. */
+const printedSectionNumber = printed(fc.integer({ min: 10_000, max: 99_999 }));
+
+/** A level's value in the spellings its shape, closers and Roman flag allow. */
+const printedValue = (
+  profile: ReadableProfile,
+  level: SubdivisionLevel,
+): fc.Arbitrary<string> => {
+  const { shape, closers = [], roman = false } = levelValueOf(profile, level);
+  const letters = fc.constantFrom("a", "b", "ch", "G", "z", "ca");
+  const digits = {
+    digits: printedNumber,
+    "digits-suffix": fc
+      .tuple(printedNumber, fc.constantFrom("", "", "a", "B"))
+      .map(([number, suffix]) => `${number}${suffix}`),
+    letters,
+    "letters-or-digits": fc.oneof(letters, printedNumber),
+    "digits-or-words": printedNumber,
+  }[shape];
+  const value = roman
+    ? fc.oneof(digits, fc.constantFrom("IV", "XII", "iv", "CCC"))
+    : digits;
+  return fc
+    .tuple(value, oneOf(["", ...closers]))
+    .map(([spelled, closer]) => `${spelled}${closer ?? ""}`);
+};
+
+/** A section designator in the shapes the profile declares. */
+const printedSection = (profile: ReadableProfile): fc.Arbitrary<string> => {
+  const shapes = new Set(profile.sectionNumberShapes);
+  return fc
+    .record({
+      book: shapes.has("book-colon")
+        ? fc.option(
+            printedNumber.map((book) => `${book.slice(0, 2)}:`),
+            {
+              nil: "",
+            },
+          )
+        : fc.constant(""),
+      number: printedSectionNumber,
+      suffix: shapes.has("slash-capital")
+        ? fc.constantFrom("", "", "/A", "/b")
+        : fc.constantFrom("", "", "a", "B"),
+      superscript: shapes.has("superscript")
+        ? fc.constantFrom("", "", "¹", "⁰²", "¹²")
+        : fc.constant(""),
+    })
+    .map(
+      ({ book, number, suffix, superscript }) =>
+        `${book}${number}${suffix}${superscript}`,
+    );
+};
 
 /**
- * Citations each profile's reader reads, with leading zeros and capitals
- * it normalises, and the selection a citation adds.
+ * Citation texts in a profile's own words: a section or article term, the
+ * designator, the levels in the profile's order, then coordination, a
+ * range, a sentence, `and following`, and an act the profile names for
+ * that unit.
  */
+const printedCitation = (
+  profile: ReadableProfile,
+  acts: Readonly<Record<"section" | "article", readonly string[]>>,
+): fc.Arbitrary<string> =>
+  fc
+    // A unit the profile names an act for, then one of its terms.
+    .constantFrom(
+      ...(["section", "article"] as const).filter(
+        (unit) => acts[unit].length > 0,
+      ),
+    )
+    .chain((unit) =>
+      fc.constantFrom(
+        ...profile.sectionTerms.filter(
+          (spec) => spec.unit === unit && spec.text !== "§§",
+        ),
+      ),
+    )
+    .chain(({ text: term, unit }) => {
+      const levels = subdivisionOrderOf(profile).filter(
+        (level) => level !== "sentence",
+      );
+      const levelPart = (level: SubdivisionLevel) => {
+        const terms = profile.subdivisionTerms
+          .filter(
+            (spec) =>
+              spec.level === level &&
+              (spec.after === undefined || spec.after.includes(unit)),
+          )
+          .map((spec) => spec.text);
+        return terms.length === 0
+          ? fc.constant("")
+          : now(
+              fc
+                .tuple(fc.constantFrom(...terms), printedValue(profile, level))
+                .map(([levelTerm, value]) => `${levelTerm} ${value}`),
+              2,
+            );
+      };
+      const sentenceTerms = profile.subdivisionTerms
+        .filter(({ level }) => level === "sentence")
+        .map(({ text }) => text);
+      const lastLevel = levels.at(-1) ?? "subsection";
+      return fc
+        .record({
+          section: printedSection(profile),
+          levels: fc.tuple(...levels.map(levelPart)),
+          coordinated: now(
+            fc
+              .tuple(
+                oneOf([",", ...profile.enumerationConnectors]),
+                printedValue(profile, lastLevel),
+              )
+              .map(([joint, value]) => `${joint ?? ","} ${value}`),
+            5,
+          ),
+          range: now(
+            fc
+              .tuple(oneOf(profile.rangeConnectors), printedNumber)
+              .map(([joint, value]) =>
+                joint === null ? "" : `${joint} ${value}`,
+              ),
+            5,
+          ),
+          sentence: now(
+            fc
+              .tuple(
+                oneOf(sentenceTerms),
+                fc.oneof(
+                  oneOf(Object.keys(profile.ordinalWords)),
+                  // Mostly the one or two digits a grammar reads.
+                  printed(fc.integer({ min: 100, max: 999 })).map((number) =>
+                    number.slice(0, 3),
+                  ),
+                ),
+              )
+              .map(([sentenceTerm, value]) =>
+                sentenceTerm === null || value === null
+                  ? ""
+                  : `${sentenceTerm} ${value}`,
+              ),
+            3,
+          ),
+          andFollowing: now(
+            oneOf(profile.andFollowingMarkers).map((marker) => marker ?? ""),
+            5,
+          ),
+          // A bare path, with no act, is what a label or a typed reference reads.
+          act: fc.oneof(
+            { weight: 7, arbitrary: oneOf(acts[unit]).map((act) => act ?? "") },
+            { weight: 1, arbitrary: fc.constant("") },
+          ),
+        })
+        .map((parts) =>
+          [
+            term,
+            parts.section,
+            ...parts.levels,
+            parts.coordinated,
+            parts.range,
+            parts.sentence,
+            parts.andFollowing,
+            parts.act,
+          ]
+            .filter((part) => part !== "")
+            .join(" "),
+        );
+    });
+
 type Generated = {
   name: string;
   profile: ReadableProfile;
-  /** Citations the profile's reader reads. */
+  /** Citation texts in the profile's own words. */
   citation: fc.Arbitrary<string>;
-  /** Sentences a selection may name: none where the profile names no sentence. */
-  sentence: fc.Arbitrary<string | null>;
+  /** The engine's readers for the profile: every selection they emit is stored. */
+  readers: readonly ((text: string) => ProvisionSelectionData[])[];
 };
 
 const GENERATED: readonly Generated[] = [
   {
     name: "Czech",
     profile: CZECH,
-    citation: fc
-      .record({
-        section: fc.integer({ min: 1, max: 99_999 }),
-        suffix: fc.option(fc.constantFrom("a", "b", "j"), { nil: null }),
-        subsection: fc.option(
-          fc.tuple(
-            fc.integer({ min: 1, max: 99 }),
-            zeros,
-            fc.constantFrom("", "a"),
-          ),
-          { nil: null },
-        ),
-        letter: fc.option(fc.constantFrom("a", "ch", "G", "z"), { nil: null }),
-        point: fc.option(fc.tuple(fc.integer({ min: 1, max: 40 }), zeros), {
-          nil: null,
-        }),
-      })
-      .map(({ section, suffix, subsection, letter, point }) =>
-        [
-          `§ ${String(section)}${suffix ?? ""}`,
-          subsection === null
-            ? ""
-            : `odst. ${padded(subsection[0], subsection[1])}${subsection[2]}`,
-          letter === null ? "" : `písm. ${letter})`,
-          point === null ? "" : `bod ${padded(point[0], point[1])}`,
-          "o. s. ř.",
-        ]
-          .filter((part) => part !== "")
-          .join(" "),
-      ),
-    sentence,
+    citation: printedCitation(CZECH, {
+      section: ["s. ř. s.", "o. s. ř.", "zákoníku práce"],
+      article: ["Listiny"],
+    }),
+    readers: [resolverReads(CZECH), grammarReads("CZE")],
   },
   {
     name: "Slovak",
     profile: SLOVAK,
-    citation: fc
-      .record({
-        section: fc.integer({ min: 1, max: 99_999 }),
-        suffix: fc.option(fc.constantFrom("a", "b"), { nil: null }),
-        subsection: fc.option(
-          fc.tuple(fc.integer({ min: 1, max: 99 }), zeros),
-          { nil: null },
-        ),
-        letter: fc.option(fc.constantFrom("a", "ch", "C"), { nil: null }),
-        point: fc.option(fc.integer({ min: 1, max: 40 }), { nil: null }),
-      })
-      .map(({ section, suffix, subsection, letter, point }) =>
-        [
-          `§ ${String(section)}${suffix ?? ""}`,
-          subsection === null
-            ? ""
-            : `ods. ${padded(subsection[0], subsection[1])}`,
-          letter === null ? "" : `písm. ${letter})`,
-          point === null ? "" : `bod ${String(point)}`,
-          "OZ",
-        ]
-          .filter((part) => part !== "")
-          .join(" "),
-      ),
-    sentence,
+    citation: printedCitation(SLOVAK, {
+      section: ["OZ", "SSP", "Tr. zák."],
+      article: ["Ústavy"],
+    }),
+    readers: [resolverReads(SLOVAK), grammarReads("SVK")],
   },
   {
     name: "Polish-style",
     profile: POLISH_STYLE,
-    citation: fc
-      .record({
-        section: fc.integer({ min: 1, max: 99_999 }),
-        superscript: fc.option(
-          fc.tuple(fc.integer({ min: 1, max: 9 }), zeros),
-          { nil: null },
-        ),
-        paragraph: fc.option(fc.integer({ min: 1, max: 12 }), { nil: null }),
-        subsection: fc.option(fc.integer({ min: 1, max: 30 }), { nil: null }),
-        point: fc.option(
-          fc.tuple(fc.integer({ min: 1, max: 40 }), fc.constantFrom("", "a")),
-          { nil: null },
-        ),
-        letter: fc.option(fc.constantFrom("a", "b", "F"), { nil: null }),
-      })
-      .map(({ section, superscript, paragraph, subsection, point, letter }) =>
-        [
-          `art. ${String(section)}${
-            superscript === null
-              ? ""
-              : padded(superscript[0], superscript[1])
-                  .split("")
-                  .map((digit) =>
-                    SUPERSCRIPT.charAt(Number.parseInt(digit, 10)),
-                  )
-                  .join("")
-          }`,
-          paragraph === null ? "" : `§ ${String(paragraph)}`,
-          subsection === null ? "" : `ust. ${String(subsection)}`,
-          point === null ? "" : `pkt ${String(point[0])}${point[1]}`,
-          letter === null ? "" : `lit. ${letter})`,
-          "k.t.",
-        ]
-          .filter((part) => part !== "")
-          .join(" "),
-      ),
-    // The Polish-style profile names no sentence term.
-    sentence: fc.constant(null),
+    citation: printedCitation(POLISH_STYLE, {
+      section: [],
+      article: ["k.t."],
+    }),
+    readers: [resolverReads(POLISH_STYLE)],
   },
   {
     name: "Hungarian-style",
     profile: HUNGARIAN_STYLE,
-    citation: fc
-      .record({
-        book: fc.option(fc.tuple(fc.integer({ min: 1, max: 9 }), zeros), {
-          nil: null,
-        }),
-        section: fc.integer({ min: 1, max: 99_999 }),
-        capital: fc.option(fc.constantFrom("A", "b", "Z"), { nil: null }),
-        subsection: fc.option(fc.constantFrom("1", "02", "IV", "XII", "3a"), {
-          nil: null,
-        }),
-      })
-      .map(({ book, section, capital, subsection }) =>
-        [
-          `§ ${book === null ? "" : `${padded(book[0], book[1])}:`}${String(section)}${capital === null ? "" : `/${capital}`}`,
-          subsection === null ? "" : `odst. ${subsection}`,
-          "Ptk.",
-        ]
-          .filter((part) => part !== "")
-          .join(" "),
-      ),
-    sentence,
+    citation: printedCitation(HUNGARIAN_STYLE, {
+      section: ["Ptk."],
+      article: [],
+    }),
+    readers: [resolverReads(HUNGARIAN_STYLE)],
   },
 ];
 
+/** Every selection the profile's readers emit for a text. */
+const emitted = ({ readers }: Generated, text: string) =>
+  readers.flatMap((read) => read(text));
+
 describe("the stored form", () => {
   test("of a Czech selection is one canonical string in a versioned envelope", () => {
-    const selection = selectionOf(
-      CZECH,
-      "§ 52 odst. 01 písm. G) zákoníku práce",
-      "2",
-    );
+    const read = selectionOf("§ 52 odst. 01 písm. G) zákoníku práce");
+    const selection = read === null ? null : { ...read, sentence: "2" };
     expect(selection).toEqual({
       unit: "section",
       section: 52,
@@ -371,6 +501,32 @@ describe("the stored form", () => {
       "envelope",
     ],
     [
+      "an unknown envelope key on a newer version",
+      JSON.stringify({ version: 2, kind: "section-path", selection: {}, x: 1 }),
+      "envelope",
+    ],
+    [
+      "a version twice",
+      `{"version":1,"version":2,"kind":"section-path","selection":${JSON.stringify(BASE)}}`,
+      "envelope",
+    ],
+    [
+      "a kind twice",
+      `{"version":2,"kind":"annex","kind":"recital","selection":{}}`,
+      "envelope",
+    ],
+    [
+      "a missing payload",
+      JSON.stringify({ version: 2, kind: "annex" }),
+      "envelope",
+    ],
+    [
+      "envelope keys out of order",
+      JSON.stringify({ kind: "annex", version: 2, selection: {} }),
+      "envelope",
+    ],
+    ["an array", JSON.stringify([1, "section-path", BASE]), "envelope"],
+    [
       "keys out of order",
       stored({
         section: 5,
@@ -403,16 +559,28 @@ describe("encode and decode refuse the same selections", () => {
   test.each([
     ["an unknown level", { ...BASE, annex: "1" }, "schema"],
     ["an optional part set to null", { ...BASE, book: null }, "schema"],
-    ["section 0", { ...BASE, section: 0 }, "schema"],
-    ["a section past five digits", { ...BASE, section: 100_000 }, "schema"],
+    ["a negative section", { ...BASE, section: -1 }, "schema"],
+    [
+      "a section no reader prints",
+      { ...BASE, section: 100_000 },
+      "value-shape",
+    ],
     ["a fractional section", { ...BASE, section: 5.5 }, "schema"],
     ["a blank subsection", { ...BASE, subsection: "" }, "schema"],
-    ["an overlong value", { ...BASE, subsection: "123456789" }, "schema"],
+    [
+      "a value past the size limit",
+      { ...BASE, subsection: "1".repeat(65) },
+      "schema",
+    ],
     ["a blank sentence", { ...BASE, sentence: " " }, "schema"],
-    ["a three-digit sentence", { ...BASE, sentence: "123" }, "schema"],
-    ["sentence 0", { ...BASE, sentence: "0" }, "schema"],
-    ["a sentence as a word", { ...BASE, sentence: "druhá" }, "schema"],
-    ["a book with a leading zero", { ...BASE, book: "06" }, "schema"],
+    ["a three-digit sentence", { ...BASE, sentence: "123" }, "sentence-shape"],
+    [
+      "a sentence with a leading zero",
+      { ...BASE, sentence: "05" },
+      "sentence-shape",
+    ],
+    ["a sentence as a word", { ...BASE, sentence: "druhá" }, "sentence-shape"],
+    ["a book with a leading zero", { ...BASE, book: "06" }, "undeclared-book"],
     ["a book", { ...BASE, book: "6" }, "undeclared-book"],
     [
       "a superscript",
@@ -492,47 +660,181 @@ const tally = () => {
   };
 };
 
+const generatedFor = (name: string): Generated =>
+  GENERATED.find((generated) => generated.name === name) ??
+  panic(`No generator named ${name}`);
+
+/**
+ * One citation per shape the engine's readers emit, read by those readers:
+ * each must emit a selection with the shape, and everything they emit for
+ * it must round-trip.
+ */
+const SHAPES = [
+  [
+    "Czech",
+    "čl. 5 odst. 2 Listiny",
+    "an article",
+    (selection) => selection.unit === "article",
+  ],
+  [
+    "Czech",
+    "§ 0 o. s. ř.",
+    "section 0",
+    (selection) => selection.section === 0,
+  ],
+  [
+    "Czech",
+    "§ 5 odst. 12345 s. ř. s.",
+    "a subsection past four digits",
+    (selection) => selection.subsection === "12345",
+  ],
+  [
+    "Slovak",
+    "§ 5 ods. 123456 OZ",
+    "a Slovak subsection past four digits",
+    (selection) => selection.subsection === "123456",
+  ],
+  [
+    "Czech",
+    "§ 5 odst. 2 věta druhá s. ř. s.",
+    "a sentence word",
+    (selection) => selection.sentence === "2",
+  ],
+  [
+    "Czech",
+    "§ 5 odst. 2 věta 0 s. ř. s.",
+    "sentence 0",
+    (selection) => selection.sentence === "0",
+  ],
+  [
+    "Czech",
+    "§ 5 odst. 2 a 3 s. ř. s.",
+    "coordination",
+    (selection) => selection.subsection === "3",
+  ],
+  [
+    "Czech",
+    "§ 5 odst. 2 až 4 s. ř. s.",
+    "a range",
+    (selection) => selection.subsection === "2",
+  ],
+  [
+    "Czech",
+    "§ 5 a násl. s. ř. s.",
+    "and following",
+    (selection) => selection.section === 5,
+  ],
+  [
+    "Czech",
+    "§ 5 písm. CH) o. s. ř.",
+    "a Czech ch letter",
+    (selection) => selection.letter === "ch",
+  ],
+  [
+    "Hungarian-style",
+    "§ 5 písm. a) bod 3 Ptk.",
+    "a Hungarian letter and point",
+    (selection) => selection.letter === "a" && selection.point === "3",
+  ],
+  [
+    "Hungarian-style",
+    "§ 06:519/b odst. IV Ptk.",
+    "a book, a capital and a Roman subsection",
+    (selection) =>
+      selection.book === "6" &&
+      selection.sectionSuffix === "B" &&
+      selection.subsection === "4",
+  ],
+  [
+    "Polish-style",
+    "art. 385⁰¹ k.t.",
+    "a superscript",
+    (selection) => selection.sectionSuperscript === "1",
+  ],
+  [
+    "Polish-style",
+    "art. 10 § 2 ust. 3 pkt 4a lit. b) k.t.",
+    "a paragraph and every level",
+    (selection) => selection.paragraph === "2" && selection.letter === "b",
+  ],
+] as const satisfies readonly (readonly [
+  string,
+  string,
+  string,
+  (selection: ProvisionSelectionData) => boolean,
+])[];
+
 describe("every path a profile's reader produces", () => {
-  test("encode then decode is the identity for every selection a profile's reader produces", () => {
+  test("every selection the engine's readers emit for a profile's citations round-trips", () => {
     const drawn = tally();
+    let paths = 0;
     assertProperty(
-      "encode then decode is the identity for every selection a profile's reader produces",
+      "every selection the engine's readers emit for a profile's citations round-trips",
       fc.property(
         anyProfile.chain((generated) =>
           fc.record({
             generated: fc.constant(generated),
             text: generated.citation,
-            named: generated.sentence,
-            openEnded: fc.boolean(),
           }),
         ),
-        ({ generated: { name, profile }, text, named, openEnded }) => {
-          drawn.add(name);
-          const selection = selectionOf(profile, text, named, openEnded);
-          expect({ text, selection }).not.toEqual({ text, selection: null });
-          if (selection === null) {
-            return;
-          }
-          const encoded = encodeProvisionSelectionWithProfile(
-            profile,
-            selection,
-          );
-          expect(outcome(encoded)).toBe("ok");
-          if (encoded.isOk()) {
-            const decoded = decodeProvisionSelectionWithProfile(
-              profile,
-              encoded.value,
-            );
-            expect(decoded.isOk() ? decoded.value : decoded.error).toEqual(
+        ({ generated, text }) => {
+          drawn.add(generated.name);
+          for (const selection of emitted(generated, text)) {
+            paths += 1;
+            const encoded = encodeProvisionSelectionWithProfile(
+              generated.profile,
               selection,
             );
+            expect({ text, selection, encoded: outcome(encoded) }).toEqual({
+              text,
+              selection,
+              encoded: "ok",
+            });
+            if (encoded.isOk()) {
+              const decoded = decodeProvisionSelectionWithProfile(
+                generated.profile,
+                encoded.value,
+              );
+              expect(decoded.isOk() ? decoded.value : decoded.error).toEqual(
+                selection,
+              );
+            }
           }
         },
       ),
-      RUNS,
+      { numRuns: 400 },
     );
-    expect(drawn.covered(10)).toBe(true);
+    expect(drawn.covered(20)).toBe(true);
+    expect(paths).toBeGreaterThan(100);
   });
+
+  test.each(SHAPES)(
+    "%s: the readers' path for %s (%s) round-trips",
+    (name, text, _shape, has) => {
+      const generated = generatedFor(name);
+      const selections = emitted(generated, text);
+      expect(selections.some(has)).toBe(true);
+      for (const selection of selections) {
+        const encoded = encodeProvisionSelectionWithProfile(
+          generated.profile,
+          selection,
+        );
+        expect({ selection, encoded: outcome(encoded) }).toEqual({
+          selection,
+          encoded: "ok",
+        });
+        if (encoded.isOk()) {
+          const decoded = decodeProvisionSelectionWithProfile(
+            generated.profile,
+            encoded.value,
+          );
+          expect(decoded.isOk() ? decoded.value : decoded.error).toEqual(
+            selection,
+          );
+        }
+      }
+    },
+  );
 });
 
 /** Values storage may hold: the reader's, and near misses of them. */
@@ -660,25 +962,27 @@ const MUTATIONS: readonly Mutation[] = [
 ];
 
 /**
- * Inputs storage may meet for one profile: selections its reader produced,
+ * Inputs storage may meet for one profile: selections its readers emitted,
  * as read or changed by one mutation, and arbitrary records.
  */
-const inputsFor = ({ profile, citation, sentence: sentences }: Generated) =>
+const inputsFor = (generated: Generated) =>
   fc.oneof(
     {
       weight: 4,
       arbitrary: fc
         .tuple(
-          citation,
-          sentences,
-          fc.boolean(),
+          generated.citation,
+          fc.nat(),
           // Half the selections are stored as read, half changed.
           fc.option(fc.constantFrom(...MUTATIONS), { nil: null, freq: 2 }),
         )
-        .map(([text, named, openEnded, mutation]): unknown => {
-          const selection = selectionOf(profile, text, named, openEnded);
-          return selection === null || mutation === null
-            ? selection
+        .map(([text, which, mutation]): unknown => {
+          const selections = emitted(generated, text);
+          const selection = selections.at(
+            which % Math.max(selections.length, 1),
+          );
+          return selection === undefined || mutation === null
+            ? (selection ?? null)
             : mutation(selection);
         }),
     },

@@ -6,19 +6,27 @@
  * `@stll/legal-atlas/provision-citation-resolve-tools`.
  *
  * The encoding is an envelope, `{"version":1,"kind":"section-path",
- * "selection":{...}}`, read before its payload: a version or kind this
- * reader does not know is reported as such, not as damage. A further kind
- * of path (an annex, a recital) is a new `kind` with its own payload,
- * added without changing a byte of this one; `version` changes only when
- * an existing kind's payload changes incompatibly.
+ * "selection":{...}}`: exactly these three keys, once each, in this order,
+ * whatever the version or kind. The envelope is read before its payload: a
+ * version or kind this reader does not know is reported as such, not as
+ * damage, and its payload is left unread. A further kind of path is a new
+ * `kind` with its own payload, added without changing a byte of this one;
+ * `version` changes only when an existing kind's payload changes
+ * incompatibly.
+ *
+ * Version 1 `section-path` holds a section or an article, an optional book,
+ * capital suffix, superscript and paragraph, and the subsection, letter and
+ * point levels, with a sentence. It holds no level below a letter (a
+ * Polish tiret) and no multi-letter Hungarian alpont (`ca`): those arrive
+ * as a new kind or version with the profiles that read them.
  */
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { SENTENCE_NUMBER_SOURCE } from "./provision-citation-grammars";
 import type { ReadableProfile } from "./provision-citation-profile";
 import {
   checkProvisionPathWithProfile,
-  MAX_SECTION_NUMBER,
   type ProvisionPath,
   type ProvisionPathRefusal,
 } from "./provision-citation-resolve-core";
@@ -29,22 +37,18 @@ export const PROVISION_SELECTION_VERSION = 1;
 /** The one kind of path this version stores: a section or an article and its subdivisions. */
 export const SECTION_PATH_KIND = "section-path";
 
-/** A value as stored: what a profile's reader can produce, bounded. */
-const valueSchema = v.pipe(v.string(), v.regex(/^[\p{L}\p{N}]{1,8}$/u));
-
-const smallNumberSchema = v.pipe(v.string(), v.regex(/^(?:0|[1-9]\d?)$/u));
+/**
+ * A stored value: letters and digits, bounded only against abuse. What a
+ * value may be is the profile's readers' to say, through the path check.
+ */
+const valueSchema = v.pipe(v.string(), v.regex(/^[\p{L}\p{N}]{1,64}$/u));
 
 const PATH_ENTRIES = {
   unit: v.picklist(["section", "article"]),
-  section: v.pipe(
-    v.number(),
-    v.safeInteger(),
-    v.minValue(1),
-    v.maxValue(MAX_SECTION_NUMBER),
-  ),
-  sectionSuffix: v.nullable(v.pipe(v.string(), v.regex(/^[A-Za-z]$/u))),
-  book: v.exactOptional(smallNumberSchema),
-  sectionSuperscript: v.exactOptional(smallNumberSchema),
+  section: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  sectionSuffix: v.nullable(valueSchema),
+  book: v.exactOptional(valueSchema),
+  sectionSuperscript: v.exactOptional(valueSchema),
   paragraph: v.exactOptional(valueSchema),
   subsection: v.nullable(valueSchema),
   letter: v.nullable(valueSchema),
@@ -63,7 +67,7 @@ export const provisionPathSchema = v.strictObject(PATH_ENTRIES);
  */
 export const provisionSelectionSchema = v.strictObject({
   ...PATH_ENTRIES,
-  sentence: v.nullable(v.pipe(v.string(), v.regex(/^[1-9]\d?$/u))),
+  sentence: v.nullable(valueSchema),
   openEnded: v.boolean(),
 });
 
@@ -78,6 +82,8 @@ export type ProvisionSelectionProblem =
   | { reason: "schema" }
   /** A sentence where the profile names none. */
   | { reason: "undeclared-sentence" }
+  /** A sentence its grammar never stores: not a number it reads, nor an ordinal's. */
+  | { reason: "sentence-shape" }
   | ProvisionPathRefusal;
 
 export type ProvisionSelectionEncodeError = {
@@ -97,6 +103,7 @@ export type ProvisionSelectionDecodeError =
       problem:
         | ProvisionSelectionProblem
         | { reason: "not-json" }
+        /** Not exactly `version`, `kind`, `selection`, once each, in order. */
         | { reason: "envelope" }
         | { reason: "not-canonical-bytes" };
     };
@@ -127,6 +134,20 @@ const pathOf = ({
  * schema, its path against the profile, its sentence against the profile's
  * sentence terms.
  */
+const SENTENCE_NUMBER = new RegExp(
+  String.raw`^(?:${SENTENCE_NUMBER_SOURCE})$`,
+  "u",
+);
+
+/**
+ * Whether a grammar reading the profile's sentence terms stores this
+ * sentence: a number it reads, without leading zeros, or an ordinal's
+ * number.
+ */
+const storesSentence = (profile: ReadableProfile, sentence: string) =>
+  (SENTENCE_NUMBER.test(sentence) && !/^0\d/u.test(sentence)) ||
+  Object.values(profile.ordinalWords).includes(sentence);
+
 const checkSelection = (
   profile: ReadableProfile,
   input: unknown,
@@ -141,6 +162,12 @@ const checkSelection = (
     !profile.subdivisionTerms.some(({ level }) => level === "sentence")
   ) {
     return Result.err({ reason: "undeclared-sentence" });
+  }
+  if (
+    selection.sentence !== null &&
+    !storesSentence(profile, selection.sentence)
+  ) {
+    return Result.err({ reason: "sentence-shape" });
   }
   return checkProvisionPathWithProfile(profile, pathOf(selection)).map(
     () => selection,
@@ -172,14 +199,48 @@ export const encodeProvisionSelectionWithProfile = (
     .map(serialize)
     .mapError((problem) => ({ reason: "unencodable" as const, problem }));
 
-const envelopeSchema = v.looseObject({
+/** The envelope's keys, the same for every version and kind. */
+const ENVELOPE_KEYS = ["version", "kind", "selection"] as const;
+
+/**
+ * The keys of a JSON object's own top level, in order, duplicates kept:
+ * parsing keeps only the last of a repeated key, which would let a
+ * corrupted envelope read as a valid one. `raw` is already valid JSON.
+ */
+const topLevelKeys = (raw: string): string[] => {
+  // What follows a key: optional whitespace, then its colon.
+  const keyEnd = /\s*:/uy;
+  const keys: string[] = [];
+  let depth = 0;
+  let index = 0;
+  while (index < raw.length) {
+    const character = raw.charAt(index);
+    if (character === '"') {
+      let end = index + 1;
+      while (raw.charAt(end) !== '"') {
+        end += raw.charAt(end) === "\\" ? 2 : 1;
+      }
+      keyEnd.lastIndex = end + 1;
+      if (depth === 1 && keyEnd.test(raw)) {
+        const key: unknown = JSON.parse(raw.slice(index, end + 1));
+        keys.push(typeof key === "string" ? key : "");
+      }
+      index = end + 1;
+      continue;
+    }
+    if (character === "{" || character === "[") {
+      depth += 1;
+    } else if (character === "}" || character === "]") {
+      depth -= 1;
+    }
+    index += 1;
+  }
+  return keys;
+};
+
+const envelopeSchema = v.strictObject({
   version: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
   kind: v.pipe(v.string(), v.regex(/^[a-z][a-z0-9-]{0,63}$/u)),
-});
-
-const knownEnvelopeSchema = v.strictObject({
-  version: v.literal(PROVISION_SELECTION_VERSION),
-  kind: v.literal(SECTION_PATH_KIND),
   selection: v.unknown(),
 });
 
@@ -205,19 +266,23 @@ export const decodeProvisionSelectionWithProfile = (
   if (json.isErr()) {
     return malformed({ reason: "not-json" });
   }
+  // The invariant envelope first, whatever the version or kind: an object
+  // whose top level is exactly its three keys, once each, in order.
   const envelope = v.safeParse(envelopeSchema, json.value);
-  if (!envelope.success) {
+  const keys = envelope.success ? topLevelKeys(raw) : [];
+  if (
+    !envelope.success ||
+    keys.length !== ENVELOPE_KEYS.length ||
+    keys.some((key, index) => key !== ENVELOPE_KEYS[index])
+  ) {
     return malformed({ reason: "envelope" });
   }
-  const { version, kind } = envelope.output;
+  const { version, kind, selection } = envelope.output;
   if (version !== PROVISION_SELECTION_VERSION || kind !== SECTION_PATH_KIND) {
+    // A newer writer's variant: its payload is not this reader's to judge.
     return Result.err({ reason: "unknown-variant", version, kind });
   }
-  const known = v.safeParse(knownEnvelopeSchema, json.value);
-  if (!known.success) {
-    return malformed({ reason: "envelope" });
-  }
-  const checkedSelection = checkSelection(profile, known.output.selection);
+  const checkedSelection = checkSelection(profile, selection);
   if (checkedSelection.isErr()) {
     return malformed(checkedSelection.error);
   }

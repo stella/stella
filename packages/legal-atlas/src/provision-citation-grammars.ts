@@ -267,6 +267,9 @@ const alternation = (words: readonly string[]): string =>
     .map((word) => RegExp.escape(word))
     .join("|");
 
+/** A sentence printed as its number (`věta 2`): what a grammar reads, and stores without leading zeros. */
+export const SENTENCE_NUMBER_SOURCE = String.raw`\d{1,2}`;
+
 /**
  * A sentence after a path, in either order (`prvá veta`, `veta prvá`,
  * `veta 2`). The digit form needs its term first: a bare number before the
@@ -276,7 +279,7 @@ const compileSentence = ({ ordinals, terms }: SentenceSpec) => {
   const term = alternation(terms);
   const ordinal = alternation(Object.keys(ordinals));
   const pattern = sticky(
-    String.raw`\s+(?:(?:${term})\s+(?<after>${ordinal}|\d{1,2})|(?<before>${ordinal})\s+(?:${term}))(?![\p{L}\p{N}])`,
+    String.raw`\s+(?:(?:${term})\s+(?<after>${ordinal}|${SENTENCE_NUMBER_SOURCE})|(?<before>${ordinal})\s+(?:${term}))(?![\p{L}\p{N}])`,
   );
   return (text: string, index: number) => {
     const match = matchAt(pattern, text, index);
