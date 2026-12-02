@@ -115,6 +115,16 @@ const exceptionsSchema = v.strictObject({
    * here but under the vocabulary's `semanticNames`.
    */
   inputNameExceptions: reasoned,
+  /**
+   * How many objects in each capability's request take keys they do not
+   * declare. A route's schema drops such keys rather than refusing them, so
+   * nearly every request object is one; the count per capability keeps a
+   * new one from arriving unnoticed and falls as requests are closed.
+   */
+  openCapabilityInputObjects: v.record(
+    v.string(),
+    v.pipe(v.number(), v.integer()),
+  ),
   /** Output ids still named apart from the input that takes them. */
   outputIdNameDebt: reasoned,
   /** Input-shaped output subtrees, which keep input casing. */

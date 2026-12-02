@@ -57,6 +57,8 @@ import {
   misnamedPagingOutputs,
   nonCalendarDateInputs,
   nonIsoDateDescriptions,
+  OPEN_OBJECT,
+  openCapabilityInputObjects,
   type SchemaProperty,
   supersededInputs,
   type SurfaceTool,
@@ -122,12 +124,13 @@ const unreadPlaces = uniqueSorted([
   ...wireInputs.blind,
   ...exactOutputs.blind,
   ...wireOutputs.blind.filter(
-    (place) => !exactlyStated.has(place.slice(0, place.indexOf("."))),
+    (place) => !exactlyStated.has(place.split(/[. ]/u)[0] ?? ""),
   ),
   ...wireTools
     .filter(({ outputSchema }) => outputSchema === undefined)
     .map(({ name }) => `${name} (no output schema)`),
-  ...capabilities.blind,
+  // A capability's open request objects are counted per capability below.
+  ...capabilities.blind.filter((place) => !place.endsWith(OPEN_OBJECT)),
 ]);
 
 const collectWireProperties = (
@@ -1081,6 +1084,10 @@ describe("MCP surface consistency", () => {
       unreadPlaces,
       "A schema has a place the rules above cannot read: a value of any shape, an object of any keys, an array of anything, or a reference that resolves to nothing. Declare what the place holds. unreadSchemaPlaces only shrinks, and an entry that is readable now is removed.",
     ).toEqual(Object.keys(SURFACE_EXCEPTIONS.unreadSchemaPlaces).toSorted());
+    expect(
+      openCapabilityInputObjects(repositoryCapabilityCatalog),
+      "A capability's request has a different number of objects that take keys they do not declare. A new request object refuses the keys it does not name (a strict object); openCapabilityInputObjects only falls, and a capability that closed one lowers its count.",
+    ).toEqual(SURFACE_EXCEPTIONS.openCapabilityInputObjects);
   });
 
   test("the default audience stays inside its connect budget", () => {

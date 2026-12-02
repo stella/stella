@@ -310,13 +310,13 @@ describe("capability inputs", () => {
     {
       id: "things.list",
       inputSchema: {
-        params: object({ thingId: text }),
-        query: object({ q: text, cursor: text, limit: { type: "integer" } }),
-        body: object({
-          filter: object({ startDate: text, dateTo: text, owner_id: text }),
+        params: closed({ thingId: text }),
+        query: closed({ q: text, cursor: text, limit: { type: "integer" } }),
+        body: closed({
+          filter: closed({ startDate: text, dateTo: text, owner_id: text }),
           sort: { $ref: "#/$defs/Sort" },
         }),
-        $defs: { Sort: object({ pageSize: { type: "integer" } }) },
+        $defs: { Sort: closed({ pageSize: { type: "integer" } }) },
       },
     },
     { id: "things.export", inputSchema: {} },
@@ -407,9 +407,9 @@ describe("reading a schema", () => {
 
   test("a reference is followed, and a recursive one once", () => {
     const tree = {
-      ...object({ root: { $ref: "#/$defs/Node" } }),
+      ...closed({ root: { $ref: "#/$defs/Node" } }),
       $defs: {
-        Node: object({
+        Node: closed({
           label: text,
           children: { type: "array", items: { $ref: "#/$defs/Node" } },
         }),
@@ -426,7 +426,7 @@ describe("reading a schema", () => {
   test("a place that cannot be read is found, never passed over", () => {
     expect(
       read(
-        object({
+        closed({
           gone: { $ref: "#/$defs/Gone" },
           elsewhere: { $ref: "https://example.com/schema" },
           bag: { type: "object" },
@@ -448,23 +448,99 @@ describe("reading a schema", () => {
     expect(read(undefined).blind).toEqual(["thing (no schema)"]);
   });
 
-  test("an object that names its keys, or closes itself, is readable", () => {
+  test("an object that does not refuse other keys is unread, whatever it names", () => {
     expect(
       read(
-        object({
+        closed({
+          // One named key says nothing about the rest.
           named: object({ key: text }),
-          closed: { type: "object", additionalProperties: false },
+          // Keys matched by pattern are keys no rule sees, even by none.
+          patterned: { ...closed({ key: text }), patternProperties: {} },
+          // A map's keys are whatever the caller sends.
           mapped: { type: "object", additionalProperties: text },
+          refusing: closed({ key: text }),
+          // Each alternative refuses the rest, so the union does.
+          either: {
+            type: "object",
+            anyOf: [closed({ one: text }), closed({ other: text })],
+          },
+          oneOpen: {
+            type: "object",
+            anyOf: [closed({ one: text }), object({ other: text })],
+          },
           choice: { enum: ["a", "b"] },
         }),
       ).blind,
-    ).toEqual([]);
+    ).toEqual([
+      "thing.mapped (open object)",
+      "thing.named (open object)",
+      "thing.oneOpen (open object)",
+      "thing.patterned (open object)",
+    ]);
+  });
+
+  test("items an array does not spell out are unread", () => {
+    const list = (rest: Record<string, unknown>) =>
+      read(closed({ list: { type: "array", ...rest } })).blind;
+    expect(list({ prefixItems: [text] })).toEqual([
+      "thing.list (array of anything)",
+    ]);
+    expect(list({ prefixItems: [text], items: true })).toEqual([
+      "thing.list (array of anything)",
+    ]);
+    expect(list({ prefixItems: [text], items: false })).toEqual([]);
+    expect(list({ prefixItems: [text], items: text })).toEqual([]);
+  });
+
+  test("a key named under a condition is held to the naming rules", () => {
+    const conditional: SurfaceTool = {
+      name: "list_things",
+      inputSchema: {
+        ...closed({ kind: text }),
+        // The consequent's keyword, spelled so no object here is a thenable.
+        ...Object.fromEntries([
+          ["if", closed({ kind: { const: "paged" } })],
+          [["th", "en"].join(""), closed({ page_token: text })],
+          ["else", closed({ offset: { type: "integer" } })],
+        ]),
+        dependentSchemas: { kind: closed({ start_date: text }) },
+        not: closed({ q: text }),
+      },
+    };
+    const inputs = inputsOf(conditional);
+    expect(inputs.map(({ path }) => path)).toEqual([
+      "list_things.kind",
+      "list_things.kind",
+      "list_things.page_token",
+      "list_things.offset",
+      "list_things.q",
+      "list_things.start_date",
+    ]);
+    expect(supersededInputs(inputs, {})).toEqual([
+      "list_things.offset (use cursor)",
+      "list_things.page_token (use cursor)",
+      "list_things.q (use query)",
+      "list_things.start_date (use date_from)",
+    ]);
+  });
+
+  test("a schema held by a keyword that is not followed is unread", () => {
+    expect(
+      read({
+        ...closed({ list: { type: "array", items: text } }),
+        propertyNames: { pattern: "^[a-z]+$" },
+        unevaluatedProperties: false,
+      }).blind,
+    ).toEqual([
+      "thing (unread propertyNames)",
+      "thing (unread unevaluatedProperties)",
+    ]);
   });
 
   test("a tree written out level by level is one place", () => {
     const level = (children: unknown) =>
-      object({ value: {}, children: { type: "array", items: children } });
-    expect(read(object({ filter: level(level(level(text))) })).blind).toEqual([
+      closed({ value: {}, children: { type: "array", items: children } });
+    expect(read(closed({ filter: level(level(level(text))) })).blind).toEqual([
       "thing.filter.children.value (any value)",
       "thing.filter.value (any value)",
     ]);

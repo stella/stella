@@ -131,33 +131,40 @@ const inspect = (
     ...(isRecord(schema["items"]) ? [schema["items"]] : []),
     ...listAt(schema, "prefixItems"),
   ];
-  const branches = SCHEMA_BRANCH_KEYWORDS.flatMap((keyword) =>
-    listAt(schema, keyword),
-  );
+  const dependent: unknown = schema["dependentSchemas"];
+  const branches = [
+    ...SCHEMA_BRANCH_KEYWORDS.flatMap((keyword) => listAt(schema, keyword)),
+    // A schema that applies under a condition still names the keys it
+    // names, so it is read where it stands.
+    ...CONDITIONAL_KEYWORDS.flatMap((keyword) =>
+      keyword in schema ? [schema[keyword]] : [],
+    ),
+    ...(isRecord(dependent) ? Object.values(dependent) : []),
+  ];
   for (const nested of [...values, ...branches]) {
     inspect(nested, at, context);
+  }
+  // A keyword that holds a schema this reading does not follow.
+  for (const keyword of UNREAD_SCHEMA_KEYWORDS) {
+    if (keyword in schema) {
+      found.blind.push(`${path} (unread ${keyword})`);
+    }
   }
 
   const types = typesOf(schema);
   const isObject = types.includes("object") || isRecord(properties);
   const isArray = types.includes("array");
-  // An object that names its keys is read by those keys: what it leaves
-  // undeclared is not listed anywhere, so no caller learns a name from it.
-  // One that names none, or says outright that any key goes, is a bag whose
-  // keys no rule can see.
-  const declaresKeys =
-    (isRecord(properties) && Object.keys(properties).length > 0) ||
-    isRecord(patterned) ||
-    isRecord(schema["additionalProperties"]);
+  // Whatever key an object does not refuse is a key it takes, named or not:
+  // one declared key does not make the rest readable.
   if (
     isObject &&
-    branches.length === 0 &&
-    (schema["additionalProperties"] === true ||
-      (!declaresKeys && schema["additionalProperties"] !== false))
+    !refusesOtherKeys(schema, context.documents, REFERENCE_HOPS)
   ) {
     found.blind.push(`${path} (open object)`);
   }
-  if (isArray && !isRecord(schema["items"]) && values.length === 0) {
+  // Likewise the items past the ones an array spells out.
+  const rest: unknown = schema["items"];
+  if (isArray && !isRecord(rest) && rest !== false) {
     found.blind.push(`${path} (array of anything)`);
   }
   if (
@@ -169,6 +176,59 @@ const inspect = (
   ) {
     found.blind.push(`${path} (any value)`);
   }
+};
+
+const CONDITIONAL_KEYWORDS = ["if", "then", "else", "not", "contains"] as const;
+
+const UNREAD_SCHEMA_KEYWORDS = [
+  "$dynamicRef",
+  "$recursiveRef",
+  "additionalItems",
+  "propertyNames",
+  "unevaluatedItems",
+  "unevaluatedProperties",
+] as const;
+
+/** How many references in a row are followed before one is called dangling. */
+const REFERENCE_HOPS = 32;
+
+/**
+ * Whether an object takes only the keys it declares. It does when it says
+ * so itself and matches no key by pattern, or when it is one of several
+ * alternatives that each say so.
+ */
+const refusesOtherKeys = (
+  schema: unknown,
+  documents: readonly unknown[],
+  hops: number,
+): boolean => {
+  if (!isRecord(schema) || hops === 0) {
+    return false;
+  }
+  const reference: unknown = schema["$ref"];
+  if (typeof reference === "string") {
+    return refusesOtherKeys(
+      resolveReference(reference, documents),
+      documents,
+      hops - 1,
+    );
+  }
+  if ("patternProperties" in schema) {
+    return false;
+  }
+  if (schema["additionalProperties"] === false) {
+    return true;
+  }
+  if ("additionalProperties" in schema) {
+    return false;
+  }
+  const alternatives = [...listAt(schema, "anyOf"), ...listAt(schema, "oneOf")];
+  const refuses = (nested: unknown): boolean =>
+    refusesOtherKeys(nested, documents, hops - 1);
+  return (
+    (alternatives.length > 0 && alternatives.every(refuses)) ||
+    listAt(schema, "allOf").some(refuses)
+  );
 };
 
 /**
@@ -556,6 +616,27 @@ export const inspectCapabilityInputs = (
   };
 };
 
+/** How a place that takes undeclared keys ends. */
+export const OPEN_OBJECT = " (open object)";
+
+/**
+ * How many objects in each capability's request take keys they do not
+ * declare, by capability id; a capability with none is left out.
+ */
+export const openCapabilityInputObjects = (
+  catalog: readonly unknown[],
+): Record<string, number> =>
+  Object.fromEntries(
+    catalog.flatMap((entry): [string, number][] => {
+      const count = inspectCapabilityInputs([entry]).blind.filter((place) =>
+        place.endsWith(OPEN_OBJECT),
+      ).length;
+      return isRecord(entry) && typeof entry["id"] === "string" && count > 0
+        ? [[entry["id"], count]]
+        : [];
+    }),
+  );
+
 /** Every property the capability catalogue's inputs declare. */
 export const capabilityInputProperties = (
   catalog: readonly unknown[],
@@ -650,7 +731,6 @@ const followed = (
   }
   return undefined;
 };
-const REFERENCE_HOPS = 32;
 
 const alternativesOf = (schema: SchemaNode): readonly unknown[] => [
   ...listAt(schema, "anyOf"),
