@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { SyncPage } from "@stll/case-law-ingestion-core/ingestion-types";
 import { printError } from "@stll/errors";
@@ -102,17 +104,23 @@ const updateAdapter = async (
     // Generous budget: adapters that rate-limit per-decision detail
     // fetches (cz-us) need several minutes for a full first page, and a
     // truncated capture weakens the fixture-based parser coverage.
-    const fetchPage = () =>
-      adapter.fetchPage(null, {}, AbortSignal.timeout(600_000));
+    const fetchTimeoutMs = 600_000;
     const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
     const result =
       minimumHoldMs === undefined
-        ? await fetchPage()
-        : await runStandalonePublisherProbe({
-            adapterKey,
-            minimumHoldMs,
-            probe: fetchPage,
-          });
+        ? await adapter.fetchPage(null, {}, AbortSignal.timeout(fetchTimeoutMs))
+        : Result.flatten(
+            await runStandalonePublisherProbe({
+              adapterKey,
+              minimumHoldMs,
+              probe: async () =>
+                await adapter.fetchPage(
+                  null,
+                  {},
+                  AbortSignal.timeout(fetchTimeoutMs),
+                ),
+            }),
+          );
 
     if (result.isErr()) {
       return {

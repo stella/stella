@@ -165,6 +165,22 @@ test("the publisher total preserves refusal classification and does not retry", 
   expect(requests).toBe(1);
 });
 
+test("the publisher total rejects invalid UTF-8 before interpreting JSON", async () => {
+  const body = new TextEncoder().encode(
+    '{"resultcount":1,"results":[{"columns":{"docname":"X"}}]}',
+  );
+  const marker = body.indexOf(0x58);
+  expect(marker).toBeGreaterThan(0);
+  body[marker] = 0xff;
+  fetchState.set(asFetchMock(async () => new Response(body)));
+  expect(
+    await coeEchrAdapter.getTotalCount(AbortSignal.timeout(1000)),
+  ).toMatchObject({
+    type: "probe-failed",
+    errorTag: "unreadable-payload",
+  });
+});
+
 test("a daily HUDOC window includes afternoon decisions and excludes the next midnight", async () => {
   const day = Temporal.PlainDate.from("2018-04-05");
   fetchState.set(

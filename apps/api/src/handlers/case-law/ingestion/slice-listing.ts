@@ -4,7 +4,7 @@
  * the census derives its distinct court-qualified observations from it.
  */
 
-import { Result } from "better-result";
+import { Err, Ok, Result } from "better-result";
 
 import type {
   CensusListingIdentity,
@@ -75,7 +75,9 @@ type ListReconciliationSliceOptions = {
   proof: SliceListingProof;
   /** Use the more recent payload once both passes have proved the same identities. */
   useVerifiedPayload?: boolean | undefined;
-  listSlicePage: SourceReconciliation["listSlicePage"];
+  listSlicePage: (
+    ...args: Parameters<SourceReconciliation["listSlicePage"]>
+  ) => Promise<SlicePage | Result<SlicePage, AdapterFetchError>>;
   slice: string;
   /** Pause before every page after the first. */
   pageDelayMs: number;
@@ -84,6 +86,8 @@ type ListReconciliationSliceOptions = {
   sleep: (ms: number) => Promise<void>;
   signal?: AbortSignal | undefined;
 };
+
+type SlicePage = Awaited<ReturnType<SourceReconciliation["listSlicePage"]>>;
 
 /** One pass over every page of a slice, keyed as the ingest keys it. */
 const listSlicePass = async ({
@@ -112,7 +116,7 @@ const listSlicePass = async ({
       signal?.throwIfAborted();
     }
     const timeoutSignal = AbortSignal.timeout(pageTimeoutMs);
-    const listed = await listSlicePage({
+    const response = await listSlicePage({
       slice,
       page,
       signal:
@@ -120,6 +124,10 @@ const listSlicePass = async ({
           ? timeoutSignal
           : AbortSignal.any([signal, timeoutSignal]),
     });
+    if (response instanceof Err) {
+      return Result.err(response.error);
+    }
+    const listed = response instanceof Ok ? response.value : response;
     if (listed.publisherCount !== undefined) {
       if (
         !Number.isSafeInteger(listed.publisherCount) ||

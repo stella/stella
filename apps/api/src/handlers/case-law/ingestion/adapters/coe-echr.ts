@@ -18,10 +18,7 @@ import {
   type SyncPage,
   type UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import {
-  decodeSourceRawEnvelope,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-} from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
@@ -32,6 +29,7 @@ import {
   listHudocWindowPage,
   readHudoc,
   readHudocTotal,
+  readHudocWindowPage,
 } from "./coe-echr-listing";
 import {
   buildHudocDecision,
@@ -50,6 +48,7 @@ import {
   type HudocRow,
   isHudocPlaceholder,
   listHudocSourceFields,
+  readHudocEnvelope,
   readHudocRow,
   reparseHudocRaw,
   resolveHudocItemId,
@@ -57,6 +56,8 @@ import {
 
 const FIRST_MONTH = "1959-01";
 const CRAWL_PAGE_SIZE = 12;
+const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04];
+const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d];
 
 const SOURCE_SURFACES = [
   "query-row",
@@ -132,12 +133,17 @@ const readSlice = (slice: string) => {
   const parsed = v.safeParse(HUDOC_LANGUAGE, coordinates?.["language"]);
   const month = coordinates?.["month"];
   if (month === undefined || !parsed.success) {
-    throw hudocFailure("Invalid HUDOC reconciliation slice", slice);
+    return Result.err(
+      hudocFailure("Invalid HUDOC reconciliation slice", slice),
+    );
   }
-  return {
-    month: Temporal.PlainYearMonth.from(month),
-    language: parsed.output,
-  };
+  return Result.try({
+    try: () => ({
+      month: Temporal.PlainYearMonth.from(month),
+      language: parsed.output,
+    }),
+    catch: adapterCatch(ECHR_KEY, slice),
+  });
 };
 
 const WORD_MEDIA = "MS WORD";
@@ -173,71 +179,77 @@ const readDocument = async (
   row: HudocRow,
   signal?: AbortSignal,
   mode: "listing" | "detail-recheck" = "listing",
-) => {
-  if (mode === "listing" && isHudocPlaceholder(row)) {
-    return {
-      type: "decision",
-      decision: await buildHudocDecision(row, {
-        type: HUDOC_TEXT_STATE.PLACEHOLDER,
-      }),
-    } as const;
-  }
-  const itemId =
-    resolveHudocItemId(row) ??
-    panic("Validated HUDOC row must have a document identity");
-  const outcome = await readHudoc(hudocDocumentUrl(itemId), signal);
-  switch (outcome.type) {
-    case "present": {
-      const signature = new TextDecoder().decode(outcome.value.subarray(0, 5));
-      const text = signature.startsWith("PK\x03\x04")
-        ? ({ type: "docx", bytes: outcome.value } as const)
-        : {
-            type:
-              signature === "%PDF-"
-                ? HUDOC_TEXT_STATE.NON_DOCX
-                : HUDOC_TEXT_STATE.UNREADABLE,
-            response: outcome.value,
-          };
-      return {
-        type: "decision",
-        decision: await buildHudocDecision(row, text),
-      } as const;
-    }
-    case "absent":
-      return {
+) =>
+  await Result.gen(async function* () {
+    if (mode === "listing" && isHudocPlaceholder(row)) {
+      return Result.ok({
         type: "decision",
         decision: await buildHudocDecision(row, {
-          type: absentStateOf(row),
+          type: HUDOC_TEXT_STATE.PLACEHOLDER,
         }),
-      } as const;
-    case "unavailable": {
-      const listing = await buildHudocDecision(row, {
-        type: HUDOC_TEXT_STATE.UNREADABLE,
-      });
-      return {
-        type: "unread",
-        unread: {
-          listing: {
-            ...listing,
-            sourceDocumentId: itemId,
-            isListingOnly: true,
-          },
-          outcome,
-        } satisfies UnreadListedItem,
-      } as const;
+      } as const);
     }
-    default:
-      outcome satisfies never;
-      return panic("Unexpected HUDOC document response");
-  }
-};
+    const itemId =
+      resolveHudocItemId(row) ??
+      panic("Validated HUDOC row must have a document identity");
+    const outcome = yield* Result.await(
+      readHudoc(hudocDocumentUrl(itemId), signal),
+    );
+    switch (outcome.type) {
+      case "present": {
+        const { value: bytes } = outcome;
+        const text = ZIP_SIGNATURE.every((byte, index) => bytes[index] === byte)
+          ? ({ type: "docx", bytes: outcome.value } as const)
+          : {
+              type: PDF_SIGNATURE.every((byte, index) => bytes[index] === byte)
+                ? HUDOC_TEXT_STATE.NON_DOCX
+                : HUDOC_TEXT_STATE.UNREADABLE,
+              response: outcome.value,
+            };
+        return Result.ok({
+          type: "decision",
+          decision: await buildHudocDecision(row, text),
+        } as const);
+      }
+      case "absent":
+        return Result.ok({
+          type: "decision",
+          decision: await buildHudocDecision(row, {
+            type: absentStateOf(row),
+          }),
+        } as const);
+      case "unavailable": {
+        const listing = await buildHudocDecision(row, {
+          type: HUDOC_TEXT_STATE.UNREADABLE,
+        });
+        return Result.ok({
+          type: "unread",
+          unread: {
+            listing: {
+              ...listing,
+              sourceDocumentId: itemId,
+              isListingOnly: true,
+            },
+            outcome,
+          } satisfies UnreadListedItem,
+        } as const);
+      }
+      default:
+        outcome satisfies never;
+        return panic("Unexpected HUDOC document response");
+    }
+  });
 
 const readReconciledDocument = async (
   row: HudocRow,
   signal?: AbortSignal,
   mode?: "detail-recheck",
 ): Promise<ReconciliationBuildOutcome> => {
-  const read = await readDocument(row, signal, mode);
+  const result = await readDocument(row, signal, mode);
+  if (result.isErr()) {
+    return await Promise.reject(result.error);
+  }
+  const read = result.value;
   return read.type === "decision" &&
     (!read.decision.isListingOnly ||
       HUDOC_ACCEPTED_ABSENCE.some(
@@ -255,7 +267,7 @@ const recheckStoredHudocDocument = async (
   if (stored.contentType !== SOURCE_RAW_ENVELOPE_CONTENT_TYPE) {
     return { type: "unkeyable" };
   }
-  const parts = decodeSourceRawEnvelope(new TextDecoder().decode(stored.raw));
+  const parts = readHudocEnvelope(stored.raw);
   const listing = readHudocRow(parts?.[HUDOC_RAW_PART.LISTING] ?? "");
   if (listing.isErr() || !listing.value.success) {
     return { type: "unkeyable" };
@@ -279,96 +291,97 @@ const CRAWL_CURSOR = v.object({
   after: v.optional(v.string()),
 });
 
-const crawl = async (
-  cursor: string | null,
-  signal?: AbortSignal,
-): Promise<SyncPage> => {
-  const closed = lastClosedDay();
-  const position = v.parse(
-    CRAWL_CURSOR,
-    cursor === null
-      ? { date: closed.toString(), language: firstLanguage, page: 0 }
-      : JSON.parse(cursor),
-  );
-  const day = Temporal.PlainDate.from(position.date);
-  if (Temporal.PlainDate.compare(day, closed) > 0) {
-    return {
-      decisions: [],
-      nextCursor: cursor,
-      publisherRequest: PUBLISHER_REQUEST.NONE,
-    };
-  }
-  const window = { from: day, to: day, language: position.language };
-  const listed = await listHudocWindowPage({
-    window,
-    page: position.page,
-    pageSize: CRAWL_PAGE_SIZE,
-    signal,
-  });
-  const first = listed.rows.find(
-    ({ indexedId }) => indexedId !== undefined,
-  )?.indexedId;
-  const changed =
-    position.page > 0 &&
-    (position.count !== listed.count ||
-      listed.rows.length === 0 ||
-      (position.after !== undefined &&
-        first !== undefined &&
-        first <= position.after));
-  if (changed) {
-    return {
-      decisions: [],
-      nextCursor: JSON.stringify({
-        date: position.date,
-        language: position.language,
-        page: 0,
+const crawl = async (cursor: string | null, signal?: AbortSignal) =>
+  await Result.gen(async function* () {
+    const closed = lastClosedDay();
+    const position = v.parse(
+      CRAWL_CURSOR,
+      cursor === null
+        ? { date: closed.toString(), language: firstLanguage, page: 0 }
+        : JSON.parse(cursor),
+    );
+    const day = Temporal.PlainDate.from(position.date);
+    if (Temporal.PlainDate.compare(day, closed) > 0) {
+      return Result.ok({
+        decisions: [],
+        nextCursor: cursor,
+        publisherRequest: PUBLISHER_REQUEST.NONE,
+      } satisfies SyncPage);
+    }
+    const window = { from: day, to: day, language: position.language };
+    const listed = yield* Result.await(
+      readHudocWindowPage({
+        window,
+        page: position.page,
+        pageSize: CRAWL_PAGE_SIZE,
+        signal,
       }),
-      publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-    };
-  }
+    );
+    const first = listed.rows.find(
+      ({ indexedId }) => indexedId !== undefined,
+    )?.indexedId;
+    const changed =
+      position.page > 0 &&
+      (position.count !== listed.count ||
+        listed.rows.length === 0 ||
+        (position.after !== undefined &&
+          first !== undefined &&
+          first <= position.after));
+    if (changed) {
+      return Result.ok({
+        decisions: [],
+        nextCursor: JSON.stringify({
+          date: position.date,
+          language: position.language,
+          page: 0,
+        }),
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+      } satisfies SyncPage);
+    }
 
-  const decisions: SyncPage["decisions"] = [];
-  const unreadItems: UnreadListedItem[] = [];
-  for (const item of listed.rows) {
-    if (item.type === "quarantine") {
-      decisions.push(buildHudocQuarantine(item.payload));
-      continue;
-    }
-    const read = await readDocument(item.row, signal);
-    if (read.type === "decision") {
-      decisions.push(read.decision);
-    } else {
-      unreadItems.push(read.unread);
-    }
-  }
-  const more = position.page + 1 < listed.totalPages;
-  const nextLanguage =
-    position.language === firstLanguage ? lastLanguage : firstLanguage;
-  const next = more
-    ? {
-        date: position.date,
-        language: position.language,
-        page: position.page + 1,
-        count: listed.count,
-        after: listed.rows.findLast(({ indexedId }) => indexedId !== undefined)
-          ?.indexedId,
+    const decisions: SyncPage["decisions"] = [];
+    const unreadItems: UnreadListedItem[] = [];
+    for (const item of listed.rows) {
+      if (item.type === "quarantine") {
+        decisions.push(buildHudocQuarantine(item.payload));
+        continue;
       }
-    : {
-        date:
-          nextLanguage === firstLanguage
-            ? day.add({ days: 1 }).toString()
-            : position.date,
-        language: nextLanguage,
-        page: 0,
-      };
-  return {
-    decisions,
-    unreadItems,
-    nextCursor: JSON.stringify(next),
-    sourceUrl: listed.sourceUrl,
-    publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-  };
-};
+      const read = yield* Result.await(readDocument(item.row, signal));
+      if (read.type === "decision") {
+        decisions.push(read.decision);
+      } else {
+        unreadItems.push(read.unread);
+      }
+    }
+    const more = position.page + 1 < listed.totalPages;
+    const nextLanguage =
+      position.language === firstLanguage ? lastLanguage : firstLanguage;
+    const next = more
+      ? {
+          date: position.date,
+          language: position.language,
+          page: position.page + 1,
+          count: listed.count,
+          after: listed.rows.findLast(
+            ({ indexedId }) => indexedId !== undefined,
+          )?.indexedId,
+        }
+      : {
+          date:
+            nextLanguage === firstLanguage
+              ? day.add({ days: 1 }).toString()
+              : position.date,
+          language: nextLanguage,
+          page: 0,
+        };
+    return Result.ok({
+      decisions,
+      unreadItems,
+      nextCursor: JSON.stringify(next),
+      sourceUrl: listed.sourceUrl,
+      publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+    } satisfies SyncPage);
+  });
 
 export const coeEchrAdapter = defineSourceAdapter({
   key: ECHR_KEY,
@@ -385,15 +398,16 @@ export const coeEchrAdapter = defineSourceAdapter({
   },
   reparseStoredRaw: reparseHudocRaw,
   async getTotalCount(signal) {
-    const counted = await Result.tryPromise({
+    const request = await Result.tryPromise({
       try: async () => await readHudocTotal(signal),
       catch: adapterCatch(ECHR_KEY, null),
     });
+    const counted = request.andThen((result) => result);
     if (counted.isOk()) {
       return sourceTotalRead(counted.value);
     }
     if (counted.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL) {
-      throw counted.error;
+      return await Promise.reject(counted.error);
     }
     return sourceTotalProbeFailed(
       SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
@@ -412,7 +426,9 @@ export const coeEchrAdapter = defineSourceAdapter({
         lastLanguage,
       ),
     nextSlice(slice) {
-      const { month, language } = readSlice(slice);
+      const { month, language } = readSlice(slice).unwrap(
+        "HUDOC slice traversal receives coordinates produced by its slice walk",
+      );
       const next =
         language === firstLanguage
           ? sliceKey(month, lastLanguage)
@@ -422,7 +438,9 @@ export const coeEchrAdapter = defineSourceAdapter({
         : next;
     },
     previousSlice(slice) {
-      const { month, language } = readSlice(slice);
+      const { month, language } = readSlice(slice).unwrap(
+        "HUDOC slice traversal receives coordinates produced by its slice walk",
+      );
       const previous =
         language === lastLanguage
           ? sliceKey(month, firstLanguage)
@@ -455,12 +473,18 @@ export const coeEchrAdapter = defineSourceAdapter({
       return fields;
     },
     async listSlicePage({ slice, page, signal }) {
-      const { month, language } = readSlice(slice);
+      const coordinates = readSlice(slice);
+      if (coordinates.isErr()) {
+        return await Promise.reject(coordinates.error);
+      }
+      const { month, language } = coordinates.value;
       const from = month.toPlainDate({ day: 1 });
       const monthEnd = month.toPlainDate({ day: month.daysInMonth });
       const closed = lastClosedDay();
       if (Temporal.PlainDate.compare(from, closed) > 0) {
-        throw hudocFailure("HUDOC reconciliation slice has not begun", slice);
+        return await Promise.reject(
+          hudocFailure("HUDOC reconciliation slice has not begun", slice),
+        );
       }
       const to =
         Temporal.PlainDate.compare(monthEnd, closed) > 0 ? closed : monthEnd;
@@ -502,9 +526,10 @@ export const coeEchrAdapter = defineSourceAdapter({
     },
   },
   async fetchPage(cursor, _config, signal) {
-    return await Result.tryPromise({
+    const fetched = await Result.tryPromise({
       try: async () => await crawl(cursor, signal),
       catch: adapterCatch(ECHR_KEY, cursor),
     });
+    return fetched.andThen((result) => result);
   },
 });

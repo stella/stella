@@ -462,6 +462,17 @@ const countSlice = async ({
   sourceId,
 }: CountSliceOptions): Promise<Result<number, AdapterFetchError>> => {
   const { listSlicePage, publisherRefusalHoldMs } = adapter.reconciliation;
+  const fetchError = (cause: unknown) =>
+    AdapterFetchError.is(cause)
+      ? cause
+      : new AdapterFetchError({
+          message: StandalonePublisherProbeDeferred.is(cause)
+            ? cause.message
+            : `Listing census could not list slice ${target}`,
+          adapterKey: adapter.key,
+          cursor: target,
+          cause,
+        });
   const listing = await Result.tryPromise({
     try: async () =>
       await listReconciliationSlice({
@@ -473,29 +484,21 @@ const countSlice = async ({
           publisherRefusalHoldMs === undefined
             ? listSlicePage
             : async (page) =>
-                await runStandalonePublisherProbe({
-                  adapterKey: adapter.key,
-                  minimumHoldMs: publisherRefusalHoldMs,
-                  probe: async () => await listSlicePage(page),
-                  scopedDb: publisherProbeDb,
-                  sourceId,
-                }),
+                (
+                  await runStandalonePublisherProbe({
+                    adapterKey: adapter.key,
+                    minimumHoldMs: publisherRefusalHoldMs,
+                    probe: async () => await listSlicePage(page),
+                    scopedDb: publisherProbeDb,
+                    sourceId,
+                  })
+                ).mapError(fetchError),
         pageDelayMs: adapter.minRequestIntervalMs,
         pageTimeoutMs: adapter.pageTimeoutMs ?? ADAPTER_TIMEOUT.PAGE,
         slice: target,
         sleep,
       }),
-    catch: (cause) =>
-      AdapterFetchError.is(cause)
-        ? cause
-        : new AdapterFetchError({
-            message: StandalonePublisherProbeDeferred.is(cause)
-              ? cause.message
-              : `Listing census could not list slice ${target}`,
-            adapterKey: adapter.key,
-            cursor: target,
-            cause,
-          }),
+    catch: fetchError,
   });
   return listing.andThen((listed) => listed).map(({ keyed }) => keyed.size);
 };
@@ -612,6 +615,7 @@ export const runListingCensus = async (
       await sleep(adapter.minRequestIntervalMs);
     }
     const target = checkpoint.nextSlice;
+    // db-await-in-loop: each slice lists under the publisher hold check and settles its checkpoint before the next slice
     const counted = await countSlice({
       adapter,
       publisherProbeDb,

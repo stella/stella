@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Err, Ok, panic, Result } from "better-result";
 
 import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { printError } from "@stll/errors";
@@ -377,7 +377,14 @@ const pollOne = async (adapterKey: string): Promise<PollResult> => {
           scopedDb: ingestionDb,
         });
   const probe = await pending
-    .then((count) => ({ ok: true, count }) as const)
+    .then((response) =>
+      response instanceof Err
+        ? ({ ok: false, error: response.error } as const)
+        : ({
+            ok: true,
+            count: response instanceof Ok ? response.value : response,
+          } as const),
+    )
     .catch((error: unknown) => ({ ok: false, error }) as const);
   if (!probe.ok) {
     if (StandalonePublisherProbeDeferred.is(probe.error)) {

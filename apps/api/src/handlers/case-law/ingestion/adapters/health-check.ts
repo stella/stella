@@ -13,6 +13,7 @@
  * for use in tests or monitoring endpoints.
  */
 
+import { Result } from "better-result";
 import { inspect } from "node:util";
 
 import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
@@ -176,12 +177,18 @@ export const checkAdapterHealth = async (
     const result =
       minimumHoldMs === undefined
         ? await adapter.fetchPage(null, {}, AbortSignal.timeout(timeoutMs))
-        : await runStandalonePublisherProbe({
-            adapterKey: adapter.key,
-            minimumHoldMs,
-            probe: async () =>
-              await adapter.fetchPage(null, {}, AbortSignal.timeout(timeoutMs)),
-          });
+        : Result.flatten(
+            await runStandalonePublisherProbe({
+              adapterKey: adapter.key,
+              minimumHoldMs,
+              probe: async () =>
+                await adapter.fetchPage(
+                  null,
+                  {},
+                  AbortSignal.timeout(timeoutMs),
+                ),
+            }),
+          );
 
     const durationMs = Math.round(performance.now() - start);
 
@@ -265,6 +272,7 @@ export const checkAllAdapters = async (
       continue;
     }
 
+    // db-await-in-loop: probe one publisher at a time and release its source lease before probing the next
     const result = await checkAdapterHealth(
       entry.adapter,
       timeoutMs,

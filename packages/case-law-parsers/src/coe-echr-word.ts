@@ -1,4 +1,8 @@
+import { panic } from "better-result";
+import { Buffer } from "node:buffer";
 import { type Document, Element } from "slimdom";
+
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
@@ -32,7 +36,9 @@ export const readWordInlineText = (
   }
   const hex = wordAttr(node, "char") ?? "";
   return node.localName === "sym" && /^[a-f\d]{1,5}$/iu.test(hex)
-    ? String.fromCodePoint(Number.parseInt(hex, 16))
+    ? String.fromCodePoint(
+        Buffer.from(hex.padStart(6, "0"), "hex").readUIntBE(0, 3),
+      )
     : undefined;
 };
 
@@ -126,10 +132,8 @@ export const enabled = (properties: Element | undefined, name: string) => {
   return node !== undefined && val !== "0" && val !== "false" && val !== "off";
 };
 
-export const integer = (raw: string | undefined) => {
-  const value = Number(raw);
-  return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-};
+export const integer = (raw: string | undefined) =>
+  parseIntegerToken(raw, { sign: "unsigned" }).unwrapOr(undefined);
 
 const ROMAN = [
   [1000, "M"],
@@ -302,7 +306,8 @@ export const createWordNumbering = (document: Document | undefined) => {
       return undefined;
     }
     return level.pattern.replace(/%([1-9])/gu, (_, index: string) => {
-      const requested = Number(index) - 1;
+      const requested =
+        (integer(index) ?? panic("Invalid Word numbering reference")) - 1;
       const definition = levels.get(requested);
       const value = values.get(requested) ?? definition?.start ?? 1;
       return formatWordNumber(value, definition?.format) ?? String(value);

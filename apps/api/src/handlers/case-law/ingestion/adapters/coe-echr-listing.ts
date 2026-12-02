@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
@@ -12,6 +12,7 @@ import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outb
 import { ZipArchive } from "@stll/docx-core/zip";
 import { load } from "@stll/html";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
+import { decodeBytes } from "@stll/mojibake/charsets";
 import type { Temporal } from "@stll/time";
 
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
@@ -35,9 +36,10 @@ import {
 export const ECHR_KEY = ADAPTER_KEYS.COE_ECHR;
 const HUDOC_QUERY_PATH = "/app/query/results";
 const HUDOC_SCOPE = `contentsitename:ECHR AND (((doctype=HEJUD OR doctype=HFJUD) AND documentcollectionid="JUDGMENTS") OR ((doctype=HEDEC OR doctype=HFDEC) AND documentcollectionid="DECISIONS" AND (NOT doctypebranch=${HUDOC_COMMISSION_BRANCH}) AND kpdate>="${FIRST_COURT_ADMISSIBILITY_DAY}T00:00:00.0Z"))`;
-export const HUDOC_RESULT_CAP = 10_000;
+const HUDOC_RESULT_CAP = 10_000;
 export const HUDOC_LIST_PAGE_SIZE = 200;
-export const HUDOC_TIMEOUT_MS = 30_000;
+const HUDOC_TIMEOUT_MS = 30_000;
+const CHALLENGE_PREFIX_BYTES = 64 * 1024;
 
 export const hudocFailure = (message: string, cursor: string | null = null) =>
   new AdapterFetchError({ message, adapterKey: ECHR_KEY, cursor });
@@ -89,7 +91,7 @@ export const readHudoc = async (url: URL, signal?: AbortSignal) => {
     },
   });
   if (target === null) {
-    throw hudocFailure("HUDOC URL is outside the publisher origin");
+    return panic("HUDOC URL is outside the publisher origin");
   }
   const isDocument = url.pathname === HUDOC_DOCUMENT_PATH;
   const outcome = await readPublisher(target, {
@@ -106,29 +108,36 @@ export const readHudoc = async (url: URL, signal?: AbortSignal) => {
   });
   const bytes = await readBodyBytes(outcome, signal);
   if (bytes.type === "refused") {
-    throw unreadPublisherError({
-      message: "HUDOC refused the publisher request",
-      adapterKey: ECHR_KEY,
-      cursor: null,
-      outcome: bytes,
-    });
+    return Result.err(
+      unreadPublisherError({
+        message: "HUDOC refused the publisher request",
+        adapterKey: ECHR_KEY,
+        cursor: null,
+        outcome: bytes,
+      }),
+    );
   }
   if (outcome.type === "present" && bytes.type === "present") {
     if (isDocument && outcome.value.status === 200) {
       const directory = ZipArchive.readDirectory(bytes.value);
       // A structurally recognized ZIP may still be unreadable by the DOCX parser.
       if (directory.isErr() && directory.error.reason === "malformed") {
-        throw interstitial(outcome.value);
+        return Result.err(interstitial(outcome.value));
       }
-    } else if (
-      isChallengeHtml(
-        new TextDecoder().decode(bytes.value.subarray(0, 64 * 1024)),
-      )
-    ) {
-      throw interstitial(outcome.value);
+    } else {
+      // The prefix can end in the middle of a UTF-8 character.
+      const prefix = Result.try(() =>
+        new TextDecoder("utf-8", { fatal: true }).decode(
+          bytes.value.subarray(0, CHALLENGE_PREFIX_BYTES),
+          { stream: bytes.value.length > CHALLENGE_PREFIX_BYTES },
+        ),
+      );
+      if (prefix.isOk() && isChallengeHtml(prefix.value)) {
+        return Result.err(interstitial(outcome.value));
+      }
     }
   }
-  return bytes;
+  return Result.ok(bytes);
 };
 
 type HudocWindow = {
@@ -179,7 +188,7 @@ type HudocListedRow =
 const classifyHudocListing = (
   results: readonly unknown[],
   window: HudocWindow | undefined,
-): HudocListedRow[] => {
+): Result<HudocListedRow[], AdapterFetchError> => {
   const rows: HudocListedRow[] = [];
   const from = window?.from.toString();
   const to = window?.to.toString();
@@ -198,7 +207,9 @@ const classifyHudocListing = (
             day < from ||
             day > to))
       ) {
-        throw hudocFailure("HUDOC listing contains a row outside its query");
+        return Result.err(
+          hudocFailure("HUDOC listing contains a row outside its query"),
+        );
       }
       const sourceDocumentId = resolveHudocItemId(row);
       if (sourceDocumentId !== undefined) {
@@ -207,8 +218,10 @@ const classifyHudocListing = (
         // alternate locator can identify a row without deciding its position.
         if (indexedId !== undefined) {
           if (previous !== undefined && previous >= indexedId) {
-            throw hudocFailure(
-              "HUDOC listing did not return increasing document identities",
+            return Result.err(
+              hudocFailure(
+                "HUDOC listing did not return increasing document identities",
+              ),
             );
           }
           previous = indexedId;
@@ -230,32 +243,52 @@ const classifyHudocListing = (
       });
     }
   }
-  return rows;
+  return Result.ok(rows);
+};
+
+type HudocListing = {
+  rows: HudocListedRow[];
+  count: number;
+  sourceUrl: string;
 };
 
 const listHudoc = async (
   coordinates: ListingCoordinates,
   signal?: AbortSignal,
-) => {
+): Promise<Result<HudocListing, AdapterFetchError>> => {
   const url = queryUrl(coordinates);
-  const outcome = await readHudoc(url, signal);
+  const response = await readHudoc(url, signal);
+  if (response.isErr()) {
+    return Result.err(response.error);
+  }
+  const outcome = response.value;
   if (outcome.type !== "present") {
-    throw unreadPublisherError({
-      outcome,
-      adapterKey: ECHR_KEY,
-      cursor: null,
-      message: "HUDOC listing did not answer",
-    });
+    return Result.err(
+      unreadPublisherError({
+        outcome,
+        adapterKey: ECHR_KEY,
+        cursor: null,
+        message: "HUDOC listing did not answer",
+      }),
+    );
+  }
+  const contents = decodeBytes(outcome.value, "utf-8");
+  if (contents === null) {
+    return Result.err(
+      hudocFailure("HUDOC listing response is not valid UTF-8"),
+    );
   }
   const json = Result.try((): unknown =>
-    JSON.parse(new TextDecoder().decode(outcome.value)),
+    JSON.parse(contents.replace(/^\uFEFF/u, "")),
   );
   if (json.isErr()) {
-    throw hudocFailure("HUDOC listing response is not JSON");
+    return Result.err(hudocFailure("HUDOC listing response is not JSON"));
   }
   const parsed = v.safeParse(HUDOC_LISTING, json.value);
   if (!parsed.success) {
-    throw hudocFailure("HUDOC listing response has an invalid shape");
+    return Result.err(
+      hudocFailure("HUDOC listing response has an invalid shape"),
+    );
   }
   const { resultcount, results } = parsed.output;
   const expected = Math.min(
@@ -263,19 +296,19 @@ const listHudoc = async (
     Math.max(0, resultcount - coordinates.start),
   );
   if (results.length !== expected) {
-    throw hudocFailure(
-      "HUDOC listing does not match its query or reported count",
+    return Result.err(
+      hudocFailure("HUDOC listing does not match its query or reported count"),
     );
   }
-  return {
-    rows: classifyHudocListing(results, coordinates.window),
+  return classifyHudocListing(results, coordinates.window).map((rows) => ({
+    rows,
     count: resultcount,
     sourceUrl: url.toString(),
-  };
+  }));
 };
 
 export const readHudocTotal = async (signal: AbortSignal) =>
-  (await listHudoc({ start: 0, length: 1 }, signal)).count;
+  (await listHudoc({ start: 0, length: 1 }, signal)).map(({ count }) => count);
 
 type HudocPageOptions = {
   window: HudocWindow;
@@ -283,85 +316,100 @@ type HudocPageOptions = {
   pageSize: number;
   signal?: AbortSignal | undefined;
 };
-type HudocListingPage = Awaited<ReturnType<typeof listHudoc>> & {
-  totalPages: number;
-};
+type HudocPartition = { window: HudocWindow; count: number };
 
 const partition = async (
   window: HudocWindow,
   count: number,
   signal?: AbortSignal,
-): Promise<{ window: HudocWindow; count: number }[]> => {
-  if (count <= HUDOC_RESULT_CAP) {
-    return [{ window, count }];
-  }
-  const days = window.from.until(window.to).days;
-  if (days === 0) {
-    throw new HudocDailyResultCapError(window, count);
-  }
-  const midpoint = window.from.add({ days: Math.floor(days / 2) });
-  const left = { ...window, to: midpoint };
-  const right = { ...window, from: midpoint.add({ days: 1 }) };
-  const leftCount = (
-    await listHudoc({ window: left, start: 0, length: 1 }, signal)
-  ).count;
-  const rightCount = (
-    await listHudoc({ window: right, start: 0, length: 1 }, signal)
-  ).count;
-  if (leftCount + rightCount !== count) {
-    throw hudocFailure(
-      "HUDOC date partition does not reconcile to the parent count",
+): Promise<Result<HudocPartition[], AdapterFetchError>> =>
+  Result.gen(async function* () {
+    if (count <= HUDOC_RESULT_CAP) {
+      return Result.ok([{ window, count }]);
+    }
+    const days = window.from.until(window.to).days;
+    if (days === 0) {
+      return Result.err(new HudocDailyResultCapError(window, count));
+    }
+    const midpoint = window.from.add({ days: Math.floor(days / 2) });
+    const left = { ...window, to: midpoint };
+    const right = { ...window, from: midpoint.add({ days: 1 }) };
+    const { count: leftCount } = yield* Result.await(
+      listHudoc({ window: left, start: 0, length: 1 }, signal),
     );
-  }
-  return [
-    ...(await partition(left, leftCount, signal)),
-    ...(await partition(right, rightCount, signal)),
-  ];
-};
+    const { count: rightCount } = yield* Result.await(
+      listHudoc({ window: right, start: 0, length: 1 }, signal),
+    );
+    if (leftCount + rightCount !== count) {
+      return Result.err(
+        hudocFailure(
+          "HUDOC date partition does not reconcile to the parent count",
+        ),
+      );
+    }
+    const leftPartitions = yield* Result.await(
+      partition(left, leftCount, signal),
+    );
+    const rightPartitions = yield* Result.await(
+      partition(right, rightCount, signal),
+    );
+    return Result.ok([...leftPartitions, ...rightPartitions]);
+  });
 
 /** Split only over-cap windows. Each side occupies an integral number of logical pages. */
-export const listHudocWindowPage = async ({
+export const readHudocWindowPage = async ({
   window,
   page,
   pageSize,
   signal,
-}: HudocPageOptions): Promise<HudocListingPage> => {
-  const offset = page * pageSize;
-  const rootCoordinates =
-    offset < HUDOC_RESULT_CAP
-      ? { start: offset, length: Math.min(pageSize, HUDOC_RESULT_CAP - offset) }
-      : { start: 0, length: 1 };
-  const root = await listHudoc({ window, ...rootCoordinates }, signal);
-  if (root.count <= HUDOC_RESULT_CAP) {
-    return {
-      ...root,
-      rows: offset < HUDOC_RESULT_CAP ? root.rows : [],
-      totalPages: Math.ceil(root.count / pageSize),
-    };
-  }
-  const leaves = await partition(window, root.count, signal);
-  const totalPages = leaves.reduce(
-    (sum, leaf) => sum + Math.ceil(leaf.count / pageSize),
-    0,
-  );
-  let index = page;
-  for (const leaf of leaves) {
-    const pages = Math.ceil(leaf.count / pageSize);
-    if (index < pages) {
-      const start = index * pageSize;
-      const length = Math.min(pageSize, HUDOC_RESULT_CAP - start);
-      const selected = await listHudoc(
-        { window: leaf.window, start, length },
-        signal,
-      );
-      if (selected.count !== leaf.count) {
-        throw hudocFailure(
-          "HUDOC result count changed while paging a partition",
-        );
-      }
-      return { ...selected, count: root.count, totalPages };
+}: HudocPageOptions) =>
+  await Result.gen(async function* () {
+    const offset = page * pageSize;
+    const rootCoordinates =
+      offset < HUDOC_RESULT_CAP
+        ? {
+            start: offset,
+            length: Math.min(pageSize, HUDOC_RESULT_CAP - offset),
+          }
+        : { start: 0, length: 1 };
+    const root = yield* Result.await(
+      listHudoc({ window, ...rootCoordinates }, signal),
+    );
+    if (root.count <= HUDOC_RESULT_CAP) {
+      return Result.ok({
+        ...root,
+        rows: offset < HUDOC_RESULT_CAP ? root.rows : [],
+        totalPages: Math.ceil(root.count / pageSize),
+      });
     }
-    index -= pages;
-  }
-  return { ...root, rows: [], totalPages };
+    const leaves = yield* Result.await(partition(window, root.count, signal));
+    const totalPages = leaves.reduce(
+      (sum, leaf) => sum + Math.ceil(leaf.count / pageSize),
+      0,
+    );
+    let index = page;
+    for (const leaf of leaves) {
+      const pages = Math.ceil(leaf.count / pageSize);
+      if (index < pages) {
+        const start = index * pageSize;
+        const length = Math.min(pageSize, HUDOC_RESULT_CAP - start);
+        const selected = yield* Result.await(
+          listHudoc({ window: leaf.window, start, length }, signal),
+        );
+        if (selected.count !== leaf.count) {
+          return Result.err(
+            hudocFailure("HUDOC result count changed while paging a partition"),
+          );
+        }
+        return Result.ok({ ...selected, count: root.count, totalPages });
+      }
+      index -= pages;
+    }
+    return Result.ok({ ...root, rows: [], totalPages });
+  });
+
+/** The reconciliation protocol rejects with the typed publisher error on failure. */
+export const listHudocWindowPage = async (options: HudocPageOptions) => {
+  const listed = await readHudocWindowPage(options);
+  return listed.isOk() ? listed.value : await Promise.reject(listed.error);
 };

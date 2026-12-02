@@ -33,6 +33,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { logger } from "@/api/lib/observability/logger";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import { fingerprintReconciliationPayload } from "./reconciliation-payload";
 
@@ -482,22 +483,32 @@ export const deferParkedSliceRetries = async (
     if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
       return;
     }
-    // audit: skip — ingestion bookkeeping for public source data
-    await tx
-      .update(caseLawReconciliationItems)
-      .set({ nextAttemptAt: retryAt })
-      .where(
-        and(
-          eq(caseLawReconciliationItems.sourceId, sourceId),
-          eq(caseLawReconciliationItems.slice, slice),
-          eq(
-            caseLawReconciliationItems.status,
-            RECONCILIATION_ITEM_STATUS.PARKED,
+    const deferred = tx.$with("deferred").as(
+      tx
+        .update(caseLawReconciliationItems)
+        .set({ nextAttemptAt: retryAt })
+        .where(
+          and(
+            eq(caseLawReconciliationItems.sourceId, sourceId),
+            eq(caseLawReconciliationItems.slice, slice),
+            eq(
+              caseLawReconciliationItems.status,
+              RECONCILIATION_ITEM_STATUS.PARKED,
+            ),
+            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- retry deadlines are stored from millisecond-precision Dates
+            lt(caseLawReconciliationItems.nextAttemptAt, retryAt),
           ),
-          // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- retry deadlines are stored from millisecond-precision Dates
-          lt(caseLawReconciliationItems.nextAttemptAt, retryAt),
-        ),
-      );
+        )
+        .returning({ id: caseLawReconciliationItems.id }),
+    );
+    const rows = await tx
+      .with(deferred)
+      .select({ deferredItems: count() })
+      .from(deferred);
+    await recordSystemAudit(tx, "system:case-law-parked-retry-deferral", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: rows.at(0) ?? panic("Parked retry audit count is missing"),
+    });
   });
 };
 

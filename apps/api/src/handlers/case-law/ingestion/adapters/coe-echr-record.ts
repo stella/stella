@@ -29,6 +29,7 @@ import {
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { parseEchrDecisionDocx } from "@stll/case-law-parsers/coe-echr";
+import { decodeBytes } from "@stll/mojibake/charsets";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { fingerprintReconciliationPayload } from "@/api/lib/legal-search/reconciliation-payload";
@@ -42,7 +43,7 @@ export const HUDOC_RAW_PART = {
 export const HUDOC_DOCUMENT_PATH = "/app/conversion/docx";
 export const HUDOC_DOCX_MEDIA_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-export const ECHR_COURT = "European Court of Human Rights";
+const ECHR_COURT = "European Court of Human Rights";
 export const ECHR_LANGUAGE = { ENG: "en", FRE: "fr" } as const;
 export const HUDOC_LANGUAGE = v.picklist(["ENG", "FRE"]);
 export type HudocLanguage = v.InferOutput<typeof HUDOC_LANGUAGE>;
@@ -477,10 +478,10 @@ export const listHudocSourceFields = (
 };
 
 const tokens = (value: string | null | undefined) =>
-  value
-    ?.split(";")
+  (value ?? "")
+    .split(";")
     .map((token) => token.trim())
-    .filter(Boolean) ?? [];
+    .filter(Boolean);
 
 export const isHudocPlaceholder = ({ columns }: HudocRow): boolean =>
   columns.isplaceholder?.trim().toLowerCase() === "true";
@@ -654,6 +655,13 @@ export const buildHudocDecision = async (row: HudocRow, text: HudocText) => {
   });
 };
 
+export const readHudocEnvelope = (raw: Uint8Array) => {
+  const contents = decodeBytes(raw, "utf-8");
+  return contents === null
+    ? null
+    : decodeSourceRawEnvelope(contents.replace(/^\uFEFF/u, ""));
+};
+
 export const reparseHudocRaw = async (
   stored: StoredRawReparseInput,
 ): Promise<StoredRawReparseValue> => {
@@ -665,7 +673,7 @@ export const reparseHudocRaw = async (
       detail: "Expected a HUDOC raw envelope",
     };
   }
-  const parts = decodeSourceRawEnvelope(new TextDecoder().decode(raw));
+  const parts = readHudocEnvelope(raw);
   if (parts?.[HUDOC_RAW_PART.TEXT_ROUTE] === HUDOC_TEXT_STATE.QUARANTINE) {
     return {
       type: "rejected",

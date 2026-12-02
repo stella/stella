@@ -27,7 +27,7 @@ export const runStandalonePublisherProbe = async <T>({
   probe,
   scopedDb,
   sourceId,
-}: StandalonePublisherProbeOptions<T>): Promise<T> => {
+}: StandalonePublisherProbeOptions<T>): Promise<Result<T, unknown>> => {
   const [
     { caseLawSources },
     { withCaseLawSourceIngestionLease },
@@ -54,65 +54,75 @@ export const runStandalonePublisherProbe = async <T>({
       )
     )?.id;
   if (id === undefined) {
-    throw new StandalonePublisherProbeDeferred({
-      message: `${adapterKey}: publisher probe deferred because no source is configured`,
-    });
+    return Result.err(
+      new StandalonePublisherProbeDeferred({
+        message: `${adapterKey}: publisher probe deferred because no source is configured`,
+      }),
+    );
   }
   const outcome = await withCaseLawSourceIngestionLease(
     { scopedDb: db, sourceId: id },
     async (lease) => {
       if (lease.source.adapterKey !== adapterKey) {
-        throw new StandalonePublisherProbeDeferred({
-          message: `${adapterKey}: publisher probe deferred because the source key changed`,
-        });
+        return Result.err(
+          new StandalonePublisherProbeDeferred({
+            message: `${adapterKey}: publisher probe deferred because the source key changed`,
+          }),
+        );
       }
       if (!lease.source.enabled) {
-        throw new StandalonePublisherProbeDeferred({
-          message: `${adapterKey}: publisher probe deferred because the source is disabled`,
-        });
+        return Result.err(
+          new StandalonePublisherProbeDeferred({
+            message: `${adapterKey}: publisher probe deferred because the source is disabled`,
+          }),
+        );
       }
       const heldUntil = publisherRefusalHoldUntil(
         lease.source.config,
         Temporal.Now.instant().epochMilliseconds,
       );
       if (heldUntil !== undefined) {
-        throw new StandalonePublisherProbeDeferred({
-          message: `${adapterKey}: publisher hold until ${new Date(heldUntil).toISOString()}`,
+        return Result.err(
+          new StandalonePublisherProbeDeferred({
+            message: `${adapterKey}: publisher hold until ${new Date(heldUntil).toISOString()}`,
+          }),
+        );
+      }
+      await lease.beforeDatabaseMark();
+      const answer = await Result.tryPromise({
+        try: probe,
+        catch: (error) => error,
+      });
+      let error: unknown;
+      if (answer.isErr()) {
+        error = answer.error;
+      } else if (answer.value instanceof Err) {
+        error = answer.value.error;
+      }
+      if (
+        ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+      ) {
+        await extendPublisherRefusalHold({
+          error,
+          lease,
+          minimumHoldMs,
+          nowMs: Temporal.Now.instant().epochMilliseconds,
+          scopedDb: db,
         });
       }
-      return await lease.beforeRemoteEffect(async () => {
-        const answer = await Result.tryPromise({
-          try: probe,
-          catch: (error) => error,
-        });
-        let error: unknown;
-        if (answer.isErr()) {
-          error = answer.error;
-        } else if (answer.value instanceof Err) {
-          error = answer.value.error;
-        }
-        if (
-          ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-        ) {
-          await extendPublisherRefusalHold({
-            error,
-            lease,
-            minimumHoldMs,
-            nowMs: Temporal.Now.instant().epochMilliseconds,
-            scopedDb: db,
-          });
-        }
-        if (answer.isErr()) {
-          throw answer.error;
-        }
-        return { value: answer.value };
-      });
+      // Only a completed remote effect renews the lease on return.
+      if (answer.isOk()) {
+        await lease.beforeDatabaseMark();
+      }
+      return answer;
     },
   );
   if (outcome === null) {
-    throw new StandalonePublisherProbeDeferred({
-      message: `${adapterKey}: publisher probe deferred because the source lease is busy`,
-    });
+    return Result.err(
+      new StandalonePublisherProbeDeferred({
+        message: `${adapterKey}: publisher probe deferred because the source lease is busy`,
+      }),
+    );
   }
-  return outcome.value;
+  return outcome;
 };

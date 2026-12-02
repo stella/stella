@@ -337,12 +337,15 @@ export const courtWeightMapFromSeed = (): CourtWeightMap => {
   return map;
 };
 
-/**
- * One declared jurisdiction's seeded entries, highest tier first.
- */
+/** One declared jurisdiction's seeded entries, highest tier first. */
 export const seededCourtWeightEntries = (
   country: CaseLawJurisdiction,
-): readonly CourtWeightEntry[] => courtWeightMapFromSeed().get(country) ?? [];
+): readonly CourtWeightEntry[] => {
+  const patterns = seededPatterns(COURT_WEIGHT_SEED_BY_JURISDICTION[country]);
+  return patterns
+    .map((pattern) => compile({ country, ...pattern }))
+    .toSorted(compareCourtWeightPrecedence);
+};
 
 /** Every seeded entry across jurisdictions, in precedence order. */
 export const courtWeightEntriesFromSeed = (): CourtWeightEntry[] =>
