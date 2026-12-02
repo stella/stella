@@ -298,9 +298,11 @@ fn window_privacy(
   {
     return CapturedWindowPrivacy::Private;
   }
-  if raw_title.is_some_and(|title| {
-    activity_scoped_exclusions::matches(rules, app_identifier, title)
-  }) {
+  if activity_scoped_exclusions::hides_details(
+    rules,
+    app_identifier,
+    raw_title.filter(|title| !title.trim().is_empty()),
+  ) {
     return CapturedWindowPrivacy::ScopedExclusion;
   }
   CapturedWindowPrivacy::Ordinary
@@ -445,7 +447,30 @@ pub fn capture(
   let process_id = i64::from(foreground.process_id);
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
   let process_id = 0;
-  read_window(owner, process_id, true, app_identifier, rules)
+  hide_unreadable_details(
+    read_window(owner, process_id, true, app_identifier, rules),
+    app_identifier,
+    rules,
+  )
+}
+
+fn hide_unreadable_details(
+  details: Option<WindowDetails>,
+  app_identifier: &str,
+  rules: &[ScopedExclusion],
+) -> Option<WindowDetails> {
+  if details.as_ref().is_none_or(|details| {
+    details.privacy == CapturedWindowPrivacy::Ordinary && details.window_title.is_none()
+  }) && activity_scoped_exclusions::hides_details(rules, app_identifier, None)
+  {
+    // An answered, app-only sample prevents the recorder from carrying
+    // earlier details for the same window into this one.
+    return Some(WindowDetails {
+      privacy: CapturedWindowPrivacy::ScopedExclusion,
+      ..WindowDetails::default()
+    });
+  }
+  details
 }
 
 pub fn access_status(enabled: bool) -> ActivityDetailsAccess {
@@ -572,10 +597,10 @@ mod tests {
           Some("/Spisy/Plna_moc_rc_[redacted].docx")
         );
       }
-      assert!(!activity_scoped_exclusions::matches(
+      assert!(!activity_scoped_exclusions::hides_details(
         std::slice::from_ref(&rule),
         app,
-        ordinary.window_title.as_deref().unwrap()
+        ordinary.window_title.as_deref()
       ));
       let privacy = window_privacy(owner, Some(raw_title), None, app, &[rule]);
       assert_eq!(privacy, CapturedWindowPrivacy::ScopedExclusion);
@@ -594,6 +619,25 @@ mod tests {
         },
       );
     }
+  }
+
+  #[test]
+  fn scoped_exclusions_make_an_unreadable_title_an_app_only_sample() {
+    let app =
+      crate::foreground_app::AppExclusion::new("com.apple.safari", "Safari").unwrap();
+    let rules = [ScopedExclusion::new(&app, "Osobní").unwrap()];
+    let owner = WindowOwner::Browser;
+    let privacy = window_privacy(owner, None, None, &app.identifier, &rules);
+    assert_eq!(privacy, CapturedWindowPrivacy::ScopedExclusion);
+    assert!(!allows_metadata(owner, privacy, None));
+
+    let protected = hide_unreadable_details(None, &app.identifier, &rules)
+      .expect("an unreadable title is answered with an app-only sample");
+    assert_eq!(protected.privacy, CapturedWindowPrivacy::ScopedExclusion);
+    assert!(protected.window_title.is_none());
+    assert!(protected.document.is_none());
+    assert!(protected.browser_host.is_none());
+    assert!(hide_unreadable_details(None, "com.google.chrome", &rules).is_none());
   }
 
   #[test]

@@ -64,7 +64,9 @@ const renderPane = async (native: {
   reviewRuleIds?: string[];
   apps?: { identifier: string; name: string }[];
   scoped?: {
+    rule: ActivityScopedExclusion;
     rules: ActivityScopedExclusion[];
+    writes: unknown[];
     preview: (args: unknown) => number;
   };
 }) => {
@@ -140,16 +142,11 @@ const renderPane = async (native: {
         return native.scoped?.preview(args);
       }
       if (command === "activity_set_scoped_exclusion" && native.scoped) {
-        const { app, keyword, enabled } = args as ActivityScopedExclusion & {
-          enabled: boolean;
-        };
-        native.scoped.rules = enabled
-          ? [{ app, keyword }]
-          : native.scoped.rules.filter(
-              (rule) =>
-                rule.app.identifier !== app.identifier ||
-                rule.keyword !== keyword,
-            );
+        native.scoped.writes.push(args);
+        native.scoped.rules =
+          args !== undefined && "enabled" in args && args["enabled"] === true
+            ? [native.scoped.rule]
+            : [];
         void emit(ACTIVITY_CHANGED_EVENT);
       }
       if (
@@ -373,13 +370,18 @@ test("a title rule previews a count before adding or removing it", async () => {
     identifier: "com.microsoft.outlook",
     name: "Microsoft Outlook",
   };
-  const previewed = Promise.withResolvers<unknown>();
+  const previewed = Promise.withResolvers<null>();
   const previews: unknown[] = [];
+  const savedRules: ActivityScopedExclusion[] = [];
+  const writes: unknown[] = [];
+  const rule = { app, keyword: "Osobní" };
   const scoped = {
-    rules: [] as ActivityScopedExclusion[],
+    rule,
+    rules: savedRules,
+    writes,
     preview: (args: unknown) => {
       previews.push(args);
-      previewed.resolve(args);
+      previewed.resolve(null);
       return 2;
     },
   };
@@ -401,7 +403,7 @@ test("a title rule previews a count before adding or removing it", async () => {
   await act(async () => {
     await previewed.promise;
   });
-  expect(previews).toEqual([{ app, date: SETTINGS.date, keyword: "Osobní" }]);
+  expect(previews).toEqual([{ ...rule, date: SETTINGS.date }]);
   expect(rules.getByRole("status").textContent).toBe(
     "Matching activity segments on March 10, 2026 (2)",
   );
@@ -411,7 +413,7 @@ test("a title rule previews a count before adding or removing it", async () => {
     fireEvent.submit(add.closest("form") ?? add);
   });
   expect(rules.queryByText("Osobní")).not.toBeNull();
-  expect(scoped.rules).toEqual([{ app, keyword: "Osobní" }]);
+  expect(scoped.rules).toEqual([rule]);
 
   await act(async () => {
     fireEvent.click(
@@ -420,4 +422,8 @@ test("a title rule previews a count before adding or removing it", async () => {
   });
   expect(rules.queryByText("Osobní")).toBeNull();
   expect(scoped.rules).toEqual([]);
+  expect(writes).toEqual([
+    { ...rule, enabled: true },
+    { ...rule, enabled: false },
+  ]);
 });

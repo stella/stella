@@ -3394,7 +3394,11 @@ impl ActivityManager {
         .iter()
         .filter(|segment| {
           segment.window_title.as_deref().is_some_and(|title| {
-            activity_scoped_exclusions::matches(rules, &segment.app_identifier, title)
+            activity_scoped_exclusions::hides_details(
+              rules,
+              &segment.app_identifier,
+              Some(title),
+            )
           })
         })
         .count(),

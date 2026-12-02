@@ -42,12 +42,13 @@ impl ScopedExclusion {
   }
 }
 
-/// One predicate for both platform reads and the preview. The app constraint
-/// is the selected app's identity; the title constraint is a literal substring.
-pub(crate) fn matches(
+/// One policy for both platform reads and the preview. A known title is
+/// compared as a literal substring. When an app has rules and its title is
+/// unavailable, no detail can be retained safely for that sample.
+pub(crate) fn hides_details(
   rules: &[ScopedExclusion],
   app_identifier: &str,
-  title: &str,
+  title: Option<&str>,
 ) -> bool {
   if rules.is_empty() {
     return false;
@@ -60,6 +61,9 @@ pub(crate) fn matches(
   if rules.peek().is_none() {
     return false;
   }
+  let Some(title) = title else {
+    return true;
+  };
   let title = comparable(title);
   rules.any(|rule| {
     let keyword = comparable(&rule.keyword);
@@ -92,11 +96,31 @@ mod tests {
       ScopedExclusion::new(&app, "Osobní").unwrap(),
       ScopedExclusion::new(&app, "#jednání").unwrap(),
     ];
-    assert!(matches(&rules, "Outlook.exe", "STRASSE – Pošta"));
-    assert!(matches(&rules, "outlook.exe", "OSOBNI\u{301} – Pošta"));
-    assert!(matches(&rules, "outlook.exe", "Poznámky k #JEDNÁNÍ"));
-    assert!(!matches(&rules, "outlook.exe", "Poznámky k jednání"));
-    assert!(!matches(&rules, "other-outlook.exe", "OSOBNÍ – Pošta"));
+    assert!(hides_details(
+      &rules,
+      "Outlook.exe",
+      Some("STRASSE – Pošta")
+    ));
+    assert!(hides_details(
+      &rules,
+      "outlook.exe",
+      Some("OSOBNI\u{301} – Pošta")
+    ));
+    assert!(hides_details(
+      &rules,
+      "outlook.exe",
+      Some("Poznámky k #JEDNÁNÍ")
+    ));
+    assert!(!hides_details(
+      &rules,
+      "outlook.exe",
+      Some("Poznámky k jednání")
+    ));
+    assert!(!hides_details(
+      &rules,
+      "other-outlook.exe",
+      Some("OSOBNÍ – Pošta")
+    ));
     assert!(ScopedExclusion::new(&app, "  \u{301}  ").is_err());
   }
 }
