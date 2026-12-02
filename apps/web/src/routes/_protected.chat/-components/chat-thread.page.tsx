@@ -287,12 +287,16 @@ export const ChatThreadPage = ({
   // The skill is known only after the read above, and the cache key never
   // depends on it, so this context addresses the same entry the page reads.
   // Read at send time, so a turn carries the target the menu shows then.
-  const composerModels = useChatComposerModels({
-    activeOrganizationId,
-    threadRef,
-    stored: data,
-    queryKey: threadQueryOptions.queryKey,
-  });
+  // The model menu is the owner's setting: a co-worker's composer has none.
+  const composerModels = composerModelsFor(
+    seat,
+    useChatComposerModels({
+      activeOrganizationId,
+      threadRef,
+      stored: data,
+      queryKey: threadQueryOptions.queryKey,
+    }),
+  );
   const { getRunTarget } = composerModels;
   const chatThreadContext = {
     allowMissingThread: true,
@@ -1044,7 +1048,7 @@ export const ChatThreadPage = ({
                       guideAnchorsEnabled
                       isGenerating={isGenerating}
                       mcpOrganizationId={activeOrganizationId}
-                      models={composerModelsFor(seat, composerModels.models)}
+                      models={composerModels.models}
                       reservedCommands={{
                         hasPersistedThread: messages.length > 0,
                       }}
@@ -1064,10 +1068,7 @@ export const ChatThreadPage = ({
                         <ChatComposerDock
                           data={composerDockDataFor(seat, data)}
                           guideAnchorsEnabled
-                          models={composerModelsFor(
-                            seat,
-                            composerModels.models,
-                          )}
+                          models={composerModels.models}
                           leadingContext={
                             <>
                               {activeSkill && (
@@ -1124,10 +1125,14 @@ export const ChatThreadPage = ({
 
 /**
  * The composer's model menu: the thread's model and where it runs are its
- * owner's settings, so a co-worker's composer has none.
+ * owner's settings, so a co-worker's composer has none. Sending still reads
+ * the thread's run target through the rest of the composer's models.
  */
-const composerModelsFor = <T,>(seat: ChatThreadSeat, models: T): T | null =>
-  seat.type === "owner" ? models : null;
+const composerModelsFor = <T extends { models: unknown }>(
+  seat: ChatThreadSeat,
+  composer: T,
+): T | (Omit<T, "models"> & { models: null }) =>
+  seat.type === "owner" ? composer : { ...composer, models: null };
 
 /**
  * What the composer's status row reads of the thread. Web research is a
