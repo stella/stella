@@ -45,7 +45,7 @@ const findSidewaysScrollers = async (page: Page): Promise<string[]> =>
         box.scrollWidth > box.clientWidth + tolerance &&
         box.querySelector(":scope > table") === null
       ) {
-        const classes = String(box.getAttribute("class") ?? "");
+        const classes = box.getAttribute("class") ?? "";
         scrollers.push(
           `<${box.tagName.toLowerCase()} class="${classes}"> is ${String(box.scrollWidth)}px wide in ${String(box.clientWidth)}px`,
         );
@@ -74,7 +74,7 @@ const nameScrollerOverhangs = async (page: Page) =>
         if (overflowX === "auto" || overflowX === "scroll") {
           const rect = box.getBoundingClientRect();
           overhangs.push({
-            box: String(box.getAttribute("class") ?? box.tagName),
+            box: box.getAttribute("class") ?? box.tagName,
             start: Math.max(0, Math.round(-rect.left)),
             end: Math.max(0, Math.round(rect.right - window.innerWidth)),
           });
