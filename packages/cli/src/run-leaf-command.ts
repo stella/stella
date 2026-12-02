@@ -1243,6 +1243,8 @@ type RenderCommandResultOptions = {
   writers: Writers;
   /** Input paths the leaf exposes as flags, so an issue can name the flag. */
   flagPaths?: ReadonlySet<string> | undefined;
+  /** The call asked for one record in full (`--detail full`): render it whole. */
+  fullRead?: boolean | undefined;
 };
 
 export const renderCommandResult = ({
@@ -1255,6 +1257,7 @@ export const renderCommandResult = ({
   textPath,
   writers,
   flagPaths,
+  fullRead,
 }: RenderCommandResultOptions): void => {
   if (result.isError) {
     renderToolError({ context, command, result, writers, flagPaths, format });
@@ -1270,6 +1273,7 @@ export const renderCommandResult = ({
     itemsKey,
     textPath,
     singleReadActive: false,
+    fullRead,
     columns: undefined,
     composite,
   });
@@ -1448,6 +1452,7 @@ export const runLeafCommand = async ({
       textPath: spec.textPath,
       writers,
       flagPaths: leafFlagPaths(spec),
+      fullRead: args["detail"] === "full",
     });
     timingEnd("output", started);
   };

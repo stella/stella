@@ -48,7 +48,6 @@ export type ToolAnnotation = {
   excluded?: true;
   scope?: ToolScope;
   itemsKey?: string;
-  singleReadWhen?: string;
   columns?: readonly string[];
   /** See the API-side annotation: where the windowed text lives in the payload. */
   windowedText?: { textPath: string };

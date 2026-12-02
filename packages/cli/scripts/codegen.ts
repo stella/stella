@@ -82,7 +82,6 @@ const cliAnnotationSchema = v.object({
   excluded: v.optional(v.literal(true)),
   scope: v.optional(v.picklist(MCP_CLI_TOOL_SCOPES)),
   itemsKey: v.optional(v.string()),
-  singleReadWhen: v.optional(v.string()),
   columns: v.optional(stringArraySchema),
   windowedText: v.optional(
     v.object({ textPath: v.pipe(v.string(), v.minLength(1)) }),
@@ -155,9 +154,6 @@ const projectToolAnnotation = (cli: ParsedCliAnnotation): ToolAnnotation => {
   }
   if (cli.itemsKey !== undefined) {
     annotation.itemsKey = cli.itemsKey;
-  }
-  if (cli.singleReadWhen !== undefined) {
-    annotation.singleReadWhen = cli.singleReadWhen;
   }
   if (cli.columns !== undefined) {
     annotation.columns = cli.columns;
