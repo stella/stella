@@ -132,6 +132,29 @@ test("the converter pulls from the authorized mirror or the same upstream pin be
   );
 });
 
+test.each([
+  [".github/workflows/ci.yml", "postgres-service-suites"],
+  [".github/workflows/nightly-test.yml", "postgres-suites"],
+])("isolated PostgreSQL fixtures use the prepared image in %s", (file, job) => {
+  const jobs = record(readWorkflow(file)["jobs"]);
+  const steps = record(jobs[job])["steps"];
+  if (!Array.isArray(steps)) {
+    throw new TypeError("Expected PostgreSQL suite steps");
+  }
+  const consumer = steps.map(record).find((step) => {
+    const env = step["env"];
+    return (
+      typeof env === "object" &&
+      env !== null &&
+      "STELLA_ISOLATED_POSTGRES_IMAGE" in env
+    );
+  });
+  expect(consumer).toHaveProperty(
+    "env.STELLA_ISOLATED_POSTGRES_IMAGE",
+    `\${{ steps.test-services.outputs.postgres_image }}`,
+  );
+});
+
 test("planner resolution guard rejects authentication without the fork boundary", () => {
   const source = readFileSync(
     path.join(root, ".github/workflows/ci.yml"),

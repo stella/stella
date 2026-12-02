@@ -2130,6 +2130,64 @@ esac
   expect(existsSync(path.join(root, "container-removed"))).toBe(true);
 });
 
+test("local smoke prepares tag and digest overrides before starting containers", async () => {
+  const pinned = mirrorImages.find(({ name }) => name === "redis")?.source;
+  if (pinned === undefined) {
+    throw new TypeError("Expected the Redis pin");
+  }
+  const root = fixture({
+    "bin/docker": `#!/bin/bash
+case "$1 $2" in
+  'image inspect') [[ "$3" == '--format' ]] && echo 'sha256:api' ;;
+  'pull --quiet') printf '%s\\n' "$3" >> "$PULL_EVENTS" ;;
+  'network create') exit 0 ;;
+  'create --pull=never')
+    [[ " $* " == *' postgres:16 '* ]] || exit 1
+    echo 'fixture stopped at startup' >&2
+    exit 42
+    ;;
+  *) exit 1 ;;
+esac
+`,
+  });
+  chmodSync(path.join(root, "bin/docker"), 0o755);
+  const env = {
+    ...process.env,
+    PATH: `${path.join(root, "bin")}:${path.dirname(process.execPath)}:${process.env["PATH"] ?? ""}`,
+    CI: "",
+    POSTGRES_IMAGE: "postgres:16",
+    REDIS_IMAGE: pinned,
+    PULL_EVENTS: path.join(root, "pulls"),
+  };
+  const child = Bun.spawn(
+    ["bash", path.join(import.meta.dir, "smoke-api-image.sh"), "api:smoke"],
+    { cwd: root, env, stderr: "pipe" },
+  );
+  const [exit, diagnostic] = await Promise.all([
+    child.exited,
+    new Response(child.stderr).text(),
+  ]);
+  expect(exit, diagnostic).toBe(42);
+  expect(diagnostic).toContain("fixture stopped at startup");
+  expect(
+    readFileSync(path.join(root, "pulls"), "utf-8")
+      .trim()
+      .split("\n")
+      .toSorted(),
+  ).toEqual([pinned, "postgres:16"]);
+  const ci = Bun.spawnSync(
+    [
+      process.execPath,
+      path.join(import.meta.dir, "ci-service-images.ts"),
+      "--pull-local-images",
+      "postgres:16",
+    ],
+    { cwd: root, env: { ...env, CI: "true" } },
+  );
+  expect(ci.exitCode).toBe(1);
+  expect(ci.stderr.toString()).toContain("only outside CI");
+});
+
 // timeout: the CLI test exercises the production retry backoff before reporting a missing digest.
 test.each(["healthy", "unhealthy", "missing-digest", "upstream-fallback"])(
   "provisions pre-pulled Compose services and publishes IDs only after readiness (%s)",
@@ -2236,7 +2294,7 @@ esac
       expect(exit, diagnostic).toBe(0);
       expect(events.at(-1)).toBe("start");
       expect(output).toBe(
-        `postgres=${"a".repeat(64)}\npostgres-clean=${"b".repeat(64)}\nredis=${"c".repeat(64)}\n`,
+        `postgres=${"a".repeat(64)}\npostgres_image=${postgres}\npostgres-clean=${"b".repeat(64)}\npostgres-clean_image=${postgres}\nredis=${"c".repeat(64)}\nredis_image=${redis}\n`,
       );
     }
   },

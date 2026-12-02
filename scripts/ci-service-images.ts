@@ -638,17 +638,31 @@ const sourceForMirror = (reference: string) =>
 const pullImage = async (
   reference: string,
   source = reference,
-  attemptTimeoutMs = REGISTRY_ATTEMPT_MS,
+  { attemptTimeoutMs = REGISTRY_ATTEMPT_MS, allowLocalTags = false } = {},
 ) => {
-  assert.ok(
-    isPinnedReference(reference) && isPinnedReference(source),
-    "Expected a digest-pinned image",
-  );
-  assert.equal(
-    reference.split("@").at(-1),
-    source.split("@").at(-1),
-    "Source and mirror digests must match",
-  );
+  const pinned = isPinnedReference(reference);
+  if (allowLocalTags && !pinned) {
+    assert.match(
+      reference,
+      /^[a-z0-9][a-zA-Z0-9._:/-]*$/u,
+      "Invalid local image reference",
+    );
+    assert.equal(
+      source,
+      reference,
+      "Local image tags do not have a mirror fallback",
+    );
+  } else {
+    assert.ok(
+      pinned && isPinnedReference(source),
+      "Expected a digest-pinned image",
+    );
+    assert.equal(
+      reference.split("@").at(-1),
+      source.split("@").at(-1),
+      "Source and mirror digests must match",
+    );
+  }
   let selected = reference;
   const result = await pullPinnedImage(
     async (timeout, attempt) => {
@@ -658,7 +672,7 @@ const pullImage = async (
         return { kind: "pulled" };
       }
       process.stderr.write(
-        `Pulling pinned image ${selected} (attempt ${attempt + 1})\n`,
+        `Pulling ${pinned ? "pinned " : ""}image ${selected} (attempt ${attempt + 1})\n`,
       );
       const pull = await dockerCommand(["pull", "--quiet", selected], timeout);
       if (pull.ok) {
@@ -676,7 +690,9 @@ const pullImage = async (
       return selected;
     case "digest-missing":
       process.stderr.write(
-        `::error title=digest-missing::Pinned image digest missing: ${selected}\n`,
+        pinned
+          ? `::error title=digest-missing::Pinned image digest missing: ${selected}\n`
+          : `::error title=image-tag-missing::Local override image tag missing: ${selected}\n`,
       );
       break;
     case "registry-authentication":
@@ -956,15 +972,20 @@ if (import.meta.main) {
         logLookup(unlistedReference, "not-in-inventory");
       },
     });
-  if (mode === "--pull-images") {
+  if (mode === "--pull-images" || mode === "--pull-local-images") {
+    const allowLocalTags = mode === "--pull-local-images";
+    assert.ok(
+      !allowLocalTags || process.env["CI"] !== "true",
+      "Tag-only image overrides are available only outside CI",
+    );
     const images = args.slice(1);
-    assert.ok(images.length > 0, "At least one pinned image is required");
+    assert.ok(images.length > 0, "At least one image is required");
     const pulls = new Map(
       await Promise.all(
         [...new Set(images)].map(
           async (image): Promise<[string, string | null]> => [
             image,
-            await pullImage(image, sourceForMirror(image)),
+            await pullImage(image, sourceForMirror(image), { allowLocalTags }),
           ],
         ),
       ),
@@ -986,11 +1007,9 @@ if (import.meta.main) {
   } else if (mode === "--pull-large-image") {
     const reference = args.at(1);
     assert.ok(reference, "A pinned image is required");
-    const pulled = await pullImage(
-      reference,
-      sourceForMirror(reference),
-      LARGE_IMAGE_PULL_ATTEMPT_MS,
-    );
+    const pulled = await pullImage(reference, sourceForMirror(reference), {
+      attemptTimeoutMs: LARGE_IMAGE_PULL_ATTEMPT_MS,
+    });
     if (pulled === null) {
       process.exit(1);
     }
@@ -1005,9 +1024,12 @@ if (import.meta.main) {
         const reference = await pullImage(
           await resolve(entry.source),
           entry.source,
-          mode === "--pull-large-inventory"
-            ? LARGE_IMAGE_PULL_ATTEMPT_MS
-            : undefined,
+          {
+            attemptTimeoutMs:
+              mode === "--pull-large-inventory"
+                ? LARGE_IMAGE_PULL_ATTEMPT_MS
+                : REGISTRY_ATTEMPT_MS,
+          },
         );
         return { name, reference };
       }),

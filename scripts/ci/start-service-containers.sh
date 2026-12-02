@@ -33,8 +33,10 @@ prepared=$(bun "$script_dir/../ci-service-images.ts" --pull-images "${images[@]}
   done
 } <<< "$prepared"
 docker compose -f "$compose_file" up --pull never --wait --wait-timeout 60 "${services[@]}"
-for service in "${services[@]}"; do
+for index in "${!services[@]}"; do
+  service=${services[index]}
+  variable=${variables[index]}
   id=$(docker compose -f "$compose_file" ps --quiet --no-trunc "$service")
   [[ "$id" =~ ^[a-f0-9]{64}$ ]]
-  printf '%s=%s\n' "$service" "$id" >> "$GITHUB_OUTPUT"
+  printf '%s=%s\n%s_image=%s\n' "$service" "$id" "$service" "${!variable}" >> "$GITHUB_OUTPUT"
 done
