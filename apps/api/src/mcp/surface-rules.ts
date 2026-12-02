@@ -689,6 +689,50 @@ export const misnamedCapabilityInputs = (
       .map(({ path }) => path),
   );
 
+const CAPABILITY_DATE_NAME =
+  /^(?:date|asOf)$|^date(?:From|To|Worked|OfBirth)$|[a-z]Date$/u;
+
+/**
+ * Capability inputs named like a date that admit something other than an
+ * ISO calendar date: the tools' date rule, read in the capabilities' casing.
+ */
+export const nonCalendarDateCapabilityInputs = (
+  inputs: readonly SchemaProperty[],
+): string[] =>
+  uniqueSorted(
+    inputs
+      .filter(
+        ({ name, schema }) =>
+          CAPABILITY_DATE_NAME.test(name) && !declaresCalendarDate(schema),
+      )
+      .map(({ path }) => path),
+  );
+
+const NON_PAGING_CAPABILITY_TOKENS: ReadonlySet<string> = new Set([
+  "approvalToken",
+  "continuationToken",
+]);
+
+const CAPABILITY_CURSOR_NAME = /^(?:cursor|[a-z]+(?:[A-Z][a-z]+)*Cursor)$/u;
+
+/**
+ * Capability paging inputs that are not `cursor` or `<stream>Cursor`: the
+ * tools' paging rule, read in the capabilities' casing.
+ */
+export const misnamedCapabilityPagingInputs = (
+  inputs: readonly SchemaProperty[],
+): string[] =>
+  uniqueSorted(
+    inputs
+      .filter(
+        ({ name }) =>
+          /cursor|token$/iu.test(name) &&
+          !NON_PAGING_CAPABILITY_TOKENS.has(name) &&
+          !CAPABILITY_CURSOR_NAME.test(name),
+      )
+      .map(({ path }) => path),
+  );
+
 // --- echoed inputs -------------------------------------------------------
 
 /** An output subtree that is another call's input, and where it goes. */

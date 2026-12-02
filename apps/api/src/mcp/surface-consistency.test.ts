@@ -53,9 +53,11 @@ import {
   inspectCapabilityInputs,
   inspectSurface,
   misnamedCapabilityInputs,
+  misnamedCapabilityPagingInputs,
   misnamedOutputIds,
   misnamedPagingInputs,
   misnamedPagingOutputs,
+  nonCalendarDateCapabilityInputs,
   nonCalendarDateInputs,
   nonIsoDateDescriptions,
   OPEN_OBJECT,
@@ -1062,6 +1064,28 @@ describe("MCP surface consistency", () => {
     ).toEqual(
       Object.keys(SURFACE_EXCEPTIONS.capabilityInputNameExceptions).toSorted(),
     );
+  });
+
+  test("a capability date input is an ISO calendar date", () => {
+    const listed =
+      SURFACE_EXCEPTIONS.capabilityDateInputsThatAreNotACalendarDate;
+    expect(
+      nonCalendarDateCapabilityInputs(capabilityInputs),
+      'A capability input named like a date admits something other than format "date"; in a union, every alternative but null has to enforce it. The caller the tools teach ISO YYYY-MM-DD reads these schemas too. capabilityDateInputsThatAreNotACalendarDate only shrinks.',
+    ).toEqual(Object.keys(listed).toSorted());
+    expect(
+      nonIsoDateDescriptions(capabilityInputs).filter(
+        (path) => !Object.hasOwn(listed, path),
+      ),
+      "A capability input describes a date format other than ISO. Take YYYY-MM-DD and convert it for the upstream in the route.",
+    ).toEqual([]);
+  });
+
+  test("a capability paging input is a cursor", () => {
+    expect(
+      misnamedCapabilityPagingInputs(capabilityInputs),
+      "A capability continues a list with something other than `cursor` or `<stream>Cursor`. One rule is stated at connect time, and describe_capability hands these schemas to the same caller.",
+    ).toEqual([]);
   });
 
   test("an echoed subtree is what the call it names takes", () => {

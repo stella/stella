@@ -96,6 +96,11 @@ const exceptionsSchema = v.strictObject({
    */
   capabilityInputNameExceptions: reasoned,
   /**
+   * Capability inputs named like a date that are not a plain ISO calendar
+   * date. Every other one declares `format: "date"`.
+   */
+  capabilityDateInputsThatAreNotACalendarDate: reasoned,
+  /**
    * The most a model is handed when a client connects to the default
    * audience: how many tools, and their estimated tokens. A ceiling is a
    * measurement, so it moves down with the surface and never up.

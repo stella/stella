@@ -12,9 +12,11 @@ import {
   inspectCapabilityInputs,
   inspectSchema,
   misnamedCapabilityInputs,
+  misnamedCapabilityPagingInputs,
   misnamedOutputIds,
   misnamedPagingInputs,
   misnamedPagingOutputs,
+  nonCalendarDateCapabilityInputs,
   nonCalendarDateInputs,
   nonIsoDateDescriptions,
   supersededInputs,
@@ -346,6 +348,52 @@ describe("capability inputs", () => {
       "things.list.body.filter.startDate",
       "things.list.body.sort.pageSize",
       "things.list.query.q",
+    ]);
+  });
+
+  test("a date or paging input is held to the tools' rules, in camelCase", () => {
+    const day = { type: "string", format: "date" };
+    const inputs = capabilityInputProperties([
+      {
+        id: "things.search",
+        inputSchema: {
+          query: closed({
+            dateFrom: text,
+            dateTo: day,
+            asOf: { anyOf: [day, { type: "null" }] },
+            dueDate: { anyOf: [day, text] },
+            dateOfBirth: { ...text, description: "DD.MM.YYYY" },
+            // Not named like a date.
+            updated: text,
+            candidate: text,
+            cursor: text,
+            eventsCursor: text,
+            resumeToken: text,
+            next_cursor: text,
+            Cursor: text,
+            approvalToken: text,
+          }),
+          body: {
+            ...closed({ window: { $ref: "#/$defs/Window" } }),
+            $defs: { Window: closed({ startDate: text, pageToken: text }) },
+          },
+        },
+      },
+    ]);
+    expect(nonCalendarDateCapabilityInputs(inputs)).toEqual([
+      "things.search.body.window.startDate",
+      "things.search.query.dateFrom",
+      "things.search.query.dateOfBirth",
+      "things.search.query.dueDate",
+    ]);
+    expect(nonIsoDateDescriptions(inputs)).toEqual([
+      "things.search.query.dateOfBirth",
+    ]);
+    expect(misnamedCapabilityPagingInputs(inputs)).toEqual([
+      "things.search.body.window.pageToken",
+      "things.search.query.Cursor",
+      "things.search.query.next_cursor",
+      "things.search.query.resumeToken",
     ]);
   });
 

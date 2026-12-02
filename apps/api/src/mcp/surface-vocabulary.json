@@ -29,6 +29,18 @@
       "time-entries.report.get.query.from": "the route's earlier name for dateFrom, renamed with the route",
       "time-entries.report.get.query.to": "the route's earlier name for dateTo, renamed with the route"
     },
+    "capabilityDateInputsThatAreNotACalendarDate": {
+      "conflict-checks.create.body.parties.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "contacts.business-registries.check.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "contacts.create.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "contacts.import.body.rows.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "contacts.update.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "legislation.boe.search.query.dateFrom": "the publisher's YYYYMMDD, until the route takes an ISO date and converts it",
+      "legislation.boe.search.query.dateTo": "the publisher's YYYYMMDD, until the route takes an ISO date and converts it",
+      "legislation.borme.summary.get.params.date": "the publisher's YYYYMMDD, until the route takes an ISO date and converts it",
+      "tasks.calendar.list.body.dateFrom": "a calendar window bound is an ISO date-time, until the route takes whole days",
+      "tasks.calendar.list.body.dateTo": "a calendar window bound is an ISO date-time, until the route takes whole days"
+    },
     "connectBudgetCeilings": {
       "modelVisibleTokens": 56555,
       "modelVisibleTools": 77
