@@ -1,13 +1,9 @@
 import { Result } from "better-result";
 import { eq } from "drizzle-orm";
-import { open } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
 
-import {
-  deferPublisherGate,
-  withPublisherRequestRateLimit,
-} from "@stll/case-law-adapters/publisher-policy";
+import { withPublisherRequestRateLimit } from "@stll/case-law-adapters/publisher-policy";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
@@ -41,11 +37,14 @@ import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import {
   createMaintenanceBudget,
   publisherStartHold,
-  type PublisherStop,
 } from "@/api/scripts/eu-ecj-maintenance/budget";
 import {
+  appendJournal,
+  createJournal,
   heldForTipSettlement,
   type Journal,
+  MaintenanceJournalError,
+  recoverJournal,
   withTipAttemptJournal,
 } from "@/api/scripts/eu-ecj-maintenance/journal";
 import {
@@ -61,10 +60,16 @@ import { readReplayGate } from "@/api/scripts/replay-tick-command";
 const USAGE = `Usage: legal-atlas run eu-ecj-refetch --maintenance <mode> [options]
   tip-plan --from YYYY-MM-DD --through YYYY-MM-DD
   tip-apply --plan <tip-plan results file> --apply
-Both require --max-variants <1..500> --max-requests <2..3600>
+Tip commands require --max-variants <1..500> --max-requests <2..3600>
 --deadline-seconds <1..3600> --results-out <new file>.
+  journal-recover --journal <inactive tip-apply results file> --max-variants <1..500>
+    --max-requests 0 --deadline-seconds <1..3600>
 Date windows are inclusive, within one UTC calendar month, and exclude today.
 The apply command rechecks both the publisher proof and held identities.
+After an interrupted apply, confirm the writer has stopped, then recover the
+same results file before a new apply. Run one recovery per file at a time.
+Recovery appends held-state evidence using read-only database access.
+An unverified outcome requires operator review before retrying that identity.
 --override-cooldown permits starting during a recorded cooldown; shared publisher pacing still applies.`;
 
 const QUERY_TIMEOUT_MS = 5000;
@@ -94,9 +99,15 @@ const cap = (input: string | undefined, min: number, max: number) => {
     : undefined;
 };
 
+type RecoveryOptions = {
+  command: { mode: "recover"; path: string };
+  maxVariants: number;
+  deadlineMs: number;
+};
+
 export const parseTipOptions = (
   args: readonly string[],
-): Options | undefined => {
+): Options | RecoveryOptions | undefined => {
   const [mode, ...rest] = args;
   const parsed = Result.try(() =>
     parseArgs({
@@ -107,6 +118,7 @@ export const parseTipOptions = (
         from: { type: "string" },
         through: { type: "string" },
         plan: { type: "string" },
+        journal: { type: "string" },
         "max-variants": { type: "string" },
         "max-requests": { type: "string" },
         "deadline-seconds": { type: "string" },
@@ -119,13 +131,31 @@ export const parseTipOptions = (
   }
   const { values } = parsed.value;
   const maxVariants = cap(values["max-variants"], 1, MAX_TIP_VARIANTS);
-  const maxRequests = cap(values["max-requests"], 2, 3600);
   const deadlineSeconds = cap(values["deadline-seconds"], 1, 3600);
+  if (maxVariants === undefined || deadlineSeconds === undefined) {
+    return undefined;
+  }
+  if (mode === "journal-recover") {
+    return values.journal &&
+      values["max-requests"] === "0" &&
+      values.apply !== true &&
+      values["override-cooldown"] !== true &&
+      values.from === undefined &&
+      values.through === undefined &&
+      values.plan === undefined &&
+      values["results-out"] === undefined
+      ? {
+          command: { mode: "recover", path: values.journal },
+          maxVariants,
+          deadlineMs: deadlineSeconds * 1000,
+        }
+      : undefined;
+  }
+  const maxRequests = cap(values["max-requests"], 2, 3600);
   const resultsOut = values["results-out"];
   if (
-    maxVariants === undefined ||
     maxRequests === undefined ||
-    deadlineSeconds === undefined ||
+    values.journal !== undefined ||
     !resultsOut
   ) {
     return undefined;
@@ -175,11 +205,14 @@ const loadPlan = async (path: string): Promise<Result<TipPlan, string>> => {
     return Result.err("Plan file is missing or exceeds the size limit.");
   }
   const decoded = await Result.tryPromise({
-    try: async (): Promise<unknown> => await file.json(),
-    catch: () => "Could not read the plan file as JSON.",
+    try: async () => {
+      const lines = (await file.text()).trimEnd().split("\n");
+      return lines.map((line): unknown => JSON.parse(line));
+    },
+    catch: () => "Could not read the plan file as JSON lines.",
   });
-  return decoded.andThen((value) => {
-    const parsed = v.safeParse(planRecordSchema, value);
+  return decoded.andThen((records) => {
+    const parsed = v.safeParse(planRecordSchema, records.at(-1));
     return parsed.success
       ? Result.ok(parsed.output.plan)
       : Result.err("Expected a valid tip plan.");
@@ -198,6 +231,29 @@ type RunOptions = {
   budget: ReturnType<typeof createMaintenanceBudget>;
   journal: Journal;
 };
+
+const readEuSource = async (ingestionDb: CaseLawScriptHandles["ingestionDb"]) =>
+  (
+    await ingestionDb((tx) =>
+      tx
+        .select({ id: caseLawSources.id })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.EU_ECJ))
+        .limit(1),
+    )
+  ).at(0);
+
+const openReadOnlyHandles = async (signal: AbortSignal) =>
+  await openCaseLawReadOnlySession({
+    boundedRead: {
+      signal,
+      laneWaitMs: QUERY_TIMEOUT_MS,
+      statementTimeoutMs: QUERY_TIMEOUT_MS,
+      transactionTimeoutMs: QUERY_TIMEOUT_MS,
+      idleInTransactionTimeoutMs: QUERY_TIMEOUT_MS,
+      lockTimeoutMs: QUERY_TIMEOUT_MS,
+    },
+  });
 
 const runWithHandles = async (
   options: RunOptions,
@@ -222,15 +278,7 @@ const runWithHandles = async (
   if (!(await healthy())) {
     return { type: "held", reason: "load" } as const;
   }
-  const source = (
-    await ingestionDb((tx) =>
-      tx
-        .select({ id: caseLawSources.id })
-        .from(caseLawSources)
-        .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.EU_ECJ))
-        .limit(1),
-    )
-  ).at(0);
+  const source = await readEuSource(ingestionDb);
   if (source === undefined) {
     return { type: "source-missing" } as const;
   }
@@ -244,7 +292,6 @@ const runWithHandles = async (
         async () => await listEcjWindowVariants({ ...window, signal }),
       );
       if (listed.isErr()) {
-        budget.stopFailedListing();
         budget.assertOpen();
         throw listed.error;
       }
@@ -340,7 +387,7 @@ const runWithHandles = async (
     }
     return written.value.status === PROCESS_DECISION_STATUS.COMPLETE
       ? { type: "processed" }
-      : { type: "rejected", reason: written.value.reason };
+      : { type: "pipeline-failed", reason: written.value.reason };
   };
   const report = await withCaseLawSourceIngestionLease(
     { scopedDb: ingestionDb, releaseDb: cleanup.ingestionDb, sourceId },
@@ -385,16 +432,7 @@ const runMaintenance = async (options: RunOptions) => {
         return cooldown;
       }
       if (command.mode === "plan") {
-        const handles = await openCaseLawReadOnlySession({
-          boundedRead: {
-            signal,
-            laneWaitMs: QUERY_TIMEOUT_MS,
-            statementTimeoutMs: QUERY_TIMEOUT_MS,
-            transactionTimeoutMs: QUERY_TIMEOUT_MS,
-            idleInTransactionTimeoutMs: QUERY_TIMEOUT_MS,
-            lockTimeoutMs: QUERY_TIMEOUT_MS,
-          },
-        });
+        const handles = await openReadOnlyHandles(signal);
         return await runWithHandles(options, handles);
       }
       const entered = await enterCaseLawMaintenanceLane({
@@ -411,22 +449,30 @@ const runMaintenance = async (options: RunOptions) => {
   });
 };
 
-const persistPublisherStop = async (stop: PublisherStop) => {
-  const persisted = await Result.tryPromise(
-    async () =>
-      await deferPublisherGate(
-        "cellar-eu",
-        Math.max(0, stop.retryAt - now()),
-        AbortSignal.timeout(QUERY_TIMEOUT_MS),
-      ),
-  );
-  return persisted.isOk()
-    ? { ...stop, retryAt: Math.max(stop.retryAt, persisted.value) }
-    : {
-        ...stop,
-        cooldownPersistence: "unverified",
-        cooldownError: errorTag(persisted.error),
-      };
+const runJournalRecovery = async (
+  options: RecoveryOptions,
+  signal: AbortSignal,
+) => {
+  const { ingestionDb } = await openReadOnlyHandles(signal);
+  const source = await readEuSource(ingestionDb);
+  if (source === undefined) {
+    throw new MaintenanceJournalError({
+      message: "EU maintenance source is unavailable",
+    });
+  }
+  const report = await recoverJournal({
+    path: options.command.path,
+    maxVariants: options.maxVariants,
+    signal,
+    readHeld: async (variants) =>
+      await selectHeldIdentityKeys(ingestionDb, {
+        identities: variants.map(ecjListingIdentity),
+        sourceId: source.id,
+        requireDetail: true,
+      }),
+  });
+  console.log(JSON.stringify(report));
+  return 0;
 };
 
 export const runEuEcjMaintenance = async (args: readonly string[]) => {
@@ -448,6 +494,9 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
   process.on("SIGINT", interrupt);
   process.on("SIGTERM", interrupt);
   try {
+    if (!("resultsOut" in options)) {
+      return await runJournalRecovery(options, signal);
+    }
     let command: TipRunCommand;
     if (options.command.mode === "plan") {
       command = options.command;
@@ -469,21 +518,20 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
       console.error("Expected a closed range inside one UTC calendar month.");
       return 2;
     }
-    const file = await open(options.resultsOut, "wx", 0o600);
+    const file = await createJournal(options.resultsOut);
     try {
-      const journal: Journal = async (record) => {
-        await file.writeFile(`${JSON.stringify(record)}\n`);
-        await file.sync();
-      };
-      if (command.mode === "apply") {
-        await journal({
-          type: "apply-scope",
-          window: command.window,
-          plannedDigest: command.plan.identityDigest,
-          candidates: command.plan.candidates,
-          overrideCooldown: options.overrideCooldown,
-        });
-      }
+      const journal = appendJournal(file);
+      await journal({
+        type: command.mode === "apply" ? "apply-scope" : "plan-scope",
+        window: command.window,
+        overrideCooldown: options.overrideCooldown,
+        ...(command.mode === "apply"
+          ? {
+              plannedDigest: command.plan.identityDigest,
+              candidates: command.plan.candidates,
+            }
+          : {}),
+      });
       const budget = createMaintenanceBudget(signal, options.maxRequests, now);
       const result = await Result.tryPromise(
         async () =>
@@ -499,12 +547,7 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
       const summary =
         budget.stopped() ??
         (result.isOk() ? result.value : { type: "failed" as const });
-      const stopDetails =
-        summary.type === "publisher-refusal" ||
-        summary.type === "publisher-transient"
-          ? await persistPublisherStop(summary)
-          : summary;
-      const report = { ...stopDetails, requests: budget.requests() };
+      const report = { ...summary, requests: budget.requests() };
       await journal(report);
       console.log(JSON.stringify(report));
       if (result.isErr() && summary.type === "failed") {

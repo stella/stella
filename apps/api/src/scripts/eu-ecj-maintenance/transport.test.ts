@@ -37,7 +37,7 @@ const itemBody = new TextDecoder().decode(
   ),
 );
 
-const fixture = () => {
+const fixture = ({ failCooldownWrite = false } = {}) => {
   let clock = Date.parse("2026-12-02T11:05:00Z");
   let next = clock;
   let cooldown = clock;
@@ -54,6 +54,9 @@ const fixture = () => {
             if (args.at(2)?.endsWith(":cooldown")) {
               const duration = args.at(3);
               if (duration !== undefined) {
+                if (failCooldownWrite) {
+                  throw new Error("Cooldown store unavailable");
+                }
                 cooldown = Math.max(cooldown, clock + Number(duration));
                 return cooldown;
               }
@@ -138,6 +141,10 @@ describe("EU maintenance recorded publisher transport", () => {
       const started = now();
       await run(async () => {
         expect((await Result.tryPromise(fetchDocument)).isErr()).toBe(true);
+        expect(await publisherStartHold(false, now)).toEqual({
+          type: "cooldown-held",
+          retryAt: started + Number(response.headers["Retry-After"]) * 1000,
+        });
         expect((await Result.tryPromise(fetchDocument)).isErr()).toBe(true);
       });
       expect(fetch).toHaveBeenCalledTimes(1);
@@ -158,6 +165,23 @@ describe("EU maintenance recorded publisher transport", () => {
       }
     });
   }
+
+  test("stops with typed response evidence when shared cooldown persistence fails", async () => {
+    const { run, fetchDocument, budget } = fixture({ failCooldownWrite: true });
+    const fetch = mock(async () => new Response(null, responses.transient));
+    publisher.set(asFetchMock(fetch));
+    await run(async () => {
+      const result = await Result.tryPromise(fetchDocument);
+      expect(result.isErr()).toBe(true);
+      expect(budget.stopped()).toMatchObject({
+        type: "publisher-cooldown-failed",
+        status: responses.transient.status,
+        retryAfter: responses.transient.headers["Retry-After"],
+      });
+      expect((await Result.tryPromise(fetchDocument)).isErr()).toBe(true);
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 
   test("holds startup until the shared retry time unless explicitly overridden", async () => {
     const { run, now, signal } = fixture();

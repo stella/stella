@@ -315,17 +315,26 @@ const fetchPublisherRequest = async (
         return fetched;
       }
       const response = fetched.value;
-      controls.observeResponse?.({
-        status: response.status,
-        retryAfter: response.headers.get("Retry-After"),
-        fetchStage,
-      });
-      if (
+      const refused =
         response.status === 401 ||
         response.status === 403 ||
         response.status === 429 ||
-        _isRateLimitRedirect?.(response)
-      ) {
+        _isRateLimitRedirect?.(response) === true;
+      if (controls.observeResponse !== undefined) {
+        const observed = await controls.observeResponse({
+          status: response.status,
+          retryAfter: response.headers.get("Retry-After"),
+          fetchStage,
+          refused,
+        });
+        if (observed.isErr()) {
+          (
+            await Result.tryPromise(async () => await response.body?.cancel())
+          ).unwrapOr(undefined);
+          return Result.err(observed.error);
+        }
+      }
+      if (refused) {
         const retryAfter = response.headers.get("Retry-After");
         const refusalNow = Temporal.Now.instant().epochMilliseconds;
         const delay = Math.ceil(

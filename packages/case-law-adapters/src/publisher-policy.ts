@@ -191,7 +191,8 @@ type PublisherRunControls = {
     status: number;
     retryAfter: string | null;
     fetchStage: DocumentFetchStage;
-  }) => void;
+    refused: boolean;
+  }) => Promise<Result<void, unknown>>;
   onFailure?: (error: unknown) => void;
   limitResponse?: (response: Response) => Response;
 };

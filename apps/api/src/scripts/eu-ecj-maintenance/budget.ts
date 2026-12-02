@@ -1,13 +1,19 @@
 import { Result } from "better-result";
 
-import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
+import {
+  deferPublisherGate,
+  readPublisherCooldown,
+} from "@stll/case-law-adapters/publisher-policy";
 import { parsePublisherRetryAfter } from "@stll/case-law-adapters/retry";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { Temporal } from "@stll/time";
 
+import { errorTag } from "@/api/lib/errors/utils";
+
 export const CONSECUTIVE_PUBLISHER_FAILURE_LIMIT = 3;
 const TRANSIENT_RETRY_MS = 60_000;
 const LATEST_SUPPORTED_RETRY_AT = 8_640_000_000_000_000;
+const COOLDOWN_WRITE_TIMEOUT_MS = 5000;
 const currentTime = () => Temporal.Now.instant().epochMilliseconds;
 
 type ResponseEvidence = {
@@ -16,7 +22,7 @@ type ResponseEvidence = {
   fetchStage: DocumentFetchStage;
 };
 
-export type PublisherStop = ResponseEvidence & {
+type PublisherStop = ResponseEvidence & {
   type: "publisher-refusal" | "publisher-transient";
   retryAt: number;
 };
@@ -26,6 +32,11 @@ type Stop =
   | { type: "deadline" }
   | { type: "held"; reason: "load" }
   | PublisherStop
+  | (ResponseEvidence & {
+      type: "publisher-cooldown-failed";
+      retryAt: number;
+      reason: string;
+    })
   | { type: "request-budget" };
 
 export const publisherStartHold = async (
@@ -66,18 +77,37 @@ export const createMaintenanceBudget = (
     const reason = stopped();
     return reason === undefined ? Result.ok() : Result.err(reason);
   };
-  const transient = (response: ResponseEvidence) => {
+  const stopPublisher = async (
+    response: ResponseEvidence,
+    type: PublisherStop["type"],
+  ) => {
     const observedAt = now();
     const requestedDelay = parsePublisherRetryAfter(
       response.retryAfter,
       observedAt,
     );
     const delay = Math.max(requestedDelay ?? TRANSIENT_RETRY_MS, 0);
-    stop = {
-      ...response,
-      type: "publisher-transient",
-      retryAt: Math.min(observedAt + delay, LATEST_SUPPORTED_RETRY_AT),
-    };
+    const retryAt = Math.min(observedAt + delay, LATEST_SUPPORTED_RETRY_AT);
+    stop = { ...response, type, retryAt };
+    // Keep this independent of the run's deadline or SIGTERM. A response
+    // already received must publish its cooldown before the attempt unwinds.
+    const persisted = await Result.tryPromise(
+      async () =>
+        await deferPublisherGate(
+          "cellar-eu",
+          Math.max(0, retryAt - now()),
+          AbortSignal.timeout(COOLDOWN_WRITE_TIMEOUT_MS),
+        ),
+    );
+    stop = persisted.isOk()
+      ? { ...response, type, retryAt: Math.max(retryAt, persisted.value) }
+      : {
+          ...response,
+          type: "publisher-cooldown-failed",
+          retryAt,
+          reason: errorTag(persisted.error),
+        };
+    return Result.err(stop);
   };
   return {
     stopped,
@@ -90,17 +120,6 @@ export const createMaintenanceBudget = (
     requests: () => requests,
     hold: () => {
       stop = { type: "held", reason: "load" };
-    },
-    // A listing proof cannot continue after a failed page even before the
-    // breaker fills. The last actual response is the evidence for that stop.
-    stopFailedListing: () => {
-      if (
-        stop === undefined &&
-        lastResponse?.fetchStage === "listing" &&
-        lastResponse.status >= 500
-      ) {
-        transient(lastResponse);
-      }
     },
     lastServerError: () =>
       lastResponse !== undefined && lastResponse.status >= 500
@@ -119,26 +138,32 @@ export const createMaintenanceBudget = (
         lastResponse = undefined;
         return Result.ok();
       },
-      observeResponse: (response: ResponseEvidence) => {
+      observeResponse: async ({
+        refused,
+        ...response
+      }: ResponseEvidence & { refused: boolean }) => {
         lastResponse = response;
         const { status, fetchStage, retryAfter } = response;
+        if (refused || retryAfter !== null) {
+          return await stopPublisher(
+            response,
+            refused ? "publisher-refusal" : "publisher-transient",
+          );
+        }
         if (status >= 500) {
           const failures = (serverFailuresByStage.get(fetchStage) ?? 0) + 1;
           serverFailuresByStage.set(fetchStage, failures);
+          // A proof cannot complete after one of its listing pages fails.
           if (
-            retryAfter !== null ||
+            fetchStage === "listing" ||
             failures >= CONSECUTIVE_PUBLISHER_FAILURE_LIMIT
           ) {
-            transient(response);
+            return await stopPublisher(response, "publisher-transient");
           }
         } else if (status < 300 || status >= 400) {
           serverFailuresByStage.delete(fetchStage);
         }
-      },
-      onRefusal: (retryAt: number) => {
-        if (lastResponse !== undefined) {
-          stop = { ...lastResponse, type: "publisher-refusal", retryAt };
-        }
+        return Result.ok();
       },
       raiseFailure: (failure: unknown): never => {
         throw failure;

@@ -13,7 +13,7 @@ import {
   isValidCelex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 
-const variantSchema = v.strictObject({
+export const tipVariantSchema = v.strictObject({
   celex: v.pipe(v.string(), v.check(isValidCelex)),
   language: v.picklist(ECJ_LANGUAGES),
 });
@@ -28,7 +28,7 @@ export const tipPlanSchema = v.strictObject({
   }),
   identityDigest: v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/u)),
   listed: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
-  candidates: v.pipe(v.array(variantSchema), v.maxLength(MAX_TIP_VARIANTS)),
+  candidates: v.pipe(v.array(tipVariantSchema), v.maxLength(MAX_TIP_VARIANTS)),
 });
 
 export type TipPlan = v.InferOutput<typeof tipPlanSchema>;

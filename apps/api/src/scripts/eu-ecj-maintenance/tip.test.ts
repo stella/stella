@@ -1,11 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { EcjCelexVariant } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { parseTipOptions } from "@/api/scripts/eu-ecj-maintenance";
 import { createMaintenanceBudget } from "@/api/scripts/eu-ecj-maintenance/budget";
+import {
+  appendJournal,
+  createJournal,
+  recoverJournal,
+  withTipAttemptJournal,
+} from "@/api/scripts/eu-ecj-maintenance/journal";
 import {
   isClosedTipWindow,
   runTipWindow,
@@ -56,29 +66,13 @@ describe("EU tip maintenance", () => {
     }
   });
 
-  test("caps charged starts and preserves a publisher stop", async () => {
+  test("caps charged starts", async () => {
     const budget = createMaintenanceBudget(signal, 2);
     expect((await budget.controls.chargeRequest()).isOk()).toBe(true);
     expect((await budget.controls.chargeRequest()).isOk()).toBe(true);
     expect((await budget.controls.chargeRequest()).isErr()).toBe(true);
     expect(budget.requests()).toBe(2);
     expect(budget.stopped()).toEqual({ type: "request-budget" });
-
-    const refused = createMaintenanceBudget(signal, 2);
-    refused.controls.observeResponse({
-      status: 429,
-      retryAfter: "1",
-      fetchStage: "document",
-    });
-    refused.controls.onRefusal(1234);
-    expect(refused.controls.checkBeforeSend().isErr()).toBe(true);
-    expect(refused.stopped()).toEqual({
-      type: "publisher-refusal",
-      status: 429,
-      retryAfter: "1",
-      fetchStage: "document",
-      retryAt: 1234,
-    });
   });
 
   test("checks the closed month against the UTC day", () => {
@@ -163,4 +157,109 @@ describe("EU tip maintenance", () => {
     });
     expect(writes).toEqual(["EN"]);
   });
+});
+
+test("recovers unsettled journal intents after a torn final entry", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "eu-tip-journal-"));
+  const journalPath = path.join(directory, "run.jsonl");
+  try {
+    const file = await createJournal(journalPath);
+    try {
+      const append = appendJournal(file);
+      await append({ type: "apply-scope", window });
+      await append({ type: "intent", variant: english });
+      await append({ type: "intent", variant: french });
+      await file.writeFile('{"type":"settled",');
+    } finally {
+      await file.close();
+    }
+    const options = {
+      path: journalPath,
+      maxVariants: 2,
+      signal,
+      readHeld: async () => new Set(["document:62021CJ0128:en"]),
+    };
+    expect(
+      await rejectionOf(recoverJournal({ ...options, maxVariants: 1 })),
+    ).toMatchObject({
+      message: "Unsettled intents exceed the recovery variant cap",
+    });
+    expect(await recoverJournal(options)).toEqual({
+      type: "journal-recovered",
+      settled: 2,
+      requests: 0,
+    });
+    const records = (await Bun.file(journalPath).text()).trimEnd().split("\n");
+    expect(records.slice(-2).map((line): unknown => JSON.parse(line))).toEqual([
+      {
+        type: "settled",
+        variant: english,
+        outcome: { type: "written" },
+        recovered: true,
+      },
+      {
+        type: "settled",
+        variant: french,
+        outcome: { type: "unverified", reason: "no-held-detail" },
+        recovered: true,
+      },
+    ]);
+    expect((await recoverJournal(options)).settled).toBe(0);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a failed settlement sync prevents the next attempt", async () => {
+  const events: string[] = [];
+  const journal = async (entry: unknown) => {
+    expect(entry).toMatchObject({ variant: english });
+    if (events.length > 0) {
+      expect(entry).toMatchObject({
+        type: "settled",
+        outcome: { type: "written" },
+      });
+      throw new Error("Journal sync failed");
+    }
+    events.push("intent");
+  };
+  expect(
+    await rejectionOf(
+      withTipAttemptJournal({
+        journal,
+        ingest: async () => {
+          events.push("ingest");
+          return { type: "processed" };
+        },
+        readHeld: async () => {
+          events.push("read");
+          return new Set(["document:62021CJ0128:en"]);
+        },
+        work: async (attempt) => {
+          await attempt(english);
+          await attempt(french);
+        },
+      }),
+    ),
+  ).toMatchObject({ message: "Journal sync failed" });
+  expect(events).toEqual(["intent", "ingest", "read"]);
+});
+
+test("journal recovery requires a zero request cap and takes no apply flag", () => {
+  const recover = [
+    "journal-recover",
+    "--journal",
+    "run.jsonl",
+    "--max-variants",
+    "2",
+    "--deadline-seconds",
+    "30",
+  ];
+  expect(parseTipOptions([...recover, "--max-requests", "0"])?.command).toEqual(
+    { mode: "recover", path: "run.jsonl" },
+  );
+  expect(parseTipOptions([...recover, "--max-requests", "1"])).toBeUndefined();
+  expect(
+    parseTipOptions([...recover, "--max-requests", "0", "--apply"]),
+  ).toBeUndefined();
 });
