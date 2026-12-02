@@ -2,16 +2,19 @@ import { S3Client as AwsS3Client } from "@aws-sdk/client-s3";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import type { ScopedDb } from "@/api/db/safe-db";
+import { envBase } from "@/api/env-base";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
+import { redeemFileDeliveryLink } from "@/api/lib/file-delivery/grant";
 import {
   resetAwsS3ClientForTesting,
   setScopedS3ClientFactoryForTesting,
   setScopedSigningEnabledForTesting,
 } from "@/api/lib/s3-presign";
 import type { S3SigningScope } from "@/api/lib/s3-presign";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 
 import { getTemplateVersionHandler } from "../versions";
 
@@ -30,8 +33,10 @@ const scopeRequests: {
   actions: readonly string[];
   scope: S3SigningScope;
 }[] = [];
+let store: ReturnType<typeof startFakeS3>;
 
 beforeEach(() => {
+  store = startFakeS3();
   scopeRequests.length = 0;
   setScopedSigningEnabledForTesting(() => true);
   setScopedS3ClientFactoryForTesting(async (scope, actions) => {
@@ -41,6 +46,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  store.stop();
   resetAwsS3ClientForTesting();
 });
 
@@ -96,12 +102,14 @@ const makeScopedDb = (scenario: LookupScenario = "found") => {
 
 describe("template version download", () => {
   test("records the granted template-version download", async () => {
+    store.put(envBase.S3_BUCKET, s3Key, "agreement");
     const events: Parameters<AuditRecorder>[1][] = [];
     const recordAuditEvent: AuditRecorder = async (_tx, event) => {
       events.push(event);
     };
     const { getTransactionCount, scopedDb } = makeScopedDb();
     const props = {
+      signal: AbortSignal.timeout(10_000),
       scopedDb,
       userId,
       source: { kind: "request", sessionId: "fixture-session" },
@@ -114,10 +122,9 @@ describe("template version download", () => {
     const result = await getTemplateVersionHandler(props);
 
     expect(result).toMatchObject({ id: versionId });
-    if (!("downloadUrl" in result)) {
+    if (!("download" in result)) {
       throw new TypeError("expected a found version");
     }
-    const grant = new URL(result.downloadUrl);
     // The grant is signed inside the template's tenant, never with the
     // unscoped bucket credentials.
     expect(scopeRequests).toEqual([
@@ -126,6 +133,20 @@ describe("template version download", () => {
         scope: { organizationId, workspaceId: null },
       },
     ]);
+    expect(result.download).toMatchObject({
+      fileName: "agreement.docx",
+      sizeBytes: 9,
+    });
+    expect(result.download.downloadUrl).not.toContain(s3Key);
+    const sealed = new URL(result.download.downloadUrl).pathname
+      .split("/")
+      .at(-1);
+    const upstream =
+      sealed === undefined ? null : redeemFileDeliveryLink(sealed);
+    if (upstream === null) {
+      throw new TypeError("expected a sealed storage link");
+    }
+    const grant = new URL(upstream);
     expect(grant.pathname.endsWith(`/${s3Key}`)).toBe(true);
     expect(grant.searchParams.get("response-content-disposition")).toContain(
       "agreement.docx",
@@ -146,7 +167,6 @@ describe("template version download", () => {
         },
       },
     ]);
-    // The audit row must describe the grant that was actually issued.
     const audited = events.at(0);
     if (audited === undefined || Array.isArray(audited)) {
       throw new TypeError("expected exactly one audit event");
@@ -165,6 +185,7 @@ describe("template version download", () => {
       makeScopedDb("template-not-found");
 
     const result = await getTemplateVersionHandler({
+      signal: AbortSignal.timeout(10_000),
       scopedDb,
       userId,
       source: { kind: "request", sessionId: "fixture-session" },
@@ -191,6 +212,7 @@ describe("template version download", () => {
     const { getTransactionCount, scopedDb } = makeScopedDb("version-not-found");
 
     const result = await getTemplateVersionHandler({
+      signal: AbortSignal.timeout(10_000),
       scopedDb,
       userId,
       source: { kind: "request", sessionId: "fixture-session" },

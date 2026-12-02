@@ -36,11 +36,19 @@ const config = {
 
 const getTemplateVersion = createSafeRootHandler(
   config,
-  async function* ({ scopedDb, session, params, user, recordAuditEvent }) {
+  async function* ({
+    scopedDb,
+    session,
+    params,
+    user,
+    recordAuditEvent,
+    request,
+  }) {
     const result = yield* Result.await(
       Result.tryPromise({
         try: async () =>
           await getTemplateVersionHandler({
+            signal: request.signal,
             scopedDb,
             userId: user.id,
             source: callerDownloadSource(session),
