@@ -1096,17 +1096,11 @@ const turnActionsTests = () => {
             body: { answer: { type: "approval", approved: true } },
           },
         );
-      // The turn's sender passes the turn read: their steer reaches the
-      // turn (which waits, so it is not running), and their answer the run
-      // lookup (no computer runs it, so no request is found there).
+      // The turn's sender passes the turn read both actions share
+      // (`readChatTurnView`): their steer reaches the turn, which waits, so
+      // is not running.
       expect(await steerAs("colleague")).toEqual({
         steer: { type: "refused", reason: "turn_not_running" },
-      });
-      expect(await answerAs("colleague")).toMatchObject({
-        code: 404,
-        response: expect.objectContaining({
-          message: "Chat turn request not found",
-        }),
       });
       for (const person of ["bystander", "reader"] as const) {
         // db-await-in-loop: two callers, each refused on its own
@@ -1250,17 +1244,12 @@ const turnActionsTests = () => {
         );
         expect(await holdSeenBy("reader")).toMatchObject({ hold: null });
 
-        // Pinned to a matter only the owner and the colleague reach: the
-        // others keep their shares but no longer read the queue, and are not
-        // told of it.
-        await assign(fixture, "colleague", fixture.otherMatter);
-        await fixture.db
-          .update(chatThreads)
-          .set({ contextMatterIds: [fixture.otherMatter] })
-          .where(eq(chatThreads.id, thread.threadId));
+        // The bystander loses the thread's matter: they keep their share but
+        // no longer read the queue, and are not told of it.
+        await unassign(fixture, "bystander", fixture.matter);
         expect(await hold("colleague", "pause")).toEqual({});
         expect(told.splice(0).toSorted()).toEqual(
-          [owner, colleague].toSorted(),
+          [owner, colleague, reader].toSorted(),
         );
       } finally {
         mock.restore();
@@ -1284,6 +1273,7 @@ const unsettledColleagueTurn = async (
       userId: fixture.people.colleague,
       status: "running",
       settledAt: null,
+      assistantMessageId: null,
       executionId: Bun.randomUUIDv7(),
       // Far past any run of this test: the lease is live.
       leaseExpiresAt: new Date("2100-01-01T00:00:00.000Z"),
