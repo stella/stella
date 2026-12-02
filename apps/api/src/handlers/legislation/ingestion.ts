@@ -573,8 +573,8 @@ const COUNTRY_DISAGREEMENT_IDENTITY_CAP = 8;
 type CountryDisagreementEntry = {
   requestedCountry: string;
   publisherIdentity: string | null;
-  firstObservedAt: string;
-  lastObservedAt: string;
+  firstRefusedAt: string;
+  lastRefusedAt: string;
 };
 
 type CountryDisagreement = {
@@ -637,8 +637,8 @@ const readCountryDisagreement = (
         typeof entry["requestedCountry"] !== "string" ||
         (entry["publisherIdentity"] !== null &&
           typeof entry["publisherIdentity"] !== "string") ||
-        typeof entry["firstObservedAt"] !== "string" ||
-        typeof entry["lastObservedAt"] !== "string" ||
+        typeof entry["firstRefusedAt"] !== "string" ||
+        typeof entry["lastRefusedAt"] !== "string" ||
         key !== JSON.stringify(entry["publisherIdentity"])
       ) {
         return panic("Stored country observation entry has an invalid shape");
@@ -648,8 +648,8 @@ const readCountryDisagreement = (
         {
           requestedCountry: entry["requestedCountry"],
           publisherIdentity: entry["publisherIdentity"],
-          firstObservedAt: entry["firstObservedAt"],
-          lastObservedAt: entry["lastObservedAt"],
+          firstRefusedAt: entry["firstRefusedAt"],
+          lastRefusedAt: entry["lastRefusedAt"],
         },
       ] as const;
     }),
@@ -738,8 +738,8 @@ const observeStoredCountryTx = async (
       entries.set(key, {
         requestedCountry,
         publisherIdentity,
-        firstObservedAt: existing?.firstObservedAt ?? now,
-        lastObservedAt: now,
+        firstRefusedAt: existing?.firstRefusedAt ?? now,
+        lastRefusedAt: now,
       });
     } else {
       // Keep the oldest entries; count EVERY overflow observation, repeats included.

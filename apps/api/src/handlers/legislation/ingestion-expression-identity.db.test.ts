@@ -119,15 +119,15 @@ const store = async (
 const countryNoteContaining = (
   publisherIdentity: string | null,
   requestedCountry: string,
-) =>
+): unknown =>
   expect.objectContaining({
     type: "country-disagreement",
     entries: expect.objectContaining({
       [JSON.stringify(publisherIdentity)]: expect.objectContaining({
         requestedCountry,
         publisherIdentity,
-        firstObservedAt: expect.any(String),
-        lastObservedAt: expect.any(String),
+        firstRefusedAt: expect.any(String),
+        lastRefusedAt: expect.any(String),
       }),
     }),
     overflow: false,
@@ -864,12 +864,12 @@ describe("legislation writer identity", () => {
       again?.metadata?.["countryDisagreement"],
       first.expression?.publisherId ?? null,
     );
-    expect(repeatedEntry["firstObservedAt"]).toBe(
-      originalEntry["firstObservedAt"],
+    expect(repeatedEntry["firstRefusedAt"]).toBe(
+      originalEntry["firstRefusedAt"],
     );
     expect(repeatedEntry).toEqual({
       ...originalEntry,
-      lastObservedAt: expect.any(String),
+      lastRefusedAt: expect.any(String),
     });
     await store({
       ...first,
@@ -932,8 +932,8 @@ describe("legislation writer identity", () => {
       overflowObservationCount: 0,
     });
     expect(
-      countryEntryOf(full, `${NAMESPACE}:country-cap-0`)["firstObservedAt"],
-    ).toBe(first["firstObservedAt"]);
+      countryEntryOf(full, `${NAMESPACE}:country-cap-0`)["firstRefusedAt"],
+    ).toBe(first["firstRefusedAt"]);
     expect(
       countryEntryOf(full, `${NAMESPACE}:country-cap-1`)["publisherIdentity"],
     ).toBe(`${NAMESPACE}:country-cap-1`);
@@ -956,8 +956,8 @@ describe("legislation writer identity", () => {
       overflowObservationCount: 1,
     });
     expect(
-      countryEntryOf(repeated, `${NAMESPACE}:country-cap-0`)["firstObservedAt"],
-    ).toBe(first["firstObservedAt"]);
+      countryEntryOf(repeated, `${NAMESPACE}:country-cap-0`)["firstRefusedAt"],
+    ).toBe(first["firstRefusedAt"]);
     await observe(8);
     expect((await read())?.metadata?.["countryDisagreement"]).toMatchObject({
       overflow: true,
