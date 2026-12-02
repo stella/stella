@@ -483,7 +483,7 @@ describe("contact discovery", () => {
   test("lists internal contact ids through the curated MCP tool", async () => {
     const server = startMockServer((request) => {
       expect(request.params.name).toBe("list_contacts");
-      expect(request.params.arguments).toEqual({ limit: 1, q: "Acme" });
+      expect(request.params.arguments).toEqual({ limit: 1, query: "Acme" });
       return {
         toolPayload: {
           items: [
@@ -736,7 +736,7 @@ describe("windowed text (S4)", () => {
       toolPayload: { name: "Doc", text: "THE FULL BODY", nextCursor: null },
     }));
     const result = await runCli({
-      args: ["document", "content", "--entity-id", "e1"],
+      args: ["document", "content", "--document-id", "e1"],
       url: server.url,
       token: READ,
     });
@@ -892,7 +892,7 @@ describe("windowed text (S4)", () => {
     ];
     const server = startMockServer(() => ({ toolPayload: { items } }));
     const result = await runCli({
-      args: ["document", "content", "--entity-id", "e1", "--json"],
+      args: ["document", "content", "--document-id", "e1", "--json"],
       url: server.url,
       token: READ,
     });
@@ -1595,7 +1595,7 @@ describe("template persistence discriminator split", () => {
         "11111111-1111-4111-8111-111111111111",
         "--matter-id",
         "22222222-2222-4222-8222-222222222222",
-        "--entity-id",
+        "--document-id",
         "33333333-3333-4333-8333-333333333333",
         "--idempotency-key",
         "retry_1",
@@ -1632,7 +1632,7 @@ describe("template persistence discriminator split", () => {
         "11111111-1111-4111-8111-111111111111",
         "--matter-id",
         "22222222-2222-4222-8222-222222222222",
-        "--entity-id",
+        "--document-id",
         "33333333-3333-4333-8333-333333333333",
         "--idempotency-key",
         "retry_1",
@@ -1651,7 +1651,7 @@ describe("template persistence discriminator split", () => {
       action: "create_version",
       template_id: "11111111-1111-4111-8111-111111111111",
       matter_id: "22222222-2222-4222-8222-222222222222",
-      entity_id: "33333333-3333-4333-8333-333333333333",
+      document_id: "33333333-3333-4333-8333-333333333333",
       idempotency_key: "retry_1",
       values: { "tenant.name": "ACME" },
     });
@@ -2078,8 +2078,8 @@ describe("feedback (S4)", () => {
         report,
         approval_token: APPROVAL_TOKEN,
         redactions: 0,
-        redacted_fields: [],
-        next_step: "Show the report to the human, then call submit_feedback.",
+        redactedFields: [],
+        nextStep: "Show the report to the human, then call submit_feedback.",
       },
     }));
     const result = await runCli({

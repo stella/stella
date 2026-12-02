@@ -240,8 +240,7 @@ const compatSearchArgsSchema = nullAsAbsent(
     ),
     cursor: cursorInput({
       maxLength: COMPAT_SEARCH_CURSOR_MAX_LENGTH,
-      description:
-        "Opaque cursor from a previous search call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );
@@ -250,8 +249,7 @@ const compatFetchArgsSchema = nullAsAbsent(
   v.strictObject({
     id: compatIdInputSchema(`Result id from search. ${COMPAT_ID_VOCABULARY}`),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous fetch call to read the next window of text",
+      description: "nextCursor from the previous window",
     }),
   }),
 );

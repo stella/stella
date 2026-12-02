@@ -262,7 +262,7 @@ describe("registry tool input ref hydration", () => {
 
     expect(
       resolveRegistryToolInputRefs({
-        input: { entity_id: entityRef },
+        input: { document_id: entityRef },
         onEntityRefResolved: (target) => {
           entityContexts.push({
             entity: resourceRef({
@@ -279,17 +279,17 @@ describe("registry tool input ref hydration", () => {
         refRegistry: resolvingRegistry,
         toolName: "read_document",
       }),
-    ).toEqual({ entity_id: entityId });
+    ).toEqual({ document_id: entityId });
 
     expect(
       hydrateRegistryToolInputRefs({
         entityContexts,
-        input: { entity_id: entityId },
+        input: { document_id: entityId },
         inputState: CHAT_REF_INPUT_STATE.PERSISTED_RESOURCE_REFS_V2,
         refRegistry: createChatRefRegistry(),
         toolName: "read_document",
       }),
-    ).toEqual({ entity_id: "ent_1" });
+    ).toEqual({ document_id: "ent_1" });
   });
 
   describe("a nested ref path (save_playbook position sources)", () => {

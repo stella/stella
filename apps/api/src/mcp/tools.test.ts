@@ -1546,8 +1546,7 @@ describe("OpenAI-compatible MCP tools", () => {
         },
         cursor: {
           type: "string",
-          description:
-            "Opaque cursor from a previous search call to fetch the next page",
+          description: "nextCursor from the previous page",
           minLength: 1,
           maxLength: COMPAT_SEARCH_CURSOR_MAX_LENGTH,
         },
@@ -1802,8 +1801,7 @@ describe("OpenAI-compatible MCP tools", () => {
         ),
         cursor: {
           type: "string",
-          description:
-            "Opaque cursor from a previous read_case_law_citations call to read the next page",
+          description: "nextCursor from the previous page",
           minLength: 1,
           maxLength: 512,
         },
@@ -5987,11 +5985,16 @@ describe("OpenAI-compatible MCP tools", () => {
                 description:
                   "Read the consolidation in force on this ISO date (YYYY-MM-DD); omit it for the text in force today.",
               },
-              document_id: {
+              consolidation_id: {
                 type: "string",
                 format: "uuid",
                 description:
                   "Exact consolidation handle returned as documentId by read_provision_history",
+              },
+              document_id: {
+                type: "string",
+                format: "uuid",
+                description: "Deprecated alias of consolidation_id.",
               },
               language: {
                 type: "string",
@@ -6900,7 +6903,7 @@ describe("OpenAI-compatible MCP tools", () => {
           items: [
             {
               anchor: PROVISION_ANCHOR,
-              document_id: STATUTE_PRIOR_ID,
+              consolidation_id: STATUTE_PRIOR_ID,
               eli: STATUTE_ELI,
             },
           ],
@@ -6933,7 +6936,7 @@ describe("OpenAI-compatible MCP tools", () => {
           items: [
             {
               anchor: PROVISION_ANCHOR,
-              document_id: STATUTE_ID,
+              consolidation_id: STATUTE_ID,
               eli: STATUTE_ELI,
             },
           ],
@@ -6946,7 +6949,8 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(payload).toMatchObject({
       items: [
         {
-          message: "This document_id does not belong to the requested eli.",
+          message:
+            "This consolidation_id does not belong to the requested eli.",
           status: "not_found",
         },
       ],
@@ -6962,7 +6966,7 @@ describe("OpenAI-compatible MCP tools", () => {
             {
               anchor: PROVISION_ANCHOR,
               as_of: "2014-01-01",
-              document_id: STATUTE_ID,
+              consolidation_id: STATUTE_ID,
               eli: STATUTE_ELI,
             },
           ],
@@ -8731,7 +8735,7 @@ describe("OpenAI-compatible MCP tools", () => {
           text: string;
         }[];
         truncated?: true;
-        resumeAfter?: string;
+        nextMatchesCursor?: string;
         section?: unknown;
         warnings?: { code: string; message: string; hint: string }[];
       };
@@ -9557,16 +9561,17 @@ describe("OpenAI-compatible MCP tools", () => {
     const first = await readOne({ query: "hit" });
     expect(first.decision?.matches?.hitCount).toBe(30);
     const resumeAfter =
-      first.decision?.matches?.resumeAfter ?? panic("Missing resumeAfter");
+      first.decision?.matches?.nextMatchesCursor ??
+      panic("Missing nextMatchesCursor");
 
-    const second = await readOne({ query: "hit", resume_after: resumeAfter });
+    const second = await readOne({ query: "hit", matches_cursor: resumeAfter });
     const positions = (second.decision?.matches?.paragraphs ?? [])
       .filter(({ hit }) => hit)
       .map(({ position }) => position);
     expect(positions).toEqual(
       Array.from({ length: 10 }, (_, index) => 41 + 2 * index),
     );
-    expect(second.decision?.matches).not.toHaveProperty("resumeAfter");
+    expect(second.decision?.matches).not.toHaveProperty("nextMatchesCursor");
     expect(second.decision).not.toHaveProperty("versionChanged");
 
     serveFulltext(
@@ -9575,7 +9580,10 @@ describe("OpenAI-compatible MCP tools", () => {
         (_, index) => `hit ${String(index)}!\nother`,
       ).join("\n"),
     );
-    const changed = await readOne({ query: "hit", resume_after: resumeAfter });
+    const changed = await readOne({
+      query: "hit",
+      matches_cursor: resumeAfter,
+    });
     expect(changed.decision).toMatchObject({ versionChanged: true });
   });
 
@@ -9583,9 +9591,11 @@ describe("OpenAI-compatible MCP tools", () => {
     const error = await refusal({
       decision_ids: [DECISION_ID],
       query: "hit",
-      resume_after: "not a cursor",
+      // Inside the class the encoder issues, so it reaches the decoder: a
+      // value outside it reads as no cursor at all.
+      matches_cursor: Buffer.from("not a cursor").toString("base64url"),
     });
-    expect(error["issues"]).toMatchObject([{ path: "resume_after" }]);
+    expect(error["issues"]).toMatchObject([{ path: "matches_cursor" }]);
   });
 
   test("read_case_law_decision reports a court-reasoning restriction it could not apply", async () => {
@@ -10879,7 +10889,7 @@ describe("OpenAI-compatible MCP tools", () => {
       scopedDb: createScopedDb([], createExtractedContentRow()),
     });
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context,
       toolName: "read_content_across_matters",
     });
@@ -10909,7 +10919,7 @@ describe("OpenAI-compatible MCP tools", () => {
         await runWithQueryCounter(async () => {
           const result = await handleMcpToolCall({
             args: {
-              entity_id: "00000000-0000-4000-8000-0000000e0001",
+              document_id: "00000000-0000-4000-8000-0000000e0001",
               ...(cursor === undefined ? {} : { cursor }),
             },
             context,
@@ -10961,7 +10971,7 @@ describe("OpenAI-compatible MCP tools", () => {
         await runWithQueryCounter(async () => {
           const result = await handleMcpToolCall({
             args: {
-              entity_id: "00000000-0000-4000-8000-0000000e0001",
+              document_id: "00000000-0000-4000-8000-0000000e0001",
               ...(cursor === undefined ? {} : { cursor }),
             },
             context,
@@ -11002,7 +11012,7 @@ describe("OpenAI-compatible MCP tools", () => {
       ]),
     });
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context,
       toolName: "read_content_across_matters",
     });
@@ -11055,7 +11065,7 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context,
       toolName: "read_content_across_matters",
     });
@@ -11088,7 +11098,7 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context,
       toolName: "read_content_across_matters",
     });
@@ -11122,7 +11132,7 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context,
       toolName: "read_content_across_matters",
     });
@@ -11164,7 +11174,7 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context,
       toolName: "read_content_across_matters",
     });
@@ -11203,7 +11213,7 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context,
       toolName: "read_content_across_matters",
     });
@@ -11251,7 +11261,7 @@ describe("OpenAI-compatible MCP tools", () => {
       ),
     });
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context,
       toolName: "read_content_across_matters",
     });
@@ -11299,7 +11309,7 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context,
       toolName: "read_content_across_matters",
     });
@@ -11327,7 +11337,7 @@ describe("OpenAI-compatible MCP tools", () => {
       ]),
     });
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context,
       toolName: "read_content_across_matters",
     });
@@ -11360,7 +11370,7 @@ describe("OpenAI-compatible MCP tools", () => {
     // content).
     const result = await handleMcpToolCall({
       args: {
-        entity_id: "00000000-0000-4000-8000-0000000e0001",
+        document_id: "00000000-0000-4000-8000-0000000e0001",
         cursor: encodePaginationCursor([5]),
       },
       context,
@@ -11401,7 +11411,7 @@ describe("OpenAI-compatible MCP tools", () => {
     // still falls back to the cached plaintext rather than hanging or
     // erroring the whole request.
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context,
       toolName: "read_content_across_matters",
     });
@@ -11824,7 +11834,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
   test("read_document rejects an entity that is not a document or folder", async () => {
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e7a5c" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e7a5c" },
       context: createContext({ scopedDb: createEntityKindScopedDb("task") }),
       toolName: "read_document",
     });
@@ -11838,7 +11848,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("save_document (update branch) rejects an entity that is not a document or folder", async () => {
     const result = await handleMcpToolCall({
       args: {
-        entity_id: "00000000-0000-4000-8000-0000000e0e5a",
+        document_id: "00000000-0000-4000-8000-0000000e0e5a",
         name: "Renamed",
       },
       context: createContext({ scopedDb: createEntityKindScopedDb("message") }),
@@ -11888,7 +11898,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_document rejects compare_with_version_id without version_id", async () => {
     const result = await handleMcpToolCall({
       args: {
-        entity_id: "00000000-0000-4000-8000-0000000e0001",
+        document_id: "00000000-0000-4000-8000-0000000e0001",
         compare_with_version_id: BASE_VERSION_ID,
       },
       context: createContext(),
@@ -11914,7 +11924,7 @@ describe("OpenAI-compatible MCP tools", () => {
       version: 1,
     };
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: createContext({
         scopedDb: createScopedDb([], null, [currentDocx], {
           entityId: "00000000-0000-4000-8000-0000000e0001",
@@ -11948,7 +11958,7 @@ describe("OpenAI-compatible MCP tools", () => {
       PPTX_MIME_TYPE,
     ]) {
       const result = await handleMcpToolCall({
-        args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+        args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
         context: createContext({
           scopedDb: createScopedDb(
             [],
@@ -12008,7 +12018,7 @@ describe("OpenAI-compatible MCP tools", () => {
       version: 1,
     };
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: createContext({
         scopedDb: createScopedDb(
           [],
@@ -12064,7 +12074,7 @@ describe("OpenAI-compatible MCP tools", () => {
     };
     const result = await handleMcpToolCall({
       mode: "advanced",
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: {
         ...createContext({
           scopedDb: createScopedDb([], textlessProjection, [currentPdf]),
@@ -12101,7 +12111,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const sourceSha256Hex = "b".repeat(64);
     const result = await handleMcpToolCall({
       mode: "advanced",
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: {
         ...createContext({
           scopedDb: createScopedDb(
@@ -12197,7 +12207,7 @@ describe("OpenAI-compatible MCP tools", () => {
       });
       const result = await handleMcpToolCall({
         mode,
-        args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+        args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
         context: {
           ...context,
           grantedScopes,
@@ -12225,7 +12235,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
   test("read_document returns an OCR escalation to internal chat", async () => {
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: createContext({
         scopedDb: createScopedDb(
           [],
@@ -12270,7 +12280,7 @@ describe("OpenAI-compatible MCP tools", () => {
       version: 1,
     };
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: {
         ...createContext({
           scopedDb: createScopedDb(
@@ -12317,7 +12327,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_document treats workspace-unavailable OCR cancellation as terminal", async () => {
     const sha256Hex = "a".repeat(64);
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: createContext({
         scopedDb: createScopedDb(
           [],
@@ -12379,7 +12389,7 @@ describe("OpenAI-compatible MCP tools", () => {
       version: 1,
     };
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: createContext({
         scopedDb: createScopedDb(
           [],
@@ -12443,7 +12453,7 @@ describe("OpenAI-compatible MCP tools", () => {
       version: 1,
     };
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: {
         ...createContext({
           scopedDb: createScopedDb(
@@ -12525,7 +12535,7 @@ describe("OpenAI-compatible MCP tools", () => {
     }));
     const indexedAt = new Date("2026-01-03T00:00:00.000Z");
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: createContext({
         scopedDb: createScopedDb(
           [],
@@ -12590,7 +12600,7 @@ describe("OpenAI-compatible MCP tools", () => {
       version: 1,
     };
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: createContext({
         scopedDb: createScopedDb(
           [],
@@ -12653,7 +12663,7 @@ describe("OpenAI-compatible MCP tools", () => {
       version: 1,
     };
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: createContext({
         scopedDb: createScopedDb(
           [],
@@ -12708,7 +12718,7 @@ describe("OpenAI-compatible MCP tools", () => {
       version: 1,
     };
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: createContext({
         scopedDb: createScopedDb(
           [],
@@ -12782,7 +12792,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("set_field_value explains the primary-file upload boundary", async () => {
     const result = await handleMcpToolCall({
       args: {
-        entity_id: "00000000-0000-4000-8000-0000000e0001",
+        document_id: "00000000-0000-4000-8000-0000000e0001",
         property_id: FILE_PROPERTY_ID,
         content: { type: "file", value: "not-supported" },
       },
@@ -12806,7 +12816,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
   test("save_document (update branch) rejects an empty update", async () => {
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: createContext(),
       toolName: "save_document",
     });
@@ -12820,7 +12830,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("save_document (update branch) rejects parent_id together with move_to_root", async () => {
     const result = await handleMcpToolCall({
       args: {
-        entity_id: "00000000-0000-4000-8000-0000000e0001",
+        document_id: "00000000-0000-4000-8000-0000000e0001",
         move_to_root: true,
         parent_id: FOLDER_ENTITY_ID,
       },
@@ -12839,7 +12849,7 @@ describe("OpenAI-compatible MCP tools", () => {
     // isolates the label-requires-version_id rule.
     const result = await handleMcpToolCall({
       args: {
-        entity_id: "00000000-0000-4000-8000-0000000e0001",
+        document_id: "00000000-0000-4000-8000-0000000e0001",
         name: "Renamed",
         label: "Signed copy",
       },
@@ -12850,10 +12860,10 @@ describe("OpenAI-compatible MCP tools", () => {
     expectValidationMessage(result, "label and description require version_id");
   });
 
-  test("save_document rejects matter_id (a create field) alongside entity_id", async () => {
+  test("save_document rejects matter_id (a create field) alongside document_id", async () => {
     const result = await handleMcpToolCall({
       args: {
-        entity_id: "00000000-0000-4000-8000-0000000e0001",
+        document_id: "00000000-0000-4000-8000-0000000e0001",
         matter_id: WORKSPACE_ID,
         name: "Renamed",
       },
@@ -12957,7 +12967,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     const result = await handleMcpToolCall({
       args: {
-        entity_id: "00000000-0000-4000-8000-0000000e0001",
+        document_id: "00000000-0000-4000-8000-0000000e0001",
         include_versions: true,
       },
       context: createContext({
@@ -13200,7 +13210,7 @@ describe("OpenAI-compatible MCP tools", () => {
       clientMatterCount: 1,
     };
     const result = await handleMcpToolCall({
-      args: { q: "Acme", limit: 10 },
+      args: { query: "Acme", limit: 10 },
       context: createContext({ scopedDb: createScopedDb([contact]) }),
       toolName: "list_contacts",
     });
@@ -13833,7 +13843,7 @@ describe("OpenAI-compatible MCP tools", () => {
         const result = await handleMcpToolCall({
           args: {
             matter_id: WORKSPACE_ID,
-            entity_id: "00000000-0000-4000-8000-0000000e0001",
+            document_id: "00000000-0000-4000-8000-0000000e0001",
             date_worked: "2026-02-01",
             timezone_id: "Europe/Prague",
             duration_minutes: 60,
@@ -13899,7 +13909,7 @@ describe("OpenAI-compatible MCP tools", () => {
   // Confirmation is resolved from each registry definition before dispatch.
   test("delete_document refuses to run without confirm: true", async () => {
     const result = await handleMcpToolCall({
-      args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
       context: createContext(),
       toolName: "delete_document",
     });
@@ -13918,7 +13928,7 @@ describe("OpenAI-compatible MCP tools", () => {
     // and that the handler tolerates the extra confirm arg.
     const result = await handleMcpToolCall({
       args: {
-        entity_id: "00000000-0000-4000-8000-0000000e0404",
+        document_id: "00000000-0000-4000-8000-0000000e0404",
         confirm: true,
       },
       context: createContext(),

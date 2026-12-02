@@ -81,7 +81,7 @@ const anchorsFor = (document: ReaderPager, host: ReaderController) => {
   }
   for (const anchor of document.provisionAnchors) {
     add(anchor.pieceId, {
-      key: `${anchor.provision.document_id}:${anchor.provision.anchor}:${anchor.start}`,
+      key: `${anchor.provision.consolidation_id}:${anchor.provision.anchor}:${anchor.start}`,
       start: anchor.start,
       end: anchor.end,
       render: (children: ReactNode): ReactNode =>

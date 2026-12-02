@@ -564,7 +564,7 @@ const handleDeleteMatterTool: TypedMcpToolHandler<
 
 const listContactsArgsSchema = nullAsAbsent(
   v.strictObject({
-    q: v.optional(
+    query: v.optional(
       v.pipe(
         contactSearchQuerySchema,
         v.description("Search contact display names"),
@@ -602,7 +602,7 @@ const handleListContactsTool: TypedMcpToolHandler<
     safeDb: context.safeDb,
     organizationId: context.organizationId,
     query: {
-      ...(parsed.output.q === undefined ? {} : { q: parsed.output.q }),
+      ...(parsed.output.query === undefined ? {} : { q: parsed.output.query }),
       ...(parsed.output.type === undefined ? {} : { type: parsed.output.type }),
       ...(parsed.output.cursor === undefined
         ? {}
@@ -1535,8 +1535,7 @@ const listTasksArgsSchema = nullAsAbsent(
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous list_tasks call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );
@@ -2733,7 +2732,7 @@ const MATTER_TOOL_DEFINITIONS = [
     description:
       "List or search the organization's internal contact directory. Returns " +
       "internal contact IDs accepted by read_contact, save_contact, and " +
-      "link_matter_contact. Use q to search display names and type to filter " +
+      "link_matter_contact. Use query to search display names and type to filter " +
       "people or organizations.",
     inputSchema: listContactsArgsSchema,
     access: "read",

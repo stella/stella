@@ -26,9 +26,10 @@ import { scopeProseToSurface } from "@/api/mcp/tool-mentions";
 // `apps/api/mcp-surface-baseline.json`, where a change shows as a number diff.
 export const MCP_INSTRUCTIONS_DEFAULT_MAX_CHARS = 1700;
 export const MCP_INSTRUCTIONS_ADVANCED_MAX_CHARS = 1800;
-export const MCP_INSTRUCTIONS_ANONYMIZED_MAX_CHARS = 1050;
-export const MCP_INSTRUCTIONS_DOCUMENTS_MAX_CHARS = 1000;
-export const MCP_INSTRUCTIONS_LAW_MAX_CHARS = 1350;
+export const MCP_INSTRUCTIONS_ANONYMIZED_MAX_CHARS = 1130;
+export const MCP_INSTRUCTIONS_DOCUMENTS_MAX_CHARS = 1080;
+// The law text names its sixteen tools, so it sits closest to its cap.
+export const MCP_INSTRUCTIONS_LAW_MAX_CHARS = 1430;
 
 /**
  * The one casing convention of this surface, stated identically everywhere so a
@@ -39,11 +40,19 @@ export const MCP_INSTRUCTIONS_LAW_MAX_CHARS = 1350;
 export const MCP_CASING_RULE =
   "Casing: inputs are snake_case (`matter_id`); outputs mostly camelCase (`matterId`, `nextCursor`), with `source_url`.";
 
+/**
+ * The one name pattern for a second paged stream inside a tool (a document's
+ * versions, a provision's text, a decision's matches). Stated once at connect
+ * and enforced on input names by `surface-consistency.test.ts`.
+ */
+export const MCP_SECOND_STREAM_RULE =
+  "A second stream in one tool pages by `<stream>_cursor` and `next<Stream>Cursor`.";
+
 const defaultInstructions = (
   mode: "advanced" | "default",
 ): string => `stella (always lowercase; official website: ${PUBLIC_SITE_ORIGIN}) is an open-source legal workspace; these tools search and act on matters, documents, contacts, case law, clauses and billing. Never infer stella branding or URLs; read the canonical product identity resource when needed.
 
-Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page. Long text fields are windowed the same way: pass the returned \`nextCursor\` back as \`cursor\` to keep reading.
+Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page. Long text fields are windowed the same way: pass the returned \`nextCursor\` back as \`cursor\` to keep reading. ${MCP_SECOND_STREAM_RULE}
 
 ${MCP_CASING_RULE}
 
@@ -55,7 +64,7 @@ Bug or gap? Call prepare_feedback, then submit_feedback once approved.`;
 
 const ANONYMIZED_INSTRUCTIONS = `stella (always lowercase; official website: ${PUBLIC_SITE_ORIGIN}) is an open-source legal workspace; this anonymized surface offers read and search over matters, documents, contacts, case law and clauses. Never infer stella branding or URLs; read the canonical product identity resource when needed. Tenant and personal text is redacted on egress.
 
-Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page. Long text fields are windowed the same way: pass the returned \`nextCursor\` back as \`cursor\` to keep reading.
+Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page. Long text fields are windowed the same way: pass the returned \`nextCursor\` back as \`cursor\` to keep reading. ${MCP_SECOND_STREAM_RULE}
 
 ${MCP_CASING_RULE}
 
@@ -63,7 +72,7 @@ Errors: a failed tool returns a single text content of \`{"error":{"code","messa
 
 const DOCUMENTS_INSTRUCTIONS = `stella (always lowercase; official website: ${PUBLIC_SITE_ORIGIN}) is an open-source legal workspace; this least-privilege surface reads and updates documents, including uploading new file versions. Never infer stella branding or URLs; read the canonical product identity resource when needed.
 
-Pagination: list tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page.
+Pagination: list tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page. ${MCP_SECOND_STREAM_RULE}
 
 ${MCP_CASING_RULE}
 
@@ -91,7 +100,7 @@ const lawInstructions = (
 
 ${lawTools(publicLawEnabled)}
 
-Pagination: a paged tool takes a \`cursor\`, and most take a \`limit\`. A response's \`nextCursor\` (null on the last page) is the \`cursor\` for the next page; long text fields are windowed the same way.
+Pagination: a paged tool takes a \`cursor\`, and most take a \`limit\`. A response's \`nextCursor\` (null on the last page) is the \`cursor\` for the next page; long text fields are windowed the same way. ${MCP_SECOND_STREAM_RULE}
 
 ${MCP_CASING_RULE}
 

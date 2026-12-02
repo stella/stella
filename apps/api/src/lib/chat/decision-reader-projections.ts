@@ -83,7 +83,7 @@ const provisionAnchorSchema = v.strictObject({
   start: v.number(),
   end: v.number(),
   provision: v.strictObject({
-    document_id: v.pipe(v.string(), v.uuid()),
+    consolidation_id: v.pipe(v.string(), v.uuid()),
     anchor: v.pipe(
       v.string(),
       v.minLength(READER_PROVISION_ANCHOR_MIN_CHARS),

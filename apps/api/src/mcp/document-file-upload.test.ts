@@ -81,7 +81,7 @@ describe("document file upload surface", () => {
     });
     expect(listedUpload?._meta).not.toHaveProperty("ui");
     expect(listedUpload?.inputSchema).toMatchObject({
-      required: ["entity_id", "file"],
+      required: ["document_id", "file"],
       properties: {
         file: {
           required: ["download_url", "file_id"],
@@ -118,7 +118,7 @@ describe("document file upload surface", () => {
     });
     expect(listedPicker?._meta).not.toHaveProperty("openai/fileParams");
     expect(listedPicker?.inputSchema).toMatchObject({
-      required: ["entity_id"],
+      required: ["document_id"],
     });
     expect(listedPicker?.inputSchema.properties).not.toHaveProperty("file");
   });
@@ -142,7 +142,7 @@ describe("document file upload surface", () => {
     );
 
     const result = await DOCUMENT_TOOL_HANDLERS.open_document_version_upload({
-      args: { entity_id: entityId },
+      args: { document_id: entityId },
       context: { ...createContext(), safeDb: toSafeDbMock(scopedDb), scopedDb },
     });
     if ("egress" in result) {
@@ -162,7 +162,7 @@ describe("document file upload surface", () => {
   test("rejects a host-file upload before dispatch when the host omitted the file", async () => {
     const result = await DOCUMENT_TOOL_HANDLERS.upload_document_version({
       args: {
-        entity_id: "00000000-0000-4000-8000-000000000010",
+        document_id: "00000000-0000-4000-8000-000000000010",
       },
       context: createContext(),
     });

@@ -212,7 +212,7 @@ export const measureReadGuidanceTool = async ({ db, size }: ReadFixture) => {
   try {
     return await runWithMeasuredQueryCounter(async (counter) => {
       const response: unknown = await SOFT_LAW_TOOL_SET.handlers.read_guidance({
-        args: { document_id: seeded.documentId },
+        args: { guidance_id: seeded.documentId },
         context: asTestRaw<
           Parameters<
             typeof SOFT_LAW_TOOL_SET.handlers.read_guidance

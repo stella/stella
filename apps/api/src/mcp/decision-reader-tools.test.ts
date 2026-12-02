@@ -102,7 +102,7 @@ const sourceOf = (
         end: 16,
         url: "https://example.test/law/cze/statutes/fixture/v/2026-01-01#par_1-odst_1",
         provision: {
-          document_id: documentId,
+          consolidation_id: documentId,
           anchor: "par_1",
           cited_anchor: "par_1-odst_1",
         },
@@ -227,7 +227,7 @@ describe("decision reader tool contracts", () => {
         end: 8,
         url: "https://example.test/law/cze/statutes/fixture/v/2026-01-01#par_1-odst_1",
         provision: {
-          document_id: documentId,
+          consolidation_id: documentId,
           anchor: `par_${page}_${index}`,
           cited_anchor: `par_${page}_${index}`,
         },
@@ -396,7 +396,7 @@ describe("decision reader tool contracts", () => {
       );
       provisionIds.push(
         ...result.data.content.provisionAnchors.map(
-          (anchor) => anchor.provision.document_id,
+          (anchor) => anchor.provision.consolidation_id,
         ),
       );
       if (result.data.content.nextCursor === null) {
@@ -652,7 +652,7 @@ describe("decision reader tool contracts", () => {
     const result = await preview({
       args: {
         provision: {
-          document_id: documentId,
+          consolidation_id: documentId,
           anchor: "par_1",
           cited_anchor: "par_1-odst_1",
         },
@@ -669,7 +669,7 @@ describe("decision reader tool contracts", () => {
     );
     expect(reads).toBe(1);
     const absent = await preview({
-      args: { provision: { document_id: documentId, anchor: "par_1" } },
+      args: { provision: { consolidation_id: documentId, anchor: "par_1" } },
       context: contextWith({
         readProvisionPreviewHandler: async () =>
           status(404, { message: "Provision not found" }),

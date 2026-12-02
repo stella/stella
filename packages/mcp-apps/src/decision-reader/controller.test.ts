@@ -264,7 +264,7 @@ describe("MCP decision reader controller", () => {
     const continuation = host.nextCall();
     expect(continuation.request.arguments["cursor"]).toBe("old-page-2");
     const pendingPreview = host.controller.loadPreview({
-      document_id: metadata.decisionId,
+      consolidation_id: metadata.decisionId,
       anchor: "par-1",
     });
     const previewCall = host.nextCall();
@@ -440,7 +440,7 @@ describe("MCP decision reader controller", () => {
       blocks: [],
     } satisfies ProvisionPreview;
     const initialPreview = host.controller.loadPreview({
-      document_id: metadata.decisionId,
+      consolidation_id: metadata.decisionId,
       anchor: "par-1",
     });
     host.nextCall().resolve(response(preview));
@@ -449,7 +449,7 @@ describe("MCP decision reader controller", () => {
     const stalePaging = host.controller.loadNext();
     const stalePage = host.nextCall();
     const stalePreviewing = host.controller.loadPreview({
-      document_id: metadata.decisionId,
+      consolidation_id: metadata.decisionId,
       anchor: "par-2",
     });
     const stalePreview = host.nextCall();
@@ -477,7 +477,7 @@ describe("MCP decision reader controller", () => {
     host.nextCall().resolve(response(page(48)));
     await settle();
     const provision = {
-      document_id: metadata.decisionId,
+      consolidation_id: metadata.decisionId,
       anchor: "par-1",
       cited_anchor: "par-1-1",
     };
@@ -566,7 +566,7 @@ describe("MCP decision reader controller", () => {
     const paging = host.controller.loadNext();
     const pageCall = host.nextCall();
     const previewing = host.controller.loadPreview({
-      document_id: metadata.decisionId,
+      consolidation_id: metadata.decisionId,
       anchor: "par-1",
     });
     const previewCall = host.nextCall();
@@ -602,12 +602,12 @@ describe("MCP decision reader controller", () => {
     host.nextCall().resolve(response(page(48)));
     await settle();
     const first = host.controller.loadPreview({
-      document_id: metadata.decisionId,
+      consolidation_id: metadata.decisionId,
       anchor: "par-1",
     });
     const firstCall = host.nextCall();
     const second = host.controller.loadPreview({
-      document_id: metadata.decisionId,
+      consolidation_id: metadata.decisionId,
       anchor: "par-2",
     });
     const secondCall = host.nextCall();

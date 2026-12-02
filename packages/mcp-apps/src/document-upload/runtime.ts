@@ -301,7 +301,7 @@ export const createDocumentUploadRuntime = (
   };
   app.addEventListener("hostcontextchanged", applyHostContext);
   app.addEventListener("toolinput", ({ arguments: toolArguments }) => {
-    const { entity_id: entityId } = toolArguments ?? {};
+    const { document_id: entityId } = toolArguments ?? {};
     targetController.handleToolInput(entityId);
   });
   app.addEventListener("toolresult", (result) =>

@@ -46,7 +46,7 @@ export const previewProvisionArgs = nullAsAbsent(
   v.strictObject({
     provision: v.pipe(
       v.strictObject({
-        document_id: uuidInputSchema(
+        consolidation_id: uuidInputSchema(
           "The consolidated legislation document ID supplied by a provision anchor.",
         ),
         anchor: v.pipe(

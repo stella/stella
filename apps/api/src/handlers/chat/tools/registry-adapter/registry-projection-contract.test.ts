@@ -833,7 +833,7 @@ const CONTRACT_CORPUS = {
     {
       mode: "read",
       buildArgs: (refRegistry) => ({
-        entity_id: entityRef(refRegistry, uid(12)),
+        document_id: entityRef(refRegistry, uid(12)),
       }),
       tx: () => ({
         selectDistinct: () => chainable([{ id: WS }]),
@@ -929,7 +929,7 @@ const CONTRACT_CORPUS = {
     {
       mode: "data-box",
       buildArgs: (refRegistry) => ({
-        entity_id: entityRef(refRegistry, uid(14)),
+        document_id: entityRef(refRegistry, uid(14)),
       }),
       // The legal reader opens the stored export itself; its own suites cover
       // the parse, and this call pins how its filed attachments project.
@@ -1052,7 +1052,7 @@ const CONTRACT_CORPUS = {
     {
       mode: "default with versions",
       buildArgs: (refRegistry) => ({
-        entity_id: entityRef(refRegistry, uid(16)),
+        document_id: entityRef(refRegistry, uid(16)),
         include_versions: true,
       }),
       tx: () => ({
@@ -1140,7 +1140,7 @@ const CONTRACT_CORPUS = {
     {
       mode: "specific version",
       buildArgs: (refRegistry) => ({
-        entity_id: entityRef(refRegistry, uid(16)),
+        document_id: entityRef(refRegistry, uid(16)),
         version_id: uid(21),
       }),
       tx: () => ({
@@ -2286,7 +2286,7 @@ const CONTRACT_CORPUS = {
   read_guidance: [
     {
       mode: "read",
-      buildArgs: () => ({ document_id: uid(96) }),
+      buildArgs: () => ({ guidance_id: uid(96) }),
       setup: () => {
         readServedSoftLawMock.mockResolvedValue({
           ...guidanceFixture(uid(96)),

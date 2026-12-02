@@ -56,7 +56,9 @@ test.each([
     });
     const runtime = createDocumentUploadRuntime(app);
     app.events.dispatch("hostcontextchanged", { locale: "en" });
-    app.events.dispatch("toolinput", { arguments: { entity_id: "document" } });
+    app.events.dispatch("toolinput", {
+      arguments: { document_id: "document" },
+    });
     app.events.dispatch("toolresult", {
       content: [],
       structuredContent: { entityId: "document", workspaceId: "matter" },
@@ -82,7 +84,9 @@ test("document upload stays disabled through host updates and preserves the file
   const app = new UploadHost({ name: "upload-host", version: "1.0.0" });
   const runtime = createDocumentUploadRuntime(app);
   app.events.dispatch("hostcontextchanged", { locale: "cs" });
-  app.events.dispatch("toolinput", { arguments: { entity_id: "document-a" } });
+  app.events.dispatch("toolinput", {
+    arguments: { document_id: "document-a" },
+  });
   app.events.dispatch("toolresult", {
     content: [],
     structuredContent: { entityId: "document-a", workspaceId: "matter" },
@@ -98,7 +102,7 @@ test("document upload stays disabled through host updates and preserves the file
   act(() => {
     runtime.selectFile(new File(["replacement"], "replacement.docx"));
     app.events.dispatch("toolinput", {
-      arguments: { entity_id: "document-b" },
+      arguments: { document_id: "document-b" },
     });
     app.events.dispatch("toolresult", {
       content: [],
@@ -195,7 +199,7 @@ const selectUploadTarget = (
   target: "original" | "replacement",
 ) => {
   app.events.dispatch("toolinput", {
-    arguments: { entity_id: `document-${target}` },
+    arguments: { document_id: `document-${target}` },
   });
   app.events.dispatch("toolresult", {
     content: [],
@@ -335,7 +339,9 @@ test.each([
   async ({ name, reservation }) => {
     const app = new UploadHost({ name: "upload-host", version: "1.0.0" });
     const runtime = createDocumentUploadRuntime(app);
-    app.events.dispatch("toolinput", { arguments: { entity_id: "document" } });
+    app.events.dispatch("toolinput", {
+      arguments: { document_id: "document" },
+    });
     app.events.dispatch("toolresult", {
       content: [],
       structuredContent: { entityId: "document", workspaceId: "matter" },

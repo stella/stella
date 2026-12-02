@@ -386,7 +386,7 @@ const PREVIEW_TEMPLATE_CONDITIONS_TOOL_DEFINITION = defineValibotMcpTool({
   description:
     "Ask what current values decide without filling. Returns every AI " +
     'condition with `path`, `label`, and either `state: "decided"`, its ' +
-    "`value`, `decided_by` (`user`, `decision_model`, or `generative_model`), and `probability` " +
+    "`value`, `decidedBy` (`user`, `decision_model`, or `generative_model`), and `probability` " +
     'for model answers; or `state: "undecided"` and `reason` ' +
     "(`failed` or `refusal`). The decision model uses the generative model " +
     "when it cannot settle a question. Consumes AI usage. A boolean in " +
@@ -581,10 +581,8 @@ const saveFilledTemplateArgsSchema = nullAsAbsent(
     ),
     template_id: uuidInputSchema("Template id, as returned by list_templates"),
     matter_id: uuidInputSchema("Matter receiving the filled DOCX."),
-    entity_id: v.optional(
-      uuidInputSchema(
-        "Existing document entity id; required only for create_version",
-      ),
+    document_id: v.optional(
+      uuidInputSchema("Existing document id; required only for create_version"),
     ),
     parent_id: v.optional(
       uuidInputSchema(
@@ -620,9 +618,10 @@ const saveFilledTemplateArgsSchema = nullAsAbsent(
 const SAVE_FILLED_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
   consumesServices: true,
   description:
-    "Fill a registered template and persist its DOCX in a matter. Use " +
+    "Fill a template from values and save the DOCX to a matter in one call; " +
+    "it takes values, not a fill_template result. Use " +
     "create_document (optionally with parent_id) or create_version with " +
-    "entity_id. Call list_templates for field paths; never guess required " +
+    "document_id. Call list_templates for field paths; never guess required " +
     "values. Missing required values always fail. Unfilled placeholders or " +
     "failed AI drafts stop writes unless completion_mode is allow_partial. " +
     "Returns document/version ids and fill diagnostics.",
@@ -1409,7 +1408,7 @@ const validateFilledTemplateDestination = async ({
       where: {
         id: {
           eq: brandPersistedEntityId(
-            entityId ?? panic("create_version preflight requires entity_id"),
+            entityId ?? panic("create_version preflight requires document_id"),
           ),
         },
         workspaceId: { eq: workspaceId },
@@ -1454,20 +1453,20 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   const input = parsed.output;
 
   if (
-    (input.action === "create_version" && input.entity_id === undefined) ||
-    (input.action === "create_document" && input.entity_id !== undefined) ||
+    (input.action === "create_version" && input.document_id === undefined) ||
+    (input.action === "create_document" && input.document_id !== undefined) ||
     (input.action === "create_version" && input.parent_id !== undefined)
   ) {
-    let invalidPath = "entity_id";
-    if (input.action === "create_version" && input.entity_id !== undefined) {
+    let invalidPath = "document_id";
+    if (input.action === "create_version" && input.document_id !== undefined) {
       invalidPath = "parent_id";
     }
     return structuredErrorResult({
       code: "validation_error",
       message:
         input.action === "create_version"
-          ? "create_version requires entity_id and does not accept parent_id"
-          : "create_document does not accept entity_id",
+          ? "create_version requires document_id and does not accept parent_id"
+          : "create_document does not accept document_id",
       issues: [
         {
           path: invalidPath,
@@ -1604,7 +1603,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   const destinationError = await validateFilledTemplateDestination({
     action: input.action,
     context,
-    entityId: input.entity_id,
+    entityId: input.document_id,
     parentId: input.parent_id,
     workspaceId,
   });
@@ -1831,7 +1830,8 @@ const handleSaveFilledTemplateTool: McpToolHandler<
             };
       }
       const entityId = brandPersistedEntityId(
-        input.entity_id ?? panic("create_version reached without an entity_id"),
+        input.document_id ??
+          panic("create_version reached without an document_id"),
       );
       let result: TemplatePersistenceResult | undefined;
       const created = await (

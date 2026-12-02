@@ -103,7 +103,7 @@ const refusalHint = (
 
 const reformatIntoTemplateArgsSchema = nullAsAbsent(
   v.strictObject({
-    entity_id: uuidInputSchema("Document entity ID to reformat"),
+    document_id: uuidInputSchema("Document ID to reformat"),
     version_id: v.optional(
       uuidInputSchema("Reformat this version instead of the current one"),
     ),
@@ -316,7 +316,7 @@ const loadSourceDocument = async ({
           : "This version holds no readable DOCX file",
         issues: [
           {
-            path: versionId === undefined ? "entity_id" : "version_id",
+            path: versionId === undefined ? "document_id" : "version_id",
             message:
               "Reformat a document version that holds exactly one unencrypted .docx file",
           },
@@ -586,7 +586,7 @@ export const handleReformatIntoTemplateTool = async (
   }
   const owner = await resolveEntityWorkspace({
     context,
-    entityId: brandPersistedEntityId(input.entity_id),
+    entityId: brandPersistedEntityId(input.document_id),
   });
   if (owner.status !== "ok") {
     return documentEntityNotAvailable(owner);
@@ -604,7 +604,7 @@ export const handleReformatIntoTemplateTool = async (
 
   const loaded = await dependencies.loadSourceDocument({
     context,
-    entityId: brandPersistedEntityId(input.entity_id),
+    entityId: brandPersistedEntityId(input.document_id),
     versionId: input.version_id,
     workspaceId,
   });

@@ -325,7 +325,7 @@ const STEPS: readonly Step[] = [
   },
   {
     tool: "read_document",
-    args: (s) => ({ entity_id: required(s.documentId, "document") }),
+    args: (s) => ({ document_id: required(s.documentId, "document") }),
   },
   {
     tool: "list_properties",
@@ -404,7 +404,7 @@ const STEPS: readonly Step[] = [
   {
     tool: "delete_document",
     args: (s) => ({
-      entity_id: required(s.documentId, "document"),
+      document_id: required(s.documentId, "document"),
       confirm: true,
     }),
   },

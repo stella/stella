@@ -336,7 +336,7 @@ export const READ_CONTENT_ACROSS_MATTERS_PROJECTION = v.strictObject({
     ),
   ),
   charCount: v.number(),
-  // The output entity is the request's own `entity_id` input, so hydration
+  // The output entity is the request's own `document_id` input, so hydration
   // reuses the dehydrated ref; the sibling source (the hand entry's
   // declaration, kept verbatim) only backs a non-echo payload.
   entityId: chatEntityRef({ from: "sibling", key: "workspaceId" }),
@@ -549,10 +549,10 @@ const documentVersionEntryProjection = v.strictObject({
   createdAt: v.string(),
 });
 
-// The output entity IS the request's own `entity_id` input in every branch;
+// The output entity IS the request's own `document_id` input in every branch;
 // hydration reuses the ref dehydrated on the way in.
 const readDocumentEntityId = () =>
-  chatEntityRef({ from: "inputEntity", param: "entity_id" });
+  chatEntityRef({ from: "inputEntity", param: "document_id" });
 
 const documentProcessingRemediationProjection = v.variant("type", [
   projectionBranch(
@@ -664,7 +664,7 @@ export const READ_DOCUMENT_DEFAULT_PROJECTION = v.strictObject({
   searchIndexState: documentSearchIndexStateProjection,
   versions: v.optional(v.array(documentVersionEntryProjection)),
   // Opaque `[versionNumber, entityVersionId]` cursor, not UUID-formatted.
-  versionsNextCursor: v.optional(v.nullable(passthroughId())),
+  nextVersionsCursor: v.optional(v.nullable(passthroughId())),
 });
 
 /** read_document, `version_id` branch: one version's metadata + fields. */
@@ -1902,11 +1902,11 @@ const caseLawDecisionProjection = v.strictObject({
         }),
       ),
       truncated: v.optional(v.literal(true)),
-      resumeAfter: v.optional(
+      nextMatchesCursor: v.optional(
         v.pipe(
           v.string(),
           v.description(
-            "Pass as resume_after with the same query and section to read the next matches.",
+            "Pass as matches_cursor with the same query and section to read the next matches.",
           ),
         ),
       ),
@@ -3118,12 +3118,15 @@ const count = () => v.pipe(v.number(), v.integer());
 
 /**
  * reformat_into_template: the new document (in the source's matter, so its
- * ref is recovered from `entity_id`), the template used and the formatting
+ * ref is recovered from `document_id`), the template used and the formatting
  * note. Block ids are the engine's paragraph handles (`p12`), not tenant ids;
  * `text` quotes the document, so a UUID inside it is masked, not dropped.
  */
 export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
-  entityId: chatEntityRef({ from: "inputEntityWorkspace", param: "entity_id" }),
+  entityId: chatEntityRef({
+    from: "inputEntityWorkspace",
+    param: "document_id",
+  }),
   entityVersionId: passthroughId(),
   fileName: v.string(),
   template: v.strictObject({
