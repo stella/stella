@@ -246,15 +246,23 @@ test("only full RPO IČO results fetch NBS and preserve the company on a publish
     const fetches: string[] = [];
     const download = createNbsSnapshotDownloader({
       reserve: () => Promise.resolve(Result.ok(allowed)),
-      fetchBytes: ({ url, permit, redirect }) => {
+      fetchStream: ({ url, permit, redirect, signal, timeout }) => {
         expect(permit).toBe(options.permit);
         expect(redirect).toBe("error");
+        expect(timeout).toEqual({ type: "headers", ms: 9000 });
+        expect(signal).toBeInstanceOf(AbortSignal);
         fetches.push(String(url));
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(bytes));
+            controller.close();
+          },
+        });
         return Promise.resolve(
           Result.ok({
             ok: status === 200,
             status,
-            body: bytes,
+            body,
             headers: new Headers(),
           }),
         );

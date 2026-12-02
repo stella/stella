@@ -4,10 +4,11 @@ import * as v from "valibot";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 import { Temporal } from "@stll/time";
 
 import { createAdmissionRedis } from "@/api/lib/admission-redis";
-import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import { safeOutboundFetchStream } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
   coordinationKey,
@@ -24,6 +25,7 @@ const SOURCE = {
 const MAX_ZIP_BYTES = 5_000_000;
 const MAX_JSON_BYTES = 45_000_000;
 const DOWNLOAD_TIMEOUT_MS = 9000;
+const BODY_IDLE_TIMEOUT_MS = 4000;
 const BUDGET_TIMEOUT_MS = 1000;
 const RETRY_INTERVAL_MS = 60_000;
 const REFRESH_INTERVAL_MS = 6 * 60 * 60_000;
@@ -156,7 +158,7 @@ const parseSnapshot = (
 };
 
 export const readNbsSnapshot = async (
-  bytes: ArrayBuffer,
+  bytes: ArrayBuffer | Uint8Array,
 ): Promise<Result<NbsSnapshot, UnavailableReason>> => {
   const decoded = await Result.tryPromise({
     try: async () => {
@@ -243,10 +245,10 @@ const observeDownload = (observer: RegistryRequestObservation): void => {
 export const createNbsSnapshotDownloader =
   ({
     reserve = reserveDeploymentDownload,
-    fetchBytes = safeOutboundFetchBytes,
+    fetchStream = safeOutboundFetchStream,
   }: {
     reserve?: typeof reserveDeploymentDownload;
-    fetchBytes?: typeof safeOutboundFetchBytes;
+    fetchStream?: typeof safeOutboundFetchStream;
   } = {}) =>
   async ({
     permit,
@@ -260,16 +262,36 @@ export const createNbsSnapshotDownloader =
       return Result.err("rate-limited");
     }
     observeDownload(observer);
-    const downloaded = await fetchBytes({
-      permit,
-      url: SOURCE.originalFileUrl,
-      maxBytes: MAX_ZIP_BYTES,
-      timeoutMs: DOWNLOAD_TIMEOUT_MS,
-      redirect: "error",
+    const downloaded = await Result.tryPromise({
+      try: async () =>
+        await withTimeout(
+          async (signal) => {
+            const response = await fetchStream({
+              permit,
+              url: SOURCE.originalFileUrl,
+              maxBytes: MAX_ZIP_BYTES,
+              timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
+              signal,
+              redirect: "error",
+            });
+            if (response.isErr()) {
+              return Result.err("upstream-unavailable" as const);
+            }
+            if (!response.value.ok) {
+              await response.value.body.cancel();
+              return Result.err("upstream-unavailable" as const);
+            }
+            const bytes = await readBodyWithIdleDeadline(
+              new Response(response.value.body),
+              { idleMs: BODY_IDLE_TIMEOUT_MS, signal },
+            );
+            return await readNbsSnapshot(bytes);
+          },
+          { label: "NBS archive download", timeoutMs: DOWNLOAD_TIMEOUT_MS },
+        ),
+      catch: () => "upstream-unavailable" as const,
     });
-    return downloaded.isOk() && downloaded.value.ok
-      ? await readNbsSnapshot(downloaded.value.body)
-      : Result.err("upstream-unavailable");
+    return downloaded.isOk() ? downloaded.value : downloaded;
   };
 
 const downloadSnapshot = createNbsSnapshotDownloader();
