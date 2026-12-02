@@ -169,6 +169,7 @@ import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
 import removeChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-remove";
 import setChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-set";
 import removeChatThreadParticipant from "@/api/handlers/chat/thread-shares/remove";
+import changeChatThreadParticipantRole from "@/api/handlers/chat/thread-shares/role";
 import shareChatThread from "@/api/handlers/chat/thread-shares/share";
 import { createReadBackgroundTasks } from "@/api/handlers/chat/threads/background-tasks";
 import deleteChatThread from "@/api/handlers/chat/threads/delete";
@@ -3063,6 +3064,24 @@ const isolationCases: IsolationCase[] = [
     runBPositive: async ({ sameUserWorkspaceB }) =>
       await runHandler(removeChatThreadParticipant, sameUserWorkspaceB, {
         params: { threadId: chatThreadB, userId: ids.userAdmin },
+      }),
+    expectDenied: expectRefusalCode(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE),
+    expectPositive: expectRefusalCode(
+      404,
+      CHAT_THREAD_SHARE_REFUSAL_CODE.notParticipant,
+    ),
+  },
+  {
+    name: "chat thread member share role change",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(changeChatThreadParticipantRole, workspaceA, {
+        params: { threadId: chatThreadB, userId: ids.userAdmin },
+        body: { role: "cowork" },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(changeChatThreadParticipantRole, sameUserWorkspaceB, {
+        params: { threadId: chatThreadB, userId: ids.userAdmin },
+        body: { role: "cowork" },
       }),
     expectDenied: expectRefusalCode(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE),
     expectPositive: expectRefusalCode(

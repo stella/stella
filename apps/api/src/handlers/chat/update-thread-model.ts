@@ -38,7 +38,9 @@ const refuseCoworkedComputer = async (
   runTarget: ReturnType<typeof storedChatRunTarget> | undefined,
   safeDb: SafeDb,
 ) => {
-  if (runTarget === undefined || runTarget.chatLocalRunTarget === null) {
+  // A cloud target, or none named, cannot run on a computer.
+  const local = runTarget === undefined ? null : runTarget.chatLocalRunTarget;
+  if (local === null) {
     return Result.ok(undefined);
   }
   const coworked = await safeDb(
