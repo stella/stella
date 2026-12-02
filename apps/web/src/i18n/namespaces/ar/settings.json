@@ -102,7 +102,7 @@
       "apiKeyUpdatePlaceholder": "أدخل مفتاحًا جديدًا للتحديث",
       "azure": {
         "addDeployment": "إضافة عملية نشر",
-        "chooseDeployments": "اختر عملية نشر من Azure لكل وضع ضمن خيارات متقدمة.",
+        "chooseDeployments": "اختر عملية نشر من Azure لكل وضع مطلوب ضمن خيارات متقدمة.",
         "chooseFamily": "اختر عائلة نماذج عملية النشر أولًا.",
         "deploymentDuplicate": "{deployment} موجود في القائمة بالفعل.",
         "deploymentInvalid": "يبدأ اسم عملية النشر بحرف أو رقم، ولا يحتوي إلا على أحرف وأرقام ونقاط وشرطات وشرطات سفلية، بحد أقصى 64 حرفًا.",

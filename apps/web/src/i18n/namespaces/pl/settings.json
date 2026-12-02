@@ -102,7 +102,7 @@
       "apiKeyUpdatePlaceholder": "Wprowadź nowy klucz, aby go zaktualizować",
       "azure": {
         "addDeployment": "Dodaj wdrożenie",
-        "chooseDeployments": "W sekcji Zaawansowane wybierz wdrożenie Azure dla każdego trybu.",
+        "chooseDeployments": "W sekcji Zaawansowane wybierz wdrożenie Azure dla każdego wymaganego trybu.",
         "chooseFamily": "Najpierw wybierz rodzinę modeli wdrożenia.",
         "deploymentDuplicate": "{deployment} jest już na liście.",
         "deploymentInvalid": "Nazwa wdrożenia zaczyna się od litery lub cyfry i zawiera tylko litery, cyfry, kropki, łączniki i podkreślenia, maksymalnie 64 znaki.",

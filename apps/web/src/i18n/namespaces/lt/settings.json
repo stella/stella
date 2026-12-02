@@ -102,7 +102,7 @@
       "apiKeyUpdatePlaceholder": "Įveskite naują raktą, kad atnaujintumėte",
       "azure": {
         "addDeployment": "Pridėti diegimą",
-        "chooseDeployments": "Skiltyje „Išplėstiniai nustatymai“ kiekvienam režimui pasirinkite Azure diegimą.",
+        "chooseDeployments": "Skiltyje „Išplėstiniai nustatymai“ kiekvienam privalomam režimui pasirinkite Azure diegimą.",
         "chooseFamily": "Pirmiausia pasirinkite diegimo modelių šeimą.",
         "deploymentDuplicate": "{deployment} jau yra sąraše.",
         "deploymentInvalid": "Diegimo pavadinimas prasideda raide arba skaitmeniu ir jame gali būti tik raidės, skaitmenys, taškai, brūkšneliai ir pabraukimo brūkšniai, iki 64 simbolių.",

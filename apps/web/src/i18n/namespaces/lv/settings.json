@@ -102,7 +102,7 @@
       "apiKeyUpdatePlaceholder": "Ievadiet jaunu atslēgu, lai atjauninātu",
       "azure": {
         "addDeployment": "Pievienot izvietojumu",
-        "chooseDeployments": "Sadaļā “Papildu iestatījumi” katram režīmam izvēlieties Azure izvietojumu.",
+        "chooseDeployments": "Sadaļā “Papildu iestatījumi” katram obligātajam režīmam izvēlieties Azure izvietojumu.",
         "chooseFamily": "Vispirms izvēlieties izvietojuma modeļu saimi.",
         "deploymentDuplicate": "{deployment} jau ir sarakstā.",
         "deploymentInvalid": "Izvietojuma nosaukums sākas ar burtu vai ciparu un satur tikai burtus, ciparus, punktus, defises un pasvītras, ne vairāk kā 64 rakstzīmes.",

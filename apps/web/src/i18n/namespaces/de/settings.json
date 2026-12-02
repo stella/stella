@@ -102,7 +102,7 @@
       "apiKeyUpdatePlaceholder": "Neuen Schlüssel zum Aktualisieren eingeben",
       "azure": {
         "addDeployment": "Bereitstellung hinzufügen",
-        "chooseDeployments": "Wählen Sie unter „Erweitert“ für jeden Modus eine Azure-Bereitstellung.",
+        "chooseDeployments": "Wählen Sie unter „Erweitert“ für jeden erforderlichen Modus eine Azure-Bereitstellung.",
         "chooseFamily": "Wählen Sie zuerst die Modellfamilie der Bereitstellung.",
         "deploymentDuplicate": "{deployment} ist bereits eingetragen.",
         "deploymentInvalid": "Ein Bereitstellungsname beginnt mit einem Buchstaben oder einer Ziffer und enthält nur Buchstaben, Ziffern, Punkte, Bindestriche und Unterstriche, höchstens 64 Zeichen.",

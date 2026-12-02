@@ -102,7 +102,7 @@
       "apiKeyUpdatePlaceholder": "Sisestage uus võti selle asendamiseks",
       "azure": {
         "addDeployment": "Lisa juurutus",
-        "chooseDeployments": "Valige jaotises „Täpsemad seaded“ igale režiimile Azure’i juurutus.",
+        "chooseDeployments": "Valige jaotises „Täpsemad seaded“ igale nõutud režiimile Azure’i juurutus.",
         "chooseFamily": "Valige kõigepealt juurutuse mudeliperekond.",
         "deploymentDuplicate": "{deployment} on juba loendis.",
         "deploymentInvalid": "Juurutuse nimi algab tähe või numbriga ja sisaldab ainult tähti, numbreid, punkte, sidekriipse ja alakriipse, kuni 64 märki.",

@@ -102,7 +102,7 @@
       "apiKeyUpdatePlaceholder": "Saisissez une nouvelle clé pour la mettre à jour",
       "azure": {
         "addDeployment": "Ajouter un déploiement",
-        "chooseDeployments": "Sous Avancé, choisissez un déploiement Azure pour chaque mode.",
+        "chooseDeployments": "Sous Avancé, choisissez un déploiement Azure pour chaque mode requis.",
         "chooseFamily": "Choisissez d’abord la famille de modèles du déploiement.",
         "deploymentDuplicate": "{deployment} figure déjà dans la liste.",
         "deploymentInvalid": "Un nom de déploiement commence par une lettre ou un chiffre et ne contient que des lettres, chiffres, points, tirets et traits de soulignement, 64 caractères au maximum.",

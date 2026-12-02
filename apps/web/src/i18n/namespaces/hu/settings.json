@@ -102,7 +102,7 @@
       "apiKeyUpdatePlaceholder": "A frissítéshez adjon meg új kulcsot",
       "azure": {
         "addDeployment": "Üzembe helyezés hozzáadása",
-        "chooseDeployments": "A Speciális részben válasszon Azure-üzembe helyezést minden módhoz.",
+        "chooseDeployments": "A Speciális részben válasszon Azure-üzembe helyezést minden kötelező módhoz.",
         "chooseFamily": "Először válassza ki az üzembe helyezés modellcsaládját.",
         "deploymentDuplicate": "{deployment} már szerepel a listában.",
         "deploymentInvalid": "Az üzembe helyezés neve betűvel vagy számjeggyel kezdődik, és csak betűket, számjegyeket, pontokat, kötőjeleket és aláhúzásjeleket tartalmaz, legfeljebb 64 karaktert.",

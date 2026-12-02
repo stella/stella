@@ -102,7 +102,7 @@
       "apiKeyUpdatePlaceholder": "Zadejte nový klíč pro aktualizaci",
       "azure": {
         "addDeployment": "Přidat nasazení",
-        "chooseDeployments": "V části Pokročilé zvolte pro každý mód nasazení Azure.",
+        "chooseDeployments": "V části Pokročilé zvolte pro každý povinný mód nasazení Azure.",
         "chooseFamily": "Nejprve zvolte rodinu modelů nasazení.",
         "deploymentDuplicate": "{deployment} už v seznamu je.",
         "deploymentInvalid": "Název nasazení začíná písmenem nebo číslicí a obsahuje jen písmena, číslice, tečky, pomlčky a podtržítka, nejvýše 64 znaků.",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -189,6 +189,7 @@ const AzureDeployments = ({
   const [name, setName] = useState("");
   const [family, setFamily] = useState<AzureFoundryModelFamily | null>(null);
   const [attempt, setAttempt] = useState<"idle" | "rejected">("idle");
+  const issueId = useId();
   const trimmed = name.trim();
   const issue = azureDeploymentNameIssue({ name: trimmed, deployments });
   const full = issue === "limit";
@@ -287,6 +288,7 @@ const AzureDeployments = ({
           aria-label={t("deploymentNamePlaceholder")}
           placeholder={t("deploymentNamePlaceholder")}
           aria-invalid={shownIssue !== null}
+          aria-describedby={shownIssue === null ? undefined : issueId}
           disabled={disabled || full}
           value={name}
           onChange={(event) => {
@@ -321,7 +323,11 @@ const AzureDeployments = ({
         </Button>
       </div>
       {shownIssue !== null && (
-        <p className="text-destructive-foreground text-xs" role="alert">
+        <p
+          id={issueId}
+          className="text-destructive-foreground text-xs"
+          role="alert"
+        >
           {t(DEPLOYMENT_ISSUE_KEY[shownIssue], { deployment: trimmed })}
         </p>
       )}

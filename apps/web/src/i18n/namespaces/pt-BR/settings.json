@@ -102,7 +102,7 @@
       "apiKeyUpdatePlaceholder": "Digite a nova chave para atualizar",
       "azure": {
         "addDeployment": "Adicionar implantação",
-        "chooseDeployments": "Em Avançado, escolha uma implantação do Azure para cada modo.",
+        "chooseDeployments": "Em Avançado, escolha uma implantação do Azure para cada modo obrigatório.",
         "chooseFamily": "Escolha primeiro a família de modelos da implantação.",
         "deploymentDuplicate": "{deployment} já está na lista.",
         "deploymentInvalid": "O nome de uma implantação começa com uma letra ou um dígito e usa apenas letras, dígitos, pontos, hifens e sublinhados, com até 64 caracteres.",

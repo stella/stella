@@ -102,7 +102,7 @@
       "apiKeyUpdatePlaceholder": "Enter new key to update",
       "azure": {
         "addDeployment": "Add deployment",
-        "chooseDeployments": "Choose an Azure deployment for each mode under Advanced.",
+        "chooseDeployments": "Choose an Azure deployment for each required mode under Advanced.",
         "chooseFamily": "Choose the deployment’s model family first.",
         "deploymentDuplicate": "{deployment} is already listed.",
         "deploymentInvalid": "A deployment name starts with a letter or digit and uses only letters, digits, dots, hyphens and underscores, up to 64 characters.",
