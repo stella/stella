@@ -120,6 +120,103 @@ test("a stalled attempt waits for backoff before retrying once", async () => {
   expect(result).toEqual({ exitCode: 0, stalled: false, retried: true });
 });
 
+// timeout: exercise Bun's real HTTP idle timer and allow the native retry.
+test("a registry response with an idle body recovers within one install attempt", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "ci-install-registry-"));
+  roots.push(root);
+  const pkgName = "colophon-catalog";
+  const version = "1.0.0";
+  const manifest = { name: pkgName, version };
+  const archive = new Bun.Archive(
+    { "package/package.json": JSON.stringify(manifest) },
+    { compress: "gzip" },
+  );
+  const tarball = await archive.blob();
+  const firstByte = new Uint8Array(await tarball.slice(0, 1).arrayBuffer());
+  let transfers = 0;
+  const registry = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname === `/${pkgName}`) {
+        return Response.json({
+          name: pkgName,
+          "dist-tags": { latest: version },
+          versions: {
+            [version]: {
+              ...manifest,
+              dist: { tarball: new URL("/colophon.tgz", url).href },
+            },
+          },
+        });
+      }
+      if (url.pathname !== "/colophon.tgz") {
+        return new Response(null, { status: 404 });
+      }
+      transfers += 1;
+      if (transfers > 1) {
+        return new Response(tarball);
+      }
+      // Send headers and a partial body, then leave the socket open.
+      const body = new ReadableStream({
+        start: (controller) => controller.enqueue(firstByte),
+      });
+      return new Response(body, {
+        headers: { "Content-Length": String(tarball.size) },
+      });
+    },
+  });
+  const logFile = path.join(root, "install.log");
+  try {
+    await Bun.write(
+      path.join(root, "package.json"),
+      JSON.stringify({
+        name: "printing-register",
+        dependencies: { [pkgName]: version },
+      }),
+    );
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        path.join(import.meta.dir, "ci-install.ts"),
+        logFile,
+        "--ignore-scripts",
+      ],
+      {
+        cwd: root,
+        env: {
+          BUN_CONFIG_REGISTRY: registry.url.href,
+          BUN_INSTALL_CACHE_DIR: path.join(root, "cache"),
+          BUN_INSTALL_GLOBAL_STORE: "0",
+          CI: "1",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 25_000,
+        killSignal: "SIGKILL",
+      },
+    );
+    const [exitCode, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
+    expect(transfers).toBe(2);
+    expect(
+      (await Bun.file(logFile).text()).match(/Install started/gu),
+    ).toHaveLength(1);
+    expect(
+      await Bun.file(
+        path.join(root, "node_modules", pkgName, "package.json"),
+      ).json(),
+    ).toEqual(manifest);
+  } finally {
+    await registry.stop(true);
+  }
+}, 30_000);
+
 test("two stalled fake children produce a typed terminal stall", async () => {
   const attempts: number[] = [];
   const result = await retryStalledInstall(async (attempt) => {

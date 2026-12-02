@@ -191,6 +191,44 @@ test("patch contents change the exact key while preserving the restore prefix", 
   }
 });
 
+test("cache identity rejects missing or out-of-repository patch files", () => {
+  const root = makeRoot();
+  const outsideRoot = mkdtempSync(path.join(tmpdir(), "bun-install-patch-"));
+  const outsidePatch = path.join(outsideRoot, "colophon.patch");
+  try {
+    writeFileSync(outsidePatch, "external hunk");
+    const lockfile = path.join(root, "bun.lock");
+    const declarePatch = (filename: string) => {
+      writeFileSync(
+        lockfile,
+        JSON.stringify({
+          ...lockFixture(),
+          patchedDependencies: { "colophon@1.0.0": filename },
+        }),
+      );
+    };
+
+    declarePatch(outsidePatch);
+    expect(() => keyFor(root)).toThrow("Invalid bun.lock patch path");
+    declarePatch(`../${path.basename(outsideRoot)}/colophon.patch`);
+    expect(() => keyFor(root)).toThrow(
+      "Install-store patch must be inside the repository",
+    );
+    declarePatch("missing.patch");
+    expect(() => keyFor(root)).toThrow(/ENOENT/u);
+    if (process.platform !== "win32") {
+      symlinkSync(outsidePatch, path.join(root, "linked.patch"));
+      declarePatch("linked.patch");
+      expect(() => keyFor(root)).toThrow(
+        "Install-store patch must be inside the repository",
+      );
+    }
+  } finally {
+    rmSync(outsideRoot, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("key generation rejects missing inputs, empty identities and incomplete flags", () => {
   const root = mkdtempSync(path.join(tmpdir(), "bun-install-missing-"));
   try {
