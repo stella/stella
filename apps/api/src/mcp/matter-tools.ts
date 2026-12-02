@@ -82,7 +82,7 @@ import {
   BUSINESS_REGISTRY_SLUGS,
   describeRegistrySelection,
   LOOKUP_DETAIL_DESCRIPTION,
-  validateAgentRegistrySelection,
+  validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
   COUNTERPARTY_CHECK_KINDS,
@@ -1178,7 +1178,7 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     return validationErrorResult(parsed.issues);
   }
 
-  const invalidRegistrySelection = validateAgentRegistrySelection(
+  const invalidRegistrySelection = validateRegistryLookupSelection(
     parsed.output.registry,
     parsed.output.detail,
     parsed.output.query,

@@ -18,7 +18,7 @@ import {
   type RegistryHandler,
   type RegistryJurisdictionCode,
   SLOVAK_REGISTRY_GUIDANCE,
-  validateAgentRegistrySelection,
+  validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
   type ChatToolError,
@@ -221,7 +221,7 @@ export const createBusinessRegistryTools = ({
               : `Registry '${registry}' does not cover jurisdiction ${jurisdiction}`,
         };
       }
-      const invalidSelection = validateAgentRegistrySelection(
+      const invalidSelection = validateRegistryLookupSelection(
         handler.slug,
         detail,
         query,

@@ -45,6 +45,7 @@ import {
   isBusinessRegistryNativeToolDeployAvailable,
   NO_REGISTRY_WEB_SEARCH,
   type RegistryHandler,
+  validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
@@ -332,6 +333,34 @@ describe("jurisdiction routing", () => {
       country: "SK",
       jurisdictionRole: { type: "explicit-only" },
     });
+  });
+
+  test("ORSR requires full detail or an explicit current-extract request", () => {
+    expect(
+      validateRegistryLookupSelection("orsr", undefined, "31333532"),
+    ).toMatchObject({ status: 400, code: "validation_error" });
+    expect(
+      validateRegistryLookupSelection("orsr", "standard", "31333532"),
+    ).toMatchObject({ status: 400, code: "validation_error" });
+    expect(
+      validateRegistryLookupSelection("orsr", "full", "31333532"),
+    ).toBeUndefined();
+    expect(
+      validateRegistryLookupSelection(
+        "orsr",
+        "standard",
+        "31333532",
+        "commercial-register-extract",
+      ),
+    ).toBeUndefined();
+    expect(
+      validateRegistryLookupSelection(
+        "orsr",
+        "standard",
+        "ESET",
+        "commercial-register-extract",
+      ),
+    ).toMatchObject({ status: 400, code: "validation_error" });
   });
 
   test("RPO treats any eight digits as an IČO, checksum or not", () => {

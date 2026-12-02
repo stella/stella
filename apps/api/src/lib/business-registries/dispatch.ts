@@ -309,18 +309,23 @@ export const describeRegistrySelection = (
     .filter(Boolean)
     .join(" ");
 
-/** This restriction applies to agent lookups. Explicit UI/REST selections can read existing ORSR formats. */
-export const validateAgentRegistrySelection = (
+/** An ordinary Slovak lookup must use RPO. A current ORSR extract needs its own request. */
+export const validateRegistryLookupSelection = (
   registry: BusinessRegistrySlug,
   detail: BusinessRegistryLookupDetail | undefined,
   query: string,
+  purpose?: "commercial-register-extract",
 ): HandlerError | undefined =>
   registry === "orsr" &&
-  (detail !== "full" || !validateOrsrIco(normalizeOrsrIco(query)))
+  ((detail !== "full" && purpose !== "commercial-register-extract") ||
+    !validateOrsrIco(normalizeOrsrIco(query)))
     ? new HandlerError({
         status: 400,
         code: "validation_error",
-        message: "ORSR requires a Slovak IČO and full detail",
+        message:
+          purpose === "commercial-register-extract"
+            ? "ORSR requires a valid Slovak IČO"
+            : "ORSR requires a Slovak IČO and full detail",
         hint: SLOVAK_REGISTRY_GUIDANCE,
       })
     : undefined;

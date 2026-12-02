@@ -146,11 +146,10 @@ export const extractRegistryFields = (
       out.shareCapital = shareCapital;
     }
   }
-  if (details?.registry === "orsr") {
-    const { shareCapital } = details.company;
-    if (shareCapital) {
-      out.shareCapital = shareCapital;
-    }
+  if (details?.registry === "rpo" && details.entity.shareCapital) {
+    const { amount, currency } = details.entity.shareCapital;
+    out.shareCapital =
+      currency === null ? String(amount) : `${amount} ${currency}`;
   }
 
   return out;
@@ -162,15 +161,10 @@ const suffixOf = (path: string): string | undefined =>
 /** True when at least one field in the group can be registry-filled. */
 export const groupSupportsRegistryAutofill = (
   groupFields: readonly { path: string }[],
-  attribute?: CanonicalKey,
 ): boolean =>
   groupFields.some((field) => {
     const suffix = suffixOf(field.path);
-    return (
-      suffix !== undefined &&
-      isRegistryAutofillSuffix(suffix) &&
-      (attribute === undefined || SUFFIX_MAP[suffix] === attribute)
-    );
+    return suffix !== undefined && isRegistryAutofillSuffix(suffix);
   });
 
 /** Resolve which field paths to set, and to what, from a hit. */

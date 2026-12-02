@@ -2,7 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { isBusinessRegistryCredentialSlug } from "@stll/api-contract";
+import {
+  isBusinessRegistryCredentialSlug,
+  isBusinessRegistryExplicitOnly,
+} from "@stll/api-contract";
 import type { AresCompany } from "@stll/business-registries/ares";
 import { getAresCourtName } from "@stll/business-registries/ares/court-names";
 import { getAresLegalFormName } from "@stll/business-registries/ares/legal-forms";
@@ -49,13 +52,29 @@ export const CompanyRegistryPreview = ({
 }: CompanyRegistryPreviewProps) => {
   const t = useTranslations();
   const organizationId = useAuthenticatedUser().activeOrganizationId;
-  const { data, error, isPending, refetch } = useQuery(
-    businessRegistryQueryOptions({
+  const explicit = isBusinessRegistryExplicitOnly(registry);
+  const { data, error, isFetching, isPending, refetch } = useQuery({
+    ...businessRegistryQueryOptions({
       organizationId,
       registry,
       query: companyId,
+      ...(explicit ? { purpose: "commercial-register-extract" } : {}),
     }),
-  );
+    enabled: !explicit,
+  });
+  if (explicit && isPending && !isFetching) {
+    return (
+      <div className="p-6">
+        <Button
+          onClick={() => detached(refetch(), "company-registry-preview.open")}
+          size="sm"
+          variant="outline"
+        >
+          {t("common.open")} {registry.toUpperCase()}
+        </Button>
+      </div>
+    );
+  }
   if (isPending) {
     return <CompanyRegistryPreviewPending />;
   }
