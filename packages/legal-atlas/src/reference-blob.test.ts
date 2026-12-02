@@ -1989,7 +1989,7 @@ test("writer and both reader modes reserve the same source work at the name boun
 // timeout: The property steps multi-megabyte models across the work boundary in all four modes.
 test("creation encoding and both readers agree across the charged-work boundary", async () => {
   await assertProperty(
-    "reference admission agrees across the charged-work boundary",
+    "creation encoding and both readers agree across the charged-work boundary",
     fc.asyncProperty(
       fc.integer({ min: 1, max: 4 }),
       fc.integer({ min: -4096, max: 4096 }),
