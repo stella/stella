@@ -42,6 +42,7 @@ const grammar = createProvisionCitationGrammar({
     String.raw`illetve(?=\s)`,
     String.raw`valamint(?=\s)`,
   ],
+  ordinals: ["első", "második", "harmadik", "utolsó"],
   modifiers: [
     String.raw`új(?=\s)`,
     String.raw`hatályos(?=\s)`,
@@ -253,6 +254,36 @@ describe("values printed before one marker", () => {
     ["a Ptk. 5. §-a és a 6. § (2) bekezdése szerint", ["Ptk. 5"]],
     ["a Ptk. 5. §-a szerint. A (2) bekezdés szerint", ["Ptk. 5"]],
     ["a Ptk. 5. §-a és a Btk. 6. § (2) bekezdése", ["Ptk. 5", "Btk. 6 2"]],
+  ])("binds %s", (text, expected) => {
+    expect(located(text)).toEqual(expected);
+  });
+
+  test.each([
+    // A deeper value in words, in another level's form, in capitals, or
+    // with an article before its term.
+    "Ptk. 5. § első bekezdése",
+    "Ptk. 5. § (1) bekezdés első pontja",
+    "Ptk. 5. § (1) bekezdés szerinti 1) pontja",
+    "Ptk. 5. § (1) bekezdés szerinti A) pontja",
+    "Ptk. 5. § (1) bekezdés szerinti b) az pontja",
+    // A single line break inside the sentence.
+    "Ptk. 5. § (1) bekezdése szerint\na) pontja",
+  ])("refuses %s, whose clause cites a deeper level", (text) => {
+    expect(located(text)).toEqual([]);
+  });
+
+  test.each([
+    // An act or a section inside a remark does not end the clause.
+    "Ptk. 5. § (a Btk. 10. §-ra tekintettel) (1) bekezdése",
+    "Ptk. 5. § „Btk. 10. §” (1) bekezdése",
+  ])("never reads %s as the section", (text) => {
+    expect(located(text)).not.toContain("Ptk. 5");
+  });
+
+  test.each([
+    // A sentence's end or a paragraph break ends the clause.
+    ["a Ptk. 5. §-a szerint.\nA (2) bekezdés szerint", ["Ptk. 5"]],
+    ["a Ptk. 5. §-a szerint\n\n(2) bekezdés", ["Ptk. 5"]],
   ])("binds %s", (text, expected) => {
     expect(located(text)).toEqual(expected);
   });
