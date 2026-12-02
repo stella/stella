@@ -888,6 +888,53 @@ const createCell = async (cell: Cell) => {
 };
 
 const canonical = canonicalOracleJson;
+const capturePublicSurfaces = async (
+  value: Parameters<typeof projectDecisionReader>[0],
+  captureFull: boolean,
+) => {
+  const rawResponse: unknown = await Response.json(value).json();
+  const wire = projectDecisionReader(value);
+  const wireResponse: unknown = await Response.json(wire).json();
+  const views = await webViewsOf(
+    wire,
+    captureFull
+      ? [
+          { showReaderControls: false, annotated: false },
+          { showReaderControls: false, annotated: true },
+          { showReaderControls: true, annotated: false },
+          { showReaderControls: true, annotated: true },
+        ]
+      : [{ showReaderControls: true, annotated: false }],
+  );
+  const primary =
+    views.find((view) => view.showReaderControls && !view.annotated) ??
+    panic("Missing primary reader view");
+  const capturedMobile = await mobileCaptureOf(wire);
+  const mobile = "page" in capturedMobile ? capturedMobile : null;
+  const mcp = await mcpPageOf(value, captureFull);
+  return {
+    status: "read" as const,
+    mobile,
+    web: { html: primary.html, owners: primary.owners },
+    mcp,
+    fullOutput: captureFull
+      ? {
+          kind: "read" as const,
+          rawResponse,
+          wireResponse,
+          documentState: owner.decisionDocumentState(value, false),
+          web: views.map(({ showReaderControls, annotated, html }) => ({
+            hydrated: showReaderControls,
+            annotated,
+            html,
+          })),
+          mobile: mobile === null ? capturedMobile : { page: mobile.page },
+          mcp: mcp.raw,
+        }
+      : null,
+  };
+};
+
 const snapshot = async (
   read: Awaited<ReturnType<typeof owner.readGatedDecisionWithDocument>>,
   caseLawDb: Awaited<ReturnType<typeof createCell>>["caseLawDb"],
@@ -984,46 +1031,9 @@ const snapshot = async (
     projection.supplementDiagnostic ??
     null;
   const captureFull = recordFull || supplementDiagnostic !== null;
-  const rawResponse: unknown = await Response.json(value).json();
-  const wire = projectDecisionReader(value);
-  const wireResponse: unknown = await Response.json(wire).json();
-  const views = await webViewsOf(
-    wire,
-    captureFull
-      ? [
-          { showReaderControls: false, annotated: false },
-          { showReaderControls: false, annotated: true },
-          { showReaderControls: true, annotated: false },
-          { showReaderControls: true, annotated: true },
-        ]
-      : [{ showReaderControls: true, annotated: false }],
-  );
-  const primary =
-    views.find((view) => view.showReaderControls && !view.annotated) ??
-    panic("Missing primary reader view");
-  const capturedMobile = await mobileCaptureOf(wire);
-  const mobile = "page" in capturedMobile ? capturedMobile : null;
-  const mcp = await mcpPageOf(value, captureFull);
+  const surfaces = await capturePublicSurfaces(value, captureFull);
   return {
-    status: "read" as const,
-    mobile,
-    web: { html: primary.html, owners: primary.owners },
-    mcp,
-    fullOutput: captureFull
-      ? {
-          kind: "read" as const,
-          rawResponse,
-          wireResponse,
-          documentState: owner.decisionDocumentState(value, false),
-          web: views.map(({ showReaderControls, annotated, html }) => ({
-            hydrated: showReaderControls,
-            annotated,
-            html,
-          })),
-          mobile: mobile === null ? capturedMobile : { page: mobile.page },
-          mcp: mcp.raw,
-        }
-      : null,
+    ...surfaces,
     app:
       app?.status === "read"
         ? {
@@ -1311,7 +1321,7 @@ const addGeneratedCollisionCells = async () => {
   expect(variants).toHaveLength(7);
 };
 
-// timeout: 303 cells replay embedded database reads and spawn web and mobile renderers.
+// timeout: the synthetic matrix replays embedded database reads and spawns web and mobile renderers.
 test("current real resolver and hydration gate over the synthetic matrix", async () => {
   expect(corpusStorageMode).toBe("dual-write");
   expect(owner.readsSharedPublicLawCorpus()).toBe(false);

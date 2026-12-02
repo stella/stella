@@ -74,8 +74,7 @@
     "bun-types": "catalog:",
     "fast-check": "catalog:",
     "react": "catalog:react19",
-    "react-dom": "catalog:react19",
-    "valibot": "catalog:"
+    "react-dom": "catalog:react19"
   },
   "peerDependencies": {
     "react": ">=19"

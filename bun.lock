@@ -1253,7 +1253,6 @@
         "fast-check": "catalog:",
         "react": "catalog:react19",
         "react-dom": "catalog:react19",
-        "valibot": "catalog:",
       },
       "peerDependencies": {
         "react": ">=19",
