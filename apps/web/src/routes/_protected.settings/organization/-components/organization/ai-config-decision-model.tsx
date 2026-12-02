@@ -210,7 +210,7 @@ export const AIConfigDecisionModel = ({
           </Field>
         )}
       {draft?.provider === "openai" && (
-        <div className="grid min-w-0 gap-3 sm:col-span-2 sm:col-start-2 sm:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:col-span-2 sm:col-start-2 sm:grid-cols-2">
           <Field>
             <FieldLabel>{t("aiConfig.apiKey")}</FieldLabel>
             <Select

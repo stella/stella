@@ -12,7 +12,7 @@ export const OVERVIEW_VIEW_CLASS =
 
 /** The row of stat cards at the top of the overview. */
 export const OVERVIEW_STATS_GRID_CLASS =
-  "grid gap-3 @sm:grid-cols-2 @3xl:grid-cols-4";
+  "grid grid-cols-1 gap-3 @sm:grid-cols-2 @3xl:grid-cols-4";
 
 /**
  * The overview before its data: the page's column and the stat cards every

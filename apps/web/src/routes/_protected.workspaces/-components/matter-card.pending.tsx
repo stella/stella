@@ -1,8 +1,13 @@
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
-/** The matters grid: three cards a row from `md`, one below. */
-export const MATTER_CARD_GRID_CLASS = "grid auto-rows-min gap-3 md:grid-cols-3";
+/**
+ * The matters grid: three cards a row from `md`, one below. The one column
+ * is `grid-cols-1` (`minmax(0, 1fr)`), not an implicit `auto` track, so a
+ * card's unwrapped name cannot widen it past the screen.
+ */
+export const MATTER_CARD_GRID_CLASS =
+  "grid auto-rows-min grid-cols-1 gap-3 md:grid-cols-3";
 
 /** A matter card's box, which `MatterCard` and its placeholder share. */
 export const MATTER_CARD_CLASS =

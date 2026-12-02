@@ -22,7 +22,7 @@ export const KnowledgeLandingFrame = ({
   footer?: ReactNode;
 }) => (
   <div className="flex flex-1 flex-col p-6" data-slot="knowledge-landing">
-    <div className="grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {children}
     </div>
     {footer}

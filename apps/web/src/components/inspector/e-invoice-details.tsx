@@ -527,7 +527,7 @@ const InvoiceDetails = ({
           ))}
         </DetailsGrid>
       )}
-      <div className="grid gap-4 @md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 @md:grid-cols-2">
         <PartyDetails party={invoice.seller} title={t("eInvoice.supplier")} />
         <PartyDetails party={invoice.buyer} title={t("eInvoice.customer")} />
       </div>
