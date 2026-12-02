@@ -222,6 +222,10 @@ export const readBodyBytes = async (
     : readPresent(bytes.value);
 };
 
+/** Decode publisher text with the same replacement behavior as Response.text(). */
+export const decodePublisherUtf8 = (bytes: Uint8Array): string =>
+  new TextDecoder().decode(bytes);
+
 /**
  * The body of a present read as UTF-8 text, with the bounds and failures of
  * {@link readBodyBytes}. Decoding matches `Response.text()`.
@@ -232,7 +236,7 @@ export const readBodyText = async (
 ): Promise<ReadOutcome<string>> => {
   const bytes = await readBodyBytes(outcome, signal);
   return bytes.type === "present"
-    ? readPresent(new TextDecoder().decode(bytes.value))
+    ? readPresent(decodePublisherUtf8(bytes.value))
     : bytes;
 };
 

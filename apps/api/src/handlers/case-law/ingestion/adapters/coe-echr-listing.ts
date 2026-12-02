@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
+  decodePublisherUtf8,
   readBodyBytes,
   readPublisher,
   unreadPublisherError,
@@ -125,14 +126,11 @@ export const readHudoc = async (url: URL, signal?: AbortSignal) => {
         return Result.err(interstitial(outcome.value));
       }
     } else {
-      // The prefix can end in the middle of a UTF-8 character.
-      const prefix = Result.try(() =>
-        new TextDecoder("utf-8", { fatal: true }).decode(
-          bytes.value.subarray(0, CHALLENGE_PREFIX_BYTES),
-          { stream: bytes.value.length > CHALLENGE_PREFIX_BYTES },
-        ),
+      // Replacement decoding preserves challenge markers in a damaged prefix.
+      const prefix = decodePublisherUtf8(
+        bytes.value.subarray(0, CHALLENGE_PREFIX_BYTES),
       );
-      if (prefix.isOk() && isChallengeHtml(prefix.value)) {
+      if (isChallengeHtml(prefix)) {
         return Result.err(interstitial(outcome.value));
       }
     }
