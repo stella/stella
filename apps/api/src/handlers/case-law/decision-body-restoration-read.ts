@@ -15,7 +15,6 @@ import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   restorationDigest,
   restorationIdentitySchema,
-  RestorationPlanError,
   type RestorationPlanReader,
 } from "@/api/scripts/decision-body-restoration-plan";
 
@@ -61,12 +60,6 @@ export const restorationPlanReader = ({
       }),
       rows.at(0),
     );
-    if (snapshot.ledger.length === 0) {
-      throw new RestorationPlanError({
-        message:
-          "Applied migration ledger is empty; refusing an unversioned plan",
-      });
-    }
     return {
       type: "applied-migration-ledger",
       database: snapshot.database,

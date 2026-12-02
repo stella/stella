@@ -11,18 +11,31 @@ import {
   RestorationPlanError,
   type RestorationPlanReader,
 } from "@/api/scripts/decision-body-restoration-plan";
+import type { RestorationCodeProvenance } from "@/api/scripts/decision-body-restoration-provenance";
+
+/** Version evidence is a plan admission policy, enforced at the command boundary. */
+const readVersionedSchema = async (reader: RestorationPlanReader) => {
+  const snapshot = await reader.schemaRevision();
+  if (snapshot.rowCount === 0) {
+    throw new RestorationPlanError({
+      message:
+        "Applied migration ledger is empty; refusing an unversioned plan",
+    });
+  }
+  return snapshot;
+};
 
 /** The CLI's actual validation, receipt loop and summary; no production writer. */
 export const runRestorationPlan = async ({
   manifestPath: input,
   outputDirectory: output,
   createReader,
-  sourceDigests,
+  codeProvenance,
 }: {
   manifestPath: string;
   outputDirectory: string;
   createReader: () => Promise<RestorationPlanReader>;
-  sourceDigests: Record<string, string>;
+  codeProvenance: RestorationCodeProvenance;
 }) => {
   const { manifestPath, outputDirectory } =
     await validateRestorationPlanLocations(input, output);
@@ -42,7 +55,7 @@ export const runRestorationPlan = async ({
   );
   const manifestSha256 = restorationDigest(bytes.toString("utf-8"));
   const reader = await createReader();
-  const schemaRevisionStart = await reader.schemaRevision();
+  const schemaRevisionStart = await readVersionedSchema(reader);
   await mkdir(outputDirectory, { mode: 0o700 });
   const outcomeCounts = new Map<string, number>();
   const plannedPages = new Map<
@@ -65,11 +78,12 @@ export const runRestorationPlan = async ({
       draft: await planDecisionBodyRestoration(entry, reader),
     });
   }
-  const schemaRevisionEnd = await reader.schemaRevision();
+  const schemaRevisionEnd = await readVersionedSchema(reader);
   const unchanged =
     JSON.stringify(schemaRevisionStart) === JSON.stringify(schemaRevisionEnd);
   const readConsistency = {
-    type: "not-migration-consistent" as const,
+    type: "schema-lane-per-transaction" as const,
+    migrationConsistentAcrossPlan: false as const,
     ledgerObservation: unchanged
       ? ("unchanged" as const)
       : ("changed" as const),
@@ -87,7 +101,12 @@ export const runRestorationPlan = async ({
           observed: draft.observed,
           outcome: "schema-drift" as const,
         };
-    const receipt = { manifestSha256, sourceDigests, ...plan, readConsistency };
+    const receipt = {
+      manifestSha256,
+      codeProvenance,
+      ...plan,
+      readConsistency,
+    };
     await writeFile(
       path.join(outputDirectory, `${entry.decisionId}.json`),
       JSON.stringify(
@@ -131,7 +150,7 @@ export const runRestorationPlan = async ({
     schemaVersion: 1,
     mode: "plan",
     manifestSha256,
-    sourceDigests,
+    codeProvenance,
     readConsistency,
     entries: entries.length,
     outcomes,

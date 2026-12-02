@@ -153,18 +153,47 @@ const openLaneConnection = async (): Promise<MaintenanceLaneSql> => {
   return await openMaintenanceSql(envBase.DATABASE_URL);
 };
 
-/**
- * The root handle with every transaction under the shared corpus schema
- * lane. `execute` outside a transaction runs inside one, so there is no path
- * around the lane.
- */
+/** Optional bounded reads; existing session defaults are unchanged. */
+type BoundedReadOptions = {
+  laneWaitMs: number;
+  signal?: AbortSignal;
+  statementTimeoutMs: number;
+  transactionTimeoutMs: number;
+  idleInTransactionTimeoutMs: number;
+  lockTimeoutMs: number;
+};
+
+/** Guard setup precedes schema admission, so every held transaction is bounded. */
+const readGuardedPool = (
+  database: Pick<CaseLawRootHandle, "transaction">,
+  options: BoundedReadOptions,
+): Pick<CaseLawRootHandle, "transaction"> => ({
+  transaction: async (work) => {
+    const [{ setSharedReadTransactionGuards }, { withAggregateTransaction }] =
+      await Promise.all([
+        import("@/api/db/shared-pool-timeouts"),
+        import("@/api/lib/db/aggregate-lock"),
+      ]);
+    return await withAggregateTransaction(database, async (tx) => {
+      await setSharedReadTransactionGuards(tx, options);
+      return await work(tx);
+    });
+  },
+});
+
 type CaseLawSchemaLaneHandleOptions = {
   signal?: AbortSignal;
   laneWaitMs?: number;
   /** Test seam: how a refused try waits before the next. */
   sleep?: (ms: number) => Promise<void>;
+  boundedRead?: BoundedReadOptions;
 };
 
+/**
+ * The root handle with every transaction under the shared corpus schema
+ * lane. `execute` outside a transaction runs inside one, so there is no path
+ * around the lane.
+ */
 export const caseLawRootHandleUnderCorpusSchemaLane = (
   rootDb: typeof rootDatabase,
   options: CaseLawSchemaLaneHandleOptions = {},
@@ -172,7 +201,14 @@ export const caseLawRootHandleUnderCorpusSchemaLane = (
   const transaction = async <T>(
     fn: (tx: Transaction) => Promise<T>,
   ): Promise<T> =>
-    await runUnderCorpusSchemaLane({ database: rootDb, work: fn, ...options });
+    await runUnderCorpusSchemaLane({
+      database:
+        options.boundedRead === undefined
+          ? rootDb
+          : readGuardedPool(rootDb, options.boundedRead),
+      work: fn,
+      ...options,
+    });
   return {
     transaction,
     execute: async <TRow extends Record<string, unknown>>(
@@ -182,12 +218,36 @@ export const caseLawRootHandleUnderCorpusSchemaLane = (
   };
 };
 
-const loadWriteHandles = async (): Promise<CaseLawWriteHandles> => {
+const loadWriteHandles = async (
+  boundedRead?: BoundedReadOptions,
+): Promise<CaseLawWriteHandles> => {
   const { rlsDb, rootDb } = await import("@/api/db/root");
   const { assertDatabaseLoginPosture } =
     await import("@/api/lib/db/assert-database-login-posture");
-  await assertDatabaseLoginPosture(rootDb);
+  if (boundedRead === undefined) {
+    await assertDatabaseLoginPosture(rootDb);
+  } else {
+    await assertDatabaseLoginPosture(
+      caseLawRootHandleUnderCorpusSchemaLane(rootDb, {
+        ...boundedRead,
+        boundedRead,
+      }),
+    );
+  }
   const { createIngestionDb } = await import("@/api/db/scoped");
+  if (boundedRead !== undefined) {
+    const { markRlsDatabase } = await import("@/api/db/scoped");
+    return {
+      rootDb: caseLawRootHandleUnderCorpusSchemaLane(rootDb, {
+        ...boundedRead,
+        boundedRead,
+      }),
+      ingestionDb: createIngestionDb(
+        markRlsDatabase(readGuardedPool(rlsDb, boundedRead)),
+        boundedRead,
+      ),
+    };
+  }
   return {
     rootDb: caseLawRootHandleUnderCorpusSchemaLane(rootDb),
     ingestionDb: createIngestionDb(rlsDb),
@@ -733,6 +793,8 @@ export async function enterCaseLawMaintenanceLane<T>(
 type ReadOnlySessionOptions = {
   /** Handle override for tests. */
   handles?: CaseLawScriptHandles;
+  /** Optional bounded admission and server-side per-transaction read budgets. */
+  boundedRead?: BoundedReadOptions;
 };
 
 /**
@@ -769,68 +831,13 @@ export const readOnlyHandles = ({
 };
 
 /**
- * Handles for a pass that only reads. No lane is taken, so a long report or
- * planning run never blocks a writer; the `READ ONLY` transactions are what
- * make that claim true rather than trusted.
+ * Handles for a read-only pass, without a whole-run maintenance lease.
+ * Each transaction holds the shared schema lane. Bounded reads install server
+ * guards before admission; laneWaitMs bounds the schema-lane retry budget.
+ * Never run an operator plan during a deploy: migrations drain these reads.
  */
 export const openCaseLawReadOnlySession = async ({
   handles,
+  boundedRead,
 }: ReadOnlySessionOptions = {}): Promise<CaseLawScriptHandles> =>
-  readOnlyHandles(handles ?? (await loadWriteHandles()));
-
-type NonCoordinatingReadPools = {
-  root: Pick<typeof rootDatabase, "transaction">;
-  ingestion: Pick<typeof rootDatabase, "transaction">;
-};
-
-/**
- * Short plans and diagnostics that must not hold up a schema owner. Every
- * transaction starts READ ONLY on a raw pool, without a maintenance or schema
- * advisory lane. Never use for writes or a view that must remain consistent
- * across a migration. Finish database reads before starting object-store I/O.
- */
-export const openCaseLawNonCoordinatingReadOnlySession = async ({
-  rawPools,
-}: {
-  rawPools?: NonCoordinatingReadPools;
-} = {}): Promise<CaseLawScriptHandles> => {
-  const { stellaIngestion } = await import("@/api/db/rls");
-  const { withAggregateTransaction } =
-    await import("@/api/lib/db/aggregate-lock");
-  const pools =
-    rawPools ??
-    (await (async () => {
-      const { rootDb, rlsDb } = await import("@/api/db/root");
-      return { root: rootDb, ingestion: rlsDb };
-    })());
-  const rootTransaction = async <T>(
-    fn: (tx: Transaction) => Promise<T>,
-  ): Promise<T> =>
-    await withAggregateTransaction(pools.root, async (tx) => {
-      await tx.execute(sql`SET TRANSACTION READ ONLY`);
-      return await fn(tx);
-    });
-  const handles: CaseLawScriptHandles = {
-    rootDb: {
-      transaction: rootTransaction,
-      execute: async <TRow extends Record<string, unknown>>(
-        query: SQLWrapper | string,
-      ) =>
-        await rootTransaction(
-          async (tx) => await tx.execute<TRow>(query, "objects"),
-        ),
-    },
-    ingestionDb: async (fn) =>
-      await withAggregateTransaction(pools.ingestion, async (tx) => {
-        await tx.execute(sql`SET TRANSACTION READ ONLY`);
-        await tx.execute(
-          sql`SELECT set_config('role', '${sql.raw(stellaIngestion.name)}', true)`,
-        );
-        return await fn(tx);
-      }),
-  };
-  const { assertDatabaseLoginPosture } =
-    await import("@/api/lib/db/assert-database-login-posture");
-  await assertDatabaseLoginPosture(handles.rootDb);
-  return handles;
-};
+  readOnlyHandles(handles ?? (await loadWriteHandles(boundedRead)));

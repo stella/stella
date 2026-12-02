@@ -2,7 +2,9 @@
 
 This command prepares a finite private report for an explicit list of decisions.
 It has no apply mode, production writes, publisher client or maintenance lease.
-Every database transaction comes through `openCaseLawNonCoordinatingReadOnlySession`: READ ONLY is set first on raw pools, without a schema or maintenance advisory lane. It is for short diagnostics, not writes or migration-consistent snapshots.
+Every database transaction uses the existing `openCaseLawReadOnlySession` with bounded-read options: READ ONLY and server guards are installed before shared schema-lane admission. An exclusive schema owner causes a typed `CorpusSchemaLaneUnavailableError` (schema lane busy) and exit after at most the one-second retry budget. The plan waits at most one second for the shared lane. No maintenance lease or other advisory lock is acquired.
+
+The plan requests a 2-second statement limit, a 5-second transaction limit, a 1-second idle-in-transaction limit and a 1-second ordinary-lock limit. The timeout owner may clamp these down to pool policy. Guard setup happens before acquiring the shared lane; after a grant the server-enforced transaction deadline is at most 5 seconds away. No transaction contains object reads, sleeps, publisher calls or evidence processing: it collects database values and commits. Evidence objects are read after commit, and final database validation uses fresh bounded transactions. A migration can wait for the current shared transaction, at most its remaining 5-second deadline; an interrupted client cannot keep that server transaction alive indefinitely. Network/pool admission can delay the process outside the lane; those delays do not hold the schema lock.
 
 ```sh
 bun run apps/api/src/scripts/plan-decision-body-restoration.ts \
@@ -26,7 +28,7 @@ of the text classified). The latter must match the current authoritative text.
 Other classifications and unknown fields are rejected. Current refill cost
 policy is restricted to `sk-courts`; other sources receive a typed refusal.
 
-Never run this plan during a deployment or migration. The operator runner must refuse while a deployment is in progress. Reads use independent short transactions, so this is not a migration-consistent snapshot. Every receipt and summary records `readConsistency.type: "not-migration-consistent"`, the database identity and ordered applied-migration ledger digest/count/name observed at start and end. An empty or unreadable ledger refuses the run; differing observations refuse every collected proposal as `schema-drift`. Matching observations do not prove that no migration was in progress between them. No proposal file is emitted until the ending observation is known.
+Never run this plan during a deployment or migration. The operator runner must refuse while a deployment is in progress. A migration would wait for the current shared transaction. Reads use independent short transactions protected individually by the schema lane, so they are not one migration-consistent snapshot across the entire run. Every receipt and summary records `readConsistency.type: "schema-lane-per-transaction"` and `migrationConsistentAcrossPlan: false`, the database identity and ordered applied-migration ledger digest/count/name observed at start and end. An empty or unreadable ledger refuses the run; differing observations refuse every collected proposal as `schema-drift`. Matching observations do not prove that no migration was in progress between them. No proposal file is emitted until the ending observation is known.
 
 For each exact id the plan checks the content hash and frozen identity, discovers
 composed holders through the same selector erasure uses, reads derived-row counts
@@ -42,6 +44,8 @@ Observation checks include a final reread of the canonical fingerprint, artifact
 counts, upload pointers, provision state, holder ids, and the complete companion candidate set (including a newly inserted second match). These detect observed
 changes during evidence collection, but are not an execution fence. Any future
 apply must recheck the complete reviewed plan under its owners' locks.
+
+Every receipt and summary includes typed code provenance. Source mode records the selected source-file digests. A release artifact uses the existing build-kind owner and records the canonical version/commit build stamps, refusing missing or invalid stamps; it never opens source files. These are deployment-reported stamps, not a measured image digest. The operator execution receipt must separately identify the immutable released API image/task definition. The companion image-packaging change includes the command in the existing operator bundles; wait for its production release before running from an API image.
 
 Each receipt includes the target and distinct composed pages, their revisions,
 artifact counts, and `readerVisiblePageCount`: a potential upper bound from

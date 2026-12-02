@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -7,9 +7,17 @@ import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL } from "@/api/db/corpus-schema-lane";
+import { rlsDb, rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
+import { createIngestionDb } from "@/api/db/scoped";
 import { restorationPlanReader } from "@/api/handlers/case-law/decision-body-restoration-read";
-import { openCaseLawNonCoordinatingReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
+import {
+  caseLawRootHandleUnderCorpusSchemaLane,
+  openCaseLawReadOnlySession,
+  readOnlyHandles,
+} from "@/api/lib/case-law/maintenance-lane";
+import { assertDatabaseLoginPosture } from "@/api/lib/db/assert-database-login-posture";
 import { runRestorationPlan } from "@/api/scripts/decision-body-restoration-output";
 import { restorationDigest } from "@/api/scripts/decision-body-restoration-plan";
 import {
@@ -20,8 +28,18 @@ import {
 } from "@/api/tests/fixtures/decision-body-restoration";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
+const READ_BUDGET = {
+  laneWaitMs: 1000,
+  statementTimeoutMs: 2000,
+  transactionTimeoutMs: 5000,
+  idleInTransactionTimeoutMs: 1000,
+  lockTimeoutMs: 1000,
+};
+afterEach(() => mock.restore());
+
 type RecordedBatch = {
   statements: string[];
+  parameters: unknown[][];
   state: "open" | "committed" | "rolled-back";
 };
 
@@ -29,19 +47,39 @@ const transport = ({
   postureFailure,
   drift = false,
   emptyLedger = false,
-}: { postureFailure?: Error; drift?: boolean; emptyLedger?: boolean } = {}) => {
+  laneGranted = true,
+}: {
+  postureFailure?: Error;
+  drift?: boolean;
+  emptyLedger?: boolean;
+  laneGranted?: boolean;
+} = {}) => {
   const batches: RecordedBatch[] = [];
   let ledgerReads = 0;
   const pool = {
     transaction: async <T>(
       work: (tx: Transaction) => Promise<T>,
     ): Promise<T> => {
-      const batch: RecordedBatch = { statements: [], state: "open" };
+      const batch: RecordedBatch = {
+        statements: [],
+        parameters: [],
+        state: "open",
+      };
       batches.push(batch);
       // Actual Drizzle query compilation and row mapping; only SQL transport
       // is substituted. No session, posture, reader or planner is mocked.
       const database = drizzle(async (query, params, method) => {
         batch.statements.push(query);
+        batch.parameters.push([...params]);
+        if (query === "SELECT 1" || query === "SELECT 2") {
+          return { rows: [] };
+        }
+        if (query === CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL) {
+          return { rows: [{ granted: laneGranted }] };
+        }
+        if (query.includes("set_config('transaction_read_only'")) {
+          return { rows: [] };
+        }
         if (
           query === "SET TRANSACTION READ ONLY" ||
           query.includes("set_config('role'")
@@ -126,16 +164,43 @@ const transport = ({
       }
     },
   };
+  spyOn(rootDb, "transaction").mockImplementation(
+    asTestRaw<typeof rootDb.transaction>(pool.transaction),
+  );
+  spyOn(rlsDb, "transaction").mockImplementation(
+    asTestRaw<typeof rlsDb.transaction>(pool.transaction),
+  );
+  spyOn(rootDb, "execute").mockImplementation(
+    asTestRaw<typeof rootDb.execute>(
+      async (query: Parameters<Transaction["execute"]>[0]) =>
+        await pool.transaction(async (tx) => await tx.execute(query)),
+    ),
+  );
   return { pool, batches };
 };
 
 const assertReadOnly = (batches: RecordedBatch[]) => {
   expect(batches.length).toBeGreaterThan(0);
   for (const batch of batches) {
-    expect(batch.statements.at(0)).toBe("SET TRANSACTION READ ONLY");
+    expect(batch.statements.at(0)).toContain(
+      "set_config('transaction_read_only'",
+    );
+    expect(batch.statements.at(0)).toContain("transaction_timeout");
+    expect(batch.parameters.at(0)).toEqual([
+      "2000ms",
+      "1000ms",
+      "1000ms",
+      "5000ms",
+    ]);
+    expect(
+      batch.statements.filter(
+        (statement) => statement === CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL,
+      ),
+    ).toHaveLength(1);
     expect(
       batch.statements.every(
         (statement) =>
+          statement === CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL ||
           !/pg_(?:try_)?advisory|\b(?:INSERT|UPDATE|DELETE|TRUNCATE|CREATE|ALTER|DROP|COPY)\b/iu.test(
             statement,
           ),
@@ -160,26 +225,24 @@ const withPlan = async <T>(
 };
 
 test("the real plan initialises posture, reads evidence and emits only short read-only transactions", async () => {
-  const { pool, batches } = transport();
+  const { batches } = transport();
   await withPlan(async (manifestPath, outputDirectory) => {
     const summary = await runRestorationPlan({
       manifestPath,
       outputDirectory,
-      sourceDigests: {},
+      codeProvenance: { type: "source-files", digests: {} },
       createReader: async () =>
         restorationPlanReader(
-          await openCaseLawNonCoordinatingReadOnlySession({
-            rawPools: { root: pool, ingestion: pool },
-          }),
+          await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
         ),
     });
     expect(summary.outcomes).toEqual({ "requires-companion-body-review": 1 });
-    expect(summary.readConsistency.type).toBe("not-migration-consistent");
+    expect(summary.readConsistency.type).toBe("schema-lane-per-transaction");
     expect(summary.readConsistency.ledgerObservation).toBe("unchanged");
     const receipt = v.parse(
       v.object({
         readConsistency: v.object({
-          type: v.literal("not-migration-consistent"),
+          type: v.literal("schema-lane-per-transaction"),
           schemaRevisionStart: v.object({ orderedLedgerSha256: v.string() }),
           schemaRevisionEnd: v.object({ orderedLedgerSha256: v.string() }),
         }),
@@ -210,18 +273,16 @@ test("the real plan initialises posture, reads evidence and emits only short rea
 
 test("a posture probe failure unwinds the real initialisation before evidence or output", async () => {
   const probeFailure = new Error("posture probe unavailable");
-  const { pool, batches } = transport({ postureFailure: probeFailure });
+  const { batches } = transport({ postureFailure: probeFailure });
   await withPlan(async (manifestPath, outputDirectory) => {
     const failure = await rejectionOf(
       runRestorationPlan({
         manifestPath,
         outputDirectory,
-        sourceDigests: {},
+        codeProvenance: { type: "source-files", digests: {} },
         createReader: async () =>
           restorationPlanReader(
-            await openCaseLawNonCoordinatingReadOnlySession({
-              rawPools: { root: pool, ingestion: pool },
-            }),
+            await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
           ),
       }),
     );
@@ -247,17 +308,15 @@ test("a posture probe failure unwinds the real initialisation before evidence or
 });
 
 test("a changed actual ledger refuses every collected proposal and records both versions", async () => {
-  const { pool, batches } = transport({ drift: true });
+  const { batches } = transport({ drift: true });
   await withPlan(async (manifestPath, outputDirectory) => {
     const summary = await runRestorationPlan({
       manifestPath,
       outputDirectory,
-      sourceDigests: {},
+      codeProvenance: { type: "source-files", digests: {} },
       createReader: async () =>
         restorationPlanReader(
-          await openCaseLawNonCoordinatingReadOnlySession({
-            rawPools: { root: pool, ingestion: pool },
-          }),
+          await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
         ),
     });
     expect(summary.outcomes).toEqual({ "schema-drift": 1 });
@@ -269,7 +328,7 @@ test("a changed actual ledger refuses every collected proposal and records both 
       v.object({
         outcome: v.literal("schema-drift"),
         readConsistency: v.object({
-          type: v.literal("not-migration-consistent"),
+          type: v.literal("schema-lane-per-transaction"),
           ledgerObservation: v.literal("changed"),
         }),
       }),
@@ -283,18 +342,16 @@ test("a changed actual ledger refuses every collected proposal and records both 
 });
 
 test("an empty migration ledger refuses the actual plan before creating receipts", async () => {
-  const { pool, batches } = transport({ emptyLedger: true });
+  const { batches } = transport({ emptyLedger: true });
   await withPlan(async (manifestPath, outputDirectory) => {
     const failure = await rejectionOf(
       runRestorationPlan({
         manifestPath,
         outputDirectory,
-        sourceDigests: {},
+        codeProvenance: { type: "source-files", digests: {} },
         createReader: async () =>
           restorationPlanReader(
-            await openCaseLawNonCoordinatingReadOnlySession({
-              rawPools: { root: pool, ingestion: pool },
-            }),
+            await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
           ),
       }),
     );
@@ -303,5 +360,76 @@ test("an empty migration ledger refuses the actual plan before creating receipts
       code: "ENOENT",
     });
   });
+  assertReadOnly(batches);
+});
+
+// Reference is the default door's initialization and composition before this
+// change: posture probe, schema wrapper, ingestion role wrapper, READ ONLY.
+const previousDefaultSession = async () => {
+  await assertDatabaseLoginPosture(rootDb);
+  return readOnlyHandles({
+    rootDb: caseLawRootHandleUnderCorpusSchemaLane(rootDb),
+    ingestionDb: createIngestionDb(rlsDb),
+  });
+};
+
+test("the default door preserves the old compiled statements and their order", async () => {
+  const { batches } = transport();
+  const exercise = async (
+    session: Awaited<ReturnType<typeof openCaseLawReadOnlySession>>,
+  ) => {
+    await session.rootDb.execute("SELECT 1");
+    await session.ingestionDb(async (tx) => await tx.execute("SELECT 2"));
+  };
+  await exercise(await previousDefaultSession());
+  const reference = batches.map((batch) => ({
+    ...batch,
+    statements: [...batch.statements],
+  }));
+  batches.length = 0;
+  await exercise(await openCaseLawReadOnlySession());
+  expect(batches).toEqual(reference);
+  expect(reference).toHaveLength(3);
+  expect(reference[0]?.statements).toHaveLength(1);
+  expect(reference[0]?.statements[0]).toContain("pg_catalog.pg_roles");
+  expect(reference[1]?.statements).toEqual([
+    CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL,
+    "SET TRANSACTION READ ONLY",
+    "SELECT 1",
+  ]);
+  expect(reference[2]?.statements[0]).toBe(
+    CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL,
+  );
+  expect(reference[2]?.statements[1]).toContain("set_config('role'");
+  expect(reference[2]?.statements.slice(2)).toEqual([
+    "SET TRANSACTION READ ONLY",
+    "SELECT 2",
+  ]);
+});
+
+test("the real plan refuses a held schema lane after its bounded retry budget", async () => {
+  const { batches } = transport({ laneGranted: false });
+  await withPlan(async (manifestPath, outputDirectory) => {
+    expect(
+      await rejectionOf(
+        runRestorationPlan({
+          manifestPath,
+          outputDirectory,
+          codeProvenance: { type: "source-files", digests: {} },
+          createReader: async () =>
+            restorationPlanReader(
+              await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
+            ),
+        }),
+      ),
+    ).toMatchObject({ _tag: "CorpusSchemaLaneUnavailableError" });
+    expect(await rejectionOf(lstat(outputDirectory))).toMatchObject({
+      code: "ENOENT",
+    });
+  });
+  expect(batches.length).toBeGreaterThan(0);
+  for (const batch of batches) {
+    expect(batch.statements).toHaveLength(2);
+  }
   assertReadOnly(batches);
 });

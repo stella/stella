@@ -461,6 +461,7 @@ export const FAILURE_TAGS = [
   "RequestBodyTooLargeError",
   "ResearchPassageRetrievalError",
   "ResponsePolicyError",
+  "RestorationPlanError",
   "ReviewAccountCommandError",
   "ReviewJourneyError",
   "ReviewMembershipChangedError",

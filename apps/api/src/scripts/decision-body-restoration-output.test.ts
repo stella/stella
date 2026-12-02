@@ -28,7 +28,7 @@ test("the actual CLI receipt loop counts published target and holder pages", asy
     const summary = await runRestorationPlan({
       manifestPath,
       outputDirectory,
-      sourceDigests: {},
+      codeProvenance: { type: "source-files", digests: {} },
       createReader: async () => reader(),
     });
     expect(summary.distinctAffectedPages).toBe(2);
@@ -85,7 +85,7 @@ test("repository and symlinked repository paths fail before any reader or output
           runRestorationPlan({
             manifestPath,
             outputDirectory,
-            sourceDigests: {},
+            codeProvenance: { type: "source-files", digests: {} },
             createReader,
           }),
         ),
