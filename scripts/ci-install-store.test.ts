@@ -14,6 +14,7 @@ import * as v from "valibot";
 import {
   completeInstallStoreKey,
   installStorePath,
+  installStoreRestorePrefix,
   parseGlobalStoreMode,
   parseInstallFlags,
   pruneInstallStore,
@@ -160,6 +161,70 @@ test("workspace self versions preserve the key while installed dependency inputs
     writeFileSync(path.join(root, "bun.lock"), JSON.stringify(integrityChange));
     expect(keyFor(root)).not.toBe(baseline);
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("patch contents change the exact key while preserving the restore prefix", () => {
+  const root = makeRoot();
+  try {
+    const patch = "patches/colophon@1.0.0.patch";
+    mkdirSync(path.join(root, "patches"));
+    writeFileSync(
+      path.join(root, "bun.lock"),
+      JSON.stringify({
+        ...lockFixture(),
+        patchedDependencies: { "colophon@1.0.0": patch },
+      }),
+    );
+    writeFileSync(path.join(root, patch), "original hunk");
+    const previousKey = keyFor(root);
+    writeFileSync(path.join(root, patch), "revised hunk");
+    const currentKey = keyFor(root);
+
+    expect(currentKey).not.toBe(previousKey);
+    expect(installStoreRestorePrefix(currentKey)).toBe(
+      installStoreRestorePrefix(previousKey),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("cache identity rejects missing or out-of-repository patch files", () => {
+  const root = makeRoot();
+  const outsideRoot = mkdtempSync(path.join(tmpdir(), "bun-install-patch-"));
+  const outsidePatch = path.join(outsideRoot, "colophon.patch");
+  try {
+    writeFileSync(outsidePatch, "external hunk");
+    const lockfile = path.join(root, "bun.lock");
+    const declarePatch = (filename: string) => {
+      writeFileSync(
+        lockfile,
+        JSON.stringify({
+          ...lockFixture(),
+          patchedDependencies: { "colophon@1.0.0": filename },
+        }),
+      );
+    };
+
+    declarePatch(outsidePatch);
+    expect(() => keyFor(root)).toThrow("Invalid bun.lock patch path");
+    declarePatch(`../${path.basename(outsideRoot)}/colophon.patch`);
+    expect(() => keyFor(root)).toThrow(
+      "Install-store patch must be inside the repository",
+    );
+    declarePatch("missing.patch");
+    expect(() => keyFor(root)).toThrow(/ENOENT/u);
+    if (process.platform !== "win32") {
+      symlinkSync(outsidePatch, path.join(root, "linked.patch"));
+      declarePatch("linked.patch");
+      expect(() => keyFor(root)).toThrow(
+        "Install-store patch must be inside the repository",
+      );
+    }
+  } finally {
+    rmSync(outsideRoot, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
 });
