@@ -14,7 +14,8 @@
     },
     "configure_template_fields.fields": {
       "at": "fields",
-      "reason": "each field as configure_template_fields takes it back",
+      "readOnly": ["visibleWhen"],
+      "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under",
       "tool": "configure_template_fields"
     },
     "create_template.configure": {
@@ -23,7 +24,8 @@
     },
     "create_template.fields": {
       "at": "fields",
-      "reason": "each field as configure_template_fields takes it back",
+      "readOnly": ["visibleWhen"],
+      "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under",
       "tool": "configure_template_fields"
     },
     "prepare_feedback.approval_token": {
@@ -35,12 +37,14 @@
       "reason": "the report as submit_feedback takes it, shown to the person first",
       "tool": "submit_feedback"
     },
-    "prepare_file_comparison.next": {
-      "reason": "the compare_documents call over the two staged files",
+    "prepare_file_comparison.next.source": {
+      "at": "source",
+      "reason": "the source compare_documents takes for the two staged files",
       "tool": "compare_documents"
     },
-    "prepare_file_comparison_from_links.next": {
-      "reason": "the compare_documents call over the two staged files",
+    "prepare_file_comparison_from_links.next.source": {
+      "at": "source",
+      "reason": "the source compare_documents takes for the two staged files",
       "tool": "compare_documents"
     }
   },

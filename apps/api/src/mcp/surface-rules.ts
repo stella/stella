@@ -201,3 +201,56 @@ export const misnamedOutputIds = ({
       })
       .map(({ path }) => path),
   );
+
+// --- echoed inputs -------------------------------------------------------
+
+/** An output subtree that is another call's input, and where it goes. */
+export type EchoedSubtree = {
+  /** The tool that takes the echo. */
+  tool: string;
+  /** The input it is passed as; absent when it is the whole arguments. */
+  at?: string | undefined;
+  /** Keys the echo carries that the receiving input does not take. */
+  readOnly?: readonly string[] | undefined;
+};
+
+/**
+ * What an echoed subtree declares that the call it is copied into does not
+ * take. An echo exists so the caller copies it instead of inferring the
+ * names, so a key the receiver would refuse is a call that fails as written.
+ * Each answer names the echoed path and what is wrong with it.
+ */
+export const echoedSubtreeGaps = ({
+  outputs,
+  inputs,
+  echoes,
+}: {
+  outputs: readonly SchemaProperty[];
+  inputs: readonly SchemaProperty[];
+  echoes: Readonly<Record<string, EchoedSubtree>>;
+}): string[] => {
+  const taken = new Set(inputs.map(({ path }) => path));
+  const tools = new Set(
+    inputs.map(({ path }) => path.slice(0, path.indexOf("."))),
+  );
+  return Object.entries(echoes).flatMap(([subtree, echo]) => {
+    const root = echo.at === undefined ? echo.tool : `${echo.tool}.${echo.at}`;
+    if (!tools.has(echo.tool) || (echo.at !== undefined && !taken.has(root))) {
+      return [`${subtree} (no input ${root} takes it)`];
+    }
+    const readOnly = new Set(echo.readOnly);
+    const echoed = uniqueSorted(
+      outputs
+        .filter(({ path }) => path.startsWith(`${subtree}.`))
+        .map(({ path }) => path.slice(subtree.length + 1)),
+    );
+    const refused = echoed
+      .filter((key) => !readOnly.has(key) && !taken.has(`${root}.${key}`))
+      .map((key) => `${subtree}.${key} (${root} takes no ${key})`);
+    // A key that is taken, or no longer echoed, is not read-only any more.
+    const stale = [...readOnly]
+      .filter((key) => taken.has(`${root}.${key}`) || !echoed.includes(key))
+      .map((key) => `${subtree}.${key} (listed read-only without need)`);
+    return [...refused, ...stale];
+  });
+};

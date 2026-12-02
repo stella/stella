@@ -37,6 +37,7 @@ import { toMcpTools } from "@/api/mcp/gateway/list-tools";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import {
+  echoedSubtreeGaps,
   misnamedOutputIds,
   SCHEMA_BRANCH_KEYWORDS,
   type SchemaProperty,
@@ -755,6 +756,17 @@ describe("MCP surface consistency", () => {
         (subtree) => !outputPaths.has(subtree),
       ),
       "An ECHOED_INPUT_SUBTREES entry names an output that no longer exists. Remove it.",
+    ).toEqual([]);
+  });
+
+  test("an echoed subtree is what the call it names takes", () => {
+    expect(
+      echoedSubtreeGaps({
+        outputs: outputProperties,
+        inputs: inputProperties,
+        echoes: ECHOED_INPUT_SUBTREES,
+      }),
+      "An output subtree listed in echoedInputSubtrees declares a key the call it is copied into does not take. The caller sends the echo back as written: name each key as that input does, or list a key the echo carries only for the reader under `readOnly`.",
     ).toEqual([]);
   });
 

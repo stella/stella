@@ -42,11 +42,13 @@ const named = v.record(
  * An output subtree that is the next call's input, echoed so the caller
  * copies it rather than infers it. `tool` is the tool that takes the echo and
  * `at` the input it is passed as; without `at` the subtree is that tool's
- * whole arguments.
+ * whole arguments. `readOnly` names the keys the echo carries for the reader
+ * that the receiving input does not take.
  */
 const echoedSubtree = v.strictObject({
   tool: v.string(),
   at: v.optional(v.string()),
+  readOnly: v.optional(v.array(v.string())),
   reason,
 });
 

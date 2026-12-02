@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  echoedSubtreeGaps,
   misnamedOutputIds,
   supersededInputs,
   surfaceProperties,
@@ -120,5 +121,105 @@ describe("output id names", () => {
     };
     expect(misnamed(tool)).toEqual([]);
     expect(misnamed(tool, ["read_law"])).toEqual(["read_law.documentId"]);
+  });
+});
+
+describe("echoed inputs", () => {
+  const receiver: SurfaceTool = {
+    name: "save_thing",
+    inputSchema: object({
+      thing_id: text,
+      fields: {
+        type: "array",
+        items: object({ path: text, input_type: text }),
+      },
+    }),
+  };
+  const gaps = (
+    sender: SurfaceTool,
+    echoes: Parameters<typeof echoedSubtreeGaps>[0]["echoes"],
+  ) =>
+    echoedSubtreeGaps({
+      outputs: outputsOf(sender),
+      inputs: inputsOf(receiver),
+      echoes,
+    });
+
+  test("an echo of the whole arguments and of one input both pass", () => {
+    const sender: SurfaceTool = {
+      name: "make_thing",
+      outputSchema: object({
+        next: object({ thing_id: text, fields: { type: "array" } }),
+        fields: {
+          type: "array",
+          items: object({ path: text, input_type: text }),
+        },
+      }),
+    };
+    expect(
+      gaps(sender, {
+        "make_thing.next": { tool: "save_thing" },
+        "make_thing.fields": { tool: "save_thing", at: "fields" },
+      }),
+    ).toEqual([]);
+  });
+
+  test("a key the receiving call does not take is found", () => {
+    const sender: SurfaceTool = {
+      name: "make_thing",
+      outputSchema: object({
+        next: object({ thingId: text, fields: { type: "array" } }),
+        fields: {
+          type: "array",
+          items: object({ path: text, inputType: text, visibleWhen: text }),
+        },
+      }),
+    };
+    expect(
+      gaps(sender, {
+        "make_thing.next": { tool: "save_thing" },
+        "make_thing.fields": {
+          tool: "save_thing",
+          at: "fields",
+          readOnly: ["visibleWhen"],
+        },
+      }),
+    ).toEqual([
+      "make_thing.next.thingId (save_thing takes no thingId)",
+      "make_thing.fields.inputType (save_thing.fields takes no inputType)",
+    ]);
+  });
+
+  test("an echo for a tool or an input that is not there is found", () => {
+    const sender: SurfaceTool = {
+      name: "make_thing",
+      outputSchema: object({ next: object({ thing_id: text }) }),
+    };
+    expect(gaps(sender, { "make_thing.next": { tool: "keep_thing" } })).toEqual(
+      ["make_thing.next (no input keep_thing takes it)"],
+    );
+    expect(
+      gaps(sender, {
+        "make_thing.next": { tool: "save_thing", at: "values" },
+      }),
+    ).toEqual(["make_thing.next (no input save_thing.values takes it)"]);
+  });
+
+  test("a read-only key the receiver takes, or the echo dropped, is found", () => {
+    const sender: SurfaceTool = {
+      name: "make_thing",
+      outputSchema: object({ next: object({ thing_id: text }) }),
+    };
+    expect(
+      gaps(sender, {
+        "make_thing.next": {
+          tool: "save_thing",
+          readOnly: ["thing_id", "label"],
+        },
+      }),
+    ).toEqual([
+      "make_thing.next.thing_id (listed read-only without need)",
+      "make_thing.next.label (listed read-only without need)",
+    ]);
   });
 });
