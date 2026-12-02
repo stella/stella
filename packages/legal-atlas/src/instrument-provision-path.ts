@@ -2,7 +2,7 @@
  * Addition admission is closed by printed shape, independently of the richer
  * path data type and its general reader:
  * - one unit-first numeric article alone, or with one numeric paragraph and
- *   an optional lettered point (explicit labels or parenthesized shorthand);
+ *   an optional lettered point, with explicit labels;
  * - one article followed by a numeric point and a lettered point, both labelled;
  * - one article with two or three numeric paragraphs under one paragraph label;
  * - two or three explicitly repeated article frames, or two numeric articles
@@ -10,7 +10,8 @@
  * - one article with the single value-first paragraph ordinal druhého/druhom;
  * - one annex with a literal canonical uppercase Roman label and no children.
  * Names must be directly identified; paths precede them in the same sentence.
- * An earlier failed path frame is not replaced by a successful suffix.
+ * A fully read path is not replaced by a shorter admitted suffix. Earlier
+ * independent citations are outside this path, even in the same sentence.
  * Other roots, levels, ordinals, number words, ranges, orders and unclassified
  * punctuation are not admission shapes. The general reader remains available
  * to represent paths that a later audited admission rule may support.
@@ -28,7 +29,12 @@ import { readCanonicalRoman } from "./roman-numeral";
 
 type Unit =
   InstrumentProvisionReference["unit"] | InstrumentProvisionPart["unit"];
-type UnitWord = { unit: Unit; pattern: string };
+type UnitWord = {
+  unit: Unit;
+  pattern: string;
+  requiresParent?: Unit;
+  admission?: "path-only";
+};
 
 /** Complete words only; vocabulary is shared by all citing jurisdictions. */
 const UNIT_WORDS: readonly UnitWord[] = [
@@ -53,7 +59,9 @@ const UNIT_WORDS: readonly UnitWord[] = [
     pattern: String.raw`paragraphs?|paragraphes?|para\.?|odst\.?|ods\.?|odstav(?:ec|ce|ci)|odsek(?:u|om)?|ust\.?|ustęp(?:u)?|Abs\.?|Absatz(?:es)?|Absätze|comm[ai]|bekezd(?:és(?:ének|ében|ét|e)?|\.)?`,
   },
   {
-    unit: "subpoint",
+    unit: "point",
+    requiresParent: "point",
+    admission: "path-only",
     pattern: String.raw`subpoints?|podbod(?:u)?|podpunkt(?:u)?|Unterpunkt(?:s)?|sous-points?|sottopunt[oi]|alpont(?:ja|jának)?`,
   },
   {
@@ -90,8 +98,9 @@ const UNIT_WORDS: readonly UnitWord[] = [
   },
 ];
 
-const UNIT_READERS = UNIT_WORDS.map(({ unit, pattern }) => ({
+const UNIT_READERS = UNIT_WORDS.map(({ unit, pattern, requiresParent }) => ({
   unit,
+  requiresParent,
   pattern: new RegExp(String.raw`^(?:${pattern})(?![\p{L}\p{N}])`, "iu"),
 }));
 
@@ -101,7 +110,9 @@ const UNIT_START = new RegExp(
 );
 
 const additionLabel = (unit: Unit): string =>
-  String.raw`(?:${UNIT_WORDS.filter((entry) => entry.unit === unit)
+  String.raw`(?:${UNIT_WORDS.filter(
+    (entry) => entry.unit === unit && entry.admission !== "path-only",
+  )
     .map(({ pattern }) => pattern)
     .join("|")})(?![\p{L}\p{N}])`;
 const ADDITION_GAP = String.raw`[\t\p{Zs}]{1,16}`;
@@ -111,8 +122,7 @@ const ADDITION_JOIN = `(?:${ADDITION_SPACE},${ADDITION_SPACE}|${ADDITION_GAP}(?:
 const ADDITION_ARTICLE = `${additionLabel("article")}${ADDITION_GAP}${ADDITION_NUMBER}`;
 const ADDITION_PARAGRAPH = `${ADDITION_GAP}${additionLabel("paragraph")}${ADDITION_GAP}${ADDITION_NUMBER}`;
 const ADDITION_POINT = String.raw`${ADDITION_GAP}${additionLabel("point")}${ADDITION_GAP}[a-z]\)?`;
-const ADDITION_SHORTHAND = String.raw`${ADDITION_SPACE}\(${ADDITION_NUMBER}\)`;
-const ADDITION_PARAGRAPH_FRAME = String.raw`${ADDITION_ARTICLE}(?:${ADDITION_PARAGRAPH}|${ADDITION_SHORTHAND})(?:${ADDITION_POINT}|${ADDITION_SPACE}\([a-z]\))?`;
+const ADDITION_PARAGRAPH_FRAME = `${ADDITION_ARTICLE}${ADDITION_PARAGRAPH}(?:${ADDITION_POINT})?`;
 const ADDITION_TWO_POINTS = `${ADDITION_ARTICLE}${ADDITION_GAP}${additionLabel("point")}${ADDITION_GAP}${ADDITION_NUMBER}${ADDITION_POINT}`;
 const ADDITION_PARAGRAPH_LIST = `${ADDITION_ARTICLE}${ADDITION_PARAGRAPH}(?:${ADDITION_JOIN}${ADDITION_NUMBER}){1,2}`;
 const ADDITION_ORDINAL_PARAGRAPH = `${ADDITION_ARTICLE}${ADDITION_GAP}(?:druhého|druhom)${ADDITION_GAP}${additionLabel("paragraph")}`;
@@ -209,15 +219,22 @@ const readValue = (text: string): ValueRead | null => {
   return { designator, rest, ordinal: ordinal !== undefined, sentenceStop };
 };
 
-type Term = { unit: Unit; values: string[]; parent: boolean };
+type Term = {
+  unit: Unit;
+  values: string[];
+  parent: boolean;
+  requiresParent: Unit | undefined;
+};
 const gap = (text: string): string =>
   text.slice(HORIZONTAL_GAP.exec(text)?.[0].length ?? 0);
 
-const readUnit = (text: string): { unit: Unit; rest: string } | null => {
-  for (const { unit, pattern } of UNIT_READERS) {
+const readUnit = (
+  text: string,
+): { unit: Unit; rest: string; requiresParent: Unit | undefined } | null => {
+  for (const { unit, pattern, requiresParent } of UNIT_READERS) {
     const match = pattern.exec(text);
     if (match !== null) {
-      return { unit, rest: gap(text.slice(match[0].length)) };
+      return { unit, rest: gap(text.slice(match[0].length)), requiresParent };
     }
   }
   return null;
@@ -247,6 +264,7 @@ const readTerm = (text: string): { term: Term; rest: string } | null => {
       : {
           term: {
             unit: firstUnit.unit,
+            requiresParent: firstUnit.requiresParent,
             values: [ordinalDesignator(firstUnit.unit, value.designator)],
             parent: false,
           },
@@ -263,6 +281,7 @@ const readTerm = (text: string): { term: Term; rest: string } | null => {
     : {
         term: {
           unit: unit.unit,
+          requiresParent: unit.requiresParent,
           values: [ordinalDesignator(unit.unit, value.designator)],
           parent: false,
         },
@@ -277,7 +296,6 @@ const ROOT_CHILDREN = new Set<Unit>([
   "paragraph",
   "subparagraph",
   "point",
-  "subpoint",
   "indent",
   "sentence",
 ]);
@@ -309,7 +327,11 @@ const pathsOf = (
     designator,
     parts: [],
   }));
+  let parent: Unit = root.unit;
   for (const term of ordered.slice(1)) {
+    if (term.requiresParent !== undefined && term.requiresParent !== parent) {
+      return null;
+    }
     if (
       term.unit === "annex" ||
       term.unit === "recital" ||
@@ -325,6 +347,7 @@ const pathsOf = (
       return null;
     }
     const childUnit = term.unit;
+    parent = childUnit;
     paths = term.values.map((designator) => ({
       ...path,
       parts: [...path.parts, { unit: childUnit, designator }],
@@ -364,30 +387,10 @@ const readParents = (text: string, terms: Term[]): string | null => {
   return rest;
 };
 
-const readArticleShorthand = (text: string, terms: Term[]): string | null => {
-  let rest = text;
-  while (rest.startsWith("(") && readTerm(rest) === null) {
-    const value = readValue(rest);
-    if (
-      value === null ||
-      terms.at(0)?.unit !== "article" ||
-      (value.sentenceStop && gap(value.rest) !== "")
-    ) {
-      return null;
-    }
-    const previous = terms.at(-1);
-    const unit =
-      previous?.unit === "article" && /^\d+$/u.test(value.designator)
-        ? "paragraph"
-        : "point";
-    if (previous?.unit === "point") {
-      return null;
-    }
-    terms.push({ unit, values: [value.designator], parent: false });
-    rest = gap(value.rest);
-  }
-  return rest;
-};
+// A stacked glyph does not prove a structural level. The future act-structure
+// profile owns that proof; explicit value-first unit labels remain readable.
+const readArticleShorthand = (text: string): string | null =>
+  text.startsWith("(") && readTerm(text) === null ? null : text;
 
 const pathSeparator = (text: string) => {
   let rest = text;
@@ -495,7 +498,7 @@ export const readInstrumentProvisionPaths = (
       rest = parents;
       break;
     }
-    const shorthand = readArticleShorthand(rest, terms);
+    const shorthand = readArticleShorthand(rest);
     if (shorthand === null) {
       return unsupportedPath();
     }
@@ -561,6 +564,116 @@ export const admitsInstrumentAdditionPath = (raw: string): boolean => {
         (path.designator === path.designator.toUpperCase() &&
           readCanonicalRoman(path.designator) !== null),
     )
+  );
+};
+
+const unreadPrefixValue =
+  /^(?:\[[^\]\r\n]{1,48}\]|\([^)\r\n]{1,48}\)|[\p{L}\p{N}]{1,32}(?:[-’'][\p{L}\p{N}]{1,32}){0,3})(?![\p{L}\p{N}])/u;
+const prefixRange =
+  /^(?:[-–—]|\.{2,3}|(?:to|through|bis|až|do|à|al)(?!\p{L}))[\t\p{Zs}]{0,16}/iu;
+
+// Diagnostic lexing only: unknown values/ranges can veto a truncated suffix,
+// but are never converted to a designator or a binding. Unknown prose after a
+// completed term ends the previous reference (for example a national title).
+const unreadPathPrefixAt = (raw: string): boolean => {
+  let rest = raw.trim();
+  let sawUnit = false;
+  let bareValue = false;
+  for (let steps = 0; rest !== "" && steps < 64; steps++) {
+    const term = readTerm(rest);
+    if (term !== null) {
+      sawUnit = true;
+      rest = term.rest.trimStart();
+      bareValue = false;
+      continue;
+    }
+    const unit = readUnit(rest);
+    if (unit !== null) {
+      sawUnit = true;
+      const tail = unit.rest.trimStart();
+      const unread = unreadPrefixValue.exec(tail);
+      if (unread === null) {
+        return true;
+      }
+      rest = tail.slice(unread[0].length).trimStart();
+      bareValue = false;
+      continue;
+    }
+    const separated = pathSeparator(rest);
+    if (separated.separated) {
+      rest = separated.rest;
+      bareValue = true;
+      continue;
+    }
+    const relation = RELATION.exec(rest);
+    if (relation !== null) {
+      rest = rest.slice(relation[0].length);
+      bareValue = false;
+      continue;
+    }
+    const range = prefixRange.exec(rest);
+    if (range !== null) {
+      rest = rest.slice(range[0].length);
+      bareValue = true;
+      continue;
+    }
+    const value = unreadPrefixValue.exec(rest);
+    if (value !== null && (bareValue || rest.startsWith("("))) {
+      rest = rest.slice(value[0].length).trimStart();
+      bareValue = false;
+      continue;
+    }
+    return sawUnit && /^[([:]/u.test(rest);
+  }
+  return sawUnit && rest === "";
+};
+
+const unadmittedContainer = new Set<Unit>([
+  "part",
+  "title",
+  "chapter",
+  "section",
+  "appendix",
+  "annex",
+  "recital",
+]);
+const pathPrefixConnectorEnd = new RegExp(
+  String.raw`(?<!\p{L})(?:${RELATION.source.slice(1)}|${CONJUNCTION.source.slice(1)})$`,
+  "iu",
+);
+
+export const hasUnreadInstrumentPathPrefix = (leading: string): boolean => {
+  const labelEnds = new Set(
+    [...leading.matchAll(UNIT_START)].map(
+      (match) => match.index + match[0].length,
+    ),
+  );
+  let boundary = 0;
+  for (const mark of leading.matchAll(/[.;!?\r\n\u2028\u2029]/gu)) {
+    const end = mark.index + mark[0].length;
+    const internalDot =
+      mark[0] === "." &&
+      (labelEnds.has(end) ||
+        (/\d/u.test(leading.at(mark.index - 1) ?? "") &&
+          /\d/u.test(leading.at(end) ?? "")) ||
+        leading.at(end) === "." ||
+        leading.at(mark.index - 1) === ".");
+    if (!internalDot) {
+      boundary = end;
+    }
+  }
+  const scope = leading.slice(boundary);
+  const last = [...scope.matchAll(UNIT_START)].at(-1);
+  const unit = last === undefined ? undefined : readUnit(last[0])?.unit;
+  if (
+    unit !== undefined &&
+    unadmittedContainer.has(unit) &&
+    pathPrefixConnectorEnd.test(scope)
+  ) {
+    return true;
+  }
+  return instrumentPathStarts(scope).some((start) =>
+    unreadPathPrefixAt(scope.slice(start)),
   );
 };
 

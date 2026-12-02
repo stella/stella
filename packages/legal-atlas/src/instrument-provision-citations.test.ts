@@ -76,6 +76,10 @@ describe("addition ownership and complete path consumption", () => {
     `jeden a dva subparagraph of Article 6 of the ${CONVENTION}`,
     `jeden i dwa subparagraph of Article 6 of the ${CONVENTION}`,
     `egy és kettő subparagraph of Article 6 of the ${CONVENTION}`,
+    `Articles 1 to 3 and Article 6 of the ${CONVENTION}`,
+    `Article one and Article 6 of the ${CONVENTION}`,
+    `Part [opaque] and Article 6 of the ${CONVENTION}`,
+    `Part A introductory provisions of Article 6 of the ${CONVENTION}`,
     "Annex I and second of GDPR",
     "Annex I, III and second of GDPR",
     "Article 6 paragraph 1 and paragraph 3 of GDPR",
@@ -144,7 +148,6 @@ describe("addition ownership and complete path consumption", () => {
 describe("instrument provision paths", () => {
   test.each([
     ["Article 6 paragraph 1 point a", "Article 6, paragraph 1, point a"],
-    ["Article 6(1)(a)", "Article 6, paragraph 1, point a"],
     ["second subparagraph of Article 6", "Article 6, subparagraph 2"],
     ["letter (a) of Article 6", "Article 6, point a"],
     ["Buchstabe a des Artikels 6", "Article 6, point a"],
@@ -160,7 +163,7 @@ describe("instrument provision paths", () => {
     ],
     [
       "Article 6 paragraph 1 point a subpoint i",
-      "Article 6, paragraph 1, point a, subpoint i",
+      "Article 6, paragraph 1, point a, point i",
     ],
     [
       "Annex I part A title II chapter I section 1 appendix B point 1.2",
@@ -212,6 +215,9 @@ describe("instrument provision paths", () => {
   test.each([
     "Article 6 paragraph 1 unknown subunit 2",
     "Article 6(1). Point a",
+    "Article 6(1)(a)",
+    "Article 14(1)(a)",
+    "Article 6 subpoint i",
     "Article 6 subparagraph",
     "Annex I-III",
     "Articles 5 to 9",
@@ -811,11 +817,16 @@ describe("direct instrument identity and path evidence", () => {
     "Polish protocol name %s owns the full parent mention",
     (head) => {
       const text = `${head} nr 7 do Konwencji o ochronie praw człowieka i podstawowych wolności art. 1`;
-      const row = locateInstrumentProvisionCitations(text).at(0);
+      const row = inspectInstrumentReferences(text).find(
+        (item) => item.status === "resolved",
+      );
       expect(row?.identity).toMatchObject({
         namespace: "international",
         work: "ets-117",
       });
+      expect(locateInstrumentResults(text)).toEqual(
+        locateEuProvisionCitations(text),
+      );
       expect(
         text.slice(row?.instrumentSpan.start, row?.instrumentSpan.end),
       ).toStartWith(head);

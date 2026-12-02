@@ -10,6 +10,7 @@ import { normalizeEuLegalIdentifier } from "./eu-legal-identity";
 import {
   admitsInstrumentAdditionPath,
   hasInstrumentPathQualifier,
+  hasUnreadInstrumentPathPrefix,
   instrumentPathStarts,
   readInstrumentProvisionPaths,
   startsInstrumentProvisionPath,
@@ -1479,20 +1480,22 @@ const beforeInstrumentPath = (
     boundary = match.index + match[0].length;
   }
   const scope = before.slice(boundary);
-  // Additions cannot retry a suffix after an earlier path frame failed.
-  // Only the first owned path token in this sentence can start the phrase.
-  const firstStart = instrumentPathStarts(scope).at(0);
-  const starts = firstStart === undefined ? [] : [firstStart];
+  // The connector fixes the end of THIS path. An earlier independent
+  // citation may precede it in the sentence; it is not part of this phrase.
+  // Keep the longest fully read path, so a list is never reduced to its suffix.
+  const connector = DIRECT_TITLE_LINK.exec(scope);
+  const pathEnd = connector?.index ?? scope.trimEnd().length;
+  const starts = instrumentPathStarts(scope.slice(0, pathEnd));
   let unsupported: PrintedPath | null = null;
   for (const start of starts) {
-    const path = scope.slice(start).replace(DIRECT_TITLE_LINK, "").trimEnd();
+    const path = scope.slice(start, pathEnd).trimEnd();
     if (path === "") {
       continue;
     }
     // A final stop after a provision value ends the sentence. Dots inside
     // dotted designators and number-first Hungarian terms remain inside it.
     const reading: ReturnType<typeof readInstrumentProvisionPaths> =
-      /\.$/u.test(path)
+      path.endsWith(".")
         ? { status: "unbound", reason: "path-unsupported" }
         : readInstrumentProvisionPaths(path);
     const candidate: PrintedPath = {
@@ -1509,7 +1512,8 @@ const beforeInstrumentPath = (
     }
     const leading = scope.slice(0, start);
     return hasPreArticleQualifier(leading) ||
-      hasInstrumentPathQualifier(qualifierScope(leading))
+      hasInstrumentPathQualifier(qualifierScope(leading)) ||
+      hasUnreadInstrumentPathPrefix(leading)
       ? {
           ...candidate,
           reading: { status: "unbound", reason: "path-unsupported" },

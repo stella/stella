@@ -13,7 +13,6 @@ const partSchema = v.strictObject({
     "paragraph",
     "subparagraph",
     "point",
-    "subpoint",
     "indent",
     "sentence",
     "part",
@@ -41,7 +40,6 @@ export const instrumentProvisionReferenceSchema = v.pipe(
           unit === "paragraph" ||
           unit === "subparagraph" ||
           unit === "point" ||
-          unit === "subpoint" ||
           unit === "indent" ||
           unit === "sentence",
       ),
