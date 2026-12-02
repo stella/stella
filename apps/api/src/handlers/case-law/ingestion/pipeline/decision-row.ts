@@ -394,17 +394,17 @@ const writeDecisionRow = async (
         staleDatePolicyBasis,
         where,
       } = await describeRowUpdateTx(tx, write, existing);
-      if (staleDatePolicyBasis) {
-        return DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED;
-      }
-      if (staleCitationScopePayload) {
+      if (!staleDatePolicyBasis && staleCitationScopePayload) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
       }
-      const updated = await tx
-        .update(caseLawDecisions)
-        .set(set)
-        .where(where)
-        .returning({ id: caseLawDecisions.id });
+      // A stale date basis takes the same path as an update that matched no row.
+      const updated = staleDatePolicyBasis
+        ? []
+        : await tx
+            .update(caseLawDecisions)
+            .set(set)
+            .where(where)
+            .returning({ id: caseLawDecisions.id });
 
       if (updated.length > 0 && composition !== null) {
         const merged = {
@@ -422,11 +422,11 @@ const writeDecisionRow = async (
         // A newer observation owns the row. Its durable mirror state
         // decides whether this page may advance: a pending winner still
         // needs the source page as its replay path.
-        // When it is still this observation's to write, the miss was the
-        // payload fence: another write replaced what the plan compared
-        // against.
+        // A miss still owned by this observation needs a new plan
+        // against the row's current state.
         return await lostRowWriteStatus(tx, write, existing.id, {
           payloadFenced:
+            staleDatePolicyBasis ||
             storedPayloadUnchanged ||
             replacedBlockAnchors !== null ||
             inputProvenance.type !== "observation",
