@@ -37,7 +37,7 @@ import {
   openSignalEvidence,
   useIdempotentSignalActions,
 } from "@/components/inbox/signal-actions";
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import {
@@ -62,7 +62,6 @@ import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
-import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 import { entityViewKeys } from "@/lib/workspaces/queries/entity-views";
 import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 
@@ -346,12 +345,16 @@ export const SignalCard = ({
               origin={signal.origin}
               scoutLabel={scoutKey === null ? null : t(scoutKey)}
             />
-            {signal.workspaceId !== null && (
+            {signal.workspaceId !== null && signal.workspaceName !== null && (
               <>
                 <span aria-hidden>·</span>
-                <WorkspaceName
-                  organizationId={organizationId}
-                  workspaceId={signal.workspaceId}
+                <MatterRef
+                  className="hover:text-foreground underline-offset-2 hover:underline"
+                  matter={{
+                    id: signal.workspaceId,
+                    name: signal.workspaceName,
+                    color: signal.workspaceColor,
+                  }}
                 />
               </>
             )}
@@ -437,31 +440,6 @@ const OriginChip = ({
         <span>· {scoutLabel}</span>
       )}
     </span>
-  );
-};
-
-const WorkspaceName = ({
-  workspaceId,
-  organizationId,
-}: {
-  workspaceId: string;
-  organizationId: string;
-}) => {
-  const { id: userId } = useAuthenticatedUser();
-  const dataQuery = useQuery(
-    workspacesNavigationOptions({ organizationId, userId }),
-  );
-  const dataView = queryView(dataQuery);
-  useQueryViewError(dataView, "WorkspaceName:query");
-  const data = dataView.type === "items" ? dataView.items : undefined;
-  const name = data?.workspaces.find((w) => w.id === workspaceId)?.name;
-  return (
-    <MatterRefLink
-      className="hover:text-foreground min-w-0 underline-offset-2 hover:underline"
-      workspaceId={workspaceId}
-    >
-      <TruncatedText render={<UserText />}>{name ?? workspaceId}</TruncatedText>
-    </MatterRefLink>
   );
 };
 

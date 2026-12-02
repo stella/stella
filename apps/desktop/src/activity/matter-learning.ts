@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 
+import { normalizeBrowserHost } from "@stll/api-contract/desktop-billing-drafts";
 import { normalizeUnicode } from "@stll/text-normalize";
+
+import { hostMatchesDomain } from "./host-matching";
 
 /**
  * The member's own matter rules and what this computer learned from their
@@ -9,9 +12,14 @@ import { normalizeUnicode } from "@stll/text-normalize";
  * nothing here leaves the machine. Pure: the clock is an argument.
  */
 
-export const MATTER_RULE_FIELDS = ["title", "documentPath", "app"] as const;
+export const MATTER_RULE_FIELDS = [
+  "title",
+  "documentPath",
+  "app",
+  "browserHost",
+] as const;
 export type MatterRuleField = (typeof MATTER_RULE_FIELDS)[number];
-export const MATTER_RULE_OPS = ["contains", "startsWith"] as const;
+export const MATTER_RULE_OPS = ["contains", "startsWith", "domain"] as const;
 export type MatterRuleOp = (typeof MATTER_RULE_OPS)[number];
 
 /** Bounds shared with the native store, which refuses anything larger. */
@@ -81,6 +89,7 @@ export type SegmentEvidence = {
   app: string;
   title: string | null;
   documentPath: string | null;
+  browserHost: string | null;
 };
 
 const normalized = (text: string) =>
@@ -102,6 +111,8 @@ const fieldValue = (evidence: SegmentEvidence, field: MatterRuleField) => {
       return evidence.documentPath === null
         ? null
         : normalizedPath(evidence.documentPath);
+    case "browserHost":
+      return evidence.browserHost;
     case "app":
       return normalized(evidence.app);
     default:
@@ -110,8 +121,20 @@ const fieldValue = (evidence: SegmentEvidence, field: MatterRuleField) => {
   }
 };
 
-const ruleValue = ({ field, value }: Pick<MatterRule, "field" | "value">) =>
-  field === "documentPath" ? normalizedPath(value) : normalized(value);
+const ruleValue = ({ field, value }: Pick<MatterRule, "field" | "value">) => {
+  switch (field) {
+    case "browserHost":
+      return normalizeBrowserHost(value);
+    case "documentPath":
+      return normalizedPath(value);
+    case "app":
+    case "title":
+      return normalized(value);
+    default:
+      field satisfies never;
+      return panic("Unknown matter rule field");
+  }
+};
 
 const ruleMatches = (
   rule: Pick<MatterRule, "field" | "op" | "value">,
@@ -119,20 +142,26 @@ const ruleMatches = (
 ) => {
   const value = ruleValue(rule);
   return (
+    value !== null &&
     value.trim().length > 0 &&
-    matchesRuleValue(rule.op, value, fieldValue(evidence, rule.field))
+    matchesRuleValue(rule, value, fieldValue(evidence, rule.field))
   );
 };
 
 const matchesRuleValue = (
-  op: MatterRuleOp,
+  { field, op }: Pick<MatterRule, "field" | "op">,
   value: string,
   seen: string | null,
 ) => {
   if (seen === null || value.length === 0) {
     return false;
   }
+  if (field === "browserHost") {
+    return op === "domain" && hostMatchesDomain(seen, value);
+  }
   switch (op) {
+    case "domain":
+      return false;
     case "contains":
       return seen.includes(value);
     case "startsWith":
@@ -157,7 +186,10 @@ export const prepareMatterRuleMatcher = (
   const prepared = rules
     .filter(({ matterId }) => isOpen(matterId))
     .map((rule) => ({ rule, value: ruleValue(rule) }))
-    .filter(({ value }) => value.trim().length > 0)
+    .filter(
+      (entry): entry is { rule: MatterRule; value: string } =>
+        entry.value !== null && entry.value.trim().length > 0,
+    )
     .sort((left, right) => right.value.length - left.value.length);
 
   return (evidence: SegmentEvidence): MatterRuleMatch => {
@@ -165,6 +197,7 @@ export const prepareMatterRuleMatcher = (
       title: fieldValue(evidence, "title"),
       documentPath: fieldValue(evidence, "documentPath"),
       app: fieldValue(evidence, "app"),
+      browserHost: fieldValue(evidence, "browserHost"),
     };
     const best: MatterRule[] = [];
     let bestLength = 0;
@@ -172,7 +205,7 @@ export const prepareMatterRuleMatcher = (
       if (value.length < bestLength) {
         break;
       }
-      if (matchesRuleValue(rule.op, value, seen[rule.field])) {
+      if (matchesRuleValue(rule, value, seen[rule.field])) {
         best.push(rule);
         bestLength = value.length;
       }
@@ -302,6 +335,11 @@ const proposedRules = (
     return folder.length > 1 && folder.length <= MATTER_LEARNING_LIMITS.value
       ? [{ field: "documentPath", op: "startsWith", value: folder }]
       : [];
+  }
+  if (evidence.browserHost !== null) {
+    return [
+      { field: "browserHost", op: "domain", value: evidence.browserHost },
+    ];
   }
   const title = evidence.title?.trim() ?? "";
   return title.length > 0 &&

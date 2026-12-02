@@ -34,6 +34,7 @@ import {
   CONTACT_PICKER_SUGGESTIONS,
   ContactPicker,
 } from "@/components/contact-picker";
+import { MatterOptionLabel } from "@/components/matter-option-label";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { MatterVisibilitySelect } from "@/components/workspaces/matter-visibility-select";
 import { MATTER_VISIBILITY_COPY } from "@/components/workspaces/matter-visibility.logic";
@@ -387,9 +388,7 @@ const CreateMatterDialogBody = ({
                   className="flex items-center gap-2 text-sm"
                   key={workspace.id}
                 >
-                  <TruncatedText className="font-medium">
-                    {workspace.name}
-                  </TruncatedText>
+                  <MatterOptionLabel matter={workspace} />
                   <span className="text-muted-foreground text-xs">
                     {workspace.reference}
                   </span>

@@ -5,6 +5,7 @@ import {
   ENTITIES_PER_WORKSPACE_MAX,
   PROPERTIES_PER_WORKSPACE_MAX,
 } from "@stll/api-contract";
+import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { DiscordLogoIcon, GitHubLogoIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
@@ -39,7 +40,6 @@ import {
   COMMUNITY_FORUM_URL,
   CONTACT_EMAIL,
   GITHUB_FEEDBACK_URL,
-  TECHNICAL_DOCS_URL,
 } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { entitySummariesCountOptions } from "@/lib/workspaces/queries/entities";
@@ -270,7 +270,7 @@ const GuideSupportFooter = () => {
           render={
             <a
               aria-label={t("common.documentation")}
-              href={sanitizeHref(TECHNICAL_DOCS_URL)}
+              href={sanitizeHref(publicSiteUrl("docs"))}
               rel="noreferrer noopener"
               target="_blank"
             />

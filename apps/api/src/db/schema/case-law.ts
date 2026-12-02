@@ -793,6 +793,22 @@ const publishedLanguageDateIndex = (
  * hold a withheld source's decisions, which a walk reads and drops one by
  * one, so its reads grow with them; these hold none.
  */
+/**
+ * The decisions the mirror holds withheld, by source: the redistribution
+ * invariant counts a settled source's disagreeing decisions on it.
+ */
+const sourceWithheldIndex = (t: {
+  id: PgColumn;
+  sourceId: PgColumn;
+  sourceRedistribution: PgColumn;
+}) =>
+  p
+    .index("case_law_decisions_source_withheld_idx")
+    .on(t.sourceId, t.id)
+    .where(
+      sql`${t.sourceRedistribution} = ${sql.raw(`'${DECISION_SOURCE_REDISTRIBUTION.withheld}'`)}`,
+    );
+
 const listedDateIndexes = (
   t: PublishedCourtDateColumns & {
     language: PgColumn;
@@ -1296,6 +1312,7 @@ export const caseLawDecisions = p.pgTable(
       .index("case_law_decisions_source_generation_cursor_idx")
       .on(t.sourceId, t.createdAt, t.id),
     p.index("case_law_decisions_source_id_page_idx").on(t.sourceId, t.id),
+    sourceWithheldIndex(t),
     sourceContentChangedIndex(t),
     p
       .index("case_law_decisions_textless_detail_recheck_idx")

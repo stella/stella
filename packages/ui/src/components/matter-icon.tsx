@@ -1,40 +1,88 @@
+import { createContext, useContext } from "react";
+import type { PropsWithChildren } from "react";
+
 import { LayersIcon } from "../icons";
 import { resolveMatterColor } from "../lib/matter-colors";
 import { cn } from "../lib/utils";
 import {
   ALL_MATTERS_STACK,
+  MATTER_TILE_DARK_GROUND,
+  MATTER_TILE_DARK_GROUND_PERCENT,
+  MATTER_TILE_LIGHT_GROUND,
+  MATTER_TILE_LIGHT_GROUND_PERCENT,
   type MatterIconContract,
+  matterTileBackground,
+  matterTileLetter,
 } from "./matter-icon.shared";
 
-// The one and only place allowed to render the matter (layers) glyph.
-//
-// A specific matter is UNREPRESENTABLE without its colour: the `matter`
-// arm always resolves a colour through `resolveMatterColor`, which is
-// total (it falls back to a deterministic id-hash swatch when no colour
-// is stored). The non-matter affordances are explicit, discriminated
-// variants for pickers, empty states, and the matters nav entry:
-// `variant="none"` paints a muted mono glyph; `variant="all"` paints the
-// tri-plane "all matters" stack. No prop combination yields a specific
-// matter with a default/mono colour.
-//
-// Enforced by `.oxlint-plugins/no-direct-matter-glyph.ts`, which bans the
-// raw `LayersIcon` import everywhere except this file (and the shared icon
-// module that re-exports it). Callers keep full
-// control of size/spacing via `className`; this component only owns the
-// glyph and its colour.
+export type { MatterIdentity } from "./matter-icon.shared";
 
-type MatterIconProps = { className?: string | undefined } & MatterIconContract;
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const MatterIconLocaleContext = createContext<string | undefined>(undefined);
+
+export const MatterIconLocaleProvider = ({
+  children,
+  locale,
+}: PropsWithChildren<{ locale: string }>) => (
+  <MatterIconLocaleContext value={locale}>{children}</MatterIconLocaleContext>
+);
 
 export const MatterIcon = (props: MatterIconProps) => {
+  const uiLocale = useContext(MatterIconLocaleContext);
   if ("matter" in props) {
+    const { matter } = props;
+    const locale = props.locale ?? uiLocale;
+    const letter = matterTileLetter(graphemes.segment(matter.name), locale);
+    const swatch = resolveMatterColor(matter.id, matter.color);
+    const lightBackground = matterTileBackground({
+      swatch,
+      ground: MATTER_TILE_LIGHT_GROUND,
+      groundPercent: MATTER_TILE_LIGHT_GROUND_PERCENT,
+    });
+    const darkBackground = matterTileBackground({
+      swatch,
+      ground: MATTER_TILE_DARK_GROUND,
+      groundPercent: MATTER_TILE_DARK_GROUND_PERCENT,
+    });
     return (
-      <LayersIcon
+      <svg
         aria-hidden="true"
-        className={cn(props.className)}
+        className={cn("size-4", props.className)}
+        data-slot="matter-tile"
+        lang={locale}
         style={{
-          color: resolveMatterColor(props.matter.id, props.matter.color),
+          color: `light-dark(var(${MATTER_TILE_DARK_GROUND}), var(${MATTER_TILE_LIGHT_GROUND}))`,
         }}
-      />
+        viewBox="0 0 24 24"
+      >
+        <rect
+          fill={`light-dark(${lightBackground}, ${darkBackground})`}
+          height={24}
+          rx={5}
+          width={24}
+        />
+        {letter === null ? (
+          <LayersIcon
+            className="size-[14px]"
+            height={14}
+            width={14}
+            x={5}
+            y={5}
+          />
+        ) : (
+          <text
+            dominantBaseline="central"
+            fill="currentColor"
+            fontSize={15}
+            fontWeight={600}
+            textAnchor="middle"
+            x={12}
+            y={12}
+          >
+            {letter}
+          </text>
+        )}
+      </svg>
     );
   }
 
@@ -69,6 +117,8 @@ export const MatterIcon = (props: MatterIconProps) => {
   // `text-muted-foreground` via className where a muted look is wanted.
   return <LayersIcon aria-hidden="true" className={cn(props.className)} />;
 };
+
+type MatterIconProps = { className?: string | undefined } & MatterIconContract;
 
 // Stable component reference for config-driven renderers (the primary nav,
 // the onboarding sidebar preview) that store an icon component and render

@@ -1501,7 +1501,8 @@ const sortedColumns = (grants: EffectiveSelectGrants) =>
   );
 
 describe("public-law reader migrations", () => {
-  test.each(["initial", "later"] as const)(
+  const GRANT_STAGES = ["initial", "later", "listing"] as const;
+  test.each(GRANT_STAGES)(
     "%s committed decision-view grants match their stage registry",
     (stage) => {
       const migrations = readdirSync(DRIZZLE_DIR, { withFileTypes: true })
@@ -1515,9 +1516,9 @@ describe("public-law reader migrations", () => {
         .filter((source) =>
           source.includes("-- generated case-law decision view grants: start"),
         );
-      expect(migrations).toHaveLength(2);
+      expect(migrations).toHaveLength(GRANT_STAGES.length);
       const migration =
-        migrations.at(stage === "initial" ? 0 : 1) ??
+        migrations.at(GRANT_STAGES.indexOf(stage)) ??
         panic("Grant migration not found");
       const startMarker = "-- generated case-law decision view grants: start";
       const endMarker = "-- generated case-law decision view grants: end";

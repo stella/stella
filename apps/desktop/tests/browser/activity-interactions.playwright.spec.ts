@@ -864,7 +864,10 @@ const openSuggestion = async (page: Page, matter: string) => {
 };
 
 type CaptureModeLabel =
-  "captureModeAppOnly" | "captureModeNothing" | "captureModeTitles";
+  | "captureModeAppOnly"
+  | "captureModeNothing"
+  | "captureModeTitles"
+  | "captureModeBrowserTitles";
 
 /** One choice in an app's row of the Settings list, by its words. */
 const captureMode = (
@@ -2216,7 +2219,11 @@ test("a browser records its app name until titles are chosen for it in settings"
     view: "settings",
     snapshot: BROWSER_DAY,
   });
-  const titles = captureMode(page, NATIVE_BROWSER.name, "captureModeTitles");
+  const titles = captureMode(
+    page,
+    NATIVE_BROWSER.name,
+    "captureModeBrowserTitles",
+  );
   const appOnly = captureMode(page, NATIVE_BROWSER.name, "captureModeAppOnly");
   await expect(appOnly).toHaveAttribute("aria-pressed", "true");
   await expect(
@@ -2303,8 +2310,11 @@ test("with details off the modes say why window titles are unavailable", async (
       browserTitleApps: [NATIVE_BROWSER],
     },
   });
-  for (const app of ["Example Editor", NATIVE_BROWSER.name]) {
-    const titles = captureMode(page, app, "captureModeTitles");
+  for (const [app, titleLabel] of [
+    ["Example Editor", "captureModeTitles"],
+    [NATIVE_BROWSER.name, "captureModeBrowserTitles"],
+  ] as const) {
+    const titles = captureMode(page, app, titleLabel);
     await expect(titles).toBeDisabled();
     await expect(titles).toHaveAttribute("aria-pressed", "false");
     await expect(captureMode(page, app, "captureModeAppOnly")).toHaveAttribute(

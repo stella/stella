@@ -3,7 +3,7 @@
 
 # Activity data map
 
-Every field Activity stores, where it is kept, whether and when it leaves the computer, and how long it stays. Nothing else is recorded: no keystrokes or typed text, no screen contents, no microphone sound and no website addresses.
+Every field Activity stores, where it is kept, whether and when it leaves the computer, and how long it stays. Nothing else is recorded: no keystrokes or typed text, no screen contents, no microphone sound and no full website addresses.
 
 Two things leave the computer, both only on the member's action: the time entries they confirm, which carry the matter, date, duration, description, billable status and any billing codes, and the stella AI draft requests they ask for once they allowed drafts. Neither carries an app identifier or a document path. Activity sends no recorded data in telemetry or logs.
 
@@ -51,6 +51,7 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 | `appName` | The app's display name. | Only in a stella AI draft request the member asks for, once allowed |
 | `windowTitle` | The window or browser tab title without unread counts, unsaved markers or Word's own decorations, only with details on and, for a browser, only in browsers the member allowed; never a password manager's. | Only in a stella AI draft request the member asks for, once allowed |
 | `document` | The open document's path, with details on. A draft request carries the document's name only, never its path. | Only in a stella AI draft request the member asks for, once allowed |
+| `browserHost` | The loaded site's host, only in browsers the member allowed. Paths, queries, fragments, credentials and ports are discarded at capture. | Only in a stella AI draft request the member asks for, once allowed |
 | `matterId` | The matter the stretch was assigned to, if any. | Only in a stella AI draft request the member asks for, once allowed |
 | `call` | Whether the stretch was time on a call. | Never |
 | `start` | When the stretch started. A draft request carries the date and duration only. | Only in a stella AI draft request the member asks for, once allowed |
@@ -114,7 +115,7 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 | Field | What it holds | Leaves this computer |
 | --- | --- | --- |
 | `revision` | Advances with every save, so two windows never overwrite each other. | Never |
-| `learning.rules` | Rules the member made: a title, document path or app that names a matter. | Never |
+| `learning.rules` | Rules the member made: a title, document path, site or app that names a matter. | Never |
 | `learning.learned` | Words from titles and documents weighted towards the matters the member confirmed. | Never |
 | `learning.tallies` | How often a candidate rule was confirmed or declined. | Never |
 

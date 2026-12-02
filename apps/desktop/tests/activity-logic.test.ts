@@ -12,6 +12,7 @@ import {
   timedSegments,
   totalDurationMs,
 } from "../src/activity/activity-logic";
+import { STOP_REASON_KEYS } from "../src/activity/activity-outages";
 import {
   ACTIVITY_CALENDAR_SOURCES,
   ACTIVITY_CHANGED_EVENT,
@@ -22,6 +23,7 @@ import {
   isActivitySettingsSnapshot,
   MAX_ACTIVITY_METADATA_BYTES,
 } from "../src/activity/activity-types";
+import english from "../src/i18n/langs/en.json" with { type: "json" };
 
 const MINUTE = 60_000;
 const BASE_INSTANT = Temporal.Instant.from("2026-03-10T08:00:00Z");
@@ -45,6 +47,21 @@ describe("activity contract", () => {
     expect(contract.calendarSources).toEqual([...ACTIVITY_CALENDAR_SOURCES]);
     expect(contract.maxMetadataBytes).toBe(MAX_ACTIVITY_METADATA_BYTES);
     expect(contract.changedEvent).toBe(ACTIVITY_CHANGED_EVENT);
+  });
+
+  test("every native stop reason has a day-view label", () => {
+    expect(Object.keys(STOP_REASON_KEYS).toSorted()).toEqual(
+      Object.keys(contract.stopReasons).toSorted(),
+    );
+    for (const [reason, key] of Object.entries(STOP_REASON_KEYS)) {
+      expect<string>(key).toBe(`stopReason.${reason}`);
+    }
+    expect(Object.keys(english.activity.stopReason).toSorted()).toEqual(
+      Object.keys(contract.stopReasons).toSorted(),
+    );
+    expect(english.activity.stopReason.samplerStalled).toBe(
+      "Activity stopped responding",
+    );
   });
 
   test("a snapshot is validated before use", () => {

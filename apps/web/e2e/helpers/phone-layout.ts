@@ -35,6 +35,8 @@ export const setPhoneContent = async (page: Page, body: string) => {
  * - Touch targets are at least 24×24 px (WCAG 2.5.8), counting the hit area a
  *   pseudo-element adds, unless nothing else is within reach of them.
  * - No control is invisible until hovered: a touch screen has no hover.
+ * - The surface at the bottom edge has the page's background colour, which
+ *   Safari extends under its floating toolbar.
  *
  * Runs inside the page, so it is self-contained: nothing from this module is
  * in scope there.
@@ -489,6 +491,70 @@ const collectPhoneLayoutProblems = (): string[] => {
     hoverOnly.push(`${describe(element)} is invisible until hovered`);
   }
 
+  // Safari on a phone paints the strip under its floating toolbar, below the
+  // page, in the page's own background colour. A surface that meets the
+  // bottom edge in another colour therefore ends in a hard line there.
+  const bottomEdge: string[] = [];
+  const swatch = document
+    .createElement("canvas")
+    .getContext("2d", { willReadFrequently: true });
+  // Computed colours come back as rgb(), rgba() or color(srgb …); painting
+  // one pixel resolves every form to the same bytes.
+  const rgba = (color: string) => {
+    if (swatch === null) {
+      return null;
+    }
+    swatch.clearRect(0, 0, 1, 1);
+    swatch.fillStyle = color;
+    swatch.fillRect(0, 0, 1, 1);
+    const [red = 0, green = 0, blue = 0, alpha = 0] = swatch.getImageData(
+      0,
+      0,
+      1,
+      1,
+    ).data;
+    return { red, green, blue, alpha };
+  };
+  const rootColor = getComputedStyle(document.documentElement).backgroundColor;
+  // The root's background paints the canvas; without one, the body's does.
+  const canvasColor = rgba(
+    rgba(rootColor)?.alpha === 0
+      ? getComputedStyle(document.body).backgroundColor
+      : rootColor,
+  );
+  if (canvasColor?.alpha === 255) {
+    // The outermost columns: the composer stack's controls may sit on the
+    // bottom edge in the middle, the surface they float over reaches the sides.
+    for (const x of [1, window.innerWidth - 2]) {
+      const surface = document
+        .elementsFromPoint(x, window.innerHeight - 1)
+        .find(
+          (element) =>
+            element !== document.documentElement &&
+            element !== document.body &&
+            rgba(getComputedStyle(element).backgroundColor)?.alpha === 255,
+        );
+      // A dialog over the page is the page's own business while it is open.
+      if (
+        surface === undefined ||
+        surface.closest("[role='dialog'],[role='alertdialog']") !== null
+      ) {
+        continue;
+      }
+      const color = rgba(getComputedStyle(surface).backgroundColor);
+      if (
+        color !== null &&
+        (Math.abs(color.red - canvasColor.red) > 1 ||
+          Math.abs(color.green - canvasColor.green) > 1 ||
+          Math.abs(color.blue - canvasColor.blue) > 1)
+      ) {
+        bottomEdge.push(
+          `${describe(surface)} meets the bottom edge in rgb(${color.red} ${color.green} ${color.blue}) over a page background of rgb(${canvasColor.red} ${canvasColor.green} ${canvasColor.blue})`,
+        );
+      }
+    }
+  }
+
   const summarize = (rule: string, lines: string[]) => {
     const unique = [...new Set(lines)];
     if (unique.length === 0) {
@@ -508,6 +574,7 @@ const collectPhoneLayoutProblems = (): string[] => {
     ...summarize("cut-off controls", cutOff),
     ...summarize("small touch targets", small),
     ...summarize("hover-only controls", hoverOnly),
+    ...summarize("bottom edge off the page background", bottomEdge),
   ];
 };
 

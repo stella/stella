@@ -3,7 +3,7 @@ import { Suspense, use, useTransition } from "react";
 import { Result } from "better-result";
 import { Stack, useRouter } from "expo-router";
 import { FlatList, RefreshControl, View } from "react-native";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
@@ -77,6 +77,7 @@ const LoadedArchived = ({
   refreshing: boolean;
 }) => {
   const t = useTranslations("matters");
+  const locale = useLocale();
   const colors = useAppColors();
   const router = useRouter();
   const result = use(load);
@@ -123,7 +124,15 @@ const LoadedArchived = ({
         >
           <Separator className="absolute inset-x-0 bottom-0" />
           <View className="flex-1 flex-row items-center gap-3 px-4">
-            <MatterIcon matter={matter} size={18} />
+            <MatterIcon
+              locale={locale}
+              matter={{
+                id: matter.id,
+                color: matter.color ?? null,
+                name: matter.name,
+              }}
+              size={18}
+            />
             <View className="flex-1 gap-0.5">
               <Text numberOfLines={1} variant="rowTitle">
                 {matter.name}

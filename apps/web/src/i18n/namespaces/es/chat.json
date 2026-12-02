@@ -39,6 +39,7 @@
       "seatRequired": "Pide a un administrador de la organización que te asigne una plaza.",
       "title": "Conectar proveedor de IA"
     },
+    "ranOnYourComputer": "Ejecutado en tu ordenador · {harness}",
     "refinePlaceholder": "¿Cómo debe la IA ajustar la redacción?",
     "rewriteDisabled": "Espere a que se pueda editar el texto.",
     "rewriteDraftChanged": "El borrador cambió, por lo que no se aplicó la reescritura.",
@@ -530,7 +531,9 @@
       "stateUnsupported": "Esta versión no es compatible",
       "waitingForComputer": "Esperando a que tu ordenador se vuelva a conectar…",
       "waitingForPickup": "Esperando a que tu ordenador reciba esta respuesta…",
-      "waitingSentAt": "Enviado a las {time}"
+      "waitingSentAt": "Enviado a las {time}",
+      "stateOrganizationOff": "Desactivado por tu organización",
+      "refusalOrganizationOff": "Tu organización no permite que la IA se ejecute en los ordenadores de los miembros."
     },
     "localRunQuestion": {
       "chooseSeveral": "Elija todas las que correspondan",
@@ -748,6 +751,7 @@
       "hintCheck": "Revísalo en stella desktop",
       "hintInstall": "Instálalo desde stella desktop",
       "hintOffline": "Abre stella desktop en tu ordenador",
+      "hintOrganizationOff": "Tu organización no permite la IA en los ordenadores de los miembros",
       "hintSignIn": "Inicia sesión en stella desktop",
       "hintUpdate": "Actualízalo desde stella desktop",
       "localFolderPlace": "Tu ordenador, {harness}, {folder}",
@@ -816,6 +820,7 @@
     "sourcePlaceholder": "Chat sobre {title}",
     "sourcePlaceholderAction": "Chat sobre",
     "sources": "Fuentes:",
+    "steerPrompt": "Enviar al agente mientras trabaja",
     "steerRefused": {
       "cannotSteer": "Este agente no acepta mensajes mientras trabaja.",
       "noRun": "El agente no se está ejecutando en tu ordenador ahora mismo.",

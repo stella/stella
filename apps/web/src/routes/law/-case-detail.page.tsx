@@ -37,11 +37,7 @@ import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
 import { useInspectorView } from "@/components/inspector/use-inspector-view";
 import { OpenOriginalButton } from "@/components/legal-reader/open-original-button";
 import { DECISION_AI_MODE } from "@/features/case-law/components/case-viewer/decision-ai-mode";
-import {
-  DecisionAppealReviews,
-  hasAppealReviews,
-} from "@/features/case-law/components/case-viewer/decision-appeal-reviews";
-import { APPEAL_REVIEWS_COUNTRY } from "@/features/case-law/components/case-viewer/decision-appeal-reviews.pending";
+import { DecisionAppealReviewsHeaderButton } from "@/features/case-law/components/case-viewer/decision-appeal-reviews";
 import { buildDecisionFacts } from "@/features/case-law/components/case-viewer/decision-facts.logic";
 import { fragmentBlockAnchor } from "@/features/case-law/components/case-viewer/decision-paragraph-landing.logic";
 import { DecisionWorkspace } from "@/features/case-law/components/case-viewer/decision-workspace";
@@ -66,7 +62,6 @@ import {
   DecisionReaderColumn,
   DecisionReaderContent,
   DecisionReaderFrame,
-  DecisionReviewsBand,
 } from "./-case-detail.pending";
 
 const AuthenticatedDecisionTools = lazy(async () => {
@@ -314,6 +309,10 @@ export function PublicDecisionViewer({
         routeId={routeId}
       />
       <ChromeHeaderActions>
+        <DecisionAppealReviewsHeaderButton
+          country={decision.country}
+          reviews={decision.appealReviews}
+        />
         <OpenOriginalButton
           className="hidden md:inline-flex"
           href={originalUrl}
@@ -325,15 +324,6 @@ export function PublicDecisionViewer({
         />
       </ChromeHeaderActions>
       {fileMayHoldOthers && <PublicDecisionFileNote />}
-      {decision.country === APPEAL_REVIEWS_COUNTRY &&
-        hasAppealReviews(decision.appealReviews) && (
-          <DecisionReviewsBand>
-            <DecisionAppealReviews
-              reviews={decision.appealReviews}
-              country={decision.country}
-            />
-          </DecisionReviewsBand>
-        )}
       {!noDocument && <InspectorFindBar find={find} />}
       <DecisionReaderContent contentRef={contentRef}>
         {noDocument && <PublicDecisionTextNotice sourceUrl={originalUrl} />}

@@ -557,7 +557,7 @@ export const SearchHitIcon = ({ hit }: { hit: GlobalSearchHit }) => {
       return (
         <MatterIcon
           className="mt-0.5 size-4 shrink-0"
-          matter={{ id: hit.workspaceId, color: hit.color }}
+          matter={{ id: hit.workspaceId, color: hit.color, name: hit.title }}
         />
       );
     case "case-law":

@@ -1,5 +1,5 @@
-//! Opt-in local window metadata. Browser details are withheld when privacy
-//! require separate browser consent: captions can omit private markers.
+//! Opt-in local window metadata. Browser titles and sites require separate
+//! consent and are withheld in recognized private windows.
 //!
 //! Ported from screenpipe's crates/screenpipe-a11y/src/incognito/titles.rs at commit 892199f7 (MIT, see NOTICE).
 //! Ported from screenpipe's crates/screenpipe-a11y/src/tree/macos.rs at commit 892199f7 (MIT, see NOTICE).
@@ -20,6 +20,7 @@ pub struct WindowDetails {
   pub privacy: CapturedWindowPrivacy,
   pub window_title: Option<String>,
   pub document: Option<String>,
+  pub browser_host: Option<String>,
 }
 
 /// What kind of app owns a window, which decides what its title may say
@@ -260,6 +261,7 @@ const PRIVATE: WindowDetails = WindowDetails {
   privacy: CapturedWindowPrivacy::Private,
   window_title: None,
   document: None,
+  browser_host: None,
 };
 
 pub(crate) fn sanitized_details(
@@ -291,19 +293,23 @@ pub(crate) fn sanitized_details(
     document: document
       .as_deref()
       .and_then(|value| foreground_app::bounded_metadata(value, MAX_DETAIL_BYTES)),
+    browser_host: None,
   }
 }
 
-/// The focused window of process `process_id`, read within the platform's
-/// bounded calls and sanitized for `owner`; empty when the read failed. A
-/// password manager's window is not read at all.
-pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetails {
-  read_focused_window(owner, process_id).unwrap_or_default()
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+fn browser_window_allows_page(title: Option<&str>, identifier: Option<&str>) -> bool {
+  title.is_some_and(|title| !is_private_window(WindowOwner::Browser, title))
+    && !identifier
+      .is_some_and(|id| is_private_window_identifier(WindowOwner::Browser, id))
 }
 
-/// [`focused_window`], or `None` when the window did not answer in time or
-/// the read failed, which says nothing about its title or document. Windows
-/// serves captions from its own cache, so a busy app still answers there.
+/// The title and privacy classification for consumers such as dictation.
+pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetails {
+  read_window(owner, process_id, false).unwrap_or_default()
+}
+
+/// The window within bounded platform calls, or `None` if it did not answer.
 #[cfg_attr(
   not(any(target_os = "macos", target_os = "windows")),
   allow(unused_variables, reason = "no window details on this platform")
@@ -315,7 +321,11 @@ pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetai
     reason = "only the macOS read can fail to answer"
   )
 )]
-fn read_focused_window(owner: WindowOwner, process_id: i64) -> Option<WindowDetails> {
+fn read_window(
+  owner: WindowOwner,
+  process_id: i64,
+  read_document_metadata: bool,
+) -> Option<WindowDetails> {
   if owner == WindowOwner::PasswordManager {
     return Some(WindowDetails::default());
   }
@@ -329,7 +339,8 @@ fn read_focused_window(owner: WindowOwner, process_id: i64) -> Option<WindowDeta
     // app's window pays for the extra read.
     let details = stella_desktop_macos::focused_window_details(
       process_id,
-      owner == WindowOwner::Browser,
+      read_document_metadata,
+      (owner == WindowOwner::Browser).then_some(browser_window_allows_page),
     )?;
     if details
       .window_identifier
@@ -338,31 +349,35 @@ fn read_focused_window(owner: WindowOwner, process_id: i64) -> Option<WindowDeta
     {
       return Some(PRIVATE);
     }
-    Some(sanitized_details(
-      owner,
-      details.window_title,
-      details.document,
-    ))
+    let mut captured = sanitized_details(owner, details.window_title, details.document);
+    captured.browser_host = details.browser_host;
+    Some(captured)
   }
   #[cfg(target_os = "windows")]
   {
     // A Windows window has no identifier that names a private window, and
     // UI Automation gives top-level browser windows none: the caption is
     // all there is.
-    Some(sanitized_details(
-      owner,
-      u32::try_from(process_id)
-        .ok()
-        .and_then(stella_desktop_macos::focused_window_title),
-      None,
-    ))
+    let Some(caption) = u32::try_from(process_id)
+      .ok()
+      .and_then(stella_desktop_macos::focused_window_title)
+    else {
+      return Some(WindowDetails::default());
+    };
+    let browser_host = (read_document_metadata
+      && owner == WindowOwner::Browser
+      && browser_window_allows_page(Some(&caption.title), None))
+    .then(|| caption.browser_host())
+    .flatten();
+    let mut captured = sanitized_details(owner, Some(caption.title), None);
+    captured.browser_host = browser_host;
+    Some(captured)
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
   Some(WindowDetails::default())
 }
 
-/// The foreground app's window details; `None` when the window did not
-/// answer (see [`read_focused_window`]).
+/// The foreground app's window details, or `None` when the read failed.
 pub fn capture(
   foreground: &ForegroundApp,
   browser_titles_enabled: bool,
@@ -376,7 +391,7 @@ pub fn capture(
   }
   #[cfg(any(target_os = "macos", target_os = "windows"))]
   {
-    read_focused_window(owner, i64::from(foreground.process_id))
+    read_window(owner, i64::from(foreground.process_id), true)
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
   Some(WindowDetails::default())
@@ -434,6 +449,20 @@ mod tests {
   fn private(owner: WindowOwner, title: &str) -> bool {
     sanitized_details(owner, Some(title.into()), Some("/private.docx".into()))
       == PRIVATE
+  }
+
+  #[test]
+  fn page_reads_require_a_title_and_reject_private_titles_and_identifiers() {
+    assert!(browser_window_allows_page(Some("Matter list"), None));
+    assert!(!browser_window_allows_page(None, None));
+    assert!(!browser_window_allows_page(
+      Some("Matter list — Incognito"),
+      None
+    ));
+    assert!(!browser_window_allows_page(
+      Some("Matter list"),
+      Some("bigIncognitoBrowserWindow-2"),
+    ));
   }
 
   #[test]

@@ -47,6 +47,7 @@ const option = ({
         label,
         category,
         kind: "workspace",
+        color: null,
         mimeType: null,
       };
     case "decision":

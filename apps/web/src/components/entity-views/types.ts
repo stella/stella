@@ -31,6 +31,7 @@ export type EntityViewEntry =
       entity: WorkspaceEntity;
       workspaceId: string;
       workspaceName: string;
+      workspaceColor: string | null;
       workRisk: EntityViewWorkRisk;
     }
   | { type: "proposal"; signal: InboxSignal; projection: ProposalProjection };

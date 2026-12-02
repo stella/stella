@@ -126,16 +126,9 @@ export const OTPPanelPendingContent = ({
         code={<AuthCodeVerificationPending length={EMAIL_CODE_LENGTH} />}
         description={
           intlMounted ? (
-            <OTPEmailText
-              address="own-line"
-              email={email}
-              id="auth.weSentCodeTo"
-            />
+            <OTPEmailText email={email} id="auth.weSentCodeTo" />
           ) : (
-            <span aria-hidden="true" className="grid">
-              <FaceLabelPending className="w-36 max-w-full" />
-              <FaceLabelPending className="w-48 max-w-full" />
-            </span>
+            <FaceLabelPending className="w-72 max-w-full" />
           )
         }
         changeEmail={

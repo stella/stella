@@ -3,10 +3,11 @@ import type { ComponentType } from "react";
 
 import { useRouter } from "expo-router";
 import { FlatList, View } from "react-native";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
+import { MatterIcon, type MatterIdentity } from "@stll/ui/matter-icon";
 import { Text } from "@stll/ui/text";
 
 import { useNewChat } from "@/components/new-chat";
@@ -17,7 +18,6 @@ import {
   AlarmClockIcon,
   CaseLawIcon,
   CogIcon,
-  FolderIcon,
   FolderPlusIcon,
   ListTodoIcon,
   MessageSquareIcon,
@@ -33,10 +33,10 @@ import { useUiColors } from "@/theme";
 
 type Glyph = ComponentType<{ color: string; size: number }>;
 
-type Runnable = PaletteItem & {
-  readonly glyph: Glyph;
-  readonly run: () => void;
-};
+type Runnable = PaletteItem & { readonly run: () => void } & (
+    | { kind: "action" | "chat"; glyph: Glyph }
+    | { kind: "matter"; matter: MatterIdentity }
+  );
 
 /**
  * The command palette, as t3code opens one with ⌘K on an iPad: a field to
@@ -46,6 +46,7 @@ type Runnable = PaletteItem & {
  * beside its tab's list where the window has two columns.
  */
 const PaletteScreen = () => {
+  const locale = useLocale();
   const t = useTranslations();
   const router = useRouter();
   const layout = useLayout();
@@ -154,7 +155,7 @@ const PaletteScreen = () => {
 
   const matterItems: Runnable[] = matters.map((matter) => ({
     detail: matter.client?.displayName,
-    glyph: FolderIcon,
+    matter: { id: matter.id, color: matter.color ?? null, name: matter.name },
     key: `matter:${matter.id}`,
     kind: "matter",
     run: closeThen(() => {
@@ -289,7 +290,15 @@ const PaletteScreen = () => {
                 variant="ghost"
               >
                 <View className="flex-1 flex-row items-center gap-3 px-3 py-2.5">
-                  <item.glyph color={ui.mutedForeground} size={18} />
+                  {item.kind === "matter" ? (
+                    <MatterIcon
+                      locale={locale}
+                      matter={item.matter}
+                      size={18}
+                    />
+                  ) : (
+                    <item.glyph color={ui.mutedForeground} size={18} />
+                  )}
                   <View className="flex-1">
                     <Text numberOfLines={1} variant="rowTitle">
                       {item.title}

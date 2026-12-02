@@ -145,9 +145,10 @@ const openCombobox = (
         workspaces: chat.map(({ workspaceId, updatedAt }) => ({
           workspaceId,
           workspaceName: workspaceId,
+          workspaceColor: null,
           threads: [
             {
-              access: { type: "owner" as const },
+              access: { type: "owner" as const, sharing: "private" as const },
               context: { fileCount: 0, files: [], matterCount: 0, matters: [] },
               createdAt: updatedAt,
               decision: null,
@@ -203,17 +204,6 @@ const type = async (input: HTMLInputElement, value: string) => {
   });
 };
 
-/** The colour an element paints, as the DOM normalizes it. */
-const paintedColor = (element: Element | null | undefined) =>
-  element instanceof SVGElement ? element.style.color : "";
-
-const expectedColor = (color: string) => {
-  const probe = document.createElement("span");
-  probe.style.color = color;
-  expect(probe.style.color).not.toBe("");
-  return probe.style.color;
-};
-
 const openList = async (input: HTMLInputElement) => {
   await testing.act(async () => {
     input.focus();
@@ -227,15 +217,15 @@ const optionGroups = () => [
   ...document.querySelectorAll<HTMLElement>('[data-slot="combobox-group"]'),
 ];
 
+const optionLabel = (option: Element | null) =>
+  option?.querySelector("bdi")?.textContent;
+
 const groupedOptions = () =>
   optionGroups().map((group) => [
     document.querySelector(
       `[id="${group.getAttribute("aria-labelledby") ?? ""}"]`,
     )?.textContent ?? "",
-    testing
-      .within(group)
-      .getAllByRole("option")
-      .map((option) => option.textContent),
+    testing.within(group).getAllByRole("option").map(optionLabel),
   ]);
 
 describe("matter combobox rendering", () => {
@@ -330,9 +320,9 @@ describe("matter combobox groups", () => {
     await type(input, "Matter 6");
 
     await testing.waitFor(() =>
-      expect(
-        ui.getAllByRole("option").map((option) => option.textContent),
-      ).toEqual([many(6).name]),
+      expect(ui.getAllByRole("option").map(optionLabel)).toEqual([
+        many(6).name,
+      ]),
     );
     expect(optionGroups().length).toBe(0);
     expect(ui.queryByText(messages.navigation.recents)).toBeNull();
@@ -357,8 +347,9 @@ describe("matter combobox groups", () => {
 
     await testing.waitFor(() =>
       expect(
-        ui.container.ownerDocument.querySelector("[data-highlighted]")
-          ?.textContent,
+        optionLabel(
+          ui.container.ownerDocument.querySelector("[data-highlighted]"),
+        ),
       ).toBe(many(4).name),
     );
   });
@@ -390,9 +381,9 @@ describe("matter combobox", () => {
     await type(input, "NOVAK S.R.O");
 
     await testing.waitFor(() =>
-      expect(
-        ui.getAllByRole("option").map((option) => option.textContent),
-      ).toEqual([expect.stringContaining(NOVAK.name)]),
+      expect(ui.getAllByRole("option").map(optionLabel)).toEqual([
+        expect.stringContaining(NOVAK.name),
+      ]),
     );
   });
 
@@ -409,20 +400,21 @@ describe("matter combobox", () => {
       [options.at(0), NOVAK],
       [options.at(1), LEASE],
     ] as const) {
-      const icon = option?.querySelector("svg.lucide-layers");
+      const icon = option?.querySelector('svg[data-slot="matter-tile"]');
       expect(icon instanceof SVGElement).toBe(true);
-      expect(paintedColor(icon)).toBe(
-        expectedColor(resolveMatterColor(source.id, source.color)),
+      expect(icon?.querySelector("rect")?.getAttribute("fill")).toContain(
+        resolveMatterColor(source.id, source.color),
       );
       // Document order: the icon, then the name.
       expect(
-        [...(option?.querySelectorAll("svg.lucide-layers, bdi") ?? [])].map(
-          (element) => element.textContent,
-        ),
+        [
+          ...(option?.querySelectorAll('svg[data-slot="matter-tile"], bdi') ??
+            []),
+        ].map((element) => element.textContent),
       ).toEqual([
-        "",
+        source.name.charAt(0),
         source.name,
-        ...(source.client === null ? [] : [source.client.displayName]),
+        ...(source.client ? [source.client.displayName] : []),
       ]);
     }
   });
@@ -436,10 +428,12 @@ describe("matter combobox", () => {
     });
 
     expect(input.value).toBe(LEASE.name);
-    const addonIcon = ui.container.querySelector("svg.lucide-layers");
+    const addonIcon = ui.container.querySelector(
+      'svg[data-slot="matter-tile"]',
+    );
     expect(addonIcon instanceof SVGElement).toBe(true);
-    expect(paintedColor(addonIcon)).toBe(
-      expectedColor(resolveMatterColor(LEASE.id, LEASE.color)),
+    expect(addonIcon?.querySelector("rect")?.getAttribute("fill")).toContain(
+      resolveMatterColor(LEASE.id, LEASE.color),
     );
   });
 });

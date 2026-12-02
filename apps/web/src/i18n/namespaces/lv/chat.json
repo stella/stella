@@ -39,6 +39,7 @@
       "seatRequired": "Lūdziet organizācijas administratoram piešķirt jums vietu.",
       "title": "Pievienot AI pakalpojumu sniedzēju"
     },
+    "ranOnYourComputer": "Izpildīts jūsu datorā · {harness}",
     "refinePlaceholder": "Kā AI jāpielāgo formulējums?",
     "rewriteDisabled": "Uzgaidiet, līdz tekstu varēs rediģēt.",
     "rewriteDraftChanged": "Melnraksts mainījās, tāpēc pārrakstīšana netika lietota.",
@@ -530,7 +531,9 @@
       "stateUnsupported": "Šī versija netiek atbalstīta",
       "waitingForComputer": "Gaida, līdz jūsu dators atkal izveidos savienojumu…",
       "waitingForPickup": "Gaida, līdz jūsu dators pārņems šo atbildi…",
-      "waitingSentAt": "Nosūtīts {time}"
+      "waitingSentAt": "Nosūtīts {time}",
+      "stateOrganizationOff": "Izslēdza jūsu organizācija",
+      "refusalOrganizationOff": "Jūsu organizācija neatļauj palaist AI dalībnieku datoros."
     },
     "localRunQuestion": {
       "chooseSeveral": "Izvēlieties visus atbilstošos",
@@ -748,6 +751,7 @@
       "hintCheck": "Pārbaudiet to lietotnē stella desktop",
       "hintInstall": "Instalējiet to no stella desktop",
       "hintOffline": "Atveriet stella desktop savā datorā",
+      "hintOrganizationOff": "Jūsu organizācija neatļauj AI dalībnieku datoros",
       "hintSignIn": "Piesakieties stella desktop",
       "hintUpdate": "Atjauniniet to no stella desktop",
       "localFolderPlace": "Jūsu dators, {harness}, {folder}",
@@ -816,6 +820,7 @@
     "sourcePlaceholder": "Tērzēt par {title}",
     "sourcePlaceholderAction": "Tērzēt par",
     "sources": "Avoti:",
+    "steerPrompt": "Sūtīt aģentam tā darba laikā",
     "steerRefused": {
       "cannotSteer": "Šis aģents darba laikā nepieņem ziņas.",
       "noRun": "Aģents pašlaik jūsu datorā nedarbojas.",

@@ -8,9 +8,9 @@ import {
   SelectItem,
   SelectPopup,
   SelectSeparator,
-  SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { ViewToolbarSelectTrigger } from "@stll/ui/view-toolbar";
 
 import {
   getInternalPropertyId,
@@ -124,13 +124,12 @@ export const GroupByControl = ({
         }}
         value={resolvedId}
       >
-        <SelectTrigger
+        <ViewToolbarSelectTrigger
           aria-label={ariaLabel ?? label ?? t("workspaces.views.groupBy")}
-          className="h-7 min-h-0 w-28 sm:h-6 sm:w-auto sm:min-w-24"
-          size="sm"
+          className="w-28 sm:w-auto sm:min-w-24"
         >
           <SelectValue placeholder={resolvedLabel}>{resolvedLabel}</SelectValue>
-        </SelectTrigger>
+        </ViewToolbarSelectTrigger>
         <SelectPopup>
           {documentTypeProp && (
             <>

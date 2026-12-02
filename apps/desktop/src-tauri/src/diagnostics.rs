@@ -73,6 +73,7 @@ struct DiagnosticsExport<'a> {
   managed_policy: DiagnosticManagedPolicy,
   sessions: DiagnosticSessionSummary,
   cleanup_paths_queued: usize,
+  activity: Option<crate::activity_sampler_health::Diagnostics>,
 }
 
 #[derive(Serialize)]
@@ -139,6 +140,8 @@ pub(crate) fn render_diagnostics(input: DiagnosticsInput<'_>) -> String {
     },
     sessions: summarize_sessions(input.sessions),
     cleanup_paths_queued: input.cleanup_paths_queued,
+    activity: crate::activity_sampler_health::running()
+      .map(crate::activity_sampler_health::SamplerHealth::diagnostics),
   };
 
   serde_json::to_string_pretty(&diagnostics).unwrap_or_default()

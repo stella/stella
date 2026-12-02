@@ -12,6 +12,7 @@ mod activity_details;
 mod activity_matter_learning;
 mod activity_matter_rules;
 mod activity_pause;
+mod activity_sampler_health;
 mod activity_schedule;
 mod activity_settings;
 mod activity_setup;
@@ -26,6 +27,7 @@ mod billing_draft_commands;
 mod billing_draft_settings;
 mod billing_draft_submit;
 mod bridge;
+mod browser_host;
 mod calendar_commands;
 mod calendar_read;
 mod chatgpt_auth;
@@ -224,8 +226,10 @@ pub fn run() {
   };
   let account = Arc::new(Mutex::new(account::AccountStore::default()));
   let clipboard_manager = Arc::new(std::sync::Mutex::new(ClipboardManager::new()));
+  let activity = activity::ActivityManager::new();
+  let sampler_health = activity.sampler_health();
   let activity_manager: activity::ActivityAppState =
-    Arc::new(std::sync::Mutex::new(activity::ActivityManager::new()));
+    Arc::new(std::sync::Mutex::new(activity));
   let launch_args = std::env::args().collect::<Vec<_>>();
   #[cfg(target_os = "macos")]
   let manager_for_single_instance = Arc::clone(&manager);
@@ -369,7 +373,7 @@ pub fn run() {
       dictation_notice::listen_for_clicks(&handle);
       chatgpt_auth_commands::manage(&handle);
       claude_code_auth_commands::manage(&handle);
-      activity::start(handle.clone(), Arc::clone(&activity_manager));
+      activity::start(handle.clone(), Arc::clone(&activity_manager), Arc::clone(&sampler_health));
       transcribe_history::start_retention_sweep(handle.clone());
       {
         let manager = Arc::clone(&manager);
@@ -490,6 +494,9 @@ pub fn run() {
               }
               tray::MenuAction::FixDictation => {
                 dictation::fix_from_tray(&handle);
+              }
+              tray::MenuAction::RestartActivity => {
+                activity_sampler_health::restart(&handle);
               }
               tray::MenuAction::SetActivityRecording(status, duration) => {
                 if activity::set_recording_from_tray(&handle, status, duration).is_err() {

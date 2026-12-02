@@ -540,6 +540,7 @@ export const FAILURE_TAGS = [
   "StructuredOutputBudgetError",
   "StyleSetPackageCleanupRequeueError",
   "SubprocessError",
+  "SweepDeleteCanceledError",
   "SystemOneError",
   "TableChartDecisionError",
   "TelemetryError",

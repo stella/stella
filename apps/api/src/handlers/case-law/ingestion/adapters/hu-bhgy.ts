@@ -828,6 +828,7 @@ export const assembleHuBhgyDecision = async ({
             parseHuBhgyDecision({
               document: await readHuBhgyDocument(document),
               listedCaseNumber: caseNumber,
+              listedDecisionYear: row.HatarozatEve,
               court,
               sourceUrl: decisionUrl(row),
               documentUrl: documentUrlOf(row),
@@ -926,6 +927,9 @@ export const assembleHuBhgyDecision = async ({
       kollegiums: huKollegiumsOf(row.Kollegium),
       legalArea: row.JogTerulet,
       decisionYear: row.HatarozatEve,
+      ...(read === null
+        ? {}
+        : { decisionDateResolution: read.decisionDateResolution }),
       publishedAt: row.IndexelesIdeje,
       citationRestriction: row.NemHivatkozhatoSzoveg,
       statutes,

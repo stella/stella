@@ -9,6 +9,7 @@ import {
   type ChatLocalRunApprovalCeiling,
   type ChatLocalRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_FEATURE_ID,
@@ -19,6 +20,10 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { organizationSettings } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { resolveChatLocalRun } from "@/api/handlers/chat/local-run-plan";
+import {
+  readDesktopAIActionPolicy,
+  updateDesktopAIActionPolicy,
+} from "@/api/lib/ai-execution/desktop-ai-actions";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   readLocalRunApprovalCeiling,
@@ -68,6 +73,18 @@ const setCeiling = async (maxApprovals: ChatLocalRunApprovalCeiling) =>
         await updateLocalRunApprovalCeiling(tx, {
           organizationId: ids.orgA,
           maxApprovals,
+          recordAuditEvent: auditRecorderDouble(),
+        }),
+    )
+  ).unwrap();
+
+const setDesktopAIActions = async (policy: DesktopAIActionPolicy) =>
+  (
+    await safeDb()(
+      async (tx) =>
+        await updateDesktopAIActionPolicy(tx, {
+          organizationId: ids.orgA,
+          policy,
           recordAuditEvent: auditRecorderDouble(),
         }),
     )
@@ -129,6 +146,8 @@ const send = async (
     workspaceIds: [],
     readApprovalCeiling: async () =>
       await readLocalRunApprovalCeiling(safeDb(), ids.orgA),
+    readDesktopAIActionPolicy: async () =>
+      await readDesktopAIActionPolicy(safeDb(), ids.orgA),
     readBrowserSiteGrants: async () => await Promise.resolve(Result.ok([])),
     steeredQueue: unqueuedSteers,
     runtime: { control, runBell: createLocalRunBell() },
@@ -175,5 +194,18 @@ describe("a turn on the member's computer under the organization's ceiling", () 
     // Raised again, the same mode runs on the next turn.
     await setCeiling("full_auto");
     expect(await send("full_auto")).toBe("accepted");
+  });
+});
+
+describe("a turn on the member's computer under the organization's AI policy", () => {
+  test("turning AI off members' computers refuses the next turn there, and turning it back on runs it", async () => {
+    await setCeiling("full_auto");
+    await setDesktopAIActions("preferred");
+    expect(await send("ask")).toBe("accepted");
+    await setDesktopAIActions("off");
+    expect(await send("ask")).toBe(CHAT_LOCAL_RUN_REFUSAL.organizationOff);
+    expect(await send("plan")).toBe(CHAT_LOCAL_RUN_REFUSAL.organizationOff);
+    await setDesktopAIActions("preferred");
+    expect(await send("ask")).toBe("accepted");
   });
 });

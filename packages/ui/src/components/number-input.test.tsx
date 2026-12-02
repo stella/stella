@@ -12,7 +12,7 @@ describe("NumberInput", () => {
     expect(markup).toContain("pointer-coarse:min-h-11");
     // The element fills the control it is given, so the coarse-pointer target
     // above is the whole typing surface and not a band at the top of it.
-    expect(markup).toContain("h-full");
+    expect(markup).toContain("self-stretch");
   });
 
   test("allows an explicit direction override", () => {

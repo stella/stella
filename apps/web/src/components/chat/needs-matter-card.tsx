@@ -464,10 +464,7 @@ const MatterPickerSection = ({
                     size="row"
                     variant="ghost"
                   >
-                    <MatterIcon
-                      className="size-3.5 shrink-0"
-                      matter={{ id: m.id, color: m.color }}
-                    />
+                    <MatterIcon className="size-3.5 shrink-0" matter={m} />
                     {/* Menu rows name their item in regular weight. */}
                     <TruncatedText
                       className="flex-1 font-normal"

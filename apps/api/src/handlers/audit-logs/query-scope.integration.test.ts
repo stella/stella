@@ -447,6 +447,7 @@ describe("audit log compliance filter", () => {
         kind: AUDIT_RESOURCE_TYPE.WORKSPACE,
         id: item.resourceId,
         name: null,
+        color: null,
         available: false,
       });
     }

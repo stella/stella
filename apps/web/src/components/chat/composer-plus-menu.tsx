@@ -1368,7 +1368,7 @@ const ComposerContextMatterSub = ({
   })();
   const matterMentionOption: ChatMentionOption | undefined =
     buildWorkspaceMentionOptions({
-      workspaces: [{ id: matter.id, name: matter.name }],
+      workspaces: [matter],
       firstViewIdsByWorkspaceId: undefined,
     }).at(0);
 
@@ -1409,10 +1409,7 @@ const ComposerContextMatterSub = ({
       }}
     >
       <MenuSubTrigger>
-        <MatterIcon
-          className="size-3.5 shrink-0"
-          matter={{ id: matter.id, color: matter.color }}
-        />
+        <MatterIcon className="size-3.5 shrink-0" matter={matter} />
         <TruncatedText className="flex-1" render={<BidiText as="span" />}>
           {matter.name}
         </TruncatedText>
@@ -1440,10 +1437,7 @@ const ComposerContextMatterSub = ({
                 }}
                 {...capabilityProps}
               >
-                <MatterIcon
-                  className="size-3.5 shrink-0"
-                  matter={{ id: matter.id, color: matter.color }}
-                />
+                <MatterIcon className="size-3.5 shrink-0" matter={matter} />
                 <span className="min-w-0 flex-1">
                   <TruncatedText
                     className="text-sm"

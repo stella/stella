@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { View } from "react-native";
-import { useFormatter, useTranslations } from "use-intl";
+import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import {
   CHAT_THREAD_PIN_STATE,
@@ -223,6 +223,7 @@ const ThreadPressable = ({
   /** How the reader marked the thread; unknown for one the list did not read. */
   readState: ChatThreadReadState | undefined;
 }>) => {
+  const locale = useLocale();
   const unread = readState === CHAT_THREAD_READ_STATE.unread;
   const format = useFormatter();
   const t = useTranslations("chat");
@@ -269,7 +270,15 @@ const ThreadPressable = ({
         {thread.matterName === undefined ||
         thread.matterId === undefined ? null : (
           <View className="flex-row items-center gap-1.5">
-            <MatterIcon matter={{ id: thread.matterId }} size={12} />
+            <MatterIcon
+              locale={locale}
+              matter={{
+                id: thread.matterId,
+                color: thread.matterColor,
+                name: thread.matterName,
+              }}
+              size={12}
+            />
             <View className="flex-1">
               <Text numberOfLines={1} variant="caption">
                 {thread.matterName}

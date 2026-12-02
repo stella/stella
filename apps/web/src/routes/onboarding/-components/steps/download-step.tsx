@@ -3,6 +3,7 @@ import type * as React from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button, buttonVariants } from "@stll/ui/button";
 import {
@@ -20,7 +21,6 @@ import { useBrowserExtensionStoreUrl } from "@/features/chat/browser-control/use
 import { DesktopConnectionStatus } from "@/features/desktop/desktop-connection-status";
 import { useDesktopAccountConnection } from "@/features/desktop/use-desktop-account-connection";
 import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
-import { CLI_DOCS_URL } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { ClipboardWorkflowPreview } from "@/routes/onboarding/-components/clipboard-workflow-preview";
 
@@ -245,7 +245,7 @@ const AssistantPanel = () => {
       <AssistantSetup variant="inline" />
       <DocsLink
         className="text-muted-foreground text-xs"
-        href={CLI_DOCS_URL}
+        href={publicSiteUrl("cliDocs")}
         icon={TerminalIcon}
       >
         {t("onboarding.cliDocsLink")}

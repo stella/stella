@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 1,
+  "reason": "unicode-segmenter supplies Unicode grapheme boundaries for native matter tiles on Hermes, where Intl.Segmenter is unavailable."
+}

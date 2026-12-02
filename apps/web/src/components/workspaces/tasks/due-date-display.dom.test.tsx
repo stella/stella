@@ -103,6 +103,7 @@ const entry = {
   entity: task,
   workspaceId: "filing-matter",
   workspaceName: "Lease dispute",
+  workspaceColor: null,
   workRisk: ENTITY_VIEW_WORK_RISK.AT_RISK,
 } satisfies EntityViewEntry;
 

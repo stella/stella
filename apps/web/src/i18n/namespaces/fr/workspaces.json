@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Qui me sont attribuées"
     },
-    "openMatter": "Ouvrir le dossier",
     "origin": {
       "manual": "Collègue",
       "model": "IA",
@@ -1310,7 +1309,8 @@
         "locked": "Verrouillée",
         "unlock": "Déverrouiller la cellule"
       },
-      "portraitDescription": "Les tableaux ont besoin de plus de largeur sur mobile. Tournez l’appareil pour continuer.",
+      "portraitDescription": "Tournez l’appareil pour voir le tableau en entier, ou affichez-le ici quand même.",
+      "portraitReveal": "Afficher quand même",
       "portraitTitle": "Passez en paysage",
       "tightContent": "Compact",
       "wrapContent": "Retour à la ligne"
@@ -1322,6 +1322,7 @@
     "uploadDocuments": "Importer des documents",
     "views": {
       "addAdvancedFilter": "Ajouter un filtre avancé",
+      "addView": "Ajouter une vue",
       "advancedFilterCount": "{count, plural, =0 {Tous} one {# règle} other {# règles} many {# règles}}",
       "aiGenerated": "Généré par IA",
       "calendar": {
