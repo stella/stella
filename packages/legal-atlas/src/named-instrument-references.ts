@@ -351,21 +351,16 @@ const unparsedProtocolStart = (leading: string): number | null => {
   return last.index;
 };
 
-// A first-Protocol title cannot start inside an unparsed title modifier.
+// A protocol title cannot start inside an unparsed title modifier.
 const supportedProtocolPrefix = ({
   leading,
-  number,
   titleSupported,
 }: {
   leading: string;
-  number: string | undefined;
   titleSupported: boolean;
 }): boolean => {
   if (!titleSupported) {
     return false;
-  }
-  if (number !== undefined) {
-    return true;
   }
   const priorWord = /[\p{L}\p{N}]{1,32}[\t\p{Zs}]{1,16}$/u.exec(leading);
   if (
@@ -427,7 +422,6 @@ const conventionReference = (
           );
     supported = supportedProtocolPrefix({
       leading: leading.slice(0, protocol.index),
-      number,
       titleSupported: supported,
     });
     if (

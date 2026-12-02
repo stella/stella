@@ -92,6 +92,15 @@ describe("addition ownership and complete path consumption", () => {
     },
   );
 
+  test("an explicit number cannot hide an unread protocol modifier", () => {
+    const text = `Second Protocol No. 1 to the ${CONVENTION}`;
+    expect(
+      inspectInstrumentReferences(text).some(
+        (row) => row.status === "resolved",
+      ),
+    ).toBe(false);
+  });
+
   test("the legacy adapter returns only schema-valid rich paths", () => {
     const legacy = locateEuProvisionCitations("Article 6 GDPR");
     expect(legacy).toHaveLength(1);
