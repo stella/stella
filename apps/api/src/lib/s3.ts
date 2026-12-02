@@ -724,6 +724,8 @@ type S3ObjectWrite = {
   signal?: AbortSignal;
   contentType?: string | undefined;
   data: Uint8Array | string;
+  /** Persist a full-object S3 checksum for callers that report exact digests. */
+  checksumAlgorithm?: "SHA256";
   /**
    * Must be deterministic for the bytes written — a content-addressed key, or
    * one derived from the record's stable identity. A timed-out attempt cannot
@@ -746,14 +748,15 @@ export type S3ObjectWriteCertainty =
   (typeof S3_OBJECT_WRITE_CERTAINTY)[keyof typeof S3_OBJECT_WRITE_CERTAINTY];
 
 const writeViaClient: S3ObjectWriter = async ({
+  checksumAlgorithm,
   contentType,
   data,
   key,
   signal,
   s3Policy,
 }) => {
-  if (s3Policy !== undefined) {
-    const writeSignal = signal ?? s3Policy.signal;
+  if (s3Policy !== undefined || checksumAlgorithm !== undefined) {
+    const writeSignal = signal ?? panic("SDK object writes require a deadline");
     writeSignal.throwIfAborted();
     return await documentsCredentials.run(
       async () =>
@@ -763,6 +766,7 @@ const writeViaClient: S3ObjectWriter = async ({
             Bucket: envBase.S3_BUCKET,
             ContentType: contentType,
             Key: key,
+            ChecksumAlgorithm: checksumAlgorithm,
           }),
           { abortSignal: writeSignal },
         ),
@@ -839,7 +843,10 @@ export const writeS3ObjectWithRetry = async (
         await withTimeout(
           async (signal) =>
             await write(
-              operationSignal === undefined ? object : { ...object, signal },
+              operationSignal === undefined &&
+                object.checksumAlgorithm === undefined
+                ? object
+                : { ...object, signal },
             ),
           {
             signal: operationSignal,
