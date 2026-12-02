@@ -617,6 +617,7 @@ const runDecisionAttempt = async (
 
   const existingPolicyOutcome = await resolveExistingDecisionPolicy({
     ...rawOptions,
+    ...prepared.datePolicyWrite,
     shape: prepared.shape,
     observedAt,
     observationOrder,
