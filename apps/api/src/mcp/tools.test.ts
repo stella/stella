@@ -75,6 +75,7 @@ import {
 } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
+import * as auditLogQuery from "@/api/handlers/audit-logs/query";
 import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
 import {
@@ -84,6 +85,7 @@ import {
 import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
 import * as searchInterpretation from "@/api/handlers/case-law/decisions/search-interpretation";
 import { coverageResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
+import * as contactsListQuery from "@/api/handlers/contacts/list-query";
 import type { StatuteAmendmentPage } from "@/api/handlers/legislation/reader-response";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -11913,20 +11915,72 @@ describe("OpenAI-compatible MCP tools", () => {
         context: createContext(),
         toolName: "list_audit_log",
       });
-    const listed = await call({
-      date_from: "2026-01-01",
-      date_to: "2026-01-31",
-    });
-    expect(listed.isError).not.toBe(true);
-    const legacy = await call({ from: "2026-01-01", to: "2026-01-31" });
-    expect(legacy.isError).not.toBe(true);
-    expect(parseToolPayload(legacy)).toEqual(parseToolPayload(listed));
+    const auditRowId = "00000000-0000-4000-8000-00000000a0d1";
+    // The stub database answers any predicate, so the range is read where
+    // the handler hands it to the backing read, which serves one row.
+    const backingRead = spyOn(auditLogQuery, "queryAuditLogPage");
+    backingRead.mockImplementation(
+      // oxlint-disable-next-line require-yield -- the read it stands in for is a generator
+      async function* () {
+        return Result.ok({
+          items: [
+            {
+              id: auditRowId,
+              createdAt: new Date("2026-01-15T10:00:00.000Z"),
+              userId: "user",
+              actor: "Test User",
+              action: "update",
+              resourceType: "mystery",
+              resourceId: "resource",
+              resource: {
+                kind: "unknown" as const,
+                rawKind: "mystery",
+                id: "resource",
+                name: null,
+                available: false as const,
+              },
+              changes: null,
+              changesStatus: "unrecognized_resource" as const,
+            },
+          ],
+          limit: 50,
+          nextCursor: null,
+        });
+      },
+    );
+    try {
+      const listed = await call({
+        date_from: "2026-01-01",
+        date_to: "2026-01-31",
+      });
+      expect(listed.isError).not.toBe(true);
+      expect(parseToolPayload(listed)).toMatchObject({
+        items: [{ id: auditRowId }],
+      });
+      const legacy = await call({ from: "2026-01-01", to: "2026-01-31" });
+      expect(legacy.isError).not.toBe(true);
+      expect(parseToolPayload(legacy)).toEqual(parseToolPayload(listed));
 
-    // The bounds are read, not dropped: a bound that is no date is refused
-    // under the deprecated name exactly as under the current one.
-    const refused = await call({ date_from: "yesterday" });
-    expect(validationEnvelope(refused)["code"]).toBe("validation_error");
-    expect(await call({ from: "yesterday" })).toEqual(refused);
+      // A date-only bound covers its whole UTC day, under either name.
+      expect(
+        backingRead.mock.calls.map(([read]) => ({
+          from: read.query.from,
+          to: read.query.to,
+        })),
+      ).toEqual([
+        { from: "2026-01-01T00:00:00.000Z", to: "2026-01-31T23:59:59.999Z" },
+        { from: "2026-01-01T00:00:00.000Z", to: "2026-01-31T23:59:59.999Z" },
+      ]);
+
+      // A bound that is no date is refused under the deprecated name exactly
+      // as under the current one, before any read.
+      const refused = await call({ date_from: "yesterday" });
+      expect(validationEnvelope(refused)["code"]).toBe("validation_error");
+      expect(await call({ from: "yesterday" })).toEqual(refused);
+      expect(backingRead.mock.calls).toHaveLength(2);
+    } finally {
+      backingRead.mockRestore();
+    }
   });
 
   test("two names that disagree are refused only where the caller may see the tool", async () => {
@@ -13353,25 +13407,37 @@ describe("OpenAI-compatible MCP tools", () => {
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
       clientMatterCount: 1,
     };
-    const result = await handleMcpToolCall({
-      args: { query: "Acme", limit: 10 },
-      context: createContext({ scopedDb: createScopedDb([contact]) }),
-      toolName: "list_contacts",
-    });
+    // The stub database answers any predicate, so the filter is read where
+    // the handler hands it to the backing read.
+    const backingRead = spyOn(contactsListQuery, "listContactsPage");
+    try {
+      const result = await handleMcpToolCall({
+        args: { query: "Acme", limit: 10 },
+        context: createContext({ scopedDb: createScopedDb([contact]) }),
+        toolName: "list_contacts",
+      });
 
-    expect(result.isError).toBeUndefined();
-    expect(parseToolPayload(result)).toMatchObject({
-      items: [{ id: CONTACT_ID }],
-    });
+      expect(result.isError).toBeUndefined();
+      expect(parseToolPayload(result)).toMatchObject({
+        items: [{ id: CONTACT_ID }],
+      });
 
-    // The deprecated filter name finds the same contact.
-    const legacy = await handleMcpToolCall({
-      args: { q: "Acme", limit: 10 },
-      context: createContext({ scopedDb: createScopedDb([contact]) }),
-      toolName: "list_contacts",
-    });
-    expect(legacy.isError).toBeUndefined();
-    expect(parseToolPayload(legacy)).toEqual(parseToolPayload(result));
+      // The deprecated filter name finds the same contact.
+      const legacy = await handleMcpToolCall({
+        args: { q: "Acme", limit: 10 },
+        context: createContext({ scopedDb: createScopedDb([contact]) }),
+        toolName: "list_contacts",
+      });
+      expect(legacy.isError).toBeUndefined();
+      expect(parseToolPayload(legacy)).toEqual(parseToolPayload(result));
+
+      expect(backingRead.mock.calls.map(([read]) => read.query.q)).toEqual([
+        "Acme",
+        "Acme",
+      ]);
+    } finally {
+      backingRead.mockRestore();
+    }
   });
 
   test("list_contacts rejects unknown input instead of stripping it", async () => {
