@@ -187,8 +187,8 @@ Icons: **lucide-react**.
 Accordion, AlertDialog, Avatar, Badge, Breadcrumb, Button, Checkbox,
 Collapsible, Combobox, Dialog, Field, Form, Input, InputGroup, InputOTP, Label,
 Menu, Pagination, Popover, PreviewCard, ScrollArea, Select,
-Separator, Sheet, Skeleton, Table, Tabs, Textarea, Toast, Tooltip,
-TruncatedText.
+Separator, Sheet, Skeleton, Sparkline, Table, Tabs, Textarea, Toast,
+Tooltip, TruncatedText.
 
 ### Component Conventions
 
