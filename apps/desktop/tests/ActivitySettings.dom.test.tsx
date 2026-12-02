@@ -1,6 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import type { ActivityScopedExclusion } from "../src/activity/activity-types";
+
 GlobalRegistrator.register({ url: "http://localhost/" });
 
 const { act, cleanup, fireEvent, render, waitFor } =
@@ -35,6 +37,7 @@ const SETTINGS = {
   stoppedReason: null,
   retention: "month",
   excludedApps: [],
+  scopedExclusions: [],
   otherAccountHistoryDays: 0,
   captureDetails: false,
   detectCalls: true,
@@ -60,6 +63,10 @@ const renderPane = async (native: {
   rulePreviewDates?: string[];
   reviewRuleIds?: string[];
   apps?: { identifier: string; name: string }[];
+  scoped?: {
+    rules: ActivityScopedExclusion[];
+    preview: (args: unknown) => number;
+  };
 }) => {
   mockIPC(
     (command, args) => {
@@ -119,6 +126,7 @@ const renderPane = async (native: {
           captureDetails: native.captureDetails ?? SETTINGS.captureDetails,
           detailsAccess: native.detailsAccess ?? SETTINGS.detailsAccess,
           apps: native.apps ?? SETTINGS.apps,
+          scopedExclusions: native.scoped?.rules ?? SETTINGS.scopedExclusions,
           ...(native.browserTitlesManaged === undefined
             ? {}
             : {
@@ -127,6 +135,22 @@ const renderPane = async (native: {
                 browserTitlesManaged: native.browserTitlesManaged,
               }),
         };
+      }
+      if (command === "activity_preview_scoped_exclusion") {
+        return native.scoped?.preview(args);
+      }
+      if (command === "activity_set_scoped_exclusion" && native.scoped) {
+        const { app, keyword, enabled } = args as ActivityScopedExclusion & {
+          enabled: boolean;
+        };
+        native.scoped.rules = enabled
+          ? [{ app, keyword }]
+          : native.scoped.rules.filter(
+              (rule) =>
+                rule.app.identifier !== app.identifier ||
+                rule.keyword !== keyword,
+            );
+        void emit(ACTIVITY_CHANGED_EVENT);
       }
       if (
         command === "billing_draft_get_settings" &&
@@ -169,6 +193,47 @@ const renderPane = async (native: {
   });
   return view;
 };
+
+test("a title rule previews a count before adding or removing it", async () => {
+  const app = {
+    identifier: "com.microsoft.outlook",
+    name: "Microsoft Outlook",
+  };
+  const previews: unknown[] = [];
+  const scoped = {
+    rules: [] as ActivityScopedExclusion[],
+    preview: (args: unknown) => {
+      previews.push(args);
+      return 2;
+    },
+  };
+  const { findByRole, findByText, queryByText } = await renderPane({
+    apps: [app],
+    readable: true,
+    scoped,
+  });
+  const input = await findByRole("textbox", {
+    name: messages.scopedExclusionKeyword,
+  });
+  expect(previews).toEqual([]);
+  fireEvent.change(input, { target: { value: "  Osobní  " } });
+  await findByText("Matching activity segments on March 10, 2026 (2)");
+  expect(previews).toEqual([{ app, date: SETTINGS.date, keyword: "Osobní" }]);
+  expect(scoped.rules).toEqual([]);
+  fireEvent.click(
+    await findByRole("button", { name: messages.scopedExclusionAdd }),
+  );
+  await findByText("Osobní");
+  expect(scoped.rules).toEqual([{ app, keyword: "Osobní" }]);
+
+  fireEvent.click(
+    await findByRole("button", { name: messages.scopedExclusionRemove }),
+  );
+  await waitFor(() => {
+    expect(queryByText("Osobní")).toBeNull();
+  });
+  expect(scoped.rules).toEqual([]);
+});
 
 test("editing a rule previews the selected day before a save", async () => {
   const rulePreviewDates: string[] = [];
