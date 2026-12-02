@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.100.1
+
+### Patch Changes
+
+- [#10016](https://github.com/stella/stella/pull/10016) [`e1d646f`](https://github.com/stella/stella/commit/e1d646fa539801bca533b752dcdc12516e8bb8b6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the landing shell's stacked column within its container when a card holds text that does not wrap.
+
 ## 0.100.0
 
 ### Minor Changes
