@@ -48,7 +48,6 @@
       },
       "configure_template_fields.fields": {
         "at": "fields",
-        "readOnly": ["visibleWhen"],
         "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under",
         "tool": "configure_template_fields"
       },
@@ -58,7 +57,6 @@
       },
       "create_template.fields": {
         "at": "fields",
-        "readOnly": ["visibleWhen"],
         "reason": "each field as configure_template_fields takes it back, with the branch condition it sits under",
         "tool": "configure_template_fields"
       },

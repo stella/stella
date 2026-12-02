@@ -5817,7 +5817,7 @@
       "scope": "templates"
     },
     "name": "configure_template_fields",
-    "description": "Configure an existing template's field owner, input control, options and validation. This rewrites its field markers and affected {% if %} or registry markers, then publishes the result. Pass template_id and entries for existing field paths; omitted properties keep their marker settings. Read stella://reference/template-fields first. Returns the full configuration and entries that could not be applied.",
+    "description": "Configure a template's field owner, input control, options and validation. Rewrites its field markers and affected {% if %} or registry markers, then publishes. Entries name existing field paths; omitted properties keep their marker settings. Read stella://reference/template-fields first. Returns the configuration and unapplied entries.",
     "inputSchema": {
       "type": "object",
       "required": ["template_id", "fields"],
@@ -6173,6 +6173,10 @@
                   "kind": "date-format",
                   "invalidValueDisposition": "handler-owned"
                 }
+              },
+              "visibleWhen": {
+                "type": "string",
+                "description": "Read-only; ignored"
               }
             },
             "required": ["path"],

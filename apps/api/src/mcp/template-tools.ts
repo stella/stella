@@ -420,12 +420,12 @@ const PREVIEW_TEMPLATE_CONDITIONS_TOOL_DEFINITION = defineValibotMcpTool({
 export const CONFIGURE_TEMPLATE_FIELDS_TOOL_DEFINITION = defineValibotMcpTool({
   consumesServices: false,
   description:
-    "Configure an existing template's field owner, input control, options and " +
-    "validation. This rewrites its field markers and affected {% if %} or " +
-    "registry markers, then publishes the result. Pass template_id and entries " +
-    "for existing field paths; omitted properties keep their marker settings. " +
-    `Read ${TEMPLATE_FIELD_REFERENCE_URI} first. Returns the full configuration ` +
-    "and entries that could not be applied.",
+    "Configure a template's field owner, input control, options and " +
+    "validation. Rewrites its field markers and affected {% if %} or " +
+    "registry markers, then publishes. Entries name existing field paths; " +
+    "omitted properties keep their marker settings. " +
+    `Read ${TEMPLATE_FIELD_REFERENCE_URI} first. Returns the configuration ` +
+    "and unapplied entries.",
   inputSchema: configureTemplateFieldsArgsSchema,
   inputNormalization: {
     "fields[].date_format": {

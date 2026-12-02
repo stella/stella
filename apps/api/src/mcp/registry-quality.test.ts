@@ -1007,13 +1007,20 @@ describe("MCP registry annotation coherence", () => {
  * Advertised input property names. The anonymized surface is a projection of
  * the same definitions, so checking the default surface covers both.
  *
- * The set is exact and empty: every advertised name, at every depth, must be
+ * The set is exact: every advertised name, at every depth, must be
  * snake_case. Payloads that mirror internal camelCase models (`save_clause`
  * body paragraphs, `configure_template_fields` field entries) carry their own snake_case
  * input schema and map onto the model at the tool boundary, so a new
  * camelCase name anywhere in an input fails here.
+ *
+ * The one name listed is the key a described template field already carries
+ * its branch condition under. The entry takes it back under that key so a
+ * described field is an entry as it stands; the key becomes `visible_when`
+ * on both sides once the described key can change.
  */
-const CAMEL_CASE_INPUT_PROPERTY_DEBT: string[] = [];
+const CAMEL_CASE_INPUT_PROPERTY_DEBT: string[] = [
+  "configure_template_fields.fields[].visibleWhen",
+];
 
 describe("MCP registry input naming", () => {
   test("input property names are snake_case at every depth", () => {

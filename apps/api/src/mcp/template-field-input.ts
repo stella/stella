@@ -194,6 +194,13 @@ const templateFieldInputObjectSchema = v.strictObject({
     ),
   ),
   date_format: templateFieldDateFormatInputSchema,
+  // What a described field says about the document, under the key it is
+  // described with, so a described field is an entry as it stands. Nothing
+  // is stored from it: the condition is the `{% if %}` the marker sits in.
+  // A described `null` is dropped with every other placeholder.
+  visibleWhen: v.optional(
+    v.pipe(v.string(), v.description("Read-only; ignored")),
+  ),
 });
 
 /** An `ai` source names exactly one half of the AI contract: a drafting
@@ -505,6 +512,8 @@ export const toTemplateFieldWireInput = (
 export const toFieldMetaToolInput = ({
   [FIELD_WIRE_KEYS.validation]: validation,
   source,
+  // Described, never configured: the document decides it.
+  visibleWhen: _describedCondition,
   ...field
 }: TemplateFieldInput): PersistedFieldInput => ({
   path: field[FIELD_WIRE_KEYS.path],
