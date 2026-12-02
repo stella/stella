@@ -19,6 +19,7 @@ import {
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import packageManifest from "../package.json";
 import * as readerTextPieces from "./reader-text-pieces.logic";
 import { decisionReaderTextPieces } from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
@@ -814,10 +815,13 @@ test("reservation observation is absent from package entry points", async () => 
   expect(Object.hasOwn(api, "referenceReaderPieceReservationForTest")).toBe(
     false,
   );
-  expect(() =>
-    Bun.resolveSync(
-      "@stll/decision-reader/reference-blob-projection.logic",
-      import.meta.dir,
-    ),
-  ).toThrow(/reference-blob-projection\.logic/u);
+  expect(packageManifest.exports["./reference-blob-coordinates.logic"]).toBe(
+    "./src/reference-blob-coordinates.logic.ts",
+  );
+  expect(Object.values(packageManifest.exports)).not.toContain(
+    "./src/reference-blob-projection.logic.ts",
+  );
+  expect(
+    Object.keys(packageManifest.exports).some((key) => key.includes("*")),
+  ).toBe(false);
 });

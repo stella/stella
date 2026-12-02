@@ -2034,7 +2034,13 @@ const assertExactWireCapCells = async () => {
       pieceId === undefined ? undefined : baseline.strings.at(pieceId),
     ).toBe("0");
     expect(baseline.pieces.at(0)?.utf16Length).toBe(text.length);
-    const seed = { ...baseline, strings: [...baseline.strings, "z"] };
+    // Keep the padding after every existing interned value; readers check order.
+    const paddingPrefix = "\uffff";
+    expect(baseline.strings.every((value) => value < paddingPrefix)).toBe(true);
+    const seed = {
+      ...baseline,
+      strings: [...baseline.strings, `${paddingPrefix}z`],
+    };
     const overhead =
       new TextEncoder().encode(valueOf(canonicalReferenceJson(seed))).length -
       1;
@@ -2043,7 +2049,7 @@ const assertExactWireCapCells = async () => {
         ...seed,
         strings: [
           ...baseline.strings,
-          "z".repeat(REFERENCE_BLOB_MAX_BYTES - overhead + delta),
+          `${paddingPrefix}${"z".repeat(REFERENCE_BLOB_MAX_BYTES - overhead + delta)}`,
         ],
       };
       const canonical = canonicalReferenceJson(blob);
