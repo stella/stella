@@ -649,7 +649,24 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: (refRegistry) => ({ matter_id: matterRef(refRegistry) }),
+      buildArgs: (refRegistry) => ({
+        ids: [matterRef(refRegistry)],
+        detail: "full",
+      }),
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              id: WS,
+              name: "Acme retainer",
+              reference: "REF-1",
+              status: "active",
+              lastActivityAt: new Date("2026-01-01T00:00:00.000Z"),
+              createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            },
+          ],
+        ]),
+      }),
       setup: () => {
         readWorkspaceHandlerMock.mockResolvedValue({
           id: toSafeId<"workspace">(WS),
@@ -767,9 +784,9 @@ const CONTRACT_CORPUS = {
         ] satisfies Awaited<ReturnType<typeof readWorkspaceMembersHandler>>);
       },
       expectRefPaths: [
-        "matter.id",
-        "contacts[].contactId",
-        "overview.recentEntities[].entityId",
+        "matters[].id",
+        "matters[].detail.contacts[].contactId",
+        "matters[].detail.overview.recentEntities[].entityId",
       ],
     },
   ],
@@ -1236,9 +1253,25 @@ const CONTRACT_CORPUS = {
     {
       mode: "detail",
       buildArgs: (refRegistry) => ({
-        task_id: entityRef(refRegistry, uid(26)),
+        ids: [entityRef(refRegistry, uid(26))],
+        detail: "full",
       }),
       tx: () => ({
+        select: selectQueue([
+          [
+            {
+              id: uid(26),
+              name: "File the brief",
+              status: "open",
+              priority: "high",
+              itemType: null,
+              dueDate: null,
+              matterId: WS,
+              matterName: "Acme v. Beta",
+              matterReference: "2026-001",
+            },
+          ],
+        ]),
         query: {
           entities: {
             findFirst: async () => ({
@@ -1287,7 +1320,12 @@ const CONTRACT_CORPUS = {
           },
         },
       }),
-      expectRefPaths: ["task.taskId", "task.links[].entity.id"],
+      expectRefPaths: [
+        "tasks[].id",
+        "tasks[].matterId",
+        "tasks[].detail.taskId",
+        "tasks[].detail.links[].entity.id",
+      ],
     },
   ],
   list_clauses: [
@@ -1329,8 +1367,22 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: () => ({ clause_id: uid(30) }),
+      buildArgs: () => ({ ids: [uid(30)], detail: "full" }),
       tx: () => ({
+        select: selectQueue([
+          [
+            {
+              id: uid(30),
+              title: "Confidentiality",
+              categoryId: uid(31),
+              language: "en",
+              description: "Standard NDA clause",
+              currentVersion: 1,
+              createdAt: new Date("2026-01-01"),
+              updatedAt: new Date("2026-01-01"),
+            },
+          ],
+        ]),
         $count: async () => 0,
         query: {
           clauses: {
@@ -1388,7 +1440,7 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: () => ({ playbook_id: uid(35) }),
+      buildArgs: () => ({ ids: [uid(35)], detail: "full" }),
       tx: () => ({
         query: {
           playbookDefinitions: {
@@ -1476,7 +1528,8 @@ const CONTRACT_CORPUS = {
             }),
           },
         },
-        // The scoped source lookup (`readablePositionSources`).
+        // The scoped source lookup (`readablePositionSources`), then the
+        // listed playbook the detail is attached to.
         select: selectQueue([
           [
             {
@@ -1486,11 +1539,21 @@ const CONTRACT_CORPUS = {
               workspaceName: "Supply matter",
             },
           ],
+          [
+            {
+              id: uid(35),
+              name: "NDA review",
+              description: "Mutual NDA playbook",
+              status: "draft",
+              createdAt: new Date("2026-01-01"),
+              updatedAt: new Date("2026-01-01"),
+            },
+          ],
         ]),
       }),
       expectRefPaths: [
-        "playbook.positions.items[].sources[].workspaceId",
-        "playbook.positions.items[].sources[].entityId",
+        "items[].detail.positions.items[].sources[].workspaceId",
+        "items[].detail.positions.items[].sources[].entityId",
       ],
     },
   ],
@@ -1557,7 +1620,7 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: () => ({ time_entry_id: uid(40) }),
+      buildArgs: () => ({ ids: [uid(40)], detail: "full" }),
       tx: () => ({
         query: {
           timeEntries: { findFirst: async () => ({ workspaceId: WS }) },
@@ -1587,9 +1650,9 @@ const CONTRACT_CORPUS = {
         ]),
       }),
       expectRefPaths: [
-        "entry.entityId",
-        "entry.entityReference.id",
-        "entry.workspaceId",
+        "entries[].entityId",
+        "entries[].entityReference.id",
+        "entries[].workspaceId",
       ],
     },
   ],
@@ -1624,8 +1687,28 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: () => ({ invoice_id: uid(46) }),
+      buildArgs: () => ({ ids: [uid(46)], detail: "full" }),
       tx: () => ({
+        select: selectQueue([
+          [
+            invoiceListRowFixture({
+              id: uid(46),
+              clientId: null,
+              matterShare: 2000,
+              invoiceNumber: "INV-2",
+              documentType: "invoice",
+              originalInvoiceId: null,
+              reference: "Acme February",
+              status: "draft",
+              invoiceDate: "2026-02-01",
+              dueDate: "2026-03-01",
+              currency: "EUR",
+              totalAmount: 2000,
+              paidAmount: 500,
+              createdAtCursor: new Date("2026-02-01"),
+            }),
+          ],
+        ]),
         query: {
           invoices: {
             findFirst: async () =>
@@ -1758,21 +1841,21 @@ const CONTRACT_CORPUS = {
       }),
       expectPayloadContains: ['"paidAmount":500', '"outstandingAmount":1500'],
       expectRefPaths: [
-        "invoice.workspaceId",
-        "invoice.timeEntries[].workspaceId",
-        "invoice.timeEntries[].entityId",
-        "invoice.timeEntries[].entityReference.id",
-        "invoice.timeEntries[].entityReference.workspaceId",
-        "invoice.timeEntries[].entity.id",
-        "invoice.timeEntries[].entity.workspaceId",
-        "invoice.expenses[].workspaceId",
-        "invoice.expenses[].entityId",
-        "invoice.expenses[].entityReference.id",
-        "invoice.expenses[].entityReference.workspaceId",
-        "invoice.expenses[].entity.id",
-        "invoice.expenses[].entity.workspaceId",
-        "invoice.lines[].workspaceId",
-        "invoice.lines[].workspace.id",
+        "invoices[].detail.workspaceId",
+        "invoices[].detail.timeEntries[].workspaceId",
+        "invoices[].detail.timeEntries[].entityId",
+        "invoices[].detail.timeEntries[].entityReference.id",
+        "invoices[].detail.timeEntries[].entityReference.workspaceId",
+        "invoices[].detail.timeEntries[].entity.id",
+        "invoices[].detail.timeEntries[].entity.workspaceId",
+        "invoices[].detail.expenses[].workspaceId",
+        "invoices[].detail.expenses[].entityId",
+        "invoices[].detail.expenses[].entityReference.id",
+        "invoices[].detail.expenses[].entityReference.workspaceId",
+        "invoices[].detail.expenses[].entity.id",
+        "invoices[].detail.expenses[].entity.workspaceId",
+        "invoices[].detail.lines[].workspaceId",
+        "invoices[].detail.lines[].workspace.id",
       ],
     },
   ],
@@ -2553,7 +2636,21 @@ const CONTRACT_CORPUS = {
     },
     {
       mode: "detail",
-      buildArgs: () => ({ template_id: uid(60) }),
+      buildArgs: () => ({ ids: [uid(60)], detail: "full" }),
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              id: uid(60),
+              name: "Engagement letter",
+              fieldCount: 2,
+              tags: [],
+              whenToUse: "New client intake",
+              whenNotToUse: "Existing engagements",
+            },
+          ],
+        ]),
+      }),
       setup: () => {
         describeStoredTemplateMock.mockResolvedValue({
           name: "Engagement letter",

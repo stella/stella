@@ -987,6 +987,8 @@ describe("MCP template tools", () => {
       Result.ok({
         entityCount: 7,
         fields: [
+          // The listed row's own name comes first, then the record's text.
+          "[PERSON_1] template",
           "[PERSON_1] POA",
           "[PERSON_1] role",
           "[PERSON_1] director",
@@ -1046,6 +1048,7 @@ describe("MCP template tools", () => {
     });
     expect(anonymizeTextFieldsMock.mock.calls.at(0)?.[0]).toMatchObject({
       fields: [
+        "Listed template",
         "Smith POA",
         "Smith role",
         "Smith director",
@@ -1056,6 +1059,139 @@ describe("MCP template tools", () => {
       ],
       workspaceId: "org_1",
     });
+  });
+
+  const companyPoa = () =>
+    ({
+      name: "Company POA",
+      fields: [
+        {
+          path: "company",
+          label: "Company",
+          inputType: "text",
+          visibleWhen: null,
+          required: false,
+          hint: null,
+          validation: null,
+          source: null,
+          aiSeesDocument: false,
+          aiPrompt: null,
+          aiAdapt: false,
+          optionsFrom: null,
+          dateFormat: null,
+          options: null,
+          lookup: null,
+        },
+      ],
+      arrays: [],
+      conditions: [],
+      computed: [],
+      warnings: [],
+    }) satisfies DescribeTemplateResult;
+
+  const recordPayload = (
+    result: Parameters<typeof parseToolPayload>[0],
+  ): Record<string, unknown> => {
+    const payload = parseToolPayload(result);
+    if (!isRecord(payload)) {
+      throw new TypeError("Expected a payload object");
+    }
+    return payload;
+  };
+
+  /** The top-level keys a call through `template_id` was answered with. */
+  const EARLIER_TEMPLATE_KEYS = [
+    "name",
+    "fields",
+    "conditions",
+    "computed",
+    "arrays",
+    "warnings",
+    "configure",
+  ];
+
+  test("list_templates summarizes several ids without describing any", async () => {
+    const result = await handleMcpToolCall({
+      args: { ids: [TEMPLATE_ID, MISSING_TEMPLATE_ID] },
+      context: listedTemplateContext(),
+      toolName: "list_templates",
+    });
+
+    const payload = recordPayload(result);
+    expect(payload["templates"]).toEqual([
+      expect.objectContaining({ id: TEMPLATE_ID, name: "Listed template" }),
+    ]);
+    expect(payload["templates"]).toEqual([
+      expect.not.objectContaining({ detail: expect.anything() }),
+    ]);
+    expect(describeStoredTemplateMock).not.toHaveBeenCalled();
+  });
+
+  test("list_templates reads one id in full on the page's one record", async () => {
+    describeStoredTemplateMock.mockResolvedValue(companyPoa());
+
+    const result = await handleMcpToolCall({
+      args: { ids: [TEMPLATE_ID], detail: "full" },
+      context: listedTemplateContext(),
+      toolName: "list_templates",
+    });
+
+    const payload = recordPayload(result);
+    expect(payload["templates"]).toEqual([
+      expect.objectContaining({
+        id: TEMPLATE_ID,
+        name: "Listed template",
+        detail: expect.objectContaining({
+          name: "Company POA",
+          fields: [expect.objectContaining({ path: "company" })],
+        }),
+      }),
+    ]);
+    // A caller of `ids` is answered in the current shape alone.
+    expect(EARLIER_TEMPLATE_KEYS.filter((key) => key in payload)).toEqual([]);
+  });
+
+  test("list_templates answers template_id under the earlier keys too", async () => {
+    describeStoredTemplateMock.mockResolvedValue(companyPoa());
+
+    const earlier = recordPayload(
+      await handleMcpToolCall({
+        args: { template_id: TEMPLATE_ID },
+        context: listedTemplateContext(),
+        toolName: "list_templates",
+      }),
+    );
+    const current = recordPayload(
+      await handleMcpToolCall({
+        args: { ids: [TEMPLATE_ID], detail: "full" },
+        context: listedTemplateContext(),
+        toolName: "list_templates",
+      }),
+    );
+
+    expect(earlier["templates"]).toEqual(current["templates"]);
+    expect(earlier["name"]).toBe("Company POA");
+    expect(earlier["fields"]).toEqual([
+      expect.objectContaining({ path: "company" }),
+    ]);
+    expect(earlier).toHaveProperty("configure");
+  });
+
+  test("list_templates refuses a full read of several ids", async () => {
+    const result = await handleMcpToolCall({
+      args: { ids: [TEMPLATE_ID, MISSING_TEMPLATE_ID], detail: "full" },
+      context: listedTemplateContext(),
+      toolName: "list_templates",
+    });
+
+    expect(result.isError).toBe(true);
+    const error = validationEnvelope(result);
+    expect(error["code"]).toBe("validation_error");
+    expect(error["issues"]).toEqual([
+      { path: "ids", message: 'detail "full" reads one record per call' },
+    ]);
+    expect(error["hint"]).toContain("Read one id at a time");
+    expect(describeStoredTemplateMock).not.toHaveBeenCalled();
   });
 
   test("list_templates (detail) maps a service error to an MCP error", async () => {

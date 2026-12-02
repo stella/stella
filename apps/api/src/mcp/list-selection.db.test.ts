@@ -1,0 +1,621 @@
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+
+import { createTestClock } from "@stll/test-kit";
+
+import { member, organization, user } from "@/api/db/auth-schema";
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import { invoices } from "@/api/db/schema";
+import {
+  createMembershipSafeDb,
+  createMembershipScopedDb,
+} from "@/api/db/scoped";
+import { toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { isRecord } from "@/api/lib/type-guards";
+import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
+import { MCP_ALL_RESOURCE_SCOPES } from "@/api/mcp/constants";
+import { loadAccessibleMcpWorkspaces } from "@/api/mcp/context";
+import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
+import { handleMcpToolCall } from "@/api/mcp/tools";
+import { filterUsableMcpWorkspaces } from "@/api/mcp/workspace-session-scope";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+/**
+ * The list tools that also read one record, called as an MCP client calls
+ * them, against a real database: `ids` keeps a page to the records named, and
+ * `detail: "full"` reads one of them whole. The tools' earlier id inputs are
+ * called too, and are answered in the shape those inputs had.
+ *
+ * list_templates is not here: a template's full read opens its DOCX in object
+ * storage. Its cases are in template-tools.test.ts.
+ */
+
+// timeout: builds the PGlite schema, then seeds an organization through the tools.
+setDefaultTimeout(120_000);
+
+const clock = createTestClock();
+const now = (): Date => new Date(clock.now());
+
+type ListCase = {
+  readonly tool:
+    | "list_matters"
+    | "list_tasks"
+    | "list_clauses"
+    | "list_playbooks"
+    | "list_time_entries"
+    | "list_invoices";
+  /** The key the page's records are under. */
+  readonly items: string;
+  /** The id input the tool took before `ids`. */
+  readonly earlierInput: string;
+  /** The top-level keys a call through that input was answered with. */
+  readonly earlierKeys: readonly string[];
+  /** Whether a full read adds `detail` to its record, or the record is whole. */
+  readonly addsDetail: boolean;
+  /** Whether a page of this tool is scoped to a matter. */
+  readonly listsInMatter: boolean;
+};
+
+const CASES: readonly ListCase[] = [
+  {
+    tool: "list_matters",
+    items: "matters",
+    earlierInput: "matter_id",
+    earlierKeys: [
+      "matter",
+      "overview",
+      "contacts",
+      "contactsOverflow",
+      "members",
+    ],
+    addsDetail: true,
+    listsInMatter: false,
+  },
+  {
+    tool: "list_tasks",
+    items: "tasks",
+    earlierInput: "task_id",
+    earlierKeys: ["task"],
+    addsDetail: true,
+    listsInMatter: false,
+  },
+  {
+    tool: "list_clauses",
+    items: "clauses",
+    earlierInput: "clause_id",
+    earlierKeys: ["clause"],
+    addsDetail: true,
+    listsInMatter: false,
+  },
+  {
+    tool: "list_playbooks",
+    items: "items",
+    earlierInput: "playbook_id",
+    earlierKeys: ["playbook"],
+    addsDetail: true,
+    listsInMatter: false,
+  },
+  {
+    tool: "list_time_entries",
+    items: "entries",
+    earlierInput: "time_entry_id",
+    earlierKeys: ["entry"],
+    addsDetail: false,
+    listsInMatter: true,
+  },
+  {
+    tool: "list_invoices",
+    items: "invoices",
+    earlierInput: "invoice_id",
+    earlierKeys: ["invoice"],
+    addsDetail: true,
+    listsInMatter: true,
+  },
+];
+
+const ALL_EARLIER_KEYS = CASES.flatMap(({ earlierKeys }) => earlierKeys);
+
+type Caller = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
+let testDb: TestDatabase;
+let caller: Caller;
+let matterId: string;
+/** Two records of each tool, in the caller's organization. */
+const seeded = new Map<ListCase["tool"], readonly [string, string]>();
+
+/** Resolved per call, as one MCP request does: matters change between calls. */
+const requestContext = async (): Promise<AuthorizedMcpRequestContext> => {
+  const { organizationId, userId } = caller;
+  const identity = { organizationId, serverValidatedWorkspaceIds: [], userId };
+  const scopedDb = asTestRaw<ScopedDb>(
+    createMembershipScopedDb(testDb, identity),
+  );
+  const safeDb = asTestRaw<SafeDb>(createMembershipSafeDb(testDb, identity));
+  const usable = filterUsableMcpWorkspaces({
+    accessibleWorkspaces: await loadAccessibleMcpWorkspaces({
+      organizationId,
+      scopedDb,
+    }),
+    tokenWorkspaceIds: undefined,
+  });
+  const workspaceIds = usable.map((workspace) => workspace.id);
+  return asTestRaw<AuthorizedMcpRequestContext>({
+    accessibleWorkspaceIds: workspaceIds,
+    accessibleWorkspaceIdSet: new Set(workspaceIds),
+    accessibleWorkspaceStatusById: new Map(
+      usable.map((workspace) => [workspace.id, workspace.status]),
+    ),
+    accessibleWorkspaces: usable,
+    grantedScopes: MCP_ALL_RESOURCE_SCOPES,
+    memberRole: "owner",
+    organizationId,
+    recordAuditEvent: async () => undefined,
+    safeDb,
+    scopedDb,
+    toolConfirmation: TOOL_CONFIRMATION.caller,
+    userId,
+    userEmail: "owner@example.test",
+    featureAccessSnapshot: enrolledTimeBillingSnapshot({
+      organizationId,
+      userId,
+    }),
+  });
+};
+
+const call = async (toolName: string, args: Record<string, unknown>) =>
+  await handleMcpToolCall({
+    mode: "advanced",
+    args,
+    context: await requestContext(),
+    toolName,
+  });
+
+type ToolResult = Awaited<ReturnType<typeof call>>;
+
+const textOf = (result: ToolResult): string => {
+  const item = result.content.at(0);
+  return item?.type === "text" ? item.text : "";
+};
+
+/** A successful call's payload; the response text names a failed one. */
+const payloadOf = (result: ToolResult): Record<string, unknown> => {
+  const { structuredContent } = result;
+  if (result.isError === true || !isRecord(structuredContent)) {
+    throw new Error(`Expected a payload, got: ${textOf(result)}`);
+  }
+  return structuredContent;
+};
+
+/** A refused call's error envelope. */
+const refusalOf = (result: ToolResult): Record<string, unknown> => {
+  expect(result.isError).toBe(true);
+  const parsed: unknown = JSON.parse(textOf(result));
+  if (!isRecord(parsed) || !isRecord(parsed["error"])) {
+    throw new Error(`Expected an error envelope, got: ${textOf(result)}`);
+  }
+  return parsed["error"];
+};
+
+const recordsOf = (
+  payload: Record<string, unknown>,
+  items: string,
+): Record<string, unknown>[] => {
+  const records = payload[items];
+  if (!Array.isArray(records) || !records.every((record) => isRecord(record))) {
+    throw new Error(`Expected records under ${items}`);
+  }
+  return records;
+};
+
+const idsOf = (records: readonly Record<string, unknown>[]): string[] =>
+  records.map((record) => String(record["id"]));
+const created = async (
+  toolName: string,
+  args: Record<string, unknown>,
+  key: string,
+): Promise<string> => {
+  const id = payloadOf(await call(toolName, args))[key];
+  if (typeof id !== "string") {
+    throw new TypeError(`${toolName} returned no ${key}`);
+  }
+  return id;
+};
+
+const pair = async (make: (index: number) => Promise<string>) =>
+  [await make(1), await make(2)] as const;
+
+const recordsFor = (tool: ListCase["tool"]): readonly [string, string] => {
+  const records = seeded.get(tool);
+  if (records === undefined) {
+    throw new Error(`No records were seeded for ${tool}`);
+  }
+  return records;
+};
+
+/** What scopes a page of this tool; a full read needs none of it. */
+const pageScope = ({ listsInMatter }: ListCase): Record<string, unknown> =>
+  listsInMatter ? { matter_id: matterId } : {};
+
+beforeAll(async () => {
+  testDb = await getTestDb();
+  const organizationId = mintAuthProviderId<"organization">();
+  const userId = mintAuthProviderId<"user">();
+  await testDb
+    .insert(user)
+    .values({ id: userId, name: "Owner", email: `${userId}@example.test` });
+  await testDb.insert(organization).values({
+    id: organizationId,
+    name: "Firm",
+    slug: `firm-${organizationId}`,
+    createdAt: now(),
+  });
+  await recordNewOrganizationAccessState(testDb, {
+    organizationId,
+    now: now(),
+  });
+  await testDb.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId,
+    userId,
+    role: "owner",
+    createdAt: now(),
+  });
+  caller = { organizationId, userId };
+
+  const matters = await pair(
+    async (index) =>
+      await created(
+        "save_matter",
+        { name: `Lease review ${String(index)}` },
+        "matterId",
+      ),
+  );
+  [matterId] = matters;
+  seeded.set("list_matters", matters);
+  // A third matter, which no call below names.
+  await created("save_matter", { name: "Unrelated matter" }, "matterId");
+
+  seeded.set(
+    "list_tasks",
+    await pair(
+      async (index) =>
+        await created(
+          "save_task",
+          { matter_id: matterId, name: `Draft notice ${String(index)}` },
+          "taskId",
+        ),
+    ),
+  );
+  await created(
+    "save_task",
+    { matter_id: matterId, name: "Unrelated task" },
+    "taskId",
+  );
+
+  seeded.set(
+    "list_clauses",
+    await pair(
+      async (index) =>
+        await created(
+          "save_clause",
+          {
+            title: `Governing law ${String(index)}`,
+            body: [{ text: "Czech law governs this agreement." }],
+          },
+          "clauseId",
+        ),
+    ),
+  );
+  await created(
+    "save_clause",
+    { title: "Unrelated clause", body: [{ text: "Notices are in writing." }] },
+    "clauseId",
+  );
+
+  seeded.set(
+    "list_playbooks",
+    await pair(
+      async (index) =>
+        await created(
+          "save_playbook",
+          { name: `Lease playbook ${String(index)}` },
+          "playbookId",
+        ),
+    ),
+  );
+  await created("save_playbook", { name: "Unrelated playbook" }, "playbookId");
+
+  const timeEntry = async (narrative: string) =>
+    await created(
+      "save_time_entry",
+      {
+        matter_id: matterId,
+        date_worked: now().toISOString().slice(0, 10),
+        timezone_id: "UTC",
+        duration_minutes: 30,
+        narrative,
+        // A billable entry needs a configured rate, which a new matter lacks.
+        billable: false,
+      },
+      "timeEntryId",
+    );
+  seeded.set(
+    "list_time_entries",
+    await pair(
+      async (index) => await timeEntry(`Reviewed lease ${String(index)}`),
+    ),
+  );
+  await timeEntry("Unrelated work");
+
+  // No tool creates an invoice, so the rows are written as the service does.
+  const invoice = async (reference: string) => {
+    const [row] = await testDb
+      .insert(invoices)
+      .values({
+        organizationId,
+        workspaceId: toSafeId<"workspace">(matterId),
+        reference,
+        invoiceDate: "2026-10-01",
+        currency: "EUR",
+      })
+      .returning({ id: invoices.id });
+    if (row === undefined) {
+      throw new Error("The invoice was not written");
+    }
+    return row.id;
+  };
+  seeded.set(
+    "list_invoices",
+    await pair(async (index) => await invoice(`Fees ${String(index)}`)),
+  );
+  await invoice("Unrelated fees");
+});
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+describe.each(CASES)("$tool selects records with ids and detail", (listed) => {
+  const { tool, items, earlierInput, earlierKeys, addsDetail } = listed;
+
+  test("a summary of several ids is a page of exactly those records", async () => {
+    const [first, second] = recordsFor(tool);
+
+    const payload = payloadOf(
+      await call(tool, { ...pageScope(listed), ids: [first, second] }),
+    );
+
+    const records = recordsOf(payload, items);
+    expect(records).toHaveLength(2);
+    expect(new Set(idsOf(records))).toEqual(new Set([first, second]));
+    expect(records.filter((record) => "detail" in record)).toEqual([]);
+    expect(ALL_EARLIER_KEYS.filter((key) => key in payload)).toEqual([]);
+  });
+
+  test("a summary of one id names the level or leaves it out", async () => {
+    const [first] = recordsFor(tool);
+
+    const implied = payloadOf(
+      await call(tool, { ...pageScope(listed), ids: [first] }),
+    );
+    const named = payloadOf(
+      await call(tool, {
+        ...pageScope(listed),
+        ids: [first],
+        detail: "summary",
+      }),
+    );
+
+    expect(idsOf(recordsOf(implied, items))).toEqual([first]);
+    expect(named).toEqual(implied);
+  });
+
+  test("a full read of one id is a page whose one record is whole", async () => {
+    const [first] = recordsFor(tool);
+
+    // No matter is named: a full read finds its record wherever it is.
+    const payload = payloadOf(
+      await call(tool, { ids: [first], detail: "full" }),
+    );
+
+    const records = recordsOf(payload, items);
+    expect(idsOf(records)).toEqual([first]);
+    expect(isRecord(records.at(0)?.["detail"])).toBe(addsDetail);
+    expect(payload["nextCursor"] ?? null).toBeNull();
+    // A caller of `ids` is answered in the current shape alone.
+    expect(ALL_EARLIER_KEYS.filter((key) => key in payload)).toEqual([]);
+  });
+
+  test("a full read of several ids is refused with the way to read them", async () => {
+    const [first, second] = recordsFor(tool);
+
+    const error = refusalOf(
+      await call(tool, { ids: [first, second], detail: "full" }),
+    );
+
+    expect(error["code"]).toBe("validation_error");
+    expect(error["issues"]).toEqual([
+      { path: "ids", message: 'detail "full" reads one record per call' },
+    ]);
+    expect(error["hint"]).toContain("Read one id at a time");
+  });
+
+  test("a full read without an id is refused", async () => {
+    const error = refusalOf(
+      await call(tool, { ...pageScope(listed), detail: "full" }),
+    );
+
+    expect(error["code"]).toBe("validation_error");
+    expect(error["issues"]).toEqual([
+      {
+        path: "detail",
+        message: 'detail "full" reads one record and needs its id in ids',
+      },
+    ]);
+  });
+
+  test("an empty ids list is refused", async () => {
+    const error = refusalOf(
+      await call(tool, { ...pageScope(listed), ids: [] }),
+    );
+
+    expect(error["code"]).toBe("validation_error");
+    expect(error["issues"]).toEqual([
+      { path: "ids", message: "ids names at least one record" },
+    ]);
+  });
+
+  test("the earlier id input reads the record in full, under the earlier keys too", async () => {
+    const [first] = recordsFor(tool);
+
+    const earlier = payloadOf(await call(tool, { [earlierInput]: first }));
+    const current = payloadOf(
+      await call(tool, { ids: [first], detail: "full" }),
+    );
+
+    expect(earlierKeys.filter((key) => !(key in earlier))).toEqual([]);
+    // Beside the earlier keys, the answer is the current one.
+    const { [items]: earlierRecords, ...rest } = earlier;
+    expect(earlierRecords).toEqual(current[items]);
+    expect(
+      new Set(Object.keys(rest).filter((key) => !earlierKeys.includes(key))),
+    ).toEqual(new Set(Object.keys(current).filter((key) => key !== items)));
+  });
+
+  test("the earlier id input and ids together must agree", async () => {
+    const [first, second] = recordsFor(tool);
+
+    const error = refusalOf(
+      await call(tool, { [earlierInput]: first, ids: [second] }),
+    );
+
+    expect(error["code"]).toBe("validation_error");
+  });
+});
+
+describe("the earlier keys carry the record a full read returns", () => {
+  test("a record read under one earlier key is the page's record detail", async () => {
+    for (const { tool, items, earlierInput, earlierKeys } of CASES) {
+      const [onlyKey, ...otherKeys] = earlierKeys;
+      if (onlyKey === undefined || otherKeys.length > 0) {
+        continue;
+      }
+      const [first] = recordsFor(tool);
+      const payload = payloadOf(await call(tool, { [earlierInput]: first }));
+      const [record] = recordsOf(payload, items);
+      expect({ tool, value: payload[onlyKey] }).toEqual({
+        tool,
+        value: isRecord(record?.["detail"]) ? record["detail"] : record,
+      });
+    }
+  });
+
+  test("a matter read under its earlier input keeps the matter and its overview apart", async () => {
+    const [first] = recordsFor("list_matters");
+
+    const payload = payloadOf(await call("list_matters", { matter_id: first }));
+
+    const [record] = recordsOf(payload, "matters");
+    const detail = record?.["detail"];
+    if (!isRecord(detail) || !isRecord(payload["matter"])) {
+      throw new Error("Expected a matter with its overview");
+    }
+    expect(payload["matter"]["id"]).toBe(first);
+    expect(payload["matter"]["name"]).toBe("Lease review 1");
+    expect(payload["overview"]).toEqual(detail["overview"]);
+    expect(payload["members"]).toEqual(detail["members"]);
+  });
+});
+
+describe("list_clauses reads one version of one clause", () => {
+  const versionOf = async (clauseId: string): Promise<string> => {
+    // An update that snapshots leaves the clause with a stored version.
+    await call("save_clause", {
+      clause_id: clauseId,
+      body: [{ text: "Czech law governs this agreement and its annexes." }],
+      snapshot_version: true,
+    });
+    const payload = payloadOf(
+      await call("list_clauses", { ids: [clauseId], detail: "full" }),
+    );
+    const detail = recordsOf(payload, "clauses").at(0)?.["detail"];
+    const versions = isRecord(detail) ? detail["versions"] : undefined;
+    const version: unknown = Array.isArray(versions)
+      ? versions.at(0)
+      : undefined;
+    if (!isRecord(version) || typeof version["id"] !== "string") {
+      throw new Error("Expected the clause to list a stored version");
+    }
+    return version["id"];
+  };
+
+  test("version_id with one id in full puts the version on the record", async () => {
+    const [clauseId] = recordsFor("list_clauses");
+    const versionId = await versionOf(clauseId);
+
+    const payload = payloadOf(
+      await call("list_clauses", {
+        ids: [clauseId],
+        detail: "full",
+        version_id: versionId,
+      }),
+    );
+
+    const [record] = recordsOf(payload, "clauses");
+    expect(record?.["id"]).toBe(clauseId);
+    expect(isRecord(record?.["version"])).toBe(true);
+    expect("version" in payload).toBe(false);
+  });
+
+  test("version_id through the earlier input is answered under the earlier key too", async () => {
+    const [clauseId] = recordsFor("list_clauses");
+    const versionId = await versionOf(clauseId);
+
+    const payload = payloadOf(
+      await call("list_clauses", {
+        clause_id: clauseId,
+        version_id: versionId,
+      }),
+    );
+
+    const [record] = recordsOf(payload, "clauses");
+    expect(isRecord(payload["version"])).toBe(true);
+    expect(payload["version"]).toEqual(record?.["version"]);
+  });
+
+  test.each([
+    { name: "no id", args: () => ({}) },
+    {
+      name: "a summary",
+      args: () => ({ ids: [recordsFor("list_clauses")[0]] }),
+    },
+  ])("version_id with $name is refused", async ({ args }) => {
+    const [clauseId] = recordsFor("list_clauses");
+    const versionId = await versionOf(clauseId);
+
+    const error = refusalOf(
+      await call("list_clauses", { ...args(), version_id: versionId }),
+    );
+
+    expect(error["code"]).toBe("validation_error");
+    expect(error["hint"]).toContain('detail "full"');
+  });
+});
