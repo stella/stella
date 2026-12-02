@@ -199,11 +199,20 @@ export const ADMITTED_PROVISION_JURISDICTIONS: readonly AdmittedProvisionJurisdi
       PROVISION_CITATION_ADMISSION[jurisdiction].state === "admitted",
   );
 
+/**
+ * Where a term stands against its value: before it (`§ 366`, `odst. 2`),
+ * or after it (`366. §`, `(2) bekezdés`). A term printed after its value
+ * may follow an ordinal period on a section number (`366. §`).
+ */
+export type TermPosition = "before-value" | "after-value";
+
 /** `§`, `§§`, `čl.`, `Art.` — what introduces a provision number. */
 export type SectionTermSpec = {
   /** The literal spelling, as the source writes it. */
   text: string;
   unit: SectionUnit;
+  /** Before its value unless stated. */
+  position?: TermPosition;
 };
 
 /** `odst.`, `písm.`, `bod`, `veta` — what introduces a value below the section. */
@@ -217,6 +226,8 @@ export type SubdivisionTermSpec = {
    * `§` anywhere else opens a section.
    */
   after?: readonly SectionUnit[];
+  /** Before its value unless stated. */
+  position?: TermPosition;
 };
 
 /**
@@ -240,10 +251,17 @@ export type LevelValueShape =
  * any one of them or none, and whether a Roman numeral may stand for its
  * number (`II. mondata`). A Roman value is read only in capitals or with a
  * closer, never as a lone lower-case word of the running text (`bod v`).
+ *
+ * `wrappers` are the marks a value must carry, as opening and closing pairs
+ * (`(2)`, `/2/`, `[2]`); an empty opening mark is a closer the value must
+ * carry (`a)`, `a.)`). A value is read only with one whole pair, so a bare
+ * `a` (the article of `a pontja`) is never a value. A level states either
+ * optional `closers` or required `wrappers`, not both.
  */
 export type LevelValueSpec = {
   shape: LevelValueShape;
   closers?: readonly string[];
+  wrappers?: readonly (readonly [open: string, close: string])[];
   roman?: boolean;
 };
 
@@ -508,6 +526,10 @@ export const subdivisionOrderOf = (
  * match a term case-insensitively with its final period optional, and look
  * a section term up ASCII-folded, so `čl.`, `cl.` and `ČL` are one spelling.
  */
+/**
+ * A spelling as a reader matches it: folded to ASCII, lower case, without a
+ * final period. Two spellings with one key are one term.
+ */
 const spellingKey = (text: string) =>
   foldToAscii(normalizeUnicode(text.trim(), "NFC"))
     .toLowerCase()
@@ -545,6 +567,11 @@ export const spellingLists = (
   sentenceAbbreviations: profile.sentenceAbbreviations,
   levelValueClosers: Object.values(profile.levelValues ?? {}).flatMap(
     (spec) => spec.closers ?? [],
+  ),
+  // An opening mark may be empty (a closer the value must carry); a closing
+  // mark may not.
+  levelValueWrapperCloses: Object.values(profile.levelValues ?? {}).flatMap(
+    (spec) => (spec.wrappers ?? []).map(([, close]) => close),
   ),
 });
 
@@ -602,6 +629,220 @@ const designatorProblems = (profile: JurisdictionProfile): string[] => {
     problems.push("anchor: two designator separators are the same");
   }
   return problems;
+};
+
+/** What separates provisions in a list or a range, whatever the profile says. */
+const LIST_SEPARATORS = [",", ";", "-", "–", "—"] as const;
+
+/**
+ * Level values whose marks a reader could misread, each refused at load:
+ *
+ * - optional closers and required wrappers on one level (whether a mark is
+ *   required would be undecided), or a level stating wrappers it leaves empty;
+ * - a mark with a letter, a digit or a space: it could begin or end a value
+ *   (`(1` before `2` reads `12` as `2`);
+ * - an opening mark that begins another opening mark of the level: which
+ *   pair a text opens would depend on the text after it;
+ * - a mark that begins a term, a connector or an and-following marker, or
+ *   holds a list separator: a printed list or range would read differently;
+ * - one wrapper on two levels where a level has no term to tell them apart.
+ */
+const wrapperProblems = (profile: JurisdictionProfile): string[] => {
+  const termTexts = [
+    ...profile.sectionTerms.map(({ text }) => text),
+    ...profile.subdivisionTerms.map(({ text }) => text),
+  ];
+  const termCount = termTexts.length;
+  const words = [
+    ...termTexts,
+    ...profile.enumerationConnectors,
+    ...profile.rangeConnectors,
+    ...profile.andFollowingMarkers,
+  ];
+  // Keyed by name: the level values' record keys are plain strings.
+  const levelsWithTerms = new Set<string>(
+    profile.subdivisionTerms.map(({ level }) => level),
+  );
+  const levels = Object.entries(profile.levelValues ?? {});
+  const problems = levels.flatMap(([level, spec]) => {
+    const wrappers = spec.wrappers;
+    if (wrappers === undefined) {
+      return [];
+    }
+    const marks = wrappers
+      .flatMap(([open, close]) => [open, close])
+      .filter((mark) => mark !== "");
+    const opens = wrappers.flatMap(([open]) => (open === "" ? [] : [open]));
+    return [
+      ...(spec.closers === undefined
+        ? []
+        : [`levelValues: ${level} states both closers and wrappers`]),
+      ...(wrappers.length === 0
+        ? [`levelValues: ${level} states no wrapper`]
+        : []),
+      ...(wrappers.some(([open]) => open !== "" && open.trim() === "")
+        ? [`levelValues: ${level} has a wrapper opening with spaces only`]
+        : []),
+      ...(marks.some((mark) => /[\p{L}\p{N}\s]/u.test(mark))
+        ? [
+            `levelValues: ${level} has a wrapper mark with a letter, a digit or a space`,
+          ]
+        : []),
+      ...(opens.some((open) =>
+        opens.some((other) => other !== open && other.startsWith(open)),
+      )
+        ? [`levelValues: ${level} has a wrapper opening that begins another`]
+        : []),
+      ...marks.flatMap((mark) => {
+        const met = [
+          ...words.filter((word) => word.startsWith(mark)),
+          ...LIST_SEPARATORS.filter((separator) => mark.includes(separator)),
+        ];
+        return met.length === 0
+          ? []
+          : [
+              `levelValues: ${level} has a wrapper mark "${mark}" that meets "${met.join('", "')}"`,
+            ];
+      }),
+    ];
+  });
+  // Marks and terms are matched in the reader's normal form: one it would
+  // change could never match what it reads.
+  const changedByNormalising = (text: string) =>
+    normalizeUnicode(text, "NFC") !== text;
+  for (const [level, spec] of levels) {
+    const marks = [
+      ...(spec.wrappers ?? []).flatMap(([open, close]) => [open, close]),
+      ...(spec.closers ?? []),
+    ].filter((mark) => mark !== "");
+    if (marks.some(changedByNormalising)) {
+      problems.push(
+        `levelValues: ${level} has a mark the reader's normalisation changes`,
+      );
+    }
+    // A term holding a mark would let the mark's value swallow part of it
+    // (`a) pont)`). A term's own final period is the reader's optional
+    // period, never part of a value.
+    for (const term of words.slice(0, termCount)) {
+      const stem = term.endsWith(".") ? term.slice(0, -1) : term;
+      const held = marks.filter((mark) => stem.includes(mark));
+      if (held.length > 0) {
+        problems.push(
+          `levelValues: the term "${term}" holds ${level}'s mark "${held.join('", "')}"`,
+        );
+      }
+    }
+  }
+  // A subdivision term that begins one of another level is read in its
+  // place (`pont` inside `pont)`): the reader takes the first term that
+  // matches, whatever follows it.
+  for (const term of profile.subdivisionTerms) {
+    for (const other of profile.subdivisionTerms) {
+      if (
+        other.level !== term.level &&
+        other.text.length > term.text.length &&
+        other.text.toLowerCase().startsWith(term.text.toLowerCase())
+      ) {
+        problems.push(
+          `subdivisionTerms: "${term.text}" (${term.level}) begins "${other.text}" (${other.level})`,
+        );
+      }
+    }
+  }
+  const changedTerms = words.slice(0, termCount).filter(changedByNormalising);
+  if (changedTerms.length > 0) {
+    problems.push(
+      `terms: "${changedTerms.join('", "')}" change under the reader's normalisation`,
+    );
+  }
+  // One wrapper on two levels: only terms tell their values apart.
+  for (const [index, [level, spec]] of levels.entries()) {
+    for (const [otherLevel, otherSpec] of levels.slice(index + 1)) {
+      const shared = (spec.wrappers ?? []).some(([open, close]) =>
+        (otherSpec.wrappers ?? []).some(
+          ([otherOpen, otherClose]) =>
+            otherOpen === open && otherClose === close,
+        ),
+      );
+      if (
+        shared &&
+        !(levelsWithTerms.has(level) && levelsWithTerms.has(otherLevel))
+      ) {
+        problems.push(
+          `levelValues: ${level} and ${otherLevel} share a wrapper no term tells apart`,
+        );
+      }
+    }
+  }
+  return problems;
+};
+
+/**
+ * Whether a reader compiled from the term `text` reads the spelling
+ * `printed`: the same letters in any case, or the term without the final
+ * period it may drop (`odst.` reads `odst`). A term without a period never
+ * reads one.
+ */
+export const termReads = (text: string, printed: string): boolean => {
+  const term = text.toLowerCase();
+  const spelling = printed.toLowerCase();
+  return (
+    term === spelling || (term.endsWith(".") && term.slice(0, -1) === spelling)
+  );
+};
+
+/**
+ * Citation terms a printed citation could not be read back with: one the
+ * profile reads no unit or level by. Checked only where the profile reads
+ * that unit or level at all.
+ */
+const citationTermProblems = (profile: JurisdictionProfile): string[] => {
+  const terms = profile.citationTerms;
+  const printed: readonly (readonly [
+    string,
+    string | undefined,
+    readonly { text: string }[],
+  ])[] = [
+    [
+      "section",
+      terms.section,
+      profile.sectionTerms.filter(({ unit }) => unit === "section"),
+    ],
+    [
+      "article",
+      terms.article,
+      profile.sectionTerms.filter(({ unit }) => unit === "article"),
+    ],
+    [
+      "paragraph",
+      terms.paragraph,
+      profile.subdivisionTerms.filter(({ level }) => level === "paragraph"),
+    ],
+    [
+      "subsection",
+      terms.subsection,
+      profile.subdivisionTerms.filter(({ level }) => level === "subsection"),
+    ],
+    [
+      "letter",
+      terms.letter,
+      profile.subdivisionTerms.filter(({ level }) => level === "letter"),
+    ],
+    [
+      "point",
+      terms.point,
+      profile.subdivisionTerms.filter(({ level }) => level === "point"),
+    ],
+  ];
+  return printed.flatMap(([name, text, read]) =>
+    text === undefined ||
+    read.length === 0 ||
+    read.some((term) => termReads(term.text, text))
+      ? []
+      : [
+          `citationTerms: the ${name} term "${text}" is not one the profile reads`,
+        ],
+  );
 };
 
 /** Spellings one reader cannot tell apart but the profile gives two meanings. */
@@ -680,7 +921,11 @@ export const provisionProfileProblems = (
       problems.push(`subdivisionTerms: "${term.text}" follows no unit`);
     }
   }
-  problems.push(...designatorProblems(profile));
+  problems.push(
+    ...designatorProblems(profile),
+    ...wrapperProblems(profile),
+    ...citationTermProblems(profile),
+  );
   const levelKinds = ANCHORED_SUBDIVISION_LEVELS.flatMap((level) => {
     const kind = kinds[level];
     return kind === undefined ? [] : [kind];
@@ -705,11 +950,14 @@ export const provisionProfileProblems = (
 /** A type every part of which is read-only; a pattern stays a pattern. */
 export type DeepReadonly<T> = T extends RegExp
   ? T
-  : T extends readonly (infer Item)[]
-    ? readonly DeepReadonly<Item>[]
-    : T extends object
-      ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
-      : T;
+  : // A tuple stays a tuple (a wrapper's `[open, close]`).
+    T extends readonly [unknown, ...unknown[]]
+    ? { readonly [Index in keyof T]: DeepReadonly<T[Index]> }
+    : T extends readonly (infer Item)[]
+      ? readonly DeepReadonly<Item>[]
+      : T extends object
+        ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
+        : T;
 
 /** The profiles `readableProfile` made, by identity. */
 const READABLE = new WeakSet<object>();
