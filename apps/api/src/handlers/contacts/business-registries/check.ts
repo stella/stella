@@ -37,7 +37,7 @@ const bodySchema = v.object({
     v.picklist(COUNTERPARTY_CHECK_KINDS),
     v.description(
       "Which official source to screen the subject against; 'sanctions' " +
-        "screens every sanctions list and answers per list",
+        "screens every sanctions list and answers per list. Slovak tax checks take a Slovak IČO.",
     ),
   ),
   subjectType: v.pipe(
@@ -61,8 +61,7 @@ const bodySchema = v.object({
     v.pipe(
       v.union([v.literal(czechCompanyId), v.literal(slovakCompanyId)]),
       v.description(
-        "Country that issued the company ID; defaults to CZ. The register " +
-          "checks cover CZ only",
+        "Country that issued the company ID; defaults to CZ. Use SK for Slovak tax checks.",
       ),
     ),
   ),
@@ -181,9 +180,10 @@ const businessRegistriesCheck = createSafeRootHandler(
     contract: "patch",
     description:
       "Screen a company or person against an official source, such as the " +
-      "Czech insolvency or VAT register, or against every sanctions list. " +
+      "Czech insolvency or VAT register, Slovak tax lists, or sanctions. " +
       "A register check returns one outcome: clear (the source answered and " +
-      "holds nothing adverse), found (with the adverse records), " +
+      "holds nothing adverse), found (with matching records, which can include an " +
+      "unassessed Slovak tax reliability grade), " +
       "not-registered (the source holds no record of the subject), " +
       "unavailable (the source could not answer; never read this as clear), " +
       "or not-covered (the source cannot answer for this subject type). The " +

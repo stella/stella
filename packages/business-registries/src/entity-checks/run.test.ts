@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { lookupCzInsolvencyProceeding } from "./index.js";
 import type {
   EntityCheckSubject,
   EntityCheckUnavailableReason,
@@ -415,6 +416,193 @@ describe("Czech insolvency check never reports clear without an explicit empty a
         }
       }
     }
+  });
+});
+
+describe("Czech insolvency proceeding lookup", () => {
+  // Captured from ISIR_CUZK_WS on 2026-12-02, with debtor details and link ID
+  // substituted. The pending response had the same shape and values.
+  const recorded = async () => await fixture("isir-file-found.xml");
+  const fileNumber = "KSOS 25 INS 10525/2016";
+  const lookup = async (input = fileNumber) =>
+    await lookupCzInsolvencyProceeding({
+      fileNumber: input,
+      observer: "unobserved",
+    });
+
+  test("rejects a docket missing its court before sending SOAP", async () => {
+    const requests = stubFetch([]);
+    const result = await lookup("25 INS 10525/2016");
+
+    expect(result.isErr() && result.error._tag).toBe("EntityCheckInputError");
+    expect(requests).toHaveLength(0);
+  });
+
+  test("returns the exact file and its debtor, using at most two schema-ordered requests", async () => {
+    const body = await recorded();
+    const requests = stubFetch([{ body }, { body }]);
+    const result = (await lookup()).unwrap();
+
+    const serialized = JSON.stringify(result);
+    expect(JSON.parse(serialized)).toEqual(result);
+    expect(JSON.parse(serialized)).toMatchObject({
+      type: "found",
+      docket: {
+        type: "file-number",
+        courtCode: "KSOS",
+        senate: 25,
+        serial: 10_525,
+        year: 2016,
+      },
+      totalMatches: 1,
+      findings: [
+        {
+          fileNumber: "25 INS 10525/2016",
+          court: "Krajský soud v Ostravě",
+          phase: "ongoing",
+          matchedBy: "file-number",
+          stateCode: "REORGANIZ",
+          debtor: {
+            name: "Javornická ocelárna, a.s.",
+            companyId: "00000001",
+          },
+          insolvencyDeclaredOn: "2016-05-09",
+          insolvencyEndedOn: null,
+          url: "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=F2B4471781CF4A688CF3104C85385B85",
+        },
+      ],
+    });
+    const criteria =
+      "<druhVec>INS</druhVec><bcVec>10525</bcVec><rocnik>2016</rocnik><maxPocetVysledku>50</maxPocetVysledku>";
+    const relevance = "<maxRelevanceVysledku>3</maxRelevanceVysledku>";
+    expect(requests.map(({ body: request }) => request)).toEqual([
+      isirEnvelope(criteria + relevance),
+      isirEnvelope(
+        `${criteria}<filtrAktualniRizeni>T</filtrAktualniRizeni>${relevance}`,
+      ),
+    ]);
+  });
+
+  test.each([
+    { fileNumber: "KSPH 25 INS 10525/2016" },
+    { fileNumber: "KSOS 26 INS 10525/2016" },
+  ])(
+    "excludes a record with another court or senate: $fileNumber",
+    async (input) => {
+      const requests = stubFetch([{ body: await recorded() }]);
+      const result = (await lookup(input.fileNumber)).unwrap();
+      expect(result.type).toBe("clear");
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  test("never clears an exact file based on a truncated broad response", async () => {
+    const body = (await recorded()).replace(
+      "<pocetVysledku>1</pocetVysledku>",
+      "<pocetVysledku>51</pocetVysledku>",
+    );
+    const requests = stubFetch([{ body }]);
+    const result = await lookup();
+    expect(result.isErr() && result.error).toMatchObject({
+      reason: "source-error",
+    });
+    expect(requests).toHaveLength(1);
+  });
+
+  test("treats equivalent XSD integer spellings as the same exact file", async () => {
+    const body = await recorded();
+    const equivalent = body
+      .replace("<cisloSenatu>25", "<cisloSenatu>025")
+      .replace("<bcVec>10525", "<bcVec>+0010525")
+      .replace("<rocnik>2016", "<rocnik>02016")
+      .replace("<relevanceVysledku>3", "<relevanceVysledku>+03");
+    expect(equivalent).not.toBe(body);
+    stubFetch([{ body: equivalent }, { body }]);
+    expect((await lookup()).unwrap()).toMatchObject({
+      type: "found",
+      findings: [{ fileNumber: "25 INS 10525/2016", phase: "ongoing" }],
+    });
+  });
+
+  test("matches a branch court across equivalent publisher punctuation", async () => {
+    const body = await recorded();
+    const headCourt = "Krajský soud v Ostravě";
+    const branchCourt = `${headCourt} – pobočka v Olomouci`;
+    const branch = body.replace(headCourt, () => branchCourt);
+    const pending = body.replace(
+      headCourt,
+      () => `${headCourt}   -pobočka v Olomouci`,
+    );
+    stubFetch([{ body: branch }, { body: pending }]);
+    expect((await lookup("KSOL 25 INS 10525/2016")).unwrap()).toMatchObject({
+      type: "found",
+      docket: { courtCode: "KSOL" },
+      findings: [{ court: branchCourt, phase: "ongoing" }],
+    });
+  });
+
+  test.each([
+    [
+      "missing court",
+      "<nazevOrganizace>Krajský soud v Ostravě</nazevOrganizace>",
+      "",
+    ],
+    ["unknown court", "Krajský soud v Ostravě", "Neznámý soud"],
+    ["wrong year", "<rocnik>2016", "<rocnik>2017"],
+    ["fractional senate", "<cisloSenatu>25", "<cisloSenatu>25.0"],
+    ["repeated sign", "<cisloSenatu>25", "<cisloSenatu>++25"],
+    ["mixed signs", "<cisloSenatu>25", "<cisloSenatu>+-25"],
+    ["negative senate", "<cisloSenatu>25", "<cisloSenatu>-25"],
+    ["overflowing senate", "<cisloSenatu>25", "<cisloSenatu>2147483648"],
+    ["wrong relevance", "<relevanceVysledku>3", "<relevanceVysledku>2"],
+    ["underreported count", "<pocetVysledku>1", "<pocetVysledku>0"],
+  ])(
+    "rejects ambiguous upstream data: %s",
+    async (_label, original, changed) => {
+      const body = await recorded();
+      const ambiguous = body.replace(original, () => changed);
+      expect(ambiguous).not.toBe(body);
+      const requests = stubFetch([{ body: ambiguous }]);
+      const result = await lookup();
+      expect(result.isErr() && result.error).toMatchObject({
+        reason: "malformed-response",
+      });
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  test("retains the file when its pending-only response is truncated", async () => {
+    const body = await recorded();
+    const pending = body.replace("<pocetVysledku>1", "<pocetVysledku>51");
+    stubFetch([{ body }, { body: pending }]);
+    expect((await lookup()).unwrap()).toMatchObject({
+      type: "found",
+      findings: [{ phase: "unverified" }],
+    });
+  });
+
+  test("returns co-debtors from the requested file", async () => {
+    const body = await recorded();
+    const row = /<data>.*?<\/data>/u.exec(body)?.at(0);
+    if (row === undefined) {
+      throw new Error("Recorded response has no debtor row");
+    }
+    const coDebtor = row
+      .replace("Javornická ocelárna, a.s.", "Bukovské kovárny, a.s.")
+      .replace("<ic>00000001", "<ic>00000002")
+      .replace("<dalsiDluznikVRizeni>F", "<dalsiDluznikVRizeni>T");
+    const both = body
+      .replace(row, () => row + coDebtor)
+      .replace("<pocetVysledku>1", "<pocetVysledku>2");
+    stubFetch([{ body: both }, { body }]);
+    expect((await lookup()).unwrap()).toMatchObject({
+      type: "found",
+      totalMatches: 2,
+      findings: [
+        { debtor: { name: "Javornická ocelárna, a.s." }, phase: "ongoing" },
+        { debtor: { name: "Bukovské kovárny, a.s." }, phase: "ongoing" },
+      ],
+    });
   });
 });
 

@@ -535,7 +535,6 @@ export const SamlConnectStep = ({
           holds the provider's values only; Save submits it from the step's
           action row. */}
       <Form
-        className="gap-6"
         id={formId}
         onSubmit={(event) => {
           event.preventDefault();
@@ -785,7 +784,6 @@ export const OidcConnectStep = ({
     >
       <GuideIntro messageKey={CONNECT_INTRO.oidc} />
       <Form
-        className="gap-6"
         id={formId}
         onSubmit={(event) => {
           event.preventDefault();

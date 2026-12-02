@@ -313,6 +313,9 @@ When a screen needs a look the components lack, add it once here and in
 | Colour dot in a kanban column header                               | `KanbanColumnColorSwatch` (`color`)                                                                                                                                                                           |
 | Small muted caption in a filter bar or dense form                  | `Label variant="muted"`                                                                                                                                                                                       |
 | One-line or compact form                                           | `Form layout="inline"`, `density="snug" \| "compact"`                                                                                                                                                         |
+| Form around a dialog's or sheet's header, panel and footer         | `Form layout="sections"` (its `className` only places it)                                                                                                                                                     |
+| Checkbox or switch beside its caption in a form                    | `Field layout="inline"`                                                                                                                                                                                       |
+| A form's column in a pending view                                  | `FormFace` with the live form's `layout` and `density`                                                                                                                                                        |
 | Borderless field in a line of text                                 | `Input inline`, `Textarea inline` (one class: `INLINE_FIELD_CLASS_NAME`)                                                                                                                                      |
 | Fixed-height text area in a row or cell                            | `Textarea fieldSizing="fixed"`                                                                                                                                                                                |
 | Number with a unit; stepping number                                | `NumberInput suffix`; it reads as a spin button with its bounds                                                                                                                                               |
@@ -382,10 +385,11 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DropdownMenuRadioItem`, `MenuRadioItem` `appearance`: `row`, `segment`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `indicator`: `check`, `none`
 - `DropdownMenuTrigger`, `MenuTrigger`, `PopoverTrigger` `appearance`: `caption`, `default`
-- `FieldFace` `density`: `default`, `snug`
-- `FieldFace` `layout`: `inline`, `stack`
-- `Form` `density`: `compact`, `default`, `snug`
-- `Form` `layout`: `inline`, `stack`
+- `Field`, `FieldFace` `density`: `default`, `snug`
+- `Field`, `FieldFace` `layout`: `inline`, `stack`
+- `Form`, `FormFace` `density`: `compact`, `default`, `snug`
+- `Form`, `FormFace` `layout`: `inline`, `sections`, `stack`
+- `FormFace` `role`: `search`
 - `FrameTitle`, `ListGroupTitle`, `SettingsSection` `tone`: `default`, `destructive`
 - `HighlightedTextarea` `dir`: `ltr`, `rtl`
 - `InlineDropIndicator` `position`: `after`, `before`

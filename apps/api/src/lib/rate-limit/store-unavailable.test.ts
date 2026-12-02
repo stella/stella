@@ -177,6 +177,7 @@ test("every fail-closed counter is owned by the shared unavailable outcome", asy
       .toSorted(),
   ).toEqual([
     "handlers/case-law/ingestion/adapters/publisher-request-gate.ts",
+    "lib/business-registries/sk-tax-check.ts",
     "lib/rate-limit/concurrency-lease.ts",
     "lib/rate-limit/mcp-read-fence.ts",
   ]);

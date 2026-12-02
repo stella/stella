@@ -323,7 +323,7 @@ const CreateMatterDialogBody = ({
           ) : null}
         </Field>
 
-        <Field className="gap-3">
+        <Field>
           <FieldLabel>{t("workspaces.parties.client")}</FieldLabel>
           {selectedClient ? (
             <SelectedClient
@@ -360,7 +360,7 @@ const CreateMatterDialogBody = ({
           ) : null}
         </Field>
 
-        <Field className="gap-2">
+        <Field>
           <FieldLabel>{t("workspaces.visibility.label")}</FieldLabel>
           <MatterVisibilitySelect
             disabled={createWorkspace.isPending}

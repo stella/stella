@@ -3664,6 +3664,7 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
       [
         "apps/web/src/components/public-workspace-shell.tsx",
         "apps/web/src/routes/auth/-organization.page.tsx",
+        "apps/web/src/routes/auth/-components/sso-organization-screens.tsx",
         "apps/web/src/routes/dev/-components/ui-playground.tsx",
         "apps/web/src/components/ai-suggestions/review-panel.impl.tsx",
       ].includes(file),

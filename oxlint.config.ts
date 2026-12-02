@@ -694,6 +694,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("plain-button-placement-only.fixture.tsx", [
     "plain-button-placement-only/plain-button-placement-only",
   ]),
+  fixtureRuleOverride("form-layout-owner.fixture.tsx", [
+    "form-layout-owner/form-layout-owner",
+  ]),
   fixtureRuleOverride("disabled-switch-needs-reason.fixture.tsx", [
     "disabled-switch-needs-reason/disabled-switch-needs-reason",
   ]),
@@ -1977,6 +1980,7 @@ const config = defineConfig({
     "confine-server-reads/confine-server-reads": "error",
     "no-direct-matter-glyph/no-direct-matter-glyph": "error",
     "no-unowned-icon/no-unowned-icon": "error",
+    "form-layout-owner/form-layout-owner": "error",
     "no-direct-entity-glyph/no-direct-entity-glyph": "error",
     "no-direct-lucide-import/no-direct-lucide-import": "error",
     "no-raw-property-assert/no-raw-property-assert": "error",
@@ -2211,6 +2215,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-date-input.ts",
     "./.oxlint-plugins/no-native-ui.ts",
     "./.oxlint-plugins/plain-button-placement-only.ts",
+    "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
     "./.oxlint-plugins/no-checkbox-in-settings-row.ts",
     "./.oxlint-plugins/require-entity-actions-row.ts",

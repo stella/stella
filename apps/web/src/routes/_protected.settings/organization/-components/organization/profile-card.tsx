@@ -135,7 +135,6 @@ export const OrganizationProfileCard = () => {
   return (
     <OrganizationProfileCardFrame>
       <Form
-        className="gap-4"
         errors={formErrors}
         onSubmit={(e) => {
           e.preventDefault();

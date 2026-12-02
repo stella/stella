@@ -179,7 +179,9 @@ describe("two-factor management lifecycle", () => {
     expect(gateSource).toContain(
       "Two-factor enrollment requires transactional email or a password account",
     );
-    expect(gateSource).toContain('purpose: "two-factor-manage"');
+    expect(gateSource).toContain(
+      "purpose: TWO_FACTOR_MANAGE_PATH_OTP_PURPOSE[path]",
+    );
 
     // The code-issuing endpoint mirrors the gate: refusing to send a code for
     // a transition the gate demands one for would deadlock enrollment.

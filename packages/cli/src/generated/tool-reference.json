@@ -205,7 +205,7 @@
   {
     "access": "read",
     "command": ["contact", "check-counterparty"],
-    "description": "Screen a company or person; `check` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat.",
     "name": "check_counterparty",
     "title": "Check counterparty"
   },
@@ -954,7 +954,7 @@
   {
     "access": "read",
     "command": ["capability", "contacts", "business-registries-check"],
-    "description": "Screen a company or person against an official source, such as the Czech insolvency or VAT register, or against every sanctions list. A register check returns one outcome: clear (the source answered and holds nothing adverse), found (with the adverse records), not-registered (the source holds no record of the subject), unavailable (the source could not answer; never read this as clear), or not-covered (the source cannot answer for this subject type). The sanctions check returns one outcome per list (clear, possible-match, incomplete or unavailable) with the edition screened, and is clear only when every list was fully screened and clear. Incomplete means only a bounded subset of the list was screened and nothing matched; it is not a clearance.",
+    "description": "Screen a company or person against an official source, such as the Czech insolvency or VAT register, Slovak tax lists, or sanctions. A register check returns one outcome: clear (the source answered and holds nothing adverse), found (with matching records, which can include an unassessed Slovak tax reliability grade), not-registered (the source holds no record of the subject), unavailable (the source could not answer; never read this as clear), or not-covered (the source cannot answer for this subject type). The sanctions check returns one outcome per list (clear, possible-match, incomplete or unavailable) with the edition screened, and is clear only when every list was fully screened and clear. Incomplete means only a bounded subset of the list was screened and nothing matched; it is not a clearance.",
     "name": "capability:contacts.business-registries.check",
     "title": "contacts.business-registries.check"
   },

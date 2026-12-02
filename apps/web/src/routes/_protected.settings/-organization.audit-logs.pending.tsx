@@ -72,7 +72,7 @@ const FilterFace = ({
   children: ReactNode;
   label: ReactNode;
 }) => (
-  <div className="flex min-w-0 flex-col gap-1.5">
+  <div className="flex min-w-0 flex-col gap-2">
     <span className="text-foreground inline-flex text-xs font-medium sm:leading-4">
       {label}
     </span>
@@ -92,7 +92,7 @@ const SelectFilterFace = ({ children }: { children: ReactNode }) => (
 );
 
 const DateFilterFace = ({ label }: { label: ReactNode }) => (
-  <div className="flex min-w-0 flex-col gap-1.5">
+  <div className="flex min-w-0 flex-col gap-2">
     <span className="text-muted-foreground text-xs font-medium">{label}</span>
     <span
       aria-hidden="true"

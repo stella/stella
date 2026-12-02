@@ -129,3 +129,37 @@ export const resolveDatabaseUrl = (
   const name = encodeURIComponent(DB_NAME);
   return `postgres://${auth}@${DB_HOST}:${DB_PORT}/${name}?sslmode=${sslmode}`;
 };
+
+/** Resolve the RDS instance selected by the deployed maintenance task. */
+export const resolveMaintenanceDatabase = (
+  env: NodeJS.ProcessEnv = process.env,
+) => {
+  if (env["DATABASE_URL"] !== undefined) {
+    return panic("Selected maintenance requires deployed database components");
+  }
+  if (env["DB_LOAD_GATE_EBS_SIGNAL"] !== undefined) {
+    return panic("Selected maintenance requires the deployed storage signal");
+  }
+  const url = resolveDatabaseUrl(env);
+  if (url === undefined) {
+    return panic("Selected maintenance requires a deployed database");
+  }
+  // The native RDS instance endpoint starts with the instance identifier.
+  // The deployment supplies its identifier separately as a consistency check.
+  const endpoint =
+    /^([a-z][a-z0-9-]{0,62})\.[a-z0-9]+\.([a-z]{2}(?:-[a-z]+)+-\d+)\.rds\.amazonaws\.com$/u.exec(
+      new URL(url).hostname,
+    );
+  const instanceIdentifier = endpoint?.[1];
+  const region = endpoint?.[2];
+  if (
+    instanceIdentifier === undefined ||
+    instanceIdentifier !== env["DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER"] ||
+    region !== env["AWS_REGION"]
+  ) {
+    return panic(
+      "Selected maintenance requires matching deployed RDS settings",
+    );
+  }
+  return { url, ebs: { type: "enabled", instanceIdentifier } as const };
+};

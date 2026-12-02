@@ -16,6 +16,7 @@ import {
   INSTALL_STALL_MS,
   installStoreProgress,
   installWarningBudgetMs,
+  parseInstallRestoreOutcome,
   retryStalledInstall,
   runLoggedInstall,
 } from "./ci-install";
@@ -37,6 +38,15 @@ test("caller warning budgets retain platform validation", () => {
   }
   expect(() => installWarningBudgetMs("win32", "240001")).toThrow(
     "within the platform limit",
+  );
+});
+test("restore telemetry distinguishes cold, seeded, and uncached installs", () => {
+  for (const outcome of ["hit", "cold", "partial", "uncached"] as const) {
+    expect(parseInstallRestoreOutcome(outcome)).toBe(outcome);
+  }
+  expect(parseInstallRestoreOutcome(undefined)).toBe("cold");
+  expect(() => parseInstallRestoreOutcome("missing")).toThrow(
+    "Invalid installer cache restore outcome",
   );
 });
 test("the workflow leaves install budgets to the platform owner", () => {
@@ -92,15 +102,21 @@ test("failed installers do not retry and stalled installers retry exactly once",
   expect(hung).toContain("class=install-stall");
 });
 
-test("a stalled fake child is killed, retried once, and can recover", async () => {
-  const attempts: number[] = [];
-  const result = await retryStalledInstall(async (attempt) => {
-    attempts.push(attempt);
-    return attempt === 1
-      ? { exitCode: 137, stalled: true }
-      : { exitCode: 0, stalled: false };
-  });
-  expect(attempts).toEqual([1, 2]);
+test("a stalled attempt waits for backoff before retrying once", async () => {
+  const events: string[] = [];
+  const result = await retryStalledInstall(
+    async (attempt) => {
+      events.push(`attempt ${attempt}`);
+      return attempt === 1
+        ? { exitCode: 137, stalled: true }
+        : { exitCode: 0, stalled: false };
+    },
+    async () => {
+      await Promise.resolve();
+      events.push("backoff complete");
+    },
+  );
+  expect(events).toEqual(["attempt 1", "backoff complete", "attempt 2"]);
   expect(result).toEqual({ exitCode: 0, stalled: false, retried: true });
 });
 

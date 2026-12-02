@@ -44,7 +44,7 @@ export const JurisdictionStep = ({
       </p>
 
       <Form
-        className="mt-7 flex min-h-0 flex-1 flex-col"
+        className="mt-7 min-h-0 flex-1"
         onSubmit={(e) => {
           e.preventDefault();
           if (selected.length === 0) {

@@ -148,6 +148,14 @@ export type SourceAnswer<TFinding, TRecord> =
     }
   | { type: "not-registered"; sourceDataAsOf: string | null };
 
+/** Rejected before any request: the input cannot be sent to the source. */
+const EntityCheckInputErrorBase: TaggedErrorClass<"EntityCheckInputError"> =
+  TaggedError("EntityCheckInputError");
+
+export class EntityCheckInputError extends EntityCheckInputErrorBase<{
+  message: string;
+}> {}
+
 /**
  * A failure that makes the source's answer unusable. Source clients return it
  * as an `Err` and the check boundary turns it into an `unavailable` outcome,

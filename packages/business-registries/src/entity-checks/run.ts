@@ -1,9 +1,4 @@
-import {
-  panic,
-  Result,
-  TaggedError,
-  type TaggedErrorClass,
-} from "better-result";
+import { panic, Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
 import { validate as validateCzDic } from "@stll/stdnum/cz/dic";
@@ -20,7 +15,7 @@ import type {
   CzVatPayerRecord,
   CzVatReliabilityFinding,
 } from "./cz-vat-reliability.js";
-import { nowInstant } from "./result.js";
+import { EntityCheckInputError, nowInstant } from "./result.js";
 import type {
   CheckedEntityCheckSubject,
   EntityCheckCancelledError,
@@ -84,14 +79,6 @@ const ENTITY_CHECKS = {
     companyId: "derive-tax-id",
   },
 } as const satisfies Record<EntityCheckKind, EntityCheckDescriptor>;
-
-/** Rejected before any request: the subject cannot be sent to the source. */
-const EntityCheckInputErrorBase: TaggedErrorClass<"EntityCheckInputError"> =
-  TaggedError("EntityCheckInputError");
-
-export class EntityCheckInputError extends EntityCheckInputErrorBase<{
-  message: string;
-}> {}
 
 type InputResult<T> = Result<T, EntityCheckInputError>;
 

@@ -1,6 +1,6 @@
 {
   "name": "@stll/business-registries",
-  "version": "0.13.10",
+  "version": "0.13.11",
   "description": "Typed clients for national business / commercial registries (Czech ARES, Norwegian Brreg, Mexican INEGI DENUE, US SEC EDGAR, Slovak ORSR, Taiwanese GCIS, Finnish PRH, Polish KRS, UK Companies House, French INSEE Sirene, ...)",
   "keywords": [
     "ares",
@@ -103,6 +103,7 @@
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')"
   },
   "dependencies": {
+    "@stll/agent-input": "workspace:*",
     "@stll/country-codes": "workspace:*",
     "@stll/stdnum": "^2.3.2",
     "@stll/text-normalize": "workspace:*",

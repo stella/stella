@@ -4,16 +4,34 @@ import { Field as FieldPrimitive } from "@base-ui/react/field";
 
 import { cn } from "../lib/utils";
 import {
-  FIELD_CLASS_NAME,
   FIELD_DESCRIPTION_CLASS_NAME,
+  fieldBoxClassName,
 } from "./field-classes";
+import type { FieldDensity, FieldLayout } from "./field-classes";
 import { LABEL_VARIANT_CLASS_NAME } from "./label-classes";
 
-const Field = ({ className, ...props }: FieldPrimitive.Root.Props) => (
+/**
+ * `className` places the field in its form (width, flex or grid item
+ * placement, margin); how it lays out its caption, control and lines is
+ * `layout` and `density` (lint: `form-layout-owner`). No `render` or
+ * `style`: either would replace the field's own box.
+ */
+type FieldProps = Omit<
+  FieldPrimitive.Root.Props,
+  "className" | "render" | "style"
+> & {
+  className?: string | undefined;
+  layout?: FieldLayout | undefined;
+  density?: FieldDensity | undefined;
+};
+
+const Field = ({ className, density, layout, ...props }: FieldProps) => (
   <FieldPrimitive.Root
-    className={cn(FIELD_CLASS_NAME, className)}
+    className={cn(fieldBoxClassName({ density, layout }), className)}
     data-slot="field"
     {...props}
+    render={undefined}
+    style={undefined}
   />
 );
 

@@ -353,7 +353,9 @@ const EnableTwoFactorDialog = ({
 
   const sendEnableOtpMutation = useMutation({
     mutationFn: async () => {
-      const res = await api.me["two-factor"]["send-otp"].post();
+      const res = await api.me["two-factor"]["send-otp"].post({
+        action: "enable",
+      });
       if (res.error) {
         throw toAPIError(res.error);
       }
@@ -708,7 +710,9 @@ const DisableTwoFactorDialog = ({
 
   const sendDisableOtpMutation = useMutation({
     mutationFn: async () => {
-      const res = await api.me["two-factor"]["send-otp"].post();
+      const res = await api.me["two-factor"]["send-otp"].post({
+        action: "disable",
+      });
       if (res.error) {
         throw toAPIError(res.error);
       }
@@ -919,7 +923,9 @@ const RegenerateBackupCodesDialog = ({
 
   const sendOtpMutation = useMutation({
     mutationFn: async () => {
-      const res = await api.me["two-factor"]["send-otp"].post();
+      const res = await api.me["two-factor"]["send-otp"].post({
+        action: "generate-backup-codes",
+      });
       if (res.error) {
         throw toAPIError(res.error);
       }

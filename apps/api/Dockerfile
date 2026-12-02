@@ -233,6 +233,7 @@ RUN bun build \
     apps/api/src/scripts/eu-completion-tick.ts \
     apps/api/src/scripts/eu-completion-control.ts \
     apps/api/src/scripts/redact-case-law-decision.ts \
+    apps/api/src/scripts/plan-decision-body-restoration.ts \
     apps/api/src/scripts/case-law-raw-layout.ts \
     apps/api/src/scripts/complete-sk-us-raw.ts \
     apps/api/src/scripts/decision-analysis-candidates.ts \
