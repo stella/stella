@@ -969,8 +969,8 @@ const turnActionsTests = () => {
       const thread = await coworkedThread(fixture);
       const mine = await enqueueAs(fixture, thread, "colleague", "Smlouva A");
       expect(mine.answer).toMatchObject({ item: { revision: 0 } });
-      const edit = (person: Person, id: SafeId<"chatMessage">) =>
-        callAs(fixture, person, QUEUED_ROUTE, replaceQueuedChatMessage, {
+      const edit = async (person: Person, id: SafeId<"chatMessage">) =>
+        await callAs(fixture, person, QUEUED_ROUTE, replaceQueuedChatMessage, {
           params: { threadId: thread.threadId, messageId: id },
           body: {
             revision: 0,
@@ -980,8 +980,8 @@ const turnActionsTests = () => {
             },
           },
         });
-      const remove = (person: Person, id: SafeId<"chatMessage">) =>
-        callAs(fixture, person, QUEUED_ROUTE, cancelQueuedChatMessage, {
+      const remove = async (person: Person, id: SafeId<"chatMessage">) =>
+        await callAs(fixture, person, QUEUED_ROUTE, cancelQueuedChatMessage, {
           params: { threadId: thread.threadId, messageId: id },
           query: { files: "keep", revision: 0 },
         });
@@ -1060,12 +1060,14 @@ const turnActionsTests = () => {
       const thread = await coworkedThread(fixture);
       const turnId = await awaitingColleagueTurn(fixture, thread);
       const next = await enqueueAs(fixture, thread, "colleague", "Pokračuj");
-      const turnRoute = (action: string) =>
-        `/v1/chat/threads/:threadId/turns/:turnId/${action}` as ApiRoutePath;
+      const TURN_ROUTE = {
+        steer: "/v1/chat/threads/:threadId/turns/:turnId/steer",
+        cancel: "/v1/chat/threads/:threadId/turns/:turnId/cancel",
+      } as const satisfies Record<string, ApiRoutePath>;
       for (const person of ["bystander", "reader"] as const) {
         // db-await-in-loop: two callers, each refused on its own
         expect(
-          await callAs(fixture, person, turnRoute("steer"), steerTurn, {
+          await callAs(fixture, person, TURN_ROUTE.steer, steerTurn, {
             params: { threadId: thread.threadId, turnId },
             body: { text: "Zastav se", source: "typed" },
           }),
@@ -1088,13 +1090,13 @@ const turnActionsTests = () => {
         ).toMatchObject({ code: 404 });
       }
       expect(
-        await callAs(fixture, "reader", turnRoute("cancel"), cancelTurn, {
+        await callAs(fixture, "reader", TURN_ROUTE.cancel, cancelTurn, {
           params: { threadId: thread.threadId, turnId },
         }),
       ).toMatchObject({ code: 404 });
 
       expect(
-        await callAs(fixture, "bystander", turnRoute("cancel"), cancelTurn, {
+        await callAs(fixture, "bystander", TURN_ROUTE.cancel, cancelTurn, {
           params: { threadId: thread.threadId, turnId },
         }),
       ).toMatchObject({ turn: { status: "cancelled" } });

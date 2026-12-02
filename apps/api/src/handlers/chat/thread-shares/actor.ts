@@ -34,7 +34,7 @@ const ACTOR_RULE = {
 
 type ActorRule = (typeof ACTOR_RULE)[keyof typeof ACTOR_RULE];
 
-export const CHAT_THREAD_ACTS = {
+const CHAT_THREAD_ACTS = {
   /** Stop the running turn, whoever's message started it (audited when not one's own). */
   stopTurn: ACTOR_RULE.anyWriter,
   /** Hand a running turn a message. */
@@ -107,7 +107,7 @@ export const refuseHistoryRewriteByCoworker = (
     : Result.err(historyRewriteOwnerOnlyError());
 
 /** The refusal for rewriting a shared thread's history as a co-worker. */
-export const historyRewriteOwnerOnlyError = () =>
+const historyRewriteOwnerOnlyError = () =>
   new HandlerError({
     status: 403,
     code: CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly,

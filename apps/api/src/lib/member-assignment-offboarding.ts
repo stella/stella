@@ -1682,8 +1682,9 @@ const endMemberCoworkOnTx = async ({
 }) => {
   const othersThread = (threadId: SQLWrapper) =>
     sql`EXISTS (SELECT 1 FROM ${chatThreads} ct WHERE ct.id = ${threadId} AND ct.user_id <> ${userId})`;
-  const queued = await tx
-    .selectDistinct({ threadId: chatQueuedMessages.threadId })
+  // One statement: the offboarding runs under a statement ceiling.
+  const threads = await tx
+    .select({ threadId: chatQueuedMessages.threadId })
     .from(chatQueuedMessages)
     .where(
       and(
@@ -1691,21 +1692,21 @@ const endMemberCoworkOnTx = async ({
         eq(chatQueuedMessages.userId, userId),
         othersThread(chatQueuedMessages.threadId),
       ),
+    )
+    .union(
+      tx
+        .select({ threadId: chatTurns.threadId })
+        .from(chatTurns)
+        .where(
+          and(
+            eq(chatTurns.organizationId, organizationId),
+            eq(chatTurns.userId, userId),
+            inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
+            othersThread(chatTurns.threadId),
+          ),
+        ),
     );
-  const turns = await tx
-    .selectDistinct({ threadId: chatTurns.threadId })
-    .from(chatTurns)
-    .where(
-      and(
-        eq(chatTurns.organizationId, organizationId),
-        eq(chatTurns.userId, userId),
-        inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
-        othersThread(chatTurns.threadId),
-      ),
-    );
-  const threadIds = [
-    ...new Set([...queued, ...turns].map(({ threadId }) => threadId)),
-  ];
+  const threadIds = threads.map(({ threadId }) => threadId);
   for (const threadId of threadIds) {
     // db-await-in-loop: one routine per shared thread the member left work in, under that thread's own lock; bounded by the threads holding their queued messages or unsettled turn
     await withChatRunPings(
