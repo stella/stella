@@ -222,7 +222,7 @@ export const SellerProfileForm = ({
           {FIELD_GROUPS.map((group, groupIndex) => (
             <div key={group[0]} className="flex flex-col gap-5">
               {groupIndex > 0 && <Separator />}
-              <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
                 {group.map(renderField)}
               </div>
             </div>

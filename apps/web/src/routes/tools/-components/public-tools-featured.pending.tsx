@@ -87,7 +87,7 @@ export function PublicToolsFeaturedFace({
         {help}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,0.85fr)_minmax(0,0.85fr)]">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,0.85fr)_minmax(0,0.85fr)]">
         <FeaturedToolSurface
           className="bg-background group shadow-floating flex min-w-0 flex-col gap-5 rounded-2xl p-5 text-start transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-[0_2px_5px_rgb(0_0_0/0.05),0_14px_36px_rgb(0_0_0/0.07)] sm:col-span-2 sm:p-6 xl:col-span-1"
           renderLink={renderLink}

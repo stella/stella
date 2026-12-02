@@ -1127,7 +1127,7 @@ const DetailsStep = ({
           </FrameTitle>
         </FrameHeader>
         <FramePanel className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">
                 {t("billing.invoices.invoiceDate")}

@@ -104,7 +104,7 @@ export const AnswerEditPlayground = () => {
     <AuthenticatedUserProvider user={FIXTURE_USER}>
       <QueryClientProvider client={queryClient}>
         <FormattingProvider locale="en" timeZone="UTC">
-          <div className="grid gap-4 p-6 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 p-6 sm:grid-cols-2">
             {answerEditStates.map((status) => (
               <section
                 key={status}

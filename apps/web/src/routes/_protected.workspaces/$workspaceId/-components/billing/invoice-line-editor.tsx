@@ -184,7 +184,7 @@ export const InvoiceLineEditor = ({
         Math.abs(line.recordedNetAmount ?? line.netAmount));
   if (!editable) {
     return (
-      <div className="grid gap-2 border-b p-4 last:border-0 sm:grid-cols-[1fr_7rem_9rem_9rem]">
+      <div className="grid grid-cols-1 gap-2 border-b p-4 last:border-0 sm:grid-cols-[1fr_7rem_9rem_9rem]">
         <p dir="auto">{line.description}</p>
         <p className="text-end tabular-nums">
           {format.number(
@@ -211,7 +211,7 @@ export const InvoiceLineEditor = ({
           detached(form.handleSubmit(), "invoice-lines.save-override");
         }}
       >
-        <div className="grid gap-2 sm:grid-cols-[1fr_7rem_9rem_9rem]">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_7rem_9rem_9rem]">
           <form.Field name="description">
             {(field) => (
               <Field name={field.name}>

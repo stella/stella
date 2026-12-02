@@ -2466,6 +2466,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-global-fetch-replacement.ts",
     "./.oxlint-plugins/no-shared-checkout-mutation.ts",
     "./.oxlint-plugins/no-centered-scroll-column.ts",
+    "./.oxlint-plugins/responsive-grid-base-columns.ts",
     "./.oxlint-plugins/inspector-header-title.ts",
     "./.oxlint-plugins/no-raw-overflow-scroll.ts",
     "./.oxlint-plugins/no-control-beside-textbox.ts",
@@ -4531,6 +4532,21 @@ const config = defineConfig({
       ],
       rules: {
         "no-centered-scroll-column/no-centered-scroll-column": "error",
+      },
+    },
+    {
+      // A grid that sets its columns only from a breakpoint leaves the phone
+      // one implicit `auto` column, which content that does not wrap widens
+      // past the screen; it names its narrow columns too (`grid-cols-1`).
+      files: [
+        "apps/web/src/**/*.{ts,tsx}",
+        "apps/desktop/src/**/*.{ts,tsx}",
+        "packages/ui/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/responsive-grid-base-columns.fixture.tsx",
+      ],
+      excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
+      rules: {
+        "responsive-grid-base-columns/responsive-grid-base-columns": "error",
       },
     },
     {

@@ -889,7 +889,7 @@ const ItemSourcesPanel = ({
           {isPending ? (
             <Skeleton className="h-16 w-full" />
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="grid content-start gap-2">
                 <ListItemSources
                   workspaceId={workspaceId}

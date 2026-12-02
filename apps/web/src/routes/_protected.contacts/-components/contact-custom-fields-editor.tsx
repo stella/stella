@@ -127,7 +127,7 @@ export const ContactCustomFieldsEditor = ({
           action={() => {
             addCustomField();
           }}
-          className="grid sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
+          className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
           density="compact"
         >
           <Input
@@ -219,7 +219,7 @@ const CustomFieldRow = ({
   };
 
   return (
-    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
       <Input
         aria-label={t("contacts.customFields.label")}
         disabled={disabled}
