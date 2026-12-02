@@ -54,7 +54,6 @@
     "apps/web/src/components/chat/answer-quote.tsx:AnswerQuote/verifiedRead:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/chat/chat-decision-citation.tsx:ActiveChatDecisionCitation/view:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/chat/chat-decision-citation.tsx:ActiveChatRouteDecisionCitation/view:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "apps/web/src/components/chat/chat-message-actions-menu.tsx:ChatMessageActions/fork:useIdempotentMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/components/chat/chat-model-options-menu.tsx:CloudModelOptions/modelsQuery:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/chat/chat-model-selector.tsx:ChatModelSelector/cloudTrigger:useCloudModelTrigger:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/chat/chat-model-selector.tsx:useCloudModelTrigger/modelsQuery:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",

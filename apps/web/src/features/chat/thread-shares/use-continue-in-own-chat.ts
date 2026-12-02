@@ -5,12 +5,13 @@ import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { forkChatThread } from "@/components/chat/chat-message-actions-menu";
-import { invalidateChatThreadLists } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { chatThreadRoute, createChatThreadId } from "@/lib/chat-thread-ref";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { invalidateWorkspaceActivity } from "@/lib/workspaces/queries";
 
 /**
  * Copies a chat shared with the reader, whole, into a private chat of their
@@ -26,20 +27,24 @@ export const useContinueInOwnChat = (threadRef: ChatThreadRef) => {
   const workspaceId =
     threadRef.scope === "workspace" ? threadRef.workspaceId : undefined;
 
-  return useIdempotentMutation({
+  const continueInOwnChat = resourceMutation({
+    mutation: "forkChatThread",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (newThreadId: ChatThreadId) =>
+      await forkChatThread({ newThreadId, threadRef }),
+  });
+
+  const fork = useIdempotentMutation({
     idempotencyScope: `chat.${threadRef.threadId}.continue-in-own-chat`,
-    mutationFn: async () => {
-      if (pendingThreadId.current === null) {
-        pendingThreadId.current = createChatThreadId();
-      }
-      return await forkChatThread({
-        newThreadId: pendingThreadId.current,
-        threadRef,
-      });
-    },
+    mutationFn: continueInOwnChat,
     onSuccess: async ({ threadId }) => {
       pendingThreadId.current = null;
-      await invalidateChatThreadLists({ queryClient, workspaceId });
+      // The chat lists refresh as a chat-thread write; a copy in a matter
+      // also joins that matter's activity.
+      if (workspaceId !== undefined) {
+        await invalidateWorkspaceActivity(queryClient, workspaceId);
+      }
       await navigate(chatThreadRoute({ threadId, workspaceId }));
     },
     onError: (error) => {
@@ -50,4 +55,13 @@ export const useContinueInOwnChat = (threadRef: ChatThreadRef) => {
       notifyUserError(error, t("errors.actionFailed"));
     },
   });
+  return {
+    isPending: fork.isPending,
+    /** Called from a click: a retry after a lost answer reuses the new
+     * chat's id, so it never makes two copies. */
+    mutate: () => {
+      pendingThreadId.current ??= createChatThreadId();
+      fork.mutate(pendingThreadId.current);
+    },
+  };
 };
