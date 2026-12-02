@@ -17,6 +17,21 @@ import type {
  * output carries the value under both keys. Handlers, projections and the
  * in-app chat only ever see the new names.
  *
+ * MCP_SURFACE_FOLLOW_UP: the change that follows the next stable release
+ * - deletes every row below, and this module with the last of them;
+ * - takes ISO dates on search_boe_legislation `date_from`/`date_to` and
+ *   converts them for the publisher in the handler;
+ * - moves list_audit_log, update_organization_settings,
+ *   set_practice_jurisdictions, add_matter_member and remove_matter_member
+ *   behind the capability tools on the default audience;
+ * - folds the file-comparison staging tools into the fewest single-intent
+ *   tools, and search_boe_legislation into search_legislation/read_statute;
+ * - stops listing the generic `search`/`fetch` where the named tools serve;
+ * - names an id in an output as it is named in an input (`entityId`, the
+ *   statute `documentId`).
+ * Each of these removes or tightens something a listed client may still
+ * send, which is why none of them ships beside the aliases.
+ *
  * Removing an alias is deleting its row. Nothing else names an old spelling:
  * `surface-consistency.test.ts` refuses a superseded name anywhere on the
  * wire unless a row here declares it.
@@ -81,6 +96,17 @@ export const MCP_DEPRECATED_ALIASES: readonly McpDeprecatedAlias[] = [
   inputAlias("read_guidance", "document_id", "guidance_id"),
   outputAlias("search_guidance", "documentId", "guidanceId", ["results", "[]"]),
   outputAlias("read_guidance", "documentId", "guidanceId", ["guidance"]),
+  outputAlias("search_guidance", "publisherUrl", "source_url", [
+    "results",
+    "[]",
+  ]),
+  outputAlias("read_guidance", "publisherUrl", "source_url", ["guidance"]),
+  outputAlias(
+    "read_case_law_decision_blocks",
+    "document_id",
+    "consolidation_id",
+    ["content", "provisionAnchors", "[]", "provision"],
+  ),
   inputAlias("read_statute_provisions", "document_id", "consolidation_id", [
     "items",
     "[]",
