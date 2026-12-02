@@ -1146,6 +1146,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/src/lib/json-schema/utf8-byte-length.ts",
       "apps/api/src/lib/type-guards.ts",
       "apps/api/src/lib/json-schema/valibot-to-json-schema.ts",
+      "packages/agent-input/src/numeric-token.ts",
       "packages/api-contract/src/**",
       "packages/legal-ast/src/**",
       "packages/portable-path/src/index.ts",
