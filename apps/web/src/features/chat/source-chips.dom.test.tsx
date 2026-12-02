@@ -87,7 +87,7 @@ const renderSources = () =>
               {
                 type: "tool-call",
                 id: "search",
-                name: "infosoud_lookup_case",
+                name: "lookup_court_proceeding",
                 state: "complete",
                 arguments: "{}",
                 input: {},
@@ -130,7 +130,7 @@ const renderInvalidDateSource = () =>
               {
                 type: "tool-call",
                 id: "search",
-                name: "infosoud_lookup_case",
+                name: "lookup_court_proceeding",
                 state: "complete",
                 arguments: "{}",
                 input: {},
@@ -203,7 +203,7 @@ test("cited sources alone leave no disclosure in the footer row", () => {
               {
                 type: "tool-call",
                 id: "search",
-                name: "infosoud_lookup_case",
+                name: "lookup_court_proceeding",
                 state: "complete",
                 arguments: "{}",
                 input: {},
@@ -260,7 +260,7 @@ test("a decision row opens in the app on a plain click, links otherwise", () => 
               {
                 type: "tool-call",
                 id: "search",
-                name: "infosoud_lookup_case",
+                name: "lookup_court_proceeding",
                 state: "complete",
                 arguments: "{}",
                 input: {},
@@ -349,7 +349,7 @@ test("counts what the answer cites by court and by act, in the answer's words, a
               {
                 type: "tool-call",
                 id: "search",
-                name: "infosoud_lookup_case",
+                name: "lookup_court_proceeding",
                 state: "complete",
                 arguments: "{}",
                 input: {},
@@ -391,7 +391,7 @@ test("counts what the answer cites by court and by act, in the answer's words, a
               {
                 type: "tool-call",
                 id: "read",
-                name: "infosoud_lookup_case",
+                name: "lookup_court_proceeding",
                 state: "complete",
                 arguments: "{}",
                 input: {},

@@ -9,13 +9,21 @@ import type { SpisZn } from "./types.js";
 
 const SPIS_ZN_SEPARATOR_PATTERN = String.raw`(?:[/_]\s*|\s+)`;
 
+const SPIS_ZN_BODY = String.raw`(?<cisloSenatu>\d{1,15})\s*(?<druhVeci>[A-Za-z]+)\s*(?<bcVec>\d{1,15})\s*${SPIS_ZN_SEPARATOR_PATTERN}(?<rocnik>[1-9]\d{3})`;
+
+// For inputs that carry the court in a separate field.
+export const SPIS_ZN_WITHOUT_COURT_PATTERN = new RegExp(
+  String.raw`^${SPIS_ZN_BODY}$`,
+  "u",
+);
+
 const SPIS_ZN_PATTERN = new RegExp(
-  String.raw`^(?<cisloSenatu>\d+)\s*(?<druhVeci>[A-Za-z]+)\s*(?<bcVec>\d+)\s*${SPIS_ZN_SEPARATOR_PATTERN}(?<rocnik>\d{4})(?:\s+(?<courtCode>[A-Z][A-Z0-9]{1,9}))?$`,
+  String.raw`^${SPIS_ZN_BODY}(?:\s+(?<courtCode>[A-Z][A-Z0-9]{1,9}))?$`,
   "u",
 );
 
 const SPIS_ZN_WITH_TAIL_PATTERN = new RegExp(
-  String.raw`^(?<spis>\d+\s*[A-Za-z]+\s*\d+\s*${SPIS_ZN_SEPARATOR_PATTERN}\d{4})(?:\s+(?<tail>.+))?$`,
+  String.raw`^(?<spis>${SPIS_ZN_BODY})(?:\s+(?<tail>.+))?$`,
   "u",
 );
 

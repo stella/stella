@@ -868,7 +868,21 @@
       "wasNamed": "původně {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Seznam soudů se nepodařilo načíst.",
+      "description": "Vyhledejte řízení v české soudní evidenci. Údaje z evidence se zobrazují česky.",
+      "events": "Zaznamenané události",
+      "fileNumber": "Spisová značka",
+      "fileNumberExample": "např. 21 C 123/2024",
+      "hearings": "Jednání",
+      "importAndTrack": "Importovat a sledovat",
+      "importFailed": "Údaje ze spisu se nepodařilo importovat. Zkuste to znovu.",
+      "imported": "Přidáno: {created}. Již ve spisu: {skipped}.",
+      "lookupFailed": "Řízení se nepodařilo vyhledat. Zkontrolujte spisovou značku a zkuste to znovu.",
+      "lookupRequired": "Vyberte soud a zadejte spisovou značku.",
+      "notFound": "U tohoto soudu nebylo řízení s touto spisovou značkou nalezeno.",
+      "relatedCases": "Související řízení",
+      "title": "InfoSoud",
+      "trackingDescription": "Přidejte termíny a události z InfoSoudu do tohoto spisu a průběžně je aktualizujte."
     },
     "justification": "Odůvodnění:",
     "kanban": {

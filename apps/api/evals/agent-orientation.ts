@@ -1264,6 +1264,66 @@ const TASKS: readonly Task[] = [
       destructive: true,
     },
   },
+  {
+    id: "infosoud-court-case",
+    request:
+      "Zjisti v InfoSoudu stav řízení 30 Cdo 161/2024 u Nejvyššího soudu.",
+    mcp: {
+      toolName: "lookup_court_proceeding",
+      exampleArgs: {
+        source: {
+          type: "cz-infosoud",
+          court: "Nejvyšší soud",
+          file_number: "30 Cdo 161/2024",
+        },
+      },
+      checkArgs: (args) => [
+        ...nestedField(args, ["source", "type"], "cz-infosoud"),
+        ...nestedField(args, ["source", "court"], "Nejvyšší soud"),
+        ...nestedField(args, ["source", "file_number"], "30 Cdo 161/2024"),
+      ],
+    },
+    cli: {
+      kind: "command",
+      path: ["matter", "lookup-court-proceeding"],
+      flags: {
+        input: JSON.stringify({
+          source: {
+            type: "cz-infosoud",
+            court: "Nejvyšší soud",
+            file_number: "30 Cdo 161/2024",
+          },
+        }),
+      },
+    },
+  },
+  {
+    id: "isir-court-case",
+    request: "Zjisti stav insolvenčního řízení KSPH 38 INS 1234/2024.",
+    mcp: {
+      toolName: "lookup_court_proceeding",
+      exampleArgs: {
+        source: { type: "cz-isir", file_number: "KSPH 38 INS 1234/2024" },
+      },
+      checkArgs: (args) => [
+        ...nestedField(args, ["source", "type"], "cz-isir"),
+        ...nestedField(
+          args,
+          ["source", "file_number"],
+          "KSPH 38 INS 1234/2024",
+        ),
+      ],
+    },
+    cli: {
+      kind: "command",
+      path: ["matter", "lookup-court-proceeding"],
+      flags: {
+        input: JSON.stringify({
+          source: { type: "cz-isir", file_number: "KSPH 38 INS 1234/2024" },
+        }),
+      },
+    },
+  },
   // Sanctions screening through check_counterparty: the check picks every
   // list at once, a company ID alone is resolved to its name by the server,
   // and a birth date known only to the year must not gain an invented day.

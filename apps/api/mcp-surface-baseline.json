@@ -166,6 +166,10 @@
       "anonymized": {"title": 25, "description": 367, "inputSchema": 648, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2618},
       "default": {"title": 25, "description": 429, "inputSchema": 648, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2680}
     },
+    "lookup_court_proceeding": {
+      "advanced": {"title": 32, "description": 446, "inputSchema": 1358, "outputSchema": 1210, "annotations": 109, "payloadUtf8Bytes": 3313},
+      "default": {"title": 32, "description": 446, "inputSchema": 1358, "outputSchema": 1210, "annotations": 109, "payloadUtf8Bytes": 3313}
+    },
     "mint_web_handoff": {
       "advanced": {"title": 13, "description": 110, "inputSchema": 169, "outputSchema": 343, "annotations": 115, "payloadUtf8Bytes": 924},
       "default": {"title": 13, "description": 110, "inputSchema": 169, "outputSchema": 343, "annotations": 115, "payloadUtf8Bytes": 924}

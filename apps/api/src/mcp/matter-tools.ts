@@ -107,6 +107,7 @@ import {
   SAVE_MATTER_PROJECTION,
   SAVE_TASK_PROJECTION,
 } from "@/api/lib/chat/projections";
+import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/court-proceedings/lookup";
 import {
   emailColumnMatches,
   normalizeEmail,
@@ -149,6 +150,10 @@ import { CONTACT_NESTED_INPUT_SCHEMAS } from "@/api/mcp/contact-input";
 import { providerFromMcpWebSearchAvailability } from "@/api/mcp/context";
 import type { McpRequestResources } from "@/api/mcp/context";
 import {
+  COURT_PROCEEDING_DEFINITION,
+  handleCourtProceedingTool,
+} from "@/api/mcp/court-proceeding-tool";
+import {
   hasEffectiveAuthority,
   mcpMemberAuthority,
 } from "@/api/mcp/effective-authority";
@@ -186,6 +191,7 @@ import {
 } from "@/api/mcp/tool-utils";
 import {
   defineChatProjectionMcpToolOutput,
+  defineMcpToolOutput,
   defineValibotMcpTool,
 } from "@/api/mcp/valibot-tool-definition";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
@@ -2827,6 +2833,7 @@ const MATTER_TOOL_DEFINITIONS = [
     name: "lookup_business_registry",
     scope: "stella:read",
   }),
+  COURT_PROCEEDING_DEFINITION,
   defineValibotMcpTool({
     consumesServices: true,
     annotations: {
@@ -3004,6 +3011,7 @@ export const MATTER_TOOL_HANDLERS = {
   save_contact: handleSaveContactTool,
   delete_contact: handleDeleteContactTool,
   lookup_business_registry: handleLookupBusinessRegistryTool,
+  lookup_court_proceeding: handleCourtProceedingTool,
   check_counterparty: handleCheckCounterpartyTool,
   list_tasks: handleListTasksTool,
   save_task: handleSaveTaskTool,
@@ -3029,6 +3037,7 @@ export const MATTER_TOOL_SET = defineMcpToolSet(
     lookup_business_registry: defineChatProjectionMcpToolOutput(
       LOOKUP_BUSINESS_REGISTRY_PROJECTION,
     ),
+    lookup_court_proceeding: defineMcpToolOutput(COURT_PROCEEDING_OUTPUT),
     check_counterparty: defineChatProjectionMcpToolOutput(
       CHECK_COUNTERPARTY_PROJECTION,
     ),
