@@ -1693,10 +1693,16 @@ const handleListTasksTool: TypedMcpToolHandler<
     query: {
       ids: selection.ids?.map((id) => brandPersistedEntityId(id)),
       everyItemType: fullTask !== undefined,
-      status: input.status,
-      assignee: input.assignee,
-      dateFrom: input.date_from,
-      dateTo: input.date_to,
+      // A full read names its task, so what narrows a listing does not
+      // apply to it: the task is read whatever its status, assignee or date.
+      ...(fullTask === undefined
+        ? {
+            status: input.status,
+            assignee: input.assignee,
+            dateFrom: input.date_from,
+            dateTo: input.date_to,
+          }
+        : {}),
       limit: input.limit,
       cursor,
     },

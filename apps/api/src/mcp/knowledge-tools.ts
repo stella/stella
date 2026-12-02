@@ -384,10 +384,14 @@ const handleListClausesTool: TypedMcpToolHandler<
       organizationId,
       ids: selection.ids?.map((id) => brandPersistedClauseId(id)),
       query: {
-        ...(input.category_id === undefined
+        // A full read names its clause, so what narrows a listing does not
+        // apply to it.
+        ...(input.category_id === undefined || full !== undefined
           ? {}
           : { categoryId: brandPersistedClauseCategoryId(input.category_id) }),
-        ...(input.query === undefined ? {} : { q: input.query }),
+        ...(input.query === undefined || full !== undefined
+          ? {}
+          : { q: input.query }),
         ...(input.limit === undefined ? {} : { limit: input.limit }),
         ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
       },

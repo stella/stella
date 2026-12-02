@@ -876,8 +876,12 @@ const handleListMattersTool: TypedMcpToolHandler<
     return workspaceId ? [workspaceId] : [];
   });
 
+  // A full read names its matter, so the status that narrows a listing does
+  // not apply to it.
   const status =
-    requestedStatus ?? (selectedIds === undefined ? "active" : "all");
+    selection.full === undefined
+      ? (requestedStatus ?? (selectedIds === undefined ? "active" : "all"))
+      : "all";
   const limit = normalizePage(requestedLimit ?? DEFAULT_LIST_LIMIT);
 
   let boundaryId: string | undefined;

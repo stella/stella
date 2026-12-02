@@ -11,13 +11,14 @@ import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { invoices } from "@/api/db/schema";
+import { invoices, templates } from "@/api/db/schema";
 import {
   createMembershipSafeDb,
   createMembershipScopedDb,
 } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { isRecord } from "@/api/lib/type-guards";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { MCP_ALL_RESOURCE_SCOPES } from "@/api/mcp/constants";
@@ -41,8 +42,9 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
  * `detail: "full"` reads one of them whole. The tools' earlier id inputs are
  * called too, and are answered in the shape those inputs had.
  *
- * list_templates is not here: a template's full read opens its DOCX in object
- * storage. Its cases are in template-tools.test.ts.
+ * list_templates has its own cases at the end: a template's full read opens
+ * its DOCX in object storage, so only that description is replaced there, and
+ * the rows it is selected from are real ones.
  */
 
 // timeout: builds the PGlite schema, then seeds an organization through the tools.
@@ -140,6 +142,9 @@ let caller: Caller;
 let matterId: string;
 /** Two records of each tool, in the caller's organization. */
 const seeded = new Map<ListCase["tool"], readonly [string, string]>();
+/** The caller's templates, and one of another organization. */
+let ownTemplates: readonly [string, string, string];
+let otherOrganizationTemplate: string;
 
 /** Resolved per call, as one MCP request does: matters change between calls. */
 const requestContext = async (): Promise<AuthorizedMcpRequestContext> => {
@@ -180,11 +185,18 @@ const requestContext = async (): Promise<AuthorizedMcpRequestContext> => {
   });
 };
 
-const call = async (toolName: string, args: Record<string, unknown>) =>
+const call = async (
+  toolName: string,
+  args: Record<string, unknown>,
+  testDependencies?: AuthorizedMcpRequestContext["testDependencies"],
+) =>
   await handleMcpToolCall({
     mode: "advanced",
     args,
-    context: await requestContext(),
+    context: {
+      ...(await requestContext()),
+      ...(testDependencies === undefined ? {} : { testDependencies }),
+    },
     toolName,
   });
 
@@ -387,6 +399,41 @@ beforeAll(async () => {
     await pair(async (index) => await invoice(`Fees ${String(index)}`)),
   );
   await invoice("Unrelated fees");
+
+  // No tool creates a template without its DOCX, so the rows are written
+  // directly: three of the caller's organization and one of another.
+  const otherOrganizationId = mintAuthProviderId<"organization">();
+  await testDb.insert(organization).values({
+    id: otherOrganizationId,
+    name: "Other firm",
+    slug: `firm-${otherOrganizationId}`,
+    createdAt: now(),
+  });
+  const template = async (
+    owner: SafeId<"organization">,
+    name: string,
+  ): Promise<string> => {
+    const id = toSafeId<"template">(Bun.randomUUIDv7());
+    await testDb.insert(templates).values({
+      id,
+      organizationId: owner,
+      name,
+      fileName: `${name}.docx`,
+      s3Key: `${owner}/templates/${id}.docx`,
+      sizeBytes: 1,
+      createdBy: userId,
+    });
+    return id;
+  };
+  ownTemplates = [
+    await template(organizationId, "Engagement letter"),
+    await template(organizationId, "Power of attorney"),
+    await template(organizationId, "Unrelated template"),
+  ];
+  otherOrganizationTemplate = await template(
+    otherOrganizationId,
+    "Another firm's letter",
+  );
 });
 
 afterAll(async () => {
@@ -617,5 +664,191 @@ describe("list_clauses reads one version of one clause", () => {
 
     expect(error["code"]).toBe("validation_error");
     expect(error["hint"]).toContain('detail "full"');
+  });
+});
+
+/**
+ * A filter that keeps none of the seeded records of its tool. A listing is
+ * narrowed by it; a read of one named record is not.
+ */
+const NARROWING: readonly {
+  tool: ListCase["tool"];
+  filters: Record<string, unknown>;
+}[] = [
+  {
+    tool: "list_tasks",
+    filters: { status: "no-such-status", date_from: "2999-01-01" },
+  },
+  { tool: "list_tasks", filters: { assignee: "unassigned", status: "x" } },
+  { tool: "list_clauses", filters: { query: "indemnification carve-out" } },
+  { tool: "list_invoices", filters: { document_type: "credit_note" } },
+];
+
+describe.each(NARROWING)(
+  "$tool reads a named record whatever narrows a listing ($filters)",
+  ({ tool, filters }) => {
+    const listed = CASES.find((candidate) => candidate.tool === tool);
+    if (listed === undefined) {
+      throw new Error(`No case for ${tool}`);
+    }
+    const { items, earlierInput } = listed;
+
+    test("a summary of the id is narrowed by the filter", async () => {
+      const [first] = recordsFor(tool);
+
+      const payload = payloadOf(
+        await call(tool, { ...pageScope(listed), ...filters, ids: [first] }),
+      );
+
+      expect(recordsOf(payload, items)).toEqual([]);
+    });
+
+    test("a full read of the id is not", async () => {
+      const [first] = recordsFor(tool);
+
+      const payload = payloadOf(
+        await call(tool, { ...filters, ids: [first], detail: "full" }),
+      );
+
+      expect(idsOf(recordsOf(payload, items))).toEqual([first]);
+    });
+
+    test("the earlier id input is not either", async () => {
+      const [first] = recordsFor(tool);
+
+      const payload = payloadOf(
+        await call(tool, { ...filters, [earlierInput]: first }),
+      );
+
+      expect(idsOf(recordsOf(payload, items))).toEqual([first]);
+    });
+  },
+);
+
+describe("list_matters reads a named matter whatever its status", () => {
+  test("a full read and the earlier input ignore the status a listing takes", async () => {
+    const first = await created(
+      "save_matter",
+      { name: "Closed engagement" },
+      "matterId",
+    );
+    payloadOf(
+      await call("save_matter", { matter_id: first, status: "archived" }),
+    );
+    const narrowed = payloadOf(
+      await call("list_matters", { ids: [first], status: "active" }),
+    );
+    expect(recordsOf(narrowed, "matters")).toEqual([]);
+
+    const current = payloadOf(
+      await call("list_matters", {
+        ids: [first],
+        detail: "full",
+        status: "active",
+      }),
+    );
+    const earlier = payloadOf(
+      await call("list_matters", { matter_id: first, status: "active" }),
+    );
+
+    expect(idsOf(recordsOf(current, "matters"))).toEqual([first]);
+    expect(idsOf(recordsOf(earlier, "matters"))).toEqual([first]);
+  });
+});
+
+describe("list_templates selects records with ids and detail", () => {
+  const described = {
+    name: "Engagement letter",
+    fields: [],
+    conditions: [],
+    computed: [],
+    arrays: [],
+    warnings: [],
+  } satisfies DescribeTemplateResult;
+
+  test("a listing holds the caller's templates and no other organization's", async () => {
+    const payload = payloadOf(await call("list_templates", {}));
+
+    expect(new Set(idsOf(recordsOf(payload, "templates")))).toEqual(
+      new Set(ownTemplates),
+    );
+  });
+
+  test("a summary of ids is a page of exactly the caller's records named", async () => {
+    const [first, second] = ownTemplates;
+
+    const payload = payloadOf(
+      await call("list_templates", {
+        ids: [first, second, otherOrganizationTemplate],
+      }),
+    );
+
+    const records = recordsOf(payload, "templates");
+    expect(new Set(idsOf(records))).toEqual(new Set([first, second]));
+    expect(records.filter((record) => "detail" in record)).toEqual([]);
+  });
+
+  test("a summary of another organization's id is an empty page", async () => {
+    const payload = payloadOf(
+      await call("list_templates", { ids: [otherOrganizationTemplate] }),
+    );
+
+    expect(recordsOf(payload, "templates")).toEqual([]);
+  });
+
+  test("a full read of one id is a page whose one record is whole", async () => {
+    const [first] = ownTemplates;
+
+    const payload = payloadOf(
+      await call(
+        "list_templates",
+        { ids: [first], detail: "full" },
+        { describeStoredTemplate: async () => described },
+      ),
+    );
+
+    const records = recordsOf(payload, "templates");
+    expect(idsOf(records)).toEqual([first]);
+    expect(isRecord(records.at(0)?.["detail"])).toBe(true);
+  });
+
+  test("the earlier id input reads the template under the earlier keys too", async () => {
+    const [first] = ownTemplates;
+
+    const payload = payloadOf(
+      await call(
+        "list_templates",
+        { template_id: first },
+        { describeStoredTemplate: async () => described },
+      ),
+    );
+
+    expect(idsOf(recordsOf(payload, "templates"))).toEqual([first]);
+    expect(payload["name"]).toBe("Engagement letter");
+    expect(payload["fields"]).toEqual([]);
+  });
+
+  test("a full read of another organization's template is refused", async () => {
+    // The stored template is looked up as the server does, so the refusal
+    // is the tenant predicate's own.
+    const result = await call("list_templates", {
+      ids: [otherOrganizationTemplate],
+      detail: "full",
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).not.toContain("Another firm's letter");
+  });
+
+  test("a described template is not attached to a row the caller cannot list", async () => {
+    // Even were the description to resolve, the page is the caller's own.
+    const result = await call(
+      "list_templates",
+      { ids: [otherOrganizationTemplate], detail: "full" },
+      { describeStoredTemplate: async () => described },
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).not.toContain("Engagement letter");
   });
 });

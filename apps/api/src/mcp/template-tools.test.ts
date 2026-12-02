@@ -1110,17 +1110,16 @@ describe("MCP template tools", () => {
     "configure",
   ];
 
-  test("list_templates summarizes several ids without describing any", async () => {
+  // Which rows a page holds for the ids named, and for whom, is checked
+  // against real rows in list-selection.db.test.ts; the rows here are given.
+  test("list_templates describes no template for a summary", async () => {
     const result = await handleMcpToolCall({
-      args: { ids: [TEMPLATE_ID, MISSING_TEMPLATE_ID] },
+      args: { ids: [TEMPLATE_ID] },
       context: listedTemplateContext(),
       toolName: "list_templates",
     });
 
     const payload = recordPayload(result);
-    expect(payload["templates"]).toEqual([
-      expect.objectContaining({ id: TEMPLATE_ID, name: "Listed template" }),
-    ]);
     expect(payload["templates"]).toEqual([
       expect.not.objectContaining({ detail: expect.anything() }),
     ]);

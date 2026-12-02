@@ -1646,7 +1646,9 @@ const handleListInvoicesTool: TypedMcpToolHandler<
                 invoices.id,
                 selection.ids.map((id) => brandPersistedInvoiceId(id)),
               ),
-          input.document_type === undefined
+          // A full read names its invoice, so what narrows a listing does
+          // not apply to it.
+          input.document_type === undefined || selection.full !== undefined
             ? undefined
             : eq(invoices.documentType, input.document_type),
           cursor === null
