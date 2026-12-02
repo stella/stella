@@ -13,6 +13,14 @@
     "runRemainingPage": "Uruchom pozostałe (ta strona)",
     "runSelectedRows": "Uruchom dla {count, plural, one {# wybranego wiersza} few {# wybranych wierszy} many {# wybranych wierszy} other {# wybranego wiersza}}",
     "selectedRun": "Uruchom kolumny AI dla {count, plural, one {# wiersza} few {# wierszy} many {# wierszy} other {# wiersza}}",
+    "translateAnswers": "Przetłumacz odpowiedzi",
+    "translateDone": "{count, plural, =0 {Żadne odpowiedzi nie wymagały tłumaczenia.} one {Przetłumaczono # odpowiedź.} few {Przetłumaczono # odpowiedzi.} many {Przetłumaczono # odpowiedzi.} other {Przetłumaczono # odpowiedzi.}}",
+    "translateFailed": "{failed, plural, one {Nie udało się przetłumaczyć # odpowiedzi} few {Nie udało się przetłumaczyć # odpowiedzi} many {Nie udało się przetłumaczyć # odpowiedzi} other {Nie udało się przetłumaczyć # odpowiedzi}} (przetłumaczono: {translated, number}). Spróbuj ponownie.",
+    "translateNoColumns": "Pokaż kolumnę AI, aby przetłumaczyć jej odpowiedzi.",
+    "translatePickLanguage": "Najpierw wybierz język.",
+    "translateSelectedRows": "{count, plural, one {Przetłumacz # wiersz} few {Przetłumacz # wiersze} many {Przetłumacz # wierszy} other {Przetłumacz # wiersza}}",
+    "translateTable": "Przetłumacz tabelę",
+    "translateTableScope": "Obejmuje wszystkie dokumenty w sprawie, także wiersze ukryte przez filtry. Zaznacz wiersze, aby przetłumaczyć tylko je.",
     "waitToRun": "Poczekaj na zakończenie bieżącego uruchomienia."
   },
   "avt": {

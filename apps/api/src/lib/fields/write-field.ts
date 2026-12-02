@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import type { AiCellSettlement } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import type { PermissionInput } from "@stll/permissions";
@@ -155,6 +156,7 @@ type MarkManualEditArgs = {
 };
 
 type ReplacedFieldRow = {
+  id: SafeId<"field">;
   content: FieldContent;
   aiSettlement: AiCellSettlement | null;
   justification: MachineCellValue["justification"];
@@ -247,6 +249,7 @@ const readReplacedField = async ({
 }): Promise<ReplacedFieldRow | undefined> => {
   const rows = await tx
     .select({
+      id: fields.id,
       content: fields.content,
       aiSettlement: fields.aiSettlement,
       justificationContent: justifications.content,
@@ -273,6 +276,7 @@ const readReplacedField = async ({
     return undefined;
   }
   return {
+    id: row.id,
     content: row.content,
     aiSettlement: row.aiSettlement,
     justification:
@@ -335,6 +339,12 @@ export type WriteFieldValueProps = {
    * cannot clear a text cell.
    */
   expectedType?: FieldWriteContent["type"] | undefined;
+  /**
+   * The field row the caller read the value from. When the cell holds another
+   * row by the time it is locked, someone wrote it meanwhile, and the write is
+   * refused rather than replacing what the caller never saw.
+   */
+  expectedFieldId?: SafeId<"field"> | undefined;
   flushSearchRepairs?: boolean;
 };
 
@@ -356,6 +366,7 @@ export const writeFieldValue = async function* ({
   propertyId,
   content,
   expectedType,
+  expectedFieldId,
   flushSearchRepairs = true,
 }: WriteFieldValueProps) {
   const requestedType = content?.type ?? expectedType;
@@ -448,6 +459,12 @@ export const writeFieldValue = async function* ({
         entityVersionId,
         propertyId: property.id,
       });
+      if (
+        expectedFieldId !== undefined &&
+        existingField?.id !== expectedFieldId
+      ) {
+        return { status: "cell-changed" as const };
+      }
       const override = await markCellManuallyEdited({
         tx,
         workspaceId,
@@ -532,6 +549,15 @@ export const writeFieldValue = async function* ({
       new HandlerError({
         status: 404,
         message: "Entity has no current version",
+      }),
+    );
+  }
+  if (writeResult.status === "cell-changed") {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: API_VERSION_CONFLICT_ERROR_CODE,
+        message: "The cell changed after it was read",
       }),
     );
   }
