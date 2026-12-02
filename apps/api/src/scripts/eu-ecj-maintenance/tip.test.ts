@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,6 +10,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { EcjCelexVariant } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { createSafeId } from "@/api/lib/branded-types";
+import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import {
   openRawSourceWriteWindow,
   RAW_SOURCE_FAMILY,
@@ -20,6 +21,7 @@ import {
   maintenanceExitCode,
   parseTipOptions,
   refreshTipCredentials,
+  reportMaintenance,
   runEuEcjMaintenance,
   runTipDecisionStep,
   summarizeMaintenance,
@@ -36,6 +38,7 @@ import {
   appendJournal,
   createJournal,
   journalOwner,
+  MaintenanceJournalError,
   readJournalRecords,
 } from "@/api/scripts/eu-ecj-maintenance/journal-file";
 import {
@@ -605,6 +608,72 @@ test("reports the unsettled intent before the publisher stop when both fail", as
     previousStop: stop,
   });
   expect(maintenanceExitCode(summary.type)).toBe(1);
+});
+
+test("reports the pipeline failure alongside the primary settlement failure even when the journal cannot append", async () => {
+  const appendFailure = new Error("Journal sync failed");
+  const outcome = await Result.tryPromise({
+    try: async () =>
+      await withTipAttemptJournal({
+        journal: async (record) => {
+          if (
+            typeof record === "object" &&
+            record !== null &&
+            "type" in record &&
+            record.type === "settled"
+          ) {
+            throw appendFailure;
+          }
+        },
+        readWritten: () => Promise.resolve(false),
+        ingest: async () =>
+          await runTipDecisionStep(signal, () => {
+            throw new ConcurrentModificationError({ message: "Lease lost" });
+          }),
+        work: async (attempt) => await attempt(english),
+      }),
+    catch: (error) => error,
+  });
+  if (outcome.isOk() || !MaintenanceJournalError.is(outcome.error)) {
+    throw new Error("Expected the primary journal error");
+  }
+  const { attemptId } = outcome.error;
+  expect(typeof attemptId).toBe("string");
+  const pipelineFailure = {
+    type: "failed",
+    step: "process-decision",
+    errorClass: "ConcurrentModificationError",
+    attemptId,
+  };
+  expect(outcome.error.pipelineFailure).toEqual(pipelineFailure);
+  const summary = summarizeMaintenance(outcome, undefined);
+  expect(summary).toMatchObject({
+    type: "failed",
+    step: "journal-settlement",
+    reason: "journal-settlement-failed",
+    attemptId,
+    pipelineFailure,
+  });
+  const report = { ...summary, requests: 2 };
+  const stderr = spyOn(console, "error").mockImplementation(() => {});
+  const stdout = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    expect(
+      await reportMaintenance(
+        report,
+        outcome,
+        async () => {
+          throw appendFailure;
+        },
+        true,
+      ),
+    ).toBe(1);
+    expect(stderr).toHaveBeenCalledTimes(1);
+    expect(stderr).toHaveBeenCalledWith(JSON.stringify(report));
+  } finally {
+    stderr.mockRestore();
+    stdout.mockRestore();
+  }
 });
 
 test("passes cancellation to both refreshes and stops between them", async () => {

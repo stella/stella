@@ -192,6 +192,16 @@ export const withTipAttemptJournal = async <T>({
       const failure = new MaintenanceJournalError({
         reason: "settlement-write-failed",
         attemptId,
+        ...(pipeline.type === "pipeline-failed"
+          ? {
+              pipelineFailure: {
+                type: "failed",
+                step: "process-decision",
+                errorClass: pipeline.reason,
+                attemptId,
+              },
+            }
+          : {}),
         message: "Could not append the current attempt settlement",
         cause: settled.error,
       });

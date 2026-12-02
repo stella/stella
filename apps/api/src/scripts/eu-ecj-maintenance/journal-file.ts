@@ -8,6 +8,13 @@ import * as v from "valibot";
 import { declareFingerprintFields } from "@stll/errors";
 import { sha256Hex } from "@stll/sha256/bun";
 
+type MaintenancePipelineFailure = {
+  type: "failed";
+  step: "process-decision";
+  errorClass: string;
+  attemptId: string;
+};
+
 export class MaintenanceJournalError extends TaggedError(
   "MaintenanceJournalError",
 )<{
@@ -19,6 +26,7 @@ export class MaintenanceJournalError extends TaggedError(
     | "not-a-journal"
     | "settlement-write-failed";
   attemptId?: string;
+  pipelineFailure?: MaintenancePipelineFailure;
   cause?: unknown;
 }> {
   static {

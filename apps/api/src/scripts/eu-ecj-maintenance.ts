@@ -552,8 +552,12 @@ export const summarizeMaintenance = <T extends { type: string }>(
     return {
       type: "failed",
       step: "journal-settlement",
+      reason: "journal-settlement-failed",
       attemptId: failure.attemptId,
       previousStop: stop,
+      ...(failure.pipelineFailure === undefined
+        ? {}
+        : { pipelineFailure: failure.pipelineFailure }),
     } as const;
   }
   if (result.isOk() && result.value.type === "failed") {
@@ -566,6 +570,35 @@ export const maintenanceExitCode = (type: string): number =>
   type === "planned" || type === "complete" || type === "variant-budget"
     ? 0
     : 1;
+
+export const reportMaintenance = async (
+  report: { type: string; reason?: string; requests: number },
+  result: Result<unknown, unknown>,
+  journal: Journal,
+  apply: boolean,
+) => {
+  const line = JSON.stringify(report);
+  const settlementFailed = report.reason === "journal-settlement-failed";
+  if (settlementFailed) {
+    console.error(line);
+  }
+  try {
+    await journal(report);
+    if (apply) {
+      await journal({ type: "journal-stop" });
+    }
+  } catch (error) {
+    if (!settlementFailed) {
+      throw error;
+    }
+  } finally {
+    console.log(line);
+  }
+  if (!settlementFailed && result.isErr() && report.type === "failed") {
+    throw result.error;
+  }
+  return maintenanceExitCode(report.type);
+};
 
 const runJournalRecovery = async (
   options: RecoveryOptions,
@@ -679,19 +712,12 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
         budget.stopped(),
         settlementFailure,
       );
-      const report = { ...summary, requests: budget.requests() };
-      try {
-        await journal(report);
-        if (command.mode === "apply") {
-          await journal({ type: "journal-stop" });
-        }
-      } finally {
-        console.log(JSON.stringify(report));
-      }
-      if (result.isErr() && summary.type === "failed") {
-        throw result.error;
-      }
-      return maintenanceExitCode(summary.type);
+      return await reportMaintenance(
+        { ...summary, requests: budget.requests() },
+        result,
+        journal,
+        command.mode === "apply",
+      );
     } finally {
       await file.close();
     }
