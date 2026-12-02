@@ -2438,8 +2438,8 @@ const capWriterOutcomes = async (
   }
   return outcomes;
 };
-const assertOversizedCapOutcomes = (outcomes: readonly string[]): void => {
-  expect(outcomes).toEqual(["oversized", "oversized", "oversized"]);
+const assertOversizedCapOutcome = (outcome: string): void => {
+  expect(outcome).toBe("oversized");
 };
 
 test("known candidate and fragment locations retain their own array limits", async () => {
@@ -2453,7 +2453,10 @@ test("known candidate and fragment locations retain their own array limits", asy
     const decoded = await decodeDecisionReferenceBlob(JSON.stringify(raw));
     decoderOutcomes.push(decoded.isErr() ? decoded.error.reason : "accepted");
   }
-  assertOversizedCapOutcomes(writerOutcomes);
+  expect(writerOutcomes).toHaveLength(3);
+  for (const outcome of writerOutcomes) {
+    assertOversizedCapOutcome(outcome);
+  }
   expect(decoderOutcomes).toEqual(["oversized", "oversized", "oversized"]);
 });
 
@@ -2620,11 +2623,22 @@ test("root version and scope dispatch precede owned fragment caps while global l
   }
 });
 
-// Each variant removes every enforcement site for that field, leaving the
-// independent global bounds and the other fields' caps in place.
+// Fragment caps are shared by mention and binding spans. Each fragment variant
+// removes both enforcement sites, retaining the independent candidate/global caps.
+const FRAGMENT_CAP_REMOVALS = [
+  [
+    "return REFERENCE_BLOB_LIMITS.fragments;",
+    "return REFERENCE_BLOB_LIMITS.nodes;",
+  ],
+  [
+    "(frame.pathFragments ?? 0) > REFERENCE_BLOB_LIMITS.fragments",
+    "(frame.pathFragments ?? 0) > REFERENCE_BLOB_LIMITS.nodes",
+  ],
+] as const;
 const CAP_MUTANTS = [
   {
     name: "candidates",
+    limit: "candidates",
     index: 0,
     replacements: [
       [
@@ -2639,23 +2653,15 @@ const CAP_MUTANTS = [
   },
   {
     name: "mention",
+    limit: "fragments",
     index: 1,
-    replacements: [
-      [
-        'return key === "mention" || key === "tokens" ? "fragments" : "opaque";',
-        'return key === "tokens" ? "fragments" : "opaque";',
-      ],
-    ],
+    replacements: FRAGMENT_CAP_REMOVALS,
   },
   {
     name: "binding",
+    limit: "fragments",
     index: 2,
-    replacements: [
-      [
-        'case "binding":\n      return "target-binding";',
-        'case "binding":\n      return "opaque";',
-      ],
-    ],
+    replacements: FRAGMENT_CAP_REMOVALS,
   },
 ] as const;
 
@@ -2721,9 +2727,7 @@ test.each(CAP_MUTANTS)(
       expect(source.split(needle)).toHaveLength(2);
       source = source.replace(needle, () => replacement);
     }
-    if (mutant.name === "candidates") {
-      expect(source).not.toContain("REFERENCE_BLOB_LIMITS.candidates");
-    }
+    expect(source).not.toContain(`REFERENCE_BLOB_LIMITS.${mutant.limit}`);
     const scratch = await mkdtemp(
       pathApi.join(tmpdir(), "stella-reference-cap-"),
     );
@@ -2732,8 +2736,10 @@ test.each(CAP_MUTANTS)(
       const { control, inputs } = await capRefusalFixtures();
       expect(await capWriterReason(encode, control)).toBe("accepted");
       const outcomes = await capWriterOutcomes(encode, inputs);
+      expect(outcomes).toHaveLength(3);
       for (const [index, outcome] of outcomes.entries()) {
-        if (index === mutant.index) {
+        const removed = mutant.limit === "fragments" ? index > 0 : index === 0;
+        if (removed) {
           expect(outcome).not.toBe("oversized");
         } else {
           expect(outcome).toBe("oversized");
@@ -2741,7 +2747,7 @@ test.each(CAP_MUTANTS)(
       }
       // This is the same assertion the normal cap test runs, not a second oracle.
       expect(() => {
-        assertOversizedCapOutcomes(outcomes);
+        assertOversizedCapOutcome(outcomes[mutant.index]);
       }).toThrow(/oversized/u);
     } finally {
       await rm(scratch, { recursive: true, force: true });
