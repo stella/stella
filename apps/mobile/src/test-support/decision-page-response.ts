@@ -1,9 +1,9 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { readDecision } from "../src/state/case-law";
-import { plainTextBlocks, readerBlocks } from "../src/state/decision-document";
-import { decisionPage } from "../src/state/decision-page";
+import { readDecision } from "../state/case-law";
+import { plainTextBlocks, readerBlocks } from "../state/decision-document";
+import { decisionPage } from "../state/decision-page";
 
 // Runs in the mobile workspace so its actual HTTP boundary and reader are
 // exercised against the synthetic API response supplied on standard input.

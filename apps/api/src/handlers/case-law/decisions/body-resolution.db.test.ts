@@ -145,7 +145,7 @@ const mobilePageOf = async (
   response: ReturnType<typeof projectDecisionReader>,
 ) => {
   const child = Bun.spawn(
-    [process.execPath, "scripts/decision-page-response.fixture.ts"],
+    [process.execPath, "src/test-support/decision-page-response.ts"],
     {
       cwd: path.resolve(import.meta.dir, "../../../../../mobile"),
       stdin: new Blob([JSON.stringify(response)]),
