@@ -25,7 +25,6 @@ import { CONTACT_TYPES, type ContactType } from "@stll/api-contract";
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -41,13 +40,11 @@ import { Form } from "@stll/ui/form";
 import {
   BuildingIcon,
   DownloadIcon,
-  EllipsisVerticalIcon,
   PlusIcon,
   UploadIcon,
   UserIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { SearchField } from "@stll/ui/search-field";
 import { TableCell, TableRow } from "@stll/ui/table";
 import { stellaToast } from "@stll/ui/toast";
@@ -56,13 +53,12 @@ import { cn } from "@stll/ui/utils";
 
 import { ContactReadError } from "@/components/contact-read-error";
 import { EmptyScreen } from "@/components/empty-screen";
-import Tooltip from "@/components/tooltip";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { useCreateContact, useDeleteContact } from "@/lib/contacts/mutations";
+import { useCreateContact } from "@/lib/contacts/mutations";
 import { contactsKeys, contactsOptions } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -76,6 +72,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { downloadFile } from "@/lib/utils";
 import { BulkDeleteContacts } from "@/routes/_protected.contacts/-components/bulk-delete";
 import { ContactNameLink } from "@/routes/_protected.contacts/-components/contact-name-link";
+import { ContactRowActions } from "@/routes/_protected.contacts/-components/contact-row-actions";
 import { PersonDetailsFields } from "@/routes/_protected.contacts/-components/person-details-fields";
 import {
   birthDateDraft,
@@ -614,88 +611,6 @@ const ContactTableRow = ({
         );
       })}
     </TableRow>
-  );
-};
-
-const ContactRowActions = ({ contact }: { contact: ContactItem }) => {
-  const t = useTranslations();
-  const canDeleteContact = usePermissions({ contact: ["delete"] });
-  const deleteContact = useDeleteContact();
-  const queryClient = useQueryClient();
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const deleteBlockedDescription = t("contacts.deleteContactBlockedByMatters");
-
-  const handleDelete = async () => {
-    await deleteContact.mutateAsync(
-      { contactId: contact.id },
-      {
-        onSuccess: () => {
-          detached(
-            queryClient.invalidateQueries({
-              queryKey: contactsKeys.all,
-            }),
-            "contacts.invalidate",
-          );
-          stellaToast.add({
-            title: t("success.contactDeleted"),
-            type: "success",
-          });
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
-      },
-    );
-  };
-
-  const handleDeleteOpen = () => {
-    if (contact.clientMatterCount > 0) {
-      notifyUserProblem(deleteBlockedDescription);
-      return;
-    }
-
-    setDeleteOpen(true);
-  };
-
-  return (
-    <div className="flex justify-end">
-      <Menu>
-        <Tooltip
-          content={t("common.actions")}
-          render={
-            <MenuTrigger
-              className="opacity-0! transition-opacity group-hover:opacity-100! pointer-coarse:opacity-100!"
-              render={<Button size="icon-xs" variant="ghost" />}
-            />
-          }
-        >
-          <EllipsisVerticalIcon />
-        </Tooltip>
-        <MenuPopup>
-          {canDeleteContact && (
-            <MenuItem
-              disabled={deleteContact.isPending}
-              onClick={handleDeleteOpen}
-              variant="destructive"
-            >
-              {t("contacts.deleteContact")}
-            </MenuItem>
-          )}
-        </MenuPopup>
-      </Menu>
-      <DestructiveConfirmDialog
-        cancelLabel={t("common.cancel")}
-        confirmLabel={t("common.delete")}
-        confirmation={contact.displayName}
-        description={t("contacts.deleteContactConfirmDescription")}
-        inputLabel={t("common.typeNameToConfirm")}
-        loading={deleteContact.isPending}
-        onConfirm={handleDelete}
-        onOpenChange={setDeleteOpen}
-        open={deleteOpen}
-        title={t("contacts.deleteContact")}
-      />
-    </div>
   );
 };
 
