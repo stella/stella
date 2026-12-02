@@ -7539,6 +7539,7 @@
   "workspaces.unarchiveMatter": "Unarchive",
   "workspaces.uploadDocuments": "Upload documents",
   "workspaces.views.addAdvancedFilter": "Add advanced filter",
+  "workspaces.views.addView": "Add view",
   "workspaces.views.advancedFilterCount": "{count, plural, =0 {Any} one {# rule} other {# rules}}",
   "workspaces.views.aiGenerated": "AI-generated",
   "workspaces.views.calendar.addDates": "+ Dates",

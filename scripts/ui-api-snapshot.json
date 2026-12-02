@@ -2047,12 +2047,16 @@
       "ViewChromeBar",
       "ViewFilterButton",
       "ViewFilterChip",
-      "ViewToolbarChrome"
+      "ViewToolbarChipButton",
+      "ViewToolbarChrome",
+      "ViewToolbarSelectTrigger"
     ],
     "./view-toolbar-shell": [
       "ViewChromeBar",
       "ViewFilterButtonFace",
       "ViewFilterChipFace",
+      "ViewToolbarChip",
+      "ViewToolbarChipFace",
       "ViewToolbarChrome"
     ],
     "./week": ["getFirstWeekday", "getLocaleWeekInfo", "getWeekendDays"],

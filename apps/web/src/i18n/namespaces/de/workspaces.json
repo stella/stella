@@ -1323,6 +1323,7 @@
     "uploadDocuments": "Dokumente hochladen",
     "views": {
       "addAdvancedFilter": "Erweiterten Filter hinzufügen",
+      "addView": "Ansicht hinzufügen",
       "advancedFilterCount": "{count, plural, =0 {Beliebig} one {# Regel} other {# Regeln}}",
       "aiGenerated": "KI-generiert",
       "calendar": {

@@ -1323,6 +1323,7 @@
     "uploadDocuments": "Nahrát dokumenty",
     "views": {
       "addAdvancedFilter": "Přidat rozšířený filtr",
+      "addView": "Přidat zobrazení",
       "advancedFilterCount": "{count, plural, =0 {libovolné} one {# pravidlo} few {# pravidla} other {# pravidel} many {# pravidla}}",
       "aiGenerated": "Generováno AI",
       "calendar": {

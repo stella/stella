@@ -1323,6 +1323,7 @@
     "uploadDocuments": "Įkelti dokumentus",
     "views": {
       "addAdvancedFilter": "Pridėti išplėstinį filtrą",
+      "addView": "Pridėti rodinį",
       "advancedFilterCount": "{count, plural, =0 {bet kuris} one {# taisyklė} few {# taisyklės} other {# taisyklių} many {# taisyklių}}",
       "aiGenerated": "Sugeneruota DI",
       "calendar": {

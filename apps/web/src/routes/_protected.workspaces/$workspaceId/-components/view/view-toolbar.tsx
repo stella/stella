@@ -32,15 +32,12 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 import { SegmentedIconToggle } from "@stll/ui/segmented-icon-toggle";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@stll/ui/select";
+import { Select, SelectItem, SelectPopup, SelectValue } from "@stll/ui/select";
 import { stellaToast } from "@stll/ui/toast";
-import { ViewToolbarChrome } from "@stll/ui/view-toolbar";
+import {
+  ViewToolbarChrome,
+  ViewToolbarSelectTrigger,
+} from "@stll/ui/view-toolbar";
 import { PropertyIcon } from "@stll/workspace-ui/property-icon";
 
 import { CsvIcon, DocxIcon, XlsxIcon } from "@/components/document-icon";
@@ -1177,11 +1174,11 @@ const CalendarDatePropertyControl = ({
         }}
         value={datePropertyId}
       >
-        <SelectTrigger className="h-6 min-h-0 min-w-24" size="sm">
+        <ViewToolbarSelectTrigger className="min-w-24">
           <SelectValue placeholder={datePropertyLabel}>
             {datePropertyLabel}
           </SelectValue>
-        </SelectTrigger>
+        </ViewToolbarSelectTrigger>
         <SelectPopup>
           {TASK_DATE_OPTIONS.map((opt) => (
             <SelectItem key={opt.id} value={opt.id}>
@@ -1385,11 +1382,11 @@ const TimelineDatePropertyControl = ({
         }}
         value={startDatePropertyId}
       >
-        <SelectTrigger className="h-6 min-h-0 min-w-24" size="sm">
+        <ViewToolbarSelectTrigger className="min-w-24">
           <SelectValue placeholder={startDatePropertyLabel}>
             {startDatePropertyLabel}
           </SelectValue>
-        </SelectTrigger>
+        </ViewToolbarSelectTrigger>
         <SelectPopup>{dateOptions}</SelectPopup>
       </Select>
       <span className={TIMELINE_DATE_LABEL_CLASS}>
@@ -1403,11 +1400,11 @@ const TimelineDatePropertyControl = ({
         }}
         value={endDatePropertyId}
       >
-        <SelectTrigger className="h-6 min-h-0 min-w-24" size="sm">
+        <ViewToolbarSelectTrigger className="min-w-24">
           <SelectValue placeholder={endDatePropertyLabel}>
             {endDatePropertyLabel}
           </SelectValue>
-        </SelectTrigger>
+        </ViewToolbarSelectTrigger>
         <SelectPopup>{dateOptions}</SelectPopup>
       </Select>
     </span>
