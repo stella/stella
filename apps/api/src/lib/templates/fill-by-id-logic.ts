@@ -14,7 +14,10 @@ import type { ClauseBody } from "@/api/lib/clauses/types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
-import { DOCX_EXT_RE, sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  DOCX_EXT_RE,
+  sanitizeFilenamePreservingExtension,
+} from "@/api/lib/sanitize-filename";
 import type { RenderedTemplateFill } from "@/api/lib/templates/fill-delivery";
 import {
   recordTemplateFill,
@@ -190,7 +193,7 @@ export const fillByIdLogic = async function* ({
       body: new Uint8Array(pdfResult.value.buffer),
       contentType: PDF_MIME_TYPE,
       diagnostics,
-      fileName: sanitizeFilename(`filled-${pdfName}`),
+      fileName: sanitizeFilenamePreservingExtension(`filled-${pdfName}`),
     } satisfies RenderedTemplateFill);
   }
 
@@ -198,6 +201,6 @@ export const fillByIdLogic = async function* ({
     body: new Uint8Array(result.file.bytes),
     contentType: DOCX_MIME_TYPE,
     diagnostics,
-    fileName: sanitizeFilename(`filled-${baseName}`),
+    fileName: sanitizeFilenamePreservingExtension(`filled-${baseName}`),
   } satisfies RenderedTemplateFill);
 };

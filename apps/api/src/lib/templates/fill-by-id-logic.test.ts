@@ -358,12 +358,13 @@ describe("fillByIdLogic records the completion decision", () => {
   const fillById = async (
     paragraphs: string[],
     values: Record<string, unknown>,
+    fileName = "nda.docx",
   ) => {
     const docx = await makeDocx(WRAP(paragraphs.map(P).join("")));
     const fakeS3 = startFakeS3();
     try {
       fakeS3.put("stella", s3Key, new Uint8Array(docx.bytes));
-      const db = recordingDb("nda.docx");
+      const db = recordingDb(fileName);
       const result = await Result.gen(() =>
         fillByIdLogic({
           safeDb: db.safeDb,
@@ -404,6 +405,12 @@ describe("fillByIdLogic records the completion decision", () => {
     const { db } = await fillById(["Governed by {{law}}."], { law: "Czech" });
     expect(db.rows.at(0)).toMatchObject({ status: "success" });
     expect(db.audits.at(0)).toMatchObject({ status: "success" });
+  });
+
+  test("the filled filename preserves the extension at the filename limit", async () => {
+    const sourceName = `${"a".repeat(250)}.docx`;
+    const { response } = await fillById(["Terms"], {}, sourceName);
+    expect(response.fileName).toBe(`filled-${"a".repeat(243)}.docx`);
   });
 
   test("the download is audited with the same counts as every other fill surface", async () => {

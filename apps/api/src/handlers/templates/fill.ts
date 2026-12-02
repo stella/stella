@@ -20,7 +20,10 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observedResponse } from "@/api/lib/observability/server-error-answer";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
-import { DOCX_EXT_RE, sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  DOCX_EXT_RE,
+  sanitizeFilenamePreservingExtension,
+} from "@/api/lib/sanitize-filename";
 import {
   deliverTemplateFill,
   type RenderedTemplateFill,
@@ -151,7 +154,7 @@ export const fillHandler = async ({
   if (Result.isError(scanned)) {
     return templateUploadRejectionResponse(scanned.error);
   }
-  const sourceName = sanitizeFilename(file.name);
+  const sourceName = sanitizeFilenamePreservingExtension(file.name);
 
   const result = await fillTemplateDocx({
     source: { name: sourceName, fileName: sourceName, file: scanned.value },
@@ -262,7 +265,7 @@ export const fillHandler = async ({
       body: new Uint8Array(pdfResult.value.buffer),
       contentType: PDF_MIME_TYPE,
       diagnostics,
-      fileName: sanitizeFilename(`filled-${pdfName}`),
+      fileName: sanitizeFilenamePreservingExtension(`filled-${pdfName}`),
     };
   }
 
@@ -270,7 +273,7 @@ export const fillHandler = async ({
     body: new Uint8Array(result.file.bytes),
     contentType: DOCX_MIME_TYPE,
     diagnostics,
-    fileName: sanitizeFilename(`filled-${sourceName}`),
+    fileName: sanitizeFilenamePreservingExtension(`filled-${sourceName}`),
   };
 };
 
