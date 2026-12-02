@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
 import { encodeRegistryComponent } from "../shared/encode-registry-component.js";
@@ -414,24 +415,20 @@ const lookupRzp = async ({
   if ((await budget.reserveRequest()) !== RZP_REQUEST_RESERVATION.RESERVED) {
     return { status: "unavailable" };
   }
-  try {
-    const response = await aresGet({
-      url: `${RZP_URL}/${encodeRegistryComponent(ico)}`,
-      isExpectedShape: isRzpResponse,
-      timeoutMs: RZP_REQUEST_TIMEOUT_MS,
-      signal,
-      observer,
-    });
-    if (response && response.icoId !== ico) {
-      budget.onError?.(null);
-      return { status: "unavailable" };
-    }
-    return parseRzpResponse(
-      response,
-      Temporal.Now.plainDateISO("Europe/Prague").toString(),
-    );
-  } catch (error) {
+  const response = await Result.tryPromise({
+    try: async () =>
+      await aresGet({
+        url: `${RZP_URL}/${encodeRegistryComponent(ico)}`,
+        isExpectedShape: isRzpResponse,
+        timeoutMs: RZP_REQUEST_TIMEOUT_MS,
+        signal,
+        observer,
+      }),
+    catch: (error) => error,
+  });
+  if (response.isErr()) {
     signal.throwIfAborted();
+    const error = response.error;
     if (error instanceof AresAPIError || error instanceof AresRequestError) {
       // Upstream errors can echo response content. Report only the status.
       budget.onError?.(error instanceof AresAPIError ? error.httpStatus : null);
@@ -439,6 +436,14 @@ const lookupRzp = async ({
     }
     throw error;
   }
+  if (response.value && response.value.icoId !== ico) {
+    budget.onError?.(null);
+    return { status: "unavailable" };
+  }
+  return parseRzpResponse(
+    response.value,
+    Temporal.Now.plainDateISO("Europe/Prague").toString(),
+  );
 };
 
 /**

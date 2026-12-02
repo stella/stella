@@ -1,8 +1,8 @@
 import { Result } from "better-result";
 
 import type { RecordValue } from "@stll/api-contract/record-schema";
-import { activeAresLicenceSubjects } from "@stll/business-registries/ares";
 
+import { activeAresLicenceSubjects } from "@/api/lib/business-registries/ares-licences";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import type {
   DataSourceCallContext,

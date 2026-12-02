@@ -31,7 +31,12 @@ test("renders ARES licence rows and preserves the structured payload", () => {
     renderResult({
       plan: { kind: "single", payload },
       format,
-      writers: { stdout: (text) => out.push(text), stderr: () => undefined },
+      writers: {
+        stdout: (text) => {
+          out.push(text);
+        },
+        stderr: () => undefined,
+      },
       allActive: false,
       width: 100,
     });

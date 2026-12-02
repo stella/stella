@@ -489,7 +489,9 @@ describe("lookupByIco optional RŽP enrichment", () => {
         includeVr: false,
         rzp: {
           reserveRequest: async () => RZP_REQUEST_RESERVATION.RESERVED,
-          onError: (statusCode) => errors.push(statusCode),
+          onError: (statusCode) => {
+            errors.push(statusCode);
+          },
         },
       });
 

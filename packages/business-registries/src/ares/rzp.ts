@@ -234,13 +234,3 @@ export const parseRzpResponse = (
       record.zivnosti?.map((licence) => parseLicence(licence, date)) ?? [],
   };
 };
-
-export const activeAresLicenceSubjects = (
-  licences: readonly AresTradeLicence[],
-): string[] => [
-  ...new Set(
-    licences.flatMap(({ status, subject }) =>
-      status === RZP_LICENCE_STATUS.ACTIVE && subject ? [subject] : [],
-    ),
-  ),
-];

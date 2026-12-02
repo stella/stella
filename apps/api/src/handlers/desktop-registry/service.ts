@@ -11,7 +11,6 @@ import type {
   DesktopRegistrySearchResponse,
   DesktopRegistrySearchResult,
 } from "@stll/api-contract/desktop-registry";
-import { activeAresLicenceSubjects } from "@stll/business-registries/ares";
 import { BUSINESS_REGISTRY_FORMAT_CAPABILITIES } from "@stll/business-registries/default-formats";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { classifyFailure } from "@stll/errors";
@@ -20,6 +19,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { templateLookupFormats } from "@/api/db/schema";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
+import { activeAresLicenceSubjects } from "@/api/lib/business-registries/ares-licences";
 import {
   getOrganizationRegistryDispatch,
   getOrganizationRegistryHandler,

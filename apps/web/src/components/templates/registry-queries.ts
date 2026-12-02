@@ -22,7 +22,7 @@ export const businessRegistryQueryOptions = ({
   const request = {
     registry,
     q: query,
-    ...(registry === "ares" && { detail: "full" }),
+    detail: registry === "ares" ? "full" : undefined,
     ...(purpose === undefined ? {} : { purpose }),
   } as const;
   return queryOptions({

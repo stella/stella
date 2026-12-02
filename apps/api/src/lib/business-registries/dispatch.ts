@@ -160,6 +160,8 @@ import { reserveOrsrRequest } from "@/api/lib/business-registries/orsr-lookup-bu
 import { reserveKrsEnrichmentRequest } from "@/api/lib/business-registries/pl-request-budget";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { searchWeb } from "@/api/lib/web-search/search";
 import type { WebSearchRequestObserver } from "@/api/lib/web-search/search";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
@@ -557,6 +559,11 @@ const mapAresError = (error: unknown): HandlerError | null => {
   return null;
 };
 
+const ARES_RZP_FAILURE = failureSink({
+  event: "businessregistries.ares.rzp_lookup_failed",
+  expected: [],
+});
+
 const ARES_HANDLER: RegistryHandler<"ares"> = {
   slug: "ares",
   displayName: "ARES",
@@ -572,16 +579,12 @@ const ARES_HANDLER: RegistryHandler<"ares"> = {
             rzp: {
               reserveRequest: reserveAresRzpRequest,
               onError: (httpStatus) =>
-                captureError(
+                observeFailure(
                   new AresAPIError({
                     message: "ARES trade-register enrichment unavailable",
                     httpStatus: httpStatus ?? 0,
                   }),
-                  handlerErrorContext("businessregistries.company", {
-                    operation: "rzp-enrichment",
-                    registry: "ares",
-                    source: "business-registry",
-                  }),
+                  { sink: ARES_RZP_FAILURE },
                 ),
             },
           }

@@ -1,5 +1,4 @@
 import {
-  activeAresLicenceSubjects,
   type AresCompany,
   validateIco as validateAresIco,
 } from "@stll/business-registries/ares";
@@ -107,6 +106,7 @@ import { assertNever, resolvePath } from "@stll/template-conditions";
 import { parseIsoDateLocal } from "@stll/time";
 
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { activeAresLicenceSubjects } from "@/api/lib/business-registries/ares-licences";
 import type {
   BusinessRegistryHit,
   RegistryHandler,

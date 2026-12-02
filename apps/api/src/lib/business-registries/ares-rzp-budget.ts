@@ -1,9 +1,9 @@
 import { Result } from "better-result";
 
-import { RZP_REQUEST_RESERVATION } from "@stll/business-registries/ares";
+import type { LookupOptions } from "@stll/business-registries/ares";
 
-import { captureError } from "@/api/lib/analytics/capture";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { InMemoryRateLimitContext } from "@/api/lib/rate-limit/rate-limit";
 import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
 import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
@@ -13,6 +13,10 @@ const MINUTE_MS = 60_000;
 // 100 to the optional endpoint, leaving capacity for base lookups and search.
 const RZP_REQUESTS_PER_MINUTE = 100;
 const RZP_QUOTA_KEY = "business-registry:ares:rzp";
+const RZP_QUOTA_FAILURE = failureSink({
+  event: "businessregistries.ares.rzp_budget_failed",
+  expected: [],
+});
 let counter: InMemoryRateLimitContext | RedisRateLimitContext | undefined;
 const getCounter = () =>
   (counter ??= isLocalDevOpen()
@@ -23,28 +27,24 @@ type RzpRateLimitCounter = Pick<
   InMemoryRateLimitContext | RedisRateLimitContext,
   "increment"
 >;
+type RzpRequestReservation = Awaited<
+  ReturnType<NonNullable<LookupOptions["rzp"]>["reserveRequest"]>
+>;
 
 export const reserveAresRzpRequest = async (
   rateLimit?: RzpRateLimitCounter,
-) => {
+): Promise<RzpRequestReservation> => {
   if (rateLimit === undefined && isLocalDevOpen() && isLocalTestRun()) {
-    return RZP_REQUEST_RESERVATION.RESERVED;
+    return "reserved";
   }
   const reservation = await Result.tryPromise(async () =>
     (rateLimit ?? getCounter()).increment(RZP_QUOTA_KEY, MINUTE_MS),
   );
   if (reservation.isErr()) {
-    captureError(
-      reservation.error,
-      handlerErrorContext("businessregistries.company", {
-        operation: "rzp-budget",
-        registry: "ares",
-        source: "business-registry",
-      }),
-    );
-    return RZP_REQUEST_RESERVATION.BUDGET_UNAVAILABLE;
+    observeFailure(reservation.error, { sink: RZP_QUOTA_FAILURE });
+    return "budget_unavailable";
   }
   return reservation.value.count <= RZP_REQUESTS_PER_MINUTE
-    ? RZP_REQUEST_RESERVATION.RESERVED
-    : RZP_REQUEST_RESERVATION.LIMIT_REACHED;
+    ? "reserved"
+    : "limit_reached";
 };

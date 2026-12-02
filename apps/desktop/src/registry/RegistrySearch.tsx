@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
@@ -1035,5 +1036,8 @@ const TradeRegisterPreview = ({
           {t("registryTradeRegisterUnavailable")}
         </p>
       );
+    default:
+      preview satisfies never;
+      return panic("Unexpected trade register status");
   }
 };
