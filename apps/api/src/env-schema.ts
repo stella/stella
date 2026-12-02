@@ -26,6 +26,7 @@ import {
   type EmailEventsInput,
   resolveEmailEvents,
 } from "@/api/lib/email/deliverability-config";
+import { extractSenderMailboxAddress } from "@/api/lib/email/from";
 import {
   type InboundMailReceivingInput,
   resolveInboundMailReceiving,
@@ -397,6 +398,18 @@ export const envApiServerSchema = {
   SMTP_USERNAME: v.optional(v.string()),
   SMTP_PASSWORD: v.optional(v.string()),
   TRANSACTIONAL_EMAIL_FROM: v.optional(v.string()),
+  /** Optional dedicated sender address (e.g. a security-mail subdomain) for OTPs and security alerts; falls back to TRANSACTIONAL_EMAIL_FROM. */
+  SECURITY_EMAIL_FROM: v.optional(
+    v.pipe(
+      v.string(),
+      v.check(
+        (value) =>
+          value.trim().length === 0 ||
+          extractSenderMailboxAddress(value) !== null,
+        "SECURITY_EMAIL_FROM must be a valid single email address or Display Name <email@domain>",
+      ),
+    ),
+  ),
   /** Destination address for maintainer feedback email. */
   FEEDBACK_EMAIL_TO: v.optional(v.pipe(v.string(), v.email())),
   /**
