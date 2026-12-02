@@ -1498,11 +1498,11 @@ export const MatterItem = ({
                 click opens the colour picker. */}
             {isCollapsed && (
               <MatterColorContextPicker
-                className="relative size-4"
+                className="relative size-5"
                 matter={ws}
                 trigger="contextmenu"
               >
-                <MatterIcon className="size-4 shrink-0" matter={ws} />
+                <MatterIcon className="size-5 shrink-0" matter={ws} />
               </MatterColorContextPicker>
             )}
             <span className="relative flex min-w-0 flex-col">
