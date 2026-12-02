@@ -72,8 +72,8 @@ const { projectDecisionReader } =
 const { parseDocumentAst } = await import("@stll/legal-ast/document-ast");
 const { visibleDecisionBlocks, readerSelectionMatches } =
   await import("@stll/legal-ast/case-law-reader");
-const { projectionDigest: readerProjectionDigest } =
-  await import("@stll/legal-ast/projection-digest");
+const { resolvedDecisionBodyOf } =
+  await import("@/api/handlers/case-law/decisions/body-payload");
 const { locateCitationSpans } =
   await import("@stll/legal-ast/citation-passage");
 
@@ -843,6 +843,7 @@ const canonical = canonicalOracleJson;
 const snapshot = async (
   read: Awaited<ReturnType<typeof owner.readGatedDecisionWithDocument>>,
   caseLawDb: Awaited<ReturnType<typeof createCell>>["caseLawDb"],
+  baselineAst?: DocumentAst | null,
 ) => {
   if (read === null) {
     return {
@@ -929,8 +930,24 @@ const snapshot = async (
     documentReadFailed: value.documentReadFailed,
     documentUnavailable: value.documentUnavailable,
   };
+  // The seven unrecorded cells compare actual surfaces against the same real
+  // response envelope with only the untouched input host and no new body.
+  const baselineRead =
+    baselineAst === undefined || baselineAst === null
+      ? null
+      : { ...value, documentAst: baselineAst, fulltext: null };
+  const hostBaseline =
+    baselineRead === null
+      ? null
+      : {
+          pieces: reader.decisionReaderTextPieces(baselineRead),
+          web: await webPageOf(projectDecisionReader(baselineRead)),
+          mobile: await mobilePageOf(projectDecisionReader(baselineRead)),
+          mcp: await mcpPageOf(baselineRead),
+        };
   return {
     status: "read" as const,
+    hostBaseline,
     mobile: await mobilePageOf(projectDecisionReader(value)),
     web: await webPageOf(projectDecisionReader(value)),
     mcp: await mcpPageOf(value),
@@ -963,25 +980,9 @@ const snapshot = async (
       ].flatMap((source) => (source?.type === "text" ? source.blocks : [])),
       ...drawn,
     ].map(({ id, anchorId }) => ({ id, anchorId })),
-    canonicalGeneratedPieces: [
-      projection.topMatter.legalSentence,
-      projection.topMatter.abstract,
-    ]
-      .flatMap((source) =>
-        source?.type === "text"
-          ? source.blocks.map(({ anchorId, text }) => ({ anchorId, text }))
-          : [],
-      )
-      .concat(
-        projection.fulltextBlocks.map(({ anchorId, plainText }) => ({
-          anchorId,
-          text: plainText,
-        })),
-      ),
-    escapedDigestMatches:
-      ast?.readerIdentityProjection?.type !== "projected" ||
-      ast.readerIdentityProjection.hostIdentities !== "escaped" ||
-      value.projectionDigest === (await readerProjectionDigest(ast)),
+    supplementDiagnostic:
+      resolvedDecisionBodyOf(value)?.projection.supplementDiagnostic ??
+      projection.supplementDiagnostic,
     fullSelectionMatches:
       pieces.length === 0 ||
       readerSelectionMatches(
@@ -1080,6 +1081,7 @@ const runPath = async (
         documentHydration: owner.STORED_ONLY_DOCUMENT_HYDRATION,
       }),
       data.caseLawDb,
+      cell.generatedCollision === undefined ? undefined : hostAstOf(cell),
     );
   } catch (error) {
     stored = errorSnapshot(error);
@@ -1094,6 +1096,7 @@ const runPath = async (
         ),
       }),
       data.caseLawDb,
+      cell.generatedCollision === undefined ? undefined : hostAstOf(cell),
     );
   } catch (error) {
     hydrated = errorSnapshot(error);
@@ -1240,36 +1243,47 @@ test("current real resolver and hydration gate over the synthetic matrix", async
     if (cell.generatedCollision !== undefined) {
       const host =
         hostAstOf(cell)?.blocks[0] ?? panic("Missing collision host");
-      const expectedId =
-        reader.isReservedDecisionIdentity(host.id) ||
-        host.id === cell.generatedCollision.id
-          ? reader.escapedPublisherIdentity(host.id)
-          : host.id;
-      const expectedAnchor =
-        reader.isReservedDecisionIdentity(host.anchorId) ||
-        host.anchorId === cell.generatedCollision.anchorId
-          ? reader.escapedPublisherIdentity(host.anchorId)
-          : host.anchorId;
       for (const phase of [result.stored, result.hydrated]) {
         expect(
           phase.paragraphs.filter(
             (block) =>
-              block.id === expectedId &&
-              block.anchorId === expectedAnchor &&
+              block.id === host.id &&
+              block.anchorId === host.anchorId &&
               block.text === host.plainText,
           ),
         ).toHaveLength(1);
       }
     }
-    if (cell.generatedCollision?.kind === "field") {
-      expect(
-        result.stored.pieces.filter((piece) => piece.text === "Same sentence."),
-      ).toHaveLength(2);
-      expect(
-        result.hydrated.pieces.filter(
-          (piece) => piece.text === "Same sentence.",
-        ),
-      ).toHaveLength(2);
+    if (cell.generatedCollision !== undefined) {
+      const hostAst =
+        hostAstOf(cell) ?? panic("Missing generated collision host");
+      for (const phase of [result.stored, result.hydrated]) {
+        expect(
+          phase.paragraphs.map(({ id, anchorId, text }) => ({
+            id,
+            anchorId,
+            text,
+          })),
+        ).toEqual(
+          hostAst.blocks.map(({ id, anchorId, plainText }) => ({
+            id,
+            anchorId,
+            text: plainText,
+          })),
+        );
+        expect(phase.bodyNonempty).toBe(false);
+        expect(phase.selected?.fulltext).toBeNull();
+        if (!("hostBaseline" in phase) || phase.hostBaseline === null) {
+          panic("Missing untouched host surface control");
+        }
+        expect(phase.pieces).toEqual(phase.hostBaseline.pieces);
+        expect(phase.web).toEqual(phase.hostBaseline.web);
+        expect(phase.mobile).toEqual(phase.hostBaseline.mobile);
+        expect(phase.mcp).toEqual(phase.hostBaseline.mcp);
+        expect(phase.app?.identities).toEqual(
+          hostAst.blocks.map(({ id, anchorId }) => ({ id, anchorId })),
+        );
+      }
     }
     expect(result.stored.status).not.toBe("unexpected_response");
     expect(result.hydrated.status).not.toBe("unexpected_response");

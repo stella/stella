@@ -243,7 +243,6 @@ export const readDecisionReaderSource = defineWindowedRead(
           ast = {
             ...template,
             blocks: [...template.blocks, ...body.fulltextBlocks],
-            readerIdentityProjection: body.identityProjection,
           };
         }
         const hostTextAccess = readerTextAccess({

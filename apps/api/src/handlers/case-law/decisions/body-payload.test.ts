@@ -4,16 +4,12 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
-import {
-  decisionBodyContent,
-  escapedPublisherIdentity,
-} from "@stll/decision-reader/reader-text-pieces.logic";
+import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
-  decisionBodyReadProjection,
   preserveHostTopMatter,
   resolveDecisionBodyPayload,
 } from "./body-payload";
@@ -57,97 +53,58 @@ const read = async (ast: DocumentAst) =>
     readFulltext: () => ({ payload: null, unavailable: false }),
   });
 
-test("an escape collision has a typed refusal and performs no supplemental text read", async () => {
-  let reads = 0;
+test("a reserved host identity withholds only the supplemental body", async () => {
+  const ast = astOf(["fulltext:0", "publisher-other"], true);
+  const baseline = await read(ast);
   const body = await resolveDecisionBodyPayload({
-    ast: astOf(["fulltext:0", escapedPublisherIdentity("fulltext:0")], true),
+    ast,
     caseNumberType,
     textFields: fields,
-    readFulltext: () => {
-      reads += 1;
-      return { payload: "Judgment.", unavailable: false };
-    },
+    readFulltext: () => ({ payload: "Judgment.", unavailable: false }),
   });
-  expect(reads).toBe(0);
-  expect(body.supplementRefusal).toEqual({
-    type: "refused",
-    reason: "identityCollision",
-  });
-  expect(body.unavailable).toBe(true);
+  expect(body.ast).toBe(ast);
   expect(body.fulltext).toBeNull();
-  expect(body.ast?.blocks).toEqual([]);
+  expect(body.unavailable).toBe(false);
+  expect(body.projection.supplementDiagnostic).toEqual({
+    type: "withheld",
+    reason: "reservedHostIdentity",
+  });
+  expect({ ...body.projection, supplementDiagnostic: null }).toEqual(
+    baseline.projection,
+  );
 });
 
-test("a merged collection retains canonical identities across the serialized boundary", async () => {
+test("a collection identity collision returns the untouched host baseline", async () => {
   const host = await read(astOf(["collection-body"], true));
   const collection = await read(astOf(["collection-body"], false));
   const merged = preserveHostTopMatter(host, collection);
-  expect(merged.supplementRefusal).toBeNull();
+  expect(merged.ast).toBe(host.ast);
+  expect(merged.fulltext).toBe(host.fulltext);
+  expect(merged.unavailable).toBe(host.unavailable);
+  expect({ ...merged.projection, supplementDiagnostic: null }).toEqual(
+    host.projection,
+  );
+  expect(merged.projection.supplementDiagnostic).toEqual({
+    type: "withheld",
+    reason: "identityCollision",
+  });
+});
+
+test("disjoint collection identities survive the serialized boundary unchanged", async () => {
+  const host = await read(astOf(["host-note"], true));
+  const collection = await read(astOf(["collection-body"], false));
+  const merged = preserveHostTopMatter(host, collection);
+  expect(merged.projection.supplementDiagnostic).toBeNull();
   expect(merged.ast?.blocks.map(({ anchorId }) => anchorId)).toEqual([
-    escapedPublisherIdentity("collection-body"),
+    "host-note",
     "collection-body",
   ]);
   const second = decisionBodyContent({
     ast: parseDocumentAst(JSON.stringify(merged.ast)),
     caseNumberType,
     textFields: fields,
-    fulltext: merged.fulltext,
+    fulltext: null,
   });
   expect(second.ast).toEqual(merged.ast);
-  expect(second.bodyBlocks.map(({ anchorId }) => anchorId)).toEqual([
-    "collection-body",
-  ]);
-});
-
-test("a collection escape conflict refuses the addition while retaining its host baseline", async () => {
-  const host = await read(
-    astOf(
-      ["collection-body", escapedPublisherIdentity("collection-body")],
-      true,
-    ),
-  );
-  const collection = await read(astOf(["collection-body"], false));
-  const merged = preserveHostTopMatter(host, collection);
-  expect(merged.supplementRefusal).toEqual({
-    type: "refused",
-    reason: "identityCollision",
-  });
-  expect(merged.ast).toEqual(host.ast);
-  expect(merged.projection.bodyBlocks).toEqual([]);
-  expect(merged.unavailable).toBe(true);
-});
-
-test("the public AST boundary preserves its marker and fences its changed digest", async () => {
-  const raw = astOf(["fulltext:0"], true);
-  const body = await read(raw);
-  const projected = await decisionBodyReadProjection({
-    body,
-    documentAst: raw,
-    fulltext: null,
-    projectionDigest: "previous",
-    astProjection: "wire",
-    redacted: false,
-  });
-  expect(projected.projectionDigest).not.toBe("previous");
-  expect(projected.projectionDigest).toHaveLength(64);
-  const parsed = parseDocumentAst(projected.documentAst);
-  expect(parsed).toEqual(body.ast);
-  const second = await read(parsed ?? raw);
-  expect(second.ast).toEqual(body.ast);
-  const refused = await read(
-    astOf(["fulltext:0", escapedPublisherIdentity("fulltext:0")], true),
-  );
-  const withheld = await decisionBodyReadProjection({
-    body: refused,
-    documentAst: raw,
-    fulltext: "An unsafe supplemental payload",
-    projectionDigest: "previous",
-    astProjection: "wire",
-    redacted: false,
-  });
-  expect(withheld.projectionDigest).toBeNull();
-  expect(withheld.fulltext).toBeNull();
-  expect(
-    parseDocumentAst(withheld.documentAst)?.readerIdentityProjection,
-  ).toEqual({ type: "refused", reason: "identityCollision" });
+  expect(second.bodyBlocks.map(({ id }) => id)).toEqual(["collection-body"]);
 });

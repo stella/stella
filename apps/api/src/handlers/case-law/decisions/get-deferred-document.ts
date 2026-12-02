@@ -157,12 +157,6 @@ export const hydrateDecisionPayload = async (
           resolvedAst: selected.ast,
           plainText,
         });
-  let bodyUnavailableReason: ReadableDecision["bodyUnavailableReason"] = null;
-  if (selected.supplementRefusal !== null) {
-    bodyUnavailableReason = DECISION_BODY_UNAVAILABLE_REASON.readFailed;
-  } else if (selected.projection.content.type === "absent") {
-    bodyUnavailableReason = DECISION_BODY_UNAVAILABLE_REASON.emptyPayload;
-  }
   return withResolvedDecisionBody(
     {
       ...decision,
@@ -171,7 +165,10 @@ export const hydrateDecisionPayload = async (
       // flags intentionally retain the original response's values.
       documentPending: false,
       hasDocument: true,
-      bodyUnavailableReason,
+      bodyUnavailableReason:
+        selected.projection.content.type === "absent"
+          ? DECISION_BODY_UNAVAILABLE_REASON.emptyPayload
+          : null,
       fulltext: selected.fulltext,
     },
     selected,

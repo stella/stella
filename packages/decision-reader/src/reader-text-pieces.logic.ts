@@ -30,7 +30,6 @@ import type {
   DocumentAst,
   ParagraphBlock,
   PublisherSummaryRole,
-  ReaderIdentityProjection,
 } from "@stll/legal-ast/document-ast";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
@@ -54,14 +53,16 @@ export type AnchoredEditorialSupplementBlock = EditorialSupplementBlock & {
   anchorId: string;
 };
 
-type BlockIdentity = Pick<Block, "id" | "anchorId">;
-
 const SUPPLEMENT_PIECE_IDS = {
   legalSentence: "supplement-legal-sentence",
   abstract: "supplement-abstract",
   summary: "supplement-summary",
 } as const;
-const PUBLISHER_IDENTITY_PREFIX = "publisher-identity:";
+/** An internal decision to retain the established reader output. */
+export type SupplementDiagnostic = {
+  type: "withheld";
+  reason: "reservedHostIdentity" | "identityCollision";
+} | null;
 
 export const isReservedDecisionIdentity = (value: string): boolean =>
   isFulltextParagraphIdentity(value) ||
@@ -73,110 +74,36 @@ export const isReservedDecisionIdentity = (value: string): boolean =>
     );
   });
 
-/** Injective code-point encoding, based only on this original identity. */
-export const escapedPublisherIdentity = (value: string): string => {
-  let encoded = "";
-  for (const character of value) {
-    const point = character.codePointAt(0) ?? panic("Empty identity unit");
-    encoded += point.toString(16).padStart(6, "0");
-  }
-  return `${PUBLISHER_IDENTITY_PREFIX}${encoded}`;
-};
+/** Container and selectable derived anchors share the actual render generator. */
+export const renderedDecisionIdentities = (blocks: readonly Block[]) => ({
+  ids: blocks.map(({ id }) => id),
+  anchors: blocks.flatMap((block) => {
+    const pieces = readerAnchorPiecesOf(block).map(({ anchorId }) => anchorId);
+    // Inline pieces describe the container itself. Table cells are separate
+    // rendered owners, including when a container has that same anchor.
+    return block.type === "table"
+      ? [block.anchorId, ...pieces]
+      : [block.anchorId];
+  }),
+});
 
-/** Generated families retain canonical identities; host intruders never use counters. */
-export const decisionGeneratedBlockIdentities = (
-  host: readonly BlockIdentity[],
-  generated: readonly BlockIdentity[],
-  boundary: "raw" | "projected" = "raw",
-) => {
-  const canonical = {
-    id: new Set(generated.map(({ id }) => id)),
-    anchorId: new Set(generated.map(({ anchorId }) => anchorId)),
-  };
+/** This guard can only withhold an addition; it never changes an existing identity. */
+export const decisionSupplementDiagnostic = (
+  host: readonly Block[],
+  merged: readonly Block[],
+): SupplementDiagnostic => {
+  const original = renderedDecisionIdentities(host);
+  if ([...original.ids, ...original.anchors].some(isReservedDecisionIdentity)) {
+    return { type: "withheld", reason: "reservedHostIdentity" };
+  }
+  const completed = renderedDecisionIdentities(merged);
   if (
-    canonical.id.size !== generated.length ||
-    canonical.anchorId.size !== generated.length
+    new Set(completed.ids).size !== completed.ids.length ||
+    new Set(completed.anchors).size !== completed.anchors.length
   ) {
-    return { type: "refused", reason: "identityCollision" } as const;
+    return { type: "withheld", reason: "identityCollision" };
   }
-  const claims = {
-    id: new Set(canonical.id),
-    anchorId: new Set(canonical.anchorId),
-  };
-  const identities = new Map<BlockIdentity, BlockIdentity>();
-  let changed = false;
-  const projectField = (
-    field: keyof BlockIdentity,
-    original: string,
-  ): string | null => {
-    const intruder =
-      canonical[field].has(original) ||
-      (boundary === "raw" && isReservedDecisionIdentity(original));
-    let value = original;
-    if (intruder) {
-      if (
-        boundary === "projected" ||
-        original.startsWith(PUBLISHER_IDENTITY_PREFIX)
-      ) {
-        return null;
-      }
-      value = escapedPublisherIdentity(original);
-      changed = true;
-    }
-    if (claims[field].has(value)) {
-      return null;
-    }
-    claims[field].add(value);
-    return value;
-  };
-  for (const block of host) {
-    const id = projectField("id", block.id);
-    const anchorId = projectField("anchorId", block.anchorId);
-    if (id === null || anchorId === null) {
-      return { type: "refused", reason: "identityCollision" } as const;
-    }
-    identities.set(block, { id, anchorId });
-  }
-  return {
-    type: "projected" as const,
-    changed,
-    host: <T extends BlockIdentity>(block: T): T => {
-      const identity =
-        identities.get(block) ?? panic("Unregistered host block");
-      return identity.id === block.id && identity.anchorId === block.anchorId
-        ? block
-        : { ...block, ...identity };
-    },
-  };
-};
-
-const projectedDecisionHostAst = (
-  ast: DocumentAst | null,
-): DocumentAst | null => {
-  if (ast === null) {
-    return null;
-  }
-  if (ast.readerIdentityProjection?.type === "refused") {
-    return { ...ast, blocks: [] };
-  }
-  if (ast.readerIdentityProjection?.type === "projected") {
-    return ast;
-  }
-  const identities = decisionGeneratedBlockIdentities(ast.blocks, []);
-  if (identities.type === "refused") {
-    return { ...ast, blocks: [], readerIdentityProjection: identities };
-  }
-  if (!identities.changed) {
-    return ast;
-  }
-  return {
-    ...ast,
-    blocks: ast.blocks.map(identities.host),
-    readerIdentityProjection: {
-      type: "projected",
-      hostIdentities: identities.changed ? "escaped" : "original",
-    },
-  };
+  return null;
 };
 
 const EDITORIAL_BLOCK_BOUNDARY_RE =
@@ -440,140 +367,92 @@ export const decisionBodyContent = ({
   fulltext: string | null;
   textFields: ReadDecisionTextFields;
 }) => {
-  const projectedAst = projectedDecisionHostAst(ast);
-  const identityProjection: ReaderIdentityProjection =
-    projectedAst?.readerIdentityProjection ?? {
-      type: "projected",
-      hostIdentities: "original",
-    };
-  const visibleBlocks = visibleDecisionBlocks(projectedAst, caseNumberType);
-  const topMatter =
-    identityProjection.type === "refused"
-      ? {
-          legalSentence: null,
-          abstract: null,
-          liftedBlockIds: new Set<string>(),
-        }
-      : decisionTopMatter({ blocks: visibleBlocks, textFields });
+  const visibleBlocks = visibleDecisionBlocks(ast, caseNumberType);
+  const topMatter = decisionTopMatter({ blocks: visibleBlocks, textFields });
   const bodyBlocks = visibleBlocks.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );
   return decisionBodyWithFulltext(
     {
-      ast: projectedAst,
-      identityProjection,
+      ast,
       visibleBlocks,
       topMatter,
       bodyBlocks,
-      reservedBlocks: projectedAst?.blocks ?? [],
+      reservedBlocks: ast?.blocks ?? [],
     },
     fulltext,
   );
 };
 
-/** Add a lazy plaintext read without repeating visibility or top-matter scans. */
+const generatedFieldBlocks = (topMatter: DecisionTopMatter): ParagraphBlock[] =>
+  [topMatter.legalSentence, topMatter.abstract].flatMap((source) =>
+    source?.type === "text"
+      ? source.blocks.map((block) => ({
+          id: block.id,
+          anchorId: block.anchorId,
+          type: "paragraph" as const,
+          plainText: block.text,
+          inlines: [{ type: "text" as const, text: block.text }],
+        }))
+      : [],
+  );
+
+/** Add plaintext only when its complete rendered identity set is disjoint. */
 export const decisionBodyWithFulltext = (
   projection: {
     ast: DocumentAst | null;
-    identityProjection: ReaderIdentityProjection;
     visibleBlocks: Block[];
     topMatter: DecisionTopMatter;
     bodyBlocks: Block[];
     reservedBlocks: Block[];
   },
   fulltext: string | null,
+  additionalRead = false,
 ) => {
-  const noFulltextBlocks: ParagraphBlock[] = [];
-  if (projection.identityProjection.type === "refused") {
-    return {
-      ...projection,
-      content: { type: "absent" as const },
-      fulltextBlocks: noFulltextBlocks,
-    };
-  }
-  const content = (() => {
+  const fulltextBlocks = fulltext ? buildFulltextParagraphBlocks(fulltext) : [];
+  const baselineContent = (() => {
     if (projection.bodyBlocks.length > 0) {
       return { type: "ast" as const };
     }
-    if (fulltext) {
+    if (!additionalRead && projection.visibleBlocks.length === 0 && fulltext) {
       return { type: "fulltext" as const, text: fulltext };
     }
     return { type: "absent" as const };
   })();
-  // Enumerate actual field-generator output, not a list of reserved prefixes.
-  const sources = [
-    projection.topMatter.legalSentence,
-    projection.topMatter.abstract,
-  ];
-  const generatedFields = sources.flatMap((source) => {
-    if (source?.type !== "text") {
-      return [];
-    }
-    // Start from original text each time, including after a lazy text read.
-    const blocks = anchoredEditorialSupplementBlocks(
-      source.pieceId,
-      source.text,
-    );
-    return [{ source, blocks }];
-  });
-  const generatedPlaintext =
-    content.type === "fulltext"
-      ? buildFulltextParagraphBlocks(content.text)
-      : [];
-  const identities = decisionGeneratedBlockIdentities(
-    projection.reservedBlocks,
-    [...generatedFields.flatMap(({ blocks }) => blocks), ...generatedPlaintext],
-    "projected",
-  );
-  if (identities.type === "refused") {
-    const ast =
-      projection.ast === null
-        ? null
-        : {
-            ...projection.ast,
-            blocks: [],
-            readerIdentityProjection: identities,
-          };
-    return {
-      ...projection,
-      ast,
-      identityProjection: identities,
-      visibleBlocks: [],
-      bodyBlocks: [],
-      reservedBlocks: [],
-      topMatter: {
-        legalSentence: null,
-        abstract: null,
-        liftedBlockIds: new Set<string>(),
-      },
-      content: { type: "absent" as const },
-      fulltextBlocks: noFulltextBlocks,
-    };
+  const baseline = {
+    ...projection,
+    content: baselineContent,
+    fulltextBlocks: baselineContent.type === "fulltext" ? fulltextBlocks : [],
+    supplementDiagnostic: null as SupplementDiagnostic,
+  };
+  // MAIN already draws plaintext when no structured block is visible.
+  if (baselineContent.type !== "absent" || !fulltext) {
+    return baseline;
   }
-  const resolvedFields = new Map(
-    generatedFields.map(({ source, blocks }) => [
-      source,
-      { ...source, blocks },
-    ]),
-  );
-  const resolveSource = (
-    source: TopMatterSource | null,
-  ): TopMatterSource | null =>
-    source?.type === "text"
-      ? (resolvedFields.get(source) ??
-        panic("Missing publisher field projection"))
-      : source;
+  const fields = generatedFieldBlocks(projection.topMatter);
+  const diagnostic = decisionSupplementDiagnostic(projection.reservedBlocks, [
+    ...fields,
+    ...topMatterBlocks(projection.topMatter),
+    ...fulltextBlocks,
+  ]);
+  if (diagnostic !== null) {
+    return { ...baseline, supplementDiagnostic: diagnostic };
+  }
   return {
     ...projection,
-    topMatter: {
-      ...projection.topMatter,
-      legalSentence: resolveSource(projection.topMatter.legalSentence),
-      abstract: resolveSource(projection.topMatter.abstract),
-    },
-    content,
-    fulltextBlocks: generatedPlaintext,
+    content: { type: "fulltext" as const, text: fulltext },
+    fulltextBlocks,
+    supplementDiagnostic: null as SupplementDiagnostic,
   };
 };
+
+/** Actual field and block output for a proposed merged body. */
+export const decisionRenderedBlocks = (
+  projection: ReturnType<typeof decisionBodyContent>,
+): Block[] => [
+  ...generatedFieldBlocks(projection.topMatter),
+  ...decisionDrawnBlocks(projection),
+];
 
 /** Every AST or plaintext block drawn below the reader's field supplements. */
 export const decisionDrawnBlocks = ({

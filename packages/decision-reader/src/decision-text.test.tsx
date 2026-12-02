@@ -34,7 +34,6 @@ import {
   ReaderPresentationProvider,
 } from "./reader-adapters";
 import type { DecisionReaderAdapters } from "./reader-adapters";
-import { escapedPublisherIdentity } from "./reader-text-pieces.logic";
 import type {
   CitedProvisionTarget,
   DecisionProvisionAnchor,
@@ -108,7 +107,7 @@ const decision = {
   },
 } satisfies ReaderDecision;
 
-test("nonreserved annotations remain active and reserved selectors exclude mismatching host quotes", () => {
+test("publisher annotations retain accessible activation with a plaintext or absent body", () => {
   const note = "Publisher headnote.";
   const topMatter: DocumentAst = {
     ...ast,
@@ -159,18 +158,13 @@ test("nonreserved annotations remain active and reserved selectors exclude misma
           }}
         />,
       );
+      expect(markup).toContain("Open saved publisher annotation");
       expect(markup).toContain(note);
-      if (anchorId === "fulltext:0") {
-        expect(markup).not.toContain("Open saved publisher annotation");
-        if (fulltext !== null) {
-          expect(markup).toContain('data-anchor="fulltext:0"');
-        }
-      } else {
-        expect(markup).toContain("Open saved publisher annotation");
-        expect(markup).toContain('class="sr-only"');
-        expect(markup.match(/Open saved publisher annotation/gu)).toHaveLength(
-          1,
-        );
+      expect(markup).toContain('class="sr-only"');
+      expect(markup.match(/Open saved publisher annotation/gu)).toHaveLength(1);
+      if (fulltext !== null && anchorId === "fulltext:0") {
+        expect(markup).not.toContain("Judgment plaintext.");
+        expect(markup.match(/data-anchor="fulltext:0"/gu)).toHaveLength(1);
       }
     }
   }
@@ -228,9 +222,14 @@ test("a field supplement preserves saved selectors in the web anchor namespace",
           }}
         />,
       );
-      // The generated field retains its canonical selector in every case.
-      expect(markup.match(/Open the preserved selector/gu)).toHaveLength(1);
-      expect(markup).toContain(`data-anchor="${anchorId}"`);
+      // MAIN's preexisting field/host ambiguity is retained without rekeying.
+      expect(markup).not.toContain(`${anchorId}-2`);
+      expect(
+        markup.match(new RegExp(`data-anchor="${anchorId}"`, "gu")),
+      ).toHaveLength(collision === "id" ? 1 : 2);
+      if (fulltext !== null) {
+        expect(markup).not.toContain("Judgment.");
+      }
     }
   }
 });
@@ -1512,42 +1511,4 @@ test("a legal sentence the publisher numbered and joined into one text shows one
   } finally {
     await GlobalRegistrator.unregister();
   }
-});
-
-test("a local identity refusal reports read failure even beside stale availability flags", () => {
-  const documentAst: DocumentAst = {
-    ...ast,
-    blocks: ["fulltext:0", escapedPublisherIdentity("fulltext:0")].map(
-      (id) => ({
-        id,
-        anchorId: id,
-        type: "paragraph",
-        role: "headnotes",
-        plainText: "Unsafe publisher note.",
-        inlines: [{ type: "text", text: "Unsafe publisher note." }],
-      }),
-    ),
-  };
-  const markup = renderReaderFixture(
-    <DecisionText
-      decision={{
-        ...decision,
-        documentAst,
-        fulltext: "Judgment.",
-        bodyUnavailableReason: null,
-        documentReadFailed: false,
-        documentPending: false,
-        documentUnavailable: false,
-      }}
-      decisionId={decision.id}
-      isHydrated
-      placements={{
-        anchorsByPieceId: {},
-        provisionsByAnchorId: new Map(),
-        failures: [],
-      }}
-    />,
-  );
-  expect(markup).toContain("<p>readFailed</p>");
-  expect(markup).not.toContain("Unsafe publisher note.");
 });

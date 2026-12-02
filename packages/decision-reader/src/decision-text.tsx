@@ -33,10 +33,7 @@ import {
 import type { AnnotationAnchorSource } from "./annotation-anchors";
 import { ExternalCitationLink } from "./citation-link";
 import { decisionReferenceTintClassName } from "./citation-treatment";
-import {
-  MISSING_BODY_REASON,
-  missingBodyReason,
-} from "./decision-body-state.logic";
+import { missingBodyReason } from "./decision-body-state.logic";
 import {
   annotationsOverlappingTextSpan,
   apparatusBlockIds,
@@ -1433,10 +1430,7 @@ export const DecisionText = ({
             />
             {adapters.renderBodyUnavailable({
               decisionId: decision.id,
-              reason:
-                bodyProjection.identityProjection.type === "refused"
-                  ? MISSING_BODY_REASON.readFailed
-                  : missingBodyReason(decision),
+              reason: missingBodyReason(decision),
             })}
           </article>
         );

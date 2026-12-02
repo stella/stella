@@ -33,7 +33,6 @@ import {
 } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import {
-  decisionBodyReadProjection,
   preserveHostTopMatter,
   resolveDecisionBodyPayload,
   selectedDecisionBodyPayload,
@@ -797,21 +796,11 @@ const supplementCollectionBody = async (
     readFulltext: () => ({ payload: collection.fulltext, unavailable: false }),
   });
   if (fallback.projection.content.type === "absent") {
-    if (fallback.supplementRefusal !== null) {
-      return {
-        ...baseline,
-        bodyPayload: {
-          ...baseline.bodyPayload,
-          unavailable: true,
-          supplementRefusal: fallback.supplementRefusal,
-        },
-      };
-    }
     return baseline;
   }
   const bodyPayload = preserveHostTopMatter(baseline.bodyPayload, fallback);
-  if (bodyPayload.supplementRefusal !== null) {
-    return { ...baseline, bodyPayload, hasReadableDocument: false };
+  if (bodyPayload.projection.supplementDiagnostic !== null) {
+    return { ...baseline, bodyPayload };
   }
   const { ast } = bodyPayload;
   return {
@@ -847,6 +836,10 @@ const supplementEmptyDecisionBody = async (
       timeoutMs: requestBoundedTimeoutMs(2000),
     }),
   );
+  // Withheld additions retain every baseline field, including availability.
+  if (bodyPayload.projection.supplementDiagnostic !== null) {
+    return { ...baseline, bodyPayload };
+  }
   // An optional read cannot change old selection, legacy flags or metadata.
   if (bodyPayload.unavailable) {
     return { ...baseline, bodyPayload };
@@ -1047,15 +1040,6 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         )),
     });
 
-    const readerBody = await decisionBodyReadProjection({
-      body: bodyPayload,
-      documentAst,
-      fulltext,
-      projectionDigest,
-      astProjection,
-      redacted: decision.redactedAt !== null,
-    });
-
     const presentation = courtPresentation(courtWeights, {
       country: decision.country,
       court: decision.court,
@@ -1091,11 +1075,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         decisionType: decision.decisionType,
         citationCount: decision.citationCount,
         appealReviews: reviews,
-        documentAst: readerBody.documentAst,
+        documentAst,
         bodySource,
         extractionWarnings: decision.extractionWarnings,
         sections,
-        projectionDigest: readerBody.projectionDigest,
+        projectionDigest,
         documentAstSource:
           decision.redactedAt === null ? documentAstSource : null,
         sourceUrl: decision.sourceUrl,
@@ -1141,7 +1125,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         citationsNextCursor,
         languageAlternates,
         caseFile,
-        fulltext: readerBody.fulltext,
+        fulltext,
       },
       bodyPayload,
     );

@@ -1,18 +1,13 @@
-import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import {
-  DECISION_TEXT_FIELD,
   TEXT_ABSENCE_REASON,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
 import { readerSelectionMatches } from "@stll/legal-ast/case-law-reader";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
-import {
-  parseDocumentAst,
-  PUBLISHER_SUMMARY_ROLES,
-} from "@stll/legal-ast/document-ast";
+import { PUBLISHER_SUMMARY_ROLES } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
@@ -20,8 +15,8 @@ import {
   decisionBodyWithFulltext,
   decisionDrawnBlocks,
   decisionReaderTextPieces,
-  escapedPublisherIdentity,
-  isReservedDecisionIdentity,
+  decisionSupplementDiagnostic,
+  renderedDecisionIdentities,
 } from "./reader-text-pieces.logic";
 
 const absent = {
@@ -151,251 +146,139 @@ test("a field legal sentence survives without becoming the judgment body", () =>
   expect(projection.topMatter.legalSentence?.type).toBe("text");
 });
 
-test("plaintext canonical identities are stable when unrelated host identities grow", () => {
-  const ast = summaryAst(["headnotes", "summary"]);
-  ast.blocks = ast.blocks.map((block, index) => ({
-    ...block,
-    id: index === 0 ? "fulltext:0" : "fulltext:0-2",
-    anchorId: index === 0 ? "fulltext:0" : "fulltext:0-2",
-  }));
-  const input = {
-    ast,
-    caseNumberType,
-    textFields,
-    fulltext: "Different judgment.\n\nSecond judgment.",
-  };
-  const projection = decisionBodyContent(input);
-  const drawn = decisionDrawnBlocks(projection);
-  expect(drawn[0]?.anchorId).toBe(escapedPublisherIdentity("fulltext:0"));
-  expect(drawn[1]).toEqual(ast.blocks[1]);
-  expect(projection.fulltextBlocks.map(({ id }) => id)).toEqual([
+test("reserved host identities withhold plaintext without changing any publisher block", () => {
+  for (const reserved of [
     "fulltext:0",
-    "fulltext:1",
-  ]);
-  for (const field of ["id", "anchorId"] as const) {
-    expect(new Set(drawn.map((block) => block[field])).size).toBe(drawn.length);
-  }
-  const pieces = decisionReaderTextPieces({ ...input, documentAst: ast });
-  const spans = ast.blocks.map((block) => ({
-    anchorId: isReservedDecisionIdentity(block.anchorId)
-      ? escapedPublisherIdentity(block.anchorId)
-      : block.anchorId,
-    startOffset: 0,
-    endOffset: block.plainText.length,
-    quote: block.plainText,
-  }));
-  expect(readerSelectionMatches(pieces, spans)).toBe(true);
-  for (const span of spans) {
-    expect(
-      pieces.filter((piece) => piece.anchorId === span.anchorId),
-    ).toHaveLength(1);
-    expect(readerSelectionMatches(pieces, [span])).toBe(true);
-  }
-});
-
-test("every rendered publisher field preserves selectors in each reader namespace", () => {
-  const note = "Same sentence.";
-  let fieldsChecked = 0;
-  for (const field of Object.values(DECISION_TEXT_FIELD)) {
-    const fields: ReadDecisionTextFields = {
-      ...textFields,
-      [field]: { type: TEXT_FIELD_TYPE.PRESENT, text: note },
-    };
-    const probe = decisionBodyContent({
-      ast: null,
+    "supplement-abstract:0",
+    "supplement-summary:0",
+    "supplement-legal-sentence:0",
+  ]) {
+    const ast = summaryAst(["headnotes", "summary"]);
+    ast.blocks = ast.blocks.map((block, index) =>
+      index === 0 ? { ...block, id: reserved, anchorId: reserved } : block,
+    );
+    const body = decisionBodyContent({
+      ast,
       caseNumberType,
-      textFields: fields,
-      fulltext: null,
+      textFields,
+      fulltext: "Judgment.",
     });
-    const source = [
-      probe.topMatter.legalSentence,
-      probe.topMatter.abstract,
-    ].find((item) => item?.type === "text");
-    if (source?.type !== "text") {
-      continue;
-    }
-    const first =
-      source.blocks[0] ?? panic("Expected the field generator's first block");
-    fieldsChecked += 1;
-    const role =
-      probe.topMatter.legalSentence?.type === "text" ? "summary" : "headnotes";
-    for (const collision of ["both", "id", "anchor"] as const) {
-      const ast = summaryAst([role]);
-      ast.blocks = ast.blocks.map((block) => ({
-        ...block,
-        id: collision === "anchor" ? "publisher-host-id" : first.id,
-        anchorId: collision === "id" ? "publisher-host-anchor" : first.anchorId,
-        plainText: note,
-        inlines: [{ type: "text", text: note }],
-      }));
-      const host = ast.blocks[0] ?? panic("Expected the publisher paragraph");
-      const projection = decisionBodyContent({
-        ast,
-        caseNumberType,
-        textFields: fields,
-        fulltext: "Judgment.",
-      });
-      const again = decisionBodyWithFulltext(projection, "Another judgment.");
-      expect(again.topMatter).toEqual(projection.topMatter);
-      const generated = [
-        projection.topMatter.legalSentence,
-        projection.topMatter.abstract,
-      ].find((item) => item?.type === "text");
-      if (generated?.type !== "text") {
-        panic("Lost the publisher field projection");
-      }
-      if (collision === "id") {
-        expect(generated.blocks[0]?.anchorId).toBe(first.anchorId);
-      }
-      if (collision === "anchor") {
-        expect(generated.blocks[0]?.id).toBe(first.id);
-      }
-      const pieces = decisionReaderTextPieces({
+    expect(body.ast).toBe(ast);
+    expect(body.visibleBlocks).toEqual(ast.blocks);
+    expect(body.content).toEqual({ type: "absent" });
+    expect(body.supplementDiagnostic).toEqual({
+      type: "withheld",
+      reason: "reservedHostIdentity",
+    });
+    expect(body.fulltextBlocks).toEqual([]);
+    expect(decisionBodyWithFulltext(body, "Another judgment.").ast).toBe(ast);
+    expect(
+      decisionReaderTextPieces({
         documentAst: ast,
         caseNumberType,
-        textFields: fields,
+        textFields,
         fulltext: "Judgment.",
-      });
-      expect(new Set(pieces.map((piece) => piece.anchorId)).size).toBe(
-        pieces.length,
-      );
-      expect(
-        pieces.filter(
-          (piece) =>
-            piece.anchorId ===
-              (isReservedDecisionIdentity(host.anchorId)
-                ? escapedPublisherIdentity(host.anchorId)
-                : host.anchorId) && piece.text === note,
-        ),
-      ).toHaveLength(1);
-      expect(
-        readerSelectionMatches(pieces, [
-          {
-            anchorId: isReservedDecisionIdentity(host.anchorId)
-              ? escapedPublisherIdentity(host.anchorId)
-              : host.anchorId,
-            startOffset: 0,
-            endOffset: note.length,
-            quote: note,
-          },
-        ]),
-      ).toBe(true);
-      expect(pieces.filter((piece) => piece.text === note)).toHaveLength(2);
-    }
+      }),
+    ).toEqual(
+      ast.blocks.map(({ anchorId, plainText }) => ({
+        anchorId,
+        text: plainText,
+      })),
+    );
   }
-  expect(fieldsChecked).toBe(3);
 });
 
-test("canonical field selectors survive host growth and serialized second projection", () => {
+test("preexisting field ambiguity remains exactly the same when a new body is withheld", () => {
   const ast = summaryAst(["headnotes"]);
   ast.blocks = ast.blocks.map((block) => ({
     ...block,
     id: "supplement-abstract:0",
     anchorId: "supplement-abstract:0",
-    plainText: "Host.",
-    inlines: [{ type: "text", text: "Host." }],
   }));
   const fields = {
     ...textFields,
     abstract: { type: TEXT_FIELD_TYPE.PRESENT, text: "Abstract." },
   } as const;
-  const initial = decisionBodyContent({
-    ast,
-    caseNumberType,
-    textFields: fields,
-    fulltext: "Judgment.",
-  });
-  const grown = decisionBodyContent({
-    ast: {
-      ...ast,
-      blocks: [
-        ...ast.blocks,
-        {
-          ...(ast.blocks[0] ?? panic("Missing host")),
-          id: "supplement-abstract:0-2",
-          anchorId: "supplement-abstract:0-2",
-        },
-      ],
-    },
-    caseNumberType,
-    textFields: fields,
-    fulltext: "Judgment.",
-  });
-  const piecesOf = (documentAst: unknown) =>
-    decisionReaderTextPieces({
-      documentAst,
-      caseNumberType,
-      textFields: fields,
-      fulltext: "Judgment.",
-    });
-  for (const body of [initial, grown]) {
-    const pieces = piecesOf(body.ast);
-    expect(
-      pieces.filter((piece) => piece.anchorId === "supplement-abstract:0"),
-    ).toEqual([{ anchorId: "supplement-abstract:0", text: "Abstract." }]);
-    expect(
-      readerSelectionMatches(pieces, [
-        {
-          anchorId: "supplement-abstract:0",
-          startOffset: 0,
-          endOffset: 9,
-          quote: "Abstract.",
-        },
-      ]),
-    ).toBe(true);
-    expect(
-      readerSelectionMatches(pieces, [
-        {
-          anchorId: "supplement-abstract:0",
-          startOffset: 0,
-          endOffset: 5,
-          quote: "Host.",
-        },
-      ]),
-    ).toBe(false);
-    const second = decisionBodyContent({
-      ast: parseDocumentAst(JSON.stringify(body.ast)),
-      caseNumberType,
-      textFields: fields,
-      fulltext: "Judgment.",
-    });
-    expect(second.ast).toEqual(body.ast);
-    expect(piecesOf(second.ast)).toEqual(pieces);
-    expect(decisionBodyWithFulltext(body, "Judgment.").ast).toEqual(body.ast);
-  }
-  expect(initial.ast?.blocks[0]?.anchorId).toBe(grown.ast?.blocks[0]?.anchorId);
-  expect(escapedPublisherIdentity("fulltext:0")).toBe(
-    "publisher-identity:00006600007500006c00006c00007400006500007800007400003a000030",
+  const input = { documentAst: ast, caseNumberType, textFields: fields };
+  expect(decisionReaderTextPieces({ ...input, fulltext: "Judgment." })).toEqual(
+    decisionReaderTextPieces({ ...input, fulltext: null }),
   );
+  expect(
+    decisionReaderTextPieces({ ...input, fulltext: null }).filter(
+      ({ anchorId }) => anchorId === "supplement-abstract:0",
+    ),
+  ).toHaveLength(2);
 });
 
-test("a deterministic escape collision refuses supplementation instead of choosing another owner", () => {
-  const ast = summaryAst(["headnotes", "summary"]);
-  ast.blocks = ast.blocks.map((block, index) => ({
-    ...block,
-    id: index === 0 ? "fulltext:0" : escapedPublisherIdentity("fulltext:0"),
-    anchorId:
-      index === 0 ? "fulltext:0" : escapedPublisherIdentity("fulltext:0"),
-  }));
+test("the guard enumerates container and derived table anchors from the reader owner", () => {
+  const table = {
+    type: "table" as const,
+    id: "table-source",
+    anchorId: "table-container",
+    plainText: "X",
+    rows: [
+      [{ plainText: "X", inlines: [{ type: "text" as const, text: "X" }] }],
+    ],
+  };
+  const derived = renderedDecisionIdentities([table]);
+  expect(derived.anchors).toEqual([
+    "table-container",
+    "table:table-source:0:0",
+  ]);
+  expect(
+    decisionSupplementDiagnostic(
+      [],
+      [{ ...table, anchorId: "table:table-source:0:0" }],
+    ),
+  ).toEqual({ type: "withheld", reason: "identityCollision" });
+  const paragraph = {
+    type: "paragraph" as const,
+    id: "addition",
+    anchorId: "table:table-source:0:0",
+    plainText: "X",
+    inlines: [{ type: "text" as const, text: "X" }],
+  };
+  expect(decisionSupplementDiagnostic([table], [table, paragraph])).toEqual({
+    type: "withheld",
+    reason: "identityCollision",
+  });
+  expect(decisionSupplementDiagnostic([], [table, paragraph])).toEqual({
+    type: "withheld",
+    reason: "identityCollision",
+  });
+});
+
+test("noncolliding additions keep canonical identities without persisted markers", () => {
+  const ast = summaryAst(["headnotes"]);
   const body = decisionBodyContent({
     ast,
     caseNumberType,
     textFields,
     fulltext: "Judgment.",
   });
-  expect(body.identityProjection).toEqual({
-    type: "refused",
-    reason: "identityCollision",
-  });
-  expect(body.content).toEqual({ type: "absent" });
-  expect(body.visibleBlocks).toEqual([]);
-  expect(body.fulltextBlocks).toEqual([]);
+  expect(body.supplementDiagnostic).toBeNull();
+  expect(body.ast).toBe(ast);
+  expect(body.fulltextBlocks[0]?.anchorId).toBe("fulltext:0");
+  expect(decisionDrawnBlocks(body).map(({ id }) => id)).toEqual([
+    "headnotes",
+    "fulltext:0",
+  ]);
   expect(
-    decisionBodyContent({
-      ast: parseDocumentAst(JSON.stringify(body.ast)),
-      caseNumberType,
-      textFields,
-      fulltext: "Judgment.",
-    }),
-  ).toEqual(body);
+    readerSelectionMatches(
+      decisionReaderTextPieces({
+        documentAst: ast,
+        caseNumberType,
+        textFields,
+        fulltext: "Judgment.",
+      }),
+      [
+        {
+          anchorId: "headnotes",
+          startOffset: 0,
+          endOffset: 18,
+          quote: "Publisher summary.",
+        },
+      ],
+    ),
+  ).toBe(true);
 });

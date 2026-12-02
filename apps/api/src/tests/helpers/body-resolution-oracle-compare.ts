@@ -1,8 +1,4 @@
-import { escapedPublisherIdentity } from "@stll/decision-reader/reader-text-pieces.logic";
-import {
-  isFulltextParagraphIdentity,
-  readerSelectionMatches,
-} from "@stll/legal-ast/case-law-reader";
+import { readerSelectionMatches } from "@stll/legal-ast/case-law-reader";
 
 import {
   canonicalOracleJson,
@@ -141,6 +137,11 @@ const compareSnapshot = (
   }
   for (const selector of before.selectors) {
     if (
+      before.pieces.filter((piece) => piece[0] === selector[0]).length !== 1
+    ) {
+      continue;
+    }
+    if (
       after.selectors.filter((candidate) => equal(selector, candidate))
         .length !== 1 ||
       after.pieces.filter((piece) => piece[0] === selector[0]).length !== 1
@@ -192,6 +193,9 @@ const bodyIdentityIssues = (
   raw: RawSnapshot,
   phase: "stored" | "hydrated",
 ): string[] => {
+  if ("supplementDiagnostic" in raw && raw.supplementDiagnostic !== null) {
+    return [];
+  }
   const failures: string[] = [];
   const unique = (values: readonly string[]) =>
     new Set(values).size === values.length;
@@ -210,9 +214,6 @@ const bodyIdentityIssues = (
       !unique(raw.drawnIdentities.map(({ anchorId }) => anchorId))
     ) {
       failures.push(`${phase}:duplicate-drawn-identity`);
-    }
-    if (!raw.escapedDigestMatches) {
-      failures.push(`${phase}:escaped-projection-digest`);
     }
     if (!raw.fullSelectionMatches) {
       failures.push(`${phase}:full-selection-owner`);
@@ -283,94 +284,31 @@ export const bodyResolutionIdentityIssues = (
     bodyIdentityIssues(row.result[phase], phase),
   );
 
-const syntheticHostSnapshot = (
-  before: CompactOracleSnapshot,
-): CompactOracleSnapshot => {
-  const repair = (value: string) =>
-    isFulltextParagraphIdentity(value)
-      ? escapedPublisherIdentity(value)
-      : value;
-  return {
-    ...before,
-    paragraphs: before.paragraphs.map(
-      ([id, anchor, ...rest]) => [repair(id), repair(anchor), ...rest] as const,
-    ),
-    pieces: before.pieces.map(
-      ([anchor, token]) => [repair(anchor), token] as const,
-    ),
-    citations: before.citations.map(
-      ([id, ...rest]) => [repair(id), ...rest] as const,
-    ),
-    selectors: before.selectors.map(
-      ([anchor, ...rest]) => [repair(anchor), ...rest] as const,
-    ),
-  };
-};
-
 const historicalOwnershipIssues = (
   before: CompactOracleSnapshot,
   raw: RawSnapshot,
-  syntheticHost: boolean,
 ): string[] => {
   const issues: string[] = [];
   for (const [anchorId, textToken] of before.pieces) {
-    const repairedHost = syntheticHost && isFulltextParagraphIdentity(anchorId);
-    const currentAnchor = repairedHost
-      ? escapedPublisherIdentity(anchorId)
-      : anchorId;
-    const owners = raw.pieces.filter(
-      (piece) => piece.anchorId === currentAnchor,
-    );
+    const oldOwners = before.pieces.filter(([anchor]) => anchor === anchorId);
+    const owners = raw.pieces.filter((piece) => piece.anchorId === anchorId);
     if (
-      owners.length !== 1 ||
-      !equal(oracleTextToken(owners[0]?.text ?? ""), textToken)
+      owners.length !== oldOwners.length ||
+      !owners.some((owner) => equal(oracleTextToken(owner.text), textToken))
     ) {
       issues.push("historical-piece-owner");
-    } else {
-      const owner = owners[0];
-      if (
-        owner !== undefined &&
-        owner.text.length > 0 &&
-        !readerSelectionMatches(raw.pieces, [
-          {
-            anchorId: currentAnchor,
-            startOffset: 0,
-            endOffset: owner.text.length,
-            quote: owner.text,
-          },
-        ])
-      ) {
-        issues.push("historical-piece-selector");
-      }
-    }
-    if (repairedHost && "canonicalGeneratedPieces" in raw) {
-      const canonical = raw.canonicalGeneratedPieces.filter(
-        (piece) => piece.anchorId === anchorId,
-      );
-      const originalOwners = raw.pieces.filter(
-        (piece) => piece.anchorId === anchorId,
-      );
-      if (canonical.length > 1 || !equal(originalOwners, canonical)) {
-        issues.push("reserved-host-owner");
-      }
     }
   }
   for (const [anchorId, startOffset, endOffset, quote] of before.selectors) {
-    const repairedHost = syntheticHost && isFulltextParagraphIdentity(anchorId);
-    const candidates =
-      repairedHost && "canonicalGeneratedPieces" in raw
-        ? raw.canonicalGeneratedPieces
-        : raw.pieces;
-    const expected =
-      candidates.filter(
-        (piece) =>
-          piece.anchorId === anchorId &&
-          piece.text.slice(startOffset, endOffset) === quote,
-      ).length === 1;
-    const actual = readerSelectionMatches(raw.pieces, [
-      { anchorId, startOffset, endOffset, quote },
-    ]);
-    if (actual !== expected || (!repairedHost && !actual)) {
+    // Existing ambiguous MAIN outputs are preserved, not repaired by supplementation.
+    if (before.pieces.filter(([anchor]) => anchor === anchorId).length !== 1) {
+      continue;
+    }
+    if (
+      !readerSelectionMatches(raw.pieces, [
+        { anchorId, startOffset, endOffset, quote },
+      ])
+    ) {
       issues.push("historical-selector-owner");
     }
   }
@@ -396,20 +334,20 @@ export const compareBodyResolutionOracleRow = (
     const raw = result[phase];
     const after = compactOracleSnapshot(raw);
     failures.push(
-      ...historicalOwnershipIssues(
-        before[phase],
-        row.result[phase],
-        row.coordinates.family === "identity" &&
-          row.coordinates.identity === "fulltext",
-      ).map((failure) => `${phase}:${failure}`),
-      ...compareSnapshot(
-        row.coordinates.family === "identity" &&
-          row.coordinates.identity === "fulltext"
-          ? syntheticHostSnapshot(before[phase])
-          : before[phase],
-        after,
-      ).map((failure) => `${phase}:${failure}`),
+      ...historicalOwnershipIssues(before[phase], raw).map(
+        (failure) => `${phase}:${failure}`,
+      ),
+      ...compareSnapshot(before[phase], after).map(
+        (failure) => `${phase}:${failure}`,
+      ),
     );
+    if (
+      "supplementDiagnostic" in raw &&
+      raw.supplementDiagnostic !== null &&
+      !equal(before[phase], after)
+    ) {
+      failures.push(`${phase}:withheld-main-output`);
+    }
     const mobile = row.result[phase].mobile;
     if (mobile !== null) {
       if (
