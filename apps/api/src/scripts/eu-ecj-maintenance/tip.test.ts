@@ -634,7 +634,11 @@ test("reports the pipeline failure alongside the primary settlement failure even
       }),
     catch: (error) => error,
   });
-  if (outcome.isOk() || !MaintenanceJournalError.is(outcome.error)) {
+  if (
+    outcome.isOk() ||
+    !MaintenanceJournalError.is(outcome.error) ||
+    outcome.error.attemptId === undefined
+  ) {
     throw new Error("Expected the primary journal error");
   }
   const { attemptId } = outcome.error;
@@ -644,7 +648,7 @@ test("reports the pipeline failure alongside the primary settlement failure even
     step: "process-decision",
     errorClass: "ConcurrentModificationError",
     attemptId,
-  };
+  } as const;
   expect(outcome.error.pipelineFailure).toEqual(pipelineFailure);
   const summary = summarizeMaintenance(outcome, undefined);
   expect(summary).toMatchObject({
