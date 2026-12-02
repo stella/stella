@@ -30,7 +30,6 @@ import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/a
 import { mapWithConcurrency } from "@stll/concurrency";
 import { COUNTRY_CODES } from "@stll/country-codes";
 import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
-import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
 import { decisionParagraphNumbering } from "@stll/legal-ast/court-paragraph-number";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
@@ -2420,10 +2419,7 @@ const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
   const parsedBlocks = ast.blocks;
   const selectedBlocks =
     projection.content.type === "fulltext"
-      ? [
-          ...ast.blocks,
-          ...buildFulltextParagraphBlocks(projection.content.text),
-        ]
+      ? [...ast.blocks, ...projection.fulltextBlocks]
       : parsedBlocks;
   const astText = toPlainCorpusText({ blocks: selectedBlocks, fulltext: null });
   const blocks = astText !== null && astText.length > 0 ? selectedBlocks : null;

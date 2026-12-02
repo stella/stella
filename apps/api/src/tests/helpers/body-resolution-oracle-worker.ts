@@ -5,6 +5,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
+import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst, ParagraphBlock } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -16,7 +18,9 @@ import {
   canonicalOracleJson,
   oracleResultDirectory,
 } from "./body-resolution-oracle-snapshot";
+import { mcpPageOf } from "./decision-mcp-response";
 import { mobilePageOf } from "./decision-mobile-response";
+import { webPageOf } from "./decision-web-response";
 
 const fixture = createTestState({ file: import.meta.path, config: {} });
 fixture.setEnv("CORPUS_STORAGE_MODE", "dual-write");
@@ -55,6 +59,14 @@ const collectionOwner =
   await import("@/api/handlers/case-law/decisions/collection-body");
 const publicationGate = await import("@/api/lib/case-law/public-subject");
 const reader = await import("@stll/decision-reader/reader-text-pieces.logic");
+const {
+  absentDecisionTextFields,
+  presentTextField,
+  TEXT_ABSENCE_REASON,
+  DECISION_TEXT_FIELD,
+} = await import("@stll/case-law-ingestion-core/decision-text");
+const { readDecisionReaderSource } =
+  await import("@/api/handlers/case-law/decisions/reader");
 const { projectDecisionReader } =
   await import("@/api/handlers/case-law/decisions/read-response");
 const { parseDocumentAst } = await import("@stll/legal-ast/document-ast");
@@ -126,7 +138,7 @@ const defaultFetched = (): FetchedPayload => ({
 
 type Cell = {
   key: string;
-  family: "matrix" | "existing" | "identity";
+  family: "matrix" | "existing" | "identity" | "generated";
   host: "none" | "top" | "body";
   plaintext: "none" | "present" | "unreadable" | "empty";
   collection: "none" | "partial" | "preferred-complete" | "top-only";
@@ -141,6 +153,15 @@ type Cell = {
   publisherRoles?: ParagraphBlock["role"][];
   publisherField?: "legalSentence" | "abstract" | "summary";
   sectionsOnly?: boolean;
+  generatedCollision?: {
+    family: string;
+    kind: "field" | "plaintext" | "collection";
+    id: string;
+    anchorId: string;
+    role: ParagraphBlock["role"];
+    field?: keyof ReadDecisionTextFields;
+    collision: "both" | "id" | "anchor";
+  };
 };
 const cells: Cell[] = [];
 for (const host of ["none", "top", "body"] as const) {
@@ -329,7 +350,85 @@ for (const publisherField of [
   }
 }
 
+const partialCollectionAst = (): DocumentAst => ({
+  ...astOf("partial", "none"),
+  blocks: [
+    paragraph(
+      "collection-note",
+      `Collection 📖 note cites ${CITE}.`,
+      "headnotes",
+    ),
+    paragraph("section-one", `Partial judgment 📖 cites ${CITE}.`),
+    paragraph("closing", "Common closing."),
+  ],
+});
+
+const collectionCollisionFixtures = () => {
+  const base = partialCollectionAst();
+  const context = base.blocks[0];
+  const firstBody = base.blocks[1];
+  if (context?.type !== "paragraph" || firstBody?.type !== "paragraph") {
+    panic("Missing the collection fixture's context or first body block");
+  }
+  const secondBody: ParagraphBlock = {
+    ...firstBody,
+    id: `next:${firstBody.id}`,
+    anchorId: `next:${firstBody.anchorId}`,
+  };
+  const commonContext: ParagraphBlock = {
+    ...context,
+    plainText: "Same sentence.",
+    inlines: [{ type: "text", text: "Same sentence." }],
+  };
+  return {
+    firstGenerated: secondBody,
+    publications: [
+      {
+        sectionNumber: 1,
+        ast: {
+          ...base,
+          blocks: [
+            {
+              ...commonContext,
+              id: secondBody.id,
+              anchorId: secondBody.anchorId,
+            },
+            ...base.blocks.slice(1),
+          ],
+        },
+      },
+      {
+        sectionNumber: 2,
+        ast: {
+          ...base,
+          blocks: [commonContext, secondBody, ...base.blocks.slice(2)],
+        },
+      },
+    ],
+  };
+};
+
 const hostAstOf = (cell: Cell): DocumentAst | null => {
+  if (cell.generatedCollision !== undefined) {
+    const collision = cell.generatedCollision;
+    const block = paragraph(
+      collision.collision === "anchor" ? "publisher-host-id" : collision.id,
+      "Same sentence.",
+      collision.role,
+    );
+    return {
+      ...astOf("host", "none"),
+      blocks: [
+        {
+          ...block,
+          anchorId:
+            collision.collision === "id"
+              ? "publisher-host-anchor"
+              : collision.anchorId,
+        },
+      ],
+    };
+  }
   if (cell.host === "none") {
     return null;
   }
@@ -517,34 +616,28 @@ const retainCellCollection = async (
       cell.collection === "top-only" ? "" : "Complete collected judgment.",
     );
   } else if (cell.collection === "partial") {
-    const fragment = {
-      ...astOf("partial", "none"),
-      blocks: [
-        paragraph(
-          "collection-note",
-          `Collection 📖 note cites ${CITE}.`,
-          "headnotes",
-        ),
-        paragraph("section-one", `Partial judgment 📖 cites ${CITE}.`),
-        paragraph("closing", "Common closing."),
-      ],
-    };
-    await retain(
-      id,
-      sourceId,
-      sourceDocumentId,
-      {
-        extent: "section",
-        sectionNumber: 1,
-        firstBlock: 1,
-        afterLastBlock: 2,
-        collectionLabel: "Synthetic collection",
-        legalSentence: null,
-        keywords: [],
-      },
-      fragment,
-      "Partial judgment.",
-    );
+    const publications =
+      cell.generatedCollision?.kind === "collection"
+        ? collectionCollisionFixtures().publications
+        : [{ sectionNumber: 1, ast: partialCollectionAst() }];
+    for (const [index, publication] of publications.entries()) {
+      await retain(
+        id,
+        sourceId,
+        index === 0 ? sourceDocumentId : `edition-${id}`,
+        {
+          extent: "section",
+          sectionNumber: publication.sectionNumber,
+          firstBlock: 1,
+          afterLastBlock: 2,
+          collectionLabel: "Synthetic collection",
+          legalSentence: null,
+          keywords: [],
+        },
+        publication.ast,
+        "Partial judgment.",
+      );
+    }
   }
 };
 
@@ -555,7 +648,7 @@ const createCell = async (cell: Cell) => {
   const ast = hostAstOf(cell);
   let fulltext: string | null = null;
   if (cell.plaintext === "present") {
-    fulltext = PLAIN;
+    fulltext = cell.generatedCollision === undefined ? PLAIN : "Judgment.";
   } else if (cell.plaintext === "empty") {
     fulltext = "";
   }
@@ -576,6 +669,9 @@ const createCell = async (cell: Cell) => {
       : `https://example.test/document/${id}`,
     sourceUrl: `https://example.test/source/${id}`,
     metadata: (() => {
+      if (cell.generatedCollision?.field !== undefined) {
+        return { [cell.generatedCollision.field]: "Same sentence." };
+      }
       if (cell.metadataHeadnotes) {
         return {
           legalSentence: "Host field headnote.",
@@ -647,6 +743,9 @@ const createCell = async (cell: Cell) => {
           sections: sectionsOf(cell),
         }
       : {}),
+    ...(cell.generatedCollision === undefined
+      ? {}
+      : { generatedCollision: cell.generatedCollision }),
     fetched:
       !cell.redacted && cell.deferred
         ? (cell.fetched ?? defaultFetched())
@@ -748,7 +847,7 @@ const createCell = async (cell: Cell) => {
 const canonical = canonicalOracleJson;
 const snapshot = async (
   read: Awaited<ReturnType<typeof owner.readGatedDecisionWithDocument>>,
-  verifyMobile: boolean,
+  caseLawDb: Awaited<ReturnType<typeof createCell>>["caseLawDb"],
 ) => {
   if (read === null) {
     return {
@@ -778,6 +877,13 @@ const snapshot = async (
     };
   }
   const value = read;
+  const app = await readDecisionReaderSource({
+    caseLawDb,
+    decisionId: value.id,
+    phase: "blocks",
+    audience: "app",
+    surface: "mcp",
+  });
   const ast = parseDocumentAst(value.documentAst);
   const pieces = reader.decisionReaderTextPieces(value);
   const visible = visibleDecisionBlocks(
@@ -830,12 +936,41 @@ const snapshot = async (
   };
   return {
     status: "read" as const,
-    mobile: verifyMobile
-      ? await mobilePageOf(projectDecisionReader(value))
-      : null,
+    mobile: await mobilePageOf(projectDecisionReader(value)),
+    web: await webPageOf(projectDecisionReader(value)),
+    mcp: await mcpPageOf(value),
+    app:
+      app?.status === "read"
+        ? {
+            textAccess: app.textAccess,
+            identities: (app.ast?.blocks ?? []).map(({ id, anchorId }) => ({
+              id,
+              anchorId,
+            })),
+          }
+        : null,
     bodyNonempty,
     pieces,
-    drawnIdentities: drawn.map(({ id, anchorId }) => ({ id, anchorId })),
+    drawnIdentities: [
+      ...[
+        projection.topMatter.legalSentence,
+        projection.topMatter.abstract,
+      ].flatMap((source) => (source?.type === "text" ? source.blocks : [])),
+      ...drawn,
+    ].map(({ id, anchorId }) => ({ id, anchorId })),
+    fullSelectionMatches:
+      pieces.length === 0 ||
+      readerSelectionMatches(
+        pieces,
+        pieces
+          .filter((piece) => piece.text.length > 0)
+          .map((piece) => ({
+            anchorId: piece.anchorId,
+            startOffset: 0,
+            endOffset: piece.text.length,
+            quote: piece.text,
+          })),
+      ),
     savedSelectionMatches:
       selectors.length === 0 ||
       readerSelectionMatches(
@@ -920,7 +1055,7 @@ const runPath = async (
         ...query,
         documentHydration: owner.STORED_ONLY_DOCUMENT_HYDRATION,
       }),
-      cell.family !== "matrix",
+      data.caseLawDb,
     );
   } catch (error) {
     stored = errorSnapshot(error);
@@ -934,7 +1069,7 @@ const runPath = async (
           grantThirdPartyOutboundPermit(),
         ),
       }),
-      cell.family !== "matrix",
+      data.caseLawDb,
     );
   } catch (error) {
     hydrated = errorSnapshot(error);
@@ -966,11 +1101,106 @@ export type BodyResolutionOracleRow = {
   result: Awaited<ReturnType<typeof runPath>>;
 };
 
+const addGeneratedCollisionCells = async () => {
+  const absentFields = absentDecisionTextFields(
+    TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+  );
+  const families: NonNullable<Cell["generatedCollision"]>[] = [];
+  for (const field of Object.values(DECISION_TEXT_FIELD)) {
+    const fields: ReadDecisionTextFields = {
+      ...absentFields,
+      [field]: presentTextField("Same sentence."),
+    };
+    const probe = reader.decisionBodyContent({
+      ast: null,
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      textFields: fields,
+      fulltext: null,
+    });
+    const source = [
+      probe.topMatter.legalSentence,
+      probe.topMatter.abstract,
+    ].find((item) => item?.type === "text");
+    if (source?.type !== "text") {
+      continue;
+    }
+    const first =
+      source.blocks[0] ?? panic("Missing the field generator's first block");
+    families.push({
+      family: source.pieceId,
+      kind: "field",
+      id: first.id,
+      anchorId: first.anchorId,
+      field,
+      role:
+        probe.topMatter.legalSentence?.type === "text"
+          ? "summary"
+          : "headnotes",
+      collision: "both",
+    });
+  }
+  const plaintext =
+    reader.decisionBodyContent({
+      ast: null,
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      textFields: absentFields,
+      fulltext: "Judgment.",
+    }).fulltextBlocks[0] ??
+    panic("Missing the plaintext generator's first block");
+  const plainFamily: NonNullable<Cell["generatedCollision"]> = {
+    family: "plaintext",
+    kind: "plaintext",
+    id: plaintext.id,
+    anchorId: plaintext.anchorId,
+    role: "headnotes",
+    collision: "both",
+  };
+  families.push(plainFamily);
+  // The added contributor is individually valid; only composition collides
+  // with the displayed common context selected from the first contributor.
+  const firstCollection = collectionCollisionFixtures().firstGenerated;
+  families.push({
+    family: "collection",
+    kind: "collection",
+    id: firstCollection.id,
+    anchorId: firstCollection.anchorId,
+    role: "headnotes",
+    collision: "both",
+  });
+  const variants = [
+    ...families,
+    ...(["id", "anchor"] as const).map((collision) => ({
+      ...plainFamily,
+      collision,
+    })),
+  ];
+  for (const generatedCollision of variants) {
+    cells.push(
+      named(
+        `generated=${generatedCollision.family};collision=${generatedCollision.collision}`,
+        {
+          family: "generated",
+          host: "top",
+          deferred: false,
+          plaintext:
+            generatedCollision.kind === "collection" ? "none" : "present",
+          collection:
+            generatedCollision.kind === "collection" ? "partial" : "none",
+          generatedCollision,
+        },
+      ),
+    );
+  }
+  expect(families).toHaveLength(5);
+  expect(variants).toHaveLength(7);
+};
+
 // timeout: bounded matrix replay uses real embedded database reads and mobile subprocesses.
 test("current real resolver and hydration gate over the synthetic matrix", async () => {
   expect(corpusStorageMode).toBe("dual-write");
   expect(owner.readsSharedPublicLawCorpus()).toBe(false);
   expect(cells.filter((cell) => cell.family === "matrix")).toHaveLength(216);
+  await addGeneratedCollisionCells();
   const rows: BodyResolutionOracleRow[] = [];
   for (const cell of cells) {
     const adapterKey = cell.deferred ? "sk-courts" : "cz-ns";
@@ -983,6 +1213,30 @@ test("current real resolver and hydration gate over the synthetic matrix", async
     expect(demand.isDeferredDocumentFetchable(eligibility)).toBe(cell.deferred);
     const data = await createCell(cell);
     const result = await runPath(cell, data);
+    if (cell.generatedCollision !== undefined) {
+      const host =
+        hostAstOf(cell)?.blocks[0] ?? panic("Missing collision host");
+      for (const phase of [result.stored, result.hydrated]) {
+        expect(
+          phase.paragraphs.filter(
+            (block) =>
+              block.id === host.id &&
+              block.anchorId === host.anchorId &&
+              block.text === host.plainText,
+          ),
+        ).toHaveLength(1);
+      }
+    }
+    if (cell.generatedCollision?.kind === "field") {
+      expect(
+        result.stored.pieces.filter((piece) => piece.text === "Same sentence."),
+      ).toHaveLength(2);
+      expect(
+        result.hydrated.pieces.filter(
+          (piece) => piece.text === "Same sentence.",
+        ),
+      ).toHaveLength(2);
+    }
     expect(result.stored.status).not.toBe("unexpected_response");
     expect(result.hydrated.status).not.toBe("unexpected_response");
     if (cell.redacted) {

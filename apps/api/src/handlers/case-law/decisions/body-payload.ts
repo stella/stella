@@ -4,15 +4,12 @@ import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-fi
 import {
   decisionBodyContent,
   decisionBodyWithFulltext,
+  decisionGeneratedBlockIdentities,
   topMatterBlocks,
 } from "@stll/decision-reader/reader-text-pieces.logic";
 import type { TopMatterSource } from "@stll/decision-reader/reader-text-pieces.logic";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
-import {
-  type Block,
-  type DocumentAst,
-  withUniqueBlockIdentities,
-} from "@stll/legal-ast/document-ast";
+import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 
 /** Stored, fetched and development payloads use the same rendered-body test. */
 export const resolveDecisionBodyPayload = async ({
@@ -123,21 +120,11 @@ export const preserveHostTopMatter = (
   const extraTopMatter = topMatterBlocks(selected).filter(
     (block) => !hostBlocks.includes(block),
   );
-  // Old host blocks claim identities before any newly supplied paragraphs.
-  const originals = [
-    ...hostBlocks,
-    ...extraTopMatter,
-    ...fallback.projection.bodyBlocks,
-  ];
-  const unique = withUniqueBlockIdentities(originals);
-  const replacements = new Map<Block, Block>(
-    originals.map((block, index) => [
-      block,
-      unique[index] ?? panic("Lost a selected reader block"),
-    ]),
-  );
+  const hostIdentities = new Set(hostBlocks);
+  const generated = [...extraTopMatter, ...fallback.projection.bodyBlocks];
+  const rekey = decisionGeneratedBlockIdentities(hostBlocks, generated);
   const replace = (block: Block): Block =>
-    replacements.get(block) ?? panic("Lost a selected reader block");
+    hostIdentities.has(block) ? block : rekey(block);
   const remap = (source: TopMatterSource | null): TopMatterSource | null => {
     if (source?.type !== "blocks") {
       return source;

@@ -74,8 +74,6 @@ import type { ReaderSearchMatchRange } from "./reader-search";
 import {
   decisionBodyContent,
   decisionDrawnBlocks,
-  editorialSupplementBlocks,
-  supplementBlockAnchorId,
 } from "./reader-text-pieces.logic";
 import type {
   DecisionTopMatter,
@@ -286,19 +284,19 @@ const EditorialSupplementBody = ({
   annotationAnchors,
   pieceId,
   ranges,
-  text,
+  blocks,
   variant,
 }: {
   activeMatchIndex: number;
   annotationAnchors: readonly AnnotationAnchorSource[];
   pieceId: string;
   ranges: ReaderSearchMatchRange[];
-  text: string;
+  blocks: Extract<TopMatterSource, { type: "text" }>["blocks"];
   variant: "abstract" | "legal-sentence";
 }) => (
   <div className="space-y-3">
-    {editorialSupplementBlocks(text).map((block) => {
-      const blockAnchorId = supplementBlockAnchorId(pieceId, block.start);
+    {blocks.map((block) => {
+      const blockAnchorId = block.anchorId;
       const anchors = annotationTextAnchors(
         annotationAnchors.filter(
           (annotation) => annotation.blockAnchorId === blockAnchorId,
@@ -413,7 +411,7 @@ const TopMatterBody = ({
         annotationAnchors={annotationAnchors}
         pieceId={source.pieceId}
         ranges={rangesForPiece(rangesByPieceId, source.pieceId)}
-        text={source.text}
+        blocks={source.blocks}
         variant={variant}
       />
     );

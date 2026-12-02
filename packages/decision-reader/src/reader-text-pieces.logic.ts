@@ -48,6 +48,37 @@ export type EditorialSupplementBlock = {
   type: "heading" | "paragraph";
 };
 
+export type AnchoredEditorialSupplementBlock = EditorialSupplementBlock & {
+  id: string;
+  anchorId: string;
+};
+
+type BlockIdentity = Pick<Block, "id" | "anchorId">;
+
+/** Host identities claim their locations before any generated family. */
+export const decisionGeneratedBlockIdentities = (
+  host: readonly BlockIdentity[],
+  generated: readonly BlockIdentity[],
+): (<T extends BlockIdentity>(block: T) => T) => {
+  if (generated.length === 0) {
+    return () => panic("Unregistered generated block");
+  }
+  const unique = withUniqueBlockIdentities([...host, ...generated]);
+  const identities = new Map(
+    generated.map((block, index) => [
+      block,
+      unique[host.length + index] ?? panic("Missing generated block identity"),
+    ]),
+  );
+  return <T extends BlockIdentity>(block: T): T => {
+    const identity =
+      identities.get(block) ?? panic("Unregistered generated block");
+    return identity.id === block.id && identity.anchorId === block.anchorId
+      ? block
+      : { ...block, id: identity.id, anchorId: identity.anchorId };
+  };
+};
+
 const EDITORIAL_BLOCK_BOUNDARY_RE =
   /(?<=[.!?])(?=\p{Lu})|(?<=[\p{Ll}])(?=\p{Lu})/gu;
 const EXPLICIT_EDITORIAL_BLOCK_BREAK_RE = /\n[\t ]*\n+/gu;
@@ -139,6 +170,15 @@ export const editorialSupplementBlocks = (
 };
 
 /** Search-piece ids for publisher text the reader renders from a field. */
+const anchoredEditorialSupplementBlocks = (
+  pieceId: string,
+  text: string,
+): AnchoredEditorialSupplementBlock[] =>
+  editorialSupplementBlocks(text).map((block) => {
+    const anchorId = supplementBlockAnchorId(pieceId, block.start);
+    return { ...block, id: anchorId, anchorId };
+  });
+
 const SUPPLEMENT_LEGAL_SENTENCE_ID = "supplement-legal-sentence";
 const SUPPLEMENT_ABSTRACT_ID = "supplement-abstract";
 const SUPPLEMENT_SUMMARY_ID = "supplement-summary";
@@ -173,7 +213,12 @@ const rolesForSection = (
 /** Where a section's text comes from: the document itself, or a field. */
 export type TopMatterSource =
   | { type: "blocks"; blocks: ParagraphBlock[] }
-  | { type: "text"; pieceId: string; text: string };
+  | {
+      type: "text";
+      pieceId: string;
+      text: string;
+      blocks: AnchoredEditorialSupplementBlock[];
+    };
 
 export type DecisionTopMatter = {
   abstract: TopMatterSource | null;
@@ -223,7 +268,14 @@ const textSource = (
   field: TextField,
 ): TopMatterSource | null => {
   const text = decisionTextFieldText(field);
-  return text === null ? null : { pieceId, text, type: "text" };
+  return text === null
+    ? null
+    : {
+        pieceId,
+        text,
+        type: "text",
+        blocks: anchoredEditorialSupplementBlocks(pieceId, text),
+      };
 };
 
 const firstAvailable = (
@@ -319,24 +371,53 @@ export const decisionBodyWithFulltext = (
     }
     return { type: "absent" as const };
   })();
-  if (content.type !== "fulltext") {
-    const fulltextBlocks: ParagraphBlock[] = [];
-    return { ...projection, content, fulltextBlocks };
-  }
-  // Publisher identities remain first; only added plaintext is re-keyed.
-  const generated = buildFulltextParagraphBlocks(content.text);
-  const identities = withUniqueBlockIdentities([
-    ...projection.reservedBlocks,
-    ...generated,
-  ]).slice(projection.reservedBlocks.length);
-  const fulltextBlocks = generated.map((block, index) => {
-    const identity = identities[index];
-    if (identity === undefined) {
-      return panic("Missing generated paragraph identity");
+  // Enumerate actual field-generator output, not a list of reserved prefixes.
+  const sources = [
+    projection.topMatter.legalSentence,
+    projection.topMatter.abstract,
+  ];
+  const generatedFields = sources.flatMap((source) => {
+    if (source?.type !== "text") {
+      return [];
     }
-    return { ...block, id: identity.id, anchorId: identity.anchorId };
+    // Start from original text each time, including after a lazy text read.
+    const blocks = anchoredEditorialSupplementBlocks(
+      source.pieceId,
+      source.text,
+    );
+    return [{ source, blocks }];
   });
-  return { ...projection, content, fulltextBlocks };
+  const generatedPlaintext =
+    content.type === "fulltext"
+      ? buildFulltextParagraphBlocks(content.text)
+      : [];
+  const rekey = decisionGeneratedBlockIdentities(projection.reservedBlocks, [
+    ...generatedFields.flatMap(({ blocks }) => blocks),
+    ...generatedPlaintext,
+  ]);
+  const resolvedFields = new Map(
+    generatedFields.map(({ source, blocks }) => [
+      source,
+      { ...source, blocks: blocks.map(rekey) },
+    ]),
+  );
+  const resolveSource = (
+    source: TopMatterSource | null,
+  ): TopMatterSource | null =>
+    source?.type === "text"
+      ? (resolvedFields.get(source) ??
+        panic("Missing publisher field projection"))
+      : source;
+  return {
+    ...projection,
+    topMatter: {
+      ...projection.topMatter,
+      legalSentence: resolveSource(projection.topMatter.legalSentence),
+      abstract: resolveSource(projection.topMatter.abstract),
+    },
+    content,
+    fulltextBlocks: generatedPlaintext.map(rekey),
+  };
 };
 
 /** Every AST or plaintext block drawn below the reader's field supplements. */
@@ -390,8 +471,8 @@ export const decisionReaderTextPieces = (
   const supplements = [topMatter.legalSentence, topMatter.abstract].flatMap(
     (source) =>
       source?.type === "text"
-        ? editorialSupplementBlocks(source.text).map((block) => ({
-            anchorId: supplementBlockAnchorId(source.pieceId, block.start),
+        ? source.blocks.map((block) => ({
+            anchorId: block.anchorId,
             text: block.text,
           }))
         : [],

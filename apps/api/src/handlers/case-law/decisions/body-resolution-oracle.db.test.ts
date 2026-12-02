@@ -6,6 +6,7 @@ import path from "node:path";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
+  bodyResolutionIdentityIssues,
   compareBodyResolutionOracleRow,
   type RecordedBodyOracle,
 } from "@/api/tests/helpers/body-resolution-oracle-compare";
@@ -139,7 +140,10 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
   ).toBe("68560cfcec026b0b528d569009ef4e181b7dfe3d65d94d0edfcb02f235404337");
   expect(recorded.states).toHaveLength(184);
   const current = await runCurrent();
-  expect(current.rows).toHaveLength(recorded.cells.length);
+  expect(current.rows).toHaveLength(recorded.cells.length + 7);
+  expect(sha256Hex(`${canonicalOracleJson(recorded)}\n`)).toBe(
+    "40b137734a5b023c44112efa4a18a8af27702f3de2e929b5260c4c0733a200fb",
+  );
   expect(
     bodyOracleFingerprint(
       current.rows.slice(0, 234).map((row) => row.coordinates),
@@ -147,14 +151,17 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
   ).toBe(recorded.coordinatesSHA256);
   expect(
     bodyOracleFingerprint(
-      current.rows.slice(234).map((row) => row.coordinates),
+      current.rows.slice(234, 294).map((row) => row.coordinates),
     ),
   ).toBe(recorded.appendedCoordinatesSHA256);
   expect(
     current.rows.filter((row) => row.coordinates.family === "identity"),
   ).toHaveLength(60);
   const failures = current.rows.flatMap((row, index) => {
-    const issues = compareCell(recorded, row, index);
+    const issues =
+      index < recorded.cells.length
+        ? compareCell(recorded, row, index)
+        : bodyResolutionIdentityIssues(row);
     return issues.length === 0 ? [] : [{ key: row.coordinates.key, issues }];
   });
   await Bun.write(
@@ -162,6 +169,11 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
     JSON.stringify(failures, null, 2),
   );
   expect(failures).toEqual([]);
+  const invariantOnly = current.rows.slice(recorded.cells.length);
+  expect(invariantOnly).toHaveLength(7);
+  expect(
+    invariantOnly.every((row) => row.coordinates.family === "generated"),
+  ).toBe(true);
   const matrix = current.rows.filter(
     (row) => row.coordinates.family === "matrix",
   );
@@ -172,7 +184,7 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
   expect(erased).toHaveLength(108);
   expect(new Set(erased.map((row) => row.normalizationKey)).size).toBe(6);
   expect(new Set(current.rows.map((row) => row.normalizationKey)).size).toBe(
-    184,
+    191,
   );
   await rm(current.directory, { recursive: true });
 }, 240_000);

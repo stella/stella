@@ -142,6 +142,121 @@ const compareSnapshot = (
   return failures;
 };
 
+const mobileIdentityIssues = (
+  mobile: NonNullable<RawSnapshot["mobile"]>,
+  bodyNonempty: boolean,
+  phase: "stored" | "hydrated",
+): string[] => {
+  const failures: string[] = [];
+  const identities = mobile.owners.map(({ id }) => id);
+  if (new Set(identities).size !== identities.length) {
+    failures.push(`${phase}:mobile-duplicate-identity`);
+  }
+  for (const owner of mobile.owners) {
+    if (
+      mobile.owners.filter(
+        (candidate) =>
+          candidate.id === owner.id && candidate.text === owner.text,
+      ).length !== 1
+    ) {
+      failures.push(`${phase}:mobile-selector-owner`);
+    }
+  }
+  if ((mobile.page.headnote?.text ?? null) !== mobile.wireHeadnote) {
+    failures.push(`${phase}:mobile-headnote`);
+  }
+  if (mobile.page.bodyUnavailable !== !bodyNonempty) {
+    failures.push(`${phase}:mobile-body-state`);
+  }
+  return failures;
+};
+
+/** Identity ownership on actual rendered surfaces, independent of a recording. */
+const bodyIdentityIssues = (
+  raw: RawSnapshot,
+  phase: "stored" | "hydrated",
+): string[] => {
+  const failures: string[] = [];
+  const unique = (values: readonly string[]) =>
+    new Set(values).size === values.length;
+  if (
+    !unique(raw.paragraphs.map(({ id }) => id)) ||
+    !unique(raw.paragraphs.map(({ anchorId }) => anchorId))
+  ) {
+    failures.push(`${phase}:duplicate-stored-identity`);
+  }
+  if (!unique(raw.pieces.map(({ anchorId }) => anchorId))) {
+    failures.push(`${phase}:duplicate-piece-anchor`);
+  }
+  if ("drawnIdentities" in raw) {
+    if (
+      !unique(raw.drawnIdentities.map(({ id }) => id)) ||
+      !unique(raw.drawnIdentities.map(({ anchorId }) => anchorId))
+    ) {
+      failures.push(`${phase}:duplicate-drawn-identity`);
+    }
+    if (!raw.fullSelectionMatches) {
+      failures.push(`${phase}:full-selection-owner`);
+    }
+    if (!raw.savedSelectionMatches) {
+      failures.push(`${phase}:saved-selection-owner`);
+    }
+  }
+  if ("web" in raw) {
+    const owners = raw.web.owners;
+    if (!unique(owners.map(({ anchorId }) => anchorId))) {
+      failures.push(`${phase}:web-duplicate-anchor`);
+    }
+    for (const piece of raw.pieces) {
+      const matches = owners.filter(
+        (owner) => owner.anchorId === piece.anchorId,
+      );
+      if (matches.length !== 1 || matches[0]?.text !== piece.text) {
+        failures.push(`${phase}:web-selector-owner`);
+      }
+    }
+  }
+  if (
+    "app" in raw &&
+    raw.app !== null &&
+    (!unique(raw.app.identities.map(({ id }) => id)) ||
+      !unique(raw.app.identities.map(({ anchorId }) => anchorId)))
+  ) {
+    failures.push(`${phase}:app-duplicate-identity`);
+  }
+  if ("mcp" in raw) {
+    const owners = raw.mcp.owners;
+    if (
+      new Set(owners.map(({ position }) => position)).size !== owners.length
+    ) {
+      failures.push(`${phase}:mcp-duplicate-position`);
+    }
+    for (const owner of owners) {
+      if (
+        owners.filter(
+          (candidate) =>
+            candidate.position === owner.position &&
+            candidate.text === owner.text,
+        ).length !== 1 ||
+        !raw.mcp.text?.includes(owner.text)
+      ) {
+        failures.push(`${phase}:mcp-selector-owner`);
+      }
+    }
+  }
+  if (raw.mobile !== null) {
+    failures.push(...mobileIdentityIssues(raw.mobile, raw.bodyNonempty, phase));
+  }
+  return failures;
+};
+
+export const bodyResolutionIdentityIssues = (
+  row: BodyResolutionOracleRow,
+): string[] =>
+  (["stored", "hydrated"] as const).flatMap((phase) =>
+    bodyIdentityIssues(row.result[phase], phase),
+  );
+
 export const compareBodyResolutionOracleRow = (
   before: {
     stored: CompactOracleSnapshot;
@@ -153,35 +268,13 @@ export const compareBodyResolutionOracleRow = (
   const result = asTestRaw<BodyResolutionOracleRow["result"]>(
     normalizedOracleIdentity(row.result, row.inputReceipt.id),
   );
-  const failures: string[] = [];
+  const failures = bodyResolutionIdentityIssues(row);
   if (before.hydrationStarts !== result.fetchStarts) {
     failures.push("hydration-start");
   }
   for (const phase of ["stored", "hydrated"] as const) {
     const raw = result[phase];
     const after = compactOracleSnapshot(raw);
-    const unique = (values: readonly string[]) =>
-      new Set(values).size === values.length;
-    if (
-      !unique(raw.paragraphs.map(({ id }) => id)) ||
-      !unique(raw.paragraphs.map(({ anchorId }) => anchorId))
-    ) {
-      failures.push(`${phase}:duplicate-stored-identity`);
-    }
-    if (!unique(raw.pieces.map(({ anchorId }) => anchorId))) {
-      failures.push(`${phase}:duplicate-piece-anchor`);
-    }
-    if ("drawnIdentities" in raw) {
-      if (
-        !unique(raw.drawnIdentities.map(({ id }) => id)) ||
-        !unique(raw.drawnIdentities.map(({ anchorId }) => anchorId))
-      ) {
-        failures.push(`${phase}:duplicate-drawn-identity`);
-      }
-      if (!raw.savedSelectionMatches) {
-        failures.push(`${phase}:saved-selection-owner`);
-      }
-    }
     failures.push(
       ...compareSnapshot(before[phase], after).map(
         (failure) => `${phase}:${failure}`,
@@ -189,9 +282,6 @@ export const compareBodyResolutionOracleRow = (
     );
     const mobile = row.result[phase].mobile;
     if (mobile !== null) {
-      if (mobile.page.bodyUnavailable !== !after.body) {
-        failures.push(`${phase}:mobile-body-state`);
-      }
       if (
         before[phase].body &&
         !equal(mobile.page.blocks, mobile.previousBlocks)

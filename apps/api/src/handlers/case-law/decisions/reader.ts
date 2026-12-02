@@ -8,7 +8,6 @@ import {
   type AppReaderText,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
-import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
 import { locateCitationSpans } from "@stll/legal-ast/citation-passage";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { projectionPieces } from "@stll/legal-ast/projection-digest";
@@ -243,10 +242,7 @@ export const readDecisionReaderSource = defineWindowedRead(
           };
           ast = {
             ...template,
-            blocks: [
-              ...template.blocks,
-              ...buildFulltextParagraphBlocks(body.content.text),
-            ],
+            blocks: [...template.blocks, ...body.fulltextBlocks],
           };
         }
         const hostTextAccess = readerTextAccess({

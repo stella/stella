@@ -29,8 +29,9 @@ Existing visible paragraphs and anchors must remain, with exact selection
 and ordered text where the reference already has a body. Supplementation may
 fill an empty body while preserving all existing content. Legacy flags and
 whether hydration starts remain independently checked. Named stored and
-hydrated responses also pass through the real API response builder and mobile
-HTTP parser/page model.
+hydrated responses pass through the real API response builder and mobile
+HTTP parser/page model. Every successful response, including the matrix, also
+checks the real mounted web anchors and MCP text/passage projection.
 
 Update this snapshot deliberately only alongside a visible-content behavior
 change and its reason in the same PR. Do not refresh it for unrelated source
@@ -56,3 +57,25 @@ to the oracle worker and comparison helper; D refers to the decision handlers.
 - VERIFIED: W:377–436 lacks multiple contributing sections, competing editions/sources, conflicting context, legacy raw collections and unavailable/corrupt snapshots; branches include D/collection-body.ts:263–284,403–408. No additional regression established.
 - VERIFIED: text/inline hashes preserve content adequately; projectionDigest omits presentation attributes. W:666 omits heading level, numbering, notes, image/table attributes. Mobile checks only named cases and recomputes “previous” blocks from current responses; headnote is unasserted (C:162; apps/mobile/src/test-support/decision-page-response.ts:32).
 - VERIFIED: read counts are collected but unasserted (W:805); caches reset (:765), fetch always succeeds (:752). Add warm/concurrent reads, timeouts, shared-corpus reparse, attributed callers, completion races and unavailable-reason assertions. D/get.ts:823 introduces optional reads; no performance regression measured.
+
+
+Seven additional collision coordinates enumerate the first actual generated
+identity for each rendered publisher field, plaintext and collection addition,
+plus asymmetric ID-only and anchor-only plaintext collisions. These are
+invariants only: reference output not yet recorded. They check unique actual
+web anchors, mobile block identities and MCP passage ownership without replacing
+or comparing against invented reference outputs. The original 294 coordinate
+mappings, 184 states and 46 output records remain byte-identical. A subsequent
+capture can append these seven reference outputs deliberately.
+
+Web saved selections use anchors; mobile block keys use IDs. These namespaces
+remain separate, preserving an otherwise unique field anchor when only a host
+ID matches it. Host identity tuples and text remain fixed while generated
+additions are rekeyed by the existing unique-identity owner.
+
+Mobile checks cover its actual rendered blocks and separate headnote, without
+claiming hidden abstract/summary pieces are rendered. Independent metadata
+abstract/summary parity is a separate follow-up. Other-index collisions,
+unbounded collection composition, repeated/cached reads, concurrency and
+timeouts remain unverified. The bounded two-contributor collection fixture and
+current MCP projection checks do not establish those broader guarantees.

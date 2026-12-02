@@ -1,6 +1,8 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import {
+  DECISION_TEXT_FIELD,
   TEXT_ABSENCE_REASON,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
@@ -12,6 +14,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
   decisionBodyContent,
+  decisionBodyWithFulltext,
   decisionDrawnBlocks,
   decisionReaderTextPieces,
 } from "./reader-text-pieces.logic";
@@ -180,4 +183,91 @@ test("plaintext supplements reserve publisher identities and saved selections", 
     ).toHaveLength(1);
     expect(readerSelectionMatches(pieces, [span])).toBe(true);
   }
+});
+
+test("every rendered publisher field preserves selectors in each reader namespace", () => {
+  const note = "Same sentence.";
+  let fieldsChecked = 0;
+  for (const field of Object.values(DECISION_TEXT_FIELD)) {
+    const fields: ReadDecisionTextFields = {
+      ...textFields,
+      [field]: { type: TEXT_FIELD_TYPE.PRESENT, text: note },
+    };
+    const probe = decisionBodyContent({
+      ast: null,
+      caseNumberType,
+      textFields: fields,
+      fulltext: null,
+    });
+    const source = [
+      probe.topMatter.legalSentence,
+      probe.topMatter.abstract,
+    ].find((item) => item?.type === "text");
+    if (source?.type !== "text") {
+      continue;
+    }
+    const first =
+      source.blocks[0] ?? panic("Expected the field generator's first block");
+    fieldsChecked += 1;
+    const role =
+      probe.topMatter.legalSentence?.type === "text" ? "summary" : "headnotes";
+    for (const collision of ["both", "id", "anchor"] as const) {
+      const ast = summaryAst([role]);
+      ast.blocks = ast.blocks.map((block) => ({
+        ...block,
+        id: collision === "anchor" ? "publisher-host-id" : first.id,
+        anchorId: collision === "id" ? "publisher-host-anchor" : first.anchorId,
+        plainText: note,
+        inlines: [{ type: "text", text: note }],
+      }));
+      const host = ast.blocks[0] ?? panic("Expected the publisher paragraph");
+      const projection = decisionBodyContent({
+        ast,
+        caseNumberType,
+        textFields: fields,
+        fulltext: "Judgment.",
+      });
+      const again = decisionBodyWithFulltext(projection, "Another judgment.");
+      expect(again.topMatter).toEqual(projection.topMatter);
+      const generated = [
+        projection.topMatter.legalSentence,
+        projection.topMatter.abstract,
+      ].find((item) => item?.type === "text");
+      if (generated?.type !== "text") {
+        panic("Lost the publisher field projection");
+      }
+      if (collision === "id") {
+        expect(generated.blocks[0]?.anchorId).toBe(first.anchorId);
+      }
+      if (collision === "anchor") {
+        expect(generated.blocks[0]?.id).toBe(first.id);
+      }
+      const pieces = decisionReaderTextPieces({
+        documentAst: ast,
+        caseNumberType,
+        textFields: fields,
+        fulltext: "Judgment.",
+      });
+      expect(new Set(pieces.map((piece) => piece.anchorId)).size).toBe(
+        pieces.length,
+      );
+      expect(
+        pieces.filter(
+          (piece) => piece.anchorId === host.anchorId && piece.text === note,
+        ),
+      ).toHaveLength(1);
+      expect(
+        readerSelectionMatches(pieces, [
+          {
+            anchorId: host.anchorId,
+            startOffset: 0,
+            endOffset: note.length,
+            quote: note,
+          },
+        ]),
+      ).toBe(true);
+      expect(pieces.filter((piece) => piece.text === note)).toHaveLength(2);
+    }
+  }
+  expect(fieldsChecked).toBe(3);
 });

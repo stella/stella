@@ -169,6 +169,68 @@ test("publisher annotations retain accessible activation with a plaintext or abs
   }
 });
 
+test("a field supplement preserves saved selectors in the web anchor namespace", () => {
+  const note = "Same sentence.";
+  const anchorId = "supplement-abstract:0";
+  for (const collision of ["both", "id", "anchor"] as const) {
+    const documentAst: DocumentAst = {
+      ...ast,
+      blocks: [
+        {
+          type: "paragraph",
+          role: "headnotes",
+          id: collision === "anchor" ? "publisher-host-id" : anchorId,
+          anchorId: collision === "id" ? "publisher-host-anchor" : anchorId,
+          plainText: note,
+          inlines: [{ type: "text", text: note }],
+        },
+      ],
+    };
+    for (const fulltext of [null, "Judgment."]) {
+      const markup = renderReaderFixture(
+        <DecisionText
+          decision={{
+            ...decision,
+            documentAst,
+            fulltext,
+            textFields: {
+              ...decision.textFields,
+              abstract: { type: TEXT_FIELD_TYPE.PRESENT, text: note },
+            },
+          }}
+          decisionId={decision.id}
+          isHydrated
+          annotationAnchors={[
+            {
+              id: "saved-selector",
+              kind: "comment",
+              blockAnchorId: anchorId,
+              quote: note,
+              startOffset: 0,
+              endOffset: note.length,
+              color: null,
+              style: null,
+              activationLabel: "Open the preserved selector",
+            },
+          ]}
+          onAnnotationActivate={() => undefined}
+          placements={{
+            anchorsByPieceId: {},
+            provisionsByAnchorId: new Map(),
+            failures: [],
+          }}
+        />,
+      );
+      // id-only leaves the old field anchor unique; the other cases give
+      // that old anchor to its publisher paragraph and re-key the addition.
+      expect(markup.match(/Open the preserved selector/gu)).toHaveLength(1);
+      const expectedFieldAnchor =
+        collision === "id" ? anchorId : `${anchorId}-2`;
+      expect(markup).toContain(`data-anchor="${expectedFieldAnchor}"`);
+    }
+  }
+});
+
 test("publisher headings and caption information share one translated disclosure across analysis sections", async () => {
   const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
   GlobalRegistrator.register();

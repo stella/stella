@@ -33,6 +33,8 @@ export const mobilePageOf = async (
         headnote: v.nullable(v.object({ label: v.string(), text: v.string() })),
       }),
       previousBlocks: v.array(v.unknown()),
+      owners: v.array(v.object({ id: v.string(), text: v.string() })),
+      wireHeadnote: v.nullable(v.string()),
     }),
     parsed,
   );
