@@ -5,6 +5,28 @@ import { settledWithin } from "@stll/test-kit";
 
 import { HAPPY_PATH_TIMEOUT_MS } from "../tests/test-timeouts";
 
+test("the maintenance writer window and migration runner load without application environment", () => {
+  const writerWindow = new URL(
+    "../db/online-maintenance-writer-window.ts",
+    import.meta.url,
+  ).href;
+  const migrationRunner = new URL("../db/online-migrations.ts", import.meta.url)
+    .href;
+  const child = Bun.spawnSync({
+    cmd: [
+      process.execPath,
+      "--no-env-file",
+      "--eval",
+      `await import(${JSON.stringify(writerWindow)}); await import(${JSON.stringify(migrationRunner)});`,
+    ],
+    env: {},
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(new TextDecoder().decode(child.stderr)).toBe("");
+  expect(child.exitCode).toBe(0);
+});
+
 test.each([
   ["disabled storage signal", { DB_LOAD_GATE_EBS_SIGNAL: "disabled" }],
   ["database URL override", { DATABASE_URL: "postgres://fixture/db" }],

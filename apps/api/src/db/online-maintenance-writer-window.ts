@@ -3,9 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { tryHoldCorpusProjectionWritersForMaintenance } from "../lib/db/aggregate-lock";
 import { abortTransaction } from "../lib/db/transaction-abort";
-import { identityFields } from "../lib/observability/failure";
-import { readEvidence } from "../lib/observability/failure-evidence";
-import { logger } from "../lib/observability/logger";
+import { errorTag } from "../lib/errors/error-tag";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import {
@@ -19,14 +17,16 @@ import type { OnlineMigrationConnection } from "./online-migration-connection";
 export const MAX_MAINTENANCE_WRITER_WAIT_MS = 1500;
 const TERMINATION_WAIT_MS = 500;
 
-const reportWindowFailure = (
+type WriterWindowDiagnostic = {
   event:
     | "online.maintenance_observer_termination_failed"
-    | "online.maintenance_rollback_failed",
-  cause: unknown,
-): void => {
-  logger.warn(event, { ...identityFields(readEvidence(cause)) });
+    | "online.maintenance_rollback_failed";
+  errorClass: string;
 };
+
+export type ReportWriterWindowDiagnostic = (
+  diagnostic: WriterWindowDiagnostic,
+) => void;
 
 type WriterWindowOutcome<T> =
   | { type: "read"; value: T }
@@ -40,8 +40,18 @@ export const createMaintenanceWriterWindow =
   (
     connection: OnlineMigrationConnection,
     reserveObserver: () => Promise<OnlineMigrationConnection>,
+    reportDiagnostic?: ReportWriterWindowDiagnostic,
   ): RunMaintenanceWriterWindow =>
   async (work) => {
+    const reportWindowFailure = (
+      event: WriterWindowDiagnostic["event"],
+      cause: unknown,
+    ): void => {
+      // Diagnostics cannot replace the original transaction outcome.
+      Result.try(() =>
+        reportDiagnostic?.({ event, errorClass: errorTag(cause) }),
+      ).unwrapOr(undefined);
+    };
     const pidRow = (
       await connection.query("SELECT pg_backend_pid() AS pid")
     ).at(0);

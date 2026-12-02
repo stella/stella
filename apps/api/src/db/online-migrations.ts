@@ -27,7 +27,10 @@ import type {
   OnlineTableGate,
 } from "./online-ddl";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
-import { createMaintenanceWriterWindow } from "./online-maintenance-writer-window";
+import {
+  createMaintenanceWriterWindow,
+  type ReportWriterWindowDiagnostic,
+} from "./online-maintenance-writer-window";
 import type {
   OnlineMaintenanceUnit,
   OnlineMigrationConnection,
@@ -438,8 +441,10 @@ export const runSelectedOnlineMaintenance = async (
     indexGate,
     reserveObserver,
     readFreeStorage,
+    reportWriterWindowDiagnostic,
   }: Pick<PendingOnlineUnitOptions, "indexGate" | "reserveObserver"> & {
     readFreeStorage: () => Promise<RdsFreeStorageReading>;
+    reportWriterWindowDiagnostic?: ReportWriterWindowDiagnostic;
   },
 ): Promise<OnlineMaintenanceTerminal> => {
   let step = "connect";
@@ -476,6 +481,7 @@ export const runSelectedOnlineMaintenance = async (
           writerWindow: createMaintenanceWriterWindow(
             connection,
             reserveObserver,
+            reportWriterWindowDiagnostic,
           ),
           readFreeStorage,
           reindex: async (index, rebuild) =>
