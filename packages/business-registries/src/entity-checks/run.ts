@@ -239,7 +239,7 @@ type SettleOptions<TKind extends EntityCheckKind, TFinding, TRecord> = {
   subject: EntityCheckSubject;
   signal: AbortSignal | undefined;
   observer: RegistryRequestObservation;
-  query: (
+  readPublisher: (
     subject: CheckedEntityCheckSubject,
     signal: AbortSignal | undefined,
     observer: RegistryRequestObservation,
@@ -254,7 +254,7 @@ const settle = async <TKind extends EntityCheckKind, TFinding, TRecord>({
   subject,
   signal,
   observer,
-  query,
+  readPublisher,
 }: SettleOptions<TKind, TFinding, TRecord>): Promise<
   Result<EntityCheckOutcome<TKind, TFinding, TRecord>, EntityCheckError>
 > => {
@@ -276,7 +276,7 @@ const settle = async <TKind extends EntityCheckKind, TFinding, TRecord>({
   }
   const checked = normalized.value;
   const checkedAt = nowInstant();
-  const answer = await query(checked, signal, observer);
+  const answer = await readPublisher(checked, signal, observer);
   if (answer.isErr()) {
     const error = answer.error;
     switch (error._tag) {
@@ -374,7 +374,7 @@ const ENTITY_CHECK_RUNNERS = {
       subject,
       signal,
       observer,
-      query: checkCzInsolvency,
+      readPublisher: checkCzInsolvency,
     }),
   "cz-vat-reliability": async (subject, signal, observer) =>
     await settle({
@@ -382,7 +382,7 @@ const ENTITY_CHECK_RUNNERS = {
       subject,
       signal,
       observer,
-      query: checkCzVatReliability,
+      readPublisher: checkCzVatReliability,
     }),
   "pl-vat-status": async (
     subject,
@@ -395,7 +395,7 @@ const ENTITY_CHECK_RUNNERS = {
       subject,
       signal,
       observer,
-      query: async (checked, requestSignal, requestObserver) => {
+      readPublisher: async (checked, requestSignal, requestObserver) => {
         if (checked.type !== "tax-id") {
           return panic("The Polish VAT status check requires a tax ID");
         }
