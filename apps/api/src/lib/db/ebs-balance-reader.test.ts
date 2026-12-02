@@ -396,4 +396,31 @@ describe("the RDS free storage reader", () => {
       reason: "invalid-sample",
     });
   });
+
+  test("rejects a sample that expires while CloudWatch is responding", async () => {
+    let observedAt = NOW;
+    const reply = Promise.withResolvers<GetMetricDataCommandOutput>();
+    const read = createRdsFreeStorageReader(
+      "fixture-rds",
+      { send: async () => await reply.promise },
+      () => observedAt,
+    );
+    const pending = read();
+    observedAt += 2000;
+    reply.resolve({
+      $metadata: {},
+      MetricDataResults: [
+        {
+          Id: "free_storage",
+          StatusCode: "Complete",
+          Values: [42],
+          Timestamps: [new Date(NOW - 299_000)],
+        },
+      ],
+    });
+    expect(await pending).toEqual({
+      type: "unavailable",
+      reason: "stale-sample",
+    });
+  });
 });

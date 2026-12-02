@@ -167,8 +167,7 @@ export type RdsFreeStorageReading =
   | { type: "available"; freeBytes: number }
   | {
       type: "unavailable";
-      reason:
-        "not-configured" | "request-failed" | "invalid-sample" | "stale-sample";
+      reason: "request-failed" | "invalid-sample" | "stale-sample";
     };
 
 export const createRdsFreeStorageReader = (
@@ -227,9 +226,10 @@ export const createRdsFreeStorageReader = (
     if (point.isErr()) {
       return { type: "unavailable", reason: "invalid-sample" };
     }
+    const validatedAt = clock();
     if (
-      point.value.timestamp > now ||
-      point.value.timestamp < now - FREE_STORAGE_MAX_AGE_MS
+      point.value.timestamp > validatedAt ||
+      point.value.timestamp < validatedAt - FREE_STORAGE_MAX_AGE_MS
     ) {
       return { type: "unavailable", reason: "stale-sample" };
     }

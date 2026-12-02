@@ -3,7 +3,7 @@ import { panic, Result } from "better-result";
 import { printError } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
-import { resolveDatabaseUrl } from "../db-url";
+import { resolveDatabaseUrl, resolveMaintenanceDatabase } from "../db-url";
 import { createOnlineIndexHold } from "../db/online-index-gate";
 import {
   openOnlineIndexObserver,
@@ -29,6 +29,11 @@ import {
 // one unit per session, through the same health gate as the deploy.
 const selector = "--maintenance-unit=corpus-projection-revision-space";
 const argument = process.argv[2];
+const databaseAccess = (url: string) => ({
+  pool: { reserve: async () => await openOnlineRepairConnection(url) },
+  reserveObserver: async () => await openOnlineIndexObserver(url),
+});
+
 const readConfiguration = async () => {
   const { envDbLoadGate } = await import("../env-db-load-gate");
   const ebs = requireEbsConfiguration(resolveEbsConfiguration(envDbLoadGate));
@@ -42,17 +47,8 @@ const readConfiguration = async () => {
     );
   }
   return {
-    pool: { reserve: async () => await openOnlineRepairConnection(url) },
+    ...databaseAccess(url),
     indexGate: { ebs: ebs.value, hold: createOnlineIndexHold() },
-    readFreeStorage:
-      ebs.value.type === "enabled"
-        ? createRdsFreeStorageReader(ebs.value.instanceIdentifier)
-        : async () =>
-            await Promise.resolve({
-              type: "unavailable",
-              reason: "not-configured",
-            } as const),
-    reserveObserver: async () => await openOnlineIndexObserver(url),
   };
 };
 
@@ -73,11 +69,16 @@ const runMaintenance = async () => {
       if (process.argv.length !== 3) {
         return panic(`Usage: db:drain-pending-online ${selector}`);
       }
-      const { pool, ...options } = await readConfiguration();
+      const { url, ebs } = resolveMaintenanceDatabase();
+      const { pool, reserveObserver } = databaseAccess(url);
       return await runSelectedOnlineMaintenance(
         "corpus-projection-revision-space",
         pool,
-        options,
+        {
+          indexGate: { ebs, hold: createOnlineIndexHold() },
+          readFreeStorage: createRdsFreeStorageReader(ebs.instanceIdentifier),
+          reserveObserver,
+        },
       );
     },
     catch: (cause: unknown): OnlineMaintenanceTerminal => ({

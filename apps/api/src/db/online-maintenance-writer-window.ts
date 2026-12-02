@@ -5,6 +5,10 @@ import { tryHoldCorpusProjectionWritersForMaintenance } from "../lib/db/aggregat
 import { abortTransaction } from "../lib/db/transaction-abort";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
+import {
+  setDedicatedLockTimeout,
+  setDedicatedStatementTimeout,
+} from "./dedicated-connection-timeouts";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
 
 // Maximum time one catalog window can hold the fence against a new writer.
@@ -68,8 +72,8 @@ export const createMaintenanceWriterWindow =
           "SELECT set_config('transaction_timeout', $1, true)",
           [`${MAX_MAINTENANCE_WRITER_WAIT_MS}ms`],
         );
-        await connection.execute("SET LOCAL statement_timeout = '500ms'");
-        await connection.execute("SET LOCAL lock_timeout = '150ms'");
+        await setDedicatedStatementTimeout(connection.execute, 500);
+        await setDedicatedLockTimeout(connection.execute, 150);
         if (!(await tryHoldCorpusProjectionWritersForMaintenance(connection))) {
           return { type: "deferred", reason: "writer-active" } as const;
         }
