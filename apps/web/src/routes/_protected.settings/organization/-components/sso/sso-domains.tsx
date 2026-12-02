@@ -298,7 +298,6 @@ const AddDomain = ({
   const trimmed = newDomain.trim();
   return (
     <Form
-      className="flex-wrap"
       density="compact"
       layout="inline"
       onSubmit={(event) => {

@@ -218,3 +218,53 @@ test("same-named files from different folders each keep their own row", async ()
   expect(rows[0]?.parentElement?.textContent).toContain("request failed");
   expect(rows[1]?.parentElement?.textContent).toContain("too large");
 });
+
+test("Retry runs once and leaves the toast open for the retried upload to report into", async () => {
+  const view = render(<ToastProvider />);
+  let toastId = "";
+  let retries = 0;
+  const failures = [
+    {
+      file: new File(["x"], "contract.pdf"),
+      error: toAPIError({ status: 503, value: { message: "Unavailable" } }),
+      disposition: "retryable" as const,
+    },
+  ];
+  await act(async () => {
+    toastId = stellaToast.loading("Uploading");
+    showUploadFailureToast({
+      toastId,
+      title: "Upload failed",
+      type: "warning",
+      failures,
+      labels: {
+        reasonFallback: "Upload failed",
+        additionalFailures: (count) => `and ${String(count)} more`,
+        retryFailed: (count) => `Retry ${String(count)} files`,
+      },
+      onRetry: () => {
+        retries += 1;
+      },
+    });
+    await flushMicrotasks();
+  });
+
+  const retry = view.getByRole("button", { name: "Retry 1 files" });
+  await act(async () => {
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    await flushMicrotasks();
+  });
+  expect(retries).toBe(1);
+
+  await act(async () => {
+    stellaToast.update(toastId, {
+      type: "success",
+      title: "Uploaded",
+      description: undefined,
+      action: undefined,
+    });
+    await flushMicrotasks();
+  });
+  expect(view.getByText("Uploaded")).toBeDefined();
+});

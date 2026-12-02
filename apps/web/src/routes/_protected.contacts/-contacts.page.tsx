@@ -1019,7 +1019,7 @@ const CreateContactDialog = ({
             setAresBillingAddress(null);
             extraction.reset();
           }}
-          className="gap-0"
+          layout="sections"
           errors={formErrors}
           onSubmit={(e) => {
             e.preventDefault();

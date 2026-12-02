@@ -6,11 +6,10 @@ import type { Editor } from "@tiptap/react";
 import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { FieldError } from "@stll/ui/field";
+import { Field, FieldError } from "@stll/ui/field";
 
 import { AIPromptInput } from "@/components/ai-prompt-input/ai-prompt-input";
 import { SKILL_CHIP_CATALOG } from "@/components/chat-editor-slash-items";
-import { PropertyFormField } from "@/components/workspaces/properties/form";
 import {
   createCustomMention,
   createSuggestion,
@@ -157,7 +156,7 @@ export const PropertyPromptInput = ({
 
   return (
     <div className="group w-full gap-1">
-      <PropertyFormField className="w-full p-0" name={field.name}>
+      <Field className="group w-full" density="snug" name={field.name}>
         <AIPromptInput
           aiEditAction={aiEditAction}
           mentionExtension={mentionExtension}
@@ -173,7 +172,7 @@ export const PropertyPromptInput = ({
           variant={variant}
         />
         <FieldError />
-      </PropertyFormField>
+      </Field>
       {dependenciesField}
     </div>
   );
