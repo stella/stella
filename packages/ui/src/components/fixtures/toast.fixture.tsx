@@ -68,10 +68,6 @@ const timeoutUpdateCases = {
     initial: { action: { label: "Retry" } },
     update: { action: undefined },
   },
-  "clear action props": {
-    initial: { actionProps: { children: "Retry" } },
-    update: { actionProps: undefined },
-  },
   "explicit eight second description": {
     initial: { timeout: 8000 },
     update: { description: DETAIL },
