@@ -362,6 +362,7 @@ export const TAGGED_FAILURE_REASON = {
   LegalSourceCompileError: "tagged_failure",
   LegislationAmendmentObservationError: "tagged_failure",
   LegislationCorpusReadError: "tagged_failure",
+  LegislationCountryChangeRefused: "tagged_failure",
   LegislationFacetsError: "tagged_failure",
   LegislationShelfError: "tagged_failure",
   LinkRecallPayloadError: "tagged_failure",
