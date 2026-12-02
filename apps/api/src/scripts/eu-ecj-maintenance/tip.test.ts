@@ -11,11 +11,15 @@ import type { EcjCelexVariant } from "@/api/handlers/case-law/ingestion/adapters
 import { parseTipOptions } from "@/api/scripts/eu-ecj-maintenance";
 import { createMaintenanceBudget } from "@/api/scripts/eu-ecj-maintenance/budget";
 import {
-  appendJournal,
-  createJournal,
   recoverJournal,
   withTipAttemptJournal,
 } from "@/api/scripts/eu-ecj-maintenance/journal";
+import {
+  appendJournal,
+  createJournal,
+  journalOwner,
+  readJournalRecords,
+} from "@/api/scripts/eu-ecj-maintenance/journal-file";
 import {
   isClosedTipWindow,
   runTipWindow,
@@ -159,20 +163,25 @@ describe("EU tip maintenance", () => {
   });
 });
 
-test("recovers unsettled journal intents after a torn final entry", async () => {
+test("recovers intact intents across a damaged append and records writer unknown", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "eu-tip-journal-"));
   const journalPath = path.join(directory, "run.jsonl");
   try {
     const file = await createJournal(journalPath);
     try {
       const append = appendJournal(file);
-      await append({ type: "apply-scope", window });
+      await append({ type: "apply-scope", window, owner: journalOwner() });
       await append({ type: "intent", variant: english });
+      await file.writeFile('{"payload":"torn');
       await append({ type: "intent", variant: french });
-      await file.writeFile('{"type":"settled",');
+      await file.writeFile(
+        '{"payload":"{\\"type\\":\\"journal-stop\\"}","sha256":"bad"}',
+      );
+      await append({ type: "journal-stop" });
     } finally {
       await file.close();
     }
+    const before = await Bun.file(journalPath).text();
     const options = {
       path: journalPath,
       maxVariants: 2,
@@ -187,14 +196,26 @@ test("recovers unsettled journal intents after a torn final entry", async () => 
     expect(await recoverJournal(options)).toEqual({
       type: "journal-recovered",
       settled: 2,
+      written: 0,
+      heldAtRecovery: 1,
+      unverified: 1,
+      damage: [
+        { type: "damaged-record", line: 5 },
+        { type: "damaged-record", line: 7 },
+      ],
       requests: 0,
     });
-    const records = (await Bun.file(journalPath).text()).trimEnd().split("\n");
-    expect(records.slice(-2).map((line): unknown => JSON.parse(line))).toEqual([
+    const after = await Bun.file(journalPath).text();
+    expect(after.startsWith(before)).toBe(true);
+    expect(
+      readJournalRecords(after)
+        .records.map(({ record }) => record)
+        .filter(({ type }) => type === "settled"),
+    ).toEqual([
       {
         type: "settled",
         variant: english,
-        outcome: { type: "written" },
+        outcome: { type: "held-at-recovery", writer: "unknown" },
         recovered: true,
       },
       {
@@ -205,6 +226,58 @@ test("recovers unsettled journal intents after a torn final entry", async () => 
       },
     ]);
     expect((await recoverJournal(options)).settled).toBe(0);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("refuses recovery while the file is locked or the unstopped owner may be alive", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "eu-tip-journal-lock-"));
+  const journalPath = path.join(directory, "run.jsonl");
+  try {
+    const options = {
+      path: journalPath,
+      maxVariants: 1,
+      signal,
+      readHeld: async () => new Set<string>(),
+    };
+    const file = await createJournal(journalPath);
+    try {
+      await appendJournal(file)({
+        type: "apply-scope",
+        window,
+        owner: journalOwner(),
+      });
+      expect(await rejectionOf(recoverJournal(options))).toMatchObject({
+        reason: "locked",
+      });
+    } finally {
+      await file.close();
+    }
+    expect(await rejectionOf(recoverJournal(options))).toMatchObject({
+      reason: "owner-may-be-alive",
+    });
+    const exitedPath = path.join(directory, "exited.jsonl");
+    const exited = await createJournal(exitedPath);
+    try {
+      const append = appendJournal(exited);
+      // Outside the PID allocation range on Linux and macOS.
+      await append({
+        type: "apply-scope",
+        window,
+        owner: { ...journalOwner(), pid: 2_147_483_647 },
+      });
+      await append({ type: "intent", variant: english });
+    } finally {
+      await exited.close();
+    }
+    expect(
+      await recoverJournal({ ...options, path: exitedPath }),
+    ).toMatchObject({
+      settled: 1,
+      written: 0,
+      unverified: 1,
+    });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -227,13 +300,16 @@ test("a failed settlement sync prevents the next attempt", async () => {
     await rejectionOf(
       withTipAttemptJournal({
         journal,
-        ingest: async () => {
+        ingest: async (_variant, identifyWrite) => {
           events.push("ingest");
+          identifyWrite(7n);
           return { type: "processed" };
         },
-        readHeld: async () => {
+        readWritten: async (variant, order) => {
+          expect(variant).toEqual(english);
+          expect(order).toBe(7n);
           events.push("read");
-          return new Set(["document:62021CJ0128:en"]);
+          return true;
         },
         work: async (attempt) => {
           await attempt(english);

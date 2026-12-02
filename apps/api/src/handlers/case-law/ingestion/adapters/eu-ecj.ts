@@ -2880,6 +2880,7 @@ const ecjSlicePageRange = (slice: string, page: number): EcjSliceRange => {
   };
 };
 
+// parser-output-unchanged: [eu-ecj] Expose the existing date-range listing with the same query and variant projection; decision parsing is unchanged.
 /** The adapter's listing for one closed date window, without document reads. */
 export const listEcjWindowVariants = async ({
   dateFrom,

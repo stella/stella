@@ -39,14 +39,18 @@ import {
   publisherStartHold,
 } from "@/api/scripts/eu-ecj-maintenance/budget";
 import {
-  appendJournal,
-  createJournal,
-  heldForTipSettlement,
-  type Journal,
-  MaintenanceJournalError,
   recoverJournal,
   withTipAttemptJournal,
+  writtenForTipSettlement,
 } from "@/api/scripts/eu-ecj-maintenance/journal";
+import {
+  appendJournal,
+  createJournal,
+  type Journal,
+  journalOwner,
+  MaintenanceJournalError,
+  readJournalRecords,
+} from "@/api/scripts/eu-ecj-maintenance/journal-file";
 import {
   isClosedTipWindow,
   MAX_TIP_VARIANTS,
@@ -69,6 +73,7 @@ The apply command rechecks both the publisher proof and held identities.
 After an interrupted apply, confirm the writer has stopped, then recover the
 same results file before a new apply. Run one recovery per file at a time.
 Recovery appends held-state evidence using read-only database access.
+A held-at-recovery outcome establishes present state, with the writer unknown.
 An unverified outcome requires operator review before retrying that identity.
 --override-cooldown permits starting during a recorded cooldown; shared publisher pacing still applies.`;
 
@@ -206,13 +211,23 @@ const loadPlan = async (path: string): Promise<Result<TipPlan, string>> => {
   }
   const decoded = await Result.tryPromise({
     try: async () => {
-      const lines = (await file.text()).trimEnd().split("\n");
-      return lines.map((line): unknown => JSON.parse(line));
+      const text = await file.text();
+      // Earlier tool versions wrote the one planned record as bare JSON.
+      if (text.trim().split("\n").length === 1) {
+        return JSON.parse(text) as unknown;
+      }
+      const { records, damage } = readJournalRecords(text);
+      if (damage.length !== 0) {
+        throw new MaintenanceJournalError({
+          message: "The plan journal is damaged",
+        });
+      }
+      return records.at(-1)?.record;
     },
     catch: () => "Could not read the plan file as JSON lines.",
   });
-  return decoded.andThen((records) => {
-    const parsed = v.safeParse(planRecordSchema, records.at(-1));
+  return decoded.andThen((record) => {
+    const parsed = v.safeParse(planRecordSchema, record);
     return parsed.success
       ? Result.ok(parsed.output.plan)
       : Result.err("Expected a valid tip plan.");
@@ -316,6 +331,7 @@ const runWithHandles = async (
   const ingest = async (
     variant: EcjCelexVariant,
     lease: CaseLawSourceIngestionLease,
+    identifyWrite: (order: bigint) => void,
   ): Promise<TipWriteOutcome> => {
     if (!(await healthy())) {
       signal.throwIfAborted();
@@ -371,6 +387,7 @@ const runWithHandles = async (
       scopedDb: ingestionDb,
       sourceId,
     });
+    identifyWrite(observationOrder);
     const written = await processDecision(
       {
         input: decision,
@@ -396,8 +413,9 @@ const runWithHandles = async (
       await refreshCorpusS3();
       return await withTipAttemptJournal({
         journal,
-        readHeld: heldForTipSettlement(cleanup.ingestionDb, lease),
-        ingest: async (variant) => await ingest(variant, lease),
+        readWritten: writtenForTipSettlement(cleanup.ingestionDb, lease),
+        ingest: async (variant, identifyWrite) =>
+          await ingest(variant, lease, identifyWrite),
         work: async (attempt) =>
           await runTipWindow({
             ...shared,
@@ -453,23 +471,29 @@ const runJournalRecovery = async (
   options: RecoveryOptions,
   signal: AbortSignal,
 ) => {
-  const { ingestionDb } = await openReadOnlyHandles(signal);
-  const source = await readEuSource(ingestionDb);
-  if (source === undefined) {
-    throw new MaintenanceJournalError({
-      message: "EU maintenance source is unavailable",
-    });
-  }
+  const openSource = async () => {
+    const { ingestionDb } = await openReadOnlyHandles(signal);
+    const source = await readEuSource(ingestionDb);
+    if (source === undefined) {
+      throw new MaintenanceJournalError({
+        message: "EU maintenance source is unavailable",
+      });
+    }
+    return { ingestionDb, sourceId: source.id };
+  };
+  let database: ReturnType<typeof openSource> | undefined;
   const report = await recoverJournal({
     path: options.command.path,
     maxVariants: options.maxVariants,
     signal,
-    readHeld: async (variants) =>
-      await selectHeldIdentityKeys(ingestionDb, {
+    readHeld: async (variants) => {
+      const { ingestionDb, sourceId } = await (database ??= openSource());
+      return await selectHeldIdentityKeys(ingestionDb, {
         identities: variants.map(ecjListingIdentity),
-        sourceId: source.id,
+        sourceId,
         requireDetail: true,
-      }),
+      });
+    },
   });
   console.log(JSON.stringify(report));
   return 0;
@@ -529,6 +553,7 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
           ? {
               plannedDigest: command.plan.identityDigest,
               candidates: command.plan.candidates,
+              owner: journalOwner(),
             }
           : {}),
       });
@@ -549,6 +574,9 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
         (result.isOk() ? result.value : { type: "failed" as const });
       const report = { ...summary, requests: budget.requests() };
       await journal(report);
+      if (command.mode === "apply") {
+        await journal({ type: "journal-stop" });
+      }
       console.log(JSON.stringify(report));
       if (result.isErr() && summary.type === "failed") {
         throw result.error;

@@ -41,6 +41,7 @@ import { panic, Result } from "better-result";
 // parser-output-unchanged: retries and fetch-stage observation affect request scheduling and diagnostics only, not parsed output.
 // parser-output-unchanged: rethrowCycleStop moves the existing cycle-stop rethrow here unchanged; parsed output is not affected.
 // parser-output-unchanged: a 429 to a typed read ends the cycle through a refusal mode; returned responses are unchanged.
+// parser-output-unchanged: The EU maintenance response hook and same-host Cellar redirect handling change transport only; successful document bytes reach the same parsers.
 /**
  * The only way a case-law adapter reaches its publisher.
  *

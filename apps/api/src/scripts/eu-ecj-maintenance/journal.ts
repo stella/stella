@@ -1,79 +1,150 @@
-import { Result, TaggedError } from "better-result";
-import { type FileHandle, open } from "node:fs/promises";
-import path from "node:path";
+import { Result } from "better-result";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
 
+import { caseLawDecisions } from "@/api/db/schema";
 import {
   type EcjCelexVariant,
   ecjListingIdentity,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
-import { selectHeldIdentityKeys } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
 import { lockCaseLawSourceIngestionLease } from "@/api/lib/db/aggregate-lock";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
+  appendJournal,
+  type Journal,
+  journalOwnerMayBeAlive,
+  MaintenanceJournalError,
+  openJournalForRecovery,
+  readJournalRecords,
+} from "@/api/scripts/eu-ecj-maintenance/journal-file";
+import {
   tipVariantSchema,
   type TipWriteOutcome,
 } from "@/api/scripts/eu-ecj-maintenance/tip";
 
-export class MaintenanceJournalError extends TaggedError(
-  "MaintenanceJournalError",
-)<{
-  message: string;
-}> {}
-
-export type Journal = (entry: unknown) => Promise<void>;
-
 type AttemptOutcome = TipWriteOutcome | { type: "interrupted"; reason: string };
-
 type HeldReader = (
   variants: readonly EcjCelexVariant[],
 ) => Promise<ReadonlySet<string>>;
+type WrittenReader = (
+  variant: EcjCelexVariant,
+  observationOrder: bigint,
+) => Promise<boolean>;
 
-/** Use a fresh bounded handle after cancellation and verify lease ownership in the read transaction. */
-export const heldForTipSettlement =
+/** A lease and the run's exact observation order attribute the committed row. */
+export const writtenForTipSettlement =
   (
     cleanupDb: CaseLawIngestionHandle,
     lease: CaseLawSourceIngestionLease,
-  ): HeldReader =>
-  async (variants) =>
-    await selectHeldIdentityKeys(
-      async (read) =>
-        await cleanupDb(async (tx) => {
-          const owned = await lockCaseLawSourceIngestionLease({
-            tx,
-            sourceId: lease.source.id,
-            leaseToken: lease.leaseToken,
-          });
-          if (!owned) {
-            throw new ConcurrentModificationError({
-              message: "EU maintenance settlement lease was lost",
-            });
-          }
-          return await read(tx);
-        }),
-      {
-        identities: variants.map(ecjListingIdentity),
-        sourceId: lease.source.id,
-        requireDetail: true,
-      },
-    );
+  ): WrittenReader =>
+  async (variant, observationOrder) => {
+    const identity = ecjListingIdentity(variant);
+    if (identity.type !== "document") {
+      return false;
+    }
+    return await cleanupDb(async (tx) => {
+      const sourceId = lease.source.id;
+      const owned = await lockCaseLawSourceIngestionLease({
+        tx,
+        sourceId,
+        leaseToken: lease.leaseToken,
+      });
+      if (!owned) {
+        throw new ConcurrentModificationError({
+          message: "EU maintenance settlement lease was lost",
+        });
+      }
+      const found = await tx
+        .select({ id: caseLawDecisions.id })
+        .from(caseLawDecisions)
+        .where(
+          and(
+            eq(caseLawDecisions.sourceId, sourceId),
+            eq(caseLawDecisions.sourceDocumentId, identity.sourceDocumentId),
+            eq(caseLawDecisions.sourceObservationOrder, observationOrder),
+          ),
+        )
+        .limit(1);
+      return found.length === 1;
+    });
+  };
 
 type TipAttemptJournal<T> = {
   journal: Journal;
-  readHeld: HeldReader;
-  ingest: (variant: EcjCelexVariant) => Promise<TipWriteOutcome>;
+  readWritten: WrittenReader;
+  ingest: (
+    variant: EcjCelexVariant,
+    identifyWrite: (order: bigint) => void,
+  ) => Promise<TipWriteOutcome>;
   work: (attempt: (variant: EcjCelexVariant) => Promise<void>) => Promise<T>;
 };
 
-const settle = async (
+const settleAttempt = async (
+  variant: EcjCelexVariant,
+  readWritten: WrittenReader,
+  observationOrder: bigint | undefined,
+) => {
+  if (observationOrder === undefined) {
+    return { type: "not-written" } as const;
+  }
+  const result = await Result.tryPromise(
+    async () => await readWritten(variant, observationOrder),
+  );
+  if (result.isErr()) {
+    return { type: "unverified", reason: errorTag(result.error) } as const;
+  }
+  return result.value
+    ? ({ type: "written" } as const)
+    : ({ type: "unverified", reason: "observation-not-confirmed" } as const);
+};
+
+/** A durable intent precedes each attempt. Its settlement precedes the next. */
+export const withTipAttemptJournal = async <T>({
+  journal,
+  readWritten,
+  ingest,
+  work,
+}: TipAttemptJournal<T>): Promise<T> =>
+  await work(async (variant) => {
+    await journal({ type: "intent", variant });
+    let observationOrder: bigint | undefined;
+    let pipeline: AttemptOutcome | undefined;
+    try {
+      const result = await Result.tryPromise(
+        async () =>
+          await ingest(variant, (order) => {
+            observationOrder = order;
+          }),
+      );
+      if (result.isErr()) {
+        pipeline = { type: "interrupted", reason: errorTag(result.error) };
+        throw result.error;
+      }
+      pipeline = result.value;
+    } finally {
+      const outcome = await settleAttempt(
+        variant,
+        readWritten,
+        observationOrder,
+      );
+      await journal({
+        type: "settled",
+        variant,
+        outcome,
+        pipeline,
+        observationOrder: observationOrder?.toString(),
+      });
+    }
+  });
+
+const settleRecovery = async (
   variant: EcjCelexVariant,
   readHeld: HeldReader,
-  pipeline?: AttemptOutcome,
 ) => {
   const key = listingIdentityKey(ecjListingIdentity(variant));
   if (key === null) {
@@ -83,76 +154,23 @@ const settle = async (
   if (held.isErr()) {
     return { type: "unverified", reason: errorTag(held.error) } as const;
   }
-  if (held.value.has(key)) {
-    return { type: "written" } as const;
-  }
-  if (
-    pipeline?.type === "unavailable" ||
-    pipeline?.type === "rejected" ||
-    pipeline?.type === "publisher-server-error"
-  ) {
-    return { type: "not-written" } as const;
-  }
-  // Detail can be absent after a committed observation. Absence of held
-  // detail cannot prove that the pipeline never wrote a row.
-  return { type: "unverified", reason: "no-held-detail" } as const;
-};
-
-/** A durable intent precedes each attempt. Its settlement precedes the next. */
-export const withTipAttemptJournal = async <T>({
-  journal,
-  readHeld,
-  ingest,
-  work,
-}: TipAttemptJournal<T>): Promise<T> =>
-  await work(async (variant) => {
-    await journal({ type: "intent", variant });
-    let pipeline: AttemptOutcome | undefined;
-    try {
-      const result = await Result.tryPromise(async () => await ingest(variant));
-      if (result.isErr()) {
-        pipeline = { type: "interrupted", reason: errorTag(result.error) };
-        throw result.error;
-      }
-      pipeline = result.value;
-    } finally {
-      const outcome = await settle(variant, readHeld, pipeline);
-      await journal({ type: "settled", variant, outcome, pipeline });
-    }
-  });
-
-export const appendJournal =
-  (file: FileHandle): Journal =>
-  async (entry) => {
-    await file.writeFile(`${JSON.stringify(entry)}\n`);
-    await file.sync();
-  };
-
-export const createJournal = async (filePath: string) => {
-  const file = await open(filePath, "wx", 0o600);
-  const synced = await Result.tryPromise(async () => {
-    const directory = await open(path.dirname(filePath), "r");
-    try {
-      await directory.sync();
-    } finally {
-      await directory.close();
-    }
-  });
-  if (synced.isErr()) {
-    await file.close();
-    throw synced.error;
-  }
-  return file;
+  return held.value.has(key)
+    ? ({ type: "held-at-recovery", writer: "unknown" } as const)
+    : ({ type: "unverified", reason: "no-held-detail" } as const);
 };
 
 const MAX_JOURNAL_BYTES = 2 * 1024 * 1024;
-const recordType = v.object({ type: v.string() });
-const attemptRecord = v.object({ variant: tipVariantSchema });
+const settlementType = v.object({
+  type: v.picklist([
+    "written",
+    "not-written",
+    "unverified",
+    "held-at-recovery",
+  ]),
+});
 
-/** Recover an inactive results file before a new apply. A torn final line is
- * discarded; only complete, synced intents can have reached the pipeline. */
 export const recoverJournal = async ({
-  path: filePath,
+  path,
   maxVariants,
   signal,
   readHeld,
@@ -162,54 +180,58 @@ export const recoverJournal = async ({
   signal: AbortSignal;
   readHeld: HeldReader;
 }) => {
-  const file = await open(filePath, "r+");
+  const file = await openJournalForRecovery(path);
   try {
     const stat = await file.stat();
-    if (!stat.isFile() || stat.size > MAX_JOURNAL_BYTES) {
+    if (stat.size > MAX_JOURNAL_BYTES) {
       throw new MaintenanceJournalError({
         message: "Expected a bounded maintenance results file",
       });
     }
-    const buffer = Buffer.alloc(stat.size);
-    const { bytesRead } = await file.read(buffer, 0, stat.size, 0);
-    if (bytesRead !== stat.size) {
+    const { records, damage } = readJournalRecords(
+      await file.readFile("utf-8"),
+    );
+    const header = records.find(
+      ({ record }) => record.type === "apply-scope",
+    )?.record;
+    const stopped = records.some(
+      ({ record }) => record.type === "journal-stop",
+    );
+    if (!stopped && journalOwnerMayBeAlive(header?.["owner"])) {
       throw new MaintenanceJournalError({
-        message: "The maintenance results file changed during recovery",
-      });
-    }
-    const completeLength = buffer.lastIndexOf(10) + 1;
-    const [scope, ...lines] = buffer
-      .subarray(0, completeLength)
-      .toString()
-      .split("\n");
-    const header: unknown = JSON.parse(scope ?? "null");
-    if (v.parse(recordType, header).type !== "apply-scope") {
-      throw new MaintenanceJournalError({
-        message: "Expected a tip-apply results file",
+        reason: "owner-may-be-alive",
+        message:
+          "Cannot establish that the journal's applying process has stopped",
       });
     }
     const pending = new Map<string, EcjCelexVariant>();
-    for (const line of lines) {
-      if (line.length === 0) {
+    const settlements = new Map<
+      string,
+      v.InferOutput<typeof settlementType>["type"]
+    >();
+    for (const { line, record } of records) {
+      if (record.type !== "intent" && record.type !== "settled") {
         continue;
       }
-      const record: unknown = JSON.parse(line);
-      const { type } = v.parse(recordType, record);
-      if (type !== "intent" && type !== "settled") {
+      const variant = v.safeParse(tipVariantSchema, record["variant"]);
+      const key = variant.success
+        ? listingIdentityKey(ecjListingIdentity(variant.output))
+        : null;
+      if (!variant.success || key === null) {
+        damage.push({ type: "damaged-record", line });
         continue;
       }
-      const { variant } = v.parse(attemptRecord, record);
-      const key = listingIdentityKey(ecjListingIdentity(variant));
-      if (key === null) {
-        throw new MaintenanceJournalError({
-          message: "Invalid journal identity",
-        });
+      if (record.type === "intent") {
+        pending.set(key, variant.output);
+        continue;
       }
-      if (type === "intent") {
-        pending.set(key, variant);
-      } else {
-        pending.delete(key);
+      const outcome = v.safeParse(settlementType, record["outcome"]);
+      if (!outcome.success) {
+        damage.push({ type: "damaged-record", line });
+        continue;
       }
+      pending.delete(key);
+      settlements.set(key, outcome.output.type);
     }
     if (pending.size > maxVariants) {
       throw new MaintenanceJournalError({
@@ -217,32 +239,26 @@ export const recoverJournal = async ({
       });
     }
     signal.throwIfAborted();
-    if (completeLength !== stat.size) {
-      await file.truncate(completeLength);
-      await file.sync();
-    }
-    let position = completeLength;
-    for (const variant of pending.values()) {
+    const append = appendJournal(file);
+    for (const [key, variant] of pending) {
       signal.throwIfAborted();
-      const outcome = await settle(variant, readHeld);
-      const record = Buffer.from(
-        `${JSON.stringify({ type: "settled", variant, outcome, recovered: true })}\n`,
-      );
-      const { bytesWritten } = await file.write(
-        record,
-        0,
-        record.length,
-        position,
-      );
-      if (bytesWritten !== record.length) {
-        throw new MaintenanceJournalError({
-          message: "Incomplete journal settlement append",
-        });
-      }
-      await file.sync();
-      position += bytesWritten;
+      const outcome = await settleRecovery(variant, readHeld);
+      await append({ type: "settled", variant, outcome, recovered: true });
+      settlements.set(key, outcome.type);
     }
-    return { type: "journal-recovered", settled: pending.size, requests: 0 };
+    const states = [...settlements.values()];
+    const summary = {
+      type: "journal-recovered",
+      settled: pending.size,
+      written: states.filter((status) => status === "written").length,
+      heldAtRecovery: states.filter((status) => status === "held-at-recovery")
+        .length,
+      unverified: states.filter((status) => status === "unverified").length,
+      damage: damage.toSorted((a, b) => a.line - b.line),
+      requests: 0,
+    };
+    await append(summary);
+    return summary;
   } finally {
     await file.close();
   }

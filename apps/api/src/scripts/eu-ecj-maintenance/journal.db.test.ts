@@ -21,8 +21,8 @@ import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestio
 import { selectHeldIdentityKeys } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
-  heldForTipSettlement,
   withTipAttemptJournal,
+  writtenForTipSettlement,
 } from "@/api/scripts/eu-ecj-maintenance/journal";
 import { runTipWindow } from "@/api/scripts/eu-ecj-maintenance/tip";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -172,14 +172,16 @@ test("settles a committed write after cancellation and records the held skip", a
         async () =>
           await withTipAttemptJournal({
             journal: append,
-            readHeld: heldForTipSettlement(scopedDb, lease),
-            ingest: async () => {
+            readWritten: writtenForTipSettlement(scopedDb, lease),
+            ingest: async (_variant, identifyWrite) => {
               await lease.beforeDatabaseMark();
+              const observationOrder = await allocateObservationOrder();
+              identifyWrite(observationOrder);
               const written = await processDecision({
                 input: frDecision,
                 sourceId: source.id,
                 scopedDb: interruptAfterCommit,
-                observationOrder: await allocateObservationOrder(),
+                observationOrder,
                 observedAt: new Date(clock.now()),
                 corpus,
                 signal: operation.signal,
