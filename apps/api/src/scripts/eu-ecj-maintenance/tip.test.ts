@@ -8,7 +8,10 @@ import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { EcjCelexVariant } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
-import { parseTipOptions } from "@/api/scripts/eu-ecj-maintenance";
+import {
+  parseTipOptions,
+  runEuEcjMaintenance,
+} from "@/api/scripts/eu-ecj-maintenance";
 import { createMaintenanceBudget } from "@/api/scripts/eu-ecj-maintenance/budget";
 import {
   recoverJournal,
@@ -28,6 +31,16 @@ import {
 // CELEX and languages recorded in the EU adapter's eu-ecj-sparql.json fixture.
 const english = { celex: "62021CJ0128", language: "EN" } as const;
 const french = { celex: "62021CJ0128", language: "FR" } as const;
+const enIntent = {
+  type: "intent",
+  variant: english,
+  attemptId: "fb20c8b7-fe65-46a1-a962-32bcf9b051db",
+} as const;
+const frIntent = {
+  type: "intent",
+  variant: french,
+  attemptId: "c95ccf7e-2672-47a6-921a-cdef8f5de6ac",
+} as const;
 const window = { dateFrom: "2024-01-01", dateTo: "2024-01-31" };
 const signal = new AbortController().signal;
 const budgets = [
@@ -171,9 +184,9 @@ test("recovers intact intents across a damaged append and records writer unknown
     try {
       const append = appendJournal(file);
       await append({ type: "apply-scope", window, owner: journalOwner() });
-      await append({ type: "intent", variant: english });
+      await append(enIntent);
       await file.writeFile('{"payload":"torn');
-      await append({ type: "intent", variant: french });
+      await append(frIntent);
       await file.writeFile(
         '{"payload":"{\\"type\\":\\"journal-stop\\"}","sha256":"bad"}',
       );
@@ -215,12 +228,14 @@ test("recovers intact intents across a damaged append and records writer unknown
       {
         type: "settled",
         variant: english,
+        attemptId: enIntent.attemptId,
         outcome: { type: "held-at-recovery", writer: "unknown" },
         recovered: true,
       },
       {
         type: "settled",
         variant: french,
+        attemptId: frIntent.attemptId,
         outcome: { type: "unverified", reason: "no-held-detail" },
         recovered: true,
       },
@@ -267,7 +282,7 @@ test("refuses recovery while the file is locked or the unstopped owner may be al
         window,
         owner: { ...journalOwner(), pid: 2_147_483_647 },
       });
-      await append({ type: "intent", variant: english });
+      await append(enIntent);
     } finally {
       await exited.close();
     }
@@ -338,4 +353,139 @@ test("journal recovery requires a zero request cap and takes no apply flag", () 
   expect(
     parseTipOptions([...recover, "--max-requests", "0", "--apply"]),
   ).toBeUndefined();
+});
+
+test("refuses an unframed plan and journal before entering maintenance", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "eu-tip-unframed-"));
+  const journalPath = path.join(directory, "run.jsonl");
+  try {
+    await Bun.write(journalPath, JSON.stringify({ type: "planned" }));
+    const invalid = { reason: "not-a-journal" };
+    expect(
+      await rejectionOf(
+        runEuEcjMaintenance([
+          "tip-apply",
+          "--plan",
+          journalPath,
+          "--apply",
+          ...budgets,
+        ]),
+      ),
+    ).toMatchObject(invalid);
+    expect(
+      await rejectionOf(
+        recoverJournal({
+          path: journalPath,
+          maxVariants: 1,
+          signal,
+          readHeld: async () => new Set<string>(),
+        }),
+      ),
+    ).toMatchObject(invalid);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("reports intact intents without reading held state when the header is damaged", async () => {
+  const directory = await mkdtemp(
+    path.join(tmpdir(), "eu-tip-damaged-header-"),
+  );
+  const journalPath = path.join(directory, "run.jsonl");
+  try {
+    const file = await createJournal(journalPath);
+    try {
+      const append = appendJournal(file);
+      await append({ type: "apply-scope", window, owner: journalOwner() });
+      await append(enIntent);
+    } finally {
+      await file.close();
+    }
+    const intact = await Bun.file(journalPath).text();
+    const damaged = intact.replace("apply-scope", "invalid-scope");
+    await Bun.write(journalPath, damaged);
+    let reads = 0;
+    expect(
+      await recoverJournal({
+        path: journalPath,
+        maxVariants: 1,
+        signal,
+        readHeld: async () => {
+          reads += 1;
+          return new Set<string>();
+        },
+      }),
+    ).toMatchObject({
+      type: "damaged-header",
+      intents: [{ variant: english, attemptId: enIntent.attemptId }],
+      settled: 0,
+      damage: [
+        { type: "damaged-record", line: 2 },
+        { type: "sequence-break", line: 4, sequence: 2, expectedSequence: 1 },
+      ],
+      requests: 0,
+    });
+    expect(reads).toBe(0);
+    expect(await Bun.file(journalPath).text()).toBe(damaged);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("detects a deleted frame and a replayed settlement without suppressing a later intent", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "eu-tip-sequence-"));
+  const journalPath = path.join(directory, "run.jsonl");
+  try {
+    const file = await createJournal(journalPath);
+    const later = {
+      ...enIntent,
+      attemptId: "2fd057e4-1921-476b-a46d-a3781bbdc3bf",
+    };
+    try {
+      const append = appendJournal(file);
+      await append({ type: "apply-scope", window, owner: journalOwner() });
+      await append({ type: "proof-reading" });
+      await append(enIntent);
+      await append({
+        ...enIntent,
+        type: "settled",
+        outcome: { type: "written" },
+      });
+      await append(later);
+      await append({ type: "journal-stop" });
+    } finally {
+      await file.close();
+    }
+    const frames = (await Bun.file(journalPath).text())
+      .split("\n")
+      .filter(Boolean);
+    const [header, , original, settled, latest, stop] = frames;
+    const damaged = `${[header, original, settled, latest, settled, stop].join("\n")}\n`;
+    await Bun.write(journalPath, damaged);
+    const result = await recoverJournal({
+      path: journalPath,
+      maxVariants: 1,
+      signal,
+      readHeld: async () => new Set(["document:62021CJ0128:en"]),
+    });
+    expect(result).toMatchObject({
+      type: "journal-recovered",
+      settled: 1,
+      written: 1,
+      heldAtRecovery: 1,
+      damage: [
+        { type: "sequence-break", line: 2, sequence: 3, expectedSequence: 2 },
+        { type: "sequence-break", line: 5, sequence: 4, expectedSequence: 6 },
+      ],
+    });
+    const saved = await Bun.file(journalPath).text();
+    expect(saved.startsWith(damaged)).toBe(true);
+    expect(readJournalRecords(saved).records.at(-2)?.record).toMatchObject({
+      type: "settled",
+      attemptId: later.attemptId,
+      outcome: { type: "held-at-recovery", writer: "unknown" },
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

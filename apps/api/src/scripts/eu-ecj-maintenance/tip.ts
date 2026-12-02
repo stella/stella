@@ -20,12 +20,14 @@ export const tipVariantSchema = v.strictObject({
 
 export const MAX_TIP_VARIANTS = 500;
 
+export const tipWindowSchema = v.strictObject({
+  dateFrom: v.pipe(v.string(), v.isoDate()),
+  dateTo: v.pipe(v.string(), v.isoDate()),
+});
+
 export const tipPlanSchema = v.strictObject({
   version: v.literal(1),
-  window: v.strictObject({
-    dateFrom: v.pipe(v.string(), v.isoDate()),
-    dateTo: v.pipe(v.string(), v.isoDate()),
-  }),
+  window: tipWindowSchema,
   identityDigest: v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/u)),
   listed: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
   candidates: v.pipe(v.array(tipVariantSchema), v.maxLength(MAX_TIP_VARIANTS)),

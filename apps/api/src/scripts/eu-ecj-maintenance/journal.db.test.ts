@@ -98,7 +98,7 @@ test("settles a committed write after cancellation and records the held skip", a
     })
     .returning({ id: caseLawSources.id });
   if (source === undefined) {
-    return panic("The fixture source must exist");
+    panic("The fixture source must exist");
   }
 
   const operation = new AbortController();
@@ -215,8 +215,12 @@ test("settles a committed write after cancellation and records the held skip", a
         type: "skipped-held",
         variants: [english],
       });
-      expect(records).not.toContainEqual({ type: "intent", variant: english });
-      expect(records).toContainEqual({ type: "intent", variant: french });
+      expect(records).not.toContainEqual(
+        expect.objectContaining({ type: "intent", variant: english }),
+      );
+      expect(records).toContainEqual(
+        expect.objectContaining({ type: "intent", variant: french }),
+      );
       expect(records.at(-1)).toMatchObject({
         type: "settled",
         variant: french,

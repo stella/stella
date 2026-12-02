@@ -71,7 +71,9 @@ Tip commands require --max-variants <1..500> --max-requests <2..3600>
 Date windows are inclusive, within one UTC calendar month, and exclude today.
 The apply command rechecks both the publisher proof and held identities.
 After an interrupted apply, confirm the writer has stopped, then recover the
-same results file before a new apply. Run one recovery per file at a time.
+same results file before a new apply. Keep journals on persistent local disk.
+Use a disk that survives the run. Network and temporary filesystems are unsuitable.
+The file lock is advisory among this tool's own processes.
 Recovery appends held-state evidence using read-only database access.
 A held-at-recovery outcome establishes present state, with the writer unknown.
 An unverified outcome requires operator review before retrying that identity.
@@ -204,33 +206,41 @@ const planRecordSchema = v.object({
   plan: tipPlanSchema,
 });
 
-const loadPlan = async (path: string): Promise<Result<TipPlan, string>> => {
+const loadPlan = async (
+  path: string,
+): Promise<Result<TipPlan, MaintenanceJournalError>> => {
   const file = Bun.file(path);
   if (!(await file.exists()) || file.size > MAX_PLAN_BYTES) {
-    return Result.err("Plan file is missing or exceeds the size limit.");
+    return Result.err(
+      new MaintenanceJournalError({
+        message: "Plan file is missing or exceeds the size limit",
+      }),
+    );
   }
   const decoded = await Result.tryPromise({
     try: async () => {
-      const text = await file.text();
-      // Earlier tool versions wrote the one planned record as bare JSON.
-      if (text.trim().split("\n").length === 1) {
-        return JSON.parse(text) as unknown;
-      }
-      const { records, damage } = readJournalRecords(text);
-      if (damage.length !== 0) {
+      const { records, damage } = readJournalRecords(await file.text());
+      if (damage.length !== 0 || records.at(0)?.record.type !== "plan-scope") {
         throw new MaintenanceJournalError({
-          message: "The plan journal is damaged",
+          message: "Expected an intact tip-plan journal",
         });
       }
       return records.at(-1)?.record;
     },
-    catch: () => "Could not read the plan file as JSON lines.",
+    catch: (error) =>
+      MaintenanceJournalError.is(error)
+        ? error
+        : new MaintenanceJournalError({
+            message: "Could not read the tip-plan journal",
+          }),
   });
   return decoded.andThen((record) => {
     const parsed = v.safeParse(planRecordSchema, record);
     return parsed.success
       ? Result.ok(parsed.output.plan)
-      : Result.err("Expected a valid tip plan.");
+      : Result.err(
+          new MaintenanceJournalError({ message: "Expected a valid tip plan" }),
+        );
   });
 };
 
@@ -241,6 +251,7 @@ type TipRunCommand =
 type RunOptions = {
   command: TipRunCommand;
   signal: AbortSignal;
+  deadlineMs: number;
   overrideCooldown: boolean;
   maxVariants: number;
   budget: ReturnType<typeof createMaintenanceBudget>;
@@ -454,7 +465,9 @@ const runMaintenance = async (options: RunOptions) => {
         return await runWithHandles(options, handles);
       }
       const entered = await enterCaseLawMaintenanceLane({
-        mode: "periodic",
+        mode: "bounded",
+        laneWaitMs: Math.min(options.deadlineMs, QUERY_TIMEOUT_MS),
+        workTimeoutMs: options.deadlineMs,
         signal,
         statementTimeout: QUERY_TIMEOUT_MS,
         lockTimeout: QUERY_TIMEOUT_MS,
@@ -496,7 +509,7 @@ const runJournalRecovery = async (
     },
   });
   console.log(JSON.stringify(report));
-  return 0;
+  return report.type === "damaged-header" ? 1 : 0;
 };
 
 export const runEuEcjMaintenance = async (args: readonly string[]) => {
@@ -527,8 +540,7 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
     } else {
       const loaded = await loadPlan(options.command.path);
       if (loaded.isErr()) {
-        console.error("Expected a valid bounded tip plan file.");
-        return 2;
+        throw loaded.error;
       }
       const plan = loaded.value;
       command = { mode: "apply", window: plan.window, plan };
@@ -563,6 +575,7 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
           await runMaintenance({
             command,
             signal,
+            deadlineMs: options.deadlineMs,
             maxVariants: options.maxVariants,
             overrideCooldown: options.overrideCooldown,
             budget,

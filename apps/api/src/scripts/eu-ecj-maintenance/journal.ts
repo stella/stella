@@ -18,12 +18,14 @@ import {
   appendJournal,
   type Journal,
   journalOwnerMayBeAlive,
+  journalOwnerSchema,
   MaintenanceJournalError,
   openJournalForRecovery,
   readJournalRecords,
 } from "@/api/scripts/eu-ecj-maintenance/journal-file";
 import {
   tipVariantSchema,
+  tipWindowSchema,
   type TipWriteOutcome,
 } from "@/api/scripts/eu-ecj-maintenance/tip";
 
@@ -111,7 +113,8 @@ export const withTipAttemptJournal = async <T>({
   work,
 }: TipAttemptJournal<T>): Promise<T> =>
   await work(async (variant) => {
-    await journal({ type: "intent", variant });
+    const attemptId = Bun.randomUUIDv7();
+    await journal({ type: "intent", variant, attemptId });
     let observationOrder: bigint | undefined;
     let pipeline: AttemptOutcome | undefined;
     try {
@@ -135,6 +138,7 @@ export const withTipAttemptJournal = async <T>({
       await journal({
         type: "settled",
         variant,
+        attemptId,
         outcome,
         pipeline,
         observationOrder: observationOrder?.toString(),
@@ -160,6 +164,15 @@ const settleRecovery = async (
 };
 
 const MAX_JOURNAL_BYTES = 2 * 1024 * 1024;
+const attemptRecord = v.object({
+  variant: tipVariantSchema,
+  attemptId: v.pipe(v.string(), v.uuid()),
+});
+const applyScope = v.object({
+  type: v.literal("apply-scope"),
+  window: tipWindowSchema,
+  owner: journalOwnerSchema,
+});
 const settlementType = v.object({
   type: v.picklist([
     "written",
@@ -188,23 +201,21 @@ export const recoverJournal = async ({
         message: "Expected a bounded maintenance results file",
       });
     }
-    const { records, damage } = readJournalRecords(
+    const { records, damage, tail } = readJournalRecords(
       await file.readFile("utf-8"),
     );
-    const header = records.find(
-      ({ record }) => record.type === "apply-scope",
-    )?.record;
-    const stopped = records.some(
-      ({ record }) => record.type === "journal-stop",
-    );
-    if (!stopped && journalOwnerMayBeAlive(header?.["owner"])) {
+    const first = records.at(0);
+    if (first?.sequence === 1 && first.record.type === "plan-scope") {
       throw new MaintenanceJournalError({
-        reason: "owner-may-be-alive",
-        message:
-          "Cannot establish that the journal's applying process has stopped",
+        message: "Expected a tip-apply results journal",
       });
     }
-    const pending = new Map<string, EcjCelexVariant>();
+    const header = v.safeParse(
+      applyScope,
+      first?.sequence === 1 && first.linked ? first.record : undefined,
+    );
+    const intents: v.InferOutput<typeof attemptRecord>[] = [];
+    const pending = new Map<string, v.InferOutput<typeof attemptRecord>>();
     const settlements = new Map<
       string,
       v.InferOutput<typeof settlementType>["type"]
@@ -213,16 +224,24 @@ export const recoverJournal = async ({
       if (record.type !== "intent" && record.type !== "settled") {
         continue;
       }
-      const variant = v.safeParse(tipVariantSchema, record["variant"]);
-      const key = variant.success
-        ? listingIdentityKey(ecjListingIdentity(variant.output))
-        : null;
-      if (!variant.success || key === null) {
+      const attempt = v.safeParse(attemptRecord, record);
+      if (!attempt.success) {
+        damage.push({ type: "damaged-record", line });
+        continue;
+      }
+      const { attemptId, variant } = attempt.output;
+      const key = listingIdentityKey(ecjListingIdentity(variant));
+      if (key === null) {
         damage.push({ type: "damaged-record", line });
         continue;
       }
       if (record.type === "intent") {
-        pending.set(key, variant.output);
+        if (pending.has(attemptId) || settlements.has(attemptId)) {
+          damage.push({ type: "damaged-record", line });
+          continue;
+        }
+        intents.push(attempt.output);
+        pending.set(attemptId, attempt.output);
         continue;
       }
       const outcome = v.safeParse(settlementType, record["outcome"]);
@@ -230,8 +249,35 @@ export const recoverJournal = async ({
         damage.push({ type: "damaged-record", line });
         continue;
       }
-      pending.delete(key);
-      settlements.set(key, outcome.output.type);
+      const intent = pending.get(attemptId);
+      if (
+        intent === undefined ||
+        listingIdentityKey(ecjListingIdentity(intent.variant)) !== key
+      ) {
+        continue;
+      }
+      pending.delete(attemptId);
+      settlements.set(attemptId, outcome.output.type);
+    }
+    const damageByLine = damage.toSorted((a, b) => a.line - b.line);
+    if (!header.success) {
+      return {
+        type: "damaged-header",
+        intents,
+        settled: 0,
+        damage: damageByLine,
+        requests: 0,
+      } as const;
+    }
+    const stopped = records.some(
+      ({ record }) => record.type === "journal-stop",
+    );
+    if (!stopped && journalOwnerMayBeAlive(header.output.owner)) {
+      throw new MaintenanceJournalError({
+        reason: "owner-may-be-alive",
+        message:
+          "Cannot establish that the journal's applying process has stopped",
+      });
     }
     if (pending.size > maxVariants) {
       throw new MaintenanceJournalError({
@@ -239,22 +285,28 @@ export const recoverJournal = async ({
       });
     }
     signal.throwIfAborted();
-    const append = appendJournal(file);
-    for (const [key, variant] of pending) {
+    const append = appendJournal(file, tail);
+    for (const { variant, attemptId } of pending.values()) {
       signal.throwIfAborted();
       const outcome = await settleRecovery(variant, readHeld);
-      await append({ type: "settled", variant, outcome, recovered: true });
-      settlements.set(key, outcome.type);
+      await append({
+        type: "settled",
+        variant,
+        attemptId,
+        outcome,
+        recovered: true,
+      });
+      settlements.set(attemptId, outcome.type);
     }
     const states = [...settlements.values()];
     const summary = {
-      type: "journal-recovered",
+      type: "journal-recovered" as const,
       settled: pending.size,
       written: states.filter((status) => status === "written").length,
       heldAtRecovery: states.filter((status) => status === "held-at-recovery")
         .length,
       unverified: states.filter((status) => status === "unverified").length,
-      damage: damage.toSorted((a, b) => a.line - b.line),
+      damage: damageByLine,
       requests: 0,
     };
     await append(summary);

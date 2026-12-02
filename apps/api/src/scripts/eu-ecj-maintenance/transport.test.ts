@@ -17,6 +17,7 @@ import {
 } from "@/api/scripts/eu-ecj-maintenance/budget";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import responses from "./__fixtures__/cellar-http.json";
 
@@ -81,7 +82,7 @@ const fixture = ({ failCooldownWrite = false } = {}) => {
       adapterKey: ADAPTER_KEYS.EU_ECJ,
       fetchStage: "document",
       retryPolicy: "publisher-backoff",
-      timeoutMs: 2000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       signal,
     });
   return { run, fetchDocument, budget, signal, now: () => clock };
@@ -94,7 +95,7 @@ describe("EU maintenance recorded publisher transport", () => {
     publisher.set(
       asFetchMock(
         mock(async (url: string | URL | Request) => {
-          const address = String(url);
+          const address = url instanceof Request ? url.url : url.toString();
           sends.push({ url: address, clock: now() });
           if (address === listingUrl) {
             return new Response(listingBody, {

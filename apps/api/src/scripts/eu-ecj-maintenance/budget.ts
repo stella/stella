@@ -114,7 +114,10 @@ export const createMaintenanceBudget = (
     assertOpen: () => {
       const reason = stopped();
       if (reason !== undefined) {
-        throw reason;
+        throw new DOMException(
+          `EU maintenance stopped (${reason.type})`,
+          "AbortError",
+        );
       }
     },
     requests: () => requests,
@@ -127,16 +130,16 @@ export const createMaintenanceBudget = (
         : undefined,
     controls: {
       retry: "durable" as const,
-      check: async () => check(),
+      check: () => Promise.resolve(check()),
       checkBeforeSend: check,
-      chargeRequest: async () => {
+      chargeRequest: () => {
         if (requests >= maxRequests) {
           stop = { type: "request-budget" };
-          return Result.err(stop);
+          return Promise.resolve(Result.err(stop));
         }
         requests++;
         lastResponse = undefined;
-        return Result.ok();
+        return Promise.resolve(Result.ok());
       },
       observeResponse: async ({
         refused,
