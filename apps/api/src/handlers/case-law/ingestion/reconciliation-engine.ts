@@ -1693,7 +1693,6 @@ const walkSlice = async ({
       summary.deferred += fillable.length - index;
       break;
     }
-    // db-await-in-loop: paced publisher fetch per item, under a lease and a wall-clock budget
     const ingestion = ingestListedItem({
       adapterKey,
       item,
@@ -1769,6 +1768,11 @@ const walkSlice = async ({
 
 const TEXTLESS_RECHECK_RAW_FAILURE_SINK = failureSink({
   event: "case_law.reconciliation.textless_recheck_raw_unavailable",
+  expected: [],
+});
+
+const PUBLISHER_REFUSAL_SINK = failureSink({
+  event: "case_law.reconciliation.publisher_refused",
   expected: [],
 });
 
@@ -2003,7 +2007,6 @@ const recheckTextlessHeldRows = async ({
       documentUrl: row.documentUrl,
       metadata: row.metadata ?? {},
     };
-    // db-await-in-loop: ingest after each paced publisher fetch; bounded to 200 rows under the source lease
     const ingestion = ingestListedItem({
       adapterKey,
       item,
@@ -2246,17 +2249,19 @@ const retryParkedItems = async ({
               identity: current.identity,
               payload: current.payload,
             };
-      const currentHeld =
-        currentItem !== undefined &&
-        (
-          await selectHeldListingItems(scopedDb, {
-            items: [currentItem],
-            sourceId,
-            reconciliation,
-          })
-        ).held.has(cached.identityKey);
+      let currentHeld = false;
+      if (currentItem !== undefined) {
+        // db-await-in-loop: compare the verified revision before settling each item in the bounded retry batch
+        const { held: heldRevisions } = await selectHeldListingItems(scopedDb, {
+          items: [currentItem],
+          sourceId,
+          reconciliation,
+        });
+        currentHeld = heldRevisions.has(cached.identityKey);
+      }
       await lease.beforeDatabaseMark();
       if (currentItem === undefined || currentHeld) {
+        // db-await-in-loop: settle the verified held or withdrawn item under its lease before advancing
         const resolved = await resolveReconciliationItem(scopedDb, {
           sourceId,
           leaseToken: lease.leaseToken,
@@ -2271,6 +2276,7 @@ const retryParkedItems = async ({
         continue;
       }
       item = currentItem;
+      // db-await-in-loop: persist this item's verified listing under the lease before its detail build can run
       const refreshed = await refreshTrackedReconciliationItems(scopedDb, {
         revisionOf: reconciliation.revisionOf,
         sourceId,
@@ -2296,7 +2302,6 @@ const retryParkedItems = async ({
       sliceBuilders.set(item.slice, buildDecision);
     }
     shouldPaceLegacyBuild = !revisionAware;
-    // db-await-in-loop: paced publisher fetch per due item, under a lease and a clock budget
     const ingestion = ingestListedItem({
       adapterKey,
       item,
@@ -2395,10 +2400,9 @@ const executeReconciliationUnit = async ({
                 nowMs: now().getTime(),
                 scopedDb,
               });
-              logger.warn("case_law.reconciliation.publisher_refused", {
-                adapterKey,
-                ...errorFingerprint(error),
-                ...errorSystemFields(error),
+              observeFailure(error, {
+                sink: PUBLISHER_REFUSAL_SINK,
+                ctx: { adapterKey },
               });
               return true;
             };

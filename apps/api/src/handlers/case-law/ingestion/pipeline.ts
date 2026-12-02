@@ -920,6 +920,7 @@ const runScopedIngestionPipeline = async ({
   };
 
   while (pagesProcessed < maxPages) {
+    // db-await-in-loop: the source lease orders each publisher response and its observation before the next page
     const observedPage = await fetchNextObservedPage();
     if (observedPage.type === "halt") {
       haltReason = observedPage.reason;
