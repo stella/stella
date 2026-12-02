@@ -69,6 +69,7 @@ const summary = (
   updatedAt,
   matterId: matter?.id,
   matterName: matter?.name,
+  matterColor: null,
   pinState,
   readState: CHAT_THREAD_READ_STATE.read,
 });
@@ -136,6 +137,7 @@ describe("the chats list as an inbox", () => {
       updatedAt: "2026-11-10T08:00:00.000Z",
       matterId: matter.id,
       matterName: matter.name,
+      matterColor: null,
     });
   });
 

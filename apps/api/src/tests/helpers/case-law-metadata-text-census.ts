@@ -186,6 +186,7 @@ export const METADATA_TEXT_DISPOSITIONS = {
   decisionDateAsListed: INSPECTED,
   decisionDateAsPrinted: INSPECTED,
   decisionDateAvailability: INSPECTED,
+  decisionDateResolution: INSPECTED,
   decisionDateSource: INSPECTED,
   decisionFiles: INSPECTED,
   decisionForm: INSPECTED,

@@ -4,6 +4,7 @@ import { spyOn } from "bun:test";
 import { sleep } from "@stll/concurrency/sleep";
 
 import { caseLawSearchPhrasingInContext } from "@/api/handlers/case-law/decisions/search-telemetry";
+import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
 import {
   type CorpusSearchAdmissionGate,
   reportCorpusAdmissionWait,
@@ -14,7 +15,13 @@ import {
   requestWorkAggregations,
   requestWorkHitFields,
 } from "./request-work-engine";
-import { REQUEST_WORK_HITS, REQUEST_WORK_MANIFEST } from "./request-work-seed";
+import {
+  REQUEST_WORK_BROAD_HITS,
+  REQUEST_WORK_HITS,
+  REQUEST_WORK_MANIFEST,
+  type RequestWorkBroadHit,
+  type RequestWorkHit,
+} from "./request-work-seed";
 
 /**
  * The scorecard's planted answers. Every servable fixture decision belongs to
@@ -39,28 +46,53 @@ export const searchScoreTopicOf = (index: number) =>
   SEARCH_SCORE_TOPICS[0];
 
 /**
+ * The broad topic: answered by the broad decisions the scorecard's fixture
+ * plants with `broadTopic` (`REQUEST_WORK_BROAD_HITS`), no other topic's.
+ */
+export const SEARCH_SCORE_BROAD_TOPIC = ["omnidur", "omnilat"] as const;
+
+/**
  * How many fixture decisions hold every planted word a query names, as a
  * count of decisions holding all of a query's words does: a decision holds
- * the words of its own topic only, so a query naming words of two topics
- * has none.
+ * the words of its own topic only (the broad topic is one more topic), so a
+ * query naming words of two topics has none.
  */
 const holdersOfEvery = (queryText: string) => {
   const folded = queryText.toLowerCase();
   const topics = new Set(
-    SEARCH_SCORE_TOPICS.flatMap((words, topic) =>
-      words.some((word) => folded.includes(word)) ? [topic] : [],
+    [...SEARCH_SCORE_TOPICS, SEARCH_SCORE_BROAD_TOPIC].flatMap(
+      (words, topic) =>
+        words.some((word) => folded.includes(word)) ? [topic] : [],
     ),
   );
   return topics.size === 1 ? answersTo(queryText).length : 0;
 };
 
 /** The fixture decisions an engine query names, in fixture order. */
-const answersTo = (queryText: string) => {
+const answersTo = (
+  queryText: string,
+): readonly (RequestWorkHit | RequestWorkBroadHit)[] => {
   const folded = queryText.toLowerCase();
+  if (SEARCH_SCORE_BROAD_TOPIC.some((word) => folded.includes(word))) {
+    return REQUEST_WORK_BROAD_HITS;
+  }
   return REQUEST_WORK_HITS.filter((_hit, index) =>
     searchScoreTopicOf(index).some((word) => folded.includes(word)),
   );
 };
+
+/** A hit's stored fields; a broad decision carries its own ranking signals. */
+const hitFieldsOf = (hit: RequestWorkHit | RequestWorkBroadHit) =>
+  "authorityBucket" in hit
+    ? {
+        ...requestWorkHitFields(hit),
+        [CASE_LAW_RANKING_SIGNAL_FIELDS.citationAuthorityBucket]:
+          hit.authorityBucket,
+        [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupKey]: hit.languageGroupKey,
+        [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupShared]:
+          hit.languageGroupShared,
+      }
+    : requestWorkHitFields(hit);
 
 const textOf = (query: string | { query: unknown }): string =>
   typeof query === "string" ? query : JSON.stringify(query.query);
@@ -223,7 +255,7 @@ export const installSearchScoreEngine = ({
           Result.ok({
             numHits: answers.length,
             hits: answers.slice(from, from + size).map((hit, rank) => ({
-              fields: requestWorkHitFields(hit),
+              fields: hitFieldsOf(hit),
               score: answers.length - from - rank,
             })),
           }),
@@ -249,7 +281,7 @@ export const installSearchScoreEngine = ({
         const answer = await served("search", () =>
           Result.ok({
             numHits: answers.length,
-            hits: hits.map(requestWorkHitFields),
+            hits: hits.map(hitFieldsOf),
             snippets:
               snippetFields === undefined
                 ? []

@@ -254,6 +254,7 @@ export const segmentEvidence = (
   app: segment.appName,
   title: captureDetails ? segment.windowTitle : null,
   documentPath: captureDetails ? segment.document : null,
+  browserHost: captureDetails ? segment.browserHost : null,
 });
 const matchSegment = ({
   segment,
@@ -273,6 +274,7 @@ const matchSegment = ({
           [
             segment.document ? documentName(segment.document) : null,
             segment.windowTitle,
+            segment.browserHost,
           ].filter((detail): detail is string => Boolean(detail)),
         ),
       ]

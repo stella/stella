@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -96,15 +97,15 @@ const BrowserExtensionAction = ({
   switch (status) {
     case BROWSER_EXTENSION_STATUS.connected:
       return (
-        <a
+        <Link
           className={cn(
             buttonVariants({ size: "xs", variant: "outline" }),
             "w-fit",
           )}
-          href="/settings/account/connections"
+          to="/settings/account/connections"
         >
           {t("chat.browserExtension.manageSites")}
-        </a>
+        </Link>
       );
     case BROWSER_EXTENSION_STATUS.notInstalled:
       return (

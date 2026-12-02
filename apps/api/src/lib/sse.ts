@@ -207,6 +207,10 @@ const CREDENTIAL_REVALIDATION_FAILURE_SINK = failureSink({
   event: "sse.credential_revalidation_failed",
   expected: [],
 });
+const GRANT_REVALIDATION_FAILURE_SINK = failureSink({
+  event: "sse.grant_revalidation_failed",
+  expected: [],
+});
 const BOUND_STREAM_CANCEL_FAILURE_SINK = failureSink({
   event: "sse.bound_stream_cancel_failed",
   expected: [],
@@ -252,7 +256,23 @@ export type SseSessionLivenessReader = (
   sessions: readonly Omit<SseSessionBinding, "kind">[],
 ) => Promise<ReadonlySet<string>>;
 
-type BoundStream = { binding: SseStreamBinding; end: () => void };
+/**
+ * A right narrower than the credential that a stream also needs to keep, such
+ * as reading one chat thread shared with its holder. `holds` repeats that
+ * access check against live state and answers `false` once the right is
+ * gone; an error means the check could not run, and the stream waits for the
+ * next sweep. The sweep asks it beside the credential's own check, so losing
+ * the right ends the stream within one interval, as signing out does.
+ */
+export type SseStreamGrant = {
+  holds: () => Promise<Result<boolean, unknown>>;
+};
+
+type BoundStream = {
+  binding: SseStreamBinding;
+  grant: SseStreamGrant | null;
+  end: () => void;
+};
 
 /** Every event stream open on THIS instance, with what authorized it. */
 const boundStreams = new Set<BoundStream>();
@@ -285,21 +305,34 @@ export const sweepBoundStreams = async (
     observeFailure(live.error, { sink: SESSION_LIVENESS_READ_FAILURE_SINK });
   }
   await Promise.all(
-    streams.map(async ({ binding, end }) => {
+    streams.map(async ({ binding, grant, end }) => {
       if (binding.kind === "session") {
         if (Result.isOk(live) && !live.value.has(binding.sessionId)) {
           end();
+          return;
         }
+      } else {
+        const held = await Result.tryPromise(binding.revalidate);
+        if (Result.isError(held)) {
+          observeFailure(held.error, {
+            sink: CREDENTIAL_REVALIDATION_FAILURE_SINK,
+          });
+        } else if (!held.value) {
+          end();
+          return;
+        }
+      }
+      if (grant === null) {
         return;
       }
-      const held = await Result.tryPromise(binding.revalidate);
-      if (Result.isError(held)) {
-        observeFailure(held.error, {
-          sink: CREDENTIAL_REVALIDATION_FAILURE_SINK,
+      const granted = Result.flatten(await Result.tryPromise(grant.holds));
+      if (Result.isError(granted)) {
+        observeFailure(granted.error, {
+          sink: GRANT_REVALIDATION_FAILURE_SINK,
         });
         return;
       }
-      if (!held.value) {
+      if (!granted.value) {
         end();
       }
     }),
@@ -322,6 +355,7 @@ const takeStreamReaderOwnership = <T>(body: ReadableStream<T>) =>
 const withHeartbeatFrames = (
   source: ReadableStream<Uint8Array>,
   binding: SseStreamBinding,
+  grant: SseStreamGrant | null,
 ): ReadableStream<Uint8Array> => {
   const reader = takeStreamReaderOwnership(source);
   let state: HeartbeatState = "open";
@@ -365,6 +399,7 @@ const withHeartbeatFrames = (
       // on), and the reader sees the stream end.
       bound = {
         binding,
+        grant,
         end: () => {
           if (state === "closed") {
             return;
@@ -425,21 +460,25 @@ export const sseResponse = (
   body: ReadableStream<Uint8Array>,
   binding: SseStreamBinding,
 ): Response =>
-  new Response(withHeartbeatFrames(body, binding), { headers: SSE_HEADERS });
+  new Response(withHeartbeatFrames(body, binding, null), {
+    headers: SSE_HEADERS,
+  });
 
 /**
  * Add the heartbeat to an event-stream `Response` built elsewhere: the chat
  * stream, which a library encodes and whose cancel path aborts the provider,
  * and the MCP transport, which owns its own body. Status, status text, and
- * headers carry over untouched.
+ * headers carry over untouched. A `grant` the stream also needs is
+ * revalidated with its credential (`SseStreamGrant`).
  */
 export const withSseHeartbeat = (
   response: Response,
   binding: SseStreamBinding,
+  grant: SseStreamGrant | null = null,
 ): Response => {
   const body =
     response.body ?? panic("Event-stream response was built without a body");
-  return new Response(withHeartbeatFrames(body, binding), {
+  return new Response(withHeartbeatFrames(body, binding, grant), {
     headers: response.headers,
     status: response.status,
     statusText: response.statusText,

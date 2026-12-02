@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Man piešķirtās"
     },
-    "openMatter": "Atvērt lietu",
     "origin": {
       "manual": "Kolēģis",
       "model": "AI",
@@ -1310,7 +1309,8 @@
         "locked": "Bloķēta",
         "unlock": "Atbloķēt šūnu"
       },
-      "portraitDescription": "Tabulām mobilajā ierīcē vajag platāku skatu. Pagrieziet ierīci sāniski, lai turpinātu.",
+      "portraitDescription": "Pagrieziet ierīci sāniski, lai redzētu visu tabulu, vai tomēr rādiet to šeit.",
+      "portraitReveal": "Tomēr rādīt",
       "portraitTitle": "Pagrieziet ainavas režīmā",
       "tightContent": "Kompakti",
       "wrapContent": "Aplauzt tekstu"
@@ -1322,6 +1322,7 @@
     "uploadDocuments": "Augšupielādēt dokumentus",
     "views": {
       "addAdvancedFilter": "Pievienot paplašināto filtru",
+      "addView": "Pievienot skatu",
       "advancedFilterCount": "{count, plural, =0 {jebkurš} zero {nav kārtulu} one {# kārtula} other {# kārtulas}}",
       "aiGenerated": "AI ģenerēts",
       "calendar": {

@@ -4,18 +4,30 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## chat_thread_shares · `chatThreadShares` · chat-thread-shares.ts:40 · rls
+## chat_thread_shares · `chatThreadShares` · chat-thread-shares.ts:41 · rls
 
 One share of a chat thread by its owner: with one named member of the organization (`member`), or with everyone who can open the thread's matter (`matter`, at…
 
 ```text
-chat_thread_shares.id                  pUuid               pk,not null       chat-thread-shares.ts:43
-chat_thread_shares.thread_id           safeUuid            fk,not null       chat-thread-shares.ts:45  The shared thread; deleting it ends every share.
-chat_thread_shares.organization_id     safeOrganizationId  fk,not null       chat-thread-shares.ts:49  Organization of the thread, so tenant filters need no join.
-chat_thread_shares.target_kind         text                not null          chat-thread-shares.ts:53  Whom the share covers: one named member, or the thread's matter.
-chat_thread_shares.user_id             text                fk,null           chat-thread-shares.ts:58  The named colleague of a `member` share; null for a `matter` share.
-chat_thread_shares.workspace_id        safeWorkspaceId     fk,null           chat-thread-shares.ts:62  The thread's matter for a `matter` share; null for a `member` share.
-chat_thread_shares.role                text                not null          chat-thread-shares.ts:64  What the covered people may do in the thread.
-chat_thread_shares.invited_by_user_id  text                fk,not null       chat-thread-shares.ts:69  The thread's owner, who shared it.
-chat_thread_shares.created_at          timestamptz         default,not null  chat-thread-shares.ts:73
+chat_thread_shares.id                  pUuid               pk,not null       chat-thread-shares.ts:44
+chat_thread_shares.thread_id           safeUuid            fk,not null       chat-thread-shares.ts:46  The shared thread; deleting it ends every share.
+chat_thread_shares.organization_id     safeOrganizationId  fk,not null       chat-thread-shares.ts:50  Organization of the thread, so tenant filters need no join.
+chat_thread_shares.target_kind         text                not null          chat-thread-shares.ts:54  Whom the share covers: one named member, or the thread's matter.
+chat_thread_shares.user_id             text                fk,null           chat-thread-shares.ts:59  The named colleague of a `member` share; null for a `matter` share.
+chat_thread_shares.workspace_id        safeWorkspaceId     fk,null           chat-thread-shares.ts:63  The thread's matter for a `matter` share; null for a `member` share.
+chat_thread_shares.role                text                not null          chat-thread-shares.ts:65  What the covered people may do in the thread.
+chat_thread_shares.invited_by_user_id  text                fk,not null       chat-thread-shares.ts:70  The thread's owner, who shared it.
+chat_thread_shares.created_at          timestamptz         default,not null  chat-thread-shares.ts:74
+```
+
+## chat_thread_reader_states · `chatThreadReaderStates` · chat-thread-shares.ts:123 · rls
+
+A reader's own state of a thread shared with them: when they last read it and whether they pinned it.
+
+```text
+chat_thread_reader_states.thread_id        safeUuid            fk,not null  chat-thread-shares.ts:127  The shared thread; deleting it deletes every reader's state of it.
+chat_thread_reader_states.organization_id  safeOrganizationId  fk,not null  chat-thread-shares.ts:131  Organization of the thread, so tenant filters need no join.
+chat_thread_reader_states.user_id          text                fk,not null  chat-thread-shares.ts:135  The reader whose state this is.
+chat_thread_reader_states.last_read_at     timestamptz         null         chat-thread-shares.ts:140  When the reader last marked the thread read; null reads as unread.
+chat_thread_reader_states.pinned_at        timestamptz         null         chat-thread-shares.ts:142  When the reader pinned the thread; null is unpinned.
 ```

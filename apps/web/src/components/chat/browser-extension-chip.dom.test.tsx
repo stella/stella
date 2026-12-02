@@ -22,6 +22,7 @@ const TEST_URL = "https://app.stella.test";
 GlobalRegistrator.register({ url: TEST_URL });
 const { act, cleanup, fireEvent, render, screen } =
   await import("@testing-library/react");
+const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { BrowserExtensionChip } = await import("./browser-extension-chip");
 const {
@@ -123,6 +124,24 @@ const showChip = () =>
       <BrowserExtensionChip />
     </IntlProvider>,
   );
+
+// The connected state links to a settings route, so it mounts in a router.
+const showChipInRouter = async () => {
+  const rootRoute = router.createRootRoute({
+    component: () => (
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <BrowserExtensionChip />
+      </IntlProvider>
+    ),
+  });
+  const appRouter = router.createRouter({
+    history: router.createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: false,
+    routeTree: rootRoute,
+  });
+  await appRouter.load();
+  render(<router.RouterProvider router={appRouter} />);
+};
 
 const openInstallPopover = async () => {
   fireEvent.click(
@@ -269,8 +288,8 @@ test("the mounted chip changes from checking to install when the announcement de
 
 test("the connected chip names its state, explains the plugin and links to allowed sites", async () => {
   await states[BROWSER_EXTENSION_STATUS.connected]();
-  showChip();
-  const trigger = screen.getByRole("button", {
+  await showChipInRouter();
+  const trigger = await screen.findByRole("button", {
     name: messages.chat.browserExtension.connected,
   });
   expect(

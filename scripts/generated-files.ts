@@ -678,6 +678,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/s3/credentials.ts",
     "packages/api-contract/src/api-date.ts",
     "packages/api-contract/src/outlook-client.ts",
+    "packages/api-contract/src/public-site.ts",
     "packages/api-contract/src/safe-id.ts",
     "packages/api-contract/src/visual-preview.ts",
     "packages/auth-model/src/contract.ts",
@@ -820,6 +821,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/web/src/env-schema.ts",
     "packages/api-contract/src/api-date.ts",
     "packages/api-contract/src/outlook-client.ts",
+    "packages/api-contract/src/public-site.ts",
     "packages/api-contract/src/safe-id.ts",
     "packages/api-contract/src/visual-preview.ts",
     "packages/auth-model/src/contract.ts",
@@ -1129,7 +1131,7 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "data-export-schema",
     outputKind: "committed",
-    outputs: ["docs/data-export/stella-data-export.v1.schema.json"],
+    outputs: ["apps/landing/public/schemas/stella-data-export.v1.schema.json"],
     inputs: [
       "apps/api/scripts/generate-data-export-schema.ts",
       "scripts/generated-artifacts.ts",
@@ -1144,6 +1146,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/src/lib/json-schema/utf8-byte-length.ts",
       "apps/api/src/lib/type-guards.ts",
       "apps/api/src/lib/json-schema/valibot-to-json-schema.ts",
+      "packages/agent-input/src/numeric-token.ts",
       "packages/api-contract/src/**",
       "packages/legal-ast/src/**",
       "packages/portable-path/src/index.ts",

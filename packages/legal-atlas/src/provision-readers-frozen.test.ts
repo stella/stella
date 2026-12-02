@@ -23,7 +23,20 @@ const records = v.parse(
 
 describe("Czech and Slovak provision readers", () => {
   test("read the recorded citations exactly as recorded", () => {
-    expect(records.length).toBeGreaterThan(1000);
+    const counts: Record<string, number> = {};
+    for (const { jurisdiction, kind } of records) {
+      const key = `${jurisdiction} ${kind}`;
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    // Every reader keeps its recorded cases: losing one fails here.
+    expect(counts).toEqual({
+      "CZE citation": 642,
+      "CZE sentence": 171,
+      "CZE subdivisions": 21,
+      "SVK citation": 253,
+      "SVK sentence": 70,
+      "SVK subdivisions": 22,
+    });
     const differing = records.flatMap(({ outputs, ...input }) => {
       const now = JSON.stringify(frozenOutputs(input));
       return now === JSON.stringify(outputs) ? [] : [input.text];

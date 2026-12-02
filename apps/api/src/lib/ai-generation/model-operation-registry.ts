@@ -37,6 +37,7 @@ export const MODEL_OPERATION_MODULES = [
   "apps/api/src/handlers/templates/prefill.ts",
   "apps/api/src/handlers/time-entries/polish-narrative.ts",
   "apps/api/src/lib/ai-change-summary.ts",
+  "apps/api/src/lib/ai-execution/customer-completion.ts",
   "apps/api/src/lib/bbox/ai-generate-b-boxes.ts",
   "apps/api/src/lib/bilingual/ai.ts",
   "apps/api/src/lib/case-law/research-answer-runner.ts",

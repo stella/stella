@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Atribuídas a mim"
     },
-    "openMatter": "Abrir caso",
     "origin": {
       "manual": "Colega",
       "model": "IA",
@@ -1310,7 +1309,8 @@
         "locked": "Bloqueada",
         "unlock": "Desbloquear célula"
       },
-      "portraitDescription": "Tabelas precisam de mais largura no celular. Gire o dispositivo para continuar.",
+      "portraitDescription": "Gire o dispositivo para ver a tabela inteira ou mostre-a aqui mesmo assim.",
+      "portraitReveal": "Mostrar mesmo assim",
       "portraitTitle": "Gire para horizontal",
       "tightContent": "Compacto",
       "wrapContent": "Quebrar linhas"
@@ -1322,6 +1322,7 @@
     "uploadDocuments": "Carregar documentos",
     "views": {
       "addAdvancedFilter": "Adicionar filtro avançado",
+      "addView": "Adicionar visualização",
       "advancedFilterCount": "{count, plural, =0 {Qualquer} one {# regra} other {# regras} many {# regras}}",
       "aiGenerated": "Gerado por IA",
       "calendar": {

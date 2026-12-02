@@ -39,6 +39,7 @@
       "seatRequired": "Paprašykite organizacijos administratoriaus priskirti jums vietą.",
       "title": "Prijungti DI teikėją"
     },
+    "ranOnYourComputer": "Įvykdyta jūsų kompiuteryje · {harness}",
     "refinePlaceholder": "Kaip DI turėtų pakoreguoti formuluotę?",
     "rewriteDisabled": "Palaukite, kol tekstą bus galima redaguoti.",
     "rewriteDraftChanged": "Juodraštis pasikeitė, todėl perrašymas nebuvo pritaikytas.",
@@ -530,7 +531,9 @@
       "stateUnsupported": "Ši versija nepalaikoma",
       "waitingForComputer": "Laukiama, kol jūsų kompiuteris vėl prisijungs…",
       "waitingForPickup": "Laukiama, kol jūsų kompiuteris perims šį atsakymą…",
-      "waitingSentAt": "Išsiųsta {time}"
+      "waitingSentAt": "Išsiųsta {time}",
+      "stateOrganizationOff": "Išjungė jūsų organizacija",
+      "refusalOrganizationOff": "Jūsų organizacija neleidžia vykdyti DI narių kompiuteriuose."
     },
     "localRunQuestion": {
       "chooseSeveral": "Pasirinkite visus tinkamus",
@@ -748,6 +751,7 @@
       "hintCheck": "Patikrinkite jį per stella desktop",
       "hintInstall": "Įdiekite jį per stella desktop",
       "hintOffline": "Atidarykite stella desktop savo kompiuteryje",
+      "hintOrganizationOff": "Jūsų organizacija neleidžia DI narių kompiuteriuose",
       "hintSignIn": "Prisijunkite per stella desktop",
       "hintUpdate": "Atnaujinkite jį per stella desktop",
       "localFolderPlace": "Jūsų kompiuteris, {harness}, {folder}",
@@ -816,6 +820,7 @@
     "sourcePlaceholder": "Kalbėtis apie {title}",
     "sourcePlaceholderAction": "Kalbėtis apie",
     "sources": "Šaltiniai:",
+    "steerPrompt": "Siųsti agentui jam dirbant",
     "steerRefused": {
       "cannotSteer": "Šis agentas darbo metu nepriima žinučių.",
       "noRun": "Agentas dabar neveikia jūsų kompiuteryje.",

@@ -246,15 +246,14 @@ const ReferenceGlyphIcon = ({
         </span>
       );
     case "matter":
-      return matter.type === "resolved" ? (
+      return (
         <MatterIcon
           className={GLYPH_CLASS}
-          matter={{ id: matter.matterId, color: matter.color }}
-        />
-      ) : (
-        <MatterIcon
-          className={cn(GLYPH_CLASS, "text-muted-foreground")}
-          variant="none"
+          matter={{
+            id: glyph.id,
+            color: matter.type === "resolved" ? matter.color : null,
+            name: glyph.name,
+          }}
         />
       );
     case "decision":

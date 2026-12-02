@@ -144,9 +144,16 @@ export const isAuditNamedResourceKind = (
 
 export type AuditResource =
   | {
-      kind: AuditResourceKind;
+      kind: Exclude<AuditResourceKind, "workspace">;
       id: string;
       name: string | null;
+      available: boolean;
+    }
+  | {
+      kind: "workspace";
+      id: string;
+      name: string | null;
+      color: string | null;
       available: boolean;
     }
   | {

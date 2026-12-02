@@ -8,10 +8,9 @@ import { useTranslations } from "use-intl";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
-import { MatterIcon } from "@stll/ui/matter-icon";
 import { stellaToast } from "@stll/ui/toast";
 
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import { usePendingTextLabel } from "@/components/pending-text";
 import { RouteDocumentTitle } from "@/components/route-document-title";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -235,21 +234,19 @@ const MattersSection = ({ contact }: { contact: ContactData }) => {
       {activeClientMatters.length > 0 ? (
         <ul className="space-y-2">
           {activeClientMatters.map((matter) => (
-            <li key={matter.id}>
-              <MatterRefLink
-                className="hover:bg-muted flex items-center gap-2 rounded-md px-3 py-2 text-sm"
-                workspaceId={matter.id}
-              >
-                <MatterIcon className="size-4 shrink-0" matter={matter} />
-                <BidiText as="span" className="font-medium">
-                  {matter.name}
-                </BidiText>
-                <span className="text-muted-foreground ms-auto text-xs">
-                  {t("common.createdAt", {
-                    date: format.dateTime(new Date(matter.createdAt).getTime()),
-                  })}
-                </span>
-              </MatterRefLink>
+            <li
+              className="hover:bg-muted flex items-center gap-2 rounded-md px-3 py-2"
+              key={matter.id}
+            >
+              <MatterRef
+                className="flex-1 text-sm font-medium"
+                matter={matter}
+              />
+              <span className="text-muted-foreground text-xs">
+                {t("common.createdAt", {
+                  date: format.dateTime(new Date(matter.createdAt).getTime()),
+                })}
+              </span>
             </li>
           ))}
         </ul>

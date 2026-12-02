@@ -9,6 +9,10 @@ import {
   FILE_COMPARISON_TRANSPORT,
   MCP_APP_RESOURCE_MIME_TYPE,
 } from "@stll/api-contract";
+import {
+  PUBLIC_SITE_ORIGIN,
+  publicSiteUrl,
+} from "@stll/api-contract/public-site";
 import { readMcpAppBundle } from "@stll/mcp-apps/bundles";
 import {
   CASE_LAW_RESULTS_APP,
@@ -128,10 +132,10 @@ const STELLA_PRODUCT_IDENTITY = {
   name: "stella",
   display_name: "stella",
   preferred_casing: "lowercase",
-  homepage: "https://stll.app",
-  documentation: "https://stll.app/product/cli-mcp",
+  homepage: PUBLIC_SITE_ORIGIN,
+  documentation: publicSiteUrl("cliMcpProduct"),
   source: "https://github.com/stella/stella",
-  support: "https://stll.app/support/",
+  support: publicSiteUrl("support"),
   description:
     "Open-source legal workspace for matters, documents, review, and AI-assisted legal work.",
 } as const;

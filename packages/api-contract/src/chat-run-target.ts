@@ -259,6 +259,11 @@ export const CHAT_LOCAL_RUN_REFUSAL = {
   unavailable: "local_run_unavailable",
   /** The organization does not let a run go that far without asking. */
   approvalsAboveLimit: "local_run_approvals_above_limit",
+  /**
+   * The organization keeps AI off members' computers (`desktopAIActions` is
+   * `off`). A run already going when it was turned off finishes.
+   */
+  organizationOff: "local_run_organization_off",
   /** A turn cannot both run in the agent sandbox and on a computer. */
   conflictingRunMode: "local_run_conflicting_run_mode",
   /**
@@ -306,11 +311,14 @@ export type ChatLocalRunnerReadiness = {
 /**
  * What the composer may offer for local runs. `hidden` when the member cannot
  * run chat turns on a computer at all; the composer then shows no option.
+ * `organization_off` when they could, but the organization keeps AI off
+ * members' computers; the composer shows the computer as turned off.
  * `maxApprovals` is the most the organization lets a turn do without asking,
  * on a computer or on stella's models.
  */
 export type ChatLocalRunReadiness =
   | { status: "hidden"; maxApprovals: ChatLocalRunApprovalCeiling }
+  | { status: "organization_off"; maxApprovals: ChatLocalRunApprovalCeiling }
   | {
       status: "enabled";
       runners: ChatLocalRunnerReadiness[];

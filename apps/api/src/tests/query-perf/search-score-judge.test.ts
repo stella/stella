@@ -20,6 +20,8 @@ const measurement = (
     pgSharedBlocks: 100,
     pgStatements: 10,
     candidatesHydrated: 20,
+    candidatesRanked: 300,
+    candidatesProbed: 40,
     pageRowsRead: 20,
     engineRequests: 4,
     engineSearchRounds: 2,
@@ -135,7 +137,7 @@ describe("the scorecard verdict", () => {
     expect(table).toContain(
       `| term/none/1/first | pgStatements | 10 | 11 | +1 | ${SEARCH_SCORE_VERDICT.rose} |`,
     );
-    expect(table).toContain("14 of 15 rows unchanged.");
+    expect(table).toContain("16 of 17 rows unchanged.");
   });
 });
 

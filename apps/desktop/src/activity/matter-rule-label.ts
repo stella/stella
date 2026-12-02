@@ -15,13 +15,23 @@ const RULE_LABEL_KEYS = {
     startsWith: "ruleDocumentPathStartsWith",
   },
   app: { contains: "ruleAppContains", startsWith: "ruleAppStartsWith" },
-} as const satisfies Record<MatterRuleField, Record<MatterRuleOp, string>>;
+} as const satisfies Record<
+  Exclude<MatterRuleField, "browserHost">,
+  Record<Exclude<MatterRuleOp, "domain">, string>
+>;
 
 /** What a rule matches, in one phrase: "Window title contains “X”". */
 export const useRuleLabel = () => {
   const t = useTranslations("activity");
-  return ({ field, op, value }: Pick<MatterRule, "field" | "op" | "value">) =>
-    t(RULE_LABEL_KEYS[field][op], { value });
+  return ({ field, op, value }: Pick<MatterRule, "field" | "op" | "value">) => {
+    if (field === "browserHost") {
+      return t("ruleBrowserHost", { value });
+    }
+    if (op === "domain") {
+      return panic("Domain matcher requires a browser host");
+    }
+    return t(RULE_LABEL_KEYS[field][op], { value });
+  };
 };
 
 /** Why a suggestion names its matter, in one line; `null` when the member

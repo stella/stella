@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import type { SQL } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
@@ -12,14 +12,15 @@ import {
   type ChatThreadPinState,
   type ChatThreadReadState,
 } from "@stll/api-contract/chat";
-import {
-  CHAT_THREAD_ACCESS_TYPE,
-  type ChatThreadAccess,
-} from "@stll/api-contract/chat-thread-shares";
+import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import { numberFromString } from "@stll/api-contract/http-input";
 import { classifyFailure } from "@stll/errors";
 
-import { chatThreads, workspaces as workspacesTable } from "@/api/db/schema";
+import {
+  chatThreadReaderStates,
+  chatThreads,
+  workspaces as workspacesTable,
+} from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
   chatThreadListCursorCodec,
@@ -40,6 +41,8 @@ import type { ChatThreadContext } from "@/api/handlers/chat/threads/list-context
 import { chatThreadHasMessages } from "@/api/handlers/chat/threads/list-visibility";
 import {
   LATEST_ANSWER,
+  SHARED_UNREAD_BESIDE_LATEST_ANSWER,
+  sharedReaderStateJoin,
   UNREAD_BESIDE_LATEST_ANSWER,
 } from "@/api/handlers/chat/threads/reader-state";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -134,8 +137,8 @@ const config = {
     "List your own chat threads and the threads shared with you, most " +
     "recently active first, split into global threads and groups per " +
     "matter. Each thread says how you reach it (access: owner, or a share " +
-    "and its role); a thread shared with you is never pinned and reads as " +
-    "read. Threads with no messages, and " +
+    "and its role); a thread shared with you carries your own pin and read " +
+    "state, never its owner's. Threads with no messages, and " +
     "threads belonging to a matter that is being deleted, are left out. " +
     "Each thread carries a bounded preview of its context: the matters and " +
     "files it drew on, with their total counts, and the case-law decision " +
@@ -178,41 +181,87 @@ const config = {
 } satisfies HandlerConfig;
 
 /**
- * The reader's own states of a listed thread. Pin and read state are stored
- * on the thread for its owner; a thread shared with the reader is listed
- * unpinned and read, so the owner's own states never reach anyone else.
+ * The reader's own states of a listed thread: the owner's are stored on the
+ * thread, a reader's of a thread shared with them in their own row of
+ * `chat_thread_reader_states`, which the shared stream reads in their place.
+ * The owner's states never reach anyone else.
  */
-const readerStatesOf = (
-  {
-    pinnedAt,
-    unread,
-  }: {
-    pinnedAt: Date | null;
-    unread: boolean;
+const readerStatesOf = ({
+  pinnedAt,
+  unread,
+}: {
+  pinnedAt: Date | null;
+  unread: boolean;
+}): Pick<ChatThreadListItem, "pinState" | "readState"> => ({
+  pinState:
+    pinnedAt === null
+      ? CHAT_THREAD_PIN_STATE.unpinned
+      : CHAT_THREAD_PIN_STATE.pinned,
+  readState: unread
+    ? CHAT_THREAD_READ_STATE.unread
+    : CHAT_THREAD_READ_STATE.read,
+});
+
+/**
+ * Each stream's reader states: the owner's, stored on the thread, or the
+ * reader's own row, which the shared stream joins.
+ */
+const STREAM_READER_STATES = {
+  owned: {
+    pinnedAt: sql<Date | null>`${chatThreads.pinnedAt}`.mapWith(
+      chatThreads.pinnedAt,
+    ),
+    unread: UNREAD_BESIDE_LATEST_ANSWER,
   },
-  access: ChatThreadAccess,
-): Pick<ChatThreadListItem, "pinState" | "readState"> => {
-  switch (access.type) {
-    case CHAT_THREAD_ACCESS_TYPE.owner:
-      return {
-        pinState:
-          pinnedAt === null
-            ? CHAT_THREAD_PIN_STATE.unpinned
-            : CHAT_THREAD_PIN_STATE.pinned,
-        readState: unread
-          ? CHAT_THREAD_READ_STATE.unread
-          : CHAT_THREAD_READ_STATE.read,
-      };
-    case CHAT_THREAD_ACCESS_TYPE.participant:
-      return {
-        pinState: CHAT_THREAD_PIN_STATE.unpinned,
-        readState: CHAT_THREAD_READ_STATE.read,
-      };
+  shared: {
+    pinnedAt: sql<Date | null>`${chatThreadReaderStates.pinnedAt}`.mapWith(
+      chatThreads.pinnedAt,
+    ),
+    unread: SHARED_UNREAD_BESIDE_LATEST_ANSWER,
+  },
+} as const;
+
+/** Rows pinned, or not, by whoever's pin `pinnedAt` holds; all of them unasked. */
+const pinStateFilter = (
+  pinState: ChatThreadPinState | undefined,
+  pinnedAt: SQLWrapper,
+): SQL | undefined => {
+  switch (pinState) {
+    case undefined:
+      return undefined;
+    case CHAT_THREAD_PIN_STATE.pinned:
+      return isNotNull(pinnedAt);
+    case CHAT_THREAD_PIN_STATE.unpinned:
+      return isNull(pinnedAt);
     default:
-      access satisfies never;
-      return panic("Unhandled chat thread access");
+      pinState satisfies never;
+      return panic(`Unhandled chat thread pin state: ${String(pinState)}`);
   }
 };
+
+/**
+ * The caller's own threads and the threads shared with them are read as two
+ * keyset-ordered streams and merged, so each stays on its own index instead
+ * of one OR that defeats both. Pin and read state are each reader's own: the
+ * owner's on the thread, a reader's in their own row of
+ * `chat_thread_reader_states`, which the shared stream joins.
+ */
+const listStreamConditions = (
+  reader: { organizationId: SafeId<"organization">; userId: SafeId<"user"> },
+  pinState: ChatThreadPinState | undefined,
+) =>
+  ({
+    owned:
+      and(
+        eq(chatThreads.userId, reader.userId),
+        pinStateFilter(pinState, chatThreads.pinnedAt),
+      ) ?? sql`false`,
+    shared:
+      and(
+        sharedWithReaderPredicate(reader),
+        pinStateFilter(pinState, chatThreadReaderStates.pinnedAt),
+      ) ?? sql`false`,
+  }) as const;
 
 const THREAD_LIST_PROJECTION = {
   createdAt: chatThreads.createdAt,
@@ -228,6 +277,7 @@ const THREAD_LIST_PROJECTION = {
   updatedAtCursor:
     chatThreadListCursorCodec.cursorValue.as("updated_at_cursor"),
   workspaceId: chatThreads.workspaceId,
+  workspaceColor: workspacesTable.color,
   workspaceName: workspacesTable.name,
 } as const;
 
@@ -338,11 +388,13 @@ type ListedThreadItem = {
   item: ChatThreadListItem;
   workspaceId: string | null;
   workspaceName: string | null;
+  workspaceColor: string | null;
 };
 
 type WorkspaceThreadGroup = {
   workspaceId: string;
   workspaceName: string;
+  workspaceColor: string | null;
   threads: ChatThreadListItem[];
 };
 
@@ -352,7 +404,7 @@ type WorkspaceThreadGroup = {
 const groupListedThreads = (listed: readonly ListedThreadItem[]) => {
   const global: ChatThreadListItem[] = [];
   const groupedWorkspaceThreads = new Map<string, WorkspaceThreadGroup>();
-  for (const { item, workspaceId, workspaceName } of listed) {
+  for (const { item, workspaceId, workspaceColor, workspaceName } of listed) {
     if (workspaceId === null) {
       global.push(item);
       continue;
@@ -367,6 +419,7 @@ const groupListedThreads = (listed: readonly ListedThreadItem[]) => {
     }
     groupedWorkspaceThreads.set(workspaceId, {
       workspaceId,
+      workspaceColor,
       workspaceName,
       threads: [item],
     });
@@ -427,19 +480,7 @@ export const createGetThreads = ({
       if (scope.scope === "workspace") {
         conditions.push(eq(chatThreads.workspaceId, scope.workspaceId));
       }
-      // The caller's own threads and the threads shared with them are read
-      // as two keyset-ordered streams and merged, so each stays on its own
-      // index instead of one OR that defeats both. Pins are the owner's own
-      // reader state, so a shared thread is never pinned for its reader.
-      const ownedConditions: SQL[] = [eq(chatThreads.userId, user.id)];
-      if (query.pinState !== undefined) {
-        ownedConditions.push(
-          query.pinState === CHAT_THREAD_PIN_STATE.pinned
-            ? isNotNull(chatThreads.pinnedAt)
-            : isNull(chatThreads.pinnedAt),
-        );
-      }
-      const readsShared = query.pinState !== CHAT_THREAD_PIN_STATE.pinned;
+      const streamConditions = listStreamConditions(reader, query.pinState);
       const search = query.search?.trim();
       const searchPattern = search ? `%${escapeLike(search)}%` : null;
       // Membership-mode RLS filters workspace-scoped threads and verifies every
@@ -483,14 +524,14 @@ export const createGetThreads = ({
 
           const readStream = async (
             after: typeof cursor,
-            streamCondition: SQL,
+            stream: keyof typeof streamConditions,
           ) => {
             let listQuery = tx
               .select({
                 ...THREAD_LIST_PROJECTION,
                 ...chatThreadAccessColumns(reader),
+                ...STREAM_READER_STATES[stream],
                 matterMatched: matterMatch,
-                unread: UNREAD_BESIDE_LATEST_ANSWER,
               })
               .from(chatThreads)
               .leftJoin(
@@ -499,6 +540,13 @@ export const createGetThreads = ({
               )
               .leftJoinLateral(LATEST_ANSWER, sql`true`)
               .$dynamic();
+            if (stream === "shared") {
+              // One primary-key probe per listed row, on the shared stream only.
+              listQuery = listQuery.leftJoin(
+                chatThreadReaderStates,
+                sharedReaderStateJoin(user.id),
+              );
+            }
             if (contextMatterMatch !== null) {
               listQuery = listQuery.leftJoinLateral(
                 contextMatterMatch,
@@ -515,7 +563,12 @@ export const createGetThreads = ({
                   });
             return await listQuery
               .where(
-                and(...conditions, streamCondition, searchCondition, keyset),
+                and(
+                  ...conditions,
+                  streamConditions[stream],
+                  searchCondition,
+                  keyset,
+                ),
               )
               .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id))
               .limit(limit + 1);
@@ -525,13 +578,8 @@ export const createGetThreads = ({
           // `limit + 1` rows of their merge are exactly the next rows of the
           // combined list.
           const readBatch = async (after: typeof cursor) => {
-            const owned = await readStream(
-              after,
-              and(...ownedConditions) ?? sql`false`,
-            );
-            const shared = readsShared
-              ? await readStream(after, sharedWithReaderPredicate(reader))
-              : [];
+            const owned = await readStream(after, "owned");
+            const shared = await readStream(after, "shared");
             return [...owned, ...shared]
               .toSorted(newestListedFirst)
               .slice(0, limit + 1);
@@ -594,7 +642,7 @@ export const createGetThreads = ({
           decision,
           id: thread.id,
           origin,
-          ...readerStatesOf(thread, access),
+          ...readerStatesOf(thread),
           title: withdrawal.thread(thread).title,
           createdAt: thread.createdAt,
           updatedAt: thread.updatedAt,
@@ -607,6 +655,7 @@ export const createGetThreads = ({
         listed.push({
           item: slice,
           workspaceId: thread.workspaceId,
+          workspaceColor: thread.workspaceColor,
           workspaceName: thread.workspaceName,
         });
       }

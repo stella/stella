@@ -4,9 +4,10 @@ import {
 } from "@/api/handlers/data-exports/manifest-schema";
 import { toJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 
-/** Repository path of the committed, generated JSON Schema. */
+/** Repository path of the committed, generated JSON Schema: the public site
+ *  serves it at the address its `$id` names. */
 export const DATA_EXPORT_JSON_SCHEMA_PATH =
-  "docs/data-export/stella-data-export.v1.schema.json";
+  "apps/landing/public/schemas/stella-data-export.v1.schema.json";
 
 /** The published JSON Schema, derived from the Valibot contract. */
 export const buildDataExportJsonSchema = (): Record<string, unknown> => ({

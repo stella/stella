@@ -73,7 +73,11 @@ beforeEach(() => {
 const body = createDesktopBillingDraftRequest({
   matterId: MATTER_ID,
   entry: {
-    evidence: { documentNames: ["Agreement"], windowTitles: [] },
+    evidence: {
+      documentNames: ["Agreement"],
+      windowTitles: [],
+      browserHosts: ["registry.invalid"],
+    },
   },
 });
 const NO_CODE_NAMES: DesktopBillingDraftCodeName[] = [];
@@ -426,6 +430,7 @@ test("one structured request uses selected evidence, region and opaque reference
   expect(calls.at(0)?.schema).toBe(desktopBillingDraftModelResponseSchema);
   expect(calls.at(0)?.region).toBe("eu");
   expect(calls.at(0)?.prompt).toContain("Agreement");
+  expect(calls.at(0)?.prompt).toContain("registry.invalid");
   expect(calls.at(0)?.prompt).not.toContain(MATTER_ID);
   expect(calls.at(0)?.prompt).not.toContain("timeline");
 });

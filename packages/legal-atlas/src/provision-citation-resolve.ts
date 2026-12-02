@@ -7,6 +7,7 @@
  * and offline measurement; the ownership lint keeps shipped modules off
  * that entry and off the core.
  */
+import type { SectionUnit } from "./provision-citation-profile";
 import {
   type AdmittedProfile,
   assertAdmittedProfile,
@@ -40,6 +41,8 @@ type ReadOptions = {
   profile: AdmittedProfile;
   /** The date the citation is read for (ISO). */
   citedOn: string;
+  /** Where the text comes from; prose unless stated. */
+  context?: "typed-citation" | "prose";
 };
 
 /** One provision citation, read with an admitted profile. */
@@ -60,8 +63,9 @@ export const resolveActCitation = (options: ReadOptions) =>
 export const readSectionSubdivisions = (
   text: string,
   profile: AdmittedProfile,
+  unit: SectionUnit | null = null,
 ): SubdivisionPath | null =>
-  readSectionSubdivisionsWithProfile(text, admitted(profile));
+  readSectionSubdivisionsWithProfile(text, admitted(profile), unit);
 
 /** A provision path as its publisher's anchor, by an admitted profile. */
 export const renderProvisionAnchor = (

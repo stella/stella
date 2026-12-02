@@ -52,7 +52,11 @@ export const MentionIcon = ({ mention }: { mention: ChatMentionOption }) => {
     return (
       <MatterIcon
         className="size-3.5 shrink-0"
-        matter={{ id: mention.resource.id, color: null }}
+        matter={{
+          id: mention.resource.id,
+          color: mention.color,
+          name: mention.label,
+        }}
       />
     );
   }

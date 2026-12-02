@@ -919,3 +919,45 @@ for (const proxy of ["none", "label", "painted sibling"]) {
     });
   }
 }
+
+for (const { name, surface, role, flagged } of [
+  {
+    name: "a lighter full-bleed surface",
+    surface: "rgb(29, 29, 29)",
+    role: "",
+    flagged: true,
+  },
+  {
+    name: "the page background",
+    surface: "rgb(22, 22, 22)",
+    role: "",
+    flagged: false,
+  },
+  {
+    name: "an open dialog",
+    surface: "rgb(29, 29, 29)",
+    role: "dialog",
+    flagged: false,
+  },
+]) {
+  test(`${name} meeting the bottom edge ${flagged ? "is" : "is not"} flagged`, async ({
+    page,
+  }) => {
+    // safe-html: static fixture markup with enumerated colours and roles.
+    await setPhoneContent(
+      page,
+      `
+      <style>
+        body { margin: 0; background: rgb(22, 22, 22); }
+        #surface { position: fixed; inset: 40% 0 0 0; background: ${surface}; }
+      </style>
+      <div id="surface" ${role === "" ? "" : `role="${role}" aria-label="Sheet"`}></div>
+    `,
+    );
+    const problems = await findPhoneLayoutProblems(page);
+    expect(problems.includes("bottom edge off the page background:")).toBe(
+      flagged,
+    );
+    expect(problems).toHaveLength(flagged ? 2 : 0);
+  });
+}

@@ -69,7 +69,7 @@ const answerChatTurnRequest = createSafeRootHandler(
   async function* ({ body, params, safeDb, session, user }) {
     const { threadId, turnId, requestId } = params;
     const turn = yield* Result.await(
-      readChatTurnView({ safeDb, threadId, turnId }),
+      readChatTurnView({ safeDb, threadId, turnId, userId: user.id }),
     );
     if (turn === null) {
       return notFound("Chat turn not found");

@@ -700,7 +700,15 @@ const handleListAuditLogTool: McpToolHandler<
         action: item.action,
         resourceType: item.resourceType,
         resourceId: item.resourceId,
-        resource: item.resource,
+        resource:
+          item.resource.kind === AUDIT_RESOURCE_TYPE.WORKSPACE
+            ? {
+                kind: item.resource.kind,
+                id: item.resource.id,
+                name: item.resource.name,
+                available: item.resource.available,
+              }
+            : item.resource,
         changes: item.changes,
         changesStatus: item.changesStatus,
       })),

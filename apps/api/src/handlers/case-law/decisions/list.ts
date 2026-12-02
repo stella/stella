@@ -60,6 +60,7 @@ import {
   redistributableCaseLawSource,
   redistributableCaseLawSourceFor,
 } from "@/api/lib/case-law/redistribution";
+import { DECISION_SOURCE_REDISTRIBUTION } from "@/api/lib/case-law/redistribution-sql";
 import {
   paginationCursorSchema,
   paginationLimitSchema,
@@ -116,7 +117,7 @@ type DecisionFilterColumns = Record<
  * to its language siblings alike: a sibling the request would not list must
  * not hide the version it would.
  */
-const decisionFilterConditions = (
+export const decisionFilterConditions = (
   query: ListDecisionsQuery,
   decision: DecisionFilterColumns,
 ): SQL[] => {
@@ -196,6 +197,13 @@ const decisionBandWalk = ({
     id: publishedCaseLawDecisions.id,
   };
   const conditions: SQL[] = [
+    // The mirror narrows the walk to the listing indexes, which hold no row
+    // of a withheld source; the source's own policy still decides, since the
+    // mirror follows a policy change in governed batches.
+    eq(
+      publishedCaseLawDecisions.sourceRedistribution,
+      DECISION_SOURCE_REDISTRIBUTION.allowed,
+    ),
     redistributableCaseLawSource,
     ...decisionFilterConditions(query, publishedCaseLawDecisions),
     decisionDateBandSql(band, columns.decisionDate),
@@ -235,6 +243,12 @@ const decisionBandWalk = ({
           publishedCaseLawDecisions.languageGroupKey,
         ),
         sql`(${siblingRank}, ${sibling.createdAt}, ${sibling.id}) < (${rowRank}, ${publishedCaseLawDecisions.createdAt}, ${publishedCaseLawDecisions.id})`,
+        // Held to the walk's own rows: a version the walk cannot list while
+        // the mirror catches up does not hide one it can.
+        eq(
+          sibling.sourceRedistribution,
+          DECISION_SOURCE_REDISTRIBUTION.allowed,
+        ),
         redistributableCaseLawSourceFor(siblingSource.descriptor),
         ...decisionFilterConditions(query, sibling),
       ),

@@ -129,6 +129,7 @@ export const decodeMessagePageCursor = (
 type LoadChatMessagePageOnTxArgs = {
   tx: Transaction;
   threadId: SafeId<"chatThread">;
+  /** The thread's owner, who uploaded the files its messages attach. */
   userId: SafeId<"user">;
   /** Boundary message id; the page returns rows strictly older than it. */
   before?: SafeId<"chatMessage"> | undefined;

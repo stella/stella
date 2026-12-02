@@ -187,6 +187,7 @@ runtime validation, or integration tests.
 
 ### React, routing, query state, and performance
 
+- [`public-site-links`](./public-site-links.ts) (`no-public-site-literal`, `no-raw-in-app-href`): rejects a public-site address (`https://stll.app...`, in a string, template or JSX attribute) in product source outside `@stll/api-contract/public-site`, whose paths `apps/landing/src/lib/public-site-links.test.ts` proves against the pages the landing build emits; published packages, which cannot import the private owner, and the site itself are out of scope. In `apps/web`, also rejects an `<a>` whose `href` is an in-app absolute path: the router's `Link` types it against the route tree.
 - [`inspector-header-title`](./inspector-header-title.ts) (`inspector-header-title`): rejects raw heading elements inside inspector and side-panel header containers; titles go through `InspectorTabHeader`, which owns the single-line `TruncatedText` contract, tooltip, and accessible name.
 - [`no-raw-query-error-capture`](./no-raw-query-error-capture.ts) (`no-raw-query-error-capture`): keeps query functions from bypassing the shared API error capture owner, which classifies response-less transport failures as transient signals.
 - [`query-invalidation-scope`](./query-invalidation-scope.ts) (`query-invalidation-scope`): keeps entity-root invalidations restricted to collection query keys through the owned predicate, so an edit refreshes the changed entity's details and the collections without refetching every cached entity detail.

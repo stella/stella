@@ -99,7 +99,8 @@ type HarnessModels = ReadyHarnessReport["models"];
 /**
  * One harness as the Run on menu offers it: ready with its models, or why it
  * cannot take a turn right now. `offline` means no computer of the member is
- * connected, whatever it reported before.
+ * connected, whatever it reported before; `organization_off` that the
+ * organization keeps AI off members' computers.
  */
 export type ChatLocalHarnessOption =
   | {
@@ -114,7 +115,10 @@ export type ChatLocalHarnessOption =
   | { harness: ChatLocalRunHarness; state: "limit_until"; resetsAt: string }
   | {
       harness: ChatLocalRunHarness;
-      state: Exclude<HarnessState, "ready" | "limit_until"> | "offline";
+      state:
+        | Exclude<HarnessState, "ready" | "limit_until">
+        | "offline"
+        | "organization_off";
     };
 
 const optionOf = (
@@ -156,6 +160,15 @@ export const chatLocalHarnessOptions = (
 ): ChatLocalHarnessOption[] | null => {
   if (readiness === undefined || readiness.status === "hidden") {
     return null;
+  }
+  if (readiness.status === "organization_off") {
+    // Every harness the member could run is shown, turned off, so the menu
+    // says why the computer is not offered rather than leaving it out.
+    return CHAT_LOCAL_RUN_HARNESSES.flatMap((harness) =>
+      MEMBER_INSTALLED_HARNESSES.has(harness)
+        ? []
+        : [{ harness, state: "organization_off" as const }],
+    );
   }
   const connected = readiness.runners.filter((runner) => runner.connected);
   return CHAT_LOCAL_RUN_HARNESSES.flatMap((harness) => {
@@ -259,7 +272,9 @@ export type LocalRunFolderProblem =
  * the linked folder's computer when the target names one):
  * `ready`; why its harness cannot (offline, signed out); `model_unavailable`
  * when the ready harness no longer offers the model, which the API would
- * refuse; `not_allowed` when the member may not run turns on a computer.
+ * refuse; `not_allowed` when the member may not run turns on a computer;
+ * a harness state of `organization_off` when the organization keeps AI off
+ * members' computers.
  */
 export type LocalRunTargetState =
   | { type: "ready" }
@@ -294,6 +309,13 @@ export const localRunTargetState = (
   readiness: ChatLocalRunReadiness,
   target: ChatLocalRunTarget,
 ): LocalRunTargetState => {
+  if (readiness.status === "organization_off") {
+    // The API refuses the send, so the composer says why before it is sent.
+    return {
+      type: "harness",
+      option: { harness: target.harness, state: "organization_off" },
+    };
+  }
   if (readiness.status !== "enabled") {
     return { type: "not_allowed" };
   }
@@ -330,7 +352,7 @@ export const localRunModelLabel = (
   readiness: ChatLocalRunReadiness | undefined,
   target: ChatLocalRunTarget,
 ): string | null => {
-  if (readiness === undefined || readiness.status === "hidden") {
+  if (readiness?.status !== "enabled") {
     return null;
   }
   for (const runner of readiness.runners) {

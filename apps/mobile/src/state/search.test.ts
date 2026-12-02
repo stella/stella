@@ -130,6 +130,7 @@ describe("the search request", () => {
         {
           id: "matter:matter-2",
           type: "matter",
+          color: "--option-amber",
           title: "Matter Two",
           headline: null,
           updatedAt: UPDATED,
@@ -215,6 +216,7 @@ describe("the search request", () => {
         documentResult,
         {
           kind: "matter",
+          color: "--option-amber",
           key: "matter:matter-2",
           workspaceId: "matter-2",
           title: "Matter Two",
@@ -292,6 +294,7 @@ describe("where a result opens", () => {
     expect(
       searchResultRoute({
         kind: "matter",
+        color: "--option-amber",
         key: "matter:matter-2",
         workspaceId: "matter-2",
         title: "Matter Two",

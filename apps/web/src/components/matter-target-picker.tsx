@@ -528,7 +528,7 @@ export const MatterTargetPicker = ({
                     >
                       <MatterIcon
                         className="size-4 shrink-0"
-                        matter={{ id: workspace.id, color: workspace.color }}
+                        matter={workspace}
                       />
                       <TruncatedText
                         className="flex-1"

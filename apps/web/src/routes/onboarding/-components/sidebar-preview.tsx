@@ -91,7 +91,7 @@ export const SidebarPreview = ({
           <div className="animate-slide-in flex items-center gap-2 rounded-md px-2 py-1.5">
             <MatterIcon
               className="size-3.5 shrink-0"
-              matter={{ id: matterName, color: null }}
+              matter={{ id: matterName, color: null, name: matterName }}
             />
             <TruncatedText className="text-foreground text-sm">
               {matterName}

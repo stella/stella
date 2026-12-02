@@ -29,7 +29,7 @@ import type { SortableProperty } from "@stll/workspace-ui/sorts";
 import { SignalCard } from "@/components/inbox/signal-card";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import { UserIdentity } from "@/components/user-avatar";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import {
@@ -86,6 +86,7 @@ import {
   ENTITY_VIEW_SORT_KINDS,
   entityViewSortValues,
   entryId,
+  entryMatter,
   entryStatus,
   entryType,
   isEntityViewSortColumn,
@@ -295,7 +296,9 @@ export const EntityViewTable = ({
 
   return (
     <CollectionRenderContext value={{ organizationId, onChanged }}>
-      <MobileTableOrientationGate>
+      <MobileTableOrientationGate
+        view={{ workspaceId: scopeId, viewId: view.id }}
+      >
         {groups === null ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <TableSection
@@ -329,10 +332,11 @@ export const EntityViewTable = ({
                 rows={rows}
               />
             )}
-            {groups.map(({ key, group, rows: groupRows }) => (
+            {groups.map(({ key, group, matter, rows: groupRows }) => (
               <section key={key}>
                 <TableGroupHeader
                   group={group}
+                  matter={matter}
                   collapsed={collapsed.has(key)}
                   empty={groupRows.length === 0}
                   loading={loading}
@@ -538,17 +542,8 @@ const CollectionCell = ({ column, entry }: CollectionCellProps) => {
       );
     }
     case "_matter": {
-      const workspaceId =
-        entry.type === "entity" ? entry.workspaceId : entry.signal.workspaceId;
-      const name =
-        entry.type === "entity"
-          ? entry.workspaceName
-          : entry.signal.workspaceName;
-      return workspaceId ? (
-        <MatterRefLink workspaceId={workspaceId}>
-          <UserText>{name ?? t("common.matter")}</UserText>
-        </MatterRefLink>
-      ) : null;
+      const matter = entryMatter(entry);
+      return matter && <MatterRef matter={matter} />;
     }
     case "_agenda-kind": {
       const itemType = entryType(entry);

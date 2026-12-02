@@ -167,6 +167,7 @@ const ActivityWelcomePreview = ({
       matterId: matter.id,
       document: null,
       windowTitle: null,
+      browserHost: null,
       call: false,
     });
   }

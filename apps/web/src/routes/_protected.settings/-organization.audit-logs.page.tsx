@@ -24,7 +24,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { DateRangeFilter } from "@/components/date-range-filter";
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import type { MemberOption } from "@/components/member-combobox";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -724,22 +724,22 @@ export function AuditResourceLabel({
   const t = useTranslations();
   const label = useAuditResourceLabel(action, resource);
   const content =
-    resource.available && resource.kind === "workspace" ? (
-      <MatterRefLink
-        className="hover:underline focus-visible:underline"
-        workspaceId={resource.id}
-      >
-        <bdi>{label}</bdi>
-      </MatterRefLink>
+    resource.available &&
+    resource.kind === "workspace" &&
+    resource.name !== null ? (
+      <MatterRef
+        className="font-medium hover:underline focus-visible:underline"
+        matter={{ id: resource.id, color: resource.color, name: resource.name }}
+      />
     ) : (
-      <bdi>{label}</bdi>
+      <TruncatedText className="font-medium" render={<bdi />}>
+        {label}
+      </TruncatedText>
     );
 
   return (
     <div className="min-w-0">
-      <TruncatedText className="font-medium" render={<div />}>
-        {content}
-      </TruncatedText>
+      {content}
       <div className="text-muted-foreground font-mono">
         {resource.kind === "unknown" ? <bdi>{resource.rawKind} · </bdi> : null}
         <span className="sr-only">
