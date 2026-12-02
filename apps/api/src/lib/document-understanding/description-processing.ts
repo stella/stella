@@ -8,7 +8,7 @@ import { panic, Result } from "better-result";
 
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 
-import type { rootDb } from "@/api/db/root";
+import type { RootDatabase } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { DOCUMENT_DESCRIPTION_WORKER_KINDS } from "@/api/lib/document-processing-contract";
@@ -37,7 +37,7 @@ export const processDocumentDescriptionRun = async ({
   runId,
   executeDescription = executeDescriptionRun,
 }: {
-  database: typeof rootDb;
+  database: RootDatabase;
   runId: SafeId<"documentProcessingRun">;
   executeDescription?: typeof executeDescriptionRun;
 }): Promise<void> => {

@@ -143,7 +143,7 @@ export const QUEUE_AUTHORITY = {
   },
   "document-descriptions": {
     authority: "org-automation",
-    worker: "apps/api/src/lib/document-description-worker.ts",
+    worker: "apps/api/src/lib/document-understanding/description-worker.ts",
     reason:
       "Describes a processed file for the organization's document record; the run is admitted and metered as the member who asked and settles without a description when that member can no longer read the file.",
   },

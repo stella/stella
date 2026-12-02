@@ -149,6 +149,7 @@ describe("waiting for descriptions", () => {
         now += 25;
         return await Promise.resolve([recordOf(1, "missing")]);
       },
+      // timeout under test
       timeoutMs: 20,
       signal: new AbortController().signal,
       now: () => now,

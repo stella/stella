@@ -1476,14 +1476,13 @@ export const processDocumentProcessingRun = async (
           await completeDocumentProcessingRun({ claimToken, database, run });
           return;
         }
-        case "description":
-          // The claim takes only DOCUMENT_PROCESSING_WORKER_KINDS.
-          return panic("The processing worker never claims a description run");
         case "ocr":
           break;
         default:
-          run.kind satisfies never;
-          panic(`Unhandled kind: ${String(run.kind)}`);
+          // The claim takes only DOCUMENT_PROCESSING_WORKER_KINDS, so only a
+          // description run could reach here, and none is ever claimed.
+          run.kind satisfies "description";
+          panic(`The processing worker never claims a ${run.kind} run`);
       }
       if (!isCurrentOcrSource({ run, source })) {
         await markRunCancelled(
