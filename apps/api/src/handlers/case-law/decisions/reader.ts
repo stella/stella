@@ -1,4 +1,5 @@
 import { panic, TaggedError } from "better-result";
+import type * as v from "valibot";
 
 import { decisionBodyAllowsDerivedAi } from "@stll/api-contract/case-law-body-source";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
@@ -21,6 +22,7 @@ import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { appReaderTextForSource } from "@/api/lib/case-law/app-reader-text";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import type { provisionAnchorSchema } from "@/api/lib/chat/decision-reader-projections";
 import { defineWindowedRead } from "@/api/lib/files/windowed-read-surface";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
@@ -93,13 +95,8 @@ const readerProvisionSpanMismatch = failureSink({
   expected: [],
 });
 
-type ProvisionAnchor = {
-  pieceId: string;
-  start: number;
-  end: number;
-  url: string | null;
-  provision: { document_id: string; anchor: string; cited_anchor: string };
-};
+/** The projection the reader serves, so a renamed key cannot drift from its producer. */
+type ProvisionAnchor = v.InferInput<typeof provisionAnchorSchema>;
 
 type LocateProvisionAnchorsOptions = {
   ast: DocumentAst;
@@ -169,7 +166,7 @@ const locateProvisionAnchors = async ({
       end: row.printEnd,
       url: preview.url,
       provision: {
-        document_id: preview.documentId,
+        consolidation_id: preview.documentId,
         anchor: provisionHeadingAnchor(
           row.anchor,
           statuteAnchorNestingFor(row.jurisdiction),

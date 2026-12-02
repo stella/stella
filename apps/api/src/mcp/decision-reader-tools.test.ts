@@ -15,6 +15,7 @@ import {
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
+import { APP_DECISION_BLOCKS_SCHEMA } from "./app-browser-contracts";
 import {
   blocksDecisionOutput,
   openDecisionOutput,
@@ -24,7 +25,10 @@ import {
 import { DECISION_READER_TOOL_SET } from "./decision-reader-tools";
 import { decodeReaderCursor } from "./decision-reader.logic";
 import type { ReaderSource } from "./decision-reader.logic";
+import { withDeprecatedOutputAliases } from "./deprecated-aliases";
+import { getStaticMcpToolOutputContract } from "./static-tool-definitions";
 import type { McpToolHandler, McpToolResponse } from "./tool-types";
+import { serializeToolResult } from "./tool-utils";
 
 const id = "af6c7d89-41ab-42ba-814e-b657703584eb";
 const otherId = "af6c7d89-41ab-42ba-814e-b657703584ec";
@@ -269,6 +273,30 @@ describe("decision reader tool contracts", () => {
         READER_PAGE_MAX_CHARS,
       );
       expect(v.safeParse(blocksDecisionOutput, result.data).success).toBe(true);
+      // The reader parses what is actually sent: the serialized page with
+      // each replaced key served beside its replacement.
+      const served = withDeprecatedOutputAliases(
+        "read_case_law_decision_blocks",
+        serializeToolResult(
+          result,
+          getStaticMcpToolOutputContract(
+            "read_case_law_decision_blocks",
+            "advanced",
+          ),
+        ),
+      );
+      const sent = v.safeParse(
+        APP_DECISION_BLOCKS_SCHEMA,
+        served.structuredContent,
+      );
+      expect(sent.success).toBe(true);
+      if (sent.success && sent.output.content.status === "available") {
+        for (const anchor of sent.output.content.provisionAnchors) {
+          expect(anchor.provision.document_id).toBe(
+            anchor.provision.consolidation_id,
+          );
+        }
+      }
       citations.push(
         ...result.data.content.citationAnchors.map(
           (anchor) => anchor.citationId,

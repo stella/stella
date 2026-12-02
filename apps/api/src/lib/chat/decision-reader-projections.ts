@@ -77,13 +77,16 @@ const citationAnchorSchema = v.strictObject({
   decisionId: v.string(),
   url: v.nullable(v.string()),
 });
-const provisionAnchorSchema = v.strictObject({
+export const provisionAnchorSchema = v.strictObject({
   url: v.nullable(v.string()),
   pieceId: v.string(),
   start: v.number(),
   end: v.number(),
   provision: v.strictObject({
     consolidation_id: v.pipe(v.string(), v.uuid()),
+    // Served beside `consolidation_id` while MCP_DEPRECATED_ALIASES lists it;
+    // the reader accepts the response it is actually sent.
+    document_id: v.optional(v.pipe(v.string(), v.uuid())),
     anchor: v.pipe(
       v.string(),
       v.minLength(READER_PROVISION_ANCHOR_MIN_CHARS),
