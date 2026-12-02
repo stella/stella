@@ -161,6 +161,8 @@ const declaresCalendarDate = (schema: unknown): boolean => {
 // --- filters and paging --------------------------------------------------
 
 const INPUT_NAME_EXCEPTIONS = SURFACE_EXCEPTIONS.inputNameExceptions;
+const SEMANTIC_NAMES = SURFACE_VOCABULARY.semanticNames;
+const capabilityInputs = capabilityInputProperties(repositoryCapabilityCatalog);
 
 /**
  * An input that continues something other than the next page: a search that
@@ -842,16 +844,41 @@ describe("MCP surface consistency", () => {
 
   test("a filter or paging input uses the name the surface settled on", () => {
     expect(
-      supersededInputs(inputProperties, INPUT_NAME_EXCEPTIONS),
-      "An input carries a name this surface replaced, at the top of the arguments or inside a nested object. A caller sends the name the last tool taught it, so a second spelling is a validation error on the first attempt.",
+      supersededInputs(inputProperties, {
+        ...INPUT_NAME_EXCEPTIONS,
+        ...SEMANTIC_NAMES,
+      }),
+      "An input carries a name this surface replaced, at the top of the arguments or inside a nested object. A caller sends the name the last tool taught it, so a second spelling is a validation error on the first attempt. An input that means something else by the name states that meaning under semanticNames (surface-vocabulary.json).",
     ).toEqual([]);
 
-    const exceptionsInUse = new Set(inputProperties.map(({ path }) => path));
     expect(
-      Object.keys(INPUT_NAME_EXCEPTIONS).filter(
-        (path) => !exceptionsInUse.has(path),
+      Object.keys(INPUT_NAME_EXCEPTIONS).filter((path) =>
+        supersededInputs(inputProperties, {}).every(
+          (found) => !found.startsWith(`${path} `),
+        ),
       ),
-      "An INPUT_NAME_EXCEPTIONS entry names an input that no longer exists. Remove it.",
+      "An inputNameExceptions entry names an input that is gone or that now carries the settled name. Remove it.",
+    ).toEqual([]);
+  });
+
+  test("a stated meaning is for a name the rules would otherwise refuse", () => {
+    const refused = new Set([
+      ...supersededInputs(inputProperties, {}).map((found) =>
+        found.slice(0, found.indexOf(" ")),
+      ),
+      ...misnamedCapabilityInputs(capabilityInputs),
+    ]);
+    expect(
+      Object.keys(SEMANTIC_NAMES).filter((path) => !refused.has(path)),
+      "A semanticNames entry names an input that is gone, or one no rule reads as a replaced name. Remove it.",
+    ).toEqual([]);
+    expect(
+      Object.keys(SEMANTIC_NAMES).filter(
+        (path) =>
+          Object.hasOwn(INPUT_NAME_EXCEPTIONS, path) ||
+          Object.hasOwn(SURFACE_EXCEPTIONS.capabilityInputNameExceptions, path),
+      ),
+      "An input is listed both as meaning something else and as still to be renamed. It is one or the other.",
     ).toEqual([]);
   });
 
@@ -927,10 +954,10 @@ describe("MCP surface consistency", () => {
 
   test("a capability input uses the name the capabilities settled on", () => {
     expect(
-      misnamedCapabilityInputs(
-        capabilityInputProperties(repositoryCapabilityCatalog),
+      misnamedCapabilityInputs(capabilityInputs).filter(
+        (path) => !Object.hasOwn(SEMANTIC_NAMES, path),
       ),
-      "An input of a capability carries a name the capabilities replaced, or a snake_case one. describe_capability hands these schemas to the same caller the tools teach: take `query`, `dateFrom` / `dateTo`, `country`, `language`, `limit` and `cursor`, in camelCase. capabilityInputNameExceptions only shrinks.",
+      "An input of a capability carries a name the capabilities replaced, or a snake_case one. describe_capability hands these schemas to the same caller the tools teach: take `query`, `dateFrom` / `dateTo`, `country`, `language`, `limit` and `cursor`, in camelCase. capabilityInputNameExceptions only shrinks; an input that means something else by the name states that meaning under semanticNames.",
     ).toEqual(
       Object.keys(SURFACE_EXCEPTIONS.capabilityInputNameExceptions).toSorted(),
     );

@@ -19,9 +19,6 @@
       "organization-settings.dictation-vocabulary.list.query.search": "the route's earlier name for query, renamed with the route",
       "organization-settings.practice-jurisdictions.update.body.practiceJurisdictions.countryCode": "the route's earlier name for country, renamed with the route",
       "sharepoint.sites.list.query.search": "the route's earlier name for query, renamed with the route",
-      "signals.snoozes.create.body.until": "the moment a snooze ends, which is a deadline and not the end of a date range",
-      "style-sets.from-editor.create.body.settings.page": "the page layout of a style set, which is not a page of results",
-      "style-sets.from-editor.update.body.settings.page": "the page layout of a style set, which is not a page of results",
       "time-entries.approval-queue.list.query.from": "the route's earlier name for dateFrom, renamed with the route",
       "time-entries.approval-queue.list.query.to": "the route's earlier name for dateTo, renamed with the route",
       "time-entries.me.list.query.endDate": "the route's earlier name for dateTo, renamed with the route",
@@ -86,8 +83,6 @@
       }
     },
     "inputNameExceptions": {
-      "read_case_law_decision.page": "a page number applies to every decision of a batch read and is random access, which one opaque cursor cannot express",
-      "search_guidance.jurisdiction": "guidance is issued by supranational bodies too (EU), which are not a country",
       "set_practice_jurisdictions.jurisdictions.country_code": "the earlier name of country inside each entry, kept until the entry is renamed with an alias row"
     },
     "outputIdNameDebt": {
@@ -200,6 +195,13 @@
       "runId": "one indexing or extraction run",
       "sourceVersionId": "the version an index or an extraction was built from",
       "uploadId": "a staged file"
+    },
+    "semanticNames": {
+      "read_case_law_decision.page": "a page number inside each decision of a batch read, reached at random, which is not a page of results",
+      "search_guidance.jurisdiction": "the legal system a body issues guidance for, which may be supranational (EU) and so is not a country",
+      "signals.snoozes.create.body.until": "the moment a snooze ends, which is a deadline and not the end of a date range",
+      "style-sets.from-editor.create.body.settings.page": "the page layout of a style set, which is not a page of results",
+      "style-sets.from-editor.update.body.settings.page": "the page layout of a style set, which is not a page of results"
     },
     "toolVerbs": {
       "add": "puts a member on a record that keeps its other members",

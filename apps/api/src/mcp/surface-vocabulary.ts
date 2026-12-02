@@ -73,6 +73,14 @@ const vocabularySchema = v.strictObject({
    */
   outputIdNames: named,
   /**
+   * Inputs whose name the filter and paging rules would read as a replaced
+   * spelling, but that mean something else: a page of a document rather than
+   * of results, a legal system rather than a country. Keyed by tool or
+   * capability and path, each with what the name means there. A new tool
+   * with such an input states its meaning here.
+   */
+  semanticNames: reasoned,
+  /**
    * What a tool may do, as the first word of its name, with what the verb
    * means here. A caller picks a tool by its verb, so a new tool takes the
    * verb the surface already uses for that act instead of a synonym.
@@ -101,8 +109,9 @@ const exceptionsSchema = v.strictObject({
    */
   dateInputsThatAreNotACalendarDate: reasoned,
   /**
-   * Inputs that keep a second name for something the surface names elsewhere,
-   * each with the reason it is not the same thing.
+   * Inputs that still carry a name the surface replaced, until they are
+   * renamed. An input that means something else by the name is not listed
+   * here but under the vocabulary's `semanticNames`.
    */
   inputNameExceptions: reasoned,
   /** Output ids still named apart from the input that takes them. */
