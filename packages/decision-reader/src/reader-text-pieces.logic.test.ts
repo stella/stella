@@ -5,6 +5,7 @@ import {
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
+import { readerSelectionMatches } from "@stll/legal-ast/case-law-reader";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { PUBLISHER_SUMMARY_ROLES } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -140,4 +141,43 @@ test("a field legal sentence survives without becoming the judgment body", () =>
   });
   expect(projection.content).toEqual({ type: "absent" });
   expect(projection.topMatter.legalSentence?.type).toBe("text");
+});
+
+test("plaintext supplements reserve publisher identities and saved selections", () => {
+  const ast = summaryAst(["headnotes", "summary"]);
+  ast.blocks = ast.blocks.map((block, index) => ({
+    ...block,
+    id: index === 0 ? "fulltext:0" : "fulltext:0-2",
+    anchorId: index === 0 ? "fulltext:0" : "fulltext:0-2",
+  }));
+  const input = {
+    ast,
+    caseNumberType,
+    textFields,
+    fulltext: "Different judgment.\n\nSecond judgment.",
+  };
+  const projection = decisionBodyContent(input);
+  const drawn = decisionDrawnBlocks(projection);
+  expect(drawn.slice(0, 2)).toEqual(ast.blocks);
+  expect(projection.fulltextBlocks.map(({ id }) => id)).toEqual([
+    "fulltext:0-3",
+    "fulltext:1",
+  ]);
+  for (const field of ["id", "anchorId"] as const) {
+    expect(new Set(drawn.map((block) => block[field])).size).toBe(drawn.length);
+  }
+  const pieces = decisionReaderTextPieces({ ...input, documentAst: ast });
+  const spans = ast.blocks.map((block) => ({
+    anchorId: block.anchorId,
+    startOffset: 0,
+    endOffset: block.plainText.length,
+    quote: block.plainText,
+  }));
+  expect(readerSelectionMatches(pieces, spans)).toBe(true);
+  for (const span of spans) {
+    expect(
+      pieces.filter((piece) => piece.anchorId === span.anchorId),
+    ).toHaveLength(1);
+    expect(readerSelectionMatches(pieces, [span])).toBe(true);
+  }
 });

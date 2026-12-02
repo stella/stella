@@ -58,7 +58,7 @@ const reader = await import("@stll/decision-reader/reader-text-pieces.logic");
 const { projectDecisionReader } =
   await import("@/api/handlers/case-law/decisions/read-response");
 const { parseDocumentAst } = await import("@stll/legal-ast/document-ast");
-const { visibleDecisionBlocks } =
+const { visibleDecisionBlocks, readerSelectionMatches } =
   await import("@stll/legal-ast/case-law-reader");
 const { locateCitationSpans } =
   await import("@stll/legal-ast/citation-passage");
@@ -126,7 +126,7 @@ const defaultFetched = (): FetchedPayload => ({
 
 type Cell = {
   key: string;
-  family: "matrix" | "existing";
+  family: "matrix" | "existing" | "identity";
   host: "none" | "top" | "body";
   plaintext: "none" | "present" | "unreadable" | "empty";
   collection: "none" | "partial" | "preferred-complete" | "top-only";
@@ -137,6 +137,10 @@ type Cell = {
   noDocumentUrl?: boolean;
   allObjectsUnreadable?: boolean;
   fetched?: ReturnType<typeof defaultFetched>;
+  identity?: "fulltext" | "arbitrary";
+  publisherRoles?: ParagraphBlock["role"][];
+  publisherField?: "legalSentence" | "abstract" | "summary";
+  sectionsOnly?: boolean;
 };
 const cells: Cell[] = [];
 for (const host of ["none", "top", "body"] as const) {
@@ -253,6 +257,109 @@ cells.push(
   }),
 );
 
+// Append-only coordinates: the original reference inputs retain their indices.
+for (const identity of ["fulltext", "arbitrary"] as const) {
+  for (const role of ["headnotes", "syllabus", "summary"] as const) {
+    for (const sectionsOnly of [false, true]) {
+      for (const plaintext of ["none", "present"] as const) {
+        cells.push(
+          named(
+            `identity=${identity};role=${role};sections=${Number(sectionsOnly)};p=${plaintext}`,
+            {
+              family: "identity",
+              host: "top",
+              deferred: false,
+              plaintext,
+              identity,
+              publisherRoles: [role],
+              sectionsOnly,
+            },
+          ),
+        );
+      }
+    }
+  }
+  for (const publisherRoles of [
+    ["headnotes", "syllabus", "summary"],
+    ["headnotes", "summary", "syllabus"],
+    ["syllabus", "headnotes", "summary"],
+    ["syllabus", "summary", "headnotes"],
+    ["summary", "headnotes", "syllabus"],
+    ["summary", "syllabus", "headnotes"],
+  ] as const) {
+    for (const sectionsOnly of [false, true]) {
+      cells.push(
+        named(
+          `identity=${identity};roles=${publisherRoles.join(",")};sections=${Number(sectionsOnly)};fields=1`,
+          {
+            family: "identity",
+            host: "top",
+            deferred: false,
+            plaintext: "present",
+            identity,
+            publisherRoles: [...publisherRoles],
+            sectionsOnly,
+            metadataHeadnotes: true,
+          },
+        ),
+      );
+    }
+  }
+}
+for (const publisherField of [
+  "legalSentence",
+  "abstract",
+  "summary",
+] as const) {
+  for (const sectionsOnly of [false, true]) {
+    for (const plaintext of ["none", "present"] as const) {
+      cells.push(
+        named(
+          `field=${publisherField};sections=${Number(sectionsOnly)};p=${plaintext}`,
+          {
+            family: "identity",
+            deferred: false,
+            plaintext,
+            publisherField,
+            sectionsOnly,
+          },
+        ),
+      );
+    }
+  }
+}
+
+const hostAstOf = (cell: Cell): DocumentAst | null => {
+  if (cell.host === "none") {
+    return null;
+  }
+  const ast = astOf("host", cell.host);
+  if (cell.publisherRoles === undefined) {
+    return ast;
+  }
+  return {
+    ...ast,
+    blocks: cell.publisherRoles.map((role, index) => {
+      const id =
+        cell.identity === "fulltext"
+          ? `fulltext:${String(index)}`
+          : `publisher/custom:${String(index + 41)}`;
+      return paragraph(id, `Publisher ${String(role)} 📖 cites ${CITE}.`, role);
+    }),
+  };
+};
+const sectionsOf = (cell: Cell): DecisionSection[] =>
+  cell.sectionsOnly
+    ? [
+        {
+          index: 0,
+          type: "ruling",
+          title: "Publisher ruling",
+          text: `Section-only judgment cites ${CITE}.`,
+        },
+      ]
+    : [];
+
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 const makeDb = (database: Awaited<ReturnType<typeof createTestPglite>>) =>
   drizzle({ client: database, relations: databaseRelations });
@@ -344,7 +451,11 @@ const seedHostPointers = async (
   if (cell.pointers) {
     // Real codec/key owners seed historical readable triples, including
     // empty triples the current writer correctly declines to create.
-    const payload = { text: fulltext, ast: ast ?? {}, sections: [] };
+    const payload = {
+      text: fulltext,
+      ast: ast ?? {},
+      sections: sectionsOf(cell),
+    };
     const contentHash = corpusContentHash(asTestRaw(payload));
     const receipt = {
       ...corpusKeys({
@@ -441,7 +552,7 @@ const createCell = async (cell: Cell) => {
   const id = toSafeId<"caseLawDecision">(uuid(identityIndex++));
   const sourceId = cell.deferred ? sourceIds.deferred : sourceIds.inline;
   const sourceDocumentId = `own-${id}`;
-  const ast = cell.host === "none" ? null : astOf("host", cell.host);
+  const ast = hostAstOf(cell);
   let fulltext: string | null = null;
   if (cell.plaintext === "present") {
     fulltext = PLAIN;
@@ -459,16 +570,25 @@ const createCell = async (cell: Cell) => {
     language: "sk",
     documentAst: asTestRaw(ast),
     fulltext,
+    ...(cell.sectionsOnly ? { sections: sectionsOf(cell) } : {}),
     documentUrl: cell.noDocumentUrl
       ? null
       : `https://example.test/document/${id}`,
     sourceUrl: `https://example.test/source/${id}`,
-    metadata: cell.metadataHeadnotes
-      ? {
+    metadata: (() => {
+      if (cell.metadataHeadnotes) {
+        return {
           legalSentence: "Host field headnote.",
           abstract: "Host field abstract.",
-        }
-      : {},
+        };
+      }
+      if (cell.publisherField !== undefined) {
+        return {
+          [cell.publisherField]: `Publisher field ${cell.publisherField} 📖 cites ${CITE}.`,
+        };
+      }
+      return {};
+    })(),
     redactedAt: null,
     ...pointers,
     createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -519,6 +639,14 @@ const createCell = async (cell: Cell) => {
     metadataHeadnotes: cell.redacted
       ? false
       : (cell.metadataHeadnotes ?? false),
+    ...(cell.family === "identity"
+      ? {
+          identity: cell.identity ?? null,
+          publisherRoles: cell.publisherRoles ?? null,
+          publisherField: cell.publisherField ?? null,
+          sections: sectionsOf(cell),
+        }
+      : {}),
     fetched:
       !cell.redacted && cell.deferred
         ? (cell.fetched ?? defaultFetched())
@@ -591,6 +719,7 @@ const createCell = async (cell: Cell) => {
       sourceId,
       sourceDocumentId,
       hostAst: cell.redacted ? null : ast,
+      ...(cell.family === "identity" ? { sections: sectionsOf(cell) } : {}),
       fulltext: cell.redacted ? null : fulltext,
       pointers: actualPointers,
       documentUrl: cell.noDocumentUrl
@@ -656,13 +785,14 @@ const snapshot = async (
     value.caseNumberType,
     value.fulltext,
   );
-  const bodyNonempty =
-    reader.decisionBodyContent({
-      ast,
-      caseNumberType: value.caseNumberType,
-      fulltext: value.fulltext,
-      textFields: value.textFields,
-    }).content.type !== "absent";
+  const projection = reader.decisionBodyContent({
+    ast,
+    caseNumberType: value.caseNumberType,
+    fulltext: value.fulltext,
+    textFields: value.textFields,
+  });
+  const bodyNonempty = projection.content.type !== "absent";
+  const drawn = reader.decisionDrawnBlocks(projection);
   const paragraphs = (ast?.blocks ?? []).map((block) => ({
     id: block.id,
     anchorId: block.anchorId,
@@ -705,6 +835,18 @@ const snapshot = async (
       : null,
     bodyNonempty,
     pieces,
+    drawnIdentities: drawn.map(({ id, anchorId }) => ({ id, anchorId })),
+    savedSelectionMatches:
+      selectors.length === 0 ||
+      readerSelectionMatches(
+        pieces,
+        selectors.map((selector) => ({
+          anchorId: selector.anchorId,
+          startOffset: selector.start,
+          endOffset: selector.end,
+          quote: selector.quote,
+        })),
+      ),
     paragraphs,
     citations,
     selectors,
@@ -778,7 +920,7 @@ const runPath = async (
         ...query,
         documentHydration: owner.STORED_ONLY_DOCUMENT_HYDRATION,
       }),
-      cell.family === "existing",
+      cell.family !== "matrix",
     );
   } catch (error) {
     stored = errorSnapshot(error);
@@ -792,7 +934,7 @@ const runPath = async (
           grantThirdPartyOutboundPermit(),
         ),
       }),
-      cell.family === "existing",
+      cell.family !== "matrix",
     );
   } catch (error) {
     hydrated = errorSnapshot(error);

@@ -23,6 +23,7 @@ import {
   isHeadMatterBlock,
   parseDocumentAst,
   PUBLISHER_SUMMARY_ROLES,
+  withUniqueBlockIdentities,
 } from "@stll/legal-ast/document-ast";
 import type {
   Block,
@@ -294,7 +295,7 @@ export const decisionBodyContent = ({
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );
   return decisionBodyWithFulltext(
-    { visibleBlocks, topMatter, bodyBlocks },
+    { visibleBlocks, topMatter, bodyBlocks, reservedBlocks: ast?.blocks ?? [] },
     fulltext,
   );
 };
@@ -305,6 +306,7 @@ export const decisionBodyWithFulltext = (
     visibleBlocks: Block[];
     topMatter: DecisionTopMatter;
     bodyBlocks: Block[];
+    reservedBlocks: Block[];
   },
   fulltext: string | null,
 ) => {
@@ -317,7 +319,24 @@ export const decisionBodyWithFulltext = (
     }
     return { type: "absent" as const };
   })();
-  return { ...projection, content };
+  if (content.type !== "fulltext") {
+    const fulltextBlocks: ParagraphBlock[] = [];
+    return { ...projection, content, fulltextBlocks };
+  }
+  // Publisher identities remain first; only added plaintext is re-keyed.
+  const generated = buildFulltextParagraphBlocks(content.text);
+  const identities = withUniqueBlockIdentities([
+    ...projection.reservedBlocks,
+    ...generated,
+  ]).slice(projection.reservedBlocks.length);
+  const fulltextBlocks = generated.map((block, index) => {
+    const identity = identities[index];
+    if (identity === undefined) {
+      return panic("Missing generated paragraph identity");
+    }
+    return { ...block, id: identity.id, anchorId: identity.anchorId };
+  });
+  return { ...projection, content, fulltextBlocks };
 };
 
 /** Every AST or plaintext block drawn below the reader's field supplements. */
@@ -325,13 +344,14 @@ export const decisionDrawnBlocks = ({
   topMatter,
   bodyBlocks,
   content,
+  fulltextBlocks,
 }: ReturnType<typeof decisionBodyContent>): Block[] => {
   const body = (() => {
     switch (content.type) {
       case "ast":
         return bodyBlocks;
       case "fulltext":
-        return buildFulltextParagraphBlocks(content.text);
+        return fulltextBlocks;
       case "absent":
         return [];
       default:
@@ -378,7 +398,9 @@ export const decisionReaderTextPieces = (
   );
   return [
     ...supplements,
-    ...decisionDrawnBlocks(projection).flatMap(readerAnchorPiecesOf),
+    // Existing saved selections use the publisher's original block order.
+    ...projection.visibleBlocks.flatMap(readerAnchorPiecesOf),
+    ...projection.fulltextBlocks.flatMap(readerAnchorPiecesOf),
   ];
 };
 

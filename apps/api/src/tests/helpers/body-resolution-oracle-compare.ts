@@ -8,7 +8,7 @@ import { asTestRaw } from "./test-tool-set";
 
 type RawSnapshot = BodyResolutionOracleRow["result"]["stored"];
 
-export const compactOracleSnapshot = (value: RawSnapshot) => ({
+const compactOracleSnapshot = (value: RawSnapshot) => ({
   status: value.status,
   body: value.bodyNonempty,
   flags:
@@ -57,6 +57,7 @@ export type CompactOracleSnapshot = ReturnType<typeof compactOracleSnapshot>;
 export type RecordedBodyOracle = {
   schemaVersion: number;
   coordinatesSHA256: string;
+  appendedCoordinatesSHA256: string;
   cells: number[];
   inputs: string[];
   states: {
@@ -123,7 +124,11 @@ const compareSnapshot = (
     }
   }
   for (const selector of before.selectors) {
-    if (!after.selectors.some((candidate) => equal(selector, candidate))) {
+    if (
+      after.selectors.filter((candidate) => equal(selector, candidate))
+        .length !== 1 ||
+      after.pieces.filter((piece) => piece[0] === selector[0]).length !== 1
+    ) {
       failures.push("saved-selector");
     }
   }
@@ -153,7 +158,30 @@ export const compareBodyResolutionOracleRow = (
     failures.push("hydration-start");
   }
   for (const phase of ["stored", "hydrated"] as const) {
-    const after = compactOracleSnapshot(result[phase]);
+    const raw = result[phase];
+    const after = compactOracleSnapshot(raw);
+    const unique = (values: readonly string[]) =>
+      new Set(values).size === values.length;
+    if (
+      !unique(raw.paragraphs.map(({ id }) => id)) ||
+      !unique(raw.paragraphs.map(({ anchorId }) => anchorId))
+    ) {
+      failures.push(`${phase}:duplicate-stored-identity`);
+    }
+    if (!unique(raw.pieces.map(({ anchorId }) => anchorId))) {
+      failures.push(`${phase}:duplicate-piece-anchor`);
+    }
+    if ("drawnIdentities" in raw) {
+      if (
+        !unique(raw.drawnIdentities.map(({ id }) => id)) ||
+        !unique(raw.drawnIdentities.map(({ anchorId }) => anchorId))
+      ) {
+        failures.push(`${phase}:duplicate-drawn-identity`);
+      }
+      if (!raw.savedSelectionMatches) {
+        failures.push(`${phase}:saved-selection-owner`);
+      }
+    }
     failures.push(
       ...compareSnapshot(before[phase], after).map(
         (failure) => `${phase}:${failure}`,

@@ -1391,7 +1391,7 @@ export const DecisionText = ({
               anchorsByPieceId={anchorsByPieceId}
               notesByAnchorId={supplementsByAnchorId}
               rangesByPieceId={NO_SEARCH_RANGES}
-              text={content.text}
+              paragraphs={bodyProjection.fulltextBlocks}
             />
           </article>
         );

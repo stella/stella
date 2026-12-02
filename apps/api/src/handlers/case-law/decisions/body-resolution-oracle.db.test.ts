@@ -11,6 +11,7 @@ import {
 } from "@/api/tests/helpers/body-resolution-oracle-compare";
 import {
   bodyOracleFingerprint,
+  canonicalOracleJson,
   normalizedOracleIdentity,
   oracleResultDirectory,
 } from "@/api/tests/helpers/body-resolution-oracle-snapshot";
@@ -122,13 +123,36 @@ const compareCell = (
 test("current stored and hydrated reads preserve recorded visible content", async () => {
   const recorded = await readRecorded();
   expect(recorded.schemaVersion).toBe(1);
-  expect(recorded.cells).toHaveLength(234);
-  expect(recorded.states).toHaveLength(124);
+  expect(recorded.cells).toHaveLength(294);
+  // The original recording is immutable; extensions append states and outputs.
+  expect(
+    sha256Hex(
+      `${canonicalOracleJson({
+        schemaVersion: recorded.schemaVersion,
+        coordinatesSHA256: recorded.coordinatesSHA256,
+        cells: recorded.cells.slice(0, 234),
+        inputs: recorded.inputs.slice(0, 234),
+        states: recorded.states.slice(0, 124),
+        snapshots: recorded.snapshots.slice(0, 19),
+      })}\n`,
+    ),
+  ).toBe("68560cfcec026b0b528d569009ef4e181b7dfe3d65d94d0edfcb02f235404337");
+  expect(recorded.states).toHaveLength(184);
   const current = await runCurrent();
   expect(current.rows).toHaveLength(recorded.cells.length);
   expect(
-    bodyOracleFingerprint(current.rows.map((row) => row.coordinates)),
+    bodyOracleFingerprint(
+      current.rows.slice(0, 234).map((row) => row.coordinates),
+    ),
   ).toBe(recorded.coordinatesSHA256);
+  expect(
+    bodyOracleFingerprint(
+      current.rows.slice(234).map((row) => row.coordinates),
+    ),
+  ).toBe(recorded.appendedCoordinatesSHA256);
+  expect(
+    current.rows.filter((row) => row.coordinates.family === "identity"),
+  ).toHaveLength(60);
   const failures = current.rows.flatMap((row, index) => {
     const issues = compareCell(recorded, row, index);
     return issues.length === 0 ? [] : [{ key: row.coordinates.key, issues }];
@@ -148,7 +172,7 @@ test("current stored and hydrated reads preserve recorded visible content", asyn
   expect(erased).toHaveLength(108);
   expect(new Set(erased.map((row) => row.normalizationKey)).size).toBe(6);
   expect(new Set(current.rows.map((row) => row.normalizationKey)).size).toBe(
-    124,
+    184,
   );
   await rm(current.directory, { recursive: true });
 }, 240_000);

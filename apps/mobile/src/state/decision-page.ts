@@ -1,5 +1,4 @@
 import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
-import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
 
 import type { Decision } from "@/state/case-law";
 import { plainTextBlocks, readerBlocks } from "@/state/decision-document";
@@ -65,10 +64,7 @@ export const decisionPage = ({
         ? plainTextBlocks(body.content.text)
         : [
             ...existing,
-            ...readerBlocks(
-              buildFulltextParagraphBlocks(body.content.text),
-              decision.sourceUrl,
-            ),
+            ...readerBlocks(body.fulltextBlocks, decision.sourceUrl),
           ];
   }
   return {

@@ -170,15 +170,18 @@ export const preserveHostTopMatter = (
   return {
     ...fallback,
     ast: template === null ? null : { ...template, blocks },
-    projection: {
-      visibleBlocks: [
-        ...extraTopMatter,
-        ...host.projection.visibleBlocks,
-        ...fallback.projection.bodyBlocks,
-      ].map(replace),
-      topMatter,
-      bodyBlocks: fallback.projection.bodyBlocks.map(replace),
-      content: fallback.projection.content,
-    },
+    projection: decisionBodyWithFulltext(
+      {
+        visibleBlocks: [
+          ...extraTopMatter,
+          ...host.projection.visibleBlocks,
+          ...fallback.projection.bodyBlocks,
+        ].map(replace),
+        topMatter,
+        bodyBlocks: fallback.projection.bodyBlocks.map(replace),
+        reservedBlocks: blocks,
+      },
+      fallback.fulltext,
+    ),
   };
 };

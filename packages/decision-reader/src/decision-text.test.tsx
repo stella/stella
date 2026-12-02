@@ -123,35 +123,49 @@ test("publisher annotations retain accessible activation with a plaintext or abs
     ],
   };
   for (const fulltext of [null, "Judgment plaintext."]) {
-    const markup = renderReaderFixture(
-      <DecisionText
-        decision={{ ...decision, documentAst: topMatter, fulltext }}
-        decisionId={decision.id}
-        isHydrated
-        annotationAnchors={[
-          {
-            id: "saved-note",
-            kind: "comment",
-            blockAnchorId: "note",
-            quote: note,
-            startOffset: 0,
-            endOffset: note.length,
-            color: null,
-            style: null,
-            activationLabel: "Open saved publisher annotation",
-          },
-        ]}
-        onAnnotationActivate={() => undefined}
-        placements={{
-          anchorsByPieceId: {},
-          provisionsByAnchorId: new Map(),
-          failures: [],
-        }}
-      />,
-    );
-    expect(markup).toContain("Open saved publisher annotation");
-    expect(markup).toContain(note);
-    expect(markup).toContain('class="sr-only"');
+    for (const anchorId of ["note", "fulltext:0"]) {
+      const documentAst = {
+        ...topMatter,
+        blocks: topMatter.blocks.map((block) => ({
+          ...block,
+          id: anchorId,
+          anchorId,
+        })),
+      };
+      const markup = renderReaderFixture(
+        <DecisionText
+          decision={{ ...decision, documentAst, fulltext }}
+          decisionId={decision.id}
+          isHydrated
+          annotationAnchors={[
+            {
+              id: "saved-note",
+              kind: "comment",
+              blockAnchorId: anchorId,
+              quote: note,
+              startOffset: 0,
+              endOffset: note.length,
+              color: null,
+              style: null,
+              activationLabel: "Open saved publisher annotation",
+            },
+          ]}
+          onAnnotationActivate={() => undefined}
+          placements={{
+            anchorsByPieceId: {},
+            provisionsByAnchorId: new Map(),
+            failures: [],
+          }}
+        />,
+      );
+      expect(markup).toContain("Open saved publisher annotation");
+      expect(markup).toContain(note);
+      expect(markup).toContain('class="sr-only"');
+      expect(markup.match(/Open saved publisher annotation/gu)).toHaveLength(1);
+      if (fulltext !== null && anchorId === "fulltext:0") {
+        expect(markup).toContain('data-anchor="fulltext:0-2"');
+      }
+    }
   }
 });
 

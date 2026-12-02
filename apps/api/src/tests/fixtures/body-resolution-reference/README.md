@@ -6,7 +6,7 @@ controls and 102 normalized duplicates, rather than 108 independent body inputs.
 Every coordinate also retains its full input fingerprint, including pointer
 variants that intentionally share one reference behavior.
 
-Snapshot SHA-256: `68560cfcec026b0b528d569009ef4e181b7dfe3d65d94d0edfcb02f235404337`
+Snapshot SHA-256: `40b137734a5b023c44112efa4a18a8af27702f3de2e929b5260c4c0733a200fb`
 
 Only synthetic inputs and recorded outputs are committed. The test runs the
 current real public reader and hydration gate with fresh database/object state.
@@ -35,3 +35,24 @@ HTTP parser/page model.
 Update this snapshot deliberately only alongside a visible-content behavior
 change and its reason in the same PR. Do not refresh it for unrelated source
 changes or to make a failing compatibility assertion pass.
+
+
+The identity extension appends 60 coordinates, for 294 total, without updating
+any of the original 234 input mappings, 124 states or 19 output records. The test
+reconstructs that original prefix and verifies its original digest. New inputs
+cover generated plaintext identity collisions and arbitrary publisher identities;
+single headnotes, syllabus and summary blocks; publisher-role permutations with
+mixed field/block precedence; legalSentence, abstract and summary fields alone;
+and sections present without a structured body. These cases are added because
+plaintext supplementation must preserve unique publisher anchors and saved
+selections. Every stored and hydrated response checks unique block identities
+and anchor identities, and each saved selector must resolve exactly once.
+
+Not yet covered: the remaining review inventory is retained verbatim below.
+The section-only inputs above cover that item of the first bullet. W and C refer
+to the oracle worker and comparison helper; D refers to the decision handlers.
+
+- VERIFIED: W:338–475 fixes sections empty, language sk, default identifier type, AST shape/version, and paired corpus keys/hash. Add sections without AST, independent/missing/stale pointers, storage modes, tombstones, parser revisions, language alternates, wire/internal projections, hidden roles, tables/images/footnotes and malformed mobile envelopes. URL-without-deferred-adapter is already covered. Other gaps here remain unverified defects.
+- VERIFIED: W:377–436 lacks multiple contributing sections, competing editions/sources, conflicting context, legacy raw collections and unavailable/corrupt snapshots; branches include D/collection-body.ts:263–284,403–408. No additional regression established.
+- VERIFIED: text/inline hashes preserve content adequately; projectionDigest omits presentation attributes. W:666 omits heading level, numbering, notes, image/table attributes. Mobile checks only named cases and recomputes “previous” blocks from current responses; headnote is unasserted (C:162; apps/mobile/src/test-support/decision-page-response.ts:32).
+- VERIFIED: read counts are collected but unasserted (W:805); caches reset (:765), fetch always succeeds (:752). Add warm/concurrent reads, timeouts, shared-corpus reparse, attributed callers, completion races and unavailable-reason assertions. D/get.ts:823 introduces optional reads; no performance regression measured.
