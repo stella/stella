@@ -39,6 +39,7 @@
       "seatRequired": "Paprašykite organizacijos administratoriaus priskirti jums vietą.",
       "title": "Prijungti DI teikėją"
     },
+    "ranOnYourComputer": "Įvykdyta jūsų kompiuteryje · {harness}",
     "refinePlaceholder": "Kaip DI turėtų pakoreguoti formuluotę?",
     "rewriteDisabled": "Palaukite, kol tekstą bus galima redaguoti.",
     "rewriteDraftChanged": "Juodraštis pasikeitė, todėl perrašymas nebuvo pritaikytas.",
@@ -816,6 +817,7 @@
     "sourcePlaceholder": "Kalbėtis apie {title}",
     "sourcePlaceholderAction": "Kalbėtis apie",
     "sources": "Šaltiniai:",
+    "steerPrompt": "Siųsti agentui jam dirbant",
     "steerRefused": {
       "cannotSteer": "Šis agentas darbo metu nepriima žinučių.",
       "noRun": "Agentas dabar neveikia jūsų kompiuteryje.",

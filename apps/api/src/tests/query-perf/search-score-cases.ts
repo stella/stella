@@ -22,7 +22,22 @@ import {
   requestWorkDecisionTypeOf,
   requestWorkDocketOf,
 } from "./request-work-seed";
-import { SEARCH_SCORE_TOPICS, searchScoreTopicOf } from "./search-score-engine";
+import {
+  SEARCH_SCORE_BROAD_TOPIC,
+  SEARCH_SCORE_TOPICS,
+  searchScoreTopicOf,
+} from "./search-score-engine";
+
+/**
+ * A case's key: its call's shape, or the shape plus a variant after `+` for a
+ * further case of a shape every scorecard already holds.
+ */
+type SearchScoreCaseKey =
+  SearchCallShapeKey | `${SearchCallShapeKey}+${string}`;
+
+/** The shape a case's key names: everything before its variant. */
+export const searchScoreCaseShapeKey = (key: string): string =>
+  key.split("+", 1).at(0) ?? key;
 
 /**
  * One scorecard case per call shape: the `search_case_law` arguments that make
@@ -32,7 +47,7 @@ import { SEARCH_SCORE_TOPICS, searchScoreTopicOf } from "./search-score-engine";
  * product covers every shape (`search-score.test.ts` checks both).
  */
 export type SearchScoreCase = {
-  key: SearchCallShapeKey;
+  key: SearchScoreCaseKey;
   shape: SearchCallShape;
   /** The measured call's arguments; a deep page adds the first page's cursor. */
   args: Record<string, unknown>;
@@ -179,8 +194,40 @@ const caseOf = ({
   };
 };
 
-/** Every shape's case: the product of the dimension records. */
-export const searchScoreCases = (): SearchScoreCase[] => {
+/**
+ * A first page of one word naming the broad topic: more candidates than one
+ * scan round reaches, folded language versions and rejected decisions among
+ * them. It measures how many candidates a ranking reads, so it plants no
+ * expected answers.
+ */
+const broadCase = (): SearchScoreCase => {
+  const shape: SearchCallShape = {
+    intent: SEARCH_CALL_INTENT.term,
+    filter: SEARCH_CALL_FILTER.none,
+    phrasings: SEARCH_CALL_PHRASINGS.one,
+    page: SEARCH_CALL_PAGE.first,
+  };
+  return {
+    key: `${searchCallShapeKey(shape)}+broad`,
+    shape,
+    args: {
+      country: REQUEST_WORK_HOME,
+      queries: [SEARCH_SCORE_BROAD_TOPIC[0]],
+      limit: SEARCH_SCORE_PAGE_LIMIT,
+    },
+    firstPageLimit: null,
+    answers: [],
+    top1: null,
+  };
+};
+
+/** Every shape's case, the product of the dimension records, and the variants. */
+export const searchScoreCases = (): SearchScoreCase[] => [
+  ...shapeCases(),
+  broadCase(),
+];
+
+const shapeCases = (): SearchScoreCase[] => {
   const cases: SearchScoreCase[] = [];
   for (const page of Object.values(SEARCH_CALL_PAGE)) {
     for (const filter of Object.values(SEARCH_CALL_FILTER)) {

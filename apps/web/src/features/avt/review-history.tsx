@@ -472,7 +472,7 @@ const ChangeBadge = ({
       const status = change[side];
       return status === null ? (
         <ReviewStatusBadge tone="neutral">
-          {t("avt.history.noStatus")}
+          {t("common.noStatus")}
         </ReviewStatusBadge>
       ) : (
         <ReviewStatusBadge tone={REVIEW_STATUS_META[status].tone}>

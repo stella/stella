@@ -13,6 +13,8 @@ import {
   openNewChat,
   send,
   setComputerOnline,
+  stopButton,
+  THREAD_URL,
   transcript,
 } from "./computer";
 
@@ -37,13 +39,30 @@ const expectSteeredInAnswer = async (page: Page) => {
   await expect(transcript(page)).toContainText(STEER_TEXT);
 };
 
-/** The composer's queue action, offered while Enter steers the turn. */
-const queueButton = (page: Page) =>
-  page.getByRole("button", { name: "Send when the agent finishes" });
+/**
+ * The composer's send while a turn runs, named for what it does: shown once a
+ * draft is typed, it says the turn takes the message once the turn can.
+ */
+const steerButton = (page: Page) =>
+  page.getByRole("button", { name: "Send to the agent while it works" });
 
 const typeIntoComposer = async (page: Page, text: string) => {
   await composer(page).focus();
   await composer(page).pressSequentially(text);
+};
+
+/**
+ * The first send of a new chat moves to the chat's own page, and its turn
+ * starts there: a draft is typed into that page's composer once the turn
+ * runs, as a member sees Stop before writing on.
+ */
+const waitForWorkingTurn = async (page: Page) => {
+  await expect(page).toHaveURL(THREAD_URL, {
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
+  await expect(stopButton(page)).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
 };
 
 test.beforeEach(async ({ request }) => {
@@ -53,20 +72,20 @@ test.beforeEach(async ({ request }) => {
 for (const agent of ["codex", "claude-code"] as const) {
   const { name } = AGENTS[agent];
 
-  test(`${name} takes a message sent with Enter while it works`, async ({
-    page,
-  }) => {
+  test(`${name} takes a message tapped in while it works`, async ({ page }) => {
     const log = agentLog(agent);
     await openNewChat(page);
     await chooseRunOn(page, { place: "computer", agent, model: "steered" });
     await send(page, "Review the lease");
+    await waitForWorkingTurn(page);
 
-    // While the agent works, Enter steers and a button queues instead.
-    await expect(queueButton(page)).toBeVisible({
+    // While the agent works, the send beside Stop (a phone's only send)
+    // steers, as Enter does.
+    await typeIntoComposer(page, STEER_TEXT);
+    await expect(steerButton(page)).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
-    await typeIntoComposer(page, STEER_TEXT);
-    await composer(page).press("Enter");
+    await steerButton(page).click();
 
     await expect(transcript(page)).toContainText("Checked the annex as well.", {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
@@ -77,7 +96,7 @@ for (const agent of ["codex", "claude-code"] as const) {
     expect(
       messagesReceived(log).some((message) => message.includes(STEER_TEXT)),
     ).toBe(true);
-    await expect(queueButton(page)).toHaveCount(0);
+    await expect(steerButton(page)).toHaveCount(0);
   });
 
   test(`${name} is told no to its request when a message is sent over it, and goes on with the message`, async ({
@@ -132,11 +151,12 @@ test("Cmd/Ctrl+Enter queues a message until the working turn ends", async ({
     model: "slow_text",
   });
   await send(page, "Answer slowly");
-  await expect(queueButton(page)).toBeVisible({
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  });
+  await waitForWorkingTurn(page);
 
   await typeIntoComposer(page, STEER_TEXT);
+  await expect(steerButton(page)).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
   await composer(page).press("ControlOrMeta+Enter");
   const queued = page.getByText(
     "Queued: sends when the current response finishes",

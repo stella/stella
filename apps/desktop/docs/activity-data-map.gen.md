@@ -126,6 +126,9 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 | Field | What it holds | Leaves this computer |
 | --- | --- | --- |
 | `intent` | Whether the member turned recording on, paused it or left it off. | Never |
+| `pause.type` | Whether a pause has a deadline or needs a manual resume. | Never |
+| `pause.resumeAt` | When a timed pause is due to end. | Never |
+| `pause.reason` | Why a timed pause needs a manual resume. | Never |
 | `answer.type` | The server's last answer about Activity for the account: granted or refused. | Never: a copy of what the stella server sent |
 | `answer.confirmedAt` | When a grant was confirmed. | Never: a copy of what the stella server sent |
 | `answer.expiresAt` | When the credential a grant was confirmed with expires. | Never: a copy of what the stella server sent |

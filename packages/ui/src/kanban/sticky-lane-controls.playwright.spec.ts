@@ -47,8 +47,6 @@ const laneControls = (page: Page, lane: number) => {
   const section = page.locator("section").nth(lane);
   const actions = section.locator('[data-kanban-cell-footer="sticky-start"]');
   return {
-    // The lane's first open column carries an accent wash; the uncategorized
-    // one behind it rests on the neutral surface.
     action: actions.first(),
     caption: section.locator("[data-kanban-collapsed-band-caption]").first(),
     plainAction: actions.nth(1),
@@ -98,12 +96,11 @@ test.describe("sticky lane controls", () => {
     await expectRestingUnder(action, rowBottom);
     await expectRestingUnder(caption, rowBottom);
     await expectRestingUnder(plainAction, rowBottom);
-    // The lane row and both cells: the accented one and the one on the
-    // neutral resting surface.
+    // The lane row and both cells stay opaque behind the pinned controls.
     await expectOpaque(row);
     await expectOpaque(action);
     await expectOpaque(plainAction);
-    // Over that base, the row repaints the cell's own accent wash.
+    // Over that base, the row repaints the cell's neutral surface.
     expect(
       await action
         .locator("> div")
@@ -111,19 +108,16 @@ test.describe("sticky lane controls", () => {
     ).not.toBe("rgba(0, 0, 0, 0)");
   });
 
-  test("keeps a lane's per-column summaries in its row while the lane is open", async ({
+  test("omits repeated counts from the pinned row while the lane is open", async ({
     page,
   }) => {
     const board = await openFixture(page);
     const { row } = laneControls(page, 0);
-    // The fixture keeps every lane open; the summaries used to appear only
-    // once a lane was collapsed, which is exactly when nobody needs them.
     const summaries = row.locator("[data-kanban-lane-column-count]");
 
     await scrollTo(board, 600);
 
-    expect(await summaries.count()).toBeGreaterThan(0);
-    await expect(summaries.first()).toBeVisible();
+    await expect(summaries).toHaveCount(0);
   });
 
   test("releases them where the lane ends and hands over to the next", async ({

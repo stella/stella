@@ -10,10 +10,13 @@ import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
+  missingWhenThreadGone,
   readerThreadNotFoundError,
   readerThreadPredicate,
+  sharedReaderThreadPredicate,
   UNREAD,
   writeReaderState,
+  writeSharedReaderState,
 } from "@/api/handlers/chat/threads/reader-state";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -24,7 +27,8 @@ import { broadcastToUser } from "@/api/lib/sse";
 const config = {
   contract: "patch",
   description:
-    "Mark one of your own chat threads read or unread. read records that " +
+    "Mark one of your own chat threads, or one shared with you, read or " +
+    "unread; a shared thread keeps your own marker, never its owner's. read records that " +
     "you have seen its latest answer, so it reads unread again only once a " +
     "newer answer finishes; unread keeps it unread until it is marked read. " +
     "Idempotent: marking a thread the way it already reads changes nothing " +
@@ -49,7 +53,7 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Transitions one caller-owned chat thread conditionally on its read state; no other row reads or depends on it.",
+      "Transitions the caller's read state of one chat thread (on their own thread, or their own row for a thread shared with them) conditionally on that state; no other row reads or depends on it.",
   },
 } satisfies HandlerConfig;
 
@@ -99,25 +103,40 @@ const updateChatThreadReadState = createSafeRootHandler(
     const transition = readTransitionTo(readState);
 
     const written = yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await writeReaderState({
-            thread,
-            transition: async () =>
-              // audit: skip - per-reader read marker written on every open; no content, scope or access changes
-              await tx
-                .update(chatThreads)
-                .set({
-                  lastReadAt: transition.lastReadAt,
-                  // Reading a chat does not make it recently active.
-                  updatedAt: sql`${chatThreads.updatedAt}`,
-                })
-                .where(and(thread, transition.replaces))
-                .returning({ id: chatThreads.id }),
-            tx,
-          }),
-        defaultDatabaseRetry,
-      ),
+      safeDb(async (tx) => {
+        const owned = await writeReaderState({
+          thread,
+          transition: async () =>
+            // audit: skip - per-reader read marker written on every open; no content, scope or access changes
+            await tx
+              .update(chatThreads)
+              .set({
+                lastReadAt: transition.lastReadAt,
+                // Reading a chat does not make it recently active.
+                updatedAt: sql`${chatThreads.updatedAt}`,
+              })
+              .where(and(thread, transition.replaces))
+              .returning({ id: chatThreads.id }),
+          tx,
+        });
+        // Not the caller's own: a thread shared with them keeps their own
+        // marker, beside the owner's.
+        return owned === "missing"
+          ? await writeSharedReaderState({
+              tx,
+              organizationId: session.activeOrganizationId,
+              threadId: params.threadId,
+              userId: user.id,
+              thread: sharedReaderThreadPredicate({
+                organizationId: session.activeOrganizationId,
+                scope,
+                threadId: params.threadId,
+                userId: user.id,
+              }),
+              transition: { state: "readState", to: readState },
+            })
+          : owned;
+      }, defaultDatabaseRetry).then(missingWhenThreadGone),
     );
 
     if (written === "missing") {

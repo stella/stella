@@ -21,6 +21,7 @@ import {
 } from "@stll/ui/icons";
 import { MattersNavIcon } from "@stll/ui/matter-icon";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
+import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 import type { SortableProperty } from "@stll/workspace-ui/sorts";
@@ -69,6 +70,7 @@ import {
   INBOX_SIGNAL_VIEW,
   inboxSignalTabId,
 } from "@/features/inbox/signal-inspector.logic";
+import { usePermissions } from "@/hooks/use-permissions";
 import type { TranslationKey } from "@/i18n/types";
 import type { WorkspaceView } from "@/lib/types";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
@@ -293,7 +295,9 @@ export const EntityViewTable = ({
 
   return (
     <CollectionRenderContext value={{ organizationId, onChanged }}>
-      <MobileTableOrientationGate>
+      <MobileTableOrientationGate
+        view={{ workspaceId: scopeId, viewId: view.id }}
+      >
         {groups === null ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <TableSection
@@ -470,6 +474,16 @@ type CollectionCellProps = {
   entry: EntityViewEntry;
 };
 
+const CollectionEntryName = ({ entry }: { entry: EntityViewEntry }) => {
+  if (entry.type !== "entity") {
+    return <UserText>{entry.signal.title}</UserText>;
+  }
+  if (entry.entity.kind === "task") {
+    return <TaskName name={entry.entity.name} />;
+  }
+  return <UserText>{getEntityName(entry.entity)}</UserText>;
+};
+
 const CollectionCell = ({ column, entry }: CollectionCellProps) => {
   const context = use(CollectionRenderContext);
   if (context === null) {
@@ -504,10 +518,8 @@ const CollectionCell = ({ column, entry }: CollectionCellProps) => {
               }
             />
           )}
-          <TruncatedText className="font-medium" render={<UserText />}>
-            {entry.type === "entity"
-              ? getEntityName(entry.entity)
-              : entry.signal.title}
+          <TruncatedText className="font-medium">
+            <CollectionEntryName entry={entry} />
           </TruncatedText>
           {entry.type === "proposal" && (
             <ReviewStatusBadge tone="neutral">
@@ -665,7 +677,8 @@ const TableCreateTask = ({
   onChanged,
   group,
 }: TableCreateTaskProps) => {
-  if (group?.field === ENTITY_VIEW_GROUP.AUTHOR) {
+  const canCreate = usePermissions({ entity: ["create"] });
+  if (!canCreate || group?.field === ENTITY_VIEW_GROUP.AUTHOR) {
     return null;
   }
   if (

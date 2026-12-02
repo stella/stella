@@ -353,7 +353,7 @@ impl Fixture {
           enabled: true,
           now: now_wall,
           monotonic: clock(now),
-          idle,
+          idle: Some(idle),
           observation,
           partition: partition_in(&Local, now_wall),
         })

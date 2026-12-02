@@ -53,6 +53,13 @@ export const DocumentToolbarRow = ({ children }: { children: ReactNode }) => (
 /** The box under the toolbar row the file's sheet fills. */
 export const DOCUMENT_SHEET_SLOT_CLASS = "relative min-h-0 flex-1";
 
+/**
+ * Marks the document page's sheet box. The page takes its preview surface's
+ * colour while one is inside it (`peek-docx.css`), so Safari's strip under the
+ * phone toolbar continues the surface.
+ */
+export const DOCUMENT_SHEET_SLOT = "document-sheet";
+
 /** The sheet's column inside that box, which takes a new version's drop. */
 export const DOCUMENT_DROP_ZONE_CLASS =
   "relative flex h-full w-full min-w-0 flex-col";
@@ -96,7 +103,10 @@ const DocumentPagePendingView = () => {
         <DocumentToolbarRow>
           <PdfToolbarFace colorMode={sheet.colorMode} page={search.pdfPage} />
         </DocumentToolbarRow>
-        <div className={DOCUMENT_SHEET_SLOT_CLASS}>
+        <div
+          className={DOCUMENT_SHEET_SLOT_CLASS}
+          data-slot={DOCUMENT_SHEET_SLOT}
+        >
           <div className={DOCUMENT_DROP_ZONE_CLASS}>
             <PdfLoadingShell />
           </div>
@@ -106,7 +116,10 @@ const DocumentPagePendingView = () => {
   }
   return (
     <DocumentPageFrame>
-      <div className={DOCUMENT_SHEET_SLOT_CLASS}>
+      <div
+        className={DOCUMENT_SHEET_SLOT_CLASS}
+        data-slot={DOCUMENT_SHEET_SLOT}
+      >
         {sheet.type === "unknown" ? null : (
           <div className={DOCUMENT_DROP_ZONE_CLASS}>
             <DocxLoadingSheetPending />

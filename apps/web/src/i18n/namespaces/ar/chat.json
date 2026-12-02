@@ -39,6 +39,7 @@
       "seatRequired": "اطلب من مسؤول المؤسسة تخصيص مقعد لك.",
       "title": "ربط مزوّد الذكاء الاصطناعي"
     },
+    "ranOnYourComputer": "تم التشغيل على جهازك · {harness}",
     "refinePlaceholder": "كيف ينبغي أن يُعدّل الذكاء الاصطناعي الصياغة؟",
     "rewriteDisabled": "انتظر حتى يصبح النص جاهزًا للتحرير.",
     "rewriteDraftChanged": "تغيّرت المسودة، لذلك لم تُطبّق إعادة الصياغة.",
@@ -816,6 +817,7 @@
     "sourcePlaceholder": "تحدّث عن {title}",
     "sourcePlaceholderAction": "تحدّث عن",
     "sources": "المصادر:",
+    "steerPrompt": "إرسال إلى الوكيل أثناء عمله",
     "steerRefused": {
       "cannotSteer": "هذا الوكيل لا يستقبل الرسائل أثناء عمله.",
       "noRun": "الوكيل لا يعمل على حاسوبك الآن.",

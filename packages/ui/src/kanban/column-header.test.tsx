@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "bun:test";
 
 import { KanbanColumnHeader } from "./column-header";
+import { KanbanColumnColorSwatch } from "./column-header-shell";
 import { KANBAN_CHROME_ROW_HEIGHT } from "./layout-tokens";
 
 // Static markup carries no layout; this test pins the classes that keep the
@@ -32,7 +33,7 @@ describe("KanbanColumnHeader", () => {
       <KanbanColumnHeader
         actions={<button type="button">menu</button>}
         meta="7"
-        swatch={<span>dot</span>}
+        swatch={<KanbanColumnColorSwatch color="var(--option-blue)" />}
         title="A very long column name"
       />,
     );
@@ -41,6 +42,12 @@ describe("KanbanColumnHeader", () => {
 
     // The swatch, the name and the count travel together, sized to their own
     // content so they have room to travel at all.
+    expect(markup).toContain(
+      'aria-hidden="true" class="block size-2.5 shrink-0 rounded-full"',
+    );
+    expect(markup.indexOf("background-color:var(--option-blue)")).toBeLessThan(
+      markup.indexOf("A very long column name"),
+    );
     expect(titleGroup).toContain("sticky");
     expect(titleGroup).toContain("start-0");
     expect(titleGroup).toContain("w-fit");

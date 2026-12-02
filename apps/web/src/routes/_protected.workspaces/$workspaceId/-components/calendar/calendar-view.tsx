@@ -152,7 +152,7 @@ export const useCalendarCreateTask = ({
         await createTask.mutateAsync({
           workspaceId,
           body: {
-            name: t("tasks.untitled"),
+            name: "",
             ...(dueDate && { dueDate }),
             ...(startAt && { allDay: true, startAt }),
           },

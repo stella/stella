@@ -162,6 +162,7 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["chat_queue_holds", "user_id", "cascade"],
       ["chat_queued_messages", "user_id", "cascade"],
       ["chat_secrets", "user_id", "cascade"],
+      ["chat_thread_reader_states", "user_id", "cascade"],
       ["chat_thread_shares", "invited_by_user_id", "cascade"],
       ["chat_thread_shares", "user_id", "cascade"],
       ["chat_tool_grants", "user_id", "cascade"],

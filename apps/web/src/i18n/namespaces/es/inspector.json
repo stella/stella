@@ -302,7 +302,6 @@
         "status": "Cambios de estado"
       },
       "noMatches": "Ninguna acción coincide con estos filtros.",
-      "noStatus": "Sin estado",
       "none": "Aún no hay acciones",
       "reasonUnrecorded": "Sin motivo registrado: se hizo antes de que los motivos fueran obligatorios.",
       "runButton": "Historial de revisión",

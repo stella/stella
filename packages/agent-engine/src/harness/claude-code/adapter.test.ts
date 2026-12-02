@@ -1602,6 +1602,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
         "steer",
         "fork",
         "completion",
+        "completion_attachments",
       ],
       approvalModes: ["plan", "ask", "auto", "full_auto"],
       // The exhausted model-specific window does not count.
@@ -1736,6 +1737,7 @@ describe("Claude Code completions", () => {
   const complete = async (
     scenario: FakeScenarioName,
     outputSchema: Readonly<Record<string, unknown>> | null,
+    inputFiles: HarnessTurnInput["inputFiles"] = [],
   ) => {
     const harness = harnessFor(scenario);
     const startCompletion =
@@ -1750,6 +1752,7 @@ describe("Claude Code completions", () => {
       transcript: [
         { role: "user", content: "Suggest a title for the lease thread." },
       ],
+      inputFiles,
       outputSchema,
     });
     if (Result.isError(started)) {
@@ -1793,6 +1796,32 @@ describe("Claude Code completions", () => {
       { type: "text.completed", messageId: "structured-output", text: answer },
     ]);
     expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("hands its images and PDFs to the model as blocks of its one user message", async () => {
+    const { events, received } = await complete(
+      "structured_answer",
+      OUTPUT_SCHEMA,
+      INPUT_FILES,
+    );
+    expect(terminal(events)?.type).toBe("turn.completed");
+    const messages = received()
+      .filter(({ type }) => type === "user")
+      .map(({ message }) => message);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      role: "user",
+      content: [
+        { type: "image", source: { media_type: "image/png" } },
+        { type: "document", source: { media_type: "application/pdf" } },
+        {
+          type: "text",
+          text: expect.stringContaining(
+            "Suggest a title for the lease thread.",
+          ),
+        },
+      ],
+    });
   });
 
   test("takes no output schema, and then sends the turn's own text as its answer", async () => {

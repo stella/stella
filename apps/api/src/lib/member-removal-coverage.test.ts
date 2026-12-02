@@ -639,6 +639,8 @@ const RETAINED_MEMBER_COLUMNS = {
  * the person stays a member of the organization.
  */
 const MATTER_REMOVAL_RETAINED_COLUMNS = {
+  "chat_thread_reader_states.user_id":
+    "The person's own read marker and pin of a thread shared with them, while they stay in the organization; it is read only with the thread, whose every read re-checks access to its matters, and organization removal deletes it.",
   "chat_thread_shares.user_id":
     "A share naming the person stays while they stay in the organization; every read re-checks access to the thread's matters, so it shows nothing until they can open them again, and organization removal deletes it.",
   "timer_activity_devices.user_id":

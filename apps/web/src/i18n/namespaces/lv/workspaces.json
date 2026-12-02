@@ -287,9 +287,7 @@
     "snoozeTomorrow": "Līdz rītdienai",
     "snoozedUntil": "Atlikts līdz {date}",
     "suggestion": {
-      "assign": "Piešķirt",
-      "createDeadline": "Izveidot termiņu",
-      "createTask": "Izveidot uzdevumu"
+      "assign": "Piešķirt"
     },
     "verdict": {
       "safe": "Droši"
@@ -428,6 +426,7 @@
     "linkedEntities": "Saistītie vienumi",
     "myTasksTitle": "Mani uzdevumi",
     "myWorkTitle": "Mans darbs",
+    "newDeadline": "Jauns termiņš",
     "newTask": "Jauns uzdevums",
     "noActivity": "Aktivitāšu vēl nav",
     "noAssignees": "Nav līdzstrādnieku",
@@ -904,7 +903,6 @@
       "removeMemberConfirm": "Vai noņemt šo dalībnieku no lietas?",
       "selectMemberToAdd": "Atlasiet pievienojamo dalībnieku."
     },
-    "newDocument": "Jauns dokuments",
     "newFolder": "Jauna mape",
     "noDocuments": "Dokumentu vēl nav",
     "noGrouping": "Negrupēt",
@@ -1312,7 +1310,8 @@
         "locked": "Bloķēta",
         "unlock": "Atbloķēt šūnu"
       },
-      "portraitDescription": "Tabulām mobilajā ierīcē vajag platāku skatu. Pagrieziet ierīci sāniski, lai turpinātu.",
+      "portraitDescription": "Pagrieziet ierīci sāniski, lai redzētu visu tabulu, vai tomēr rādiet to šeit.",
+      "portraitReveal": "Tomēr rādīt",
       "portraitTitle": "Pagrieziet ainavas režīmā",
       "tightContent": "Kompakti",
       "wrapContent": "Aplauzt tekstu"

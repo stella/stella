@@ -1062,11 +1062,14 @@ test("a hover preview scrolls a long provision inside a viewport-bound cap, inli
 });
 
 test("EU provisions link to EUR-Lex in every supported citation language without hosted cards", () => {
+  expect(
+    locateEuProvisionCitations("art. 6 ust. 1 lit. a) rozporządzenia 2016/679"),
+  ).toEqual([]);
   const citations = [
     "Article 6(1)(a) of Regulation (EU) 2016/679",
     "čl. 6 odst. 1 písm. a) nařízení (EU) 2016/679",
     "čl. 6 ods. 1 písm. a) nariadenia (EÚ) 2016/679",
-    "art. 6 ust. 1 lit. a) rozporządzenia 2016/679",
+    "art. 6 ust. 1 lit. a) rozporządzenia (UE) 2016/679",
     "6. cikk (1) bekezdés a) pont 2016/679/EU rendelet",
     "Artikel 6 Abs. 1 Buchst. a) der Verordnung (EU) 2016/679",
     "Article 6 paragraphe 1 lettre a) du règlement (UE) 2016/679",

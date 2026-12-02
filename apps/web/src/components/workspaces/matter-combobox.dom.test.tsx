@@ -147,7 +147,7 @@ const openCombobox = (
           workspaceName: workspaceId,
           threads: [
             {
-              access: { type: "owner" as const },
+              access: { type: "owner" as const, sharing: "private" as const },
               context: { fileCount: 0, files: [], matterCount: 0, matters: [] },
               createdAt: updatedAt,
               decision: null,

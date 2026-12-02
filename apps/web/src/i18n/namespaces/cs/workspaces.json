@@ -287,9 +287,7 @@
     "snoozeTomorrow": "Do zítřka",
     "snoozedUntil": "Odloženo do {date}",
     "suggestion": {
-      "assign": "Přiřadit",
-      "createDeadline": "Vytvořit lhůtu",
-      "createTask": "Vytvořit úkol"
+      "assign": "Přiřadit"
     },
     "verdict": {
       "safe": "Bez rizika"
@@ -428,6 +426,7 @@
     "linkedEntities": "Propojené položky",
     "myTasksTitle": "Moje úkoly",
     "myWorkTitle": "Moje práce",
+    "newDeadline": "Nová lhůta",
     "newTask": "Nový úkol",
     "noActivity": "Zatím žádná aktivita",
     "noAssignees": "Žádní spolupracovníci",
@@ -904,7 +903,6 @@
       "removeMemberConfirm": "Odebrat tohoto člena ze spisu?",
       "selectMemberToAdd": "Vyberte člena, kterého chcete přidat."
     },
-    "newDocument": "Nový dokument",
     "newFolder": "Nová složka",
     "noDocuments": "Zatím žádné dokumenty",
     "noGrouping": "Neseskupovat",
@@ -1312,7 +1310,8 @@
         "locked": "Zamčeno",
         "unlock": "Odemknout buňku"
       },
-      "portraitDescription": "Tabulky na mobilu potřebují širší zobrazení. Otočte zařízení na šířku a pokračujte.",
+      "portraitDescription": "Pro celou tabulku otočte zařízení na šířku, nebo si ji zobrazte i takto.",
+      "portraitReveal": "Přesto zobrazit",
       "portraitTitle": "Otočte zařízení na šířku",
       "tightContent": "Těsně",
       "wrapContent": "Obtékat text"

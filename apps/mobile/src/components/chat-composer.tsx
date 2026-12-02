@@ -29,7 +29,6 @@ import { useSharedDraft } from "@/components/use-shared-draft";
 import {
   ArrowUpIcon,
   CheckIcon,
-  ClockIcon,
   DictateIcon,
   SendIcon,
   SquareIcon,
@@ -369,15 +368,9 @@ export const ChatComposer = ({
         }
         trailing={
           <>
-            {busy && onQueue !== undefined && hasDraft ? (
-              <RoundButton
-                enabled={canSend}
-                filled={false}
-                Icon={ClockIcon}
-                label={t("queue.prompt")}
-                onPress={queue}
-              />
-            ) : null}
+            {/* One send while an answer arrives, as the web's plain send:
+                it steers the turn when the turn takes it, else it waits in
+                the queue for the turn's end. */}
             {busy && canSteer ? (
               <RoundButton
                 enabled
@@ -385,6 +378,15 @@ export const ChatComposer = ({
                 Icon={SendIcon}
                 label={t("steerPrompt")}
                 onPress={steer}
+              />
+            ) : null}
+            {busy && !canSteer && onQueue !== undefined && hasDraft ? (
+              <RoundButton
+                enabled={canSend}
+                filled={false}
+                Icon={SendIcon}
+                label={t("queue.prompt")}
+                onPress={queue}
               />
             ) : null}
             <RoundButton {...action} />

@@ -287,9 +287,7 @@
     "snoozeTomorrow": "Holnapig",
     "snoozedUntil": "Elhalasztva eddig: {date}",
     "suggestion": {
-      "assign": "Hozzárendelés",
-      "createDeadline": "Határidő létrehozása",
-      "createTask": "Feladat létrehozása"
+      "assign": "Hozzárendelés"
     },
     "verdict": {
       "safe": "Biztonságos"
@@ -428,6 +426,7 @@
     "linkedEntities": "Kapcsolt elemek",
     "myTasksTitle": "Feladataim",
     "myWorkTitle": "Saját munkám",
+    "newDeadline": "Új határidő",
     "newTask": "Új feladat",
     "noActivity": "Még nincs tevékenység",
     "noAssignees": "Nincsenek közreműködők",
@@ -904,7 +903,6 @@
       "removeMemberConfirm": "Eltávolítja ezt a tagot az ügyből?",
       "selectMemberToAdd": "Válassza ki a hozzáadni kívánt tagot."
     },
-    "newDocument": "Új dokumentum",
     "newFolder": "Új mappa",
     "noDocuments": "Még nincsenek dokumentumok",
     "noGrouping": "Ne csoportosítson",
@@ -1312,7 +1310,8 @@
         "locked": "Zárolva",
         "unlock": "Cella feloldása"
       },
-      "portraitDescription": "A táblázatok mobilon szélesebb nézetet igényelnek. Fordítsa oldalra az eszközt a folytatáshoz.",
+      "portraitDescription": "Fordítsa oldalra az eszközt a teljes táblázathoz, vagy jelenítse meg itt így is.",
+      "portraitReveal": "Megjelenítés így is",
       "portraitTitle": "Fordítsa fekvő módba",
       "tightContent": "Kompakt",
       "wrapContent": "Szöveg tördelése"

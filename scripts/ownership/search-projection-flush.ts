@@ -46,6 +46,7 @@ export default {
       "apps/api/src/lib/review-organization/reset.ts",
       "apps/api/src/lib/scheduler/tasks/review-organization-reset.ts",
       "apps/api/src/lib/tasks/create-task-entity.ts",
+      "apps/api/src/lib/tasks/update-task.ts",
       "apps/api/src/lib/uploads/entity-create.ts",
       "apps/api/src/lib/workspace-deletion.ts",
       "apps/api/src/mcp/matter-tools.ts",

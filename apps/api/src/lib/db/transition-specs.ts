@@ -7,6 +7,7 @@ import {
 } from "@/api/db/auth-schema";
 import {
   accountExports,
+  caseLawCalendarSeedState,
   caseLawDecisionCitationStatsState,
   caseLawPopulationSeedState,
   caseLawReplayBatches,
@@ -231,6 +232,21 @@ const SITEMAP_DRAIN_TRANSITIONS = defineScopedTransitions({
     awaiting_visibility: ["draining"],
   },
   initial: ["draining"],
+});
+
+// The calendar seed scans every source, folds its queued deltas, then
+// completes, as the population seed does.
+const CASE_LAW_CALENDAR_SEED_TRANSITIONS = defineScopedTransitions({
+  table: caseLawCalendarSeedState,
+  key: "slot",
+  scope: [],
+  stateColumn: "phase",
+  edges: {
+    scan: ["fold", "complete"],
+    fold: ["complete"],
+    complete: [],
+  },
+  initial: ["scan"],
 });
 
 // The population seed scans every source, folds its queued deltas, then
@@ -478,7 +494,9 @@ type TransitionDecision<TTable extends StatusTable> =
       scoped: {
         readonly [
           TColumn in StatusColumns<TTable>[number]
-        ]: ScopedTransitionDeclaration & { readonly stateColumn: TColumn };
+        ]: ScopedTransitionDeclaration & {
+          readonly stateColumn: TColumn;
+        };
       } & Readonly<Record<string, ScopedTransitionDeclaration>>;
     }
   | (StatusColumns<TTable> extends readonly [infer TColumn extends string]
@@ -553,6 +571,7 @@ export const TRANSITIONS = {
   caseLawDecisions: { unmanaged: UNMANAGED_REASONS.projection },
   caseLawIndexJobs: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawIngestionEvents: { unmanaged: UNMANAGED_REASONS.workerRun },
+  caseLawCalendarSeedState: CASE_LAW_CALENDAR_SEED_TRANSITIONS,
   caseLawPopulationSeedState: CASE_LAW_POPULATION_SEED_TRANSITIONS,
   caseLawProvisionCitations: { unmanaged: UNMANAGED_REASONS.projection },
   caseLawProvisionExtractions: { unmanaged: UNMANAGED_REASONS.workerRun },

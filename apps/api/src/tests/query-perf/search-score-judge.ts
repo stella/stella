@@ -12,6 +12,10 @@ const workSchema = v.strictObject({
   pgSharedBlocks: count,
   pgStatements: count,
   candidatesHydrated: count,
+  /** Candidates the scans offered for ranking, probed or not. */
+  candidatesRanked: count,
+  /** Candidates whose servability the call learned, by its own read or shared. */
+  candidatesProbed: count,
   pageRowsRead: count,
   engineRequests: count,
   engineSearchRounds: count,

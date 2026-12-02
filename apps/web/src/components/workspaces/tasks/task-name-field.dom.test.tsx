@@ -66,3 +66,15 @@ test("a refused name stays in the input with the reason beside it", async () => 
   expect(input).toHaveProperty("value", typed);
   expect(screen.getByRole("alert").textContent).toBe("Too long");
 });
+
+test("clearing a task name commits an empty value", async () => {
+  const saved: string[] = [];
+  renderField((name) => {
+    saved.push(name);
+  });
+  fireEvent.keyDown(await editName("   "), { key: "Enter" });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(saved).toEqual([""]);
+});

@@ -39,17 +39,26 @@ export const QUERY_PERF_JIT = () => {
   }
 };
 
-export const applyPlannerSettings = async (tx: TransactionOf<GatedTestDb>) => {
+/** Values a measurement sets in place of the file's, which its assertion then expects. */
+export type PlannerOverrides = Partial<
+  Record<keyof typeof plannerSettings, string>
+>;
+
+export const applyPlannerSettings = async (
+  tx: TransactionOf<GatedTestDb>,
+  overrides: PlannerOverrides = {},
+) => {
+  const values = { ...plannerSettings, ...overrides };
   // Literal names keep timeout mutations auditable; the total map prevents unapplied settings.
   const settings = {
-    jit: sql`set_config('jit', ${plannerSettings.jit}, true)`,
-    work_mem: sql`set_config('work_mem', ${plannerSettings.work_mem}, true)`,
-    random_page_cost: sql`set_config('random_page_cost', ${plannerSettings.random_page_cost}, true)`,
-    seq_page_cost: sql`set_config('seq_page_cost', ${plannerSettings.seq_page_cost}, true)`,
-    effective_cache_size: sql`set_config('effective_cache_size', ${plannerSettings.effective_cache_size}, true)`,
-    effective_io_concurrency: sql`set_config('effective_io_concurrency', ${plannerSettings.effective_io_concurrency}, true)`,
-    default_statistics_target: sql`set_config('default_statistics_target', ${plannerSettings.default_statistics_target}, true)`,
-    max_parallel_workers_per_gather: sql`set_config('max_parallel_workers_per_gather', ${plannerSettings.max_parallel_workers_per_gather}, true)`,
+    jit: sql`set_config('jit', ${values.jit}, true)`,
+    work_mem: sql`set_config('work_mem', ${values.work_mem}, true)`,
+    random_page_cost: sql`set_config('random_page_cost', ${values.random_page_cost}, true)`,
+    seq_page_cost: sql`set_config('seq_page_cost', ${values.seq_page_cost}, true)`,
+    effective_cache_size: sql`set_config('effective_cache_size', ${values.effective_cache_size}, true)`,
+    effective_io_concurrency: sql`set_config('effective_io_concurrency', ${values.effective_io_concurrency}, true)`,
+    default_statistics_target: sql`set_config('default_statistics_target', ${values.default_statistics_target}, true)`,
+    max_parallel_workers_per_gather: sql`set_config('max_parallel_workers_per_gather', ${values.max_parallel_workers_per_gather}, true)`,
   } satisfies Record<keyof typeof plannerSettings, SQL>;
   await tx.execute(sql`SELECT ${sql.join(Object.values(settings), sql`, `)}`);
 };
@@ -60,8 +69,12 @@ type MeasuringRole = "stella" | "owner";
 export const assertPlannerSettings = async (
   tx: TransactionOf<GatedTestDb>,
   role: MeasuringRole = "stella",
+  overrides: PlannerOverrides = {},
 ) => {
-  for (const [name, value] of Object.entries(plannerSettings)) {
+  for (const [name, value] of Object.entries({
+    ...plannerSettings,
+    ...overrides,
+  })) {
     // db-await-in-loop: bounded planner GUC file; verify every effective value as the measuring role.
     const row = v.parse(
       v.record(v.string(), v.string()),

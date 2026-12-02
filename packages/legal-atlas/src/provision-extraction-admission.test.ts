@@ -4,7 +4,6 @@ import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdiction
 import { LANGUAGES } from "@stll/locales";
 
 import {
-  PROVISION_EXTRACTION_ADMISSION,
   PROVISION_EXTRACTION_ADMISSION_REVISION,
   PROVISION_EXTRACTION_ADMISSION_SCOPES,
 } from "./provision-extraction-admission";
@@ -22,11 +21,6 @@ describe("provision extraction admission", () => {
       for (const { code } of LANGUAGES) {
         expect(actual.has(`${jurisdiction}/${code}`)).toBe(true);
       }
-    }
-    for (const { jurisdiction, language } of Object.values(
-      PROVISION_EXTRACTION_ADMISSION,
-    )) {
-      expect(actual.has(`${jurisdiction}/${language}`)).toBe(true);
     }
   });
 });

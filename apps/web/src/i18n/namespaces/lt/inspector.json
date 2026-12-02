@@ -302,7 +302,6 @@
         "status": "Būsenos pakeitimai"
       },
       "noMatches": "Šiuos filtrus atitinkančių veiksmų nėra.",
-      "noStatus": "Be būsenos",
       "none": "Veiksmų dar nėra",
       "reasonUnrecorded": "Priežastis neįrašyta: veiksmas atliktas anksčiau, nei priežastis tapo privaloma.",
       "runButton": "Peržiūros istorija",

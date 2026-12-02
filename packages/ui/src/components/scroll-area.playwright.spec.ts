@@ -189,3 +189,26 @@ test("a scroll area with no bound is as tall as its content", async ({
     geometry.viewportClientHeight + TOLERANCE_PX,
   );
 });
+
+test("a vertical scroll area never scrolls sideways, however wide its content", async ({
+  page,
+}) => {
+  const viewport = page.locator(
+    '[data-case="vertical-wide-content"] [data-slot="scroll-area-viewport"]',
+  );
+  await expect(viewport).toHaveCSS("overflow-x", "hidden");
+  const { clientWidth, scrollWidth } = await viewport.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+  }));
+  expect(scrollWidth, "the row is wider than the column").toBeGreaterThan(
+    clientWidth,
+  );
+  await viewport.hover();
+  await page.mouse.wheel(300, 0);
+  await page.mouse.wheel(0, 200);
+  await expect
+    .poll(async () => await viewport.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  expect(await viewport.evaluate((element) => element.scrollLeft)).toBe(0);
+});

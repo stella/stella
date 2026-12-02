@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { UploadIcon } from "@stll/ui/icons";
+import { useTaskDisplayName } from "@stll/ui/task-name";
 import "@stll/folio-react/editor.css";
 
 import {
@@ -102,6 +103,7 @@ import { PdfViewerControls } from "@/routes/_protected.workspaces/-components/pd
 
 import {
   DOCUMENT_DROP_ZONE_CLASS,
+  DOCUMENT_SHEET_SLOT,
   DOCUMENT_SHEET_SLOT_CLASS,
   DocumentPageFrame,
   DocumentToolbarRow,
@@ -384,7 +386,11 @@ function RouteComponentInner({
   currentFileFieldIdsByPropertyRef.current ??= new Map();
   const navigate = routeApi.useNavigate();
 
-  const documentTitle = entity.name || t("tasks.untitled");
+  const taskName = useTaskDisplayName(entity.name);
+  const documentTitle =
+    entity.kind === "task"
+      ? taskName.label
+      : entity.name || t("common.document");
 
   useExternalSyncEffect(() => {
     if (!(APIError.is(entityError) && entityError.status === 404)) {
@@ -794,7 +800,10 @@ function RouteComponentInner({
             />
           </DocumentToolbarRow>
         )}
-      <div className={DOCUMENT_SHEET_SLOT_CLASS}>
+      <div
+        className={DOCUMENT_SHEET_SLOT_CLASS}
+        data-slot={DOCUMENT_SHEET_SLOT}
+      >
         {(() => {
           if (showsReviewPane) {
             return (

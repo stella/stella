@@ -61,7 +61,7 @@ const STOP_ACCEPTED_STATUS = 202;
 
 const cancelChatTurn = createSafeRootHandler(
   config,
-  async function* ({ params: { threadId, turnId }, safeDb, set }) {
+  async function* ({ params: { threadId, turnId }, safeDb, set, user }) {
     const stop = yield* Result.await(
       withChatRunPings(
         async (pings) =>
@@ -87,7 +87,7 @@ const cancelChatTurn = createSafeRootHandler(
           localRun === null
             ? stop.turn
             : yield* Result.await(
-                readChatTurnView({ safeDb, threadId, turnId }),
+                readChatTurnView({ safeDb, threadId, turnId, userId: user.id }),
               );
         if (turn === null) {
           return Result.err(turnNotFound());

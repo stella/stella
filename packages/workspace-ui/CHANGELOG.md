@@ -1,5 +1,23 @@
 # @stll/workspace-ui
 
+## 0.25.0
+
+### Minor Changes
+
+- [#9960](https://github.com/stella/stella/pull/9960) [`b6d8c20`](https://github.com/stella/stella/commit/b6d8c204f15953cd2bd3608cd537a376bc7e099e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Support empty task names in the task command and render unnamed tasks with a localized label in the shared UI.
+
+### Patch Changes
+
+- Updated dependencies [[`b6d8c20`](https://github.com/stella/stella/commit/b6d8c204f15953cd2bd3608cd537a376bc7e099e)]:
+  - @stll/ui@0.97.0
+
+## 0.24.12
+
+### Patch Changes
+
+- Updated dependencies [[`8860e10`](https://github.com/stella/stella/commit/8860e1070f98cbeebc61f1874e7691c7a6658212), [`bc62905`](https://github.com/stella/stella/commit/bc6290522e4a7da6a56d5d8a6adf4681a7a8e798)]:
+  - @stll/ui@0.96.0
+
 ## 0.24.11
 
 ### Patch Changes

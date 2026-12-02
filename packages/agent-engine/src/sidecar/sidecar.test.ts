@@ -817,6 +817,35 @@ describe("harness holder over its socket", () => {
     expect(existsSync(cwd)).toBe(false);
   });
 
+  test("fails a completion whose file it cannot get, before its harness starts", async () => {
+    const holder = await spawnHolder();
+    const { client } = await desktop(holder);
+    const runId = crypto.randomUUID();
+    const configDir = path.join(holder.root, "claude-code-home");
+    mkdirSync(configDir, { recursive: true });
+    client.send({
+      type: "completion.start",
+      runId,
+      harness: "claude-code",
+      executable: fakeClaude(holder.root, "structured_answer"),
+      configDir,
+      launch: PLAIN_LAUNCH,
+      model: "sonnet",
+      reasoningEffort: null,
+      instructions: "Answer with the JSON the schema describes.",
+      messages: [{ role: "user", content: "Name the parties to the lease." }],
+      attachments: [
+        {
+          path: "attachments/0192f3a0-6b1c-7d2e-8f30-0000000000f2/lease.pdf",
+          url: "https://files.example.test/unreachable",
+        },
+      ],
+    });
+    const finished = await client.waitFor(is("run.finished", runId));
+    expect(finished).toMatchObject({ outcome: "failed" });
+    expect(holder.startups()).toEqual([]);
+  });
+
   test("runs Claude Code on the loopback proxy and a run secret, never the run token", async () => {
     const holder = await spawnHolder();
     const { client } = await desktop(holder);
