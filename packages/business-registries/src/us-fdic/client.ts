@@ -75,27 +75,27 @@ const hasOptionalCertificate = (value: unknown): boolean =>
 
 const isInstitutionRow = (value: unknown): value is InstitutionRow =>
   isRecord(value) &&
-  isPositiveInteger(value.CERT) &&
-  typeof value.NAME === "string" &&
-  value.NAME.trim().length > 0 &&
-  (value.ACTIVE === undefined ||
-    value.ACTIVE === null ||
-    value.ACTIVE === 0 ||
-    value.ACTIVE === 1) &&
+  isPositiveInteger(value["CERT"]) &&
+  typeof value["NAME"] === "string" &&
+  value["NAME"].trim().length > 0 &&
+  (value["ACTIVE"] === undefined ||
+    value["ACTIVE"] === null ||
+    value["ACTIVE"] === 0 ||
+    value["ACTIVE"] === 1) &&
   ["ADDRESS", "CITY", "STALP", "ZIP"].every((key) =>
     hasOptionalNullableString(value, key),
   );
 
 const isHistoryRow = (value: unknown): value is HistoryRow =>
   isRecord(value) &&
-  isPositiveInteger(value.TRANSNUM) &&
-  isNonnegativeInteger(value.CHANGECODE) &&
+  isPositiveInteger(value["TRANSNUM"]) &&
+  isNonnegativeInteger(value["CHANGECODE"]) &&
   hasOptionalNullableString(value, "CHANGECODE_DESC") &&
   hasOptionalNullableString(value, "EFFDATE") &&
-  value.ORG_ROLE_CDE === "FI" &&
-  hasOptionalCertificate(value.CERT) &&
-  hasOptionalCertificate(value.ACQ_CERT) &&
-  hasOptionalCertificate(value.OUT_CERT);
+  value["ORG_ROLE_CDE"] === "FI" &&
+  hasOptionalCertificate(value["CERT"]) &&
+  hasOptionalCertificate(value["ACQ_CERT"]) &&
+  hasOptionalCertificate(value["OUT_CERT"]);
 
 const hasPageShape = <Row>(
   value: unknown,
@@ -103,11 +103,11 @@ const hasPageShape = <Row>(
   limit: number,
 ): value is BankFindPage<Row> =>
   isRecord(value) &&
-  isRecord(value.meta) &&
-  isNonnegativeInteger(value.meta.total) &&
-  Array.isArray(value.data) &&
-  value.data.length === Math.min(limit, value.meta.total) &&
-  value.data.every((row: unknown) => isRecord(row) && isRow(row.data));
+  isRecord(value["meta"]) &&
+  isNonnegativeInteger(value["meta"]["total"]) &&
+  Array.isArray(value["data"]) &&
+  value["data"].length === Math.min(limit, value["meta"]["total"]) &&
+  value["data"].every((row: unknown) => isRecord(row) && isRow(row["data"]));
 
 const requestPage = async <Row>(
   endpoint: "institutions" | "history",
@@ -348,8 +348,8 @@ const locationFilters = (input: string | undefined): string[] => {
   const stateOrCityState = /^(?:(?<city>[^,]+),\s*)?(?<state>[a-z]{2})$/iu.exec(
     location,
   );
-  const state = stateOrCityState?.groups?.state;
-  const city = stateOrCityState?.groups?.city?.trim();
+  const state = stateOrCityState?.groups?.["state"];
+  const city = stateOrCityState?.groups?.["city"]?.trim();
   if (!isSafeSearchText(location) || (!state && location.includes(","))) {
     throw new FdicValidationError(
       "Provide a city, a two-letter state code, or a city and state code separated by a comma.",

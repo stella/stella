@@ -203,7 +203,10 @@ const readParent = async (
     catch: (cause) => cause,
   });
   options.signal?.throwIfAborted();
-  return result.unwrapOr({ status: "unavailable", sourceUrl });
+  return result.unwrapOr({
+    status: "unavailable",
+    sourceUrl,
+  } satisfies GleifParent);
 };
 
 export const lookupGleifCompany = async (
