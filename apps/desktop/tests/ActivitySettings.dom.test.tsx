@@ -5,7 +5,7 @@ import type { ActivityScopedExclusion } from "../src/activity/activity-types";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
 
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { emit } = await import("@tauri-apps/api/event");
 const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
@@ -194,47 +194,6 @@ const renderPane = async (native: {
   return view;
 };
 
-test("a title rule previews a count before adding or removing it", async () => {
-  const app = {
-    identifier: "com.microsoft.outlook",
-    name: "Microsoft Outlook",
-  };
-  const previews: unknown[] = [];
-  const scoped = {
-    rules: [] as ActivityScopedExclusion[],
-    preview: (args: unknown) => {
-      previews.push(args);
-      return 2;
-    },
-  };
-  const { findByRole, findByText, queryByText } = await renderPane({
-    apps: [app],
-    readable: true,
-    scoped,
-  });
-  const input = await findByRole("textbox", {
-    name: messages.scopedExclusionKeyword,
-  });
-  expect(previews).toEqual([]);
-  fireEvent.change(input, { target: { value: "  Osobní  " } });
-  await findByText("Matching activity segments on March 10, 2026 (2)");
-  expect(previews).toEqual([{ app, date: SETTINGS.date, keyword: "Osobní" }]);
-  expect(scoped.rules).toEqual([]);
-  fireEvent.click(
-    await findByRole("button", { name: messages.scopedExclusionAdd }),
-  );
-  await findByText("Osobní");
-  expect(scoped.rules).toEqual([{ app, keyword: "Osobní" }]);
-
-  fireEvent.click(
-    await findByRole("button", { name: messages.scopedExclusionRemove }),
-  );
-  await waitFor(() => {
-    expect(queryByText("Osobní")).toBeNull();
-  });
-  expect(scoped.rules).toEqual([]);
-});
-
 test("editing a rule previews the selected day before a save", async () => {
   const rulePreviewDates: string[] = [];
   const { findAllByText, findByRole, findByText, queryByText } =
@@ -407,4 +366,58 @@ test("where policy turns drafts off, the drafts row says so and asks for no cons
   });
   await findByText(messages.billingDraftsManaged);
   expect(queryByRole("button", { name: messages.aiDraftAllow })).toBeNull();
+});
+
+test("a title rule previews a count before adding or removing it", async () => {
+  const app = {
+    identifier: "com.microsoft.outlook",
+    name: "Microsoft Outlook",
+  };
+  const previewed = Promise.withResolvers<unknown>();
+  const previews: unknown[] = [];
+  const scoped = {
+    rules: [] as ActivityScopedExclusion[],
+    preview: (args: unknown) => {
+      previews.push(args);
+      previewed.resolve(args);
+      return 2;
+    },
+  };
+  const { getByRole } = await renderPane({
+    apps: [app],
+    captureDetails: true,
+    detailsAccess: "ready",
+    readable: true,
+    scoped,
+  });
+  const rules = within(
+    getByRole("region", { name: messages.scopedExclusionsTitle }),
+  );
+  const input = rules.getByRole("textbox", {
+    name: messages.scopedExclusionKeyword,
+  });
+  expect(previews).toEqual([]);
+  fireEvent.change(input, { target: { value: "  Osobní  " } });
+  await act(async () => {
+    await previewed.promise;
+  });
+  expect(previews).toEqual([{ app, date: SETTINGS.date, keyword: "Osobní" }]);
+  expect(rules.getByRole("status").textContent).toBe(
+    "Matching activity segments on March 10, 2026 (2)",
+  );
+  expect(scoped.rules).toEqual([]);
+  const add = rules.getByRole("button", { name: messages.scopedExclusionAdd });
+  await act(async () => {
+    fireEvent.submit(add.closest("form") ?? add);
+  });
+  expect(rules.queryByText("Osobní")).not.toBeNull();
+  expect(scoped.rules).toEqual([{ app, keyword: "Osobní" }]);
+
+  await act(async () => {
+    fireEvent.click(
+      rules.getByRole("button", { name: messages.scopedExclusionRemove }),
+    );
+  });
+  expect(rules.queryByText("Osobní")).toBeNull();
+  expect(scoped.rules).toEqual([]);
 });

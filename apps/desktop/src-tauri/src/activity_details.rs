@@ -9,6 +9,7 @@ use crate::{
   foreground_app::ForegroundApp,
 };
 
+/// Ordered so that combining decisions keeps the strictest one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CapturedWindowPrivacy {
   #[default]
