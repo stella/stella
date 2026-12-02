@@ -547,14 +547,12 @@ const readWindowFocus = () => document.hasFocus();
 const readServerWindowFocus = () => true;
 
 function normalizeToastAddOptions(options: ToastAddOptions) {
-  const { action, data, timeout, type, ...addOptions } = options;
+  const { action: _action, data, timeout, type, ...addOptions } = options;
   const id = resolveToastId(options);
   return {
     ...addOptions,
     id,
-    ...(action === undefined
-      ? {}
-      : { actionProps: toastActionProps(action, id) }),
+    ...toastActionUpdate(options, id),
     data: { ...data, timeoutPolicy: toastTimeoutPolicy(timeout) },
     timeout: normalizeToastTimeout(timeout ?? getDefaultToastTimeout(options)),
     type,
@@ -565,17 +563,10 @@ function normalizeToastUpdateOptions(
   options: ToastUpdateOptions,
   previous: ToastObject<ToastData>,
 ) {
-  const { action, data, timeout, type, ...updateOptions } = options;
+  const { action: _action, data, timeout, type, ...updateOptions } = options;
   const update = {
     ...updateOptions,
-    ...(Object.hasOwn(options, "action")
-      ? {
-          actionProps:
-            action === undefined
-              ? undefined
-              : toastActionProps(action, previous.id),
-        }
-      : {}),
+    ...toastActionUpdate(options, previous.id),
     ...(type === undefined ? {} : { type }),
   };
   return {
@@ -632,6 +623,25 @@ function toastTimeoutPolicy(
   return timeout === undefined
     ? { type: "automatic" }
     : { type: "explicit", timeout: normalizeToastTimeout(timeout) };
+}
+
+/**
+ * An omitted action leaves the toast's action as it is; `action: undefined`
+ * clears it, also when `add` refreshes a toast already shown under that id.
+ */
+function toastActionUpdate(
+  options: Pick<ToastOptions, "action">,
+  toastId: string,
+): { actionProps?: ToastActionProps } {
+  if (!Object.hasOwn(options, "action")) {
+    return {};
+  }
+  return {
+    actionProps:
+      options.action === undefined
+        ? undefined
+        : toastActionProps(options.action, toastId),
+  };
 }
 
 /**

@@ -491,18 +491,36 @@ const runUploadBatch = async ({
     const initialTotal = files.length;
     const showProgress = initialTotal > 1;
 
+    // The queue reports how a cancel or retry ends in this same toast.
+    const cancelAction = {
+      label: labels.cancel,
+      onClick: () => queue.cancel(),
+      resultReportedInToast: true,
+    } as const;
+
     const toastId = stellaToast.add({
       type: "loading",
       title: labels.uploading,
       description: showProgress
         ? labels.progress(0, initialTotal)
         : labels.uploadingDescription,
-      action: {
-        label: labels.cancel,
-        onClick: () => queue.cancel(),
-        resultReportedInToast: true,
-      },
+      action: cancelAction,
     });
+
+    // A retry turns the failure toast back into the running upload.
+    const retryFailed = () => {
+      queue.retryFailed();
+      const { completed, total } = queue.getProgress();
+      stellaToast.update(toastId, {
+        type: "loading",
+        title: labels.uploading,
+        description:
+          total > 1
+            ? labels.progress(completed, total)
+            : labels.uploadingDescription,
+        action: cancelAction,
+      });
+    };
 
     queue.on("progress", () => {
       const { completed, total } = queue.getProgress();
@@ -582,7 +600,7 @@ const runUploadBatch = async ({
             additionalFailures: labels.additionalFailures,
             retryFailed: labels.retryFailed,
           },
-          onRetry: () => queue.retryFailed(),
+          onRetry: retryFailed,
         });
       } else {
         showUploadFailureToast({
@@ -595,7 +613,7 @@ const runUploadBatch = async ({
             additionalFailures: labels.additionalFailures,
             retryFailed: labels.retryFailed,
           },
-          onRetry: () => queue.retryFailed(),
+          onRetry: retryFailed,
         });
       }
 

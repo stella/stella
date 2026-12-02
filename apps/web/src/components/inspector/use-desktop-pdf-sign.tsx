@@ -102,6 +102,42 @@ const startRefusalKey = (cause: unknown) => {
 /** Replaces the waiting toast's Cancel action once the exchange settles. */
 const NO_ACTION = { action: undefined } as const;
 
+type WaitingCancelOptions = {
+  cancel: () => Promise<void>;
+  failureMessage: string;
+  isSettled: () => boolean;
+  label: string;
+  toastId: string;
+};
+
+/**
+ * The waiting toast's Cancel. The session's outcome is written into the same
+ * toast, so it stays open; a cancel request that fails while the session still
+ * waits puts Cancel back.
+ */
+function waitingCancelAction(options: WaitingCancelOptions) {
+  return {
+    label: options.label,
+    onClick: () => {
+      detachedUserAction(
+        options.cancel().catch((error: unknown) => {
+          if (!options.isSettled()) {
+            stellaToast.update(options.toastId, {
+              action: waitingCancelAction(options),
+            });
+          }
+          throw error;
+        }),
+        {
+          context: "use-desktop-pdf-sign.cancel",
+          failureMessage: options.failureMessage,
+        },
+      );
+    },
+    resultReportedInToast: true as const,
+  };
+}
+
 type TextWithActionProps = {
   actionLabel: string;
   onAction: () => void;
@@ -293,18 +329,17 @@ export const useDesktopPdfSign = ({
     if (isRevoked()) {
       return;
     }
+    // Set once the watcher has the session's outcome; it then owns the toast.
+    const watch = { settled: false };
     launchPdfSigningDeepLink(started.value.deepLinkUrl);
     stellaToast.update(toastId, {
-      action: {
+      action: waitingCancelAction({
+        cancel,
+        failureMessage: t("errors.actionFailed"),
+        isSettled: () => watch.settled,
         label: t("common.cancel"),
-        onClick: () => {
-          detachedUserAction(cancel(), {
-            context: "use-desktop-pdf-sign.cancel",
-            failureMessage: t("errors.actionFailed"),
-          });
-        },
-        resultReportedInToast: true,
-      },
+        toastId,
+      }),
       description: (
         <TextWithAction
           actionLabel={t("workspaces.files.pdfSigning.notOpeningConnect")}
@@ -323,6 +358,7 @@ export const useDesktopPdfSign = ({
           expiresAt: started.value.expiresAt,
         }),
     );
+    watch.settled = true;
 
     if (Result.isError(watched)) {
       getAnalytics().captureError(watched.error.cause, {

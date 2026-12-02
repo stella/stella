@@ -211,3 +211,23 @@ test("the action of a toast that is closing does nothing", async () => {
 
   expect(undone).toBe(0);
 });
+
+test("raising a toast again under its id with no action clears the action", async () => {
+  await mount();
+  await act(async () => {
+    stellaToast.warning("Signed out", {
+      id: "session",
+      action: { label: "Sign in" },
+    });
+  });
+  await settle();
+  expect(actionButton("Sign in")).toBeDefined();
+
+  await act(async () => {
+    stellaToast.info("Signed in again", { id: "session", action: undefined });
+  });
+  await settle();
+
+  expect(openToastTitles()).toEqual(["Signed in again"]);
+  expect(document.querySelector('[data-slot="toast-action"]')).toBeNull();
+});
