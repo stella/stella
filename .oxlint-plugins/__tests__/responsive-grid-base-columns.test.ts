@@ -32,9 +32,32 @@ test("rejects container-query, arbitrary and important column templates", async 
         'const b = "grid sm:grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-3";',
         'const c = "grid md:[grid-template-columns:1fr_2fr]";',
         'const d = "!grid min-[40rem]:!grid-cols-2";',
+        'const e = "inline-grid md:![grid-template-columns:1fr_2fr]";',
       ].join("\n"),
     ),
-  ).toEqual([1, 2, 3, 4]);
+  ).toEqual([1, 2, 3, 4, 5]);
+});
+
+test("rejects a breakpoint grid whose other templates are not narrow bases", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      [
+        'const a = "grid md:grid-cols-2 hover:grid-cols-1";',
+        'const b = "grid md:hover:grid-cols-2";',
+        'const c = "grid dark:grid-cols-1 lg:grid-cols-3";',
+      ].join("\n"),
+    ),
+  ).toEqual([1, 2, 3]);
+});
+
+test("reads interpolations as opaque, not as separators", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      `const classes = \`grid\${suffix} md:grid-cols-2\`;`,
+    ),
+  ).toEqual([]);
 });
 
 test("rejects breakpoint-only columns in template chunks", async () => {
@@ -55,6 +78,7 @@ test("accepts a grid that names its narrow columns", async () => {
         'const b = "grid grid-cols-[1rem_minmax(0,1fr)] sm:grid-cols-3";',
         'const c = "grid [grid-template-columns:1fr] md:grid-cols-2";',
         'const d = "grid max-lg:grid-cols-1 lg:grid-cols-2";',
+        'const e = "grid @max-md:grid-cols-1 @md:grid-cols-2";',
       ].join("\n"),
     ),
   ).toEqual([]);

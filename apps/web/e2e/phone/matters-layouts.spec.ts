@@ -54,6 +54,30 @@ const findSidewaysScrollers = async (page: Page): Promise<string[]> =>
     return scrollers;
   });
 
+/**
+ * How far the box the long name scrolls in (the matters region, or the
+ * table's own scroller) reaches past either side of the screen, in px.
+ */
+const nameScrollerOverhang = async (page: Page) =>
+  await page
+    .getByText(LONG_MATTER_NAME, { exact: true })
+    .first()
+    .evaluate((name) => {
+      let box = name.parentElement;
+      while (box !== null) {
+        const { overflowX } = getComputedStyle(box);
+        if (overflowX === "auto" || overflowX === "scroll") {
+          break;
+        }
+        box = box.parentElement;
+      }
+      const rect = (box ?? document.documentElement).getBoundingClientRect();
+      return {
+        start: Math.max(0, Math.round(-rect.left)),
+        end: Math.max(0, Math.round(rect.right - window.innerWidth)),
+      };
+    });
+
 const expectNoSidewaysScroll = async (page: Page, layout: string) => {
   await expect(
     page.getByText(LONG_MATTER_NAME, { exact: true }).first(),
@@ -62,6 +86,10 @@ const expectNoSidewaysScroll = async (page: Page, layout: string) => {
     await findSidewaysScrollers(page),
     `${layout}: the matters scroll sideways`,
   ).toEqual([]);
+  expect(
+    await nameScrollerOverhang(page),
+    `${layout}: the matters' scroller runs past the screen`,
+  ).toEqual({ start: 0, end: 0 });
 };
 
 const chooseGrouping = async (page: Page, option: string) => {
@@ -76,6 +104,7 @@ const chooseGrouping = async (page: Page, option: string) => {
 test.describe("the matters never scroll sideways on a phone", () => {
   let apiRequest: APIRequestContext;
   let numberingWasEnabled = true;
+  let reference = "";
 
   test.beforeAll(async ({ playwright }, testInfo) => {
     apiRequest = await playwright.request.newContext({
@@ -92,11 +121,12 @@ test.describe("the matters never scroll sideways on a phone", () => {
       });
     }
     const id = randomUUID();
+    reference = `SYNTH-2024-${id.slice(0, 8).toUpperCase()}`;
     await apiPut(apiRequest, "/workspaces", {
       id,
       name: LONG_MATTER_NAME,
       filePropertyName: "Documents",
-      reference: `SYNTH-2024-${id.slice(0, 8).toUpperCase()}`,
+      reference,
     });
     await registerDeferredE2eCleanup(testInfo.project.outputDir, {
       type: E2E_CLEANUP_TARGET_TYPE.WORKSPACE,
@@ -122,6 +152,8 @@ test.describe("the matters never scroll sideways on a phone", () => {
     await chooseGrouping(page, "Client");
     await expect(page.getByRole("button", { name: "Table" })).toBeVisible();
     await expectNoSidewaysScroll(page, "cards grouped by client");
+    // The card's badge sits beside the name and is part of what must fit.
+    await expect(page.getByText(reference, { exact: true })).toBeVisible();
 
     await chooseGrouping(page, "No grouping");
     await expectNoSidewaysScroll(page, "cards");
