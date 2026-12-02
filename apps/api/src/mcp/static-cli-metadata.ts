@@ -201,7 +201,18 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
     },
     compare_documents: {
       command: ["document", "compare"],
+      downloadable: true,
       scope: "documents_write",
+      itemsKey: "results",
+      // One result per target, all in the one response: there is no page to
+      // follow, so the leaf takes no cursor.
+      paginationless: true,
+      requestTimeoutMs: DOCUMENT_COMPARE_REQUEST_TIMEOUT_MS,
+    },
+    compare_documents_download: {
+      command: ["document", "compare-download"],
+      downloadable: true,
+      scope: "read",
       itemsKey: "results",
       // One result per target, all in the one response: there is no page to
       // follow, so the leaf takes no cursor.
@@ -321,7 +332,11 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       itemsKey: "templates",
       singleReadWhen: "template_id",
     },
-    fill_template: { command: ["template", "fill"], scope: "templates" },
+    fill_template: {
+      command: ["template", "fill"],
+      downloadable: true,
+      scope: "templates",
+    },
     preview_template_conditions: {
       command: ["template", "preview-conditions"],
       scope: "templates",
@@ -332,10 +347,18 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
     reformat_into_template: {
       command: ["template", "reformat"],
       additionalScopes: ["templates", "read"],
-      // The tool's own budget, with room for the response.
       requestTimeoutMs: 120_000,
       scope: "documents_write",
     },
+    reformat_into_template_download: {
+      command: ["template", "reformat-download"],
+      downloadable: true,
+      additionalScopes: ["templates"],
+      // The tool's own budget, with room for the response.
+      requestTimeoutMs: 120_000,
+      scope: "read",
+    },
+
     save_filled_template: {
       command: ["template", "save-filled"],
       additionalScopes: ["templates"],

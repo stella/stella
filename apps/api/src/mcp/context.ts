@@ -101,6 +101,7 @@ import type {
 import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
+import type { storeFileDelivery } from "@/api/lib/file-delivery/store";
 import type { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import type { lookupInfoSoudCase } from "@/api/lib/infosoud/client";
 import type { CorpusIndexQueryVariant } from "@/api/lib/legal-search/corpus-query-variant-policy";
@@ -312,6 +313,7 @@ export type McpRequestContext = {
     writeStoredTemplate?: typeof writeStoredTemplate;
     safeOutboundFetchBytes?: typeof safeOutboundFetchBytes;
     recordTemplateFill?: typeof recordTemplateFill;
+    storeFileDelivery?: typeof storeFileDelivery;
     recordTemplateUse?: typeof recordTemplateUse;
     claimTemplatePersistenceRequest?: typeof claimTemplatePersistenceRequest;
     fingerprintTemplatePersistenceRequest?: typeof fingerprintTemplatePersistenceRequest;
