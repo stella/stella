@@ -526,6 +526,11 @@ const searchDecisionFacets = createSafeBoundedPublicHandler(
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "search_ui" },
     cache: { kind: "none" },
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Reads the public corpus's counts for one search; writes nothing.",
+    },
     body: searchDecisionFacetsBodySchema,
     response: searchDecisionFacetsResponseSchema,
   },

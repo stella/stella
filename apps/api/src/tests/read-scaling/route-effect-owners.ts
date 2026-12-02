@@ -61,14 +61,12 @@ type DeclarationKey = string;
 type Binding = { file: string; name: string };
 
 type ParsedFile = {
-  /** Local name to the declaration it imports. */
-  imports: Map<string, Binding>;
   /** Exported name to the binding it re-exports from another file. */
   reexports: Map<string, Binding>;
   /** Files whose every export this file re-exports. */
   starExports: string[];
-  /** Top-level declarations and the identifiers each one names. */
-  declarations: Map<string, ts.Node[]>;
+  /** Top-level declarations and the bindings each one names. */
+  declarations: Map<string, Binding[]>;
 };
 
 const specifierBase = (from: string, specifier: string) => {
@@ -113,16 +111,14 @@ const parseFile = (file: string): ParsedFile => {
     file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const parsed: ParsedFile = {
-    imports: new Map(),
     reexports: new Map(),
     starExports: [],
     declarations: new Map(),
   };
+  const imports = new Map<string, Binding>();
+  const declarations = new Map<string, ts.Node[]>();
   const declare = (name: string, node: ts.Node) => {
-    parsed.declarations.set(name, [
-      ...(parsed.declarations.get(name) ?? []),
-      node,
-    ]);
+    declarations.set(name, [...(declarations.get(name) ?? []), node]);
   };
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement)) {
@@ -137,16 +133,16 @@ const parseFile = (file: string): ParsedFile => {
         continue;
       }
       if (clause.name !== undefined) {
-        parsed.imports.set(clause.name.text, { file: target, name: "default" });
+        imports.set(clause.name.text, { file: target, name: "default" });
       }
       const bindings = clause.namedBindings;
       if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
-        parsed.imports.set(bindings.name.text, { file: target, name: "*" });
+        imports.set(bindings.name.text, { file: target, name: "*" });
       }
       if (bindings !== undefined && ts.isNamedImports(bindings)) {
         for (const element of bindings.elements) {
           if (!element.isTypeOnly) {
-            parsed.imports.set(element.name.text, {
+            imports.set(element.name.text, {
               file: target,
               name: (element.propertyName ?? element.name).text,
             });
@@ -217,6 +213,30 @@ const parseFile = (file: string): ParsedFile => {
         declare("default", statement);
       }
     }
+  }
+  // Keep bindings only. Parent links would otherwise retain every source
+  // file's entire syntax tree until the cross-file walk completes.
+  for (const [name, nodes] of declarations) {
+    const bindings = nodes.flatMap(namedIdentifiers).flatMap((identifier) => {
+      const parent = identifier.parent;
+      const member =
+        ts.isPropertyAccessExpression(parent) && parent.name === identifier;
+      const namespace =
+        member && ts.isIdentifier(parent.expression)
+          ? imports.get(parent.expression.text)
+          : undefined;
+      const binding = namedBinding({
+        file,
+        name,
+        identifier,
+        member,
+        namespace,
+        imports,
+        declarations,
+      });
+      return binding === undefined ? [] : [binding];
+    });
+    parsed.declarations.set(name, bindings);
   }
   return parsed;
 };
@@ -334,29 +354,10 @@ export const reachOwners = (): Map<DeclarationKey, OwnerReach> => {
     return binding;
   };
   const callers = new Map<DeclarationKey, Set<DeclarationKey>>();
-  for (const [file, { imports, declarations }] of parsed) {
-    for (const [name, nodes] of declarations) {
+  for (const [file, { declarations }] of parsed) {
+    for (const [name, bindings] of declarations) {
       const caller = keyOf({ file, name });
-      for (const identifier of nodes.flatMap(namedIdentifiers)) {
-        const parent = identifier.parent;
-        const member =
-          ts.isPropertyAccessExpression(parent) && parent.name === identifier;
-        const namespace =
-          member && ts.isIdentifier(parent.expression)
-            ? imports.get(parent.expression.text)
-            : undefined;
-        const binding = namedBinding({
-          file,
-          name,
-          identifier,
-          member,
-          namespace,
-          imports,
-          declarations,
-        });
-        if (binding === undefined) {
-          continue;
-        }
+      for (const binding of bindings) {
         const callee = keyOf(resolve(binding));
         const known = callers.get(callee) ?? new Set();
         known.add(caller);
