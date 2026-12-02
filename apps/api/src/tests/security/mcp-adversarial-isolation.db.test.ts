@@ -29,9 +29,12 @@ import {
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import { sha256Hex } from "@stll/sha256/bun";
+
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
   entities,
+  fileComparisonUploads,
   INVOICE_STATUS,
   invoiceLines,
   invoices,
@@ -40,17 +43,23 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { cents } from "@/api/lib/money";
 import { isRecord } from "@/api/lib/type-guards";
+import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { handleMcpToolCall } from "@/api/mcp/tools";
+import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { enrolTimeBilling } from "@/api/tests/helpers/time-billing-enrolment";
 import { buildMcpSecurityPrincipal } from "@/api/tests/security/principal";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -63,6 +72,7 @@ const FIXED_CREATED_AT = new Date("2026-06-15T10:00:00.000Z");
 const FIXED_WORK_DATE = "2026-11-20";
 const FIXED_INVOICE_DATE = "2026-10-01";
 const SITE_NOTE_URL = "https://research.example.org/search";
+const DELIVERY_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
 
 type Actor = {
   organizationId: SafeId<"organization">;
@@ -1095,6 +1105,101 @@ describe("MCP adversarial runtime isolation", () => {
   });
 
   describe("3. Token-scoped workspace narrowing (tokenWorkspaceIds)", () => {
+    test("a file delivery text read requires a live upload owned by the caller and visible source matter", async () => {
+      const {
+        ownerA,
+        ownerB,
+        memberA,
+        matterA_accessible,
+        matterA_restricted,
+      } = fx;
+      const { organizationId, userId } = ownerA;
+      const uploadId = createSafeId<"fileComparisonUpload">();
+      const fileName = "agreement.docx";
+      const content = "Owned delivery text";
+      const bytes = await minimalDocx(
+        `<w:p><w:r><w:t>${content}</w:t></w:r></w:p>`,
+      );
+      const delivery = describeFileDelivery({
+        fileName,
+        contentType: DOCX_MIME_TYPE,
+        sizeBytes: bytes.byteLength,
+        sha256: sha256Hex(bytes),
+        downloadUrl: "https://storage.example.test/agreement",
+        expiresAt: DELIVERY_FIXTURE_EXPIRY,
+        owner: {
+          organizationId,
+          userId,
+          source: {
+            type: "temporary",
+            uploadId,
+            workspaceId: matterA_restricted,
+          },
+        },
+      });
+      const args = { download_url: delivery.downloadUrl, text_cursor: 0 };
+      const store = startFakeS3();
+      try {
+        store.put(
+          envBase.S3_BUCKET,
+          fileComparisonObjectKey({ organizationId, uploadId }),
+          bytes,
+          DOCX_MIME_TYPE,
+        );
+        expectDenied(
+          await callTool(ownerA, "read_file_delivery_text", args),
+          "missing upload",
+        );
+        await testDb.insert(fileComparisonUploads).values({
+          id: uploadId,
+          organizationId,
+          userId,
+          kind: "delivery",
+          status: "ready",
+          expiresAt: new Date(DELIVERY_FIXTURE_EXPIRY),
+          declaredName: fileName,
+          declaredSize: bytes.byteLength,
+        });
+        expectDenied(
+          await callTool(ownerB, "read_file_delivery_text", args),
+          "foreign organization",
+        );
+        expectDenied(
+          await callTool(memberA, "read_file_delivery_text", args),
+          "another member",
+        );
+        expectDenied(
+          await callTool(ownerA, "read_file_delivery_text", args, {
+            tokenWorkspaceIds: [matterA_accessible],
+          }),
+          "owner credential without the source matter",
+        );
+        expect(store.requests).toEqual([]);
+        const allowed = await callTool(ownerA, "read_file_delivery_text", args);
+        expectAllowed(allowed, "owner with the source matter");
+        expect(allowed.structuredContent).toEqual({
+          text: { status: "available", content, nextCursor: null },
+        });
+        await testDb
+          .update(fileComparisonUploads)
+          .set({ expiresAt: FIXED_CREATED_AT })
+          .where(eq(fileComparisonUploads.id, uploadId));
+        expectDenied(
+          await callTool(ownerA, "read_file_delivery_text", args),
+          "expired upload",
+        );
+        expect(store.requests.map(({ method }) => method)).toEqual([
+          "HEAD",
+          "GET",
+        ]);
+      } finally {
+        store.stop();
+        await testDb
+          .delete(fileComparisonUploads)
+          .where(eq(fileComparisonUploads.id, uploadId));
+      }
+    });
+
     test("org A owner pinned to matterA_accessible cannot access matterA_restricted or spanning invoice", async () => {
       const pinned = { tokenWorkspaceIds: [fx.matterA_accessible] };
 

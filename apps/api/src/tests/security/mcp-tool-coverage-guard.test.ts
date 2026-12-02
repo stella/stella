@@ -94,7 +94,6 @@ const MCP_TOOL_COVERAGE_EXEMPTIONS: Record<string, McpToolExemptionReason> = {
   open_document_version_upload: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
   compare_documents: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
   compare_documents_download: MCP_TOOL_EXEMPTION_REASON.coveredInDedicatedSuite,
-  read_file_delivery_text: MCP_TOOL_EXEMPTION_REASON.coveredInDedicatedSuite,
   prepare_file_comparison: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
   prepare_file_comparison_from_links:
     MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
