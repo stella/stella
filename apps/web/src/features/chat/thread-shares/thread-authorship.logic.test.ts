@@ -75,8 +75,10 @@ describe("older pages", () => {
         { messageId: "message-1", author: FORMER_COLLEAGUE },
       ]),
     );
-    expect(authorOf("message-1")).toEqual(FORMER_COLLEAGUE);
-    expect(authorOf("message-9")).toEqual(OWNER);
+    expect(authorOf({ id: "message-1", role: "user" })).toEqual(
+      FORMER_COLLEAGUE,
+    );
+    expect(authorOf({ id: "message-9", role: "assistant" })).toEqual(OWNER);
   });
 
   test("a private thread stays private whatever was loaded", () => {
