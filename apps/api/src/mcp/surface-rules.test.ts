@@ -9,6 +9,8 @@ import { describe, expect, test } from "bun:test";
 import {
   capabilityInputProperties,
   echoedSubtreeGaps,
+  inspectCapabilityInputs,
+  inspectSchema,
   misnamedCapabilityInputs,
   misnamedOutputIds,
   misnamedPagingInputs,
@@ -26,6 +28,12 @@ const object = (properties: Record<string, unknown>) => ({
   properties,
 });
 const text = { type: "string" };
+const number = { type: "number" };
+/** An object that takes its declared keys and no others. */
+const closed = (
+  properties: Record<string, unknown>,
+  required: string[] = [],
+) => ({ ...object(properties), required, additionalProperties: false });
 
 const inputsOf = (...tools: SurfaceTool[]) =>
   surfaceProperties(tools, "inputSchema");
@@ -312,10 +320,9 @@ describe("capability inputs", () => {
       },
     },
     { id: "things.export", inputSchema: {} },
-    { id: "things.count" },
   ];
 
-  test("every part of an entry is read, shared definitions included", () => {
+  test("every part of an entry is read, a shared definition where it is used", () => {
     expect(capabilityInputProperties(catalog).map(({ path }) => path)).toEqual([
       "things.list.params.thingId",
       "things.list.query.q",
@@ -326,118 +333,317 @@ describe("capability inputs", () => {
       "things.list.body.filter.dateTo",
       "things.list.body.filter.owner_id",
       "things.list.body.sort",
-      "things.list.$defs.Sort.pageSize",
+      "things.list.body.sort.pageSize",
     ]);
+    expect(inspectCapabilityInputs(catalog).blind).toEqual([]);
   });
 
   test("a replaced or snake_case name is found in every part", () => {
     expect(
       misnamedCapabilityInputs(capabilityInputProperties(catalog)),
     ).toEqual([
-      "things.list.$defs.Sort.pageSize",
       "things.list.body.filter.owner_id",
       "things.list.body.filter.startDate",
+      "things.list.body.sort.pageSize",
       "things.list.query.q",
+    ]);
+  });
+
+  test("a definition inside a request part is read through its reference", () => {
+    const nested = [
+      {
+        id: "things.sort",
+        inputSchema: {
+          body: {
+            ...object({ sort: { $ref: "#/$defs/Sort" } }),
+            $defs: { Sort: object({ page_size: { type: "integer" } }) },
+          },
+        },
+      },
+    ];
+    expect(misnamedCapabilityInputs(capabilityInputProperties(nested))).toEqual(
+      ["things.sort.body.sort.page_size"],
+    );
+  });
+
+  test("an entry with no schema to read is found", () => {
+    expect(
+      inspectCapabilityInputs([{ id: "things.count" }, "things.gone"]).blind,
+    ).toEqual(["catalog[1] (no entry)", "things.count (no schema)"]);
+  });
+});
+
+describe("reading a schema", () => {
+  const read = (schema: unknown) => inspectSchema(schema, "thing");
+  const paths = (schema: unknown) =>
+    read(schema).properties.map(({ path }) => path);
+
+  test("a key is found wherever a schema can put one", () => {
+    expect(
+      paths({
+        ...object({ own: text }),
+        patternProperties: { "^x-": object({ patterned: text }) },
+        additionalProperties: object({ mapped: text }),
+        allOf: [object({ merged: text })],
+        anyOf: [object({ either: text })],
+        oneOf: [object({ one: text })],
+      }),
+    ).toEqual([
+      "thing.own",
+      "thing.patterned",
+      "thing.mapped",
+      "thing.merged",
+      "thing.either",
+      "thing.one",
+    ]);
+    expect(
+      paths({
+        type: "array",
+        items: object({ item: text }),
+        prefixItems: [object({ first: text })],
+      }),
+    ).toEqual(["thing.item", "thing.first"]);
+  });
+
+  test("a reference is followed, and a recursive one once", () => {
+    const tree = {
+      ...object({ root: { $ref: "#/$defs/Node" } }),
+      $defs: {
+        Node: object({
+          label: text,
+          children: { type: "array", items: { $ref: "#/$defs/Node" } },
+        }),
+      },
+    };
+    expect(paths(tree)).toEqual([
+      "thing.root",
+      "thing.root.label",
+      "thing.root.children",
+    ]);
+    expect(read(tree).blind).toEqual([]);
+  });
+
+  test("a place that cannot be read is found, never passed over", () => {
+    expect(
+      read(
+        object({
+          gone: { $ref: "#/$defs/Gone" },
+          elsewhere: { $ref: "https://example.com/schema" },
+          bag: { type: "object" },
+          anyKeys: { ...object({ known: text }), additionalProperties: true },
+          anything: {},
+          list: { type: "array" },
+          missing: null,
+        }),
+      ).blind,
+    ).toEqual([
+      "thing.anyKeys (open object)",
+      "thing.anything (any value)",
+      "thing.bag (open object)",
+      "thing.elsewhere (unresolved https://example.com/schema)",
+      "thing.gone (unresolved #/$defs/Gone)",
+      "thing.list (array of anything)",
+      "thing.missing (no schema)",
+    ]);
+    expect(read(undefined).blind).toEqual(["thing (no schema)"]);
+  });
+
+  test("an object that names its keys, or closes itself, is readable", () => {
+    expect(
+      read(
+        object({
+          named: object({ key: text }),
+          closed: { type: "object", additionalProperties: false },
+          mapped: { type: "object", additionalProperties: text },
+          choice: { enum: ["a", "b"] },
+        }),
+      ).blind,
+    ).toEqual([]);
+  });
+
+  test("a tree written out level by level is one place", () => {
+    const level = (children: unknown) =>
+      object({ value: {}, children: { type: "array", items: children } });
+    expect(read(object({ filter: level(level(level(text))) })).blind).toEqual([
+      "thing.filter.children.value (any value)",
+      "thing.filter.value (any value)",
     ]);
   });
 });
 
 describe("echoed inputs", () => {
+  const field = (properties: Record<string, unknown>, required = ["path"]) =>
+    closed(properties, required);
+  const fileSource = closed({ type: { const: "file" }, file_id: text }, [
+    "type",
+    "file_id",
+  ]);
+  const linkSource = closed({ type: { const: "link" }, url: text }, [
+    "type",
+    "url",
+  ]);
   const receiver: SurfaceTool = {
     name: "save_thing",
-    inputSchema: object({
-      thing_id: text,
-      fields: {
-        type: "array",
-        items: object({ path: text, input_type: text }),
+    inputSchema: closed(
+      {
+        thing_id: text,
+        kind: { type: "string", enum: ["plain", "rich"] },
+        source: { anyOf: [fileSource, linkSource] },
+        fields: {
+          type: "array",
+          items: field({ path: text, input_type: text, size: number }),
+        },
       },
-    }),
+      ["thing_id"],
+    ),
   };
   const gaps = (
-    sender: SurfaceTool,
+    output: Record<string, unknown>,
     echoes: Parameters<typeof echoedSubtreeGaps>[0]["echoes"],
   ) =>
     echoedSubtreeGaps({
-      outputs: outputsOf(sender),
-      inputs: inputsOf(receiver),
+      senders: [{ name: "make_thing", outputSchema: object(output) }],
+      receivers: [receiver],
       echoes,
     });
+  const whole = { "make_thing.next": { tool: "save_thing" } };
+  const asFields = {
+    "make_thing.fields": { tool: "save_thing", at: "fields" },
+  };
+  const fieldsOf = (items: unknown) => ({ fields: { type: "array", items } });
 
-  test("an echo of the whole arguments and of one input both pass", () => {
-    const sender: SurfaceTool = {
-      name: "make_thing",
-      outputSchema: object({
-        next: object({ thing_id: text, fields: { type: "array" } }),
-        fields: {
-          type: "array",
-          items: object({ path: text, input_type: text }),
-        },
-      }),
-    };
+  test("an echo typed as the input takes it passes, whole or as one input", () => {
     expect(
-      gaps(sender, {
-        "make_thing.next": { tool: "save_thing" },
-        "make_thing.fields": { tool: "save_thing", at: "fields" },
-      }),
+      gaps(
+        {
+          next: closed({ thing_id: text, kind: { const: "rich" } }, [
+            "thing_id",
+          ]),
+          // A whole number is a number, and a null where the input may be
+          // left out is the omission.
+          ...fieldsOf(
+            field({ path: text, size: { type: ["integer", "null"] } }),
+          ),
+        },
+        { ...whole, ...asFields },
+      ),
     ).toEqual([]);
   });
 
-  test("a key the receiving call does not take is found", () => {
-    const sender: SurfaceTool = {
-      name: "make_thing",
-      outputSchema: object({
-        next: object({ thingId: text, fields: { type: "array" } }),
-        fields: {
-          type: "array",
-          items: object({ path: text, inputType: text, visibleWhen: text }),
-        },
-      }),
-    };
+  test("a key the input refuses is found", () => {
     expect(
-      gaps(sender, {
-        "make_thing.next": { tool: "save_thing" },
-        "make_thing.fields": {
-          tool: "save_thing",
-          at: "fields",
-          readOnly: ["visibleWhen"],
+      gaps(
+        { next: closed({ thing_id: text, thingName: text }, ["thing_id"]) },
+        whole,
+      ),
+    ).toEqual(["make_thing.next.thingName (the input takes no thingName)"]);
+  });
+
+  test("a type the input does not take is found", () => {
+    expect(gaps(fieldsOf(field({ path: number })), asFields)).toEqual([
+      "make_thing.fields.path (echoed as number; the input takes string)",
+    ]);
+    // Required, so a null is not an omission there.
+    expect(
+      gaps(
+        {
+          next: closed({ thing_id: { type: ["string", "null"] } }, [
+            "thing_id",
+          ]),
         },
-      }),
+        whole,
+      ),
     ).toEqual([
-      "make_thing.next.thingId (save_thing takes no thingId)",
-      "make_thing.fields.inputType (save_thing.fields takes no inputType)",
+      "make_thing.next.thing_id (echoed as null; the input takes string)",
+    ]);
+    expect(gaps(fieldsOf({}), asFields)).toEqual([
+      "make_thing.fields (echoed as any value; the input takes object)",
     ]);
   });
 
-  test("an echo for a tool or an input that is not there is found", () => {
-    const sender: SurfaceTool = {
-      name: "make_thing",
-      outputSchema: object({ next: object({ thing_id: text }) }),
+  test("a required key the echo may leave out is found", () => {
+    expect(gaps(fieldsOf(field({ path: text }, [])), asFields)).toEqual([
+      "make_thing.fields.path (the input requires it; the echo may leave it out)",
+    ]);
+    expect(gaps({ next: closed({ kind: { const: "plain" } }) }, whole)).toEqual(
+      [
+        "make_thing.next.thing_id (the input requires it; the echo may leave it out)",
+      ],
+    );
+  });
+
+  test("a value the input does not name is found", () => {
+    const ofKind = (kind: unknown) => ({
+      next: closed({ thing_id: text, kind }, ["thing_id"]),
+    });
+    expect(
+      gaps(ofKind({ anyOf: [{ const: "plain" }, { const: "bold" }] }), whole),
+    ).toEqual(['make_thing.next.kind (the input does not take "bold")']);
+    expect(gaps(ofKind(text), whole)).toEqual([
+      "make_thing.next.kind (echoed as any string; the input names its values)",
+    ]);
+  });
+
+  test("every alternative of the echo has to fit one of the input's", () => {
+    const from = (source: unknown) => ({
+      next: closed({ thing_id: text, source }, ["thing_id"]),
+    });
+    expect(gaps(from({ anyOf: [fileSource, linkSource] }), whole)).toEqual([]);
+    expect(gaps(from(fileSource), whole)).toEqual([]);
+    const pageSource = closed({ type: { const: "link" }, page: number }, [
+      "type",
+      "page",
+    ]);
+    expect(gaps(from({ anyOf: [fileSource, pageSource] }), whole)).toEqual([
+      "make_thing.next.source (no alternative of the input takes it; the closest refuses make_thing.next.source.url (the input requires it; the echo may leave it out), make_thing.next.source.page (the input takes no page))",
+    ]);
+  });
+
+  test("arguments put together from two echoes are read together", () => {
+    expect(
+      gaps(
+        { next: closed({ kind: { const: "plain" } }), thing_id: text },
+        {
+          ...whole,
+          "make_thing.thing_id": { tool: "save_thing", at: "thing_id" },
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  test("a place listed as looser excuses that place and nothing else", () => {
+    const output = {
+      next: closed({ thing_id: text, kind: text, thingName: text }, [
+        "thing_id",
+      ]),
     };
-    expect(gaps(sender, { "make_thing.next": { tool: "keep_thing" } })).toEqual(
-      ["make_thing.next (no input keep_thing takes it)"],
+    expect(
+      gaps(output, {
+        "make_thing.next": { tool: "save_thing", looserThanInput: ["kind"] },
+      }),
+    ).toEqual(["make_thing.next.thingName (the input takes no thingName)"]);
+    expect(
+      gaps(
+        { next: closed({ thing_id: text }, ["thing_id"]) },
+        {
+          "make_thing.next": { tool: "save_thing", looserThanInput: ["kind"] },
+        },
+      ),
+    ).toEqual([
+      "make_thing.next.kind (listed as looser than the input without need)",
+    ]);
+  });
+
+  test("an echo for a tool, an input or an output that is not there is found", () => {
+    const output = { next: closed({ thing_id: text }, ["thing_id"]) };
+    expect(gaps(output, { "make_thing.next": { tool: "keep_thing" } })).toEqual(
+      ["make_thing.next (no one input keep_thing takes it)"],
     );
     expect(
-      gaps(sender, {
-        "make_thing.next": { tool: "save_thing", at: "values" },
-      }),
-    ).toEqual(["make_thing.next (no input save_thing.values takes it)"]);
-  });
-
-  test("a read-only key the receiver takes, or the echo dropped, is found", () => {
-    const sender: SurfaceTool = {
-      name: "make_thing",
-      outputSchema: object({ next: object({ thing_id: text }) }),
-    };
+      gaps(output, { "make_thing.next": { tool: "save_thing", at: "values" } }),
+    ).toEqual(["make_thing.next (no one input save_thing.values takes it)"]);
     expect(
-      gaps(sender, {
-        "make_thing.next": {
-          tool: "save_thing",
-          readOnly: ["thing_id", "label"],
-        },
-      }),
-    ).toEqual([
-      "make_thing.next.thing_id (listed read-only without need)",
-      "make_thing.next.label (listed read-only without need)",
-    ]);
+      gaps(output, { "make_thing.later": { tool: "save_thing" } }),
+    ).toEqual(["make_thing.later (no output declares it)"]);
   });
 });

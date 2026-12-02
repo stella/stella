@@ -37,7 +37,10 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 import { measureConnectTool } from "@/api/mcp/connect-tool-weights";
 import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
-import { toMcpTools } from "@/api/mcp/gateway/list-tools";
+import {
+  resolveMcpToolOutputContract,
+  toMcpTools,
+} from "@/api/mcp/gateway/list-tools";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import {
@@ -45,8 +48,9 @@ import {
   surfaceBaseRevision,
 } from "@/api/mcp/surface-base-revision";
 import {
-  capabilityInputProperties,
   echoedSubtreeGaps,
+  inspectCapabilityInputs,
+  inspectSurface,
   misnamedCapabilityInputs,
   misnamedOutputIds,
   misnamedPagingInputs,
@@ -55,7 +59,7 @@ import {
   nonIsoDateDescriptions,
   type SchemaProperty,
   supersededInputs,
-  surfaceProperties,
+  type SurfaceTool,
   toolNameGaps,
   uniqueSorted,
 } from "@/api/mcp/surface-rules";
@@ -67,19 +71,78 @@ import {
   surfaceExceptionGrowth,
 } from "@/api/mcp/surface-vocabulary";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
+import {
+  deriveMcpOutputSchema,
+  mcpOutputSchemaSource,
+} from "@/api/mcp/valibot-tool-definition";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 
 /**
  * The wire, as a client lists it: the advanced audience carries every default
  * tool and the law audience its own `search`/`fetch`.
  */
-const wireTools = (["advanced", "law"] as const).flatMap((mode) =>
+const AUDIENCES = ["advanced", "law"] as const;
+
+const wireTools = AUDIENCES.flatMap((mode) =>
   toMcpTools(listStaticMcpToolDefinitions(mode), { mode }),
 );
 
+/**
+ * Each tool's output as its handler states it. The listing widens what lies
+ * deep in a payload and publishes a value list as examples, so the keys and
+ * values a result really carries are read from here.
+ */
+const exactOutputTools: SurfaceTool[] = AUDIENCES.flatMap((mode) =>
+  listStaticMcpToolDefinitions(mode).flatMap(({ name }) => {
+    const contract = resolveMcpToolOutputContract(name, mode);
+    const outputSchema =
+      contract === undefined
+        ? undefined
+        : mcpOutputSchemaSource(
+            deriveMcpOutputSchema(contract.outputSchemaSource, {
+              customSchemaProjection: "chat-string-ids",
+            }),
+          );
+    return outputSchema === undefined ? [] : [{ name, outputSchema }];
+  }),
+);
+
+const wireInputs = inspectSurface(wireTools, "inputSchema");
+const wireOutputs = inspectSurface(wireTools, "outputSchema");
+const exactOutputs = inspectSurface(exactOutputTools, "outputSchema");
+const capabilities = inspectCapabilityInputs(repositoryCapabilityCatalog);
+
+const exactlyStated = new Set(exactOutputTools.map(({ name }) => name));
+
+/**
+ * Where no rule can read. An output is read as its handler states it, and as
+ * listed only for a tool whose handler states none.
+ */
+const unreadPlaces = uniqueSorted([
+  ...wireInputs.blind,
+  ...exactOutputs.blind,
+  ...wireOutputs.blind.filter(
+    (place) => !exactlyStated.has(place.slice(0, place.indexOf("."))),
+  ),
+  ...wireTools
+    .filter(({ outputSchema }) => outputSchema === undefined)
+    .map(({ name }) => `${name} (no output schema)`),
+  ...capabilities.blind,
+]);
+
 const collectWireProperties = (
   side: "inputSchema" | "outputSchema",
-): SchemaProperty[] => surfaceProperties(wireTools, side);
+): SchemaProperty[] => {
+  if (side === "inputSchema") {
+    return wireInputs.properties;
+  }
+  // A key the listing folded away is still a key of the payload.
+  const listed = new Set(wireOutputs.properties.map(({ path }) => path));
+  return [
+    ...wireOutputs.properties,
+    ...exactOutputs.properties.filter(({ path }) => !listed.has(path)),
+  ];
+};
 
 /** Where a deprecated name sits on the wire, in this file's path spelling. */
 const aliasPath = ({ tool, within, old }: McpDeprecatedAlias): string =>
@@ -154,7 +217,7 @@ const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE =
 
 const INPUT_NAME_EXCEPTIONS = SURFACE_EXCEPTIONS.inputNameExceptions;
 const SEMANTIC_NAMES = SURFACE_VOCABULARY.semanticNames;
-const capabilityInputs = capabilityInputProperties(repositoryCapabilityCatalog);
+const capabilityInputs = capabilities.properties;
 
 // --- output casing -------------------------------------------------------
 
@@ -239,7 +302,9 @@ describe("MCP deprecated aliases", () => {
   test("every alias is listed beside the name that replaced it", () => {
     const listed = {
       input: new Set(wireInputProperties.map(({ path }) => path)),
-      output: new Set(wireOutputProperties.map(({ path }) => path)),
+      // What the listing declares: an alias is declared there and nowhere
+      // else, so a key only the handler's own schema states is not counted.
+      output: new Set(wireOutputs.properties.map(({ path }) => path)),
     };
     const missing = MCP_DEPRECATED_ALIASES.flatMap((alias) => {
       const old = aliasPath(alias);
@@ -602,47 +667,49 @@ describe("MCP surface vocabulary", () => {
     });
   });
 
-  test("an echo entry keeps its target, and its read-only keys only shrink", () => {
+  test("an echo entry keeps its target, and its looser places only shrink", () => {
     const echo = (entry: Record<string, unknown>) => ({
       exceptions: { echoedInputSubtrees: { "make_thing.fields": entry } },
     });
     const base = echo({
       tool: "save_thing",
       at: "fields",
-      readOnly: ["label", "hint"],
+      looserThanInput: ["label", "hint"],
       reason: "each field as save_thing takes it back",
     });
-    // Rewording the reason and dropping a read-only key are not growth.
+    // Rewording the reason and dropping a looser place are not growth.
     expect(
       surfaceExceptionGrowth(
         echo({
           tool: "save_thing",
           at: "fields",
-          readOnly: ["hint"],
+          looserThanInput: ["hint"],
           reason: "the fields save_thing takes",
         }),
         base,
       ),
     ).toEqual([]);
-    // A read-only key the base did not excuse.
+    // A looser place the base did not excuse.
     expect(
       surfaceExceptionGrowth(
         echo({
           tool: "save_thing",
           at: "fields",
-          readOnly: ["label", "hint", "visibleWhen"],
+          looserThanInput: ["label", "hint", "visibleWhen"],
           reason: "each field as save_thing takes it back",
         }),
         base,
       ),
-    ).toEqual(["echoedInputSubtrees.make_thing.fields.readOnly.visibleWhen"]);
+    ).toEqual([
+      "echoedInputSubtrees.make_thing.fields.looserThanInput.visibleWhen",
+    ]);
     // The same key pointed at another tool, another input, or the whole call.
     expect(
       surfaceExceptionGrowth(
         echo({
           tool: "keep_thing",
           at: "values",
-          readOnly: ["label", "hint"],
+          looserThanInput: ["label", "hint"],
           reason: "each field as save_thing takes it back",
         }),
         base,
@@ -655,7 +722,7 @@ describe("MCP surface vocabulary", () => {
       surfaceExceptionGrowth(
         echo({
           tool: "save_thing",
-          readOnly: ["label", "hint"],
+          looserThanInput: ["label", "hint"],
           reason: "each field as save_thing takes it back",
         }),
         base,
@@ -666,10 +733,14 @@ describe("MCP surface vocabulary", () => {
     // Read-only keys where the base listed none.
     expect(
       surfaceExceptionGrowth(
-        echo({ tool: "save_thing", readOnly: ["label"], reason: "kept" }),
+        echo({
+          tool: "save_thing",
+          looserThanInput: ["label"],
+          reason: "kept",
+        }),
         echo({ tool: "save_thing", reason: "kept" }),
       ),
-    ).toEqual(["echoedInputSubtrees.make_thing.fields.readOnly.label"]);
+    ).toEqual(["echoedInputSubtrees.make_thing.fields.looserThanInput.label"]);
   });
 
   test("a ceiling moves down, never up", () => {
@@ -997,12 +1068,19 @@ describe("MCP surface consistency", () => {
   test("an echoed subtree is what the call it names takes", () => {
     expect(
       echoedSubtreeGaps({
-        outputs: outputProperties,
-        inputs: inputProperties,
+        senders: exactOutputTools,
+        receivers: wireTools,
         echoes: ECHOED_INPUT_SUBTREES,
       }),
-      "An output subtree listed in echoedInputSubtrees declares a key the call it is copied into does not take. The caller sends the echo back as written: name each key as that input does, or list a key the echo carries only for the reader under `readOnly`.",
+      "An output subtree listed in echoedInputSubtrees may hold a value the call it is copied into refuses. The caller sends the echo back as written, so the echo is typed as that input is: the same keys, every required one always present, no value the input does not name.",
     ).toEqual([]);
+  });
+
+  test("every schema place is one the rules can read", () => {
+    expect(
+      unreadPlaces,
+      "A schema has a place the rules above cannot read: a value of any shape, an object of any keys, an array of anything, or a reference that resolves to nothing. Declare what the place holds. unreadSchemaPlaces only shrinks, and an entry that is readable now is removed.",
+    ).toEqual(Object.keys(SURFACE_EXCEPTIONS.unreadSchemaPlaces).toSorted());
   });
 
   test("the default audience stays inside its connect budget", () => {

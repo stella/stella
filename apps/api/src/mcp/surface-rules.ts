@@ -25,48 +25,202 @@ export type SchemaProperty = {
   schema: unknown;
 };
 
-export const SCHEMA_BRANCH_KEYWORDS = ["allOf", "anyOf", "oneOf"] as const;
+const SCHEMA_BRANCH_KEYWORDS = ["allOf", "anyOf", "oneOf"] as const;
 
-/** Every property a schema declares, at any depth the wire admits. */
-export const collectProperties = (
+/**
+ * What reading a schema found: every property it declares, and every place
+ * the reading could not see into. A rule only holds over what it can read,
+ * so a place it cannot read is a finding of its own rather than a pass: a
+ * key moved behind an open object or a dangling reference would otherwise
+ * leave every naming rule without anything to refuse.
+ */
+export type SchemaInspection = {
+  properties: SchemaProperty[];
+  /** `path (why nothing below it can be read)`. */
+  blind: string[];
+};
+
+const listAt = (schema: Record<string, unknown>, keyword: string) => {
+  const value: unknown = schema[keyword];
+  return Array.isArray(value) ? (value as readonly unknown[]) : [];
+};
+
+const typesOf = (schema: Record<string, unknown>): readonly unknown[] => {
+  const type: unknown = schema["type"];
+  if (Array.isArray(type)) {
+    return type as readonly unknown[];
+  }
+  return type === undefined ? [] : [type];
+};
+
+/** The schema a local reference names in one of the documents it may sit in. */
+const resolveReference = (
+  reference: string,
+  documents: readonly unknown[],
+): unknown => {
+  if (!reference.startsWith("#/")) {
+    return undefined;
+  }
+  const segments = reference
+    .slice(2)
+    .split("/")
+    .map((segment) => segment.replaceAll("~1", "/").replaceAll("~0", "~"));
+  for (const document of documents) {
+    let target: unknown = document;
+    for (const segment of segments) {
+      target = isRecord(target) ? target[segment] : undefined;
+    }
+    if (target !== undefined) {
+      return target;
+    }
+  }
+  return undefined;
+};
+
+const inspect = (
   schema: unknown,
-  path: string,
-  depth: number,
-  found: SchemaProperty[],
+  at: { path: string; depth: number },
+  context: {
+    /** Where a `#/…` reference is looked up, nearest document first. */
+    documents: readonly unknown[];
+    /** Referenced schemas being read, so a recursive one is read once. */
+    open: ReadonlySet<unknown>;
+    found: SchemaInspection;
+  },
 ): void => {
+  const { path, depth } = at;
+  const { found } = context;
   if (!isRecord(schema)) {
+    found.blind.push(`${path} (no schema)`);
     return;
   }
-  if (isRecord(schema["properties"])) {
-    for (const [name, property] of Object.entries(schema["properties"])) {
+  const reference: unknown = schema["$ref"];
+  if (typeof reference === "string") {
+    const target = resolveReference(reference, context.documents);
+    if (target === undefined) {
+      found.blind.push(`${path} (unresolved ${reference})`);
+    } else if (!context.open.has(target)) {
+      inspect(target, at, {
+        ...context,
+        open: new Set([...context.open, target]),
+      });
+    }
+    return;
+  }
+  const properties: unknown = schema["properties"];
+  if (isRecord(properties)) {
+    for (const [name, property] of Object.entries(properties)) {
       const propertyPath = `${path}.${name}`;
-      found.push({ path: propertyPath, name, depth, schema: property });
-      collectProperties(property, propertyPath, depth + 1, found);
+      found.properties.push({
+        path: propertyPath,
+        name,
+        depth,
+        schema: property,
+      });
+      inspect(property, { path: propertyPath, depth: depth + 1 }, context);
     }
   }
-  collectProperties(schema["items"], path, depth, found);
-  collectProperties(schema["additionalProperties"], path, depth, found);
-  for (const keyword of SCHEMA_BRANCH_KEYWORDS) {
-    const branches = schema[keyword];
-    if (Array.isArray(branches)) {
-      for (const branch of branches) {
-        collectProperties(branch, path, depth, found);
-      }
-    }
+  // A map's values, an array's items and a union's branches share the path
+  // of what holds them.
+  const patterned: unknown = schema["patternProperties"];
+  const values = [
+    ...(isRecord(patterned) ? Object.values(patterned) : []),
+    ...(isRecord(schema["additionalProperties"])
+      ? [schema["additionalProperties"]]
+      : []),
+    ...(isRecord(schema["items"]) ? [schema["items"]] : []),
+    ...listAt(schema, "prefixItems"),
+  ];
+  const branches = SCHEMA_BRANCH_KEYWORDS.flatMap((keyword) =>
+    listAt(schema, keyword),
+  );
+  for (const nested of [...values, ...branches]) {
+    inspect(nested, at, context);
   }
+
+  const types = typesOf(schema);
+  const isObject = types.includes("object") || isRecord(properties);
+  const isArray = types.includes("array");
+  // An object that names its keys is read by those keys: what it leaves
+  // undeclared is not listed anywhere, so no caller learns a name from it.
+  // One that names none, or says outright that any key goes, is a bag whose
+  // keys no rule can see.
+  const declaresKeys =
+    (isRecord(properties) && Object.keys(properties).length > 0) ||
+    isRecord(patterned) ||
+    isRecord(schema["additionalProperties"]);
+  if (
+    isObject &&
+    branches.length === 0 &&
+    (schema["additionalProperties"] === true ||
+      (!declaresKeys && schema["additionalProperties"] !== false))
+  ) {
+    found.blind.push(`${path} (open object)`);
+  }
+  if (isArray && !isRecord(schema["items"]) && values.length === 0) {
+    found.blind.push(`${path} (array of anything)`);
+  }
+  if (
+    types.length === 0 &&
+    !isObject &&
+    branches.length === 0 &&
+    !("enum" in schema) &&
+    !("const" in schema)
+  ) {
+    found.blind.push(`${path} (any value)`);
+  }
+};
+
+/**
+ * Reads one schema. `documents` are where its `#/…` references resolve, the
+ * schema itself first.
+ */
+export const inspectSchema = (
+  schema: unknown,
+  path: string,
+  documents: readonly unknown[] = [],
+): SchemaInspection => {
+  const found: SchemaInspection = { properties: [], blind: [] };
+  inspect(
+    schema,
+    { path, depth: 0 },
+    { documents: [schema, ...documents], open: new Set(), found },
+  );
+  return {
+    properties: found.properties,
+    blind: uniqueSorted(found.blind.map(withoutRepeatedLevels)),
+  };
+};
+
+/**
+ * A tree written out level by level (`children.children.children`) is one
+ * place seen at every depth it was written to, so it is reported once.
+ */
+const withoutRepeatedLevels = (place: string): string => {
+  const [path = "", ...why] = place.split(" ");
+  const levels = path
+    .split(".")
+    .filter((level, index, all) => level !== all[index - 1]);
+  return [levels.join("."), ...why].join(" ");
+};
+
+/** One side of a listing, read tool by tool. */
+export const inspectSurface = (
+  tools: readonly SurfaceTool[],
+  side: "inputSchema" | "outputSchema",
+): SchemaInspection => {
+  const parts = tools.map((tool) => inspectSchema(tool[side], tool.name));
+  return {
+    properties: parts.flatMap(({ properties }) => properties),
+    blind: uniqueSorted(parts.flatMap(({ blind }) => blind)),
+  };
 };
 
 /** Every property one side of a listing declares. */
 export const surfaceProperties = (
   tools: readonly SurfaceTool[],
   side: "inputSchema" | "outputSchema",
-): SchemaProperty[] => {
-  const found: SchemaProperty[] = [];
-  for (const tool of tools) {
-    collectProperties(tool[side], tool.name, 0, found);
-  }
-  return found;
-};
+): SchemaProperty[] => inspectSurface(tools, side).properties;
 
 export const uniqueSorted = (values: readonly string[]): string[] =>
   [...new Set(values)].toSorted();
@@ -375,27 +529,37 @@ export const misnamedOutputIds = ({
  * A path is `capability.id.part.outer.inner`, the part being `params`,
  * `query` or `body`; a shared definition is read under `$defs.<name>`.
  */
+export const inspectCapabilityInputs = (
+  catalog: readonly unknown[],
+): SchemaInspection => {
+  const parts = catalog.flatMap((entry, index) => {
+    if (!isRecord(entry) || typeof entry["id"] !== "string") {
+      return [
+        { properties: [], blind: [`catalog[${String(index)}] (no entry)`] },
+      ];
+    }
+    const id = entry["id"];
+    const input: unknown = entry["inputSchema"];
+    if (!isRecord(input)) {
+      return [{ properties: [], blind: [`${id} (no schema)`] }];
+    }
+    // A request part is read where it is used; a shared definition is read
+    // through each reference to it, from the part's own `$defs` or the
+    // entry's.
+    return Object.entries(input)
+      .filter(([part]) => part !== "$defs")
+      .map(([part, schema]) => inspectSchema(schema, `${id}.${part}`, [input]));
+  });
+  return {
+    properties: parts.flatMap(({ properties }) => properties),
+    blind: uniqueSorted(parts.flatMap(({ blind }) => blind)),
+  };
+};
+
+/** Every property the capability catalogue's inputs declare. */
 export const capabilityInputProperties = (
   catalog: readonly unknown[],
-): SchemaProperty[] => {
-  const found: SchemaProperty[] = [];
-  for (const entry of catalog) {
-    if (!isRecord(entry) || !isRecord(entry["inputSchema"])) {
-      continue;
-    }
-    const id = String(entry["id"]);
-    for (const [part, schema] of Object.entries(entry["inputSchema"])) {
-      if (part === "$defs" && isRecord(schema)) {
-        for (const [name, definition] of Object.entries(schema)) {
-          collectProperties(definition, `${id}.$defs.${name}`, 0, found);
-        }
-      } else {
-        collectProperties(schema, `${id}.${part}`, 0, found);
-      }
-    }
-  }
-  return found;
-};
+): SchemaProperty[] => inspectCapabilityInputs(catalog).properties;
 
 /**
  * Names a capability input may not carry, with the name to use. Capability
@@ -452,47 +616,389 @@ export type EchoedSubtree = {
   tool: string;
   /** The input it is passed as; absent when it is the whole arguments. */
   at?: string | undefined;
-  /** Keys the echo carries that the receiving input does not take. */
-  readOnly?: readonly string[] | undefined;
+  /**
+   * Places inside the echo, relative to it, that the output states more
+   * loosely than the input takes them: any string where the input names its
+   * values. The value served there is still one the input takes; the schema
+   * does not say so yet.
+   */
+  looserThanInput?: readonly string[] | undefined;
+};
+
+type SchemaNode = Record<string, unknown>;
+
+type Assignment = {
+  /** Where each side's `#/…` references resolve. */
+  echoDocuments: readonly unknown[];
+  inputDocuments: readonly unknown[];
+  /** Pairs being compared, so a recursive schema is compared once. */
+  open: Map<unknown, Set<unknown>>;
+};
+
+/** A schema with its references followed, or nothing where one dangles. */
+const followed = (
+  schema: unknown,
+  documents: readonly unknown[],
+): SchemaNode | undefined => {
+  let node = schema;
+  for (let hops = 0; hops < REFERENCE_HOPS && isRecord(node); hops += 1) {
+    const reference: unknown = node["$ref"];
+    if (typeof reference !== "string") {
+      return node;
+    }
+    node = resolveReference(reference, documents);
+  }
+  return undefined;
+};
+const REFERENCE_HOPS = 32;
+
+const alternativesOf = (schema: SchemaNode): readonly unknown[] => [
+  ...listAt(schema, "anyOf"),
+  ...listAt(schema, "oneOf"),
+];
+
+const requiredOf = (schema: SchemaNode): readonly unknown[] =>
+  listAt(schema, "required");
+
+/** The values a schema names outright, when it names them. */
+const namedValues = (schema: SchemaNode): readonly unknown[] | undefined => {
+  if ("const" in schema) {
+    return [schema["const"]];
+  }
+  return Array.isArray(schema["enum"])
+    ? (schema["enum"] as readonly unknown[])
+    : undefined;
+};
+
+const jsonTypeOf = (value: unknown): string => {
+  if (value === null) {
+    return "null";
+  }
+  if (Array.isArray(value)) {
+    return "array";
+  }
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? "integer" : "number";
+  }
+  return typeof value;
+};
+
+/** The JSON types a schema admits; none listed means it does not say. */
+const admittedTypes = (schema: SchemaNode): string[] => {
+  const stated = typesOf(schema).filter(
+    (type): type is string => typeof type === "string",
+  );
+  if (stated.length > 0) {
+    return stated;
+  }
+  if (isRecord(schema["properties"])) {
+    return ["object"];
+  }
+  return uniqueSorted((namedValues(schema) ?? []).map(jsonTypeOf));
+};
+
+const takesType = (accepted: readonly string[], type: string): boolean =>
+  accepted.includes(type) ||
+  (type === "integer" && accepted.includes("number"));
+
+const saysNothing = (schema: SchemaNode): boolean =>
+  admittedTypes(schema).length === 0 &&
+  alternativesOf(schema).length === 0 &&
+  listAt(schema, "allOf").length === 0;
+
+/**
+ * Why a value the echo schema admits is one the input schema refuses, each
+ * answer naming where. It compares what decides whether a copied value
+ * parses: the type at every place, the values a place names, the keys an
+ * object requires and the keys it refuses, an array's items, and every
+ * alternative of a union on the echo's side against some alternative on the
+ * input's. Lengths, patterns and formats are not compared.
+ *
+ * `place.mayOmit` is true where the input may leave the place out: a `null` there
+ * is read as the omission, as every tool input reads it.
+ */
+const refusals = (
+  echoSchema: unknown,
+  inputSchema: unknown,
+  place: { at: string; mayOmit: boolean },
+  assignment: Assignment,
+): string[] => {
+  const { at, mayOmit } = place;
+  const echo = followed(echoSchema, assignment.echoDocuments);
+  const input = followed(inputSchema, assignment.inputDocuments);
+  if (input === undefined) {
+    return [`${at} (the input has no schema here)`];
+  }
+  if (echo === undefined) {
+    return [`${at} (the echo has no schema here)`];
+  }
+  const compared = assignment.open.get(echo) ?? new Set<unknown>();
+  if (compared.has(input)) {
+    return [];
+  }
+  assignment.open.set(echo, compared.add(input));
+  if (saysNothing(input)) {
+    return [];
+  }
+
+  // Everything the echo may be has to be taken.
+  const echoAlternatives = alternativesOf(echo);
+  if (echoAlternatives.length > 0) {
+    return echoAlternatives.flatMap((alternative) =>
+      refusals(alternative, input, place, assignment),
+    );
+  }
+  const echoTypes = admittedTypes(echo);
+  if (echoTypes.length > 1) {
+    return echoTypes.flatMap((type) =>
+      refusals({ ...echo, type }, input, place, assignment),
+    );
+  }
+  const [echoType] = echoTypes;
+  if (echoType === "null" && mayOmit) {
+    return [];
+  }
+  // A value that meets every member of an `allOf` is as narrow as each one.
+  const echoMembers = listAt(echo, "allOf");
+  if (echoMembers.length > 0 && echoType === undefined) {
+    const perMember = echoMembers.map((member) =>
+      refusals(member, input, place, assignment),
+    );
+    return perMember.find((found) => found.length === 0) ?? perMember.flat();
+  }
+
+  // One alternative of the input is enough.
+  const inputAlternatives = alternativesOf(input);
+  if (inputAlternatives.length > 0) {
+    const perAlternative = inputAlternatives.map((alternative) =>
+      refusals(echo, alternative, place, {
+        ...assignment,
+        // A pair left open under one alternative is not settled for the next.
+        open: new Map(
+          [...assignment.open].map(([key, seen]) => [key, new Set(seen)]),
+        ),
+      }),
+    );
+    const closest = perAlternative.toSorted(
+      (left, right) => left.length - right.length,
+    )[0];
+    return closest === undefined || closest.length === 0
+      ? []
+      : [
+          `${at} (no alternative of the input takes it; the closest refuses ${closest.join(", ")})`,
+        ];
+  }
+  const inputMembers = listAt(input, "allOf");
+  if (inputMembers.length > 0) {
+    return inputMembers.flatMap((member) =>
+      refusals(echo, member, place, assignment),
+    );
+  }
+
+  const inputTypes = admittedTypes(input);
+  if (echoType === undefined) {
+    return [
+      `${at} (echoed as any value; the input takes ${inputTypes.join(" or ")})`,
+    ];
+  }
+  if (!takesType(inputTypes, echoType)) {
+    return [
+      `${at} (echoed as ${echoType}; the input takes ${inputTypes.join(" or ")})`,
+    ];
+  }
+  const allowed = namedValues(input);
+  if (allowed !== undefined) {
+    const sent = namedValues(echo);
+    if (sent === undefined) {
+      return [`${at} (echoed as any ${echoType}; the input names its values)`];
+    }
+    const known = new Set(allowed.map((value) => JSON.stringify(value)));
+    return sent
+      .filter((value) => !known.has(JSON.stringify(value)))
+      .map(
+        (value) => `${at} (the input does not take ${JSON.stringify(value)})`,
+      );
+  }
+  if (echoType === "array") {
+    if (!isRecord(input["items"])) {
+      return [];
+    }
+    const items = [
+      ...(isRecord(echo["items"]) ? [echo["items"]] : []),
+      ...listAt(echo, "prefixItems"),
+    ];
+    return items.length === 0
+      ? [`${at} (echoed as an array of anything)`]
+      : items.flatMap((item) =>
+          refusals(item, input["items"], { at, mayOmit: false }, assignment),
+        );
+  }
+  if (echoType !== "object") {
+    return [];
+  }
+  return objectRefusals(echo, input, at, assignment);
+};
+
+const objectRefusals = (
+  echo: SchemaNode,
+  input: SchemaNode,
+  at: string,
+  assignment: Assignment,
+): string[] => {
+  const echoed = isRecord(echo["properties"]) ? echo["properties"] : {};
+  const taken = isRecord(input["properties"]) ? input["properties"] : {};
+  const always = new Set(requiredOf(echo));
+  const required = new Set(requiredOf(input));
+  const rest: unknown = input["additionalProperties"];
+  const missing = [...required]
+    .filter((key) => !always.has(key) || !Object.hasOwn(echoed, String(key)))
+    .map(
+      (key) =>
+        `${at}.${String(key)} (the input requires it; the echo may leave it out)`,
+    );
+  const perKey = Object.entries(echoed).flatMap(([key, schema]) => {
+    const inside = `${at}.${key}`;
+    if (Object.hasOwn(taken, key)) {
+      return refusals(
+        schema,
+        taken[key],
+        { at: inside, mayOmit: !required.has(key) },
+        assignment,
+      );
+    }
+    if (isRecord(rest)) {
+      return refusals(schema, rest, { at: inside, mayOmit: true }, assignment);
+    }
+    return rest === false ? [`${inside} (the input takes no ${key})`] : [];
+  });
+  // Keys the echo does not name are keys nothing here can compare.
+  const unnamed: unknown = echo["additionalProperties"];
+  const loose =
+    rest === false &&
+    (unnamed === true ||
+      isRecord(unnamed) ||
+      isRecord(echo["patternProperties"]))
+      ? [`${at} (the echo may hold keys the input refuses)`]
+      : [];
+  const mapped =
+    isRecord(rest) && isRecord(unnamed)
+      ? refusals(unnamed, rest, { at: `${at}[*]`, mayOmit: true }, assignment)
+      : [];
+  return [...missing, ...perKey, ...loose, ...mapped];
+};
+
+/** The schemas a path of property names reaches, through unions and items. */
+const schemasAt = (
+  schema: unknown,
+  path: readonly string[],
+  documents: readonly unknown[],
+): SchemaNode[] => {
+  const node = followed(schema, documents);
+  if (node === undefined) {
+    return [];
+  }
+  const [name, ...rest] = path;
+  if (name === undefined) {
+    return [node];
+  }
+  const properties: unknown = node["properties"];
+  const own =
+    isRecord(properties) && Object.hasOwn(properties, name)
+      ? schemasAt(properties[name], rest, documents)
+      : [];
+  const through = [
+    ...SCHEMA_BRANCH_KEYWORDS.flatMap((keyword) => listAt(node, keyword)),
+    ...(isRecord(node["items"]) ? [node["items"]] : []),
+  ].flatMap((nested) => schemasAt(nested, path, documents));
+  return [...own, ...through];
 };
 
 /**
- * What an echoed subtree declares that the call it is copied into does not
- * take. An echo exists so the caller copies it instead of inferring the
- * names, so a key the receiver would refuse is a call that fails as written.
- * Each answer names the echoed path and what is wrong with it.
+ * Why an echoed subtree would not parse as the input it is copied into. An
+ * echo exists so the caller copies it instead of inferring it, so a value
+ * the receiving input refuses is a call that fails as written. Each echo is
+ * keyed `tool.path` of the output that carries it; `senders` state each
+ * tool's output as exactly as it is known and `receivers` each tool's input.
  */
 export const echoedSubtreeGaps = ({
-  outputs,
-  inputs,
+  senders,
+  receivers,
   echoes,
 }: {
-  outputs: readonly SchemaProperty[];
-  inputs: readonly SchemaProperty[];
+  senders: readonly SurfaceTool[];
+  receivers: readonly SurfaceTool[];
   echoes: Readonly<Record<string, EchoedSubtree>>;
-}): string[] => {
-  const taken = new Set(inputs.map(({ path }) => path));
-  const tools = new Set(
-    inputs.map(({ path }) => path.slice(0, path.indexOf("."))),
-  );
-  return Object.entries(echoes).flatMap(([subtree, echo]) => {
+}): string[] =>
+  Object.entries(echoes).flatMap(([subtree, echo]) => {
+    const [sender = "", ...path] = subtree.split(".");
+    const output: unknown = senders.find(
+      ({ name }) => name === sender,
+    )?.outputSchema;
+    const input: unknown = receivers.find(
+      ({ name }) => name === echo.tool,
+    )?.inputSchema;
     const root = echo.at === undefined ? echo.tool : `${echo.tool}.${echo.at}`;
-    if (!tools.has(echo.tool) || (echo.at !== undefined && !taken.has(root))) {
-      return [`${subtree} (no input ${root} takes it)`];
-    }
-    const readOnly = new Set(echo.readOnly);
-    const echoed = uniqueSorted(
-      outputs
-        .filter(({ path }) => path.startsWith(`${subtree}.`))
-        .map(({ path }) => path.slice(subtree.length + 1)),
+    const taking = schemasAt(
+      input,
+      echo.at === undefined ? [] : echo.at.split("."),
+      [input],
     );
-    const refused = echoed
-      .filter((key) => !readOnly.has(key) && !taken.has(`${root}.${key}`))
-      .map((key) => `${subtree}.${key} (${root} takes no ${key})`);
-    // A key that is taken, or no longer echoed, is not read-only any more.
-    const stale = [...readOnly]
-      .filter((key) => taken.has(`${root}.${key}`) || !echoed.includes(key))
-      .map((key) => `${subtree}.${key} (listed read-only without need)`);
-    return [...refused, ...stale];
+    const [whole] = taking;
+    if (whole === undefined || taking.length > 1) {
+      return [`${subtree} (no one input ${root} takes it)`];
+    }
+    const echoed = schemasAt(output, path, [output]);
+    if (echoed.length === 0) {
+      return [`${subtree} (no output declares it)`];
+    }
+    // Arguments may be put together from several echoes of one result: what
+    // another of them is passed as is not this one's to carry.
+    const suppliedBeside = new Set(
+      Object.entries(echoes)
+        .filter(
+          ([other, { tool, at }]) =>
+            other !== subtree &&
+            other.startsWith(`${sender}.`) &&
+            tool === echo.tool &&
+            at !== undefined,
+        )
+        .map(([, { at }]) => at),
+    );
+    const taker =
+      echo.at === undefined
+        ? {
+            ...whole,
+            required: requiredOf(whole).filter(
+              (key) => typeof key !== "string" || !suppliedBeside.has(key),
+            ),
+          }
+        : whole;
+    const found = uniqueSorted(
+      echoed.flatMap((schema) =>
+        refusals(
+          schema,
+          taker,
+          { at: subtree, mayOmit: false },
+          {
+            echoDocuments: [output],
+            inputDocuments: [input],
+            open: new Map(),
+          },
+        ),
+      ),
+    );
+    const placeOf = (gap: string): string => gap.slice(0, gap.indexOf(" ("));
+    const looser = (echo.looserThanInput ?? []).map(
+      (place) => `${subtree}.${place}`,
+    );
+    const places = new Set(found.map(placeOf));
+    return [
+      ...found.filter((gap) => !looser.includes(placeOf(gap))),
+      // A place the schema now states as the input does is not loose any more.
+      ...looser
+        .filter((place) => !places.has(place))
+        .map(
+          (place) => `${place} (listed as looser than the input without need)`,
+        ),
+    ];
   });
-};

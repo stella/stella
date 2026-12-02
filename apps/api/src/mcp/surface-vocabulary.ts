@@ -49,13 +49,14 @@ const named = v.record(
  * An output subtree that is the next call's input, echoed so the caller
  * copies it rather than infers it. `tool` is the tool that takes the echo and
  * `at` the input it is passed as; without `at` the subtree is that tool's
- * whole arguments. `readOnly` names the keys the echo carries for the reader
- * that the receiving input does not take.
+ * whole arguments. Every value the subtree may hold has to be one that input
+ * takes; `looserThanInput` names the places inside it whose output schema
+ * does not say so yet.
  */
 const echoedSubtree = v.strictObject({
   tool: v.string(),
   at: v.optional(v.string()),
-  readOnly: v.optional(v.array(v.string())),
+  looserThanInput: v.optional(v.array(v.string())),
   reason,
 });
 
@@ -122,6 +123,13 @@ const exceptionsSchema = v.strictObject({
   snakeCaseOutputDebt: reasoned,
   /** Tools whose name is not a listed verb and what it acts on. */
   toolNameExceptions: reasoned,
+  /**
+   * Places a schema does not describe, keyed `path (what is missing)`: a
+   * value of any shape, an object of any keys, a reference to nothing. The
+   * naming rules read declared keys, so whatever travels through one of
+   * these is outside every one of them.
+   */
+  unreadSchemaPlaces: reasoned,
 });
 
 const surfaceVocabularySchema = v.strictObject({
