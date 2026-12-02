@@ -1,5 +1,5 @@
-import { Result } from "better-result";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import {
   SECURITY_EMAIL_LOG_MAX_ITEMS,
@@ -18,7 +18,6 @@ import type { EmailSendOutcome } from "@/api/lib/email/transport";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
-const EXPIRED_SWEEP_BATCH_LIMIT = 500;
 const RETENTION_INTERVAL = `${SECURITY_EMAIL_LOG_RETENTION_DAYS} days`;
 
 const SECURITY_EMAIL_LOG_WRITE_FAILED = failureSink({
@@ -40,6 +39,10 @@ export const securityEmailKindForAlert = (
       return "sign_in_method_unlinked";
     case "organization-role-elevated":
       return "organization_role_elevated";
+    default: {
+      event satisfies never;
+      return panic(`Unhandled security alert event: ${JSON.stringify(event)}`);
+    }
   }
 };
 
@@ -56,6 +59,10 @@ export const securityEmailOutcomeFromSend = (
       return { outcome: "accepted_untracked", providerMessageId: null };
     case "skipped":
       return { outcome: "skipped", providerMessageId: null };
+    default: {
+      outcome satisfies never;
+      return panic(`Unhandled email send outcome: ${JSON.stringify(outcome)}`);
+    }
   }
 };
 
@@ -74,9 +81,9 @@ export const createSecurityEmailLogStore = (
   database: SecurityEmailLogDatabase,
 ) => ({
   /**
-   * Records a metadata-only dispatch entry for the user and sweeps a bounded
-   * batch of expired entries across all users. Logging failures are observed
-   * and never break the auth flow.
+   * Records a metadata-only dispatch entry for the user. Retention expiry runs
+   * on the scheduled `auth.sweepRegistrations` job. Logging failures are
+   * observed and never break the auth flow.
    */
   async record({
     userId,
@@ -95,22 +102,6 @@ export const createSecurityEmailLogStore = (
             outcome,
             providerMessageId,
           });
-          const expired = await tx
-            .select({ id: securityEmailLog.id })
-            .from(securityEmailLog)
-            .where(
-              sql`${securityEmailLog.createdAt} < now() - (${RETENTION_INTERVAL})::interval`,
-            )
-            .limit(EXPIRED_SWEEP_BATCH_LIMIT);
-          if (expired.length > 0) {
-            // audit: skip - Retention expiry of security email bookkeeping; no member action.
-            await tx.delete(securityEmailLog).where(
-              inArray(
-                securityEmailLog.id,
-                expired.map((row) => row.id),
-              ),
-            );
-          }
         });
       },
       catch: (error) => error,

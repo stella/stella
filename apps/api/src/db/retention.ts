@@ -298,7 +298,7 @@ export const TABLE_RETENTION = {
   },
   security_email_log: {
     ttlColumn: "created_at",
-    sweeper: "securityEmailLog.record",
+    sweeper: "auth.sweepRegistrations",
   },
   session_sign_ins: {
     boundedBy:

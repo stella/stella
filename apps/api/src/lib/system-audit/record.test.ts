@@ -42,6 +42,7 @@ test("a run that changed something records one row with its actor, run and count
         registrations: 1,
         clients: 1,
         budgets: 0,
+        securityEmails: 0,
       },
     }),
   ).toBe(true);
@@ -61,6 +62,7 @@ test("a run that changed something records one row with its actor, run and count
           registrations: 1,
           clients: 1,
           budgets: 0,
+          securityEmails: 0,
         },
       },
     },
