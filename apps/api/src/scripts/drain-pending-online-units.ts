@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { printError } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
@@ -12,10 +12,14 @@ import {
 import {
   ONLINE_MIGRATION_REPAIRS,
   runNextPendingOnlineUnit,
+  runSelectedOnlineMaintenance,
 } from "../db/online-migrations";
-import type { PendingOnlineUnitOutcome } from "../db/online-migrations";
+import type {
+  OnlineMaintenanceTerminal,
+  PendingOnlineUnitOutcome,
+} from "../db/online-migrations";
 import { drainPendingOnlineUnits } from "../db/pending-online-drain";
-import { envDbLoadGate } from "../env-db-load-gate";
+import { createRdsFreeStorageReader } from "../lib/db/ebs-balance-reader";
 import {
   requireEbsConfiguration,
   resolveEbsConfiguration,
@@ -25,64 +29,94 @@ import {
 // one unit per session, through the same health gate as the deploy.
 const selector = "--maintenance-unit=corpus-projection-revision-space";
 const argument = process.argv[2];
-if (
-  process.argv.length > 3 ||
-  (argument !== undefined && argument !== selector)
-) {
-  panic(`Usage: db:drain-pending-online [${selector}]`);
-}
-const ebs = requireEbsConfiguration(resolveEbsConfiguration(envDbLoadGate));
-if (ebs.isErr()) {
-  printError("[drain-pending-online] failed:", ebs.error);
-  process.exit(1);
-}
-const url = resolveDatabaseUrl();
-if (!url) {
-  panic("Draining pending online units requires a database connection");
-}
+const readConfiguration = async () => {
+  const { envDbLoadGate } = await import("../env-db-load-gate");
+  const ebs = requireEbsConfiguration(resolveEbsConfiguration(envDbLoadGate));
+  if (ebs.isErr()) {
+    return panic(ebs.error.message);
+  }
+  const url = resolveDatabaseUrl();
+  if (!url) {
+    return panic(
+      "Draining pending online units requires a database connection",
+    );
+  }
+  return {
+    pool: { reserve: async () => await openOnlineRepairConnection(url) },
+    indexGate: { ebs: ebs.value, hold: createOnlineIndexHold() },
+    readFreeStorage:
+      ebs.value.type === "enabled"
+        ? createRdsFreeStorageReader(ebs.value.instanceIdentifier)
+        : async () =>
+            await Promise.resolve({
+              type: "unavailable",
+              reason: "not-configured",
+            } as const),
+    reserveObserver: async () => await openOnlineIndexObserver(url),
+  };
+};
+
+const emitMaintenanceTerminal = (
+  type: OnlineMaintenanceTerminal["type"],
+  step: string,
+  retryAfterMs?: number,
+) => {
+  process.stdout.write(
+    `${JSON.stringify({ event: "online.maintenance_terminal", type, step, retryAfterMs })}\n`,
+  );
+};
+
+const runMaintenance = async () => {
+  const result = await Result.tryPromise({
+    try: async () => {
+      if (process.argv.length !== 3) {
+        return panic(`Usage: db:drain-pending-online ${selector}`);
+      }
+      const { pool, ...options } = await readConfiguration();
+      return await runSelectedOnlineMaintenance(
+        "corpus-projection-revision-space",
+        pool,
+        options,
+      );
+    },
+    catch: (cause: unknown): OnlineMaintenanceTerminal => ({
+      type: "failed-step",
+      step: "configuration",
+      cause,
+    }),
+  });
+  const terminal = result.isOk() ? result.value : result.error;
+  emitMaintenanceTerminal(
+    terminal.type,
+    terminal.step,
+    terminal.type === "deferred-busy" ? terminal.retryAfterMs : undefined,
+  );
+  if (terminal.type === "failed-step") {
+    printError("[online-maintenance] failed:", terminal.cause);
+    process.exitCode = 1;
+  }
+};
 
 await runScriptWithErrorOutput(async () => {
-  const hold = createOnlineIndexHold();
+  if (argument === selector) {
+    await runMaintenance();
+    return;
+  }
+  if (argument !== undefined) {
+    panic(`Usage: db:drain-pending-online [${selector}]`);
+  }
+  const { pool, ...options } = await readConfiguration();
   const emit = (outcome: PendingOnlineUnitOutcome) => {
     process.stdout.write(
       `${JSON.stringify({ event: "online.pending_unit", ...outcome })}\n`,
     );
   };
   const runUnit = async (skip?: ReadonlySet<string>) =>
-    await runNextPendingOnlineUnit(
-      { reserve: async () => await openOnlineRepairConnection(url) },
-      {
-        indexGate: { ebs: ebs.value, hold },
-        reserveObserver: async () => await openOnlineIndexObserver(url),
-        repairs: ONLINE_MIGRATION_REPAIRS,
-        skip,
-        maintenanceUnit:
-          argument === selector
-            ? "corpus-projection-revision-space"
-            : undefined,
-      },
-    );
-  if (argument === selector) {
-    for (const attempt of [1, 2]) {
-      const result = await runUnit();
-      emit(result);
-      if (result.type === "ran" && result.outcome.type === "complete") {
-        return;
-      }
-      if (
-        attempt === 1 &&
-        result.type === "ran" &&
-        result.outcome.type === "deferred" &&
-        result.outcome.step === "corpus-projection-revision-space:vacuum"
-      ) {
-        await Bun.sleep(result.outcome.retryAfterMs);
-        continue;
-      }
-      process.exitCode = 1;
-      return;
-    }
-    return;
-  }
+    await runNextPendingOnlineUnit(pool, {
+      ...options,
+      repairs: ONLINE_MIGRATION_REPAIRS,
+      skip,
+    });
   const units = await drainPendingOnlineUnits({
     runUnit,
     sleep: Bun.sleep,

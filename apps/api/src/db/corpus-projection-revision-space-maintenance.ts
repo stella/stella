@@ -4,8 +4,8 @@ import * as v from "valibot";
 import { initialBatchState } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "../env-online-index";
+import { tryHoldCorpusProjectionWritersForMaintenance } from "../lib/db/aggregate-lock";
 import type { RequiredMigrationIndex } from "../lib/db/migration-history";
-import { vacuumTruncate } from "./online-ddl";
 import type {
   OnlineMaintenanceUnit,
   OnlineMigrationConnection,
@@ -16,6 +16,9 @@ const NAME = "corpus-projection-revision-space";
 const TABLE = "corpus_index_projection_revisions";
 const SWEEP_JOB = "corpusIndex.sweepSupersededRevisions.minutely";
 const RETRY_AFTER_MS = 60_000;
+// A replacement can reach the original size. Leave another 4 GiB for WAL
+// and unrelated storage growth while each replacement is being built.
+const STORAGE_RESERVE_BYTES = 4 * 1024 ** 3;
 
 const index = (suffix: string, lastColumn: string) =>
   ({
@@ -35,7 +38,6 @@ const snapshotSchema = v.object({
   contents: v.string(),
   heapBytes: count,
   totalBytes: count,
-  targetHeapBytes: count,
 });
 const receiptSchema = v.object({
   version: v.literal(1),
@@ -76,11 +78,10 @@ const readSnapshot = async (connection: OnlineMigrationConnection) =>
     (
       await connection.query(
         `WITH revisions AS (
-       SELECT g.family, g.generation, r.rows, r.latest, r.last_block
+       SELECT g.family, g.generation, r.rows, r.latest
        FROM public.corpus_index_generations AS g
        CROSS JOIN LATERAL (
-         SELECT count(*) AS rows, max(revision)::text AS latest,
-                max(split_part(trim(leading '(' FROM ctid::text), ',', 1)::bigint) AS last_block
+         SELECT count(*) AS rows, max(revision)::text AS latest
          FROM public.corpus_index_projection_revisions
          WHERE family = g.family AND generation = g.generation
        ) AS r
@@ -88,8 +89,7 @@ const readSnapshot = async (connection: OnlineMigrationConnection) =>
      SELECT COALESCE(jsonb_agg(jsonb_build_array(family, generation, rows, latest)
                                ORDER BY family, generation), '[]'::jsonb)::text AS contents,
             pg_relation_size('public.corpus_index_projection_revisions')::float8 AS "heapBytes",
-            pg_total_relation_size('public.corpus_index_projection_revisions')::float8 AS "totalBytes",
-            ((COALESCE(max(last_block), -1) + 1) * current_setting('block_size')::bigint)::float8 AS "targetHeapBytes"
+            pg_total_relation_size('public.corpus_index_projection_revisions')::float8 AS "totalBytes"
      FROM revisions`,
       )
     ).at(0),
@@ -129,23 +129,19 @@ const saveReceipt = async (
   );
 };
 
-const requireSweepPaused = async (connection: OnlineMigrationConnection) => {
-  const rows = await connection.query(
-    `SELECT 1 FROM public.scheduler_jobs
-     WHERE id = $1 AND paused_until >= now() + interval '5 minutes'
+const isSweepPaused = async (connection: OnlineMigrationConnection) =>
+  (
+    await connection.query(
+      `SELECT 1 FROM public.scheduler_jobs
+     WHERE id = $1 AND paused_until >= now() + interval '50 minutes'
        AND (locked_by IS NULL OR locked_until <= now())`,
-    [SWEEP_JOB],
-  );
-  if (rows.length !== 1) {
-    panic(
-      "Pause the revision sweep and let its lease clear before maintenance",
-    );
-  }
-};
+      [SWEEP_JOB],
+    )
+  ).length === 1;
 
-const deferVacuum = (): OnlineMigrationOutcome => ({
+const deferWriterWindow = (): OnlineMigrationOutcome => ({
   type: "deferred",
-  step: `${NAME}:vacuum`,
+  step: "writer-window",
   retryAfterMs: RETRY_AFTER_MS,
 });
 
@@ -166,8 +162,18 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
       (await readReceipt(connection))?.completed
         ? { type: "complete" }
         : { type: "incomplete", reason: "Storage maintenance is unfinished" },
-    repair: async (connection, { reindex, hasIndexArtifacts, tables }) => {
-      await requireSweepPaused(connection);
+    repair: async (
+      connection,
+      { reindex, hasIndexArtifacts, markStep, readFreeStorage },
+    ) => {
+      markStep("writer-window");
+      if (
+        !(await isSweepPaused(connection)) ||
+        !(await tryHoldCorpusProjectionWritersForMaintenance(connection))
+      ) {
+        return deferWriterWindow();
+      }
+      markStep("baseline");
       const before = await readSnapshot(connection);
       let receipt = await readReceipt(connection);
       if (receipt === undefined) {
@@ -182,14 +188,47 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
         await saveReceipt(connection, receipt);
       }
       for (const [position, target] of INDEXES.entries()) {
-        await requireSweepPaused(connection);
+        markStep("writer-window");
+        if (!(await isSweepPaused(connection))) {
+          return deferWriterWindow();
+        }
+        markStep(target.name);
         const original =
           receipt.originalIndexes.at(position) ??
           panic("Missing original index receipt");
         const current = await readIndex(connection, target);
         const rebuild = current.oid === original.oid;
-        if (rebuild || (await hasIndexArtifacts(target))) {
-          const outcome = await reindex(target, rebuild);
+        // A failed copy can consume the very space needed for a retry.
+        // Remove a verified invalid artifact before checking room for a new copy.
+        if (await hasIndexArtifacts(target)) {
+          const cleaned = await reindex(target, false);
+          if (cleaned.type === "deferred") {
+            return cleaned;
+          }
+        }
+        if (rebuild) {
+          markStep("free-storage");
+          const requiredBytes =
+            Math.max(
+              current.bytes,
+              ...receipt.originalIndexes.map(({ bytes }) => bytes),
+            ) + STORAGE_RESERVE_BYTES;
+          const storage = await readFreeStorage();
+          if (
+            storage.type === "unavailable" ||
+            storage.freeBytes < requiredBytes
+          ) {
+            process.stdout.write(
+              `${JSON.stringify({ event: "online.maintenance_storage_deferred", index: target.name, storage, requiredBytes })}\n`,
+            );
+            return {
+              type: "deferred",
+              step: "free-storage",
+              retryAfterMs: RETRY_AFTER_MS,
+            };
+          }
+          markStep(target.name);
+          const outcome = await reindex(target, true);
           if (outcome.type === "deferred") {
             return outcome;
           }
@@ -206,29 +245,12 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
           `${JSON.stringify({ event: "online.maintenance_index", name: target.name, beforeBytes: original.bytes, afterBytes: finished.bytes })}\n`,
         );
       }
-      await requireSweepPaused(connection);
-      const beforeVacuum = await readSnapshot(connection);
-      verifyContents(before.contents, beforeVacuum.contents);
-      if (beforeVacuum.heapBytes > beforeVacuum.targetHeapBytes) {
-        const outcome = await tables.run({
-          target: { tableName: TABLE, name: `${NAME}:vacuum` },
-          kind: "index_repair",
-          maintenance: "heap_truncate",
-          work: async (session) => await session.run(vacuumTruncate(TABLE)),
-        });
-        if (outcome.type === "deferred") {
-          return deferVacuum();
-        }
-      }
+      markStep("verify");
       const after = await readSnapshot(connection);
       verifyContents(before.contents, after.contents);
-      const complete = after.heapBytes <= beforeVacuum.targetHeapBytes;
       process.stdout.write(
-        `${JSON.stringify({ event: "online.maintenance_heap", name: NAME, beforeBytes: before.heapBytes, afterBytes: after.heapBytes, targetBytes: beforeVacuum.targetHeapBytes, beforeTotalBytes: before.totalBytes, afterTotalBytes: after.totalBytes, complete })}\n`,
+        `${JSON.stringify({ event: "online.maintenance_storage", name: NAME, beforeHeapBytes: before.heapBytes, afterHeapBytes: after.heapBytes, beforeTotalBytes: before.totalBytes, afterTotalBytes: after.totalBytes })}\n`,
       );
-      if (!complete) {
-        return deferVacuum();
-      }
       for (const target of INDEXES) {
         await readIndex(connection, target);
         if (await hasIndexArtifacts(target)) {

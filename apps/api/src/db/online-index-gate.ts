@@ -53,7 +53,12 @@ export const createOnlineIndexHold = (): OnlineIndexHoldRef => ({
 export type OnlineIndexEbsSource =
   ConfiguredEbsConfiguration | { type: "reader"; read: () => Promise<Signal> };
 
+// Two passes over a 2.24 GiB heap plus two 2.60 GiB index equivalents
+// take about 33 minutes at 5 MiB/s. Allow 45 minutes for each rebuild.
+const PROJECTION_MAINTENANCE_BUDGET_MS = 45 * 60_000;
+
 export type OnlineIndexGateOptions = {
+  projectionMaintenanceBudgetMs?: number | undefined;
   lockTelemetry?: MigrationLockTelemetry;
   ebs: OnlineIndexEbsSource;
   config?: OnlineIndexConfig;
@@ -121,27 +126,25 @@ const cancelIndexBackend = async (
   return response["cancelled"];
 };
 
-const vacuumBlockingReader = async (
+const projectionWriterWaiting = async (
   observer: OnlineMigrationConnection,
   pid: number,
-  tableName: string,
 ): Promise<boolean> => {
   const row = (
     await observer.query(
       `SELECT EXISTS (
-       SELECT 1 FROM pg_stat_progress_vacuum AS v
-       JOIN pg_locks AS reader ON reader.relation = v.relid AND reader.database = v.datid
-       WHERE v.pid = $1 AND v.relid = to_regclass('public.' || $2)
-         AND v.phase = 'truncating heap' AND reader.locktype = 'relation'
-         AND reader.mode = 'AccessShareLock' AND NOT reader.granted
-         AND reader.waitstart <= clock_timestamp() - interval '100 milliseconds'
-         AND v.pid = ANY(pg_blocking_pids(reader.pid))
-     ) AS blocked`,
-      [pid, tableName],
+        SELECT 1 FROM pg_catalog.pg_locks AS waiter
+        WHERE waiter.locktype = 'advisory'
+          AND waiter.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+          AND waiter.classid = 1937007986::oid AND waiter.objid = 1::oid
+          AND waiter.objsubid = 2 AND NOT waiter.granted
+          AND $1 = ANY(pg_blocking_pids(waiter.pid))
+      ) AS blocked`,
+      [pid],
     )
   ).at(0);
   if (!isRecord(row) || typeof row["blocked"] !== "boolean") {
-    return panic("Invalid vacuum reader-wait observation");
+    return panic("Invalid projection writer-wait observation");
   }
   return row["blocked"];
 };
@@ -160,7 +163,7 @@ type ObservedIndexWorkOptions = {
   wait: NonNullable<OnlineIndexGateOptions["wait"]>;
   emit: (record: unknown) => void;
   cancelBackend: (pid: number) => Promise<boolean>;
-  protectedVacuumTable?: string | undefined;
+  projectionMaintenanceBudgetMs?: number | undefined;
 };
 
 const runObservedIndexWork = async ({
@@ -176,8 +179,12 @@ const runObservedIndexWork = async ({
   wait,
   emit,
   cancelBackend,
-  protectedVacuumTable,
+  projectionMaintenanceBudgetMs,
 }: ObservedIndexWorkOptions) => {
+  const deadline =
+    projectionMaintenanceBudgetMs === undefined
+      ? undefined
+      : performance.now() + projectionMaintenanceBudgetMs;
   const completed = new AbortController();
   const cancellation = new AbortController();
   const assertActive = () => {
@@ -220,33 +227,32 @@ const runObservedIndexWork = async ({
   });
   const history: Signal[] = [];
   let waiting: { phase: string; since: number } | undefined;
-  let healthPollAt =
-    protectedVacuumTable === undefined ? 0 : clock() + config.pollMs;
+  let healthPollAt = deadline === undefined ? 0 : clock() + config.pollMs;
   const hasCompleted = () => completed.signal.aborted;
   const monitoring = await Result.tryPromise({
     try: async () => {
       while (!hasCompleted()) {
         await wait(
-          protectedVacuumTable === undefined ? config.pollMs : 25,
+          deadline === undefined ? config.pollMs : 25,
           completed.signal,
         );
         if (hasCompleted()) {
           break;
         }
-        if (protectedVacuumTable !== undefined) {
-          const blocked = await vacuumBlockingReader(
-            observer,
-            pid,
-            protectedVacuumTable,
-          );
+        if (deadline !== undefined) {
+          const expired = performance.now() >= deadline;
+          const writerWaiting =
+            !expired && (await projectionWriterWaiting(observer, pid));
           if (hasCompleted()) {
             break;
           }
-          if (blocked) {
+          if (expired || writerWaiting) {
             cancellation.abort();
             emit({
               decision: "cancel",
-              reason: "Vacuum truncation reader wait",
+              reason: expired
+                ? "Projection maintenance wall-clock budget exhausted"
+                : "Projection writer waiting for maintenance fence",
             });
             await cancelIndexBackend(observer, pid);
             break;
@@ -343,7 +349,11 @@ const runObservedIndexWork = async ({
   if (outcome.isErr()) {
     if (
       (cancellation.signal.aborted &&
-        getPgErrorCode(outcome.error) === PG_ERROR.QUERY_CANCELED) ||
+        getPgErrorCode(outcome.error) === PG_ERROR.QUERY_CANCELED &&
+        (deadline === undefined ||
+          (outcome.error instanceof Error &&
+            outcome.error.message ===
+              "canceling statement due to user request"))) ||
       outcome.error instanceof OnlineIndexCancelledError
     ) {
       return { type: "retry" as const, history };
@@ -532,7 +542,7 @@ type CreateOnlineIndexGateOptions = OnlineIndexGateOptions & {
   tableName: string;
   name: string;
   kind: "index_build" | "index_repair";
-  protectVacuumReaders?: boolean | undefined;
+  protectProjectionWriters?: boolean | undefined;
 };
 
 /** The observer must be a different physical session: CIC monopolizes its session. */
@@ -542,7 +552,8 @@ export const createOnlineIndexGate = ({
   tableName,
   name,
   kind,
-  protectVacuumReaders,
+  protectProjectionWriters,
+  projectionMaintenanceBudgetMs = PROJECTION_MAINTENANCE_BUDGET_MS,
   config = readOnlineIndexConfig(),
   hold = createOnlineIndexHold(),
   clock = () => Temporal.Now.instant().epochMilliseconds,
@@ -695,7 +706,9 @@ export const createOnlineIndexGate = ({
         wait,
         emit,
         cancelBackend,
-        protectedVacuumTable: protectVacuumReaders ? tableName : undefined,
+        projectionMaintenanceBudgetMs: protectProjectionWriters
+          ? projectionMaintenanceBudgetMs
+          : undefined,
       });
       if (outcome.type === "retry") {
         return "retry";

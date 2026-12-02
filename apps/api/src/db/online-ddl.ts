@@ -62,7 +62,7 @@ export type LockTakingStatement = {
    * session hold a table it starts on (`longHolderMs`).
    * Keep this discriminator stable: execution budgets depend on this class.
    */
-  readonly lockQueue: "beside_writers" | "blocks_writers" | "vacuum_truncate";
+  readonly lockQueue: "beside_writers" | "blocks_writers";
 };
 
 const POSTGRES_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/u;
@@ -173,13 +173,6 @@ export const reindexIndexConcurrently = ({
     tableName,
     text: `REINDEX INDEX CONCURRENTLY public.${quoteIdentifier(name)}`,
     lockQueue: "beside_writers",
-  });
-
-export const vacuumTruncate = (tableName: string): LockTakingStatement =>
-  lockTaking({
-    tableName,
-    text: `VACUUM (VERBOSE, TRUNCATE TRUE, SKIP_LOCKED, INDEX_CLEANUP ON, PARALLEL 0, SKIP_DATABASE_STATS) ONLY public.${quoteIdentifier(tableName)}`,
-    lockQueue: "vacuum_truncate",
   });
 
 /**
@@ -550,7 +543,7 @@ type GatedTableTarget = {
 type GatedTableWorkRequest = {
   target: GatedTableTarget;
   kind: "index_build" | "index_repair";
-  maintenance?: "index" | "heap_truncate" | undefined;
+  protectProjectionWriters?: boolean | undefined;
   work: (session: GatedTableSession) => Promise<void>;
 };
 
@@ -580,7 +573,6 @@ type GatedTableSessionOptions = {
   /** How long one writer-blocking attempt may run, its lock wait included. */
   holdBudgetMs: number;
   onRetry: () => void;
-  maintenance?: GatedTableWorkRequest["maintenance"];
 };
 
 const sessionOn = ({
@@ -589,7 +581,6 @@ const sessionOn = ({
   lockRetry,
   holdBudgetMs,
   onRetry,
-  maintenance,
 }: GatedTableSessionOptions): GatedTableSession => ({
   query: async (query, params) => await connection.query(query, params),
   run: async (statement) => {
@@ -600,12 +591,6 @@ const sessionOn = ({
       );
     }
     switch (statement.lockQueue) {
-      case "vacuum_truncate":
-        if (maintenance !== "heap_truncate") {
-          return panic("Truncating vacuum requires reader protection");
-        }
-        await connection.execute(statement[LOCK_TAKING]);
-        return undefined;
       case "beside_writers":
         await connection.execute(statement[LOCK_TAKING]);
         return undefined;
@@ -705,7 +690,7 @@ export const runGatedTableWork = async ({
   kind,
   work,
   lockRetry,
-  maintenance,
+  protectProjectionWriters,
 }: GatedTableWorkOptions): Promise<OnlineMigrationOutcome> => {
   const observer = await reserveObserver();
   let statementRetries = 0;
@@ -720,7 +705,7 @@ export const runGatedTableWork = async ({
       tableName: target.tableName,
       name: target.name,
       kind,
-      protectVacuumReaders: maintenance === "heap_truncate",
+      protectProjectionWriters,
     });
     try {
       const backend = (
@@ -743,16 +728,11 @@ export const runGatedTableWork = async ({
           const attempt = await Result.tryPromise({
             try: async () =>
               await runtime.attempt(async (guardedConnection) => {
-                if (maintenance !== undefined) {
+                if (protectProjectionWriters) {
                   await setDedicatedTimeout(
                     guardedConnection,
                     "lock_timeout",
                     250,
-                  );
-                  await setDedicatedTimeout(
-                    guardedConnection,
-                    "statement_timeout",
-                    60_000,
                   );
                 }
                 await work(
@@ -762,7 +742,6 @@ export const runGatedTableWork = async ({
                     lockRetry,
                     holdBudgetMs: runtime.writerHoldBudgetMs,
                     onRetry,
-                    maintenance,
                   }),
                 );
               }),
@@ -829,7 +808,7 @@ export const createUngatedTableGateForTests = (
   connection: Pick<OnlineMigrationConnection, "execute" | "query">,
   lockRetry?: GatedTableWorkOptions["lockRetry"],
 ): OnlineTableGate => ({
-  run: async ({ target, work, maintenance }) => {
+  run: async ({ target, work }) => {
     await work(
       sessionOn({
         connection,
@@ -837,7 +816,6 @@ export const createUngatedTableGateForTests = (
         lockRetry,
         holdBudgetMs: readOnlineIndexConfig().longHolderMs,
         onRetry: () => undefined,
-        maintenance,
       }),
     );
     return { type: "complete" };

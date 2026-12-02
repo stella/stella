@@ -32,6 +32,7 @@ import { declareFingerprintFields } from "@stll/errors";
 import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
 
 import { member, organization } from "@/api/db/auth-schema";
+import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
 import type {
   OnlineMigrationConnection,
   OnlineMigrationParam,
@@ -115,6 +116,37 @@ import aggregateLocks from "./aggregate-lock-entries/registry.gen";
 export const AGGREGATE_LOCKS = { ...aggregateLocks } as const;
 
 export type AggregateName = keyof typeof AGGREGATE_LOCKS;
+
+const grantedLock = v.object({ granted: v.boolean() });
+
+/** Nontransactional corpus index maintenance shares the schema migration lane.
+ * The caller owns the physical connection and closes it to release the lane. */
+export const tryShareCorpusSchemaLaneForMaintenance = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+) =>
+  v.parse(
+    grantedLock,
+    (
+      await connection.query(
+        "SELECT pg_try_advisory_lock_shared(hashtext($1), hashtext($2)) AS granted",
+        [CORPUS_SCHEMA_LANE.domain, CORPUS_SCHEMA_LANE.lane],
+      )
+    ).at(0),
+  ).granted;
+
+/** Projection append, generation changes and fenced pruning use this key.
+ * The caller owns the physical connection and closes it to release the fence. */
+export const tryHoldCorpusProjectionWritersForMaintenance = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+) =>
+  v.parse(
+    grantedLock,
+    (
+      await connection.query(
+        "SELECT pg_try_advisory_lock(1937007986, 1) AS granted",
+      )
+    ).at(0),
+  ).granted;
 
 type OrganizationFencedRepairBatchOptions = {
   connection: Pick<OnlineMigrationConnection, "query">;

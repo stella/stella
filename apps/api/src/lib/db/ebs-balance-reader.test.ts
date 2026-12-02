@@ -9,6 +9,7 @@ import { ebsBalance } from "@stll/db-load-gate/indicators";
 
 import {
   createEbsBalanceReader,
+  createRdsFreeStorageReader,
   EbsBalanceReadError,
 } from "./ebs-balance-reader";
 
@@ -321,4 +322,78 @@ test("a missing instance returns Err before contacting the provider", async () =
     expect(outcome.error.message).toContain("instance identifier");
   }
   expect(calls).toBe(0);
+});
+
+describe("the RDS free storage reader", () => {
+  test("reads the newest one-minute minimum for the configured instance", async () => {
+    const commands: GetMetricDataCommand[] = [];
+    const read = createRdsFreeStorageReader(
+      "fixture-rds",
+      {
+        send: async (command) => {
+          commands.push(command);
+          return {
+            $metadata: {},
+            MetricDataResults: [
+              {
+                Id: "free_storage",
+                StatusCode: "Complete",
+                Values: [11_000_000_000, 9_000_000_000],
+                Timestamps: [new Date(NOW - 120_000), new Date(NOW - 60_000)],
+              },
+            ],
+          };
+        },
+      },
+      () => NOW,
+    );
+    expect(await read()).toEqual({
+      type: "available",
+      freeBytes: 9_000_000_000,
+    });
+    expect(commands.at(0)?.input.MetricDataQueries?.at(0)?.MetricStat).toEqual({
+      Metric: {
+        Namespace: "AWS/RDS",
+        MetricName: "FreeStorageSpace",
+        Dimensions: [{ Name: "DBInstanceIdentifier", Value: "fixture-rds" }],
+      },
+      Period: 60,
+      Stat: "Minimum",
+    });
+  });
+
+  test("withholds storage admission for stale or missing data", async () => {
+    const readStale = createRdsFreeStorageReader(
+      "fixture-rds",
+      {
+        send: async () => ({
+          $metadata: {},
+          MetricDataResults: [
+            {
+              Id: "free_storage",
+              StatusCode: "Complete",
+              Values: [11_000_000_000],
+              Timestamps: [new Date(NOW - 360_000)],
+            },
+          ],
+        }),
+      },
+      () => NOW,
+    );
+    const readMissing = createRdsFreeStorageReader(
+      "fixture-rds",
+      {
+        send: async () => ({ $metadata: {} }),
+      },
+      () => NOW,
+    );
+    expect(await readStale()).toEqual({
+      type: "unavailable",
+      reason: "stale-sample",
+    });
+    expect(await readMissing()).toEqual({
+      type: "unavailable",
+      reason: "invalid-sample",
+    });
+  });
 });

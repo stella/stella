@@ -7,13 +7,16 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 import { readOnlineIndexConfig } from "../env-online-index";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { withGatedTestClients } from "../tests/gated-test-database";
+import { HAPPY_PATH_TIMEOUT_MS } from "../tests/test-timeouts";
+import { CORPUS_SCHEMA_LANE_LOCK_SQL } from "./corpus-schema-lane";
 import {
   openOnlineIndexObserver,
   openOnlineRepairConnection,
 } from "./online-index-observer";
+import type { OnlineMigrationConnection } from "./online-migration-connection";
 import {
   ONLINE_MIGRATION_REPAIRS,
-  runNextPendingOnlineUnit,
+  runSelectedOnlineMaintenance,
 } from "./online-migrations";
 
 const runPostgresMaintenanceTests =
@@ -29,7 +32,7 @@ const prepare = async (client: SQL) => {
     (id, task, schedule, next_run_at, paused_until, paused_by, pause_reason)
     VALUES (${JOB}, 'corpusIndex.sweepSupersededRevisions',
       ${JSON.stringify({ type: "interval", everyMs: 60_000 })}::text::jsonb,
-      now(), now() + interval '30 minutes', 'fixture-operator', 'Space maintenance rehearsal')
+      now(), now() + interval '2 hours', 'fixture-operator', 'Space maintenance rehearsal')
     ON CONFLICT (id) DO UPDATE SET paused_until = excluded.paused_until,
       paused_by = excluded.paused_by, pause_reason = excluded.pause_reason`;
   await client`INSERT INTO public.corpus_index_generations (family, generation, cluster, manifest_digest, status)
@@ -67,8 +70,9 @@ const withFixture = async (
     owner: SQL;
     openClient: () => SQL;
     run: (
-      beforeVacuum?: () => Promise<void>,
-    ) => ReturnType<typeof runNextPendingOnlineUnit>;
+      beforeReindex?: (connection: OnlineMigrationConnection) => Promise<void>,
+      checks?: { budgetMs?: number; freeBytes?: number },
+    ) => ReturnType<typeof runSelectedOnlineMaintenance>;
   }) => Promise<void>,
 ) => {
   const url = process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
@@ -86,16 +90,17 @@ const withFixture = async (
     await work({
       owner,
       openClient: () => openClient().sql,
-      run: async (beforeVacuum) =>
-        await runNextPendingOnlineUnit(
+      run: async (beforeReindex, checks) =>
+        await runSelectedOnlineMaintenance(
+          UNIT,
           {
             reserve: async () => {
               const connection = await openOnlineRepairConnection(url);
               return {
                 ...connection,
                 execute: async (statement, params) => {
-                  if (statement.startsWith("VACUUM ")) {
-                    await beforeVacuum?.();
+                  if (statement.startsWith("REINDEX INDEX CONCURRENTLY ")) {
+                    await beforeReindex?.(connection);
                   }
                   await connection.execute(statement, params);
                 },
@@ -103,10 +108,16 @@ const withFixture = async (
             },
           },
           {
-            indexGate: { ebs: { type: "disabled" }, config },
+            indexGate: {
+              ebs: { type: "disabled" },
+              config,
+              projectionMaintenanceBudgetMs: checks?.budgetMs,
+            },
+            readFreeStorage: async () => ({
+              type: "available",
+              freeBytes: checks?.freeBytes ?? Number.MAX_SAFE_INTEGER,
+            }),
             reserveObserver: async () => await openOnlineIndexObserver(url),
-            repairs: [],
-            maintenanceUnit: UNIT,
           },
         ),
     });
@@ -116,7 +127,7 @@ const withFixture = async (
 describe.skipIf(!runPostgresMaintenanceTests)(
   "revision space maintenance (PostgreSQL)",
   () => {
-    test("compacts both constraint indexes and the heap once through explicit selection", async () => {
+    test("compacts both constraint indexes once through explicit selection", async () => {
       await withFixture(async ({ owner, run }) => {
         expect(ONLINE_MIGRATION_REPAIRS.some(({ name }) => name === UNIT)).toBe(
           false,
@@ -126,12 +137,11 @@ describe.skipIf(!runPostgresMaintenanceTests)(
         expect(before.indexes).toHaveLength(2);
         expect(before.heap).toBeGreaterThan(100_000);
         expect(await run()).toMatchObject({
-          type: "ran",
-          outcome: { type: "complete" },
+          type: "done",
         });
         const after = await sizes(owner);
         expect(after.rows).toEqual(before.rows);
-        expect(after.heap).toBeLessThan(before.heap / 10);
+        expect(after.heap).toBe(before.heap);
         expect(after.indexes).toHaveLength(2);
         for (const [position, rebuilt] of after.indexes.entries()) {
           const original =
@@ -141,8 +151,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
           expect(rebuilt.oid).not.toBe(original.oid);
         }
         expect(await run()).toMatchObject({
-          type: "ran",
-          outcome: { type: "complete" },
+          type: "done",
         });
         expect(await sizes(owner)).toEqual(after);
       });
@@ -198,8 +207,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
             (await sizes(owner)).indexes.map(({ valid }) => valid),
           ).toContain(false);
           expect(await run()).toMatchObject({
-            type: "ran",
-            outcome: { type: "complete" },
+            type: "done",
           });
           expect(
             (await sizes(owner)).indexes.map(({ valid }) => valid),
@@ -211,39 +219,170 @@ describe.skipIf(!runPostgresMaintenanceTests)(
       });
     });
 
-    test("a reader prevents truncation while completed index phases survive retry", async () => {
+    test("an active schema migration or projection writer makes maintenance defer before reindex", async () => {
       await withFixture(async ({ owner, openClient, run }) => {
         const before = await sizes(owner);
-        const reader = await openClient().reserve();
+        const blocker = openClient();
+        await blocker.begin(async (tx) => {
+          await tx.unsafe(
+            CORPUS_SCHEMA_LANE_LOCK_SQL.replace(
+              "pg_advisory_lock(",
+              "pg_advisory_xact_lock(",
+            ),
+          );
+          expect(await run()).toMatchObject({
+            type: "deferred-busy",
+            step: "schema-lane",
+          });
+        });
+        await blocker.begin(async (tx) => {
+          await tx`SELECT public.lock_corpus_projection_mutations_shared()`;
+          expect(await run()).toMatchObject({
+            type: "deferred-busy",
+            step: "writer-window",
+          });
+        });
+        expect(await sizes(owner)).toEqual(before);
+      });
+    });
+
+    test("a writer arriving after the reindex table lock makes maintenance defer and can append", async () => {
+      await withFixture(async ({ owner, openClient, run }) => {
+        const blocker = await openClient().reserve();
+        const writer = await openClient().reserve();
+        let writerResult: Promise<Result<void, unknown>> | undefined;
         try {
-          const deferred = await run(async () => {
-            await reader`BEGIN`;
-            await reader`LOCK TABLE public.corpus_index_projection_revisions IN ACCESS SHARE MODE`;
+          await blocker`BEGIN`;
+          await blocker`LOCK TABLE public.corpus_index_projection_revisions IN ROW EXCLUSIVE MODE`;
+          const deferred = await run(async (connection) => {
+            // Let the test wait on the concurrent reindex phase barrier.
+            await connection.execute("SET lock_timeout = '5s'");
+            writerResult = Result.tryPromise({
+              try: async () => {
+                await waitForExternalState({
+                  timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+                  description:
+                    "reindex has granted its table lock and is waiting for the old writer",
+                  read: async () =>
+                    (
+                      await owner<{ present: boolean }[]>`
+                    SELECT EXISTS (
+                      SELECT 1 FROM pg_stat_progress_create_index AS p
+                      JOIN pg_locks AS l ON l.pid = p.pid AND l.relation = p.relid
+                      WHERE p.relid = 'public.corpus_index_projection_revisions'::regclass
+                        AND p.phase = 'waiting for writers before build'
+                        AND l.mode = 'ShareUpdateExclusiveLock' AND l.granted
+                      ) AS present
+                  `
+                    ).at(0)?.present,
+                });
+                await writer`BEGIN`;
+                await writer`SET LOCAL lock_timeout = '2s'`;
+                await writer`LOCK TABLE public.corpus_index_projection_revisions IN ROW EXCLUSIVE MODE NOWAIT`;
+                await writer`SELECT public.lock_corpus_projection_mutations_shared()`;
+                await writer`INSERT INTO public.corpus_index_projection_revisions (family, generation, transaction_id)
+                  VALUES ('case_law', ${GENERATION}, 60001)`;
+                await writer`COMMIT`;
+              },
+              catch: (cause: unknown) => cause,
+            });
           });
           expect(deferred).toMatchObject({
-            type: "ran",
-            outcome: { type: "deferred", step: `${UNIT}:vacuum` },
+            type: "deferred-busy",
+            step: "corpus_index_projection_revisions_pkey",
           });
-          const held = await sizes(owner);
-          expect(held.heap).toBe(before.heap);
-          expect(held.indexes.map(({ oid }) => oid)).not.toEqual(
-            before.indexes.map(({ oid }) => oid),
-          );
-          await reader`ROLLBACK`;
-          expect(await run()).toMatchObject({
-            type: "ran",
-            outcome: { type: "complete" },
-          });
-          const after = await sizes(owner);
-          expect(after.heap).toBeLessThan(held.heap);
-          expect(after.indexes.map(({ oid }) => oid)).toEqual(
-            held.indexes.map(({ oid }) => oid),
-          );
-          expect(after.rows).toEqual(before.rows);
+          expect((await writerResult)?.isOk()).toBe(true);
+          expect((await sizes(owner)).rows).toHaveLength(3);
+          await blocker`ROLLBACK`;
+          expect(await run()).toMatchObject({ type: "done" });
         } finally {
-          await reader`ROLLBACK`;
-          await reader.release();
+          await blocker`ROLLBACK`;
+          await Result.tryPromise(async () => await writerResult);
+          await writer`ROLLBACK`;
+          await blocker.release();
+          await writer.release();
         }
+      });
+    });
+
+    test("insufficient free storage defers without changing either index", async () => {
+      await withFixture(async ({ owner, run }) => {
+        const before = await sizes(owner);
+        expect(
+          await run(undefined, { freeBytes: 4 * 1024 ** 3 }),
+        ).toMatchObject({
+          type: "deferred-busy",
+          step: "free-storage",
+        });
+        expect(await sizes(owner)).toEqual(before);
+      });
+    });
+
+    test("the observer budget cancels a rebuild, keeping its original usable until retry", async () => {
+      await withFixture(async ({ owner, openClient, run }) => {
+        const blocker = openClient();
+        const original =
+          (await sizes(owner)).indexes.at(0) ?? panic("Missing original index");
+        await blocker.begin(async (tx) => {
+          await tx`LOCK TABLE public.corpus_index_projection_revisions IN ROW EXCLUSIVE MODE`;
+          expect(
+            await run(
+              async (connection) => {
+                await connection.execute("SET lock_timeout = '5s'");
+              },
+              { budgetMs: 200 },
+            ),
+          ).toMatchObject({
+            type: "deferred-busy",
+            step: "corpus_index_projection_revisions_pkey",
+          });
+          const interrupted = await sizes(owner);
+          expect(interrupted.indexes.at(0)).toEqual(original);
+          expect(interrupted.indexes.map(({ valid }) => valid)).toContain(
+            false,
+          );
+          await tx`SET LOCAL enable_seqscan = off`;
+          const plan = await tx`EXPLAIN (FORMAT JSON) SELECT revision
+            FROM public.corpus_index_projection_revisions
+            WHERE family = 'case_law' AND generation = ${GENERATION}
+            ORDER BY revision DESC LIMIT 1`;
+          expect(JSON.stringify(plan)).toContain(
+            "corpus_index_projection_revisions_pkey",
+          );
+        });
+        expect(
+          await run(undefined, { freeBytes: 4 * 1024 ** 3 }),
+        ).toMatchObject({
+          type: "deferred-busy",
+          step: "free-storage",
+        });
+        expect((await sizes(owner)).indexes.at(0)).toEqual(original);
+        expect((await sizes(owner)).indexes).toHaveLength(2);
+        expect(await run()).toMatchObject({ type: "done" });
+        const after = await sizes(owner);
+        expect(after.indexes).toHaveLength(2);
+        expect(after.indexes.every(({ valid }) => valid)).toBe(true);
+        expect(after.indexes.at(0)?.oid).not.toBe(original.oid);
+      });
+    });
+
+    test("a real statement timeout reports the failed index step", async () => {
+      await withFixture(async ({ openClient, run }) => {
+        const blocker = openClient();
+        await blocker.begin(async (tx) => {
+          await tx`LOCK TABLE public.corpus_index_projection_revisions IN ROW EXCLUSIVE MODE`;
+          const outcome = await run(async (connection) => {
+            await connection.execute("SET statement_timeout = '25ms'");
+          });
+          expect(outcome).toMatchObject({
+            type: "failed-step",
+            step: "corpus_index_projection_revisions_pkey",
+          });
+          expect(
+            outcome.type === "failed-step" &&
+              isPgError(outcome.cause, PG_ERROR.QUERY_CANCELED),
+          ).toBe(true);
+        });
       });
     });
   },

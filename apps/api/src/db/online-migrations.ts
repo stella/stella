@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 
 import { sleep } from "@stll/concurrency/sleep";
 
+import { tryShareCorpusSchemaLaneForMaintenance } from "../lib/db/aggregate-lock";
+import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import type { RequiredMigrationIndex } from "../lib/db/migration-history";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
@@ -408,42 +410,94 @@ const readLockTimeout = async (
 type PendingOnlineUnitOptions = Omit<OnlineRepairOptions, "scope"> & {
   /** Units to pass over this call, such as repairs the drain set aside. */
   skip?: ReadonlySet<string> | undefined;
-  maintenanceUnit?: string | undefined;
 };
 
-const runSelectedOnlineMaintenance = async (
+export type OnlineMaintenanceTerminal =
+  | { type: "done"; step: string }
+  | { type: "deferred-busy"; step: string; retryAfterMs?: number }
+  | { type: "failed-step"; step: string; cause: unknown };
+
+const deferredBusy = (step: string): OnlineMaintenanceTerminal => ({
+  type: "deferred-busy",
+  step,
+});
+
+/** A selected unit owns a physical session. Closing it releases both lane
+ * locks and the projection fence, including after server cancellation. */
+export const runSelectedOnlineMaintenance = async (
   name: string,
-  connection: OnlineMigrationConnection,
-  tables: OnlineTableGate,
-): Promise<PendingOnlineUnitOutcome> => {
-  const unit = ONLINE_MAINTENANCE_UNITS.find((entry) => entry.name === name);
-  if (!unit) {
-    return panic(`Unknown online maintenance unit: ${name}`);
-  }
-  const step = {
-    kind: "repair",
-    name,
-    introducedBy: unit.introducedBy,
-  } as const;
-  if ((await unit.readCompletion(connection)).type === "complete") {
-    return { type: "ran", step, outcome: COMPLETE };
-  }
-  const outcome = await unit.repair(connection, {
-    tables,
-    reindex: async (index, rebuild) =>
-      await runOnlineMaintenanceReindex({ connection, tables, index, rebuild }),
-    hasIndexArtifacts: async (index) =>
-      (await readReindexArtifacts(connection, index)).length > 0,
+  pool: OnlineMigrationPool,
+  {
+    indexGate,
+    reserveObserver,
+    readFreeStorage,
+  }: Pick<PendingOnlineUnitOptions, "indexGate" | "reserveObserver"> & {
+    readFreeStorage: () => Promise<RdsFreeStorageReading>;
+  },
+): Promise<OnlineMaintenanceTerminal> => {
+  let step = "connect";
+  const markStep = (next: string) => {
+    step = next;
+  };
+  const result = await Result.tryPromise({
+    try: async (): Promise<OnlineMaintenanceTerminal> => {
+      const connection = await pool.reserve();
+      try {
+        markStep("schema-lane");
+        if (!(await tryShareCorpusSchemaLaneForMaintenance(connection))) {
+          return deferredBusy(step);
+        }
+        markStep("online-lane");
+        if (!(await tryAcquireOnlineMigrationLock(connection))) {
+          return deferredBusy(step);
+        }
+        markStep("receipt");
+        await connection.execute(STARTUP_VALIDATION_TIMEOUT_SQL);
+        const unit =
+          ONLINE_MAINTENANCE_UNITS.find((entry) => entry.name === name) ??
+          panic(`Unknown online maintenance unit: ${name}`);
+        if ((await unit.readCompletion(connection)).type === "complete") {
+          return { type: "done", step };
+        }
+        const tables = createOnlineTableGate({
+          connection,
+          gate: indexGate,
+          reserveObserver,
+        });
+        const outcome = await unit.repair(connection, {
+          markStep,
+          readFreeStorage,
+          reindex: async (index, rebuild) =>
+            await runOnlineMaintenanceReindex({
+              connection,
+              tables,
+              index,
+              rebuild,
+            }),
+          hasIndexArtifacts: async (index) =>
+            (await readReindexArtifacts(connection, index)).length > 0,
+        });
+        if (outcome.type === "deferred") {
+          return {
+            type: "deferred-busy",
+            step: outcome.step,
+            retryAfterMs: outcome.retryAfterMs,
+          };
+        }
+        markStep("receipt");
+        if ((await unit.readCompletion(connection)).type !== "complete") {
+          return panic(
+            `Online maintenance ${name} returned without a completion receipt`,
+          );
+        }
+        return { type: "done", step };
+      } finally {
+        await connection.release();
+      }
+    },
+    catch: (cause: unknown) => ({ type: "failed-step", step, cause }) as const,
   });
-  if (
-    outcome.type === "complete" &&
-    (await unit.readCompletion(connection)).type !== "complete"
-  ) {
-    return panic(
-      `Online maintenance ${name} returned without a completion receipt`,
-    );
-  }
-  return { type: "ran", step, outcome };
+  return result.isOk() ? result.value : result.error;
 };
 
 /**
@@ -467,7 +521,6 @@ export const runNextPendingOnlineUnit = async (
     reserveObserver,
     timing = DEFAULT_MIGRATION_TIMING,
     skip = new Set<string>(),
-    maintenanceUnit,
     ...options
   }: PendingOnlineUnitOptions,
 ): Promise<PendingOnlineUnitOutcome> => {
@@ -492,17 +545,6 @@ export const runNextPendingOnlineUnit = async (
         lock: await readLockTimeout(connection),
       };
       await connection.execute(STARTUP_VALIDATION_TIMEOUT_SQL);
-      if (maintenanceUnit !== undefined) {
-        return await runSelectedOnlineMaintenance(
-          maintenanceUnit,
-          connection,
-          createOnlineTableGate({
-            connection,
-            gate: indexGate,
-            reserveObserver,
-          }),
-        );
-      }
       const report: OnlineMigrationStartupReport = {
         newestAppliedMigration: await readNewestAppliedMigration(connection),
         pending: [],
@@ -1412,7 +1454,7 @@ const runOnlineMaintenanceReindex = async ({
     await tables.run({
       target: index,
       kind: "index_repair",
-      maintenance: "index",
+      protectProjectionWriters: true,
       work: async (session) => {
         const state = await readIndexState(session, index);
         if (state.type !== "present" || !state.isValid || !state.isReady) {

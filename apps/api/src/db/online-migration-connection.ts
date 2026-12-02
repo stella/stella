@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import type { RequiredMigrationIndex } from "../lib/db/migration-history";
 import type { OnlineTableGate } from "./online-ddl";
 
@@ -133,7 +134,8 @@ export type OnlineMaintenanceUnit = Omit<OnlineRepair, "repair"> & {
   repair: (
     connection: OnlineMigrationConnection,
     operations: {
-      tables: OnlineTableGate;
+      markStep: (step: string) => void;
+      readFreeStorage: () => Promise<RdsFreeStorageReading>;
       reindex: (
         index: RequiredMigrationIndex,
         rebuild: boolean,
