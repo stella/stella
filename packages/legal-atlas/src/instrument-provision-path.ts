@@ -576,7 +576,7 @@ const prefixRange =
 // but are never converted to a designator or a binding. Unknown prose after a
 // completed term ends the previous reference (for example a national title).
 const unreadPathPrefixAt = (raw: string): boolean => {
-  let rest = raw.trim();
+  let rest = raw.trimStart();
   let sawUnit = false;
   let bareValue = false;
   for (let steps = 0; rest !== "" && steps < 64; steps++) {
