@@ -11,6 +11,7 @@ import {
   setPresentationPrefs,
 } from "../helpers/presentation-prefs";
 import { createProfileTestSession } from "../helpers/profile-session";
+import { seedSidebarState } from "../helpers/sidebar-state";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
@@ -121,7 +122,8 @@ test("an existing sidebar cookie keeps its first-paint state until a unified pre
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
 });
 
-test("authenticated law pages retain the user's recent matters", async ({
+test("authenticated law pages retain and center recent matters in the rail", async ({
+  baseURL,
   page,
   request,
 }) => {
@@ -130,15 +132,45 @@ test("authenticated law pages retain the user's recent matters", async ({
   const workspaceName = `${label}-${workspace.id.slice(0, 8)}`;
 
   try {
+    await seedSidebarState({
+      baseURL,
+      context: page.context(),
+      state: "expanded",
+    });
     // /law is the law entry; it scopes itself to a jurisdiction on arrival.
     await page.goto("/law", { waitUntil: "domcontentloaded" });
 
     await expect(page).toHaveURL(/\/law(?:[/?#]|$)/u);
-    await expect(
-      page
-        .locator('[data-slot="sidebar"]')
-        .getByText(workspaceName, { exact: true }),
-    ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+    const sidebar = page.locator('[data-slot="sidebar"]');
+    const matterName = page.getByText(workspaceName, { exact: true });
+    await expect(sidebar.getByText(workspaceName, { exact: true })).toBeVisible(
+      {
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      },
+    );
+    const toggle = sidebar
+      .locator('[data-slot="sidebar-header"]')
+      .getByRole("button");
+    await toggle.click();
+    await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+
+    const tile = sidebar
+      .locator('[data-sidebar="menu-button"]')
+      .filter({ has: matterName })
+      .locator('[data-slot="matter-tile"]');
+    const navIcon = sidebar
+      .getByRole("button", { name: "Search", exact: true })
+      .locator("svg");
+    await expect(tile).toBeVisible();
+    await expect(navIcon).toBeVisible();
+    const centerX = (icon: Element) => {
+      const { x, width } = icon.getBoundingClientRect();
+      return x + width / 2;
+    };
+    const navCenterX = await navIcon.evaluate(centerX);
+    await expect.poll(() => tile.evaluate(centerX)).toBeCloseTo(navCenterX, 0);
+    await toggle.click();
+    await expect(sidebar).toHaveAttribute("data-state", "expanded");
   } finally {
     await deleteTestWorkspace(request, workspace.id);
   }
