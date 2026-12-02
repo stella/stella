@@ -40,34 +40,30 @@ import type { Normalized } from "./normalized";
 import { askForFix, readValueAs } from "./normalized";
 
 /**
- * Jurisdictions that publish law without being ISO 3166-1 countries.
- *
- * The EU is the one this corpus holds: the Court of Justice and the Official
- * Journal are supranational, and legal corpora and ELI identifiers spell that
- * jurisdiction `EU`. CLDR carries `EU` as a region, so its names arrive from
- * the same place as a country's, and ISO assigns it neither alpha-2 nor
- * alpha-3, so `EU` is both.
+ * The EU is a supranational jurisdiction with a CLDR region. Its names
+ * come from CLDR, and the same code serves both corpus and region readers.
  */
-const SUPRANATIONAL_CODES = ["EU"] as const;
+const SUPRANATIONAL_REGION = "EU";
+const COUNCIL_OF_EUROPE_CODE = "COE";
 
-type SupranationalCode = (typeof SUPRANATIONAL_CODES)[number];
+/** A canonical ISO alpha-3 or supranational corpus code. */
+export type CountryAlpha3 =
+  | CountryAlpha3Code
+  | typeof SUPRANATIONAL_REGION
+  | typeof COUNCIL_OF_EUROPE_CODE;
 
-/** A canonical alpha-3 code, or the supranational code ISO leaves unassigned. */
-export type CountryAlpha3 = CountryAlpha3Code | SupranationalCode;
-
-/** A canonical alpha-2 (CLDR region) code, or the supranational code. */
-export type CountryAlpha2 = CountryCode | SupranationalCode;
+/** A canonical ISO alpha-2 or supranational CLDR region code. */
+export type CountryAlpha2 = CountryCode | typeof SUPRANATIONAL_REGION;
 
 /**
  * One country, in both spellings a consumer might store.
  *
- * Both are returned because both are canonical somewhere: the corpus keys on
- * alpha-3, and a practice-jurisdiction row and every CLDR lookup key on
- * alpha-2. A caller picks the one its column holds instead of converting.
+ * A corpus jurisdiction may have no region code. An alpha-2 read asks for a
+ * region when given such a jurisdiction.
  */
 export type CountryValue = {
   readonly alpha3: CountryAlpha3;
-  readonly alpha2: CountryAlpha2;
+  readonly alpha2: CountryAlpha2 | null;
 };
 
 /**
@@ -148,7 +144,7 @@ type CountryIndex = {
 let cachedIndex: CountryIndex | null = null;
 
 const buildIndex = (): CountryIndex => {
-  const regions: readonly string[] = [...COUNTRY_CODES, ...SUPRANATIONAL_CODES];
+  const regions: readonly string[] = [...COUNTRY_CODES, SUPRANATIONAL_REGION];
   const collected = new Map<string, string[]>();
 
   const add = (name: string, region: string): void => {
@@ -199,12 +195,9 @@ const index = (): CountryIndex => {
   return cachedIndex;
 };
 
-const isSupranational = (value: string): value is SupranationalCode =>
-  SUPRANATIONAL_CODES.some((code) => code === value);
-
 /** The canonical pair a CLDR region names. */
 const valueOfRegion = (region: string): CountryValue | null => {
-  if (isSupranational(region)) {
+  if (region === SUPRANATIONAL_REGION) {
     return { alpha3: region, alpha2: region };
   }
   return isCountryCode(region)
@@ -213,17 +206,18 @@ const valueOfRegion = (region: string): CountryValue | null => {
 };
 
 /** The canonical pair a code names, in either ISO length. */
-const valueOfCode = (upper: string): CountryValue | null => {
-  if (isSupranational(upper)) {
-    return { alpha3: upper, alpha2: upper };
+const valueOfCode = (
+  upper: string,
+  spelling: CountrySpelling | undefined,
+): CountryValue | null => {
+  if (upper === COUNCIL_OF_EUROPE_CODE && spelling !== "alpha-2") {
+    return { alpha3: upper, alpha2: null };
   }
   const fromAlpha3 = countryCodeFromAlpha3(upper);
   if (fromAlpha3 !== null) {
     return { alpha3: COUNTRY_ALPHA3_BY_CODE[fromAlpha3], alpha2: fromAlpha3 };
   }
-  return isCountryCode(upper)
-    ? { alpha3: COUNTRY_ALPHA3_BY_CODE[upper], alpha2: upper }
-    : null;
+  return valueOfRegion(upper);
 };
 
 /**
@@ -260,7 +254,7 @@ const COUNTRY_EXPECTED = "a country";
 export const countryCodeIn = (
   value: CountryValue,
   spelling: CountrySpelling = "alpha-3",
-): string => (spelling === "alpha-2" ? value.alpha2 : value.alpha3);
+): string | null => (spelling === "alpha-2" ? value.alpha2 : value.alpha3);
 
 /**
  * How the canonical value is quoted in a coercion note.
@@ -331,7 +325,7 @@ export const normalizeCountry = (
   }
 
   const collapsed = input.trim().replaceAll(/\s+/gu, " ");
-  const byCode = valueOfCode(collapsed.toUpperCase());
+  const byCode = valueOfCode(collapsed.toUpperCase(), options.spelling);
   if (byCode !== null) {
     return readValueAs(input, byCode, canonicalSpelling(byCode, options));
   }

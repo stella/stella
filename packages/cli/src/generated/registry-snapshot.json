@@ -672,6 +672,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "COE",
             "CZE",
             "EU",
             "GBR",
@@ -1057,6 +1058,7 @@
               "admitted": [
                 "AUT",
                 "BRA",
+                "COE",
                 "CZE",
                 "EU",
                 "GBR",
@@ -1090,6 +1092,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "COE",
             "CZE",
             "EU",
             "GBR",
@@ -3166,6 +3169,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "COE",
             "CZE",
             "EU",
             "GBR",

@@ -239,6 +239,9 @@ export const EU_ECLI_COURT_REGISTRY = {
 } as const satisfies Readonly<Record<string, RegisteredCourt>>;
 
 export const ECLI_COURT_REGISTRY = {
+  CE: {
+    ECHR: { name: "European Court of Human Rights", shortCode: "ECHR" },
+  },
   CZ: CZ_ECLI_COURT_REGISTRY,
   SK: SK_ECLI_COURT_REGISTRY,
   EU: EU_ECLI_COURT_REGISTRY,

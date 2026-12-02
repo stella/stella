@@ -1,5 +1,7 @@
-import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
-import { PUBLIC_COUNTRIES } from "@stll/api-contract/public-country-capability";
+import {
+  SEARCH_HISTORY_COUNTRIES,
+  type SearchHistoryCountry,
+} from "@stll/api-contract/search-history-identity";
 
 import {
   bytea,
@@ -47,7 +49,7 @@ export const searchHistoryEntries = p.pgTable(
      * or the one an opened page's path names. Null on queries a browser kept
      * from before entries named one; no country-scoped list shows those.
      */
-    country: p.text("country").$type<CaseLawJurisdiction>(),
+    country: p.text("country").$type<SearchHistoryCountry>(),
     /** When the latest use naming `country` happened; it decides refiling. */
     countryUsedAt: timestamptz("country_used_at"),
     courtId: p.varchar("court_id", { length: 128 }),
@@ -122,7 +124,7 @@ export const searchHistoryEntries = p.pgTable(
     p.check(
       "search_history_entries_country_check",
       sql`${table.country} IS NULL OR ${table.country} IN (${sql.join(
-        PUBLIC_COUNTRIES.map((country) => sql`${country}`),
+        SEARCH_HISTORY_COUNTRIES.map((country) => sql`${country}`),
         sql`, `,
       )})`,
     ),
@@ -208,7 +210,7 @@ export const searchHistoryCountryClears = p.pgTable(
     p.check(
       "search_history_country_clears_country_check",
       sql`${table.country} IN (${sql.join(
-        PUBLIC_COUNTRIES.map((country) => sql`${country}`),
+        SEARCH_HISTORY_COUNTRIES.map((country) => sql`${country}`),
         sql`, `,
       )})`,
     ),

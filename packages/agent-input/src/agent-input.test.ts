@@ -378,6 +378,17 @@ describe("countries", () => {
     expect(read.ok && read.note).toBe('Read "Czechia" as "CZ".');
   });
 
+  test.each(["COE", " coe "])(
+    "reads %j as the Council of Europe corpus code without a region",
+    (input) => {
+      expect(normalizeCountry(input)).toMatchObject({
+        ok: true,
+        value: { alpha3: "COE", alpha2: null },
+      });
+      expect(normalizeCountry(input, { spelling: "alpha-2" }).ok).toBe(false);
+    },
+  );
+
   // A spelling carrying two country readings is never guessed: `cs` is the
   // Czech language tag and was Czechoslovakia's code, and the two successor
   // states are different bodies of law.

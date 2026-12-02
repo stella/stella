@@ -13,6 +13,7 @@ import {
   isCaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
 import {
+  DECISION_DOCKET_GRAMMAR_UNAVAILABLE,
   DECISION_DOCKET_GRAMMARS,
   type DecisionDocketGrammar,
 } from "@stll/api-contract/decision-docket-grammar";
@@ -68,10 +69,12 @@ const LIVE_EDITION = { type: "live" } as const satisfies AdapterEdition;
 type AdapterJurisdictionDeclaration = {
   readonly [TJurisdiction in CaseLawJurisdiction]: {
     readonly country: TJurisdiction;
-    readonly identifierGrammar: Extract<
-      DecisionDocketGrammar,
-      { readonly jurisdiction: TJurisdiction }
-    >;
+    readonly identifierGrammar: TJurisdiction extends keyof typeof DECISION_DOCKET_GRAMMAR_UNAVAILABLE
+      ? null
+      : Extract<
+          DecisionDocketGrammar,
+          { readonly jurisdiction: TJurisdiction }
+        >;
   };
 }[CaseLawJurisdiction];
 
@@ -159,6 +162,10 @@ const ADAPTER_JURISDICTIONS = {
   BRA: {
     country: "BRA",
     identifierGrammar: DECISION_DOCKET_GRAMMARS.BRA,
+  },
+  COE: {
+    country: "COE",
+    identifierGrammar: DECISION_DOCKET_GRAMMAR_UNAVAILABLE.COE,
   },
   CZE: {
     country: "CZE",

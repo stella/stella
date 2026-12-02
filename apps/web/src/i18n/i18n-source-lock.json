@@ -1194,6 +1194,7 @@
   "caseLaw.coverage.censusSliceMemberships": "Counts across slices; a decision may appear more than once.",
   "caseLaw.coverage.completeness": "Completeness",
   "caseLaw.coverage.completenessHelp": "Stored decisions compared with the publisher’s own count, its listing or a recorded total. Decisions the publisher lists that reconciliation found missing are not counted.",
+  "caseLaw.coverage.councilOfEurope": "Council of Europe",
   "caseLaw.coverage.countryNavigation": "Browse countries",
   "caseLaw.coverage.courtsHeading": "By court",
   "caseLaw.coverage.decisionYears": "Decision years",

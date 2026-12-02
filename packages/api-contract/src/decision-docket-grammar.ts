@@ -1299,6 +1299,8 @@ const BRA_DOCKET_PATTERNS = [
   BR_CLASS_NUMBER_RE,
 ] as const;
 
+export const DECISION_DOCKET_GRAMMAR_UNAVAILABLE = { COE: null } as const;
+
 export const DECISION_DOCKET_GRAMMARS = {
   AUT: createDecisionDocketGrammar({
     filingYearRule: { type: "none-in-format" },
@@ -1379,7 +1381,10 @@ export const DECISION_DOCKET_GRAMMARS = {
   }),
 } as const satisfies {
   readonly [
-    TJurisdiction in CaseLawJurisdiction
+    TJurisdiction in Exclude<
+      CaseLawJurisdiction,
+      keyof typeof DECISION_DOCKET_GRAMMAR_UNAVAILABLE
+    >
   ]: DecisionDocketGrammarFor<TJurisdiction>;
 };
 

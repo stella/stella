@@ -44,7 +44,10 @@ test("every registered source publishes for a declared jurisdiction", () => {
  * the change that registers that adapter. An entry is a named, reviewable
  * exception; its absence is what keeps the assertion below a drift guard.
  */
-const DECLARED_AHEAD_OF_A_SOURCE: readonly CaseLawJurisdiction[] = ["USA"];
+const DECLARED_AHEAD_OF_A_SOURCE: readonly CaseLawJurisdiction[] = [
+  "COE",
+  "USA",
+];
 
 test("a jurisdiction is only excused a source while it is named here", () => {
   // A stale exception would silently excuse a jurisdiction whose source has
@@ -94,6 +97,7 @@ test("the declared cross-jurisdiction reach is exact", () => {
   expect(CITATION_RESOLUTION_JURISDICTION_POLICY).toEqual({
     AUT: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
     BRA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+    COE: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
     CZE: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["SVK"] },
     EU: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
     GBR: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
