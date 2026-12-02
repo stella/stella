@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.102.0
+
+### Minor Changes
+
+- [#10028](https://github.com/stella/stella/pull/10028) [`4c073a3`](https://github.com/stella/stella/commit/4c073a38c885544d116c3cfa1ed8d048117001db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A toast's action now runs once and closes its toast, with focus moving on as it does when the toast is dismissed. A toast that reports a running job can keep itself open with `action.resultReportedInToast`, and the caller writes the action's result into the same toast. Toast options no longer take `actionProps`: pass `action: { label, onClick }`, or `action: undefined` to clear one.
+
 ## 0.101.0
 
 ### Minor Changes
