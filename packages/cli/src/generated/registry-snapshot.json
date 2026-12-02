@@ -9786,7 +9786,7 @@
         "detail": {
           "enum": ["standard", "full"],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Default: standard."
+          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Full RPO IČO lookups also include the Slovak financial licence snapshot from Národná banka Slovenska. Default: standard."
         }
       }
     },
