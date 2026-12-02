@@ -938,7 +938,7 @@
     },
     "packages/business-registries": {
       "name": "@stll/business-registries",
-      "version": "0.13.11",
+      "version": "0.14.0",
       "dependencies": {
         "@stll/agent-input": "workspace:*",
         "@stll/country-codes": "workspace:*",
@@ -1121,7 +1121,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "8.10.0",
+      "version": "8.11.0",
       "bin": {
         "stella": "./dist/cli.js",
       },
