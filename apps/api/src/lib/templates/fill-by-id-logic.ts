@@ -14,6 +14,10 @@ import type { ClauseBody } from "@/api/lib/clauses/types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
+import {
+  freshLibraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/library-usage/record";
 import { DOCX_EXT_RE, sanitizeFilename } from "@/api/lib/sanitize-filename";
 import type { SecureDocumentResponseOptions } from "@/api/lib/secure-document-response";
 import { fillDiagnosticHeaders } from "@/api/lib/templates/fill-diagnostic-headers";
@@ -126,31 +130,51 @@ export const fillByIdLogic = async function* ({
   // against the fill the same way an unmatched placeholder does.
   const diagnostics = fillDiagnosticsOf(result);
 
-  yield* Result.await(
-    Result.tryPromise({
-      try: async () =>
-        await scopedDb(async (tx) => {
-          await recordTemplateUse({ tx, templateId });
-          // A download from the template library: no workspace.
-          await recordTemplateFill({
-            tx,
-            templateId,
-            organizationId,
-            userId,
-            format,
-            diagnostics,
-            recordAuditEvent,
-            auditAction: AUDIT_ACTION.DOWNLOAD,
-          });
-        }),
-      catch: (cause) =>
-        new HandlerError({
-          status: 500,
-          message: "Template fill audit failed",
-          cause,
-        }),
-    }),
-  );
+  // The use, the fill row and the download audit are written once the file
+  // is ready to send: a PDF conversion that fails delivered nothing.
+  const recordDelivery = async function* <
+    Response extends SecureDocumentResponseOptions,
+  >(response: Response) {
+    yield* Result.await(
+      Result.tryPromise({
+        try: async () =>
+          await scopedDb(async (tx) => {
+            await recordTemplateUse({ tx, templateId });
+            // A download from the template library: no workspace.
+            await recordTemplateFill({
+              tx,
+              templateId,
+              organizationId,
+              userId,
+              format,
+              diagnostics,
+              recordAuditEvent,
+              auditAction: AUDIT_ACTION.DOWNLOAD,
+            });
+            // A download leaves nothing durable to name it by: each one that
+            // reaches this point is its own use.
+            await recordLibraryUses({
+              tx,
+              organizationId,
+              userId,
+              uses: [
+                {
+                  item: { kind: "template", id: templateId },
+                  operationKey: freshLibraryUseOperationKey("download"),
+                },
+              ],
+            });
+          }),
+        catch: (cause) =>
+          new HandlerError({
+            status: 500,
+            message: "Template fill audit failed",
+            cause,
+          }),
+      }),
+    );
+    return Result.ok(response);
+  };
 
   const baseName = result.fileName;
 
@@ -194,17 +218,17 @@ export const fillByIdLogic = async function* ({
     // capability-catalog exporter statically scans each handler module's own
     // source for that call, so returning the ready-made Response from here
     // instead would make its declared file-response transport look stale.
-    return Result.ok({
+    return yield* recordDelivery({
       additionalHeaders,
       body: new Uint8Array(pdfResult.value.buffer),
       // Octet-stream, not application/pdf: see OCTET_STREAM_MIME_TYPE.
       contentType: OCTET_STREAM_MIME_TYPE,
       disposition: "attachment",
       fileName: sanitizeFilename(pdfName),
-    } satisfies SecureDocumentResponseOptions);
+    });
   }
 
-  return Result.ok({
+  return yield* recordDelivery({
     additionalHeaders,
     body: new Uint8Array(result.file.bytes),
     // Octet-stream, not the DOCX mime type: the API client decodes
@@ -212,5 +236,5 @@ export const fillByIdLogic = async function* ({
     contentType: OCTET_STREAM_MIME_TYPE,
     disposition: "attachment",
     fileName: sanitizeFilename(baseName),
-  } satisfies SecureDocumentResponseOptions);
+  });
 };

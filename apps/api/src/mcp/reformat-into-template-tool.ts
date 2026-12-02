@@ -29,6 +29,10 @@ import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buff
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/library-usage/record";
 import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import {
@@ -539,6 +543,20 @@ const saveReformattedDocument = async ({
           entityId: persisted.entityId,
           entityVersionId: persisted.entityVersionId,
         },
+      });
+      await recordLibraryUses({
+        tx,
+        organizationId: context.organizationId,
+        userId: context.userId,
+        uses: [
+          {
+            item: { kind: "template", id: templateId },
+            operationKey: libraryUseOperationKey(
+              "entity-version",
+              persisted.entityVersionId,
+            ),
+          },
+        ],
       });
     },
   });

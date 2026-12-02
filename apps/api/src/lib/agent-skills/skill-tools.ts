@@ -36,6 +36,7 @@ import type { ChatToolSetPurpose } from "@/api/lib/chat/chat-tool-types";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import type { LibraryUseOperationKey } from "@/api/lib/library-usage/record";
 import { LIMITS } from "@/api/lib/limits";
 import { toTanStackValibotSchema as toTanStackToolSchema } from "@/api/lib/tanstack-ai-schema";
 import { BOUND_TEXT_CURSOR_MAX_CHARS } from "@/api/mcp/bound-text-window";
@@ -74,6 +75,12 @@ type CreateSkillToolsProps = {
    * reach even when the model guesses its slug.
    */
   skills?: ModelOfferedSkills<SkillMetadata> | undefined;
+  /**
+   * The operation a successful `load-skill` counts as a use of the skill
+   * for, recorded with its read audit. Absent where loads are not uses of
+   * the library item: validation sets and one-shot field generators.
+   */
+  skillUseOperationKey?: LibraryUseOperationKey | undefined;
   userId: SafeId<"user">;
 };
 
@@ -86,6 +93,7 @@ export const createSkillTools = ({
   recordReadAuditEvent,
   safeDb,
   skills,
+  skillUseOperationKey,
   userId,
 }: CreateSkillToolsProps) => {
   const auditRead = async (read: {
@@ -101,6 +109,15 @@ export const createSkillTools = ({
       reads: [{ ...read, surface: SKILL_READ_SURFACE.chat }],
       recordAuditEvent: recordReadAuditEvent,
       safeDb,
+      use:
+        skillUseOperationKey === undefined
+          ? { type: "not-counted" }
+          : {
+              type: "counted",
+              organizationId,
+              userId,
+              operationKey: skillUseOperationKey,
+            },
     });
   };
   const availableSkillIds = new Set(

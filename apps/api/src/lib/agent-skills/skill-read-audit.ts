@@ -6,6 +6,11 @@ import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { recordLibraryUses } from "@/api/lib/library-usage/record";
+import type {
+  LibraryUse,
+  LibraryUseOperationKey,
+} from "@/api/lib/library-usage/record";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -100,10 +105,47 @@ const skillReadResourceId = ({
   }
 };
 
+/**
+ * Whether the reads count as uses of the skills read. A use is a successful
+ * read of an installed skill's instructions; built-in skills have no row
+ * and resource reads follow an instruction read. `operationKey` names what
+ * the skill was handed to (one chat message, one MCP call), so repeated reads
+ * for the same operation count once.
+ */
+export type SkillReadUse =
+  | {
+      type: "counted";
+      organizationId: SafeId<"organization">;
+      userId: SafeId<"user">;
+      operationKey: LibraryUseOperationKey;
+    }
+  | { type: "not-counted" };
+
 type RecordSkillReadAuditOptions = {
   reads: readonly SkillReadAuditEventOptions[];
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
+  use: SkillReadUse;
+};
+
+const skillUsesOf = (
+  reads: readonly SkillReadAuditEventOptions[],
+  operationKey: LibraryUseOperationKey,
+): LibraryUse[] => {
+  const ids = new Set<SafeId<"agentSkill">>();
+  for (const { outcome, path, skill } of reads) {
+    if (
+      outcome === SKILL_READ_OUTCOME.success &&
+      path === null &&
+      skill.source === CHAT_SKILL_SOURCE.installed
+    ) {
+      ids.add(skill.id);
+    }
+  }
+  return [...ids].map((id) => ({
+    item: { kind: "skill", id },
+    operationKey,
+  }));
 };
 
 const SKILL_READ_AUDIT_SINK = failureSink({
@@ -112,7 +154,8 @@ const SKILL_READ_AUDIT_SINK = failureSink({
 });
 
 /**
- * Writes one skill-read audit event per read, in one statement. The reads
+ * Writes one skill-read audit event per read, in one statement, and the
+ * skill uses the reads amount to when they count. The reads
  * have already been served when this runs, so a failed write is captured
  * rather than turned into a failed read.
  */
@@ -120,14 +163,22 @@ export const recordSkillReadAudit = async ({
   reads,
   recordAuditEvent,
   safeDb,
+  use,
 }: RecordSkillReadAuditOptions): Promise<void> => {
-  const result = await safeDb(
-    async (tx) =>
-      await recordAuditEvent(
+  const result = await safeDb(async (tx) => {
+    await recordAuditEvent(
+      tx,
+      reads.map((read) => skillReadAuditEvent(read)),
+    );
+    if (use.type === "counted") {
+      await recordLibraryUses({
         tx,
-        reads.map((read) => skillReadAuditEvent(read)),
-      ),
-  );
+        organizationId: use.organizationId,
+        userId: use.userId,
+        uses: skillUsesOf(reads, use.operationKey),
+      });
+    }
+  });
   if (Result.isError(result)) {
     observeFailure(result.error, { sink: SKILL_READ_AUDIT_SINK });
   }

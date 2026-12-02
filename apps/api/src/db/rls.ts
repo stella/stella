@@ -1044,6 +1044,50 @@ export const userOrganizationPolicies = () => [
   }),
 ];
 
+/**
+ * A library item's usage counts. The request role reads the organization's
+ * counts and marks an item for recounting when it records a use; only the
+ * owning role (the scheduled recount, account and item deletion) writes the
+ * counts or deletes a row, which the column grants in the migration enforce.
+ */
+export const libraryUsageItemPolicies = () => [
+  p.pgPolicy("library_usage_items_organization_select", {
+    for: "select",
+    to: stella,
+    using: organizationCheck,
+  }),
+  p.pgPolicy("library_usage_items_organization_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: organizationCheck,
+  }),
+  p.pgPolicy("library_usage_items_organization_update", {
+    for: "update",
+    to: stella,
+    using: organizationCheck,
+    withCheck: organizationCheck,
+  }),
+  p.pgPolicy("library_usage_items_no_stella_delete", {
+    as: "restrictive",
+    for: "delete",
+    to: stella,
+    using: sql`false`,
+  }),
+];
+
+/**
+ * One person's use of a library item. The request role only appends a use of
+ * its own, in its own organization; nothing it runs can read who used what.
+ * The owning role counts, expires and erases them.
+ */
+export const libraryUsageEventPolicies = () => [
+  p.pgPolicy("library_usage_events_user_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: userOrganizationCheck,
+  }),
+];
+
 // A notification that points into a matter is visible, and can be marked
 // read, only while the recipient can still access that matter. Rows with no
 // matter pointer keep the plain recipient and organization pins.

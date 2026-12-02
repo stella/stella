@@ -16,6 +16,11 @@ import {
   OrganizationFileUsageError,
   organizationFileUsageHandlerError,
 } from "@/api/lib/files/organization-file-usage";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/library-usage/record";
+import type { LibraryStyleItem } from "@/api/lib/library-usage/record";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 type CreateBlankDocumentOptions = {
@@ -27,6 +32,8 @@ type CreateBlankDocumentOptions = {
   buffer: Uint8Array | ArrayBuffer;
   name: string;
   parentId: SafeId<"entity"> | null;
+  /** The style the document starts from, counted as used with it. */
+  style: LibraryStyleItem;
 };
 
 export const createBlankDocument = async ({
@@ -38,6 +45,7 @@ export const createBlankDocument = async ({
   buffer,
   name,
   parentId,
+  style,
 }: CreateBlankDocumentOptions) => {
   if (parentId) {
     const parentError = await scopedDb(
@@ -62,6 +70,19 @@ export const createBlankDocument = async ({
     mimeType: DOCX_MIME_TYPE,
     encryption: serverBuiltFileEncryption(),
     parentId,
+    afterCreate: async (tx, persisted) => {
+      await recordLibraryUses({
+        tx,
+        organizationId,
+        userId,
+        uses: [
+          {
+            item: style,
+            operationKey: libraryUseOperationKey("entity", persisted.entityId),
+          },
+        ],
+      });
+    },
   }).then((result) => Result.mapError(result, toHandlerError));
 };
 

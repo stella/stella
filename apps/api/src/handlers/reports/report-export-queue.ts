@@ -64,6 +64,10 @@ import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/library-usage/record";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { startNonOverlappingInterval } from "@/api/lib/non-overlapping-interval";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -1101,6 +1105,19 @@ const recordCompletedExport = async (
   // transaction, so a failed or rejected export never counts as a use.
   if (usedTemplateId !== undefined) {
     await recordTemplateUse({ tx, templateId: usedTemplateId });
+    // Only the run that completes the export gets here, so the export names
+    // the use once however often its job is delivered.
+    await recordLibraryUses({
+      tx,
+      organizationId: actor.organizationId,
+      userId: actor.userId,
+      uses: [
+        {
+          item: { kind: "template", id: usedTemplateId },
+          operationKey: libraryUseOperationKey("report-export", actor.exportId),
+        },
+      ],
+    });
   }
   if (cleanupIntentId !== undefined) {
     await retirePublishedObjectCleanupIntentsInTransaction({

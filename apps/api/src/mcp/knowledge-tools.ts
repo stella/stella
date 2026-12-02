@@ -57,7 +57,10 @@ import {
   normalizeClauseBody,
 } from "@/api/lib/clauses/types";
 import { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
-import { openPlaybookRun } from "@/api/lib/document-review/open-playbook-run";
+import {
+  openPlaybookRun,
+  playbookRunUse,
+} from "@/api/lib/document-review/open-playbook-run";
 import { playbookRunFailureDetails } from "@/api/lib/document-review/playbook-run-refusal";
 import {
   PLAYBOOK_RUN_START_OUTCOME,
@@ -65,6 +68,7 @@ import {
 } from "@/api/lib/document-review/playbook-run-start";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
+import { recordLibraryUsesAfterCommit } from "@/api/lib/library-usage/record";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { projectionPayload } from "@/api/lib/projection-totality";
@@ -1755,6 +1759,14 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
     return workflowStartFailureResult();
   }
 
+  // Counted once the review is started, as the HTTP route counts it.
+  const use = playbookRunUse(playbookId, outcome.tableRuns);
+  await recordLibraryUsesAfterCommit({
+    scopedDb: context.scopedDb,
+    organizationId,
+    userId: context.userId,
+    uses: use === null ? [] : [use],
+  });
   return toolDataResult(
     projectionPayload(RUN_PLAYBOOK_PROJECTION, {
       runPropertyCount: outcome.materializedPropertyIds.length,

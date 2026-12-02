@@ -32,6 +32,10 @@ import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/library-usage/record";
 import { snapshotOperationInput } from "@/api/lib/proofs/checked-transaction";
 import {
   type AdmittedModelAction,
@@ -377,6 +381,19 @@ const fillTemplateToWorkspace = createSafeHandler(
               format: "docx",
               diagnostics,
               recordAuditEvent,
+            });
+            // The stored document names the operation: a replay of this
+            // bookkeeping counts it once.
+            await recordLibraryUses({
+              tx,
+              organizationId,
+              userId: user.id,
+              uses: [
+                {
+                  item: { kind: "template", id: templateId },
+                  operationKey: libraryUseOperationKey("entity", entityId),
+                },
+              ],
             });
           }),
         catch: (cause) =>

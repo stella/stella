@@ -40,6 +40,11 @@ import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/library-usage/record";
+import type { LibraryStyleItem } from "@/api/lib/library-usage/record";
 import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -82,6 +87,9 @@ export type CreateStoredTemplateOptions = {
    *  organization is refused with a 409 under the same lock as the insert. */
   origin?: TemplateOrigin | undefined;
   recordAuditEvent: AuditRecorder;
+  /** The style the template starts from, counted as used with it; absent
+   *  when the document came from elsewhere (an upload, a pack, a report). */
+  style?: LibraryStyleItem | undefined;
 };
 
 type PrepareTemplateWriteOptions = Pick<
@@ -196,6 +204,7 @@ export const createStoredTemplate = async function* ({
   kind = "document",
   origin = AUTHORED_TEMPLATE_ORIGIN,
   recordAuditEvent,
+  style,
 }: CreateStoredTemplateOptions): SafeHandlerGenerator<CreatedTemplate> {
   const {
     detectedLanguages,
@@ -324,6 +333,19 @@ export const createStoredTemplate = async function* ({
           await retirePublishedObjectCleanupIntentsInTransaction({
             tx,
             intentIds,
+          });
+        }
+        if (style !== undefined) {
+          await recordLibraryUses({
+            tx,
+            organizationId,
+            userId,
+            uses: [
+              {
+                item: style,
+                operationKey: libraryUseOperationKey("template", templateId),
+              },
+            ],
           });
         }
         return { ok: true as const, row };

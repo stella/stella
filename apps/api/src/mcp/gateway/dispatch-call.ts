@@ -15,6 +15,7 @@ import {
 } from "@/api/lib/agent-skills/skill-read-audit";
 import type { SkillReadOutcome } from "@/api/lib/agent-skills/skill-read-audit";
 import { chatSkillId, chatSkillOrigin } from "@/api/lib/agent-skills/skills";
+import { freshLibraryUseOperationKey } from "@/api/lib/library-usage/record";
 import {
   isExternalMcpToolName,
   isSkillToolName,
@@ -239,6 +240,13 @@ export const dispatchGatewayToolCall = async ({
       ],
       recordAuditEvent: context.recordAuditEvent,
       safeDb: context.safeDb,
+      // Each call of the skill tool hands the skill to the client once.
+      use: {
+        type: "counted",
+        organizationId: context.organizationId,
+        userId: context.userId,
+        operationKey: freshLibraryUseOperationKey("mcp-call"),
+      },
     });
 
   let read: SkillToolRead | null;

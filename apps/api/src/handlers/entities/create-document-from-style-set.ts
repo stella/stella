@@ -59,6 +59,7 @@ export default createSafeHandler(
         buffer: styleSet.bytes,
         name: body.name,
         parentId: body.parentId ?? null,
+        style: { kind: "style_set", id: body.styleSetId },
       }),
     );
 

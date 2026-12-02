@@ -10,6 +10,7 @@ import {
   SKILL_READ_OUTCOME,
   SKILL_READ_SURFACE,
 } from "@/api/lib/agent-skills/skill-read-audit";
+import type { SkillReadUse } from "@/api/lib/agent-skills/skill-read-audit";
 import { extractSkillRefSlugs } from "@/api/lib/agent-skills/skill-refs";
 import { loadAvailableChatSkills } from "@/api/lib/agent-skills/skills";
 import type { LoadedChatSkill } from "@/api/lib/agent-skills/skills";
@@ -42,6 +43,8 @@ export type ResolveRequestedSkillsOptions = {
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
+  /** Whether the preloaded skills count as used by the message. */
+  use: SkillReadUse;
   userId: SafeId<"user">;
 };
 
@@ -59,6 +62,7 @@ export const resolveRequestedSkills = async ({
   organizationId,
   recordAuditEvent,
   safeDb,
+  use,
   userId,
 }: ResolveRequestedSkillsOptions): Promise<
   Result<RequestedSkills, SafeDbError>
@@ -103,6 +107,7 @@ export const resolveRequestedSkills = async ({
       })),
       recordAuditEvent,
       safeDb,
+      use,
     });
   }
 

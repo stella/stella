@@ -69,6 +69,7 @@ import {
   folioCollabRoomTokens,
   legalReaderAnnotations,
   legalReaderAnswers,
+  libraryUsageEvents,
   mcpOAuthState,
   mcpUserConnections,
   mcpWebHandoff,
@@ -145,6 +146,7 @@ import { createUserFileThumbnailKey } from "@/api/lib/file-key";
 import { retireFolioCollabSnapshot } from "@/api/lib/files/folio-collab-snapshot-retirement";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
+import { eraseLibraryUsesOf } from "@/api/lib/library-usage/recount";
 import { LIMITS } from "@/api/lib/limits";
 import {
   clearMemberAssignments,
@@ -1839,6 +1841,23 @@ export const deletePersonalRecords = async (
     .where(eq(feedbackReports.userId, currentUserId));
 };
 
+const DELETE_LIBRARY_USAGE_TABLES = [
+  libraryUsageEvents,
+] as const satisfies readonly PgTable[];
+
+/**
+ * 18. The person's library uses, in every organization. The items they used
+ * are marked for a recount, which takes the uses out of the totals and the
+ * person out of the people counts. The user row is soft-deleted, so the
+ * `user_id` cascade never fires.
+ */
+export const deleteLibraryUsage = async (
+  tx: Transaction,
+  currentUserId: SafeId<"user">,
+): Promise<void> => {
+  await eraseLibraryUsesOf(tx, currentUserId);
+};
+
 export type RecordAccountDeletionRequestParams = {
   tx: Transaction;
   deletionRequestId: SafeId<"accountDeletionRequest">;
@@ -1944,6 +1963,7 @@ export const ACCOUNT_DELETION_MANUAL_TABLES = [
   ...DELETE_PUSH_DEVICES_TABLES,
   ...DELETE_DESKTOP_RUNNERS_TABLES,
   ...DELETE_PERSONAL_RECORDS_TABLES,
+  ...DELETE_LIBRARY_USAGE_TABLES,
 ] as const satisfies readonly PgTable[];
 
 type AccountDeletionNonFkOwnership = {

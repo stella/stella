@@ -179,6 +179,7 @@ import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
+  chatSkillUseOperationKey,
   loadRequestedSkillsPrompt,
   requestedSkillNames,
 } from "@/api/handlers/chat/requested-skills-prompt";
@@ -3587,6 +3588,9 @@ export const createSendMessage = (
             skillMetadata: chatContext.skillMetadata,
             skillBindingScope: chatContext.skillBindingScope,
             activeSkillContext: chatContext.activeSkillContext,
+            skillUseOperationKey:
+              chatSkillUseOperationKey(chatContext.hydratedMessages) ??
+              undefined,
           }),
         });
         // A named scope narrows the streaming turn to its server-defined

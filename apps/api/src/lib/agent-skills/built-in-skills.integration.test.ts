@@ -111,6 +111,7 @@ describe("shipped built-in skills in chat", () => {
           }),
           messageText: `Use [${name}](#stella-skill-ref=${name}).`,
           recordAuditEvent,
+          use: { type: "not-counted" },
         }),
       );
 

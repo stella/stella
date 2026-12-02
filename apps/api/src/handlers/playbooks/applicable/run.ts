@@ -7,7 +7,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { workspaceParams } from "@/api/lib/custom-schema";
 import { loadLatestApprovedVersions } from "@/api/lib/document-review/approved-playbook-versions";
 import type { OpenPlaybookRunResult } from "@/api/lib/document-review/open-playbook-run";
-import { openPlaybookRun } from "@/api/lib/document-review/open-playbook-run";
+import {
+  openPlaybookRun,
+  playbookRunUse,
+} from "@/api/lib/document-review/open-playbook-run";
 import { PLAYBOOK_RUN_FAILURE_CODE } from "@/api/lib/document-review/playbook-run-refusal";
 import {
   PLAYBOOK_RUN_START_OUTCOME,
@@ -15,6 +18,8 @@ import {
 } from "@/api/lib/document-review/playbook-run-start";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
+import { recordLibraryUsesAfterCommit } from "@/api/lib/library-usage/record";
+import type { LibraryUse } from "@/api/lib/library-usage/record";
 import { LIMITS } from "@/api/lib/limits";
 import { startWorkflow } from "@/api/lib/workflow-queue";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
@@ -132,6 +137,7 @@ export const createAutoRunPlaybooks = (
 
           const materializedPropertyIds: SafeId<"property">[] = [];
           const refusals: AutoRunPlaybookRefusal[] = [];
+          const uses: LibraryUse[] = [];
           let playbooksRun = 0;
           let documentRunCount = 0;
 
@@ -172,6 +178,10 @@ export const createAutoRunPlaybooks = (
             materializedPropertyIds.push(...opened.materializedPropertyIds);
             documentRunCount += opened.tableRuns.runs.length;
             playbooksRun += 1;
+            const use = playbookRunUse(definition.id, opened.tableRuns);
+            if (use !== null) {
+              uses.push(use);
+            }
           }
 
           return {
@@ -179,6 +189,7 @@ export const createAutoRunPlaybooks = (
             materializedPropertyIds,
             documentRunCount,
             refusals,
+            uses,
           };
         }),
       );
@@ -227,6 +238,13 @@ export const createAutoRunPlaybooks = (
         );
       }
 
+      // Each playbook the started workflow runs is one use of it.
+      await recordLibraryUsesAfterCommit({
+        scopedDb,
+        organizationId,
+        userId: user.id,
+        uses: txResult.uses,
+      });
       return Result.ok({
         playbooksRun: txResult.playbooksRun,
         runPropertyCount: txResult.materializedPropertyIds.length,

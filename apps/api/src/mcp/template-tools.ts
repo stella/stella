@@ -57,6 +57,12 @@ import {
 import { observeScanFailures } from "@/api/lib/file-scan/scan-upload-handler";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
+import {
+  freshLibraryUseOperationKey,
+  libraryUseOperationKey,
+  recordLibraryUses,
+  recordLibraryUsesAfterCommit,
+} from "@/api/lib/library-usage/record";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { createCursorPage } from "@/api/lib/pagination";
@@ -1271,6 +1277,22 @@ const handleFillTemplateTool: McpToolHandler<
   }
 
   if (parsed.output.output_mode === "docx") {
+    // The document is delivered to the agent here, so this is the use; a text
+    // preview is a draft and is not counted.
+    await recordLibraryUsesAfterCommit({
+      scopedDb: context.scopedDb,
+      organizationId: context.organizationId,
+      userId: context.userId,
+      uses: [
+        {
+          item: {
+            kind: "template",
+            id: brandPersistedTemplateId(parsed.output.template_id),
+          },
+          operationKey: freshLibraryUseOperationKey("download"),
+        },
+      ],
+    });
     const truncated = filled.text.length > TEMPLATE_FILL_TEXT_MAX_CHARS;
     return toolDataResult(
       projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA, {
@@ -1783,6 +1805,21 @@ const handleSaveFilledTemplateTool: McpToolHandler<
       requestFingerprint,
       claimToken,
       result,
+    }); // The written version names the operation, so a replay under the same
+    // idempotency key, which returns the stored receipt, counts nothing new.
+    await recordLibraryUses({
+      tx,
+      organizationId: context.organizationId,
+      userId: context.userId,
+      uses: [
+        {
+          item: { kind: "template", id: templateId },
+          operationKey: libraryUseOperationKey(
+            "entity-version",
+            result.entityVersionId,
+          ),
+        },
+      ],
     });
   };
   const persistence = await Result.tryPromise({

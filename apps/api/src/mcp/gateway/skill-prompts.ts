@@ -12,6 +12,7 @@ import {
   SKILL_READ_OUTCOME,
   SKILL_READ_SURFACE,
 } from "@/api/lib/agent-skills/skill-read-audit";
+import { freshLibraryUseOperationKey } from "@/api/lib/library-usage/record";
 import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestResources } from "@/api/mcp/context";
 import { toDynamicToolTitle } from "@/api/mcp/gateway/list-tools";
@@ -232,4 +233,11 @@ const auditReads = async ({
     })),
     recordAuditEvent: context.recordAuditEvent,
     safeDb: context.safeDb,
+    // A prompt the user started hands the skill to their client once.
+    use: {
+      type: "counted",
+      organizationId: context.organizationId,
+      userId: context.userId,
+      operationKey: freshLibraryUseOperationKey("mcp-call"),
+    },
   });

@@ -9,10 +9,12 @@ import type { ChatMessage } from "@/api/handlers/chat/types";
 import { resolveRequestedSkills } from "@/api/lib/agent-skills/requested-skills";
 import type { ResolveRequestedSkillsOptions } from "@/api/lib/agent-skills/requested-skills";
 import { extractSkillRefSlugs } from "@/api/lib/agent-skills/skill-refs";
+import { tryLibraryUseOperationKey } from "@/api/lib/library-usage/record";
+import type { LibraryUseOperationKey } from "@/api/lib/library-usage/record";
 
 type RequestedSkillsPromptOptions = Omit<
   ResolveRequestedSkillsOptions,
-  "activeSkillId" | "messageText"
+  "activeSkillId" | "messageText" | "use"
 > & {
   activeSkillContext: ActiveChatSkillContext | null;
   messages: readonly ChatMessage[];
@@ -31,14 +33,41 @@ export const loadRequestedSkillsPrompt = async ({
   promptTarget,
   ...options
 }: RequestedSkillsPromptOptions): Promise<Result<string, SafeDbError>> => {
+  const latest = latestUserMessage(messages);
+  const operationKey = chatSkillUseOperationKey(messages);
   const requested = await resolveRequestedSkills({
     ...options,
     activeSkillId: activeSkillContext?.id ?? undefined,
-    messageText: latestUserMessageText(messages),
+    messageText: messageText(latest),
+    // Each turn of the message, continuations included, loads the same
+    // skills again; the message names the use, so it counts once.
+    use:
+      operationKey === null
+        ? { type: "not-counted" }
+        : {
+            type: "counted",
+            organizationId: options.organizationId,
+            userId: options.userId,
+            operationKey,
+          },
   });
   return requested.map((skills) =>
     buildRequestedSkillsSection(skills, promptTarget),
   );
+};
+
+/**
+ * The operation a skill handed to the model in this turn is used for: the
+ * latest user message, which every turn of it (continuations included)
+ * shares, so a skill counts once per message. Null when no message names it.
+ */
+export const chatSkillUseOperationKey = (
+  messages: readonly Pick<ChatMessage, "id" | "parts" | "role">[],
+): LibraryUseOperationKey | null => {
+  const latest = latestUserMessage(messages);
+  return latest === undefined
+    ? null
+    : tryLibraryUseOperationKey("chat-message", latest.id);
 };
 
 /**
@@ -50,15 +79,18 @@ export const requestedSkillNames = (
 ): ReadonlySet<string> =>
   new Set(extractSkillRefSlugs(latestUserMessageText(messages)));
 
+const latestUserMessage = <Message extends Pick<ChatMessage, "parts" | "role">>(
+  messages: readonly Message[],
+): Message | undefined =>
+  messages.findLast((message) => message.role === "user");
+
+const messageText = (
+  message: Pick<ChatMessage, "parts"> | undefined,
+): string =>
+  message === undefined
+    ? ""
+    : message.parts.map((part) => chatPartText(part) ?? "").join("\n");
+
 const latestUserMessageText = (
   messages: readonly Pick<ChatMessage, "parts" | "role">[],
-): string => {
-  const latestUserMessage = messages.findLast(
-    (message) => message.role === "user",
-  );
-  return latestUserMessage === undefined
-    ? ""
-    : latestUserMessage.parts
-        .map((part) => chatPartText(part) ?? "")
-        .join("\n");
-};
+): string => messageText(latestUserMessage(messages));
