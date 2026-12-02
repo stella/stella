@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import { encodeRegistryComponent } from "../shared/encode-registry-component.js";
 import {
   hasOptionalString,
@@ -9,6 +11,11 @@ import {
   type RegistryClientOptions,
 } from "../shared/http.js";
 import { KrsAPIError, KrsRequestError, KrsValidationError } from "./errors.js";
+import {
+  type KrsFullDetails,
+  parseKrsCurrentSections,
+  parseKrsHistory,
+} from "./full.js";
 import { parseEntity } from "./parse.js";
 import {
   KRS_REGISTER_CODES,
@@ -325,6 +332,7 @@ const krsGet = async (
 const buildLookupUrl = (
   krsNumber: string,
   register: KrsRegisterCode,
+  operation: "OdpisAktualny" | "OdpisPelny" = "OdpisAktualny",
 ): string => {
   // `rejestr` carries the API short code (`P` / `S`); the API does
   // not accept the long form (`RejP` / `RejS`) here.
@@ -333,7 +341,7 @@ const buildLookupUrl = (
     rejestr: shortCode,
     format: "json",
   });
-  return `${BASE}/OdpisAktualny/${encodeRegistryComponent(krsNumber)}?${params.toString()}`;
+  return `${BASE}/${operation}/${encodeRegistryComponent(krsNumber)}?${params.toString()}`;
 };
 
 export type LookupOptions = RegistryClientOptions & {
@@ -363,10 +371,7 @@ export type LookupOptions = RegistryClientOptions & {
  * @throws {KrsAPIError} on KRS API errors (non-200, non-404)
  * @throws {KrsRequestError} on network failures
  */
-export const lookupByKrsNumber = async (
-  krsNumber: string,
-  options: LookupOptions,
-): Promise<KrsEntity | null> => {
+const lookupCurrent = async (krsNumber: string, options: LookupOptions) => {
   const normalized = normalizeKrsNumber(krsNumber);
   if (!validateKrsNumber(normalized)) {
     throw new KrsValidationError(
@@ -380,10 +385,101 @@ export const lookupByKrsNumber = async (
       buildLookupUrl(normalized, register),
       options,
     );
-    if (status === 404 || !body?.odpis) {
+    if (status === 404) {
       continue;
     }
-    return parseEntity(body, normalized);
+    const header = body?.odpis?.naglowekA;
+    const data = body?.odpis?.dane;
+    const name = data?.dzial1?.danePodmiotu?.nazwa?.trim();
+    // Bind the legal name to the identity the publisher actually returned.
+    // The projected entity's id is populated from our own request.
+    if (
+      header?.numerKRS !== normalized ||
+      header.rejestr !== register ||
+      !name ||
+      body === null
+    ) {
+      throw new KrsAPIError({
+        message: "KRS current extract did not identify the requested entity",
+        httpStatus: status,
+        upstreamTitle: null,
+        upstreamDetail: null,
+      });
+    }
+    return { entity: parseEntity(body, normalized), data };
   }
   return null;
+};
+
+export const lookupByKrsNumber = async (
+  krsNumber: string,
+  options: LookupOptions,
+): Promise<KrsEntity | null> =>
+  (await lookupCurrent(krsNumber, options))?.entity ?? null;
+
+type FullLookupOptions = LookupOptions & {
+  reserveHistoryRequest: (signal?: AbortSignal) => Promise<boolean>;
+};
+
+const readHistory = async (
+  entity: KrsEntity,
+  options: FullLookupOptions,
+): Promise<KrsFullDetails["history"]> => {
+  const { observer, reserveHistoryRequest, signal } = options;
+  const sourceUrl = buildLookupUrl(
+    entity.krsNumber,
+    entity.register,
+    "OdpisPelny",
+  );
+  signal?.throwIfAborted();
+  const reservation = await Result.tryPromise(() =>
+    reserveHistoryRequest(signal),
+  );
+  signal?.throwIfAborted();
+  if (reservation.isErr() || !reservation.value) {
+    return { status: "unavailable", reason: "request-budget", sourceUrl };
+  }
+  const response = await Result.tryPromise(
+    async () =>
+      await performRegistryRequest({
+        url: sourceUrl,
+        observer,
+        signal,
+        init: { ...krsFetchOptions(), redirect: "error" },
+        wrapRequestError: () =>
+          new KrsRequestError(
+            sourceUrl,
+            "KRS historical extract request failed",
+          ),
+      }),
+  );
+  signal?.throwIfAborted();
+  if (response.isErr() || !response.value.ok) {
+    return { status: "unavailable", reason: "request-failed", sourceUrl };
+  }
+  const body = await Result.tryPromise(
+    async (): Promise<unknown> => await response.value.json(),
+  );
+  signal?.throwIfAborted();
+  return body.isOk()
+    ? { ...parseKrsHistory(body.value, entity), sourceUrl }
+    : { status: "unavailable", reason: "invalid-response", sourceUrl };
+};
+
+export const lookupFullByKrsNumber = async (
+  krsNumber: string,
+  options: FullLookupOptions,
+): Promise<{ entity: KrsEntity; full: KrsFullDetails } | null> => {
+  const current = await lookupCurrent(krsNumber, options);
+  if (current === null) {
+    return null;
+  }
+  const { entity, data } = current;
+  return {
+    entity,
+    full: {
+      ...parseKrsCurrentSections(data, entity),
+      history: await readHistory(entity, options),
+    },
+  };
 };

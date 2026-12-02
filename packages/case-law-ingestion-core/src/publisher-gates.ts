@@ -168,6 +168,18 @@ export const PUBLISHER_GATES = {
     intervalMs: 1500,
     hosts: ["ipo.trybunal.gov.pl"],
   },
+  /** A 2 s gap keeps WL2 under its 50,000-requests-per-day limit. */
+  "wl2-mf-pl": {
+    publisher: "Ministerstwo Finansów",
+    intervalMs: 2000,
+    hosts: ["wykazpodatnikowvat.mf.gov.pl"],
+  },
+  /** One enrichment request per second is a politeness budget. */
+  "krs-pl": {
+    publisher: "Krajowy Rejestr Sądowy",
+    intervalMs: 1000,
+    hosts: ["api-krs.ms.gov.pl"],
+  },
   /** apiorzeczenia.wroclaw.sa.gov.pl, the common courts' judgments API. */
   "ms-gov-pl": {
     publisher: "Ministerstwo Sprawiedliwości",

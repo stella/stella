@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { normalizeKrsNumber } from "@stll/business-registries/krs/number";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import type { CountryCode } from "@stll/country-codes";
 
@@ -38,8 +39,9 @@ import type { SanctionsSignedInUnavailableReason } from "@/api/lib/lists/sanctio
 // hands both to the shared screening service. Nothing here logs the subject.
 
 const COMPANY_ID_LABELS = {
-  CZ: "Czech",
-  SK: "Slovak",
+  CZ: "Czech IČO (8 digits)",
+  SK: "Slovak IČO (8 digits)",
+  PL: "Polish KRS number (10 digits)",
 } as const satisfies Record<SanctionsCompanyIdCountry, string>;
 
 /** Who the caller asked to screen, as the counterparty check reads it. */
@@ -158,7 +160,7 @@ const resolveCompanyName = async ({
   }
   if (!canonical.value) {
     return invalidSubject(
-      `Company ID must be a valid ${label} IČO (8 digits)`,
+      `Company ID must be a valid ${label}`,
       "Pass the company's name as an organization subject if its ID is not known.",
     );
   }
@@ -178,7 +180,7 @@ const resolveCompanyName = async ({
     // not configured) leaves the lists unscreened for want of a name.
     return isInputRejection(lookup.error)
       ? invalidSubject(
-          `Company ID must be a valid ${label} IČO (8 digits)`,
+          `Company ID must be a valid ${label}`,
           "Check the ID against the register, or pass the company's name as an organization subject.",
         )
       : Result.ok({ type: "unresolved", reason: "registry-unavailable" });
@@ -190,7 +192,17 @@ const resolveCompanyName = async ({
   if (response.hit === null) {
     return Result.ok({ type: "unresolved", reason: "company-not-found" });
   }
-  const identifiers = [companyId];
+  if (
+    country === "PL" &&
+    (response.hit.registry !== "krs" ||
+      response.hit.id !== normalizeKrsNumber(companyId) ||
+      !response.hit.name.trim() ||
+      response.hit.name.trim() === response.hit.id)
+  ) {
+    return Result.ok({ type: "unresolved", reason: "registry-unavailable" });
+  }
+  const resolvedId = country === "PL" ? response.hit.id : companyId;
+  const identifiers = [resolvedId];
   return Result.ok({
     type: "resolved",
     subject: { type: "organization", name: response.hit.name, identifiers },
@@ -198,7 +210,12 @@ const resolveCompanyName = async ({
       type: "organization",
       name: response.hit.name,
       identifiers,
-      resolvedFrom: { type: "company-id", value: companyId, country, registry },
+      resolvedFrom: {
+        type: "company-id",
+        value: resolvedId,
+        country,
+        registry,
+      },
     },
   });
 };

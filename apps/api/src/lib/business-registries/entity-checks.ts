@@ -18,6 +18,7 @@ import type { CountryCode } from "@stll/country-codes";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { DateOfBirth } from "@/api/lib/business-registries/date-of-birth";
 import { reserveIsirLookup } from "@/api/lib/business-registries/isir-lookup-budget";
+import { reservePlVatRequest } from "@/api/lib/business-registries/pl-request-budget";
 import { runSanctionsCheck } from "@/api/lib/business-registries/sanctions-check";
 import type {
   SanctionsCheckDependencies,
@@ -83,6 +84,7 @@ export type RunEntityCheckSharedProps = {
   subject: CounterpartyCheckSubject;
   signal?: AbortSignal | undefined;
   runCheck?: typeof runEntityCheck | undefined;
+  asOf?: string | undefined;
   /** Pays for an insolvency register lookup before it is sent. */
   reserveLookup?: typeof reserveIsirLookup | undefined;
   /** What the sanctions check reads: the lists, the register, the firm's jurisdictions. */
@@ -188,6 +190,7 @@ const pad = (value: number) => String(value).padStart(2, "0");
 const REGISTER_CHECKS_SCREEN_PERSONS = {
   "cz-insolvency": true,
   "cz-vat-reliability": false,
+  "pl-vat-status": false,
 } as const satisfies Record<EntityCheckKind, boolean>;
 
 // The register checks cover Czech subjects and a person by full birth date.
@@ -195,6 +198,12 @@ const toEntityCheckSubject = (
   check: EntityCheckKind,
   subject: CounterpartyCheckSubject,
 ): Result<EntityCheckSubject, HandlerError> => {
+  if (check === "pl-vat-status" && subject.type !== "tax-id") {
+    return invalidSubject(
+      "The Polish VAT status check requires a NIP",
+      'Send the Polish NIP as subject type "tax-id".',
+    );
+  }
   switch (subject.type) {
     case "company-id": {
       return subject.country === "CZ"
@@ -251,6 +260,7 @@ const runRegisterCheck = async ({
   subject,
   signal,
   runCheck,
+  asOf,
   reserveLookup = reserveIsirLookup,
 }: {
   check: EntityCheckKind;
@@ -258,6 +268,7 @@ const runRegisterCheck = async ({
   subject: CounterpartyCheckSubject;
   signal: AbortSignal | undefined;
   runCheck: typeof runEntityCheck;
+  asOf?: string | undefined;
   /** Pays for an insolvency register lookup before it is sent. */
   reserveLookup?: typeof reserveIsirLookup;
 }): Promise<Result<EntityCheckResult, HandlerError>> => {
@@ -284,6 +295,9 @@ const runRegisterCheck = async ({
     kind: check,
     subject: entitySubject.value,
     signal,
+    ...(check === "pl-vat-status"
+      ? { asOf, reserveRequest: reservePlVatRequest }
+      : {}),
   });
   if (result.isOk()) {
     return Result.ok(result.value);
@@ -345,11 +359,18 @@ export const runEntityCheckShared = async ({
   subject,
   signal,
   runCheck = runEntityCheck,
+  asOf,
   reserveLookup,
   sanctions,
 }: RunEntityCheckSharedProps): Promise<
   Result<CounterpartyCheckResult, HandlerError>
 > => {
+  if (check !== "pl-vat-status" && asOf !== undefined) {
+    return invalidSubject(
+      "An as-of date is supported only by pl-vat-status",
+      "Omit the as-of date for other checks.",
+    );
+  }
   if (isSkTaxCheck(check)) {
     return await runSkTaxCheck({
       check,
@@ -367,6 +388,7 @@ export const runEntityCheckShared = async ({
       subject,
       signal,
       runCheck,
+      asOf,
       ...(reserveLookup === undefined ? {} : { reserveLookup }),
     });
   }

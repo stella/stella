@@ -16,20 +16,11 @@ import {
 import type { CounterpartyCheckSubject } from "@/api/lib/business-registries/entity-checks";
 import { nationalityCodesSchema } from "@/api/lib/business-registries/nationality-codes";
 import { SANCTIONS_COMPANY_ID_COUNTRIES } from "@/api/lib/business-registries/sanctions-check-vocabulary";
-import type { SanctionsCompanyIdCountry } from "@/api/lib/business-registries/sanctions-check-vocabulary";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
 } from "@/api/lib/usage/action-costs/context";
-
-// A tuple of literals keeps each option in the route types; `satisfies` fails
-// when the vocabulary changes.
-const [czechCompanyId, slovakCompanyId] =
-  SANCTIONS_COMPANY_ID_COUNTRIES satisfies readonly [
-    SanctionsCompanyIdCountry,
-    SanctionsCompanyIdCountry,
-  ];
 
 // A POST body keeps a person's name and birth date out of URLs and access logs.
 const bodySchema = v.object({
@@ -38,6 +29,16 @@ const bodySchema = v.object({
     v.description(
       "Which official source to screen the subject against; 'sanctions' " +
         "screens every sanctions list and answers per list. Slovak tax checks take a Slovak IČO.",
+    ),
+  ),
+  asOf: v.optional(
+    v.pipe(
+      v.string(),
+      v.isoDate(),
+      API_CALENDAR_DATE_CHECK,
+      v.description(
+        "Date for pl-vat-status only (YYYY-MM-DD). Defaults to today in Poland.",
+      ),
     ),
   ),
   subjectType: v.pipe(
@@ -59,9 +60,9 @@ const bodySchema = v.object({
   ),
   country: v.optional(
     v.pipe(
-      v.union([v.literal(czechCompanyId), v.literal(slovakCompanyId)]),
+      v.picklist(SANCTIONS_COMPANY_ID_COUNTRIES),
       v.description(
-        "Country that issued the company ID; defaults to CZ. Use SK for Slovak tax checks.",
+        "Country that issued the company ID: CZ (default), SK or PL. Use SK for Slovak tax checks. Supply taxId for Polish VAT.",
       ),
     ),
   ),
@@ -210,6 +211,7 @@ const businessRegistriesCheck = createSafeRootHandler(
         permit: grantThirdPartyOutboundPermit(),
         check: body.check,
         subject,
+        asOf: body.asOf,
         signal: request.signal,
         sanctions: {
           scopedDb,
