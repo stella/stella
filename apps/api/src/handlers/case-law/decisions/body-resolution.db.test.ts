@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
-import path from "node:path";
 import * as v from "valibot";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -16,6 +15,7 @@ import { createTestState } from "@stll/test-state";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { mobilePageOf } from "@/api/tests/helpers/decision-mobile-response";
 
 // The shared preload disables corpus reads. Set the isolated file's mode
 // before loading any env-bound owner; no response or storage helper is mocked.
@@ -141,38 +141,28 @@ afterAll(async () => {
   await client.close();
 });
 
-const mobilePageOf = async (
-  response: ReturnType<typeof projectDecisionReader>,
-) => {
-  const child = Bun.spawn(
-    [process.execPath, "src/test-support/decision-page-response.ts"],
-    {
-      cwd: path.resolve(import.meta.dir, "../../../../../mobile"),
-      stdin: new Blob([JSON.stringify(response)]),
-      stdout: "pipe",
-      stderr: "pipe",
-    },
-  );
-  const [exitCode, output, error] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ]);
-  if (exitCode !== 0) {
-    panic(`Mobile response reader failed: ${error}`);
-  }
-  const parsed: unknown = JSON.parse(output);
-  return v.parse(
-    v.object({
-      page: v.object({
-        bodyUnavailable: v.boolean(),
-        blocks: v.array(v.unknown()),
-      }),
-      previousBlocks: v.array(v.unknown()),
-    }),
-    parsed,
-  );
-};
+test("metadata headnote remains visible when no document body was published", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber: "1 Cdo 1/2026",
+    court: "Synthetic Court",
+    country: "CZE",
+    language: "cs",
+    metadata: { legalSentence: headnote },
+  });
+  const response = await read(id);
+  expect(response.hasDocument).toBe(false);
+  expect(response.bodyUnavailableReason).toBe("absent");
+  expect(decisionDocumentState(response, false)).toBe("unavailable");
+  expect(
+    decisionReaderTextPieces(response).some((piece) => piece.text === headnote),
+  ).toBe(true);
+  const mobile = await mobilePageOf(projectDecisionReader(response));
+  expect(mobile.page.headnote?.text).toBe(headnote);
+  expect(mobile.page.bodyUnavailable).toBe(true);
+});
 
 const cases = [
   { shape: "top matter", ast: ast(false), text: "", reason: "emptyPayload" },

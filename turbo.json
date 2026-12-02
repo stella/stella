@@ -1991,6 +1991,7 @@
         "API_TEST_DURATIONS_FILE"
       ],
       "inputs": [
+        "$TURBO_ROOT$/apps/mobile/**",
         "$TURBO_ROOT$/packages/html/src/email.ts",
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",

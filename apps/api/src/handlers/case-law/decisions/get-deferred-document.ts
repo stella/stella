@@ -184,6 +184,20 @@ export const hydrateDecisionPayload = async (
 export const readsSharedPublicLawCorpus = (): boolean =>
   envBase.PUBLIC_LAW_DATABASE_URL !== undefined;
 
+/** Publisher fetch admission retains the stored read's established state flags. */
+const storedDecisionDocumentFetchable = (
+  read: Pick<
+    ReadableDecision,
+    "source" | "documentUrl" | "documentPending" | "documentReadFailed"
+  >,
+): boolean =>
+  isDeferredDocumentFetchable({
+    adapterKey: read.source.adapterKey,
+    documentUrl: read.documentUrl,
+    documentPending: read.documentPending,
+    documentReadFailed: read.documentReadFailed,
+  });
+
 type HydrateDocumentOptions = {
   decision: ReadableDecision;
   recordDemand: boolean;
@@ -212,22 +226,7 @@ const hydrate = async ({
     return await reparsedForDev(decision);
   }
 
-  if (
-    !isDeferredDocumentFetchable({
-      adapterKey: decision.source.adapterKey,
-      documentUrl: decision.documentUrl,
-      documentPending:
-        decision.bodyUnavailableReason === undefined
-          ? decision.documentPending
-          : decision.bodyUnavailableReason ===
-            DECISION_BODY_UNAVAILABLE_REASON.pending,
-      documentReadFailed:
-        decision.bodyUnavailableReason === undefined
-          ? decision.documentReadFailed
-          : decision.bodyUnavailableReason ===
-            DECISION_BODY_UNAVAILABLE_REASON.readFailed,
-    })
-  ) {
+  if (!storedDecisionDocumentFetchable(decision)) {
     return decision;
   }
 
@@ -606,13 +605,7 @@ export const decisionDocumentState = (
       case null:
         return DECISION_DOCUMENT_STATE.available;
       case DECISION_BODY_UNAVAILABLE_REASON.pending:
-        return !readsSharedCorpus &&
-          isDeferredDocumentFetchable({
-            adapterKey: read.source.adapterKey,
-            documentUrl: read.documentUrl,
-            documentPending: true,
-            documentReadFailed: false,
-          })
+        return !readsSharedCorpus && storedDecisionDocumentFetchable(read)
           ? DECISION_DOCUMENT_STATE.pending
           : DECISION_DOCUMENT_STATE.unavailable;
       case DECISION_BODY_UNAVAILABLE_REASON.absent:
@@ -637,12 +630,7 @@ export const decisionDocumentState = (
   if (readsSharedCorpus) {
     return DECISION_DOCUMENT_STATE.unavailable;
   }
-  return isDeferredDocumentFetchable({
-    adapterKey: read.source.adapterKey,
-    documentUrl: read.documentUrl,
-    documentPending: read.documentPending,
-    documentReadFailed: read.documentReadFailed,
-  })
+  return storedDecisionDocumentFetchable(read)
     ? DECISION_DOCUMENT_STATE.pending
     : DECISION_DOCUMENT_STATE.unavailable;
 };

@@ -1,0 +1,154 @@
+import { panic } from "better-result";
+import { expect, test } from "bun:test";
+import { mkdir, rm } from "node:fs/promises";
+import path from "node:path";
+
+import { sha256Hex } from "@stll/sha256/bun";
+
+import {
+  compareBodyResolutionOracleRow,
+  type RecordedBodyOracle,
+} from "@/api/tests/helpers/body-resolution-oracle-compare";
+import {
+  bodyOracleFingerprint,
+  normalizedOracleIdentity,
+  oracleResultDirectory,
+} from "@/api/tests/helpers/body-resolution-oracle-snapshot";
+import type { BodyResolutionOracleRow } from "@/api/tests/helpers/body-resolution-oracle-worker";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+const runCurrent = async () => {
+  const root = path.resolve(import.meta.dir, "../../../../../..");
+  const directory = oracleResultDirectory(process.pid);
+  await mkdir(directory, { recursive: true });
+  const wrapper = path.join(directory, "oracle-worker.test.ts");
+  await Bun.write(
+    wrapper,
+    `import ${JSON.stringify(path.join(root, "apps/api/src/tests/helpers/body-resolution-oracle-worker.ts"))};\n`,
+  );
+  const api = path.join(root, "apps/api");
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "test",
+      "--tsconfig-override",
+      path.join(api, "tsconfig.json"),
+      "--preload",
+      path.join(api, "src/tests/setup-env.ts"),
+      wrapper,
+    ],
+    { cwd: api, env: process.env, stdout: "pipe", stderr: "pipe" },
+  );
+  const [code, output, errors] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  if (code !== 0) {
+    panic(`Current decision matrix worker failed: ${output}\n${errors}`);
+  }
+  const results = oracleResultDirectory(child.pid);
+  const result = asTestRaw<{ rows: BodyResolutionOracleRow[] }>(
+    await Bun.file(path.join(results, "results.json")).json(),
+  );
+  await rm(results, { recursive: true });
+  return { directory, rows: result.rows };
+};
+
+const fixtureRoot = path.resolve(
+  import.meta.dir,
+  "../../../tests/fixtures/body-resolution-reference",
+);
+const readRecorded = async () => {
+  const bytes = await Bun.file(
+    path.join(fixtureRoot, "output-snapshot.json"),
+  ).bytes();
+  const readme = await Bun.file(path.join(fixtureRoot, "README.md")).text();
+  const expected = /Snapshot SHA-256: `([a-f0-9]{64})`/u.exec(readme)?.[1];
+  if (expected === undefined) {
+    panic("Recorded decision snapshot digest is absent");
+  }
+  expect(sha256Hex(bytes)).toBe(expected);
+  return asTestRaw<RecordedBodyOracle>(
+    JSON.parse(new TextDecoder().decode(bytes)),
+  );
+};
+
+const compareCell = (
+  recorded: RecordedBodyOracle,
+  row: BodyResolutionOracleRow,
+  index: number,
+) => {
+  const stateIndex = recorded.cells[index];
+  const state =
+    stateIndex === undefined ? undefined : recorded.states[stateIndex];
+  if (state === undefined) {
+    panic(`Missing recorded coordinate: ${row.coordinates.key}`);
+  }
+  const stored = recorded.snapshots[state.stored];
+  const hydrated = recorded.snapshots[state.hydrated];
+  const expectedInput = recorded.inputs[index];
+  if (stored === undefined || hydrated === undefined) {
+    panic("Recorded decision state is incomplete");
+  }
+  if (expectedInput === undefined) {
+    panic("Recorded input fingerprint is absent");
+  }
+  const expectedId = `00000000-0000-7000-8000-${(1000 + index).toString(16).padStart(12, "0")}`;
+  expect(row.inputReceipt.id.toString()).toBe(expectedId);
+  expect(row.inputReceipt.sourceDocumentId).toBe(`own-${expectedId}`);
+  expect(row.inputReceipt.sourceId.toString()).toBe(
+    `00000000-0000-7000-8000-${row.coordinates.deferred ? "000000000001" : "000000000002"}`,
+  );
+  const normalization: unknown = JSON.parse(row.normalizationKey);
+  expect(bodyOracleFingerprint(normalization)).toBe(state.normalization);
+  expect(
+    bodyOracleFingerprint(
+      normalizedOracleIdentity(
+        { normalization, receipt: row.inputReceipt },
+        expectedId,
+      ),
+    ),
+  ).toBe(expectedInput);
+  expect(row.actualCorpusMode).toBe("dual-write");
+  return compareBodyResolutionOracleRow(
+    { stored, hydrated, hydrationStarts: state.hydrationStarts },
+    row,
+  );
+};
+
+// timeout: one fresh embedded database replays the bounded synthetic matrix and
+// named mobile reads through the actual public reader and hydration gate.
+test("current stored and hydrated reads preserve recorded visible content", async () => {
+  const recorded = await readRecorded();
+  expect(recorded.schemaVersion).toBe(1);
+  expect(recorded.cells).toHaveLength(234);
+  expect(recorded.states).toHaveLength(124);
+  const current = await runCurrent();
+  expect(current.rows).toHaveLength(recorded.cells.length);
+  expect(
+    bodyOracleFingerprint(current.rows.map((row) => row.coordinates)),
+  ).toBe(recorded.coordinatesSHA256);
+  const failures = current.rows.flatMap((row, index) => {
+    const issues = compareCell(recorded, row, index);
+    return issues.length === 0 ? [] : [{ key: row.coordinates.key, issues }];
+  });
+  await Bun.write(
+    path.join(current.directory, "failing-cells.json"),
+    JSON.stringify(failures, null, 2),
+  );
+  expect(failures).toEqual([]);
+  const matrix = current.rows.filter(
+    (row) => row.coordinates.family === "matrix",
+  );
+  expect(matrix).toHaveLength(216);
+  expect(matrix.filter((row) => !row.coordinates.redacted)).toHaveLength(108);
+  expect(matrix.filter((row) => row.schemaConstrained)).toHaveLength(96);
+  const erased = matrix.filter((row) => row.coordinates.redacted);
+  expect(erased).toHaveLength(108);
+  expect(new Set(erased.map((row) => row.normalizationKey)).size).toBe(6);
+  expect(new Set(current.rows.map((row) => row.normalizationKey)).size).toBe(
+    124,
+  );
+  await rm(current.directory, { recursive: true });
+}, 240_000);

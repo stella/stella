@@ -871,12 +871,10 @@ const resolveDecisionBody = async (options: ResolveDecisionBodyOptions) => {
   if (Result.isOk(attempt)) {
     return attempt.value;
   }
-  captureError(
+  reportDecisionPayloadReadFailure(
     attempt.error,
-    handlerErrorContext("decisions.optionalBodySupplement", {
-      decisionId: options.decisionId,
-      step: "readDecision.optionalBodySupplement",
-    }),
+    options.decisionId,
+    "supplement",
   );
   return {
     ...baseline,
@@ -1142,6 +1140,25 @@ type CorpusReadOutcome<TPayload> = {
   unavailable: boolean;
 };
 
+/** One reporting owner for failures contained by a public document read. */
+const reportDecisionPayloadReadFailure = (
+  error: unknown,
+  decisionId: SafeId<"caseLawDecision">,
+  operation: "corpus" | "supplement",
+): void => {
+  const context =
+    operation === "corpus"
+      ? handlerErrorContext("decisions.containPayloadUnavailable.raised", {
+          decisionId,
+          step: "readDecision.corpusPayloadUnavailable",
+        })
+      : handlerErrorContext("decisions.optionalBodySupplement", {
+          decisionId,
+          step: "readDecision.optionalBodySupplement",
+        });
+  captureError(error, context);
+};
+
 /**
  * Contain an unavailable or invalid stored payload. Anything else is a
  * defect in the read and still fails it.
@@ -1174,13 +1191,7 @@ export const containPayloadUnavailable = async <TPayload>(
     );
   }
 
-  captureError(
-    raised,
-    handlerErrorContext("decisions.containPayloadUnavailable.raised", {
-      decisionId,
-      step: "readDecision.corpusPayloadUnavailable",
-    }),
-  );
+  reportDecisionPayloadReadFailure(raised, decisionId, "corpus");
   return { payload: null, unavailable: true };
 };
 

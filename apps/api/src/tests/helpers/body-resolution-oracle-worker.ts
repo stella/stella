@@ -1,0 +1,880 @@
+import { panic, Result } from "better-result";
+import { afterAll, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+
+import type { DocumentAst, ParagraphBlock } from "@stll/legal-ast/document-ast";
+import type { DecisionSection } from "@stll/legal-ast/document-types";
+import { sha256Hex } from "@stll/sha256/bun";
+import { createTestState } from "@stll/test-state";
+
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+
+import {
+  canonicalOracleJson,
+  oracleResultDirectory,
+} from "./body-resolution-oracle-snapshot";
+import { mobilePageOf } from "./decision-mobile-response";
+
+const fixture = createTestState({ file: import.meta.path, config: {} });
+fixture.setEnv("CORPUS_STORAGE_MODE", "dual-write");
+fixture.deleteEnv("PUBLIC_LAW_DATABASE_URL");
+
+const { databaseRelations } = await import("@/api/db/database-relations");
+const { caseLawDecisions, caseLawSources, caseLawHeldDecisionAttachments } =
+  await import("@/api/db/schema");
+const { envBase, corpusStorageMode } = await import("@/api/env-base");
+const { caseLawPublicReadDb } =
+  await import("@/api/lib/case-law-public-read-db");
+const { toSafeId } = await import("@/api/lib/branded-types");
+const { caseLawSourceRow } =
+  await import("@/api/tests/helpers/case-law-source-row");
+const { asTestRaw } = await import("@/api/tests/helpers/test-tool-set");
+const { createTestPglite, withPublicLawReaderRole } =
+  await import("@/api/tests/pglite-test-db");
+const { startFakeS3 } = await import("@/api/tests/helpers/fake-s3");
+const { corpusPayloadFrames, corpusKeys, corpusContentHash } =
+  await import("@/api/lib/legal-search/corpus-storage");
+const { encodeCollectionDocumentBody, COLLECTION_DOCUMENT_BODY_CONTENT_TYPE } =
+  await import("@/api/lib/legal-search/collection-document-part");
+const { rawDocumentPayloadKey, RAW_SOURCE_FAMILY } =
+  await import("@/api/lib/legal-search/raw-source-storage");
+const { HELD_DECISION_MATCH_BASIS } =
+  await import("@/api/lib/legal-search/held-decision-attachment-values");
+const { grantThirdPartyOutboundPermit } =
+  await import("@/api/lib/auth/third-party-outbound-permit");
+const owner =
+  await import("@/api/handlers/case-law/decisions/get-deferred-document");
+const { onDemandDocumentDeps: deps } =
+  await import("@/api/handlers/case-law/decisions/document-on-demand-deps");
+const demand =
+  await import("@/api/handlers/case-law/decisions/document-on-demand");
+const collectionOwner =
+  await import("@/api/handlers/case-law/decisions/collection-body");
+const publicationGate = await import("@/api/lib/case-law/public-subject");
+const reader = await import("@stll/decision-reader/reader-text-pieces.logic");
+const { projectDecisionReader } =
+  await import("@/api/handlers/case-law/decisions/read-response");
+const { parseDocumentAst } = await import("@stll/legal-ast/document-ast");
+const { visibleDecisionBlocks } =
+  await import("@stll/legal-ast/case-law-reader");
+const { locateCitationSpans } =
+  await import("@stll/legal-ast/citation-passage");
+
+const CITE = "2 Cdo 2/2020";
+const NOTE = `Publisher 📖 headnote cites ${CITE}.`;
+const BODY = `Host judgment 📖 cites ${CITE}.`;
+const PLAIN = `Plain judgment 📖 cites ${CITE}.`;
+const FETCHED = `Fetched judgment 📖 cites ${CITE}.`;
+const paragraph = (
+  id: string,
+  text: string,
+  role?: ParagraphBlock["role"],
+): ParagraphBlock => ({
+  type: "paragraph",
+  id,
+  anchorId: id === "publisher-note" ? "saved-note" : id,
+  ...(role === undefined ? {} : { role }),
+  plainText: text,
+  inlines: [{ type: "text", text }],
+});
+const astOf = (
+  label: string,
+  body: "none" | "top" | "body",
+  headnote = NOTE,
+): DocumentAst => ({
+  version: 1,
+  source: {
+    system: label,
+    documentId: label,
+    webUrl: "https://example.test/source",
+    printUrl: "",
+  },
+  metadata: {
+    caseNumber: "1 Cdo 1/2026",
+    court: "Synthetic Court",
+    ecli: null,
+    decisionDate: null,
+    decisionType: null,
+    keywords: [],
+    statutes: [],
+  },
+  blocks:
+    body === "none"
+      ? []
+      : [
+          paragraph("publisher-note", headnote, "headnotes"),
+          paragraph("publisher-abstract", "Publisher abstract.", "summary"),
+          ...(body === "body" ? [paragraph("body", BODY)] : []),
+        ],
+});
+type FetchedPayload = {
+  documentAst: DocumentAst | null;
+  fulltext: string | null;
+  sections: DecisionSection[];
+};
+const defaultFetched = (): FetchedPayload => ({
+  documentAst: {
+    ...astOf("fetched", "none"),
+    blocks: [paragraph("publisher-note", FETCHED)],
+  },
+  fulltext: FETCHED,
+  sections: [],
+});
+
+type Cell = {
+  key: string;
+  family: "matrix" | "existing";
+  host: "none" | "top" | "body";
+  plaintext: "none" | "present" | "unreadable" | "empty";
+  collection: "none" | "partial" | "preferred-complete" | "top-only";
+  pointers: boolean;
+  deferred: boolean;
+  redacted: boolean;
+  metadataHeadnotes?: boolean;
+  noDocumentUrl?: boolean;
+  allObjectsUnreadable?: boolean;
+  fetched?: ReturnType<typeof defaultFetched>;
+};
+const cells: Cell[] = [];
+for (const host of ["none", "top", "body"] as const) {
+  for (const plaintext of ["none", "present", "unreadable"] as const) {
+    for (const collection of [
+      "none",
+      "partial",
+      "preferred-complete",
+    ] as const) {
+      for (const pointers of [false, true]) {
+        for (const deferred of [false, true]) {
+          for (const redacted of [false, true]) {
+            cells.push({
+              key: `h=${host};p=${plaintext};c=${collection};ptr=${Number(pointers)};defer=${Number(deferred)};red=${Number(redacted)}`,
+              family: "matrix",
+              host,
+              plaintext,
+              collection,
+              pointers,
+              deferred,
+              redacted,
+            });
+          }
+        }
+      }
+    }
+  }
+}
+const named = (key: string, overrides: Partial<Cell>): Cell => ({
+  key,
+  family: "existing",
+  host: "none",
+  plaintext: "none",
+  collection: "none",
+  pointers: false,
+  deferred: true,
+  redacted: false,
+  ...overrides,
+});
+cells.push(
+  named("stored top matter", {
+    host: "top",
+    plaintext: "empty",
+    pointers: true,
+  }),
+  named("stored plaintext", { plaintext: "present", pointers: true }),
+  named("stored top matter and plaintext", {
+    host: "top",
+    plaintext: "present",
+    pointers: true,
+  }),
+  named("stored top matter unreadable plaintext", {
+    host: "top",
+    plaintext: "unreadable",
+    pointers: true,
+  }),
+  named("stored structured body and plaintext", {
+    host: "body",
+    plaintext: "present",
+    pointers: true,
+  }),
+  named("stored neither", { noDocumentUrl: true }),
+  named("stored all objects unreadable", {
+    pointers: true,
+    plaintext: "unreadable",
+    allObjectsUnreadable: true,
+  }),
+  named("hydrated top matter", {
+    fetched: {
+      documentAst: astOf("fetched", "top"),
+      fulltext: null,
+      sections: [],
+    },
+  }),
+  named("hydrated plaintext", {
+    fetched: { documentAst: null, fulltext: FETCHED, sections: [] },
+  }),
+  named("hydrated top matter and plaintext", {
+    fetched: {
+      documentAst: astOf("fetched", "top"),
+      fulltext: FETCHED,
+      sections: [],
+    },
+  }),
+  named("hydrated structured body and plaintext", {
+    fetched: {
+      documentAst: astOf("fetched", "body"),
+      fulltext: FETCHED,
+      sections: [],
+    },
+  }),
+  named("hydrated neither", {
+    fetched: { documentAst: null, fulltext: null, sections: [] },
+  }),
+  named("saved host note newly eligible transition", { host: "top" }),
+  named("old inline source never hydrated", { host: "top", deferred: false }),
+  named("preferred collection unreadable host plaintext", {
+    host: "top",
+    plaintext: "unreadable",
+    pointers: true,
+    collection: "preferred-complete",
+  }),
+  named("preferred collection with host field headnotes", {
+    collection: "preferred-complete",
+    metadataHeadnotes: true,
+  }),
+  named("headnote-only retained collection", {
+    collection: "top-only",
+    host: "top",
+  }),
+  named("empty plaintext without pointers", {
+    host: "top",
+    plaintext: "empty",
+  }),
+);
+
+let client: Awaited<ReturnType<typeof createTestPglite>>;
+const makeDb = (database: Awaited<ReturnType<typeof createTestPglite>>) =>
+  drizzle({ client: database, relations: databaseRelations });
+let db: ReturnType<typeof makeDb>;
+let identityIndex = 1000;
+const uuid = (n: number) =>
+  `00000000-0000-7000-8000-${n.toString(16).padStart(12, "0")}`;
+let store: ReturnType<typeof startFakeS3>;
+const sourceIds = {
+  deferred: toSafeId<"caseLawSource">(uuid(1)),
+  inline: toSafeId<"caseLawSource">(uuid(2)),
+};
+// timeout: constructs one fresh embedded database and synthetic object server.
+fixture.beforeAll(async () => {
+  client = await createTestPglite();
+  db = makeDb(client);
+  store = startFakeS3();
+  await db.insert(caseLawSources).values([
+    {
+      ...caseLawSourceRow({ id: sourceIds.deferred, adapterKey: "sk-courts" }),
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      updatedAt: new Date("2026-01-01T00:00:00Z"),
+    },
+    {
+      ...caseLawSourceRow({ id: sourceIds.inline, adapterKey: "cz-ns" }),
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      updatedAt: new Date("2026-01-01T00:00:00Z"),
+    },
+  ]);
+}, 120_000);
+afterAll(async () => {
+  store.stop();
+  await client.close();
+});
+
+const retain = async (
+  id: string,
+  sourceId: string,
+  postId: string,
+  documentPart: unknown,
+  ast: DocumentAst,
+  text: string,
+) => {
+  const encoded = encodeCollectionDocumentBody({ ast, text, sections: [] });
+  if (Result.isError(encoded)) {
+    panic("Invalid synthetic retained fixture");
+  }
+  const digest = sha256Hex(encoded.value);
+  const objectKey = rawDocumentPayloadKey(
+    {
+      family: RAW_SOURCE_FAMILY.CASE_LAW,
+      sourceId: asTestRaw(sourceId),
+      documentId: asTestRaw(id),
+    },
+    digest,
+  );
+  store.put(
+    envBase.S3_BUCKET,
+    objectKey,
+    encoded.value,
+    COLLECTION_DOCUMENT_BODY_CONTENT_TYPE,
+  );
+  await db.insert(caseLawHeldDecisionAttachments).values({
+    sourceId: asTestRaw(sourceId),
+    sourceDocumentId: postId,
+    hostDecisionId: asTestRaw(id),
+    matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+    matchEvidence: {
+      status: "matched",
+      basis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+      ecliDiscrepancy: null,
+    },
+    documentPart: asTestRaw(documentPart),
+    documentBodyS3Key: objectKey,
+    documentBodySha256: digest,
+    sourceHash: digest,
+    sourceUrl: `https://example.test/${postId}`,
+    observedAt: new Date("2026-01-01T00:00:00Z"),
+    observationOrder: 1n,
+  });
+};
+
+const seedHostPointers = async (
+  cell: Cell,
+  id: ReturnType<typeof toSafeId<"caseLawDecision">>,
+  ast: ReturnType<typeof astOf> | null,
+  fulltext: string | null,
+) => {
+  if (cell.pointers) {
+    // Real codec/key owners seed historical readable triples, including
+    // empty triples the current writer correctly declines to create.
+    const payload = { text: fulltext, ast: ast ?? {}, sections: [] };
+    const contentHash = corpusContentHash(asTestRaw(payload));
+    const receipt = {
+      ...corpusKeys({
+        documentId: id,
+        jurisdiction: cell.deferred ? "SVK" : "CZE",
+        contentHash,
+      }),
+      contentHash,
+    };
+    const frames = await corpusPayloadFrames(asTestRaw(payload));
+    const bucket = envBase.LEGAL_CORPUS_S3_BUCKET ?? envBase.S3_BUCKET;
+    store.put(bucket, receipt.textKey, frames.text, "application/zstd");
+    store.put(bucket, receipt.sectionsKey, frames.sections, "application/zstd");
+    store.put(bucket, receipt.astKey, frames.ast, "application/zstd");
+    return {
+      contentHash: receipt.contentHash,
+      astS3Key: cell.allObjectsUnreadable
+        ? `${id}/unreadable-ast.zst`
+        : receipt.astKey,
+      textS3Key:
+        cell.plaintext === "unreadable"
+          ? `${id}/unreadable-text.zst`
+          : receipt.textKey,
+      normalizedS3Key: receipt.sectionsKey,
+    };
+  }
+  return {};
+};
+
+const retainCellCollection = async (
+  cell: Cell,
+  id: ReturnType<typeof toSafeId<"caseLawDecision">>,
+  sourceId: ReturnType<typeof toSafeId<"caseLawSource">>,
+  sourceDocumentId: string,
+) => {
+  if (
+    cell.collection === "preferred-complete" ||
+    cell.collection === "top-only"
+  ) {
+    const collectionAst = astOf(
+      "collection-edition",
+      cell.collection === "top-only" ? "top" : "body",
+      `Collection 📖 headnote cites ${CITE}.`,
+    );
+    await retain(
+      id,
+      sourceId,
+      sourceDocumentId,
+      { extent: "unclassified", legalSentence: null, keywords: [] },
+      collectionAst,
+      "",
+    );
+    await retain(
+      id,
+      sourceId,
+      `edition-${id}`,
+      { extent: "complete", legalSentence: null, keywords: [] },
+      collectionAst,
+      cell.collection === "top-only" ? "" : "Complete collected judgment.",
+    );
+  } else if (cell.collection === "partial") {
+    const fragment = {
+      ...astOf("partial", "none"),
+      blocks: [
+        paragraph(
+          "collection-note",
+          `Collection 📖 note cites ${CITE}.`,
+          "headnotes",
+        ),
+        paragraph("section-one", `Partial judgment 📖 cites ${CITE}.`),
+        paragraph("closing", "Common closing."),
+      ],
+    };
+    await retain(
+      id,
+      sourceId,
+      sourceDocumentId,
+      {
+        extent: "section",
+        sectionNumber: 1,
+        firstBlock: 1,
+        afterLastBlock: 2,
+        collectionLabel: "Synthetic collection",
+        legalSentence: null,
+        keywords: [],
+      },
+      fragment,
+      "Partial judgment.",
+    );
+  }
+};
+
+const createCell = async (cell: Cell) => {
+  const id = toSafeId<"caseLawDecision">(uuid(identityIndex++));
+  const sourceId = cell.deferred ? sourceIds.deferred : sourceIds.inline;
+  const sourceDocumentId = `own-${id}`;
+  const ast = cell.host === "none" ? null : astOf("host", cell.host);
+  let fulltext: string | null = null;
+  if (cell.plaintext === "present") {
+    fulltext = PLAIN;
+  } else if (cell.plaintext === "empty") {
+    fulltext = "";
+  }
+  const pointers = await seedHostPointers(cell, id, ast, fulltext);
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    sourceDocumentId,
+    caseNumber: "1 Cdo 1/2026",
+    court: "Synthetic Court",
+    country: cell.deferred ? "SVK" : "CZE",
+    language: "sk",
+    documentAst: asTestRaw(ast),
+    fulltext,
+    documentUrl: cell.noDocumentUrl
+      ? null
+      : `https://example.test/document/${id}`,
+    sourceUrl: `https://example.test/source/${id}`,
+    metadata: cell.metadataHeadnotes
+      ? {
+          legalSentence: "Host field headnote.",
+          abstract: "Host field abstract.",
+        }
+      : {},
+    redactedAt: null,
+    ...pointers,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    updatedAt: new Date("2026-01-01T00:00:00Z"),
+  });
+  await retainCellCollection(cell, id, sourceId, sourceDocumentId);
+  // The actual schema forbids a redacted row retaining body/hash. Execute
+  // the legitimate post-redaction public-gate control rather than bypass it.
+  const schemaConstrained =
+    cell.redacted &&
+    (cell.host !== "none" || cell.plaintext === "present" || cell.pointers);
+  if (cell.redacted) {
+    await db
+      .update(caseLawDecisions)
+      .set({
+        redactedAt: new Date("2026-01-01T00:00:00Z"),
+        fulltext: null,
+        sections: null,
+        documentAst: null,
+        contentHash: null,
+        textS3Key: null,
+        normalizedS3Key: null,
+        astS3Key: null,
+        sourceRaw: null,
+        sourceRawS3Key: null,
+        sourceRawContentType: null,
+        analysis: null,
+        metadata: {},
+      })
+      .where(eq(caseLawDecisions.id, id));
+  }
+  const actualPointers = cell.redacted
+    ? {
+        contentHash: null,
+        astS3Key: null,
+        textS3Key: null,
+        normalizedS3Key: null,
+      }
+    : pointers;
+  const normalizationKey = JSON.stringify({
+    host: cell.redacted ? "erased" : cell.host,
+    plaintext: cell.redacted ? "erased" : cell.plaintext,
+    collection: cell.collection,
+    pointers: cell.redacted ? false : cell.pointers,
+    deferred: cell.deferred,
+    redacted: cell.redacted,
+    noDocumentUrl: cell.noDocumentUrl ?? false,
+    metadataHeadnotes: cell.redacted
+      ? false
+      : (cell.metadataHeadnotes ?? false),
+    fetched:
+      !cell.redacted && cell.deferred
+        ? (cell.fetched ?? defaultFetched())
+        : null,
+  });
+  let pgTextReads = 0;
+  const readPublic = async <T>(
+    read: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+  ): Promise<T> =>
+    await withPublicLawReaderRole(db, async (tx) => {
+      const proxy = new Proxy(tx, {
+        get(target, key): unknown {
+          const value: unknown = Reflect.get(target, key, target);
+          if (key === "select" && typeof value === "function") {
+            return (fields: Record<string, unknown> | undefined): unknown => {
+              if (
+                fields !== undefined &&
+                Object.keys(fields).length === 1 &&
+                "fulltext" in fields
+              ) {
+                pgTextReads += 1;
+                if (!cell.pointers && cell.plaintext === "unreadable") {
+                  panic("Synthetic unavailable plaintext column");
+                }
+              }
+              return Reflect.apply(value, target, [fields]);
+            };
+          }
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      return await read(asTestRaw(proxy));
+    });
+  const caseLawDb = Object.assign(readPublic, caseLawPublicReadDb);
+  const context = await publicationGate.withRedistributableSubject(
+    asTestRaw(caseLawDb),
+    "pages",
+    { kind: "id", id },
+    async (subject) => {
+      const selection = await collectionOwner.readCollectionPublications({
+        tx: subject.tx,
+        decisionId: id,
+      });
+      return collectionOwner.canonicalCollectionBodyContextOf({
+        selection,
+        source: {
+          id: sourceId,
+          name: "Fixture",
+          adapterKey: cell.deferred ? "sk-courts" : "cz-ns",
+          descriptor: null,
+        },
+        sourceUrl: `https://example.test/source/${id}`,
+        sourceObservedAt: null,
+      });
+    },
+  );
+  if (!cell.redacted && cell.collection === "preferred-complete") {
+    expect(context?.status).toBe("collection");
+    if (context?.status === "collection") {
+      expect(context.preferredBody).toBe("collection");
+    }
+  }
+  return {
+    id,
+    schemaConstrained,
+    normalizationKey,
+    actualPointers,
+    inputReceipt: {
+      id,
+      sourceId,
+      sourceDocumentId,
+      hostAst: cell.redacted ? null : ast,
+      fulltext: cell.redacted ? null : fulltext,
+      pointers: actualPointers,
+      documentUrl: cell.noDocumentUrl
+        ? null
+        : `https://example.test/document/${id}`,
+      redacted: cell.redacted,
+    },
+    caseLawDb,
+    pgTextReads: () => pgTextReads,
+    preference:
+      context === null
+        ? { status: "blocked-by-public-gate" }
+        : {
+            status: context.status,
+            ...(context.status === "collection"
+              ? {
+                  preferredBody: context.preferredBody,
+                  selfExtent: context.selfExtent,
+                }
+              : {}),
+          },
+    pointers,
+  };
+};
+
+const canonical = canonicalOracleJson;
+const snapshot = async (
+  read: Awaited<ReturnType<typeof owner.readGatedDecisionWithDocument>>,
+  verifyMobile: boolean,
+) => {
+  if (read === null) {
+    return {
+      status: "not_found" as const,
+      bodyNonempty: false,
+      pieces: [],
+      paragraphs: [],
+      selectors: [],
+      citations: [],
+      flags: null,
+      selected: null,
+      mobile: null,
+    };
+  }
+  if (!("documentPending" in read)) {
+    return {
+      status: "unexpected_response" as const,
+      value: canonical(read),
+      bodyNonempty: false,
+      pieces: [],
+      paragraphs: [],
+      selectors: [],
+      citations: [],
+      flags: null,
+      selected: null,
+      mobile: null,
+    };
+  }
+  const value = read;
+  const ast = parseDocumentAst(value.documentAst);
+  const pieces = reader.decisionReaderTextPieces(value);
+  const visible = visibleDecisionBlocks(
+    ast,
+    value.caseNumberType,
+    value.fulltext,
+  );
+  const bodyNonempty =
+    reader.decisionBodyContent({
+      ast,
+      caseNumberType: value.caseNumberType,
+      fulltext: value.fulltext,
+      textFields: value.textFields,
+    }).content.type !== "absent";
+  const paragraphs = (ast?.blocks ?? []).map((block) => ({
+    id: block.id,
+    anchorId: block.anchorId,
+    type: block.type,
+    text: block.plainText,
+    role: "role" in block ? block.role : null,
+    inlines: "inlines" in block ? block.inlines : null,
+  }));
+  const spans = locateCitationSpans({
+    blocks: visible,
+    citations: [{ citationText: CITE }],
+  });
+  const citations = Object.entries(spans).flatMap(([blockId, rows]) =>
+    rows.map((span) => ({
+      blockId,
+      start: span.start,
+      end: span.end,
+      text: CITE,
+    })),
+  );
+  const selectors = pieces
+    .filter((piece) => piece.text.includes(CITE))
+    .map((piece) => ({
+      anchorId: piece.anchorId,
+      start: piece.text.indexOf(CITE),
+      end: piece.text.indexOf(CITE) + CITE.length,
+      quote: CITE,
+      pieceText: piece.text,
+    }));
+  const flags = {
+    hasDocument: value.hasDocument,
+    documentPending: value.documentPending,
+    documentReadFailed: value.documentReadFailed,
+    documentUnavailable: value.documentUnavailable,
+  };
+  return {
+    status: "read" as const,
+    mobile: verifyMobile
+      ? await mobilePageOf(projectDecisionReader(value))
+      : null,
+    bodyNonempty,
+    pieces,
+    paragraphs,
+    citations,
+    selectors,
+    flags,
+    bodyUnavailableReason:
+      "bodyUnavailableReason" in value
+        ? value.bodyUnavailableReason
+        : "legacy-omitted",
+    selected: {
+      astSource: ast?.source ?? null,
+      paragraphs,
+      fulltext: value.fulltext,
+      bodySource: value.bodySource,
+      projectionDigest: value.projectionDigest,
+    },
+  };
+};
+const errorSnapshot = (error: unknown) => ({
+  status: "error" as const,
+  tag:
+    error !== null && typeof error === "object" && "_tag" in error
+      ? String(error._tag)
+      : "unknown",
+  message: error instanceof Error ? error.message : String(error),
+  bodyNonempty: false,
+  pieces: [],
+  paragraphs: [],
+  citations: [],
+  selectors: [],
+  flags: null,
+  selected: null,
+  mobile: null,
+});
+const runPath = async (
+  cell: Cell,
+  data: Awaited<ReturnType<typeof createCell>>,
+) => {
+  let fetchStarts = 0;
+  let demandStarts = 0;
+  fixture.forConfig(deps).patchConfig({
+    recordRequest: async () => {
+      demandStarts += 1;
+      panic("Anonymous oracle must not record demand");
+    },
+    fetchDocument: async () => {
+      fetchStarts += 1;
+      return asTestRaw({
+        status: "filled",
+        document: cell.fetched ?? defaultFetched(),
+      });
+    },
+    withFetchBudget: async (_adapter, operation) => ({
+      status: "completed",
+      value: await operation(),
+    }),
+    recordPacingOutcome: () => undefined,
+  });
+  demand.resetDocumentFetchesForTesting();
+  const query = {
+    caseLawDb: data.caseLawDb,
+    locator: { kind: "id" as const, id: data.id },
+    caller: "anonymous" as const,
+    surface: "pages" as const,
+  };
+  const beforePg = data.pgTextReads();
+  const beforeObjects = store.requests.length;
+  let stored;
+  try {
+    stored = await snapshot(
+      await owner.readGatedDecisionWithDocument({
+        ...query,
+        documentHydration: owner.STORED_ONLY_DOCUMENT_HYDRATION,
+      }),
+      cell.family === "existing",
+    );
+  } catch (error) {
+    stored = errorSnapshot(error);
+  }
+  let hydrated;
+  try {
+    hydrated = await snapshot(
+      await owner.readGatedDecisionWithDocument({
+        ...query,
+        documentHydration: owner.documentHydrationFor(
+          grantThirdPartyOutboundPermit(),
+        ),
+      }),
+      cell.family === "existing",
+    );
+  } catch (error) {
+    hydrated = errorSnapshot(error);
+  }
+  expect(demandStarts).toBe(0);
+  return {
+    stored,
+    hydrated,
+    fetchStarts,
+    pgTextReads: data.pgTextReads() - beforePg,
+    objectRequests: store.requests
+      .slice(beforeObjects)
+      .filter(({ method }) => method === "GET")
+      .map(({ key }) => key),
+  };
+};
+
+export type BodyResolutionOracleRow = {
+  coordinates: Cell;
+  actualCorpusMode: typeof corpusStorageMode;
+  preference: Awaited<ReturnType<typeof createCell>>["preference"];
+  configuredPointerReceipt: Awaited<ReturnType<typeof createCell>>["pointers"];
+  actualPointerReceipt: Awaited<
+    ReturnType<typeof createCell>
+  >["actualPointers"];
+  schemaConstrained: boolean;
+  normalizationKey: string;
+  inputReceipt: Awaited<ReturnType<typeof createCell>>["inputReceipt"];
+  result: Awaited<ReturnType<typeof runPath>>;
+};
+
+// timeout: bounded matrix replay uses real embedded database reads and mobile subprocesses.
+test("current real resolver and hydration gate over the synthetic matrix", async () => {
+  expect(corpusStorageMode).toBe("dual-write");
+  expect(owner.readsSharedPublicLawCorpus()).toBe(false);
+  expect(cells.filter((cell) => cell.family === "matrix")).toHaveLength(216);
+  const rows: BodyResolutionOracleRow[] = [];
+  for (const cell of cells) {
+    const adapterKey = cell.deferred ? "sk-courts" : "cz-ns";
+    const eligibility = {
+      adapterKey,
+      documentUrl: "https://example.test/document",
+      documentPending: true,
+      documentReadFailed: false,
+    };
+    expect(demand.isDeferredDocumentFetchable(eligibility)).toBe(cell.deferred);
+    const data = await createCell(cell);
+    const result = await runPath(cell, data);
+    expect(result.stored.status).not.toBe("unexpected_response");
+    expect(result.hydrated.status).not.toBe("unexpected_response");
+    if (cell.redacted) {
+      expect(result.stored.status).toBe("not_found");
+      expect(result.hydrated.status).toBe("not_found");
+      expect(result.fetchStarts).toBe(0);
+      expect(result.objectRequests).toHaveLength(0);
+    }
+    rows.push({
+      coordinates: cell,
+      actualCorpusMode: corpusStorageMode,
+      preference: data.preference,
+      configuredPointerReceipt: data.pointers,
+      actualPointerReceipt: data.actualPointers,
+      schemaConstrained: data.schemaConstrained,
+      normalizationKey: data.normalizationKey,
+      inputReceipt: data.inputReceipt,
+      result,
+    });
+  }
+  const directory = oracleResultDirectory(process.pid);
+  await mkdir(directory, { recursive: true });
+  await Bun.write(
+    path.join(directory, "results.json"),
+    JSON.stringify(
+      {
+        inputReset:
+          "Fresh Bun process, fresh PGLite database, fresh fake objects and all module caches; deterministic identical IDs, timestamps and payloads",
+        rows,
+      },
+      null,
+      2,
+    ),
+  );
+  process.stdout.write(`ORACLE_CURRENT CELLS ${rows.length} MATRIX 216\n`);
+  expect(rows).toHaveLength(cells.length);
+}, 120_000);
