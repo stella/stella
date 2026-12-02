@@ -8,6 +8,9 @@
 //! Activity metadata is returned only as owned values; native pointers never
 //! cross this crate's safe API. Clipboard presentation is macOS-only.
 
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+mod browser_page;
+
 #[cfg(target_os = "macos")]
 mod focused_window;
 #[cfg(target_os = "macos")]
@@ -205,6 +208,8 @@ pub use windows_selection::{WatchedField, selected_text, watch_focused_field};
 mod windows_window;
 #[cfg(target_os = "windows")]
 pub use windows_window::focused_window_title;
+#[cfg(target_os = "windows")]
+mod windows_browser_page;
 
 #[cfg(target_os = "macos")]
 mod app_switch;

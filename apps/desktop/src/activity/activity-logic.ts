@@ -10,6 +10,7 @@ export type TimedSegment = {
   appIdentifier: string;
   appName: string;
   document: string | null;
+  browserHost: string | null;
   windowTitle: string | null;
   matterId: string | null;
   call: boolean;
@@ -33,6 +34,7 @@ export const timedSegments = (
         appIdentifier,
         appName,
         document,
+        browserHost,
         windowTitle,
         matterId,
         call,
@@ -42,6 +44,7 @@ export const timedSegments = (
         appIdentifier,
         appName,
         document: document ?? null,
+        browserHost: browserHost ?? null,
         windowTitle: windowTitle ?? null,
         matterId: matterId ?? null,
         call: call ?? false,

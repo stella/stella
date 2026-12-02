@@ -253,7 +253,9 @@ export const activityBlocks = (
       return UNAVAILABLE_MATTER_TOPIC;
     }
     if (segment.call) {
-      return `call:${segment.appIdentifier}`;
+      return segment.browserHost === null
+        ? `call:${segment.appIdentifier}`
+        : `call:${segment.appIdentifier}:${segment.appName}`;
     }
     const title = titleOf(segment);
     return title === null

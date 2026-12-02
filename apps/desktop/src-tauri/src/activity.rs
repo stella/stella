@@ -201,6 +201,8 @@ pub struct ActivitySegment {
   pub window_title: Option<String>,
   #[serde(default)]
   pub document: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub browser_host: Option<String>,
   #[serde(default)]
   pub matter_id: Option<String>,
   /// Time on a call in this app, whatever was in front.
@@ -331,6 +333,7 @@ pub enum Observation {
     name: String,
     window_title: Option<String>,
     document: Option<String>,
+    browser_host: Option<String>,
     privacy: CapturedWindowPrivacy,
     /// The window details were read from, when known.
     window: Option<FrontWindow>,
@@ -342,6 +345,8 @@ pub enum Observation {
     identifier: String,
     name: String,
     window_title: Option<String>,
+    browser_host: Option<String>,
+    in_background: bool,
     privacy: CapturedWindowPrivacy,
   },
   /// No input for at least the idle threshold, for `idle` in total, with
@@ -808,11 +813,21 @@ struct DetailCaptureApp<'a> {
 /// from history: never for a password manager, whose titles name vault
 /// entries.
 fn details_enabled(settings: &ActivitySettings, app: DetailCaptureApp<'_>) -> bool {
+  details_enabled_under(settings, crate::managed_policy::current(), app)
+}
+
+fn details_enabled_under(
+  settings: &ActivitySettings,
+  policy: &crate::managed_policy::ManagedPolicy,
+  app: DetailCaptureApp<'_>,
+) -> bool {
   use crate::activity_details::WindowOwner;
-  settings.records_details()
+  settings.records_details_under(policy)
     && !is_excluded(&settings.app_name_only_apps, app.identifier)
     && match WindowOwner::of(app.identifier, app.name) {
-      WindowOwner::Browser => settings.records_browser_titles(app.identifier),
+      WindowOwner::Browser => {
+        settings.records_browser_titles_under(policy, app.identifier)
+      }
       WindowOwner::PasswordManager => false,
       WindowOwner::Word | WindowOwner::Other => true,
     }
@@ -1163,6 +1178,7 @@ fn split_by_day_in<T: TimeZone>(
         app_name: segment.app_name.clone(),
         window_title: segment.window_title.clone(),
         document: segment.document.clone(),
+        browser_host: segment.browser_host.clone(),
         matter_id: segment.matter_id.clone(),
         call: segment.call,
         start,
@@ -1197,6 +1213,7 @@ fn push_merged(segments: &mut Vec<ActivitySegment>, mut segment: ActivitySegment
     && last.app_identifier == segment.app_identifier
     && last.window_title == segment.window_title
     && last.document == segment.document
+    && last.browser_host == segment.browser_host
     && last.matter_id == segment.matter_id
     && last.call == segment.call
     && last.end == segment.start
@@ -1945,6 +1962,25 @@ impl ActivityManager {
       }
       _ => false,
     };
+    // Keep the call's site across a day partition boundary while its app
+    // stays in the background. The call arm applies this sample's gates.
+    let background_call_host = (continues_call
+      && matches!(
+        observation,
+        Observation::Call {
+          in_background: true,
+          ..
+        }
+      ))
+    .then(|| {
+      self
+        .open
+        .as_ref()
+        .and_then(|open| open.segment.browser_host.as_ref())
+        .filter(|host| crate::activity_calls::browser_call_service(host).is_some())
+        .cloned()
+    })
+    .flatten();
     if !continues_call && self.open.as_ref().is_some_and(|open| open.segment.call) {
       closed |= self.close_open_at_last_sample();
     }
@@ -2038,18 +2074,21 @@ impl ActivityManager {
         identifier,
         name,
         window_title,
+        browser_host,
         privacy,
+        ..
       } => {
         if self.is_excluded(&identifier) {
           return closed | self.close_open(now);
         }
-        let details = if details_enabled(
+        let include_details = details_enabled(
           &self.settings,
           DetailCaptureApp {
             identifier: &identifier,
             name: &name,
           },
-        ) {
+        );
+        let details = if include_details {
           crate::activity_details::sanitized_details(
             crate::activity_details::WindowOwner::of(&identifier, &name),
             window_title,
@@ -2058,11 +2097,21 @@ impl ActivityManager {
         } else {
           WindowDetails::default()
         };
-        let window_title = (privacy == CapturedWindowPrivacy::Ordinary
-          && details.privacy == CapturedWindowPrivacy::Ordinary)
-          .then_some(details.window_title)
-          .flatten();
-        if continues_call && let Some(open) = self.open.as_mut() {
+        let ordinary = privacy == CapturedWindowPrivacy::Ordinary
+          && details.privacy == CapturedWindowPrivacy::Ordinary;
+        let window_title = ordinary.then_some(details.window_title).flatten();
+        let browser_host = if include_details
+          && ordinary
+          && crate::activity_details::is_browser(&identifier, &name)
+        {
+          browser_host.or(background_call_host)
+        } else {
+          None
+        };
+        if continues_call
+          && let Some(open) = self.open.as_mut()
+          && open.segment.browser_host == browser_host
+        {
           open.segment.end = now;
           open.last_seen = now;
           if open.segment.window_title.is_none() {
@@ -2077,6 +2126,7 @@ impl ActivityManager {
             app_name: name,
             window_title,
             document: None,
+            browser_host,
             matter_id: None,
             call: true,
             start: segment_start,
@@ -2086,7 +2136,7 @@ impl ActivityManager {
           last_input: now,
           idle_since: None,
           partition,
-          privacy: CapturedWindowPrivacy::Ordinary,
+          privacy,
           window: None,
         });
       }
@@ -2095,6 +2145,7 @@ impl ActivityManager {
         name,
         window_title,
         document,
+        browser_host,
         privacy,
         window,
         read,
@@ -2122,6 +2173,11 @@ impl ActivityManager {
         } else {
           CapturedWindowPrivacy::Ordinary
         };
+        let browser_host = (include_details
+          && privacy == CapturedWindowPrivacy::Ordinary
+          && crate::activity_details::is_browser(&identifier, &name))
+        .then_some(browser_host)
+        .flatten();
         let (window_title, document) = if privacy == CapturedWindowPrivacy::Ordinary {
           (details.window_title, details.document)
         } else {
@@ -2141,6 +2197,7 @@ impl ActivityManager {
           && (unanswered_same_window(open)
             || (open.segment.window_title == window_title
               && open.segment.document == document
+              && open.segment.browser_host == browser_host
               && open.privacy == privacy))
         {
           open.segment.end = now.min(open.last_input);
@@ -2157,6 +2214,7 @@ impl ActivityManager {
             app_name: name,
             window_title,
             document,
+            browser_host,
             matter_id: None,
             call: false,
             start: segment_start,
@@ -3214,6 +3272,7 @@ impl ActivityManager {
         },
       ) {
         segment.document = None;
+        segment.browser_host = None;
         segment.window_title = None;
       }
       // Titles kept before they were stored in the comparable form are
@@ -3267,8 +3326,17 @@ impl ActivityManager {
     details_access: ActivityDetailsAccess,
   ) -> ActivityDaySnapshot {
     let today = local_date(now);
-    let (segments, unreadable) = self.day_segments_with_allowed_details(date);
+    let (mut segments, unreadable) = self.day_segments_with_allowed_details(date);
     let browser_apps = self.browser_apps(&segments);
+    for segment in segments.iter_mut().filter(|segment| segment.call) {
+      if let Some(service) = segment
+        .browser_host
+        .as_deref()
+        .and_then(crate::activity_calls::browser_call_service)
+      {
+        segment.app_name = service.to_owned();
+      }
+    }
     let (drafted_entries, draft_unreadable) = match self.drafted_for_day(date) {
       Ok(entries) => (entries, false),
       Err(_) => (Vec::new(), true),
@@ -3954,6 +4022,7 @@ fn observe_now(
     name: foreground.name,
     window_title: details.window_title,
     document: details.document,
+    browser_host: details.browser_host,
     privacy: details.privacy,
     window,
     read,
@@ -3967,19 +4036,26 @@ fn call_observation(
   call: Call,
   settings: &ActivitySettings,
 ) -> Observation {
-  let (window_title, privacy) = match observe_now(app, Duration::ZERO, settings) {
-    Observation::Active {
-      identifier,
-      window_title,
-      privacy,
-      ..
-    } if identifier == call.identifier => (window_title, privacy),
-    _ => (None, CapturedWindowPrivacy::Ordinary),
-  };
+  let (window_title, browser_host, privacy, in_background) =
+    match observe_now(app, Duration::ZERO, settings) {
+      Observation::Active {
+        identifier,
+        window_title,
+        browser_host,
+        privacy,
+        ..
+      } if identifier.eq_ignore_ascii_case(&call.identifier) => {
+        (window_title, browser_host, privacy, false)
+      }
+      Observation::Active { .. } => (None, None, CapturedWindowPrivacy::Ordinary, true),
+      _ => (None, None, CapturedWindowPrivacy::Ordinary, false),
+    };
   Observation::Call {
     identifier: call.identifier,
     name: call.name,
     window_title,
+    browser_host,
+    in_background,
     privacy,
   }
 }
@@ -4290,6 +4366,7 @@ mod tests {
       name: identifier.to_uppercase(),
       window_title: None,
       document: None,
+      browser_host: None,
       privacy: CapturedWindowPrivacy::Ordinary,
       window: None,
       read: DetailsRead::Answered,
@@ -4302,6 +4379,7 @@ mod tests {
       name: identifier.to_uppercase(),
       window_title: Some("Draft title".to_string()),
       document: Some("/private/draft.docx".to_string()),
+      browser_host: None,
       privacy: CapturedWindowPrivacy::Ordinary,
       window: None,
       read: DetailsRead::Answered,
@@ -4712,8 +4790,12 @@ mod tests {
       activity_browser_titles_disabled: true,
       ..crate::managed_policy::ManagedPolicy::default()
     };
-    assert!(chosen.records_browser_titles_under(&open, "com.google.chrome"));
-    assert!(!chosen.records_browser_titles_under(&managed, "com.google.chrome"));
+    let browser = || DetailCaptureApp {
+      identifier: "com.google.chrome",
+      name: "Chrome",
+    };
+    assert!(details_enabled_under(&chosen, &open, browser()));
+    assert!(!details_enabled_under(&chosen, &managed, browser()));
     assert!(!chosen.records_browser_titles_under(&open, "com.apple.safari"));
     // Details for apps other than browsers are not the key's to change.
     assert!(chosen.records_details_under(&managed));
@@ -5481,6 +5563,7 @@ mod tests {
         app_name: "1Password".into(),
         window_title: Some("Bank - login".into()),
         document: None,
+        browser_host: None,
         matter_id: None,
         call: false,
         start: at(0),
@@ -5561,6 +5644,7 @@ mod tests {
             name: name.into(),
             window_title: Some(title.into()),
             document: None,
+            browser_host: None,
             privacy: CapturedWindowPrivacy::Ordinary,
             window: None,
             read: DetailsRead::Answered,
@@ -5586,6 +5670,7 @@ mod tests {
         app_name: "Microsoft Teams".into(),
         window_title: Some(title.into()),
         document: None,
+        browser_host: None,
         matter_id: None,
         call: false,
         start: at(start),
@@ -5641,6 +5726,7 @@ mod tests {
             name: "Word".into(),
             window_title: Some(title.into()),
             document: Some(document.into()),
+            browser_host: None,
             privacy: CapturedWindowPrivacy::Ordinary,
             window: None,
             read: DetailsRead::Answered,
@@ -5659,6 +5745,50 @@ mod tests {
     for pair in recorded.windows(2) {
       assert_eq!(pair[0].end, pair[1].start);
     }
+    ActivityStore::remove(&root).unwrap();
+  }
+
+  #[test]
+  fn navigations_split_browser_activity_even_with_the_same_title() {
+    let root =
+      std::env::temp_dir().join(format!("stella-site-splits-{}", uuid::Uuid::new_v4()));
+    let store = ActivityStore::new([3; 32], root.clone());
+    let mut manager = recording_manager();
+    manager.persistence = ActivityPersistence::Encrypted(store.clone());
+    manager.set_capture_details(true, at(0)).unwrap();
+    manager
+      .set_browser_title_capture("chrome.exe", "Chrome", true, at(0))
+      .unwrap();
+    for (second, host) in [
+      (0, "portal.invalid"),
+      (5, "portal.invalid"),
+      (10, "registry.invalid"),
+      (15, "registry.invalid"),
+    ] {
+      manager.observe(
+        at(second),
+        Observation::Active {
+          identifier: "chrome.exe".into(),
+          name: "Chrome".into(),
+          window_title: Some("Sign in".into()),
+          document: None,
+          browser_host: Some(host.into()),
+          privacy: CapturedWindowPrivacy::Ordinary,
+          window: None,
+          read: DetailsRead::Answered,
+        },
+      );
+      manager.flush(at(second)).unwrap();
+    }
+    manager.stop(at(15)).unwrap();
+    let recorded = store.load_day(local_date(at(0))).unwrap();
+    assert_eq!(
+      recorded
+        .iter()
+        .map(|segment| segment.browser_host.as_deref())
+        .collect::<Vec<_>>(),
+      [Some("portal.invalid"), Some("registry.invalid")],
+    );
     ActivityStore::remove(&root).unwrap();
   }
 
@@ -5841,6 +5971,7 @@ mod tests {
                     .into(),
                   ),
                   document: Some("/private/draft.docx".into()),
+                  browser_host: Some("portal.invalid".into()),
                   // Ingestion must independently reject a recognized marker,
                   // even when a producer incorrectly reports ordinary privacy.
                   privacy: CapturedWindowPrivacy::Ordinary,
@@ -5853,6 +5984,7 @@ mod tests {
             let open = manager.open.as_ref().unwrap();
             assert_eq!(open.segment.window_title.is_some(), details);
             assert_eq!(open.segment.document.is_some(), details);
+            assert_eq!(open.segment.browser_host.is_some(), details);
             let tray = manager.tray_snapshot(at(5)).unwrap();
             assert_eq!(tray.now.as_deref(), details.then_some("draft.docx"));
             assert_eq!(tray.total_ms, 5000);
@@ -5926,6 +6058,7 @@ mod tests {
             name: "Word".into(),
             window_title: Some("A full sensitive caption".into()),
             document: Some(path.into()),
+            browser_host: None,
             privacy: CapturedWindowPrivacy::Ordinary,
             window: None,
             read: DetailsRead::Answered,
@@ -5971,6 +6104,7 @@ mod tests {
         name: "Chrome".into(),
         window_title: None,
         document: None,
+        browser_host: None,
         privacy: CapturedWindowPrivacy::Private,
         window: None,
         read: DetailsRead::Answered,
@@ -6372,6 +6506,7 @@ mod tests {
           name: "Word".into(),
           window_title: Some(raw.clone()),
           document: Some(raw.clone()),
+          browser_host: None,
           privacy: CapturedWindowPrivacy::Ordinary,
           window: None,
           read: DetailsRead::Answered,
@@ -6559,6 +6694,7 @@ mod tests {
       name: "WORD".into(),
       window_title: title.map(str::to_string),
       document: title.map(|title| format!("/matters/{title}.docx")),
+      browser_host: None,
       privacy: CapturedWindowPrivacy::Ordinary,
       window: window.map(|window| FrontWindow::new(7, window)),
       read: if title.is_some() {
@@ -6645,6 +6781,7 @@ mod tests {
         name: "MAIL".into(),
         window_title: None,
         document: None,
+        browser_host: None,
         privacy: CapturedWindowPrivacy::Ordinary,
         window: Some(FrontWindow::new(7, 1)),
         read: DetailsRead::Failed,
@@ -6673,6 +6810,7 @@ mod tests {
       name: "Chrome".into(),
       window_title: None,
       document: None,
+      browser_host: None,
       privacy: if read == DetailsRead::Answered {
         CapturedWindowPrivacy::Private
       } else {
@@ -6892,6 +7030,7 @@ mod tests {
       app_name: "Word".into(),
       window_title: None,
       document: None,
+      browser_host: None,
       matter_id: None,
       call: false,
       start: midnight - chrono::Duration::minutes(10),
@@ -8081,6 +8220,7 @@ mod tests {
           app_name: "Word".into(),
           window_title: None,
           document: None,
+          browser_host: None,
           matter_id: None,
           call: false,
           start: at(0),
@@ -8113,6 +8253,7 @@ mod tests {
       app_name: app.into(),
       window_title: Some(format!("{app} title")),
       document: Some(format!("/private/{app}.docx")),
+      browser_host: None,
       matter_id: None,
       call: false,
       start: at(start),
@@ -8278,6 +8419,7 @@ mod tests {
         app_name: "Word".into(),
         window_title: None,
         document: None,
+        browser_host: None,
         matter_id: None,
         call: false,
         start: transition - chrono::Duration::seconds(5),
@@ -8493,6 +8635,7 @@ mod tests {
           app_name: "Word".into(),
           window_title: None,
           document: None,
+          browser_host: None,
           matter_id: None,
           call: false,
           start: at(0),
@@ -8652,6 +8795,8 @@ mod tests {
       identifier: identifier.to_string(),
       name: identifier.to_uppercase(),
       window_title: window_title.map(str::to_string),
+      browser_host: None,
+      in_background: false,
       privacy: CapturedWindowPrivacy::Ordinary,
     }
   }
@@ -8676,6 +8821,103 @@ mod tests {
       .flatten()
       .map(|segment| segment.call)
       .collect()
+  }
+
+  #[test]
+  fn a_background_browser_call_keeps_its_site_across_midnight() {
+    let midnight = Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap();
+    let mut manager = recording_manager();
+    let browser = "chrome.exe";
+    let before = midnight - chrono::Duration::seconds(5);
+    manager.set_capture_details(true, before).unwrap();
+    manager
+      .set_browser_title_capture(browser, browser, true, before)
+      .unwrap();
+    for (offset, host) in [(-5, Some("meet.google.com")), (0, None), (5, None)] {
+      let instant = midnight + chrono::Duration::seconds(offset);
+      manager.observe_at(
+        instant,
+        Duration::from_secs(u64::try_from(offset + 5).unwrap()),
+        Duration::ZERO,
+        Observation::Call {
+          identifier: browser.into(),
+          name: "Google Chrome".into(),
+          window_title: None,
+          browser_host: host.map(str::to_owned),
+          in_background: host.is_none(),
+          privacy: CapturedWindowPrivacy::Ordinary,
+        },
+        partition_in(&Utc, instant),
+      );
+    }
+    let (segments, _) = manager.day_segments(midnight.date_naive());
+    assert_eq!(segments.len(), 1);
+    assert_eq!(segments[0].browser_host.as_deref(), Some("meet.google.com"));
+    assert_eq!(segments[0].start, midnight);
+  }
+
+  #[test]
+  fn a_browser_call_uses_the_service_only_when_the_host_is_recorded() {
+    let mut manager = recording_manager();
+    manager.set_capture_details(true, at(0)).unwrap();
+    let browser = "chrome.exe";
+    manager
+      .set_browser_title_capture(browser, browser, true, at(0))
+      .unwrap();
+    for (second, host) in [
+      (0, "meet.google.com"),
+      (5, "meet.google.com"),
+      (10, "other.meet.google.com"),
+      (15, "other.meet.google.com"),
+    ] {
+      manager.observe(
+        at(second),
+        Observation::Call {
+          identifier: browser.into(),
+          name: "Google Chrome".into(),
+          window_title: None,
+          browser_host: Some(host.into()),
+          in_background: false,
+          privacy: CapturedWindowPrivacy::Ordinary,
+        },
+      );
+    }
+    let snapshot = manager.day_snapshot(
+      local_date(at(0)),
+      at(15),
+      &ActivityCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
+    );
+    let names = |snapshot: &ActivityDaySnapshot| {
+      snapshot
+        .segments
+        .iter()
+        .map(|segment| segment.app_name.clone())
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&snapshot), ["Google Meet", "Google Chrome"]);
+    assert_eq!(
+      snapshot.segments[1].browser_host.as_deref(),
+      Some("other.meet.google.com")
+    );
+    manager
+      .set_browser_title_capture(browser, browser, false, at(15))
+      .unwrap();
+    let snapshot = manager.day_snapshot(
+      local_date(at(0)),
+      at(15),
+      &ActivityCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
+    );
+    assert_eq!(names(&snapshot), ["Google Chrome", "Google Chrome"]);
+    assert!(
+      snapshot
+        .segments
+        .iter()
+        .all(|segment| segment.browser_host.is_none())
+    );
   }
 
   #[test]
@@ -9152,6 +9394,7 @@ mod tests {
           app_name: "Word".into(),
           window_title: None,
           document: None,
+          browser_host: None,
           matter_id: None,
           call: false,
           start: at(0),

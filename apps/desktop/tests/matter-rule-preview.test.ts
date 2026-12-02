@@ -22,6 +22,7 @@ const openMatterIds = new Set([LEASE.matterId, PLANNING.matterId]);
 const windowTime = (title: string, minutes: number) => ({
   app: "Microsoft Word",
   documentPath: null,
+  browserHost: null,
   durationMs: minutes * MINUTE_MS,
   title,
 });
@@ -130,4 +131,31 @@ test("a 300-segment day previews a full rule set", () => {
   expect(preview.newlyAssignedMs).toBe(1650 * MINUTE_MS);
   expect(preview.examples).toHaveLength(5);
   expect(preview.examples.at(0)?.[1]).toBe(10 * MINUTE_MS);
+});
+
+test("a site rule previews subdomains and displays the captured host", () => {
+  const rule = {
+    ...LEASE,
+    field: "browserHost",
+    op: "domain",
+  } satisfies MatterRule;
+  const preview = previewMatterRule({
+    day: {
+      evidence: [
+        {
+          ...windowTime("Sign in", 13),
+          browserHost: "portal.hartwell.invalid",
+        },
+        { ...windowTime("Sign in", 7), browserHost: "other-hartwell.invalid" },
+      ],
+      protectedMs: 0,
+    },
+    draft: { ...rule, value: "hartwell.invalid" },
+    openMatterIds,
+    rules: [rule],
+  });
+  expect(preview.newlyAssignedMs).toBe(13 * MINUTE_MS);
+  expect(preview.examples).toEqual([
+    ["portal.hartwell.invalid", 13 * MINUTE_MS],
+  ]);
 });
