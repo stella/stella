@@ -10,6 +10,7 @@
 // parser-output-unchanged: request scheduling and scoped fixture dependencies only; parsed response output is unchanged.
 // parser-output-unchanged: checked coordination clients and bounded immediate gate checks; response parsing and stored output are unchanged.
 // parser-output-unchanged: isolate default test gate state through a lightweight runner signal; production requests and parsed output are unchanged.
+// parser-output-unchanged: the Companies House gate label and optional cancellation for cooldown reads affect request scheduling only.
 import { panic, Result, TaggedError } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 

@@ -7,6 +7,7 @@
 // parser-output-unchanged: the SÚIP gate entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the Czech ÚOOÚ gate interval changes pacing only; parsed output is unchanged.
 // parser-output-unchanged: the Slovak ÚOOÚ gate entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
+// parser-output-unchanged: the Companies House gate adds a pacing entry for a separate publisher; existing adapters still use their own entries.
 import { DAY_IN_MS } from "@stll/time";
 
 type PublisherGate = {
