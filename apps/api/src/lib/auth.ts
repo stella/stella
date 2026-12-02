@@ -786,6 +786,11 @@ const signInReviewUrl = (sessionId: string): string => {
 const accountSecuritySettingsUrl = (): string =>
   new URL(ACTIVE_SESSIONS_FRONTEND_PATH, env.FRONTEND_URL).toString();
 
+const ACCOUNT_SECURITY_ALERT_FAILED = failureSink({
+  event: "email.account_security_alert.failed",
+  expected: [],
+});
+
 const sendAccountSecurityAlertNow = async ({
   email,
   event,
@@ -809,12 +814,7 @@ const sendAccountSecurityAlertNow = async ({
     catch: (error) => error,
   });
   if (Result.isError(delivered)) {
-    captureError(
-      delivered.error,
-      handlerErrorContext("lib.notified", {
-        source: "account-security-alert-email",
-      }),
-    );
+    observeFailure(delivered.error, { sink: ACCOUNT_SECURITY_ALERT_FAILED });
   }
 };
 
@@ -2292,23 +2292,21 @@ export const createAuth = (
           newRole: updatedMember.role,
         });
         const endpoint = tryGetCurrentAuthEndpointContext();
-        let pendingDelivery: Promise<void> | null = null;
-        dispatchAccountSecurityAlert({
+        const pendingDelivery = dispatchAccountSecurityAlert({
           email: updatedUser.email,
           event,
           dependencies: {
             isLocalDev: isLocalDevOpen,
             isTransactionalEmailConfigured,
-            sendAlert: (recipient, alertEvent) => {
-              pendingDelivery = sendAccountSecurityAlertNow({
+            sendAlert: (recipient, alertEvent) =>
+              sendAccountSecurityAlertNow({
                 email: recipient,
                 event: alertEvent,
                 request: endpoint?.request,
-              });
-            },
+              }),
           },
         });
-        if (pendingDelivery !== null) {
+        if (pendingDelivery !== undefined) {
           await pendingDelivery;
         }
       },

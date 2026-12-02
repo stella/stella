@@ -29,7 +29,7 @@ export const TWO_FACTOR_MANAGE_OTP_PURPOSE = {
   "generate-backup-codes": "two-factor-generate-backup-codes",
 } as const;
 
-export type TwoFactorManageAction = keyof typeof TWO_FACTOR_MANAGE_OTP_PURPOSE;
+type TwoFactorManageAction = keyof typeof TWO_FACTOR_MANAGE_OTP_PURPOSE;
 
 export type TwoFactorManageOtpPurpose =
   (typeof TWO_FACTOR_MANAGE_OTP_PURPOSE)[TwoFactorManageAction];
@@ -53,7 +53,7 @@ export type TwoFactorManagePath =
  * verification-table identifier (`${purpose}:${email}`) so codes issued for
  * different flows never collide, even for the same email.
  */
-export type ConfirmationOtpPurpose =
+type ConfirmationOtpPurpose =
   "delete-account" | "unlink-account" | TwoFactorManageOtpPurpose;
 
 const CONFIRMATION_OTP_EXPIRY_MS = 5 * 60 * 1000;

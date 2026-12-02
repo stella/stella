@@ -115,12 +115,12 @@ describe("account security alert email", () => {
     { type: "sign-in-method-unlinked" },
     {
       type: "organization-role-elevated",
-      organizationName: "Acme Legal",
+      organizationName: "Northbridge Legal LLP",
       role: "owner",
     },
     {
       type: "organization-role-elevated",
-      organizationName: "Acme Legal",
+      organizationName: "Northbridge Legal LLP",
       role: "admin",
     },
   ];

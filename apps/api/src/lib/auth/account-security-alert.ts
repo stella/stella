@@ -5,6 +5,9 @@ import { isManagementRole } from "@/api/lib/permission-authorization";
 export const twoFactorCompletionAlertEvent = (
   path: string | undefined,
 ): SecurityAlertEvent | null => {
+  if (path === undefined) {
+    return null;
+  }
   switch (path) {
     case "/two-factor/enable":
       return { type: "two-factor-enabled" };
@@ -39,23 +42,23 @@ export const organizationRoleElevationAlertEvent = ({
   return null;
 };
 
-type SendAccountSecurityAlertDependencies = {
+type SendAccountSecurityAlertDependencies<T = void> = {
   isLocalDev: () => boolean;
   isTransactionalEmailConfigured: () => boolean;
-  sendAlert: (email: string, event: SecurityAlertEvent) => void;
+  sendAlert: (email: string, event: SecurityAlertEvent) => T;
 };
 
-type DispatchAccountSecurityAlertOptions = {
+type DispatchAccountSecurityAlertOptions<T = void> = {
   email: string | null | undefined;
   event: SecurityAlertEvent | null;
-  dependencies: SendAccountSecurityAlertDependencies;
+  dependencies: SendAccountSecurityAlertDependencies<T>;
 };
 
-export const dispatchAccountSecurityAlert = ({
+export const dispatchAccountSecurityAlert = <T = void>({
   email,
   event,
   dependencies,
-}: DispatchAccountSecurityAlertOptions): void => {
+}: DispatchAccountSecurityAlertOptions<T>): T | undefined => {
   if (
     event === null ||
     typeof email !== "string" ||
@@ -63,7 +66,7 @@ export const dispatchAccountSecurityAlert = ({
     dependencies.isLocalDev() ||
     !dependencies.isTransactionalEmailConfigured()
   ) {
-    return;
+    return undefined;
   }
-  dependencies.sendAlert(email, event);
+  return dependencies.sendAlert(email, event);
 };

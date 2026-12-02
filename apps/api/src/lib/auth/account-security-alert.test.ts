@@ -33,25 +33,25 @@ describe("organizationRoleElevationAlertEvent", () => {
   test("emits an alert when elevated to owner or admin", () => {
     expect(
       organizationRoleElevationAlertEvent({
-        organizationName: "Acme Law",
+        organizationName: "Northbridge Legal LLP",
         previousRole: "member",
         newRole: "admin",
       }),
     ).toEqual({
       type: "organization-role-elevated",
-      organizationName: "Acme Law",
+      organizationName: "Northbridge Legal LLP",
       role: "admin",
     });
 
     expect(
       organizationRoleElevationAlertEvent({
-        organizationName: "Acme Law",
+        organizationName: "Northbridge Legal LLP",
         previousRole: "admin",
         newRole: "owner",
       }),
     ).toEqual({
       type: "organization-role-elevated",
-      organizationName: "Acme Law",
+      organizationName: "Northbridge Legal LLP",
       role: "owner",
     });
   });
@@ -59,7 +59,7 @@ describe("organizationRoleElevationAlertEvent", () => {
   test("ignores unchanged roles and non-elevated roles", () => {
     expect(
       organizationRoleElevationAlertEvent({
-        organizationName: "Acme Law",
+        organizationName: "Northbridge Legal LLP",
         previousRole: "owner",
         newRole: "owner",
       }),
@@ -67,7 +67,7 @@ describe("organizationRoleElevationAlertEvent", () => {
 
     expect(
       organizationRoleElevationAlertEvent({
-        organizationName: "Acme Law",
+        organizationName: "Northbridge Legal LLP",
         previousRole: "admin",
         newRole: "member",
       }),
