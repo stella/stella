@@ -120,6 +120,7 @@ import {
 import type {
   AiFillAdmission,
   AiFillCollaborators,
+  FilledTemplateWithText,
   MissingRequiredField,
 } from "@/api/lib/templates/template-fill-service";
 import {
@@ -1139,6 +1140,74 @@ const admitTemplateFillAi = ({
     });
 };
 
+const deliverFilledTemplateDocx = async ({
+  context,
+  filled,
+  completionStatus,
+  includeText,
+  textCursor,
+}: {
+  context: AuthorizedMcpRequestContext;
+  filled: FilledTemplateWithText;
+  completionStatus: "complete" | "partial";
+  includeText: boolean | undefined;
+  textCursor: string | undefined;
+}) => {
+  const stored = await (
+    context.testDependencies?.storeFileDelivery ?? storeFileDelivery
+  )({
+    bytes: new Uint8Array(filled.file.bytes),
+    contentType: DOCX_MIME_TYPE,
+    fileName: filled.fileName,
+    kind: "delivery",
+    organizationId: context.organizationId,
+    readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+    scopedDb: context.scopedDb,
+    signal: context.request?.signal ?? AbortSignal.any([]),
+    source: { kind: "background", reason: "MCP template fill" },
+    userId: context.userId,
+    includeText,
+    textCursor,
+  });
+  if (Result.isError(stored)) {
+    if (stored.error.cause instanceof FileDeliveryCapacityError) {
+      return structuredErrorResult({
+        code: "rate_limited",
+        message: stored.error.cause.message,
+        hint: "Wait for an earlier download to expire, then try again.",
+        retryable: true,
+      });
+    }
+    return internalFailureResult(
+      stored.error.cause,
+      "mcp.handleFillTemplateTool.storeFileDelivery",
+    );
+  }
+  return toolDataResult(
+    projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA, {
+      completionStatus,
+      templateName: filled.templateName,
+      download: stored.value.delivery,
+      ...fileDeliveryOutputAliases.filledDocx.project({
+        file: stored.value.delivery,
+        bytes: filled.file.bytes,
+        text: filled.text,
+        maxChars: TEMPLATE_FILL_TEXT_MAX_CHARS,
+      }),
+      unmatchedPlaceholders: filled.unmatchedPlaceholders,
+      unusedValues: filled.unusedValues,
+      clauseWarnings: filled.clauseWarnings,
+      structureErrors: filled.structureErrors,
+      aiFieldErrors: filled.aiFieldErrors.map((error) => ({
+        field: error.valuePath,
+        reason: error.reason,
+        message: error.message,
+      })),
+      decisions: filled.conditionDecisions.map(toFillConditionDecision),
+    }),
+  );
+};
+
 const handleFillTemplateTool: McpToolHandler<
   v.InferInput<typeof FILL_TEMPLATE_OUTPUT_SCHEMA>
 > = async (options) => {
@@ -1289,59 +1358,13 @@ const handleFillTemplateTool: McpToolHandler<
   }
 
   if (parsed.output.output_mode === "docx") {
-    const stored = await (
-      context.testDependencies?.storeFileDelivery ?? storeFileDelivery
-    )({
-      bytes: new Uint8Array(filled.file.bytes),
-      contentType: DOCX_MIME_TYPE,
-      fileName: filled.fileName,
-      kind: "delivery",
-      organizationId: context.organizationId,
-      readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-      scopedDb: context.scopedDb,
-      signal: context.request?.signal ?? AbortSignal.any([]),
-      source: { kind: "background", reason: "MCP template fill" },
-      userId: context.userId,
+    return await deliverFilledTemplateDocx({
+      context,
+      filled,
+      completionStatus: completion.completionStatus,
       includeText: parsed.output.include_text,
       textCursor: parsed.output.text_cursor,
     });
-    if (Result.isError(stored)) {
-      if (stored.error.cause instanceof FileDeliveryCapacityError) {
-        return structuredErrorResult({
-          code: "rate_limited",
-          message: stored.error.cause.message,
-          hint: "Wait for an earlier download to expire, then try again.",
-          retryable: true,
-        });
-      }
-      return internalFailureResult(
-        stored.error.cause,
-        "mcp.handleFillTemplateTool.storeFileDelivery",
-      );
-    }
-    return toolDataResult(
-      projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA, {
-        completionStatus: completion.completionStatus,
-        templateName: filled.templateName,
-        download: stored.value.delivery,
-        ...fileDeliveryOutputAliases.filledDocx.project({
-          file: stored.value.delivery,
-          bytes: filled.file.bytes,
-          text: filled.text,
-          maxChars: TEMPLATE_FILL_TEXT_MAX_CHARS,
-        }),
-        unmatchedPlaceholders: filled.unmatchedPlaceholders,
-        unusedValues: filled.unusedValues,
-        clauseWarnings: filled.clauseWarnings,
-        structureErrors: filled.structureErrors,
-        aiFieldErrors: filled.aiFieldErrors.map((error) => ({
-          field: error.valuePath,
-          reason: error.reason,
-          message: error.message,
-        })),
-        decisions: filled.conditionDecisions.map(toFillConditionDecision),
-      }),
-    );
   }
 
   // The shared preview reader the template preview routes use: it flattens
