@@ -102,9 +102,9 @@ export const awaitDocumentDescriptions = async ({
       ) {
         return records;
       }
-      // db-await-in-loop: waits for a run's ring, bounded by the deadline
+      // Waits for a run's ring, bounded by the deadline; one read per ring,
+      // and one when the bound runs out.
       await listener.wait({ timeoutMs: remaining, signal });
-      // db-await-in-loop: one read per ring, and one when the bound runs out
       records = await readRecords(entityVersionIds);
     }
   } finally {

@@ -1440,6 +1440,10 @@ export const processDocumentProcessingRun = async (
         organizationId: run.organizationId,
         workspaceId: run.workspaceId,
       });
+      if (run.kind === "description") {
+        // The claim takes only DOCUMENT_PROCESSING_WORKER_KINDS.
+        panic("The processing worker never claims a description run");
+      }
       switch (run.kind) {
         case "native-extraction":
           await runNativeExtractionAttempt({
@@ -1479,10 +1483,8 @@ export const processDocumentProcessingRun = async (
         case "ocr":
           break;
         default:
-          // The claim takes only DOCUMENT_PROCESSING_WORKER_KINDS, so only a
-          // description run could reach here, and none is ever claimed.
-          run.kind satisfies "description";
-          panic(`The processing worker never claims a ${run.kind} run`);
+          run.kind satisfies never;
+          panic(`Unhandled kind: ${String(run.kind)}`);
       }
       if (!isCurrentOcrSource({ run, source })) {
         await markRunCancelled(
