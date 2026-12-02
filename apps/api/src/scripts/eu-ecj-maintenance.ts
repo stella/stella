@@ -674,6 +674,14 @@ export const summarizeMaintenance = <T extends { type: string }>(
   if (result.isOk() && result.value.type === "failed") {
     return result.value;
   }
+  if (
+    stop?.type === "held" &&
+    result.isOk() &&
+    result.value.type === "held" &&
+    "alreadyPromoted" in result.value
+  ) {
+    return result.value;
+  }
   return stop ?? (result.isOk() ? result.value : ({ type: "failed" } as const));
 };
 

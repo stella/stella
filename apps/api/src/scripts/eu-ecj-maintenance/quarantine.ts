@@ -1,7 +1,8 @@
 import { Result } from "better-result";
-import { and, eq, inArray, isNull, like } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { isPlainTextQuarantineSourceDocumentId } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -14,6 +15,7 @@ import {
   reparseEcjQuarantine,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { PROCESS_DECISION_RETRY_REASON } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -21,6 +23,8 @@ import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/
 import type { DecisionRecoveryFence } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
+import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
+import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { storedObservationIsListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import {
@@ -36,6 +40,7 @@ import type {
 } from "@/api/scripts/eu-ecj-maintenance/journal-file";
 
 const digest = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/u));
+const receiptKey = "_stellaQuarantineReplay";
 const quarantineCandidate = v.strictObject({
   id: v.pipe(v.string(), v.uuid()),
   identity: v.string(),
@@ -57,6 +62,12 @@ export const quarantinePlanSchema = v.strictObject({
 });
 
 export type QuarantinePlan = v.InferOutput<typeof quarantinePlanSchema>;
+type QuarantineCandidate = QuarantinePlan["candidates"][number];
+const receiptSchema = v.object({
+  planDigest: digest,
+  payloadDigest: digest,
+  observationOrder: v.string(),
+});
 
 type QuarantineOptions = {
   celex: string;
@@ -82,7 +93,11 @@ const attemptQuarantineWrite = async (
   options: Extract<QuarantineOptions, { mode: "apply" }>,
   variant: EcjCelexVariant,
   input: Parameters<typeof processRecoveredDecision>[0]["input"],
-  fence: DecisionRecoveryFence,
+  proof: {
+    fence: DecisionRecoveryFence;
+    planDigest: string;
+    payloadDigest: string;
+  },
 ) => {
   const { ingestionDb, journal, lease, signal, sourceId } = options;
   const recover = options.recoverDecision ?? processRecoveredDecision;
@@ -100,12 +115,26 @@ const attemptQuarantineWrite = async (
         leaseToken: lease.leaseToken,
       });
       identifyWrite(observationOrder);
+      // The row transaction records which plan and payload this observation promoted.
+      const metadata = toPlainTextMetadataObject({
+        [receiptKey]: {
+          planDigest: proof.planDigest,
+          payloadDigest: proof.payloadDigest,
+          observationOrder: observationOrder.toString(),
+        },
+      });
+      if (metadata.isErr()) {
+        return { type: "pipeline-failed", reason: metadata.error.reason };
+      }
       return await runTipDecisionStep(
         signal,
         async () =>
           await recover(
             {
-              input,
+              input: {
+                ...input,
+                metadata: { ...input.metadata, ...metadata.value },
+              },
               sourceId,
               scopedDb: fenceCaseLawSourceTransactions(
                 ingestionDb,
@@ -120,7 +149,7 @@ const attemptQuarantineWrite = async (
               observationOrder,
               signal,
               s3Policy: { mode: "maintenance-strict", signal },
-              fence,
+              fence: proof.fence,
             },
             resolveSource,
           ),
@@ -134,9 +163,10 @@ const readQuarantineRows = async (
   ingestionDb: CaseLawIngestionHandle,
   sourceId: SafeId<"caseLawSource">,
   identities: string[],
-  maxVariants: number,
+  scope: { maxVariants: number; quarantinedOnly: boolean },
 ) =>
   await ingestionDb((tx) =>
+    // sql-perf-allow: bounded by one source and at most 24 exact indexed source document IDs
     tx
       .select({
         id: caseLawDecisions.id,
@@ -156,6 +186,11 @@ const readQuarantineRows = async (
         sourceHashVersion: caseLawDecisions.sourceHashVersion,
         sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
         rowFingerprint: decisionRecoveryRowFingerprint(),
+        metadata: caseLawDecisions.metadata,
+        published: publishedCaseLawDecisionFor(caseLawDecisions),
+        holdsDocument: rowHoldsDocumentFor(caseLawDecisions),
+        quarantined: storedObservationIsListingOnly(caseLawDecisions.metadata),
+        matchingCount: sql<number>`(count(*) over ())::int`,
       })
       .from(caseLawDecisions)
       .where(
@@ -163,31 +198,46 @@ const readQuarantineRows = async (
           eq(caseLawDecisions.sourceId, sourceId),
           inArray(caseLawDecisions.sourceDocumentId, identities),
           isNull(caseLawDecisions.redactedAt),
-          like(caseLawDecisions.caseNumber, "plaintext-quarantine:%"),
-          storedObservationIsListingOnly(caseLawDecisions.metadata),
+          scope.quarantinedOnly
+            ? and(
+                sql`${caseLawDecisions.caseNumber} ~ '^plaintext-quarantine:[0-9a-f]{64}$'`,
+                storedObservationIsListingOnly(caseLawDecisions.metadata),
+              )
+            : undefined,
         ),
       )
       .orderBy(caseLawDecisions.sourceDocumentId)
-      .limit(maxVariants),
+      .limit(scope.maxVariants),
   );
 
 type QuarantineRow = Awaited<ReturnType<typeof readQuarantineRows>>[number];
 
-const changedPlanIdentities = (
-  candidates: QuarantinePlan["candidates"],
-  rows: QuarantineRow[],
+const matchesQuarantine = (
+  row: QuarantineRow,
+  candidate: QuarantineCandidate,
 ) =>
-  candidates.flatMap((candidate) =>
-    rows.some(
-      (row) =>
-        row.id === candidate.id &&
-        row.sourceDocumentId === candidate.identity &&
-        row.rowFingerprint === candidate.rowFingerprint &&
-        isPlainTextQuarantineSourceDocumentId(row.caseNumber),
-    )
-      ? []
-      : [candidate.identity],
+  row.id === candidate.id &&
+  row.rowFingerprint === candidate.rowFingerprint &&
+  row.quarantined === true &&
+  isPlainTextQuarantineSourceDocumentId(row.caseNumber);
+
+const hasPromotionReceipt = (
+  row: QuarantineRow,
+  candidate: QuarantineCandidate,
+  planDigest: string,
+) => {
+  const receipt = v.safeParse(receiptSchema, row.metadata?.[receiptKey]);
+  return (
+    row.id === candidate.id &&
+    row.published === true &&
+    row.holdsDocument === true &&
+    !isPlainTextQuarantineSourceDocumentId(row.caseNumber) &&
+    receipt.success &&
+    receipt.output.planDigest === planDigest &&
+    receipt.output.payloadDigest === candidate.rawDigest &&
+    receipt.output.observationOrder === row.sourceObservationOrder?.toString()
   );
+};
 
 const parseRetainedQuarantine = (
   row: QuarantineRow,
@@ -222,121 +272,131 @@ const parseRetainedQuarantine = (
     : Result.err("document-or-identity");
 };
 
-export const runQuarantineReplay = async (options: QuarantineOptions) => {
+const readQuarantineRaw = async (row: QuarantineRow, signal: AbortSignal) => {
+  const raw =
+    row.sourceRawS3Key === null
+      ? Result.ok(
+          row.sourceRaw === null
+            ? null
+            : new TextEncoder().encode(row.sourceRaw),
+        )
+      : await readStoredRawFromS3(row.sourceRawS3Key, undefined, signal, {
+          mode: "maintenance-strict",
+          signal,
+        });
+  signal.throwIfAborted();
+  if (raw.isErr()) {
+    return Result.err("raw-read-failed");
+  }
+  return raw.value === null ? Result.err("raw-missing") : Result.ok(raw.value);
+};
+
+type QuarantinePlanOptions = Extract<QuarantineOptions, { mode: "plan" }>;
+type QuarantineApplyOptions = Extract<QuarantineOptions, { mode: "apply" }>;
+
+const planQuarantine = async (
+  options: QuarantinePlanOptions,
+  identities: string[],
+) => {
   const { celex, ingestionDb, sourceId, maxVariants, signal, healthy } =
     options;
-  signal.throwIfAborted();
-  const identities = new Map(
-    ECJ_LANGUAGES.flatMap((language) => {
-      const identity = ecjSourceDocumentId(celex, language.toLowerCase());
-      return identity === undefined ? [] : [[identity, language] as const];
-    }),
-  );
-  const reviewed =
-    options.mode === "apply"
-      ? new Map(
-          options.plan.candidates.map((candidate) => [
-            candidate.identity,
-            candidate,
-          ]),
-        )
-      : undefined;
-  if (reviewed !== undefined && reviewed.size > maxVariants) {
-    return { type: "quarantine-plan-over-cap" } as const;
-  }
-  const selectedIdentities =
-    reviewed === undefined
-      ? [...identities.keys()]
-      : [...reviewed.keys()].filter((identity) => identities.has(identity));
-  const rows = await readQuarantineRows(
-    ingestionDb,
-    sourceId,
-    selectedIdentities,
+  const rows = await readQuarantineRows(ingestionDb, sourceId, identities, {
     maxVariants,
-  );
-
-  if (options.mode === "apply") {
-    const changed = changedPlanIdentities(options.plan.candidates, rows);
-    if (changed.length > 0) {
-      return {
-        type: "quarantine-plan-changed",
-        identities: changed,
-      } as const;
-    }
+    quarantinedOnly: true,
+  });
+  signal.throwIfAborted();
+  // The window count is evaluated before LIMIT in the same statement.
+  const count = rows[0]?.matchingCount ?? 0;
+  if (count > maxVariants) {
+    return { type: "quarantine-plan-over-cap", count, maxVariants } as const;
   }
-
-  const candidates: QuarantinePlan["candidates"] = [];
+  const candidates: QuarantineCandidate[] = [];
   const failures: { identity: string; reason: string }[] = [];
-  let attempted = 0;
-  let processed = 0;
   for (const row of rows) {
     const identity = row.sourceDocumentId;
-    const language = identity === null ? undefined : identities.get(identity);
-    if (
-      identity === null ||
-      language === undefined ||
-      !isPlainTextQuarantineSourceDocumentId(row.caseNumber)
-    ) {
+    if (identity === null) {
       continue;
     }
     signal.throwIfAborted();
     if (!(await healthy())) {
-      return { type: "held", reason: "load", attempted, processed } as const;
+      return { type: "held", reason: "load" } as const;
     }
-    attempted++;
-    const raw =
-      row.sourceRawS3Key === null
-        ? Result.ok(
-            row.sourceRaw === null
-              ? null
-              : new TextEncoder().encode(row.sourceRaw),
-          )
-        : await readStoredRawFromS3(row.sourceRawS3Key, undefined, signal, {
-            mode: "maintenance-strict",
-            signal,
-          });
-    signal.throwIfAborted();
-    if (raw.isErr() || raw.value === null) {
-      failures.push({
-        identity,
-        reason: raw.isErr() ? "raw-read-failed" : "raw-missing",
-      });
+    const raw = await readQuarantineRaw(row, signal);
+    if (raw.isErr()) {
+      failures.push({ identity, reason: raw.error });
       continue;
     }
-    const rawDigest = sha256Hex(raw.value);
-    if (
-      reviewed !== undefined &&
-      reviewed.get(identity)?.rawDigest !== rawDigest
-    ) {
-      failures.push({ identity, reason: "stored-payload-changed" });
+    const parsed = parseRetainedQuarantine(row, identity, raw.value);
+    if (parsed.isErr()) {
+      failures.push({ identity, reason: parsed.error });
       continue;
     }
+    candidates.push({
+      id: row.id,
+      identity,
+      rawDigest: sha256Hex(raw.value),
+      rowFingerprint: row.rowFingerprint,
+    });
+  }
+  return {
+    type: "quarantine-planned",
+    plan: { version: 1, celex, candidates },
+    attempted: rows.length,
+    failures,
+  } as const;
+};
 
-    const decision = parseRetainedQuarantine(row, identity, raw.value);
-    if (decision.isErr()) {
-      failures.push({ identity, reason: decision.error });
-      continue;
-    }
-    if (options.mode === "plan") {
-      candidates.push({
-        id: row.id,
-        identity,
-        rawDigest,
-        rowFingerprint: row.rowFingerprint,
-      });
-      continue;
-    }
+const planChanged = (reason: string) =>
+  ({ type: "plan-changed", reason }) as const;
 
-    if (!(await healthy())) {
-      return { type: "held", reason: "load", attempted, processed } as const;
-    }
-    const outcome = await attemptQuarantineWrite(
-      options,
-      { celex, language },
-      { ...decision.value, sourceRawBytes: raw.value },
-      {
+const applyCandidate = async ({
+  options,
+  candidate,
+  variant,
+  row,
+  planDigest,
+}: {
+  options: QuarantineApplyOptions;
+  candidate: QuarantineCandidate;
+  variant: EcjCelexVariant;
+  row: QuarantineRow | undefined;
+  planDigest: string;
+}) => {
+  const { ingestionDb, sourceId, signal } = options;
+  if (row === undefined) {
+    return planChanged("row-missing");
+  }
+  if (hasPromotionReceipt(row, candidate, planDigest)) {
+    return { type: "already-promoted" } as const;
+  }
+  if (!matchesQuarantine(row, candidate)) {
+    return planChanged("row-changed");
+  }
+
+  const raw = await readQuarantineRaw(row, signal);
+  if (raw.isErr()) {
+    return planChanged(raw.error);
+  }
+  if (sha256Hex(raw.value) !== candidate.rawDigest) {
+    return planChanged("stored-payload-changed");
+  }
+  const decision = parseRetainedQuarantine(row, candidate.identity, raw.value);
+  if (decision.isErr()) {
+    return planChanged(decision.error);
+  }
+  if (!(await options.healthy())) {
+    return { type: "held" } as const;
+  }
+  const outcome = await attemptQuarantineWrite(
+    options,
+    variant,
+    { ...decision.value, sourceRawBytes: raw.value },
+    {
+      planDigest,
+      payloadDigest: candidate.rawDigest,
+      fence: {
         decisionId: row.id,
-        sourceDocumentId: identity,
+        sourceDocumentId: candidate.identity,
         sourceHash: row.sourceHash,
         sourceHashVersion: row.sourceHashVersion,
         sourceRawS3Key: row.sourceRawS3Key,
@@ -344,33 +404,143 @@ export const runQuarantineReplay = async (options: QuarantineOptions) => {
         rowFingerprint: row.rowFingerprint,
         quarantineCaseNumber: row.caseNumber,
       },
-    );
-    if (outcome.type !== "processed") {
-      return {
-        type: "failed",
-        step: "process-decision",
-        identity,
-        reason:
-          outcome.type === "pipeline-failed" ? outcome.reason : outcome.type,
-        attempted,
-        processed,
-      } as const;
-    }
-    signal.throwIfAborted();
-    processed++;
+    },
+  );
+  signal.throwIfAborted();
+  const reason =
+    outcome.type === "pipeline-failed" ? outcome.reason : outcome.type;
+  if (
+    outcome.type !== "processed" &&
+    reason !== PROCESS_DECISION_RETRY_REASON.CONTENTION
+  ) {
+    return { type: "failed", reason } as const;
   }
+
+  const [current] = await readQuarantineRows(
+    ingestionDb,
+    sourceId,
+    [candidate.identity],
+    {
+      maxVariants: 1,
+      quarantinedOnly: false,
+    },
+  );
+  if (
+    current !== undefined &&
+    hasPromotionReceipt(current, candidate, planDigest)
+  ) {
+    return {
+      type: outcome.type === "processed" ? "promoted" : "already-promoted",
+    } as const;
+  }
+  if (
+    outcome.type !== "processed" &&
+    (current === undefined || !matchesQuarantine(current, candidate))
+  ) {
+    return planChanged("row-changed-during-apply");
+  }
+  return {
+    type: "failed",
+    reason: outcome.type === "processed" ? "promotion-unverified" : reason,
+  } as const;
+};
+
+const applyQuarantine = async (
+  options: QuarantineApplyOptions,
+  identities: ReadonlyMap<string, EcjCelexVariant["language"]>,
+) => {
+  const { celex, ingestionDb, sourceId, maxVariants, signal, plan, journal } =
+    options;
+  const count = plan.candidates.length;
+  if (count > maxVariants) {
+    return { type: "quarantine-plan-over-cap", count, maxVariants } as const;
+  }
+  const selected = plan.candidates
+    .map(({ identity }) => identity)
+    .filter((identity) => identities.has(identity));
+  const rows = await readQuarantineRows(ingestionDb, sourceId, selected, {
+    maxVariants,
+    quarantinedOnly: false,
+  });
+  const byIdentity = new Map(rows.map((row) => [row.sourceDocumentId, row]));
+  const planDigest = sha256Hex(
+    JSON.stringify([
+      plan.version,
+      plan.celex,
+      plan.candidates.map(({ id, identity, rawDigest, rowFingerprint }) => [
+        identity,
+        id,
+        rawDigest,
+        rowFingerprint,
+      ]),
+    ]),
+  );
+  const counts = {
+    attempted: 0,
+    processed: 0,
+    alreadyPromoted: 0,
+    planChanged: 0,
+  };
+  // Each candidate is a separate language row. A changed row cannot authorize
+  // a write to that row or invalidate the fingerprints of the other rows.
+  for (const candidate of plan.candidates) {
+    signal.throwIfAborted();
+    if (!(await options.healthy())) {
+      return { type: "held", reason: "load", ...counts } as const;
+    }
+    counts.attempted++;
+    const { identity } = candidate;
+    const language = identities.get(identity);
+    const outcome =
+      language === undefined
+        ? planChanged("identity-outside-scope")
+        : await applyCandidate({
+            options,
+            candidate,
+            variant: { celex, language },
+            row: byIdentity.get(identity),
+            planDigest,
+          });
+    await journal({ type: "quarantine-candidate", identity, outcome });
+    switch (outcome.type) {
+      case "promoted":
+        counts.processed++;
+        break;
+      case "already-promoted":
+        counts.alreadyPromoted++;
+        break;
+      case "plan-changed":
+        counts.planChanged++;
+        break;
+      case "held":
+        return { type: "held", reason: "load", ...counts } as const;
+      case "failed":
+        return {
+          type: "failed",
+          step: "process-decision",
+          identity,
+          reason: outcome.reason,
+          ...counts,
+        } as const;
+    }
+  }
+  return {
+    type:
+      counts.planChanged > 0 ? "quarantine-incomplete" : "quarantine-complete",
+    ...counts,
+  } as const;
+};
+
+export const runQuarantineReplay = async (options: QuarantineOptions) => {
+  const { celex, signal } = options;
+  signal.throwIfAborted();
+  const identities = new Map(
+    ECJ_LANGUAGES.flatMap((language) => {
+      const identity = ecjSourceDocumentId(celex, language.toLowerCase());
+      return identity === undefined ? [] : [[identity, language] as const];
+    }),
+  );
   return options.mode === "plan"
-    ? ({
-        type: "quarantine-planned",
-        plan: { version: 1, celex, candidates },
-        attempted,
-        failures,
-      } as const)
-    : ({
-        type:
-          failures.length > 0 ? "quarantine-incomplete" : "quarantine-complete",
-        attempted,
-        processed,
-        failures,
-      } as const);
+    ? await planQuarantine(options, [...identities.keys()])
+    : await applyQuarantine(options, identities);
 };
