@@ -85,6 +85,9 @@ export type LiveTurn = {
   readonly truncates: string | undefined;
 };
 
+/** The steer route's answer to words it reads as nothing a turn can take. */
+const STEER_TEXT_REFUSED_STATUS = 422;
+
 /**
  * How a new turn stands to a stored message: adding to it, in its place, or
  * in its place and every later one's.
@@ -701,6 +704,18 @@ function useTurnSteer({
   turn: ReturnType<typeof useLiveTurn>;
 }) {
   const [steerRefusal, onRefusal] = useState<ChatLocalRunSteerRefusal>();
+  /**
+   * A 422 is the API refusing the words before anything was handed over: no
+   * stream will ever settle that steer, so it is settled here.
+   */
+  const settleSteerTextRefused = (inputId: string, error: ApiError) => {
+    if (
+      error._tag === "ApiRequestError" &&
+      error.status === STEER_TEXT_REFUSED_STATUS
+    ) {
+      turn.settleSteer(inputId, { type: "unsettled" });
+    }
+  };
   const steer = (draft: ChatDraft, onRefused: () => void): boolean => {
     const { turnId } = turn;
     if (turnId === undefined || !steersDraft(draft)) {
@@ -721,6 +736,7 @@ function useTurnSteer({
       // A failed request may still have reached the computer: the turn's
       // stream or its end settles the steer, never a guess.
       if (Result.isError(asked)) {
+        settleSteerTextRefused(inputId, asked.error);
         signedOut(asked.error);
       } else if (asked.value.type === "refused") {
         turn.settleSteer(inputId, asked.value);
@@ -769,6 +785,7 @@ function useTurnSteer({
       turnId,
     });
     if (Result.isError(asked)) {
+      settleSteerTextRefused(id, asked.error);
       signedOut(asked.error);
     } else if (asked.value.type === "refused") {
       turn.settleSteer(id, asked.value);

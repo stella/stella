@@ -1,10 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "../helpers/test";
-import {
-  PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS,
-  PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-} from "../helpers/wait-budgets";
+import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import {
   agentLog,
   AGENTS,
@@ -35,24 +32,23 @@ const STEERED_LABEL = "Sent while the agent was working";
  */
 const expectSteeredInAnswer = async (page: Page) => {
   await expectTurnsFinished(page, 1);
-  const caption = transcript(page)
-    .locator("figcaption")
-    .filter({ hasText: STEERED_LABEL });
-  // The settled transcript can replace its step group after the first click.
-  await expect
-    .poll(
-      async () => {
-        await expandTranscript(page);
-        return await caption.isVisible();
-      },
-      {
-        message: "The steered message caption is visible in the open steps",
-        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS,
-      },
-    )
-    .toBe(true);
-  await expect(transcript(page)).toContainText(STEER_TEXT);
+  await expandTranscript(page);
+  const steered = transcript(page)
+    .locator("figure")
+    .filter({ has: page.locator("figcaption", { hasText: STEERED_LABEL }) });
+  await expect(steered).toBeVisible();
+  // The member's words exactly as written: no character lost, no markup.
+  await expect(steered.locator("p")).toHaveText(STEER_TEXT);
 };
+
+/**
+ * Whether the agent was handed `STEER_TEXT` as a value of its own, exactly:
+ * a quoted JSON string, so a lost character or wrapping markup misses.
+ */
+const agentReceivedSteerText = (log: ReturnType<typeof agentLog>) =>
+  messagesReceived(log).some((message) =>
+    message.includes(JSON.stringify(STEER_TEXT)),
+  );
 
 /**
  * The composer's send while a turn runs, named for what it does: shown once a
@@ -108,10 +104,34 @@ for (const agent of ["codex", "claude-code"] as const) {
     // The message sits in the answer as the member's own words, and the
     // turn was not stopped and started again: one answer holds both.
     await expectSteeredInAnswer(page);
-    expect(
-      messagesReceived(log).some((message) => message.includes(STEER_TEXT)),
-    ).toBe(true);
+    expect(agentReceivedSteerText(log)).toBe(true);
     await expect(steerButton(page)).toHaveCount(0);
+  });
+
+  test(`${name} takes a message typed while a new chat opens, as written`, async ({
+    page,
+  }) => {
+    const log = agentLog(agent);
+    await openNewChat(page);
+    await chooseRunOn(page, { place: "computer", agent, model: "steered" });
+    await send(page, "Review the lease");
+    // No wait for the chat's own page: the member writes on at once, while
+    // the first send moves the new chat there.
+    await typeIntoComposer(page, STEER_TEXT);
+    await expect(page).toHaveURL(THREAD_URL, {
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await expect(composer(page)).toHaveText(STEER_TEXT);
+    await expect(steerButton(page)).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await steerButton(page).click();
+
+    await expect(transcript(page)).toContainText("Checked the annex as well.", {
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await expectSteeredInAnswer(page);
+    expect(agentReceivedSteerText(log)).toBe(true);
   });
 
   test(`${name} is told no to its request when a message is sent over it, and goes on with the message`, async ({
@@ -149,9 +169,7 @@ for (const agent of ["codex", "claude-code"] as const) {
     await expect
       .poll(() => log.entries().some((entry) => "decision" in entry))
       .toBe(true);
-    expect(
-      messagesReceived(log).some((message) => message.includes(STEER_TEXT)),
-    ).toBe(true);
+    expect(agentReceivedSteerText(log)).toBe(true);
   });
 }
 

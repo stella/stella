@@ -3,6 +3,7 @@ import type { InferSelectModel } from "drizzle-orm";
 import {
   WORKSPACE_STATUS,
   workspaceAcceptsWrites,
+  workspaceIsVisible,
 } from "@stll/api-contract/workspace-status";
 
 import type { workspaces } from "@/api/db/schema";
@@ -28,3 +29,16 @@ export const admitsWorkspaceStatus = (
 ): boolean =>
   workspaceAcceptsWrites(status) ||
   (admitted === "active-or-archived" && status === WORKSPACE_STATUS.archived);
+
+/** IDs of workspaces the chat may touch; deleting workspaces are excluded. */
+export const usableWorkspaceIds = (
+  workspaces: readonly AccessibleWorkspace[],
+): AccessibleWorkspace["id"][] => {
+  const ids: AccessibleWorkspace["id"][] = [];
+  for (const workspace of workspaces) {
+    if (workspaceIsVisible(workspace.status)) {
+      ids.push(workspace.id);
+    }
+  }
+  return ids;
+};
