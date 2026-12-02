@@ -9,7 +9,10 @@ import {
   PERSON_FIELD_SOURCE,
   toTemplateFieldWireInput,
 } from "@/api/mcp/template-field-input";
-import { defineTextFieldSpec } from "@/api/mcp/text-field-spec";
+import {
+  defineTextFieldSpec,
+  nestTextFieldSpecs,
+} from "@/api/mcp/text-field-spec";
 import type { McpTextFieldSpec } from "@/api/mcp/tool-types";
 
 // --- Text-field specs (plan 049, Option B) --------------------------------
@@ -301,3 +304,20 @@ export const buildPreviewConditionsTextFieldSpecs = (
     },
   }),
 ];
+
+/**
+ * The detail specs, over a list_templates page: each template that carries
+ * `detail`.
+ */
+export const templatePageDetailTextFieldSpecs = (
+  organizationId: string,
+): McpTextFieldSpec<{
+  templates: readonly { detail?: TemplateDetailPayload | undefined }[];
+}>[] =>
+  nestTextFieldSpecs(buildTemplateDetailTextFieldSpecs(organizationId), {
+    path: (inner) => `templates[].detail.${inner}`,
+    views: (payload) =>
+      payload.templates.flatMap((template) =>
+        template.detail === undefined ? [] : [template.detail],
+      ),
+  });

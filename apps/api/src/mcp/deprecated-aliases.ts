@@ -1,10 +1,20 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import { panic } from "better-result";
 
 import {
+  legacySingleReadKeys,
   MCP_ALIAS_ARRAY_ITEMS,
+  MCP_LIST_DETAIL_INPUT,
+  MCP_LIST_IDS_INPUT,
+  MCP_LIST_ITEM_DETAIL,
   mcpDeprecatedAliasesFor,
+  mcpDeprecatedSingleReadFor,
 } from "@stll/api-contract/mcp-deprecated-aliases";
-import type { McpDeprecatedAlias } from "@stll/api-contract/mcp-deprecated-aliases";
+import type {
+  McpDeprecatedAlias,
+  McpDeprecatedSingleRead,
+  McpSingleReadLegacyKey,
+} from "@stll/api-contract/mcp-deprecated-aliases";
 
 import { isRecord } from "@/api/lib/type-guards";
 import type {
@@ -106,6 +116,89 @@ const aliasedOutputSchemas = new WeakMap<
   McpToolOutputSchema
 >();
 
+const propertiesOf = (schema: unknown): Record<string, unknown> => {
+  const properties = isRecord(schema) ? schema["properties"] : undefined;
+  return isRecord(properties) ? properties : {};
+};
+
+const pickProperties = (
+  schema: unknown,
+  fields: readonly string[],
+): Record<string, unknown> => {
+  const properties = propertiesOf(schema);
+  return Object.fromEntries(
+    fields.flatMap((field) =>
+      field in properties ? [[field, properties[field]]] : [],
+    ),
+  );
+};
+
+/** The schema of one key of the earlier one-record answer, from the listed record's. */
+const legacyKeySchema = (
+  source: McpSingleReadLegacyKey,
+  item: unknown,
+): unknown => {
+  const detail = propertiesOf(item)[MCP_LIST_ITEM_DETAIL];
+  switch (source.from) {
+    case "item": {
+      return item;
+    }
+    case "detail": {
+      return detail;
+    }
+    case "detail-field": {
+      return propertiesOf(detail)[source.field];
+    }
+    case "item-field": {
+      return propertiesOf(item)[source.field];
+    }
+    case "fields": {
+      return {
+        type: "object",
+        properties: {
+          ...pickProperties(item, source.item),
+          ...pickProperties(detail, source.detail),
+        },
+      };
+    }
+    default: {
+      source satisfies never;
+      return panic("Unknown legacy key source");
+    }
+  }
+};
+
+/**
+ * The listing of a tool that used to read one record through its own id
+ * input: that input beside `ids`, and the keys its answer had beside the page.
+ */
+const declareSingleRead = (
+  single: McpDeprecatedSingleRead,
+  side: McpDeprecatedAlias["side"],
+  schema: object,
+): void => {
+  const properties = propertiesOf(schema);
+  if (side === "input") {
+    const ids = properties[MCP_LIST_IDS_INPUT];
+    const id: unknown = isRecord(ids) ? ids["items"] : undefined;
+    if (isRecord(id) && !(single.old in properties)) {
+      properties[single.old] = {
+        ...id,
+        description: `Deprecated: send ${MCP_LIST_IDS_INPUT} with ${MCP_LIST_DETAIL_INPUT} "full".`,
+      };
+    }
+    return;
+  }
+  const items = properties[single.items];
+  const item: unknown = isRecord(items) ? items["items"] : undefined;
+  for (const source of single.legacy) {
+    const legacy = legacyKeySchema(source, item);
+    if (legacy !== undefined && !(source.key in properties)) {
+      properties[source.key] = legacy;
+    }
+  }
+};
+
 /** One tool's schema with a side's deprecated names declared beside the new ones. */
 const withAliasProperties = <TSchema extends object>(
   toolName: string,
@@ -114,7 +207,8 @@ const withAliasProperties = <TSchema extends object>(
   cache: WeakMap<TSchema, TSchema>,
 ): TSchema => {
   const aliases = mcpDeprecatedAliasesFor(toolName, side);
-  if (aliases.length === 0) {
+  const single = mcpDeprecatedSingleReadFor(toolName);
+  if (aliases.length === 0 && single === undefined) {
     return schema;
   }
   const cached = cache.get(schema);
@@ -122,6 +216,9 @@ const withAliasProperties = <TSchema extends object>(
     return cached;
   }
   const next = structuredClone(schema);
+  if (single !== undefined) {
+    declareSingleRead(single, side, next);
+  }
   for (const alias of aliases) {
     for (const node of objectSchemasAt(next, alias.within)) {
       const properties = node["properties"];
@@ -189,19 +286,31 @@ export const withDeprecatedOutputAliasSchema = (
 export const withDeprecatedOutputAliases = (
   toolName: string,
   result: CallToolResult,
+  singleRead?: McpDeprecatedSingleRead,
 ): CallToolResult => {
   const aliases = mcpDeprecatedAliasesFor(toolName, "output");
   if (
-    aliases.length === 0 ||
+    (aliases.length === 0 && singleRead === undefined) ||
     result.isError === true ||
     !isRecord(result.structuredContent)
   ) {
     return result;
   }
-  const structuredContent: Record<string, unknown> = structuredClone(
+  const served: Record<string, unknown> = structuredClone(
     result.structuredContent,
   );
-  let changed = false;
+  // A call through the tool's earlier id input is also answered in the
+  // shape that input had: the page's one record, under the earlier keys.
+  const legacy =
+    singleRead === undefined
+      ? {}
+      : Object.fromEntries(
+          Object.entries(legacySingleReadKeys(singleRead, served)).filter(
+            ([key]) => !(key in served),
+          ),
+        );
+  const structuredContent: Record<string, unknown> = { ...served, ...legacy };
+  let changed = Object.keys(legacy).length > 0;
   for (const alias of aliases) {
     for (const record of recordsAt(structuredContent, alias.within)) {
       if (alias.new in record && !(alias.old in record)) {

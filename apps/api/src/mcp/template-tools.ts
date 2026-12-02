@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
@@ -35,7 +35,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   CONFIGURE_TEMPLATE_FIELDS_PROJECTION,
   CREATE_TEMPLATE_PROJECTION,
-  LIST_TEMPLATES_LIST_PROJECTION,
   LIST_TEMPLATES_PROJECTION,
   TEMPLATE_DESCRIBE_PROJECTION,
 } from "@/api/lib/chat/projections";
@@ -130,6 +129,11 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
+  listDetailInput,
+  listIdsInput,
+  resolveListSelection,
+} from "@/api/mcp/list-selection";
+import {
   handleReformatIntoTemplateTool,
   REFORMAT_INTO_TEMPLATE_OUTPUT_CONTRACT,
   REFORMAT_INTO_TEMPLATE_TOOL_DEFINITION,
@@ -198,9 +202,9 @@ import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 import {
   buildPreviewConditionsTextFieldSpecs,
-  buildTemplateDetailTextFieldSpecs,
   buildTemplateListTextFieldSpecs,
   type TemplateDetailPayload,
+  templatePageDetailTextFieldSpecs,
   toTemplateDetailPayload,
 } from "./template-tools-text-fields";
 /** Max assembled-text length returned inline; full bytes ride along as base64. */
@@ -453,16 +457,15 @@ export const CONFIGURE_TEMPLATE_FIELDS_TOOL_DEFINITION = defineValibotMcpTool({
  * rather than the raw ones. */
 const listTemplatesArgsSchema = nullAsAbsent(
   v.strictObject({
-    template_id: v.optional(
-      uuidInputSchema("Template id for field details; omit to list"),
-    ),
+    ids: listIdsInput(uuidInputSchema("Template id")),
+    detail: listDetailInput(),
     limit: v.optional(
       v.pipe(
         v.number(),
         v.integer(),
         v.minValue(LIMITS.mcpListPageSizeMin),
         v.maxValue(MAX_LIST_LIMIT),
-        v.description("Page size (list mode)"),
+        v.description("Page size"),
       ),
     ),
     cursor: cursorInput({
@@ -481,11 +484,11 @@ const LIST_TEMPLATES_TOOL_DEFINITION = defineValibotMcpTool({
   },
   description:
     "List the organization's document templates (NDAs, powers of attorney, " +
-    "leases), or pass template_id for one template's full field " +
-    "configuration, named conditions and formula fields. Listing returns " +
-    "each template's id, name, field count, tags and usage guidance: use one " +
-    "whose whenToUse matches the request; skip any whose whenNotToUse " +
-    "applies. The configuration is in the shape configure_template_fields " +
+    "leases): each template's id, name, field count, tags and usage " +
+    "guidance. Use one whose whenToUse matches the request; skip any whose " +
+    'whenNotToUse applies. One id in ids with detail "full" adds that ' +
+    "template's full field configuration, named conditions and formula " +
+    "fields, in the shape configure_template_fields " +
     `accepts (see ${TEMPLATE_FIELD_REFERENCE_URI}), and the response carries ` +
     "that call to make next. " +
     "`arrays` marks {% for %} fields as arrays of objects, not dotted keys.",
@@ -499,7 +502,7 @@ const LIST_TEMPLATES_TOOL_DEFINITION = defineValibotMcpTool({
     // builders' doc comment above.
     textFields: [
       ...deriveTextFieldPaths(buildTemplateListTextFieldSpecs("")),
-      ...deriveTextFieldPaths(buildTemplateDetailTextFieldSpecs("")),
+      ...deriveTextFieldPaths(templatePageDetailTextFieldSpecs("")),
     ],
   },
   name: "list_templates",
@@ -675,28 +678,23 @@ const handleListTemplatesTool: TypedMcpToolHandler<
   if (!routed.success) {
     return validationErrorResult(routed.issues);
   }
-  const { cursor: requestedCursor, template_id: templateId } = routed.output;
+  const { cursor: requestedCursor } = routed.output;
+  const selection = resolveListSelection(routed.output);
+  if (!selection.ok) {
+    return selection.refusal;
+  }
 
-  // Detail mode: template_id returns one template's field configuration. The
-  // Paging applies only to list mode; reject mixed requests before reading detail.
-  if (templateId !== undefined) {
-    const pagingFields = [
-      ...(requestedCursor === undefined ? [] : ["cursor"]),
-      ...(routed.output.limit === undefined ? [] : ["limit"]),
-    ];
-    if (pagingFields.length > 0) {
-      return structuredErrorResult({
-        code: "validation_error",
-        message:
-          "Paging applies when listing templates; omit template_id to list",
-        issues: pagingFields.map((path) => ({
-          path,
-          message: `${path} applies when listing templates; omit template_id to list`,
-        })),
-        hint: "Omit 'template_id' to list templates with paging, or omit 'cursor' and 'limit' when requesting a single template_id.",
-      });
+  // A full read adds one template's field configuration to its row.
+  let detail: TemplateDetailPayload | undefined;
+  if (selection.full !== undefined) {
+    const described = await describeTemplateForAgent({
+      context,
+      templateId: brandPersistedTemplateId(selection.full),
+    });
+    if (isToolErrorResult(described)) {
+      return described;
     }
-    return await describeTemplateDetail({ templateId, context });
+    detail = described;
   }
 
   let boundary:
@@ -728,6 +726,12 @@ const handleListTemplatesTool: TypedMcpToolHandler<
       .where(
         and(
           eq(templates.organizationId, context.organizationId),
+          selection.ids === undefined
+            ? undefined
+            : inArray(
+                templates.id,
+                selection.ids.map((id) => brandPersistedTemplateId(id)),
+              ),
           boundary === undefined
             ? undefined
             : templateListCursorCondition(boundary),
@@ -746,48 +750,42 @@ const handleListTemplatesTool: TypedMcpToolHandler<
   // Templates are organization-scoped, so the org id is the anonymization
   // scope. Only the org-authored free text (name, usage guidance, tags) is
   // redacted; ids and field counts pass through.
-  const payload = projectionPayload(LIST_TEMPLATES_LIST_PROJECTION, {
-    templates: page.items.map(({ cursorCreatedAt, ...item }) => item),
+  const listed: ListedTemplate[] = page.items.map(
+    ({ cursorCreatedAt: _cursorCreatedAt, ...item }) => item,
+  );
+  if (selection.full !== undefined) {
+    // A full read answers the one template it names, or says it is not there.
+    const [template] = listed;
+    if (template === undefined || detail === undefined) {
+      return notFoundResult("Template not found");
+    }
+    template.detail = detail;
+  }
+  const payload = projectionPayload(LIST_TEMPLATES_PROJECTION, {
+    templates: listed,
     nextCursor: page.nextCursor,
   });
-  const textFields = runTextFieldSpecs(
-    buildTemplateListTextFieldSpecs(context.organizationId),
-    payload,
-  );
+  // In `detail`: the org-authored template name and each field's
+  // label/hint/aiPrompt are redacted; field paths, input types, options, and
+  // condition/formula expressions are structural and pass through.
+  const textFields = [
+    ...runTextFieldSpecs(
+      buildTemplateListTextFieldSpecs(context.organizationId),
+      payload,
+    ),
+    // Collected from the very object the page's one record carries.
+    ...runTextFieldSpecs(
+      templatePageDetailTextFieldSpecs(context.organizationId),
+      { templates: detail === undefined ? [] : [{ detail }] },
+    ),
+  ];
 
   return structuredEgressPlan({ payload, textFields });
 };
 
-// Detail branch of list_templates: one template's field configuration. Reused
-// verbatim from the former describe_template tool, which list_templates
-// absorbed. The caller (list_templates) already checked the read permission.
-const describeTemplateDetail = async ({
-  templateId,
-  context,
-}: {
-  templateId: string;
-  context: AuthorizedMcpRequestContext;
-}): Promise<
-  TypedMcpToolResponse<v.InferInput<typeof LIST_TEMPLATES_PROJECTION>>
-> => {
-  const payload = await describeTemplateForAgent({
-    context,
-    templateId: brandPersistedTemplateId(templateId),
-  });
-  if (isToolErrorResult(payload)) {
-    return payload;
-  }
-
-  // Redact the org-authored template name and each field's label/hint/aiPrompt;
-  // field paths, input types, options, and condition/formula expressions are
-  // structural and pass through. Template = org scope.
-  const textFields = runTextFieldSpecs(
-    buildTemplateDetailTextFieldSpecs(context.organizationId),
-    payload,
-  );
-
-  return structuredEgressPlan({ payload, textFields });
-};
+type ListedTemplate = v.InferInput<
+  typeof LIST_TEMPLATES_PROJECTION
+>["templates"][number];
 
 /** One line describing a missing required field for the issues list: its
  *  label (falling back to the path) plus enough shape (input type, options)
@@ -965,7 +963,7 @@ const gateTemplateFillCompletion = ({
       code: "validation_error",
       message: `Template fill incomplete; ${describeFillShortfall(completion.blocking)}`,
       issues: fillShortfallIssues(completion.blocking),
-      hint: "Call list_templates with template_id (CLI: template list --template-id ID) and provide the missing values yourself (an undecided AI condition takes true or false under its path), or set completion_mode to allow_partial when an incomplete document is intentional.",
+      hint: "Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and provide the missing values yourself (an undecided AI condition takes true or false under its path), or set completion_mode to allow_partial when an incomplete document is intentional.",
     }),
   };
 };
@@ -1234,7 +1232,7 @@ const handleFillTemplateTool: McpToolHandler<
         path: `values.${key}`,
         message: "Value key does not match a template field",
       })),
-      hint: "Call list_templates with template_id (CLI: template list --template-id ID) and correct the value keys, or set allow_unused_values to true when the extra keys are intentional.",
+      hint: "Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and correct the value keys, or set allow_unused_values to true when the extra keys are intentional.",
     });
   }
 
@@ -2347,7 +2345,7 @@ const handleCreateTemplateTool: TypedMcpToolHandler<
     return structuredErrorResult({
       code: "internal_error",
       message: `Template ${created.value.id} was created, but reading its fields back failed`,
-      hint: `Do not create it again. Read it with list_templates and template_id '${created.value.id}', then configure its fields.`,
+      hint: `Do not create it again. Read it with list_templates, ids ['${created.value.id}'] and detail "full", then configure its fields.`,
       retryable: true,
     });
   }

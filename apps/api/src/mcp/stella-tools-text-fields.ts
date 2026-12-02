@@ -1,5 +1,8 @@
 import type { ContactEmail, ContactPhone } from "@/api/db/schema-validators";
-import { defineTextFieldSpec } from "@/api/mcp/text-field-spec";
+import {
+  defineTextFieldSpec,
+  nestTextFieldSpecs,
+} from "@/api/mcp/text-field-spec";
 import type { McpTextFieldSpec } from "@/api/mcp/tool-types";
 
 // --- Text-field specs (plan 049, Option B) --------------------------------
@@ -35,18 +38,19 @@ export const LIST_MATTERS_LIST_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<ListM
   ];
 
 /**
- * list_matters, detail mode (one matter's overview): every field below
- * belongs to the one matter this response describes, so `payload.matter.id`
- * is the anonymization scope throughout — including the nested
- * entity/contact/member cards, which carry no workspace id of their own on
- * the wire. Each nested item selector pairs the item with that scope id
- * read straight off the payload, so no request-scoped closure is needed.
+ * list_matters, a full read: what `detail` adds to the one matter read.
+ * Every field below belongs to that matter, so its `id` is the anonymization
+ * scope throughout — including the nested entity/contact/member cards, which
+ * carry no workspace id of their own on the wire. Each nested item selector
+ * pairs the item with that scope id read straight off the payload, so no
+ * request-scoped closure is needed. The matter's own name and reference are
+ * the listed record's, covered by the list specs above.
  */
-type MatterOverviewMatter = {
+type MatterDetail = {
   clientName: string | null;
-  id: string;
-  name: string;
-  reference: string;
+  contacts: readonly MatterOverviewContact[];
+  members: readonly MatterOverviewMember[];
+  overview: { recentEntities: readonly MatterOverviewEntity[] };
 };
 type MatterOverviewEntity = {
   assignedTo: string | null;
@@ -55,24 +59,22 @@ type MatterOverviewEntity = {
 };
 type MatterOverviewContact = { displayName: string };
 type MatterOverviewMember = { name: string };
-type MatterOverviewPayload = {
-  contacts: readonly MatterOverviewContact[];
-  matter: MatterOverviewMatter;
-  members: readonly MatterOverviewMember[];
-  overview: { recentEntities: readonly MatterOverviewEntity[] };
+type MatterOverviewPayload = { id: string; detail: MatterDetail };
+type ListMattersFullPayload = {
+  matters: readonly { id: string; detail?: MatterDetail | undefined }[];
 };
 
 const matterOverviewMatterItems = (
   payload: MatterOverviewPayload,
-): readonly [MatterOverviewMatter] => [payload.matter];
+): readonly [MatterOverviewPayload] => [payload];
 
 type EntityWithScope = { entity: MatterOverviewEntity; workspaceId: string };
 const matterOverviewEntityItems = (
   payload: MatterOverviewPayload,
 ): readonly EntityWithScope[] =>
-  payload.overview.recentEntities.map((entity) => ({
+  payload.detail.overview.recentEntities.map((entity) => ({
     entity,
-    workspaceId: payload.matter.id,
+    workspaceId: payload.id,
   }));
 
 type ContactWithScope = {
@@ -82,47 +84,29 @@ type ContactWithScope = {
 const matterOverviewContactItems = (
   payload: MatterOverviewPayload,
 ): readonly ContactWithScope[] =>
-  payload.contacts.map((contact) => ({
+  payload.detail.contacts.map((contact) => ({
     contact,
-    workspaceId: payload.matter.id,
+    workspaceId: payload.id,
   }));
 
 type MemberWithScope = { member: MatterOverviewMember; workspaceId: string };
 const matterOverviewMemberItems = (
   payload: MatterOverviewPayload,
 ): readonly MemberWithScope[] =>
-  payload.members.map((member) => ({
+  payload.detail.members.map((member) => ({
     member,
-    workspaceId: payload.matter.id,
+    workspaceId: payload.id,
   }));
 
-export const MATTER_OVERVIEW_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<MatterOverviewPayload>[] =
+const MATTER_OVERVIEW_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<MatterOverviewPayload>[] =
   [
     defineTextFieldSpec({
-      path: "matter.name",
+      path: "clientName",
       items: matterOverviewMatterItems,
-      scope: (matter: MatterOverviewMatter) => matter.id,
-      read: (matter: MatterOverviewMatter) => matter.name,
-      apply: (matter: MatterOverviewMatter, value) => {
-        matter.name = value;
-      },
-    }),
-    defineTextFieldSpec({
-      path: "matter.reference",
-      items: matterOverviewMatterItems,
-      scope: (matter: MatterOverviewMatter) => matter.id,
-      read: (matter: MatterOverviewMatter) => matter.reference,
-      apply: (matter: MatterOverviewMatter, value) => {
-        matter.reference = value;
-      },
-    }),
-    defineTextFieldSpec({
-      path: "matter.clientName",
-      items: matterOverviewMatterItems,
-      scope: (matter: MatterOverviewMatter) => matter.id,
-      read: (matter: MatterOverviewMatter) => matter.clientName,
-      apply: (matter: MatterOverviewMatter, value) => {
-        matter.clientName = value;
+      scope: (matter: MatterOverviewPayload) => matter.id,
+      read: (matter: MatterOverviewPayload) => matter.detail.clientName,
+      apply: (matter: MatterOverviewPayload, value) => {
+        matter.detail.clientName = value;
       },
     }),
     defineTextFieldSpec({
@@ -171,6 +155,18 @@ export const MATTER_OVERVIEW_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<MatterO
       },
     }),
   ];
+
+/** The detail specs above, over a page: each matter that carries `detail`. */
+export const LIST_MATTERS_DETAIL_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<ListMattersFullPayload>[] =
+  nestTextFieldSpecs(MATTER_OVERVIEW_TEXT_FIELD_SPECS, {
+    path: (inner) => `matters[].detail.${inner}`,
+    views: (payload: ListMattersFullPayload) =>
+      payload.matters.flatMap((matter) =>
+        matter.detail === undefined
+          ? []
+          : [{ id: matter.id, detail: matter.detail }],
+      ),
+  });
 
 /**
  * search_across_matters: hits span multiple matters, each already carrying

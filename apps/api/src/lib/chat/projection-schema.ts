@@ -777,13 +777,24 @@ const scrubUnenumerated = (
 };
 
 /** Read the first scalar a (non-array) dotted path resolves to in `raw`. */
-const readRawScalar = (ctx: ProjectWalkContext, path: string): unknown => {
-  let cursor: unknown = ctx.raw;
+const readRawScalar = (ctx: ProjectWalkContext, path: string): unknown =>
+  readOutputPath(ctx.raw, path);
+
+/**
+ * What an `outputPath` workspace source names in a raw payload. A numeric
+ * segment is a position in an array (`tasks.0.matterId`), for a page that
+ * serves one record in full.
+ */
+export const readOutputPath = (root: unknown, path: string): unknown => {
+  let cursor: unknown = root;
   for (const key of path.split(".")) {
-    if (!isRecord(cursor)) {
+    if (Array.isArray(cursor)) {
+      cursor = cursor.at(Number(key));
+    } else if (isRecord(cursor)) {
+      cursor = cursor[key];
+    } else {
       return undefined;
     }
-    cursor = cursor[key];
   }
   return cursor;
 };

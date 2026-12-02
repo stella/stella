@@ -197,7 +197,7 @@ export const READ_TOOL_REF_FIELD_MAP = {
   // --- Matters / contacts / content -----------------------------------------
   list_matters: {
     chatProjectable: true,
-    inputRefs: [{ kind: "matter", param: "matter_id" }],
+    inputRefs: [{ kind: "matter", param: "ids[]" }],
     projection: LIST_MATTERS_PROJECTION,
   },
   list_contacts: {
@@ -246,7 +246,7 @@ export const READ_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     inputRefs: [
       { kind: "matter", param: "matter_id" },
-      { kind: "entity", param: "task_id" },
+      { kind: "entity", param: "ids[]" },
     ],
     projection: LIST_TASKS_PROJECTION,
   },

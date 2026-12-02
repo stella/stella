@@ -102,8 +102,6 @@ import {
   LINK_MATTER_CONTACT_PROJECTION,
   LINK_MATTER_CONTACT_UNLINK_PROJECTION,
   LIST_CONTACTS_PROJECTION,
-  LIST_TASKS_DETAIL_PROJECTION,
-  LIST_TASKS_LIST_PROJECTION,
   LIST_TASKS_PROJECTION,
   LOOKUP_BUSINESS_REGISTRY_PROJECTION,
   SAVE_CONTACT_PROJECTION,
@@ -167,6 +165,11 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
+  listDetailInput,
+  listIdsInput,
+  resolveListSelection,
+} from "@/api/mcp/list-selection";
+import {
   deriveTextFieldPaths,
   runTextFieldSpecs,
 } from "@/api/mcp/text-field-spec";
@@ -200,8 +203,8 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 
 import {
   TASK_DETAIL_TEXT_FIELD_PATHS,
+  TASK_DETAIL_TEXT_FIELD_SPECS,
   TASK_LIST_TEXT_FIELD_SPECS,
-  taskDetailTextFieldSpecs,
 } from "./matter-tools-text-fields";
 /** Statuses a matter can be flipped to through save_matter. */
 const MATTER_STATUSES = [
@@ -1493,9 +1496,8 @@ const listTasksArgsSchema = nullAsAbsent(
     matter_id: v.optional(
       uuidInputSchema("Matter ID to list tasks in; omit for every matter"),
     ),
-    task_id: v.optional(
-      entityIdInputSchema("Task entity ID to read in detail"),
-    ),
+    ids: listIdsInput(entityIdInputSchema("Task entity ID")),
+    detail: listDetailInput(),
     assignee: v.optional(
       v.pipe(
         v.picklist(TASK_ASSIGNEE_FILTERS),
@@ -1636,86 +1638,26 @@ const handleListTasksTool: TypedMcpToolHandler<
     return validationErrorResult(parsed.issues);
   }
   const input = parsed.output;
-
-  // Detail mode.
-  if (input.task_id !== undefined) {
-    const taskId = brandPersistedEntityId(input.task_id);
-    const owner = await resolveTaskWorkspace({ context, taskId });
-    if (owner.status === "wrong-kind") {
-      return errorResult("Not a task entity");
-    }
-    if (owner.status !== "ok") {
-      return notFoundResult("Not found");
-    }
-    // When matter_id is also supplied it must name the task's own matter;
-    // otherwise a task from a different accessible matter would be returned.
-    // Mirrors the save_task pairing check.
-    if (
-      input.matter_id !== undefined &&
-      input.matter_id !== owner.workspaceId
-    ) {
-      return errorResult("task_id does not belong to matter_id");
-    }
-    const { taskRow, assigneeRows, linkRows } = await readTaskDetail({
-      context,
-      taskId,
-      workspaceId: owner.workspaceId,
-    });
-    if (!taskRow) {
-      return notFoundResult("Not found");
-    }
-    const workspaceId = owner.workspaceId;
-
-    const assignees = assigneeRows.flatMap((row) =>
-      row.user === null
-        ? []
-        : [{ userId: row.user.id, name: row.user.name, role: row.role }],
-    );
-    const links = linkRows.map((row) => {
-      const linked =
-        row.sourceEntityId === taskId ? row.targetEntity : row.sourceEntity;
-      return {
-        linkId: row.id,
-        linkType: row.linkType,
-        direction: row.sourceEntityId === taskId ? "outgoing" : "incoming",
-        entity: {
-          id: linked?.id ?? null,
-          name: linked?.name ?? null,
-          kind: linked?.kind ?? null,
-        },
-      };
-    });
-
-    const task = {
-      taskId: taskRow.id,
-      name: taskRow.name,
-      status: taskRow.status,
-      priority: taskRow.priority,
-      itemType: taskRow.listItemType ?? "task",
-      dueDate: taskRow.dueDate,
-      startAt: taskRow.startAt?.toISOString() ?? null,
-      endAt: taskRow.endAt?.toISOString() ?? null,
-      location: taskRow.location,
-      agendaKind: taskRow.agendaKind,
-      assignees,
-      links,
-    };
-
-    const textFields = runTextFieldSpecs(
-      taskDetailTextFieldSpecs(workspaceId),
-      {
-        task,
-      },
-    );
-
-    return structuredEgressPlan({
-      payload: projectionPayload(LIST_TASKS_DETAIL_PROJECTION, { task }),
-      textFields,
-    });
+  const selection = resolveListSelection(input);
+  if (!selection.ok) {
+    return selection.refusal;
   }
 
-  // List mode: one matter when matter_id is given, otherwise every matter in
-  // this request's access map, through the same query either way.
+  let fullTask: FullTaskRead | undefined;
+  if (selection.full !== undefined) {
+    const read = await readFullTask({
+      context,
+      matterId: input.matter_id,
+      taskId: brandPersistedEntityId(selection.full),
+    });
+    if (!read.ok) {
+      return read.refusal;
+    }
+    fullTask = read.value;
+  }
+
+  // One matter when matter_id is given, otherwise every matter in this
+  // request's access map, through the same query either way.
   let workspaceIds: readonly SafeId<"workspace">[] =
     context.accessibleWorkspaceIds;
   if (input.matter_id !== undefined) {
@@ -1741,6 +1683,8 @@ const handleListTasksTool: TypedMcpToolHandler<
     userId: context.userId,
     workspaceIds,
     query: {
+      ids: selection.ids?.map((id) => brandPersistedEntityId(id)),
+      everyItemType: fullTask !== undefined,
       status: input.status,
       assignee: input.assignee,
       dateFrom: input.date_from,
@@ -1756,16 +1700,108 @@ const handleListTasksTool: TypedMcpToolHandler<
     );
   }
 
-  const tasks = listed.value.items;
-  const textFields = runTextFieldSpecs(TASK_LIST_TEXT_FIELD_SPECS, { tasks });
-
-  return structuredEgressPlan({
-    payload: projectionPayload(LIST_TASKS_LIST_PROJECTION, {
-      tasks,
-      nextCursor: listed.value.nextCursor,
-    }),
-    textFields,
+  const tasks: ListedTask[] = listed.value.items.map((task) => ({ ...task }));
+  if (fullTask !== undefined) {
+    // A full read answers the one task it names, or says it is not there.
+    const [task] = tasks;
+    if (task === undefined) {
+      return notFoundResult("Not found");
+    }
+    task.detail = fullTask;
+  }
+  const payload = projectionPayload(LIST_TASKS_PROJECTION, {
+    tasks,
+    nextCursor: listed.value.nextCursor,
   });
+  const textFields = [
+    ...runTextFieldSpecs(TASK_LIST_TEXT_FIELD_SPECS, payload),
+    ...runTextFieldSpecs(TASK_DETAIL_TEXT_FIELD_SPECS, payload),
+  ];
+
+  return structuredEgressPlan({ payload, textFields });
+};
+
+type ListedTask = v.InferInput<typeof LIST_TASKS_PROJECTION>["tasks"][number];
+type FullTaskRead = NonNullable<ListedTask["detail"]>;
+
+/** What a full read adds to its one task: fields, assignees and links. */
+const readFullTask = async ({
+  context,
+  matterId,
+  taskId,
+}: {
+  context: McpRequestResources;
+  matterId: string | undefined;
+  taskId: SafeId<"entity">;
+}): Promise<
+  | { ok: true; value: FullTaskRead }
+  | {
+      ok: false;
+      refusal: ReturnType<typeof errorResult | typeof notFoundResult>;
+    }
+> => {
+  const owner = await resolveTaskWorkspace({ context, taskId });
+  if (owner.status === "wrong-kind") {
+    return { ok: false, refusal: errorResult("Not a task entity") };
+  }
+  if (owner.status !== "ok") {
+    return { ok: false, refusal: notFoundResult("Not found") };
+  }
+  // When matter_id is also supplied it must name the task's own matter;
+  // otherwise a task from a different accessible matter would be returned.
+  // Mirrors the save_task pairing check.
+  if (matterId !== undefined && matterId !== owner.workspaceId) {
+    return {
+      ok: false,
+      refusal: errorResult("The task does not belong to matter_id"),
+    };
+  }
+  const { taskRow, assigneeRows, linkRows } = await readTaskDetail({
+    context,
+    taskId,
+    workspaceId: owner.workspaceId,
+  });
+  if (!taskRow) {
+    return { ok: false, refusal: notFoundResult("Not found") };
+  }
+
+  const assignees = assigneeRows.flatMap((row) =>
+    row.user === null
+      ? []
+      : [{ userId: row.user.id, name: row.user.name, role: row.role }],
+  );
+  const links = linkRows.map((row) => {
+    const linked =
+      row.sourceEntityId === taskId ? row.targetEntity : row.sourceEntity;
+    return {
+      linkId: row.id,
+      linkType: row.linkType,
+      direction: row.sourceEntityId === taskId ? "outgoing" : "incoming",
+      entity: {
+        id: linked?.id ?? null,
+        name: linked?.name ?? null,
+        kind: linked?.kind ?? null,
+      },
+    };
+  });
+
+  return {
+    ok: true,
+    value: {
+      taskId: taskRow.id,
+      name: taskRow.name,
+      status: taskRow.status,
+      priority: taskRow.priority,
+      itemType: taskRow.listItemType ?? "task",
+      dueDate: taskRow.dueDate,
+      startAt: taskRow.startAt?.toISOString() ?? null,
+      endAt: taskRow.endAt?.toISOString() ?? null,
+      location: taskRow.location,
+      agendaKind: taskRow.agendaKind,
+      assignees,
+      links,
+    },
+  };
 };
 
 // --- save_task ----------------------------------------------------------
@@ -2894,12 +2930,12 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List tasks, or read one task in detail. Pass task_id for one task's " +
-      "fields, assignees, and linked entities. Otherwise pass matter_id to " +
-      "list one matter's tasks, or omit it to list tasks across every matter " +
-      "you can read; filter by status, due date (date_from/date_to, ISO " +
-      "YYYY-MM-DD), or assignee. Soonest due first, undated last. Each task " +
-      "names its matter (id, name, reference).",
+      "List tasks. Pass matter_id to list one matter's tasks, or omit it to " +
+      "list tasks across every matter you can read; filter by status, due " +
+      "date (date_from/date_to, ISO YYYY-MM-DD), or assignee. Soonest due " +
+      "first, undated last. Each task names its matter (id, name, " +
+      'reference). One id in ids with detail "full" adds that task\'s ' +
+      "fields, assignees, and linked entities.",
     inputSchema: listTasksArgsSchema,
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },

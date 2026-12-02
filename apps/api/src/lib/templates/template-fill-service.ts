@@ -745,7 +745,7 @@ export const clauseDirectiveRecoveryHint = (
   clause: ClauseProvenance,
 ): string => {
   const readSave =
-    "Use list_clauses with clause_id to read the clause, then save_clause with snapshot_version=true to publish corrected paragraphs.";
+    'Use list_clauses with ids and detail "full" to read the clause, then save_clause with snapshot_version=true to publish corrected paragraphs.';
   switch (clause.resolution) {
     case "override":
       return "Correct the clause override in this fill before filling again.";
@@ -754,7 +754,7 @@ export const clauseDirectiveRecoveryHint = (
     case "explicit":
       return `${readSave} Update the template's :vN clause marker to the corrected published version before filling again.`;
     case "variant":
-      return "Correct the linked clause variant, then fill again. Use list_clauses with clause_id to read the owning clause.";
+      return 'Correct the linked clause variant, then fill again. Use list_clauses with ids and detail "full" to read the owning clause.';
     case "latest":
     case undefined:
       return `${readSave} The slot reads the latest saved version; autosaving the working copy alone does not publish it.`;
