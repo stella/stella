@@ -6,7 +6,7 @@ import type {
   CompareDocxError,
   CompareResult,
 } from "@stll/folio-core";
-import { Temporal } from "@stll/time";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import type { FieldContent } from "@/api/db/schema-validators";
@@ -31,15 +31,19 @@ import { readEntityVersionFile } from "@/api/lib/entity-versions/load-entity-ver
 import { resolveDocxEditAuthorName } from "@/api/lib/entity-versions/resolve-docx-edit-author-name";
 import { HandlerError, TimeoutError } from "@/api/lib/errors/tagged-errors";
 import {
+  describeFileDelivery,
+  type FileDelivery,
+  fileDeliveryTextInput,
+} from "@/api/lib/file-delivery/delivery";
+import { FileDeliveryCapacityError } from "@/api/lib/file-delivery/store";
+import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
+import {
   compareScannedDocx,
   resolveScannedTrackedChanges,
 } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
-import {
-  FILE_READ_URL_EXPIRY_SECONDS,
-  readFileHandler,
-} from "@/api/lib/files/read-file";
+import { readFileHandler } from "@/api/lib/files/read-file";
 import { LIMITS } from "@/api/lib/limits";
 import { buildDocumentUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -137,6 +141,7 @@ const config = {
     baseTrackedChanges: trackedChangeDispositionSchema,
     targetTrackedChanges: trackedChangeDispositionSchema,
     output: compareOutputSchema,
+    ...fileDeliveryTextInput,
   }),
 } satisfies WorkspaceHandlerConfig;
 
@@ -175,7 +180,7 @@ type CreatedComparison = {
     versionNumber: number;
     openUrl: string;
     download:
-      | { status: "available"; downloadUrl: string; expiresAt: string }
+      | ({ status: "available" } & FileDelivery)
       | { status: "unavailable"; message: string; hint: string };
   };
   changes: readonly CompareChange[];
@@ -566,7 +571,7 @@ export const createDocumentCompareGenerator = (
         if (
           !document?.currentVersionId ||
           document.kind !== "document" ||
-          document.readOnly
+          (document.readOnly && body.output.type !== "download")
         ) {
           return { type: "document-not-found" as const };
         }
@@ -857,8 +862,13 @@ export const createDocumentCompareGenerator = (
         signal: comparisonSignal,
         source: downloadSource,
         userId: user.id,
+        includeText: body.include_text,
+        textCursor: body.text_cursor,
       });
-      if (Result.isError(delivered)) {
+      if (
+        Result.isError(delivered) &&
+        !FileDeliveryCapacityError.is(delivered.error.cause)
+      ) {
         captureError(
           delivered.error.cause,
           handlerErrorContext(
@@ -1027,14 +1037,20 @@ export const createDocumentCompareGenerator = (
           pair,
         });
         if (Result.isError(delivered)) {
+          const { cause, step } = delivered.error;
+          const atCapacity = FileDeliveryCapacityError.is(cause);
           results.push({
             status: "failed",
             baseVersionId: base.id,
             targetVersionId: target.id,
             error: failure(
               "delivery_failed",
-              `${TEMPORARY_REDLINE_FAILURE_MESSAGE[delivered.error.step]}.`,
-              "Retry the comparison, or use output preview for the change summary alone.",
+              atCapacity
+                ? cause.message
+                : `${TEMPORARY_REDLINE_FAILURE_MESSAGE[step]}.`,
+              atCapacity
+                ? "Wait for an earlier download to expire, then try again."
+                : "Retry the comparison to prepare a new download.",
             ),
           });
           continue;
@@ -1094,9 +1110,6 @@ export const createDocumentCompareGenerator = (
         fieldId: saved.fieldId,
         workspaceId,
       });
-      const expiresAt = Temporal.Now.instant()
-        .add({ seconds: FILE_READ_URL_EXPIRY_SECONDS })
-        .toString();
       const delivery = await Result.tryPromise(
         async () =>
           await dependencies.withTimeout(
@@ -1119,19 +1132,40 @@ export const createDocumentCompareGenerator = (
             },
           ),
       );
-      const download: CreatedComparison["file"]["download"] =
-        Result.isOk(delivery) && "presignedUrl" in delivery.value
-          ? {
-              status: "available",
-              downloadUrl: delivery.value.presignedUrl,
+      let download: CreatedComparison["file"]["download"] = {
+        status: "unavailable",
+        message:
+          "The redline was saved, but its download link could not be prepared.",
+        hint: "Open the saved redline in stella and download it there; do not repeat the comparison to retry delivery.",
+      };
+      if (Result.isOk(delivery) && "presignedUrl" in delivery.value) {
+        const { presignedUrl, expiresAt, sha256, sizeBytes } = delivery.value;
+        if (sha256 !== undefined && sizeBytes !== undefined) {
+          const bytes = new Uint8Array(compared.value.buffer);
+          const text =
+            body.include_text && sha256Hex(bytes) !== sha256
+              ? { status: "extraction_failed" as const }
+              : await extractFileDeliveryText({
+                  bytes,
+                  contentType: DOCX_MIME_TYPE,
+                  fileName: saved.fileName,
+                  includeText: body.include_text,
+                  cursor: body.text_cursor,
+                });
+          download = {
+            status: "available",
+            ...describeFileDelivery({
+              fileName: saved.fileName,
+              contentType: DOCX_MIME_TYPE,
+              sizeBytes,
+              sha256,
+              downloadUrl: presignedUrl,
               expiresAt,
-            }
-          : {
-              status: "unavailable",
-              message:
-                "The redline was saved, but its download link could not be prepared.",
-              hint: "Open the saved redline in stella and download it there; do not repeat the comparison to retry delivery.",
-            };
+              text,
+            }),
+          };
+        }
+      }
       results.push({
         status: "created",
         baseVersionId: base.id,
