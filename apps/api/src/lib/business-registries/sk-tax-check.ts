@@ -10,7 +10,7 @@ import type { RegistryRequestObservation } from "@stll/business-registries/share
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { Temporal } from "@stll/time";
 
-import { deployedPublisherGateClient } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import { createAdmissionRedis } from "@/api/lib/admission-redis";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
@@ -89,6 +89,7 @@ type SnapshotCache = {
 };
 
 let localRpoRetryAfter = 0;
+const admission = createAdmissionRedis();
 
 // The distributed slot limits cold refreshes even when several API processes
 // start together. Within each process only one archive inflates at a time.
@@ -97,13 +98,16 @@ const reserve = async (
   cooldown: number,
   signal: AbortSignal,
 ) =>
-  await Result.tryPromise({
-    try: async () =>
-      await withTimeout(
-        async () => {
-          const client = await deployedPublisherGateClient();
-          return (
-            (await client.send("SET", [
+  (
+    await Result.tryPromise({
+      try: async () =>
+        await withTimeout(
+          async () => {
+            const client = await admission.ready();
+            if (client.isErr()) {
+              return Result.err("source-error" as const);
+            }
+            const reserved = await client.value.send("SET", [
               coordinationKey({
                 scope: "api-ratelimit",
                 slot: "sk-tax",
@@ -113,17 +117,20 @@ const reserve = async (
               "PX",
               String(cooldown),
               "NX",
-            ])) === "OK"
-          );
-        },
-        {
-          label: "Slovak tax source budget",
-          timeoutMs: SLOT_TIMEOUT_MS,
-          signal,
-        },
-      ),
-    catch: () => "source-error" as const,
-  });
+            ]);
+            return reserved
+              .map((reply) => reply === "OK")
+              .mapError(() => "source-error" as const);
+          },
+          {
+            label: "Slovak tax source budget",
+            timeoutMs: SLOT_TIMEOUT_MS,
+            signal,
+          },
+        ),
+      catch: () => "source-error" as const,
+    })
+  ).andThen((reserved) => reserved);
 
 const refresh = async (
   source: SkTaxExport,
