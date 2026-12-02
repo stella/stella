@@ -292,6 +292,8 @@ const DASHES = "‐‑‒–—―−-";
 
 /** How many bare values joined by connectors are followed past a chain. */
 const ADJACENT_DEPTH = 3;
+/** How far a clause after a chain is read for a deeper level it cites. */
+const CLAUSE_LOOKAHEAD = 400;
 
 /** An ordinal period straight after a value printed before its marker (`41.`). */
 const ORDINAL_PERIOD = /\./uy;
@@ -460,6 +462,17 @@ const referenceOf = (
     }
   }
   return Number.isNaN(reference.section) ? null : reference;
+};
+
+/**
+ * Where a chain's citation starts and ends, where the last chain read
+ * ended, and the deepest level the chain read.
+ */
+type ChainSpan = {
+  start: number;
+  end: number;
+  readUntil: number;
+  depth: number;
 };
 
 const deepestNamed = (values: readonly (string | null)[]): number => {
@@ -677,12 +690,106 @@ export const createProvisionCitationGrammar = <
     `(?<!\\p{L})(?:${withoutNamedGroups(levels[0]?.marker ?? "(?!)")})`,
     "iu",
   );
+  // One piece of a run of levels: a term, a value, a joint or an article.
+  const runPieceAt = sticky(
+    `(?:(?:${[markerSource, wrappedSource, bareSource].join(
+      "|",
+    )})\\.?(?![\\p{L}\\p{N}])|(?:${[
+      jointSource,
+      ...articles.map((article) => `${RegExp.escape(article)}(?=\\s)`),
+    ].join("|")})|[ \\t\\u00A0]+)`,
+  );
+  const wordAt = sticky(String.raw`\S+[ \t\u00A0]*`);
+  /** Where the run of levels that ends a line starts. */
+  const runStart = (line: string): number => {
+    let start = 0;
+    for (let position = 0; position < line.length;) {
+      const piece = matchAt(runPieceAt, line, position);
+      if (piece !== null && piece[0] !== "") {
+        position += piece[0].length;
+        continue;
+      }
+      const word = matchAt(wordAt, line, position);
+      position += word === null ? 1 : word[0].length;
+      start = position;
+    }
+    return start;
+  };
   const unreadPartBefore = (window: string): boolean => {
     const line = window.slice(
       Math.max(window.lastIndexOf("\n"), window.lastIndexOf("\r")) + 1,
     );
-    // The run ends where the chain starts, so the whole line holds it.
-    return unreadBefore.test(line) && !topMarker.test(line);
+    // Only the run directly before the chain can hold its own section:
+    // `9. § alapján: a) pontja a Ptk. 5. §` leaves `a) pontja` unread.
+    return (
+      unreadBefore.test(line) && !topMarker.test(line.slice(runStart(line)))
+    );
+  };
+
+  // Every level's term, as a group named by its depth (the level's
+  // index), read only where a word starts (`pont` in `alpontja` is none).
+  const termAnywhere = new RegExp(
+    `(?<!\\p{L})(?:${levels
+      .map(
+        ({ marker }, depth) =>
+          `(?<depth${depth}>${withoutNamedGroups(marker)})`,
+      )
+      .join("|")})`,
+    "giu",
+  );
+  // Where a clause ends: a sentence's end or a line break.
+  const clauseEnd = /[.!?](?=[ \t\u00A0]+\p{Lu}|[ \t\u00A0]*$)|[\r\n]/u;
+  const valueBefore = /(\S+)[ \t\u00A0]*$/u;
+  // Each level's own value as printed, bare or with stray marks (`(3)`,
+  // `a./`): a term after something else (`tényállás II/1. pontja`,
+  // `(I. pont)`) cites no level.
+  const ownValue = levels.map(
+    ({ value }) =>
+      new RegExp(
+        `^${strayMarks}(?:${withoutNamedGroups(value)})${markClass}*\\.?$`,
+        "u",
+      ),
+  );
+
+  /**
+   * Whether the clause after a chain cites a level deeper than the deepest
+   * the chain read (`depth`), with a value: `342. § [Az érdemi döntés
+   * korlátai] (3) bekezdésének`. The clause ends at a sentence's end, a
+   * line break or the next act; a term as deep as the chain's or
+   * shallower, a section's above all, starts another citation and ends it
+   * too (`5. § (1) bekezdése alapján a (2) bekezdésben`).
+   */
+  const citesDeeperLater = (
+    text: string,
+    from: number,
+    depth: number,
+  ): boolean => {
+    const rest = text.slice(from, from + CLAUSE_LOOKAHEAD);
+    const stop = clauseEnd.exec(rest);
+    const clause = rest.slice(0, stop === null ? rest.length : stop.index);
+    termAnywhere.lastIndex = 0;
+    for (
+      let term = termAnywhere.exec(clause);
+      term !== null;
+      term = termAnywhere.exec(clause)
+    ) {
+      if (actBefore(clause, term.index)) {
+        return false;
+      }
+      const at = levels.findIndex(
+        (_level, index) => term?.groups?.[`depth${index}`] !== undefined,
+      );
+      if (at <= depth) {
+        return false;
+      }
+      const value = valueBefore.exec(
+        clause.slice(Math.max(0, term.index - 16), term.index),
+      );
+      if (value !== null && ownValue[at]?.test(value[1] ?? "") === true) {
+        return true;
+      }
+    }
+    return false;
   };
 
   /**
@@ -761,19 +868,20 @@ export const createProvisionCitationGrammar = <
   };
 
   /**
-   * Whether a chain whose citation starts at `start` leaves a level unread
-   * on either side: directly after its end, or directly before its start
-   * in text no earlier chain read (`readUntil`). Reading only the chain
-   * would name the provision above what is cited, so it is not read.
+   * Whether a chain leaves a level unread: directly after its end (a value,
+   * a wrapped value or a range's end), later in its clause (a deeper level
+   * with its value, before any level as deep or shallower or another act),
+   * or in the run of levels directly before its start in text no earlier
+   * chain read (`readUntil`). Reading only the chain would name the
+   * provision above what is cited, so it is not read.
    */
   const leavesUnread = (
     text: string,
-    start: number,
-    end: number,
-    readUntil: number,
+    { start, end, readUntil, depth }: ChainSpan,
   ): boolean =>
     heldToItsNeighbours &&
     (continuesAfter(text, end) ||
+      citesDeeperLater(text, end, depth) ||
       unreadPartBefore(
         text.slice(Math.max(readUntil, start - ADJACENT_LOOKBACK), start),
       ));
@@ -793,6 +901,19 @@ export const createProvisionCitationGrammar = <
       word !== null && matchers.some(({ matcher }) => matcher.test(word[0]))
     );
   };
+  // Whether an act stands in `clause` before `index`: what follows it
+  // belongs to another citation.
+  const actAnywhere =
+    abbreviations.length === 0
+      ? null
+      : new RegExp(
+          `(?<![\\p{L}\\p{N}])(?:${abbreviations
+            .map(({ patternSource }) => `(?:${patternSource})`)
+            .join("|")})`,
+          "iu",
+        );
+  const actBefore = (clause: string, index: number): boolean =>
+    actAnywhere?.test(clause.slice(0, index)) === true;
   const gazettePattern = new RegExp(gazette.source, "giu");
   const sentenceAfter =
     sentence === undefined ? null : compileSentence(sentence);
@@ -1128,7 +1249,12 @@ export const createProvisionCitationGrammar = <
     }
     const named = sentenceAfter?.(text, last.end) ?? null;
     const end = named?.end ?? last.end;
-    return leavesUnread(text, lookbackStart + lead.index, end, readUntil)
+    return leavesUnread(text, {
+      start: lookbackStart + lead.index,
+      end,
+      readUntil,
+      depth: deepestNamed(last.values),
+    })
       ? null
       : {
           abbreviation,

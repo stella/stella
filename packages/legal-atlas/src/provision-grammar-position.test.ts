@@ -234,6 +234,30 @@ describe("values printed before one marker", () => {
   });
 
   test.each([
+    // A deeper level later in the clause, past an ordinary word, an
+    // unlisted modifier, a bracketed title or an article after a comma.
+    "Ptk. 5. § (1) bekezdés szerinti a) pontja",
+    "Ptk. 5. § módosított (1) bekezdése",
+    "Ptk. 5. § [Cím] (1) bekezdése",
+    "Ptk. 5. § (1) bekezdés, az a) pontja",
+    // A level term before the act, past an unrelated section on its line.
+    "9. § alapján: a) pontja a Ptk. 5. § (1) bekezdés",
+  ])("refuses %s, whose clause cites a level it did not read", (text) => {
+    expect(located(text)).toEqual([]);
+  });
+
+  test.each([
+    // A level as deep as the chain's, or a section, starts another
+    // citation; one after a sentence end or another act is not this one's.
+    ["a Ptk. 5. § (1) bekezdése és a (3) bekezdése szerint", ["Ptk. 5 1"]],
+    ["a Ptk. 5. §-a és a 6. § (2) bekezdése szerint", ["Ptk. 5"]],
+    ["a Ptk. 5. §-a szerint. A (2) bekezdés szerint", ["Ptk. 5"]],
+    ["a Ptk. 5. §-a és a Btk. 6. § (2) bekezdése", ["Ptk. 5", "Btk. 6 2"]],
+  ])("binds %s", (text, expected) => {
+    expect(located(text)).toEqual(expected);
+  });
+
+  test.each([
     // A short word closing a sentence is a word, not a value.
     ["a Ptk. 5. § (1) bekezdése is. A bíróság", ["Ptk. 5 1"]],
     // A sentence end, an abbreviation or a word ending like a term before
