@@ -342,19 +342,18 @@ type LinkWrite = { outcome: LinkRecordOutcome | null };
 /**
  * Runs one document write. A writer that throws (object storage, a lost
  * connection) has failed this file only: it is observed and reported for
- * this file, and the files after it are still imported.
+ * this file, and the files after it are still imported. `recognize` names
+ * the throws a caller expects, which are returned instead of observed.
  */
-const storeOrFail = async <T>(
+const storeOrFail = async <T, Recognized = never>(
   write: () => Promise<T>,
-  linkWrite?: LinkWrite,
-): Promise<T | typeof STORE_THREW | typeof ITEM_LINKED_CONCURRENTLY> => {
+  recognize?: (cause: unknown) => Recognized | undefined,
+): Promise<T | typeof STORE_THREW | Recognized> => {
   const written = await Result.tryPromise(write);
   if (Result.isError(written)) {
-    if (
-      linkWrite?.outcome === LINK_RECORD_OUTCOME.heldByAnotherDocument &&
-      written.error.cause instanceof TransactionRollbackError
-    ) {
-      return ITEM_LINKED_CONCURRENTLY;
+    const recognized = recognize?.(written.error.cause);
+    if (recognized !== undefined) {
+      return recognized;
     }
     observeFailure(written.error, { sink: storeThrewFailure });
     return STORE_THREW;
@@ -507,7 +506,12 @@ const storeItem = async ({
               }
             },
           }),
-        linkWrite,
+        // The hook rolled the creation back: another document holds the item.
+        (cause) =>
+          linkWrite.outcome === LINK_RECORD_OUTCOME.heldByAnotherDocument &&
+          cause instanceof TransactionRollbackError
+            ? ITEM_LINKED_CONCURRENTLY
+            : undefined,
       );
       if (created === STORE_THREW) {
         return Result.ok(storeThrew(ref));
@@ -580,7 +584,7 @@ const storeItem = async ({
           },
         }),
       );
-      if (versioned === STORE_THREW || versioned === ITEM_LINKED_CONCURRENTLY) {
+      if (versioned === STORE_THREW) {
         return Result.ok(storeThrew(ref));
       }
       return Result.ok(
