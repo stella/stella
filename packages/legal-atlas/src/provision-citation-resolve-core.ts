@@ -34,6 +34,7 @@ import {
   type SubdivisionLevel,
   subdivisionOrderOf,
   type TermPosition,
+  termReads,
   type WorkIdentifier,
 } from "./provision-citation-profile";
 import { provisionCitationProfileFor } from "./provision-citation-profiles";
@@ -166,6 +167,29 @@ const marksSource = (marks: readonly string[]): string =>
     .join("|");
 
 /**
+ * Each wrapper as one whole alternative around `inner`: an opening mark
+ * with its own closing mark, never an opening mark chosen alone. Longest
+ * pair first, so `a.)` is read whole before `a.`.
+ */
+const wrapperAlternatives = (
+  wrappers: readonly (readonly [string, string])[],
+  inner: string,
+): string =>
+  [...wrappers]
+    .toSorted(
+      ([leftOpen, leftClose], [rightOpen, rightClose]) =>
+        rightOpen.length +
+        rightClose.length -
+        leftOpen.length -
+        leftClose.length,
+    )
+    .map(
+      ([open, close]) =>
+        `${RegExp.escape(open)}${inner}${RegExp.escape(close)}`,
+    )
+    .join("|");
+
+/**
  * A lettered item with its marks (`b)`, `b/`, `(b)`): what continues a
  * letter list or names a further one. Matches nowhere where letters carry
  * no mark.
@@ -173,8 +197,7 @@ const marksSource = (marks: readonly string[]): string =>
 const letteredItemSource = (profile: JurisdictionProfile): string => {
   const { wrappers } = levelValueOf(profile, "letter");
   if (wrappers !== undefined) {
-    const opens = wrappers.flatMap(([open]) => (open === "" ? [] : [open]));
-    return `${opens.length === 0 ? "" : `(?:${marksSource(opens)})?`}${LETTER}(?:${marksSource(wrappers.map(([, close]) => close))})`;
+    return `(?:${wrapperAlternatives(wrappers, LETTER)})`;
   }
   const closers = letterClosers(profile);
   return closers.length === 0 ? NEVER : `${LETTER}(?:${marksSource(closers)})`;
@@ -182,8 +205,8 @@ const letteredItemSource = (profile: JurisdictionProfile): string => {
 
 /**
  * A level's value and its marks, in the profile's spelling: optional
- * closers (`a` or `a)`), or required wrappers (`(2)`, `a.)`), whose pairing
- * `wrappedAsDeclared` checks.
+ * closers (`a` or `a)`), or one of its required wrappers whole (`(2)`,
+ * `a.)`).
  */
 const levelValueSource = (
   profile: JurisdictionProfile,
@@ -197,32 +220,11 @@ const levelValueSource = (
   } = levelValueOf(profile, level);
   const value = `(?<value>${roman ? `${ROMAN_NUMERAL_SOURCE}|` : ""}${SHAPE_VALUES[shape]})`;
   if (wrappers !== undefined) {
-    const opens = wrappers.flatMap(([open]) => (open === "" ? [] : [open]));
-    return `${opens.length === 0 ? "" : `(?<open>${marksSource(opens)})?`}${value}(?<closer>${marksSource(wrappers.map(([, close]) => close))})`;
+    return `(?:${wrapperAlternatives(wrappers, value)})`;
   }
   return closers.length === 0
     ? value
     : `${value}(?<closer>${marksSource(closers)})?`;
-};
-
-/**
- * Whether a read value carries one of its level's wrappers whole: its
- * opening mark (or none) with that pair's own closing mark, so `(2/` is no
- * value. A level without wrappers takes any closer it reads.
- */
-const wrappedAsDeclared = (
-  profile: JurisdictionProfile,
-  level: SubdivisionLevel,
-  groups: Readonly<Record<string, string | undefined>>,
-): boolean => {
-  const { wrappers } = levelValueOf(profile, level);
-  return (
-    wrappers === undefined ||
-    wrappers.some(
-      ([open, close]) =>
-        open === (groups["open"] ?? "") && close === groups["closer"],
-    )
-  );
 };
 
 /**
@@ -312,6 +314,14 @@ type CompiledResolver = {
    * Sentences are left out: a later `věta druhá` refines the same provision.
    */
   laterSubdivision: RegExp;
+  /**
+   * A subdivision term printed after its value, left over once the path is
+   * read (`b) pont ba) alpontja` where `ba` is no value the level reads):
+   * it names a deeper provision than the path, so the citation is refused
+   * rather than answered with the provision above it. Sentences refine
+   * their provision and are left out.
+   */
+  unreadAfterValueTerm: RegExp;
   /**
    * A connector and a bare number anywhere later (`§ 316 odst. 2 ZP a 3 ZP`):
    * a continuation past the act name. A gazette number (`č. 262/2006`) is
@@ -466,6 +476,17 @@ const compile = (profile: ReadableProfile): CompiledResolver => ({
   ),
   continuation: new RegExp(
     String.raw`^\s*(?:(?:${alternation(profile.andFollowingMarkers)})|(?:[,;]|[-–—]|(?:${connectorSource(profile)})(?=\s))\s*(?:${alternation(profile.sectionTerms.map(({ text }) => text))}|${alternation(profile.subdivisionTerms.map(({ text }) => text))}|\d|${letteredItemSource(profile)}))`,
+    "iu",
+  ),
+  unreadAfterValueTerm: new RegExp(
+    String.raw`(?<![\p{L}\p{N}])(?:${alternation(
+      profile.subdivisionTerms
+        .filter(
+          ({ level, position }) =>
+            level !== "sentence" && position === "after-value",
+        )
+        .map(({ text }) => text),
+    )})(?![\p{L}\p{N}])`,
     "iu",
   ),
   laterSubdivision: new RegExp(
@@ -825,7 +846,7 @@ const printedPosition = (
   text: string,
   terms: readonly { text: string; position?: TermPosition }[],
 ): TermPosition =>
-  terms.find((term) => term.text === text)?.position ?? "before-value";
+  terms.find((term) => termReads(term.text, text))?.position ?? "before-value";
 
 /** A term and a printed value, in the term's position. */
 const inTermOrder = (term: string, position: TermPosition, value: string) =>
@@ -1325,6 +1346,7 @@ const namesAnotherAfter = (
   // past an act name the continuation check cannot see across.
   findSection(resolver, after) !== null ||
   resolver.laterSubdivision.test(after) ||
+  resolver.unreadAfterValueTerm.test(after) ||
   resolver.laterBareContinuation.test(after) ||
   (path.letter !== null && resolver.laterLetterContinuation.test(after)) ||
   namesFurtherProvision(after, resolver);
@@ -1414,12 +1436,7 @@ const readSubdivisionPath = (
       .find(({ match }) => match !== null);
     const match = step?.match ?? null;
     const value = match?.groups?.["value"];
-    if (
-      step === undefined ||
-      match === null ||
-      value === undefined ||
-      !wrappedAsDeclared(profile, step.level, match.groups ?? {})
-    ) {
+    if (step === undefined || match === null || value === undefined) {
       return { path, end: cursor, repeated };
     }
     const canonical = valueReading(

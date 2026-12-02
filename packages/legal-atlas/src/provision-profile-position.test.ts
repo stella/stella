@@ -6,8 +6,10 @@
  * byte-identical (the frozen reader tests).
  */
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { MAGYAR_KOZLONY_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
+import { assertProperty } from "@stll/property-testing";
 
 import { CZ_PROFILE } from "./cz-provision-citation-profile";
 import {
@@ -16,7 +18,10 @@ import {
   readableProfile,
 } from "./provision-citation-profile";
 import {
+  checkProvisionPathWithProfile,
+  readAnchorCitation,
   readSectionSubdivisions,
+  renderProvisionAnchor,
   resolveProvisionCitationWithProfile,
 } from "./provision-citation-resolve-tools";
 
@@ -52,6 +57,7 @@ const HUNGARIAN_TERMS = {
     { text: "pont", level: "letter", position: "after-value" },
     { text: "pontja", level: "letter", position: "after-value" },
     { text: "alpont", level: "point", position: "after-value" },
+    { text: "alpontja", level: "point", position: "after-value" },
     { text: "mondata", level: "sentence", position: "after-value" },
   ],
   levelValues: {
@@ -111,12 +117,17 @@ describe("a term printed after its value", () => {
       "Ptk. 96. § (1) bekezdés a.) pontja",
       { section: 96, subsection: "1", letter: "a" },
     ],
-    [
-      "Ptk. 3. § (1) bekezdés c) pont ca/ alpont",
-      { section: 3, subsection: "1", letter: "c" },
-    ],
   ])("reads %s", (text, expected) => {
     expect(read(text)).toMatchObject(expected);
+  });
+
+  test.each([
+    // A sub-point the level's shape does not read: the deeper provision is
+    // named but not read, so no answer is given at the point above it.
+    "Ptk. 3. § (1) bekezdés c) pont ca/ alpont",
+    "Ptk. 3. § (1) bekezdés b) pont ba) alpontja",
+  ])("refuses %s rather than answer with the provision above it", (text) => {
+    expect(read(text)).toBe("multiple_provisions");
   });
 
   test("keeps the sentence of `2. mondata` on the one provision it refines", () => {
@@ -150,13 +161,11 @@ describe("a value a level requires marks around", () => {
     expect(read("Ptk. 5. § (2/ bekezdés")).toBe("multiple_provisions");
   });
 
-  test("reads the article `a` of `a pontja` as no point", () => {
-    // N5: a bare `a` carries none of the point's marks.
-    expect(read("Ptk. 6. § (2) bekezdés a pontja")).toMatchObject({
-      section: 6,
-      subsection: "2",
-      letter: null,
-    });
+  test("reads no point from a bare `a`, and gives no answer above it", () => {
+    // N5: a bare `a` carries none of the point's marks, so it is no point;
+    // the point it names is left unread, so no answer is given at the
+    // subsection above it either.
+    expect(read("Ptk. 6. § (2) bekezdés a pontja")).toBe("multiple_provisions");
   });
 
   test.each(["a)", "a.)", "a/", "a./", "a."])(
@@ -235,5 +244,302 @@ describe("a citation printed by a profile whose terms follow their values", () =
     expect(again.status === "resolved" ? again.anchor : again.status).toBe(
       resolution.anchor,
     );
+  });
+});
+
+type Wrapper = readonly [string, string];
+
+/** Subsection wrappers that read `(12)` as 2 once printed: refused at load. */
+const OPENER_INSIDE_ANOTHER: readonly Wrapper[] = [
+  ["(", ")"],
+  ["(1", ")"],
+  ["/", "/"],
+];
+
+describe("a profile whose marks a reader could misread", () => {
+  const withWrappers = (
+    levelValues: NonNullable<JurisdictionProfile["levelValues"]>,
+  ) => provisionProfileProblems({ ...HUNGARIAN_TERMS, levelValues });
+
+  test.each([
+    [
+      "an opening mark with a digit, beginning another (the reviewed case)",
+      {
+        subsection: { shape: "digits-suffix", wrappers: OPENER_INSIDE_ANOTHER },
+      },
+      [
+        "levelValues: subsection has a wrapper mark with a letter, a digit or a space",
+        "levelValues: subsection has a wrapper opening that begins another",
+      ],
+    ],
+    [
+      "an opening mark that begins another",
+      {
+        subsection: {
+          shape: "digits",
+          wrappers: [
+            ["(", ")"],
+            ["((", "))"],
+          ],
+        },
+      },
+      ["levelValues: subsection has a wrapper opening that begins another"],
+    ],
+    [
+      "a closing mark that is a list separator",
+      { subsection: { shape: "digits", wrappers: [["", ","]] } },
+      ['levelValues: subsection has a wrapper mark "," that meets ","'],
+    ],
+    [
+      "a mark that begins a term",
+      { subsection: { shape: "digits", wrappers: [["§", ")"]] } },
+      [
+        'levelValues: subsection has a wrapper mark "§" that meets "§", "§.", "§-a", "§-ában"',
+      ],
+    ],
+    [
+      "one wrapper on two levels, one of them read by no term",
+      {
+        subsection: { shape: "digits", wrappers: [["<", ">"]] },
+        paragraph: { shape: "digits", wrappers: [["<", ">"]] },
+      },
+      [
+        "levelValues: subsection and paragraph share a wrapper no term tells apart",
+      ],
+    ],
+  ] as const)("refuses %s at load", (_name, levelValues, problems) => {
+    expect(withWrappers(levelValues)).toEqual(
+      expect.arrayContaining([...problems]),
+    );
+  });
+
+  test("refuses a citation term the profile reads nothing by", () => {
+    expect(
+      provisionProfileProblems({
+        ...HUNGARIAN_TERMS,
+        citationTerms: { ...HUNGARIAN_TERMS.citationTerms, letter: "betű" },
+      }),
+    ).toContain(
+      'citationTerms: the letter term "betű" is not one the profile reads',
+    );
+  });
+
+  test("refuses a citation term with a period its term does not read", () => {
+    expect(
+      provisionProfileProblems({
+        ...HUNGARIAN_TERMS,
+        citationTerms: {
+          ...HUNGARIAN_TERMS.citationTerms,
+          subsection: "bekezdés.",
+        },
+      }),
+    ).toContain(
+      'citationTerms: the subsection term "bekezdés." is not one the profile reads',
+    );
+  });
+
+  test("prints a citation term its period-bearing term reads, in that term's position", () => {
+    const profile = readableProfile({
+      ...HUNGARIAN_TERMS,
+      subdivisionTerms: [
+        { text: "bekezdés.", level: "subsection", position: "after-value" },
+        ...HUNGARIAN_TERMS.subdivisionTerms.filter(
+          ({ level }) => level !== "subsection",
+        ),
+      ],
+    });
+    const checked = checkProvisionPathWithProfile(profile, {
+      unit: "section",
+      section: 5,
+      sectionSuffix: null,
+      subsection: "2",
+      letter: null,
+      point: null,
+    }).unwrap("the profile spells this path");
+    const anchor = renderProvisionAnchor(profile, checked).unwrap();
+    expect(readAnchorCitation(profile, { anchor, workIdentifier: "W" })).toBe(
+      "5 § (2) bekezdés W",
+    );
+  });
+});
+
+/**
+ * Marks a declaration may draw on: mostly usual ones, now and then one a
+ * reader could misread, so both loading and refused declarations come up.
+ */
+const mark = (usual: readonly string[], hostile: readonly string[]) =>
+  fc.oneof(
+    { weight: 6, arbitrary: fc.constantFrom(...usual) },
+    { weight: 1, arbitrary: fc.constantFrom(...hostile) },
+  );
+const OPEN = mark(
+  ["", "(", "[", "/", "<"],
+  ["(1", "((", ",", "-", "§", " ", "a"],
+);
+const CLOSE = mark(
+  [")", "]", "/", ".", ".)", "./", ">"],
+  ["))", ",", "1", "-"],
+);
+
+const wrappersArbitrary = fc.option(
+  fc.uniqueArray(fc.tuple(OPEN, CLOSE), {
+    minLength: 1,
+    maxLength: 3,
+    selector: ([open, close]) => `${open}|${close}`,
+  }),
+  { nil: undefined, freq: 2 },
+);
+
+const position = fc.constantFrom("before-value", "after-value");
+
+/** A profile declaration drawn from the space the new fields open. */
+const declarationArbitrary = fc
+  .record({
+    sectionPosition: position,
+    subsectionPosition: position,
+    letterPosition: position,
+    pointPosition: position,
+    // The profile's term and the citation term, each with or without a final
+    // period: a term without one does not read one.
+    sectionTerm: fc.constantFrom("§", "§."),
+    sectionCitation: fc.constantFrom("§", "§."),
+    subsectionTerm: fc.constantFrom("bekezdés", "bekezdés."),
+    subsectionCitation: fc.constantFrom("bekezdés", "bekezdés."),
+    subsection: wrappersArbitrary,
+    letter: wrappersArbitrary,
+    point: wrappersArbitrary,
+    letterClosers: fc.option(fc.constant([")"]), { nil: undefined, freq: 2 }),
+  })
+  .map((drawn): JurisdictionProfile => ({
+    ...HUNGARIAN_TERMS,
+    citationTerms: {
+      ...HUNGARIAN_TERMS.citationTerms,
+      section: drawn.sectionCitation,
+      subsection: drawn.subsectionCitation,
+    },
+    sectionTerms: [
+      {
+        text: drawn.sectionTerm,
+        unit: "section",
+        position: drawn.sectionPosition,
+      },
+    ],
+    subdivisionTerms: [
+      {
+        text: drawn.subsectionTerm,
+        level: "subsection",
+        position: drawn.subsectionPosition,
+      },
+      { text: "pont", level: "letter", position: drawn.letterPosition },
+      { text: "alpont", level: "point", position: drawn.pointPosition },
+    ],
+    levelValues: {
+      subsection: {
+        shape: "digits-suffix",
+        ...(drawn.subsection === undefined
+          ? {}
+          : { wrappers: drawn.subsection }),
+      },
+      letter: {
+        shape: "letters",
+        ...(drawn.letter === undefined ? {} : { wrappers: drawn.letter }),
+        ...(drawn.letterClosers === undefined
+          ? {}
+          : { closers: drawn.letterClosers }),
+      },
+      point: {
+        shape: "letters",
+        ...(drawn.point === undefined ? {} : { wrappers: drawn.point }),
+      },
+    },
+    sectionNumberShapes: ["slash-capital"],
+  }));
+
+/** A path the generated profile may spell. */
+const pathArbitrary = fc.record({
+  unit: fc.constant("section" as const),
+  section: fc.integer({ min: 1, max: 9999 }),
+  sectionSuffix: fc.option(fc.constantFrom("A", "B"), { nil: null }),
+  subsection: fc.option(
+    fc
+      .tuple(fc.integer({ min: 1, max: 99 }), fc.constantFrom("", "a"))
+      .map(([number, suffix]) => `${String(number)}${suffix}`),
+    { nil: null },
+  ),
+  letter: fc.option(fc.constantFrom("a", "b", "z"), { nil: null }),
+  point: fc.option(fc.constantFrom("a", "c"), { nil: null }),
+});
+
+/** The reviewed declaration: refused at load, tried first. */
+const REVIEWED: JurisdictionProfile = {
+  ...HUNGARIAN_TERMS,
+  levelValues: {
+    ...HUNGARIAN_TERMS.levelValues,
+    subsection: { shape: "digits-suffix", wrappers: OPENER_INSIDE_ANOTHER },
+  },
+};
+
+describe("every profile that loads", () => {
+  test("prints every path it can spell as a citation that reads back to the same path", () => {
+    let loaded = 0;
+    let readBack = 0;
+    assertProperty(
+      "prints every path it can spell as a citation that reads back to the same path",
+      fc.property(declarationArbitrary, pathArbitrary, (declaration, path) => {
+        if (provisionProfileProblems(declaration).length > 0) {
+          // Refused at load: the reader never sees it.
+          return;
+        }
+        loaded += 1;
+        const profile = readableProfile(declaration);
+        const checked = checkProvisionPathWithProfile(profile, path);
+        if (checked.isErr()) {
+          return;
+        }
+        const anchor = renderProvisionAnchor(profile, checked.value).unwrap(
+          "the profile checked this path",
+        );
+        const printed = readAnchorCitation(profile, {
+          anchor,
+          workIdentifier: "W",
+        });
+        expect(printed).not.toBeNull();
+        const citation = (printed ?? "").replace(/ W$/u, "");
+        const again = resolveProvisionCitationWithProfile({
+          text: `Ptk. ${citation}`,
+          profile,
+          citedOn: TODAY,
+          context: "typed-citation",
+        });
+        readBack += 1;
+        expect({
+          citation,
+          read: again.status === "resolved" ? again.anchor : again.status,
+        }).toEqual({
+          citation,
+          read: anchor,
+        });
+      }),
+      {
+        numRuns: 400,
+        // The reviewed declaration first: it must be refused at load.
+        examples: [
+          [
+            REVIEWED,
+            {
+              unit: "section",
+              section: 5,
+              sectionSuffix: null,
+              subsection: "12",
+              letter: null,
+              point: null,
+            },
+          ],
+        ],
+      },
+    );
+    expect(provisionProfileProblems(REVIEWED).length).toBeGreaterThan(0);
+    expect(loaded).toBeGreaterThan(40);
+    expect(readBack).toBeGreaterThan(40);
   });
 });
