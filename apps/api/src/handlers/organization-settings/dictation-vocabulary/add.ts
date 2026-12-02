@@ -21,6 +21,7 @@ import {
 } from "./terms";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Add words to the organization's dictation list, which every member's " +

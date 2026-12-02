@@ -458,6 +458,7 @@ const normalizeOptionalArray = <T>(value: T[] | undefined): T[] => {
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

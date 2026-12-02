@@ -29,6 +29,7 @@ const importValidateBodySchema = v.pipe(
 );
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Check a reviewed batch of contacts against the import rules without " +

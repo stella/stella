@@ -9,6 +9,7 @@ describe("aggregate mutation ownership", () => {
   test("reads ownership declarations directly from mounted route configs", () => {
     const declared = defineEndpoint.public(
       {
+        effect: "read",
         aggregateMutation: {
           type: "independent",
           reason: "Responds without persistent mutation.",
@@ -18,8 +19,10 @@ describe("aggregate mutation ownership", () => {
     );
     const entries = routes({
       "/declared": { POST: declared },
-      "/read": { GET: defineEndpoint.public({}, () => "read") },
-      "/planted": { DELETE: defineEndpoint.public({}, () => "undeclared") },
+      "/read": { GET: defineEndpoint.public({ effect: "read" }, () => "read") },
+      "/planted": {
+        DELETE: defineEndpoint.public({ effect: "read" }, () => "undeclared"),
+      },
     });
     expect(collectUndeclaredAggregateMutations(entries)).toEqual([
       "DELETE /planted",
@@ -30,6 +33,7 @@ describe("aggregate mutation ownership", () => {
     expect(() =>
       defineEndpoint.public(
         {
+          effect: "read",
           aggregateMutation: { type: "independent", reason: " " },
         },
         () => "ok",

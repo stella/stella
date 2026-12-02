@@ -15,6 +15,7 @@ const bodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   access: "write",
   contentDelivery: {

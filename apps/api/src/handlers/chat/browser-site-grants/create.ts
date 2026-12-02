@@ -21,6 +21,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   permissions: { chat: ["create"] },

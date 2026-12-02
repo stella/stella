@@ -54,6 +54,7 @@ const COLUMN_METADATA_FLAG = {
 } as const;
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Set or clear the verified or locked flag on one column's cells across " +

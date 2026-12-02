@@ -18,13 +18,13 @@ const server = serveForTest(
     routes: routes({
       "/presign": {
         POST: defineEndpoint.public(
-          { body: presignUpload.config.body },
+          { effect: "write", body: presignUpload.config.body },
           ({ body }) => body,
         ),
       },
       "/tree": {
         POST: defineEndpoint.public(
-          { body: entityCreateTree.config.body },
+          { effect: "write", body: entityCreateTree.config.body },
           ({ body }) => body,
         ),
       },

@@ -27,6 +27,7 @@ import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Hand a message to a turn of one of your chat threads while it runs on " +

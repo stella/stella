@@ -27,7 +27,7 @@ const multipartContext = (request: Request, requestBodyMaxBytes: number) =>
       path: "/upload",
       middleware: [],
       definition: {
-        config: { requestBodyMaxBytes },
+        config: { effect: "write", requestBodyMaxBytes },
         access: "public",
         run: async () => null,
       },

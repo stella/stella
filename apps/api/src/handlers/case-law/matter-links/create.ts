@@ -63,6 +63,7 @@ export const createMatterLinkHandler = async ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   description:

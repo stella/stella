@@ -101,6 +101,7 @@ const buildDetachEvents = (params: {
 
 const removeEntries = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Detach time entries and expenses from a draft invoice, removing their " +

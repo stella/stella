@@ -23,6 +23,7 @@ const stripTrailingSlashes = (value: string) => {
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "session_token_exchange" },

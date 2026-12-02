@@ -19,6 +19,7 @@ const readTaskByIdParamsSchema = workspaceParams({
 
 const readTaskById = createSafeHandler(
   {
+    effect: "unverified",
     contract: "patch",
     description:
       "Read one task in full: its own fields, its assignees with their " +

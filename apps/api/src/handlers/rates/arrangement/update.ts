@@ -23,6 +23,7 @@ import { cents } from "@/api/lib/money";
 
 const updateBillingArrangement = createSafeHandler(
   {
+    effect: "write",
     moneyResponse: updatedArrangementMoneyResponse,
     contract: "replace",
     precondition: {

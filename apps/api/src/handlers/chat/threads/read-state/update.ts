@@ -25,6 +25,7 @@ import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { broadcastToUser } from "@/api/lib/sse";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Mark one of your own chat threads, or one shared with you, read or " +

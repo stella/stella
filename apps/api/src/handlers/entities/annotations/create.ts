@@ -85,6 +85,7 @@ const bodySchema = v.union([
 ]);
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   contentDelivery: {

@@ -16,6 +16,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Remove one document type from the organization's classification list so " +

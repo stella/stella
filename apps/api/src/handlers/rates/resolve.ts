@@ -28,6 +28,7 @@ const resolveRateQuerySchema = v.object({
 
 const resolveRateHandler = createSafeHandler(
   {
+    effect: "unverified",
     moneyResponse: rateResolutionMoneyResponse,
     contract: "patch",
     description:

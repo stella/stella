@@ -10,6 +10,7 @@ import type { SessionHandlerConfig } from "@/api/lib/api-handlers";
 // Session-only: the account's own sign-in settings read it, including while
 // an organization that requires SSO refuses the current session.
 const config = {
+  effect: "unverified",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "auth_plumbing" },

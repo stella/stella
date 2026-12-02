@@ -177,6 +177,7 @@ export const readPublicLegislationHandler = async (
 };
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Read one legislation document from the stella corpus by id: its ELI, " +

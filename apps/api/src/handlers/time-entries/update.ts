@@ -480,6 +480,7 @@ export const updateTimeEntryHandler = async function* ({
 
 const updateTimeEntryById = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Change one time entry's date worked, duration, narratives, billable " +

@@ -405,7 +405,7 @@ describe("personal key persistence and receipts", () => {
         });
         const protectedRoute: RouteDefinition = {
           access: "member",
-          config: {},
+          config: { effect: "read" },
           run: async ({ ctx }) => {
             const outcome = await authenticate(ctx, {});
             return outcome.ok ? "authenticated" : outcome.answer;
@@ -473,7 +473,9 @@ describe("personal key persistence and receipts", () => {
               const readsBefore = sessionReads.count;
               const protectedResponse = await rest.fetch(
                 "http://localhost:3001/protected",
-                { headers },
+                {
+                  headers,
+                },
               );
               expect(protectedResponse.status).toBe(401);
               expect(sessionReads.count).toBe(readsBefore + 1);

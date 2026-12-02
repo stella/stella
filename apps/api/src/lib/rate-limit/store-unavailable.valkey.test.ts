@@ -34,7 +34,9 @@ describe.skipIf(process.env["STELLA_RUN_VALKEY_TESTS"] !== "true")(
             }),
           ],
           routes: routes({
-            "/search": { GET: defineEndpoint.public({}, () => "ok") },
+            "/search": {
+              GET: defineEndpoint.public({ effect: "read" }, () => "ok"),
+            },
           }),
         }),
       );

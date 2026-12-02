@@ -64,7 +64,7 @@ const createFixture = async (
           routes({
             "/search": {
               POST: defineEndpoint.public(
-                { body: v.object({ name: v.string() }) },
+                { effect: "write", body: v.object({ name: v.string() }) },
                 () => "ok",
               ),
             },

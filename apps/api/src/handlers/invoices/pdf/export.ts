@@ -51,6 +51,7 @@ const holdsInvoiceMatter = async (
 };
 
 const config = {
+  effect: "write",
   moneyResponse: moneyExportSchema,
   contract: "patch",
   contentDelivery: { type: "audited" },

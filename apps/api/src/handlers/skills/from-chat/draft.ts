@@ -56,6 +56,7 @@ const fromChatBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "skills.draft-from-chat" },
   permissions: { agentSkill: ["create"], chat: ["create"] },

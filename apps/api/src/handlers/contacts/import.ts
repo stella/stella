@@ -13,6 +13,7 @@ import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { flushContactSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Import a reviewed batch of up to 500 contacts into the organization " +

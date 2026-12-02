@@ -3133,6 +3133,8 @@ jobs:
           API_TEST_SHARD_COUNT: ${{ needs.ci-plan.outputs.api_test_shards }}
           API_TEST_DURATIONS_HASH: ${{ needs.ci-plan.outputs.api_test_durations_hash }}
           API_TEST_DURATIONS_FILE: ${{ runner.temp }}/api-test-durations.json
+          # Route tests append each declared read they ran read only.
+          ROUTE_EFFECT_PROOF_FILE: ${{ runner.temp }}/route-effect-proofs-${{ matrix.shard }}.txt
         # Not --affected: a suite that reads files outside its own package also
         # needs the packages its turbo.json test inputs name, and
         # `--affected --filter=X` intersects instead of widening.
@@ -3168,6 +3170,22 @@ jobs:
             exit "$status"
           }
           bun scripts/test-shards.ts --verify-output "$SHARD" "$plan" "$output"
+
+      # The committed read proofs this shard's route tests proved again.
+      - name: Report route effect proofs
+        if: ${{ !cancelled() && steps.test-api-or-rest.outcome == 'success' && startsWith(matrix.shard, 'api-') }}
+        env:
+          PROOF_FILE: ${{ runner.temp }}/route-effect-proofs-${{ matrix.shard }}.txt
+        run: bun apps/api/scripts/route-effect-proofs.ts "$PROOF_FILE"
+
+      - name: Upload route effect proofs
+        if: ${{ !cancelled() && startsWith(matrix.shard, 'api-') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: route-effect-proofs-${{ matrix.shard }}
+          path: ${{ runner.temp }}/route-effect-proofs-${{ matrix.shard }}.txt
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Test the stella browser host
         # The runner's Chrome in a desktop session: headful, sandbox on.

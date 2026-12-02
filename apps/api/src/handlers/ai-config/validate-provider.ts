@@ -32,6 +32,7 @@ export const validateProviderBody = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.accountControl,
   mcp: { type: "internal", reason: "provider_secret" },

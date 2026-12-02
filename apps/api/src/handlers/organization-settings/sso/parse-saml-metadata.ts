@@ -10,6 +10,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import { mapSamlMetadataError } from "./sso-error-map";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

@@ -54,6 +54,7 @@ const exportInvoicesBody = v.object({
 export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
   createSafeHandler(
     {
+      effect: "write",
       moneyResponse: moneyExportSchema,
       contract: "patch",
       contentDelivery: { type: "audited" },

@@ -52,6 +52,7 @@ const requestBody = v.strictObject({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

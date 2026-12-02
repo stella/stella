@@ -42,6 +42,7 @@ const fixtureRoute = (body: unknown): RouteEntry => ({
   definition: {
     access: "member",
     config: {
+      effect: "write",
       description: "Create a widget.",
       body: v.strictObject({ id: v.string(), name: v.string() }),
     },

@@ -177,6 +177,7 @@ const subjectFromBody = (
 
 const businessRegistriesCheck = createSafeRootHandler(
   {
+    effect: "unverified",
     contract: "patch",
     description:
       "Screen a company or person against an official source, such as the " +

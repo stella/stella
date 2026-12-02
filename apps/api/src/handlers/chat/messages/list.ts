@@ -161,6 +161,7 @@ const resolveForkProvenance = ({
 };
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   contentDelivery: {
     type: "none",

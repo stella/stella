@@ -31,6 +31,7 @@ const bodySchema = v.object({
   status: v.pipe(v.string(), v.minLength(1), v.maxLength(32)),
 });
 const config = {
+  effect: "write",
   contract: "patch",
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },
   description:

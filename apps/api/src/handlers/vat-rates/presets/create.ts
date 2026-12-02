@@ -16,6 +16,7 @@ import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   realtime: organizationResourceSetUpdates(RESOURCE_TYPE.VAT_RATE),

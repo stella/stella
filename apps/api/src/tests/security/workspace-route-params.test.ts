@@ -92,7 +92,11 @@ describe("workspace-prefixed route params", () => {
       method: "GET",
       path,
       middleware: [],
-      definition: { access: "workspace", config: { params }, run },
+      definition: {
+        access: "workspace",
+        config: { effect: "read", params },
+        run,
+      },
     });
     expect(
       offenders([

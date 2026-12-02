@@ -18,6 +18,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { integration: ["create"] },
   accountAccess: ACCOUNT_ACCESS.standard,
@@ -124,6 +125,7 @@ test("allows sandbox matter mutations without an account growth check", async ()
   for (const operation of ["create", "update", "delete"] as const) {
     const checkAccountOperation = mock(() => Result.ok());
     const matterConfig = {
+      effect: "read",
       contract: "patch",
       permissions: { workspace: [operation] },
       accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -152,6 +154,7 @@ test("allows sandbox matter mutations without an account growth check", async ()
 test("applies declared account access alongside resource permissions", async () => {
   const definition = createSafeRootHandler(
     {
+      effect: "read",
       contract: "patch",
       permissions: { workspace: ["read"] },
       accountAccess: ACCOUNT_ACCESS.standard,
@@ -214,6 +217,7 @@ describe("session handler account policy", () => {
         }),
       );
       const sessionConfig = {
+        effect: "read",
         contract: "patch",
         accountAccess,
         mcp: { type: "internal", reason: "mcp_transport" },
@@ -260,6 +264,7 @@ describe("session capability account consent", () => {
       const run = mock(() => ({ success: true }));
       const definition = createSafeSessionHandler(
         {
+          effect: "read",
           contract: "patch",
           accountAccess: ACCOUNT_ACCESS.accountControl,
           accountScope: "stella:organization_create",
