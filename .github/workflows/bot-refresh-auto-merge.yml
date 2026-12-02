@@ -7,7 +7,12 @@ defaults:
 on:
   workflow_run:
     workflows: [CI Checks]
-    branches: [chore/provenance-update, bot/model-catalog-refresh]
+    branches:
+      [
+        chore/provenance-update,
+        bot/model-catalog-refresh,
+        bot/upstream-pins-refresh,
+      ]
     types: [completed]
 
 permissions: {}
@@ -25,7 +30,8 @@ jobs:
       && github.event.workflow_run.event == 'pull_request'
       && github.event.workflow_run.conclusion == 'success'
       && (github.event.workflow_run.head_branch == 'chore/provenance-update'
-      || github.event.workflow_run.head_branch == 'bot/model-catalog-refresh')
+      || github.event.workflow_run.head_branch == 'bot/model-catalog-refresh'
+      || github.event.workflow_run.head_branch == 'bot/upstream-pins-refresh')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -47,6 +53,30 @@ jobs:
               'packages/ai-catalog/src/capabilities.gen.ts',
             ]);
             const provenancePath = /^provenance\/(?:report\.json|THIRD-PARTY-NOTICES\.repo\.txt|projects\/(?:root|desktop-tauri)\/(?:sbom\.cdx\.json|THIRD-PARTY-NOTICES\.txt))$/u;
+            // Generated files and pin sources of scripts/refresh-upstream-pins.ts
+            // (GENERATED_FILES and PIN_SOURCE_FILES there).
+            const upstreamPinPaths = [
+              /^packages\/deadlines\/data\/holidays\/(?:holidays\.tsv|provenance\.json)$/u,
+              /^packages\/deadlines\/src\/holidays\.generated\.ts$/u,
+              /^packages\/legal-morphology\/src\/snowball\/[a-z]+\.gen\.ts$/u,
+              /^packages\/legal-morphology\/src\/snowball\/[A-Za-z0-9_-]+\.LICENSE$/u,
+              /^packages\/legal-morphology\/src\/snowball\/__fixtures__\/[a-z]+\.conformance\.txt$/u,
+              /^packages\/api-contract\/data\/us-courts\/(?:courts-db-locations\.tsv|courts-db\.LICENSE|provenance\.json)$/u,
+              /^packages\/api-contract\/src\/us-(?:courts|abbreviated-courts)\.generated\.ts$/u,
+              /^packages\/api-contract\/src\/(?:us-reporter-editions\.generated\.ts|us-reporters\.LICENSE)$/u,
+            ];
+            // In hand-written sources the refresh may change only pin lines.
+            const upstreamPinSources = new Set([
+              'packages/deadlines/scripts/export-holidays.py',
+              'packages/legal-morphology/src/snowball/base-stemmer.ts',
+              'scripts/generate-snowball-stemmers.ts',
+              'scripts/generate-us-courts.ts',
+              'scripts/generate-us-reporters.ts',
+            ]);
+            const upstreamPinLine = /^[-+](?:# dependencies = \["holidays==[0-9.]+"\]|export const SNOWBALL_RELEASE = "v[0-9.]+";|const SNOWBALL_COMMIT = "[0-9a-f]{40}";|  commit: "[0-9a-f]{40}",|  sha256: "[0-9a-f]{64}",|const UPSTREAM_COMMIT = "[0-9a-f]{40}";)$/u;
+            const changesOnlyPins = file => typeof file.patch === 'string'
+              && file.patch.split('\n').filter(line => /^[-+]/u.test(line))
+                .every(line => upstreamPinLine.test(line));
             const pulls = await github.paginate('GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls', {
               owner, repo, commit_sha: run.head_sha, per_page: 100,
             });
@@ -64,14 +94,18 @@ jobs:
               || pull.base.repo.full_name !== `${owner}/${repo}` || pull.base.ref !== 'main'
               || pull.head.sha !== run.head_sha || pull.head.ref !== run.head_branch) return;
             const accepts = pull.head.ref === 'chore/provenance-update'
-              ? file => provenancePath.test(file)
+              ? file => provenancePath.test(file.filename)
               : pull.head.ref === 'bot/model-catalog-refresh'
-                ? file => catalogPaths.has(file) : () => false;
+                ? file => catalogPaths.has(file.filename)
+                : pull.head.ref === 'bot/upstream-pins-refresh'
+                  ? file => upstreamPinPaths.some(path => path.test(file.filename))
+                    || (upstreamPinSources.has(file.filename) && changesOnlyPins(file))
+                  : () => false;
             const files = await github.paginate('GET /repos/{owner}/{repo}/pulls/{pull_number}/files', {
               owner, repo, pull_number: pull.number, per_page: 100,
             });
             if (!files.length || files.length !== pull.changed_files || files.some(file =>
-              !accepts(file.filename) || file.status === 'removed' || file.status === 'renamed')) return;
+              !accepts(file) || file.status === 'removed' || file.status === 'renamed')) return;
             const { data: latest } = await github.rest.pulls.get({ owner, repo, pull_number: pull.number });
             if (latest.head.sha !== run.head_sha || latest.state !== 'open' || latest.draft) return;
             core.setOutput('number', String(pull.number));

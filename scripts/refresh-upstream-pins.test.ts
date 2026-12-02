@@ -1,0 +1,614 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import {
+  applyPlan,
+  compareVersions,
+  parseFailures,
+  parsePlan,
+  readCurrentPins,
+  readSourceTexts,
+  regeneratedFiles,
+  renderBody,
+  resolvePlan,
+} from "./refresh-upstream-pins";
+import type { CurrentPins, Plan, Upstream } from "./refresh-upstream-pins";
+
+const DAY_MS = 86_400_000;
+const NOW = new Date("2026-12-02T06:00:00Z");
+const CUTOFF_MS = NOW.getTime() - 5 * DAY_MS;
+const iso = (ms: number) => new Date(ms).toISOString();
+const sha = (seed: string) => seed.repeat(40).slice(0, 40);
+
+const PINS: CurrentPins = {
+  holidays: "0.109",
+  snowball: { release: "v3.1.1", commit: sha("a") },
+  courtsDb: { commit: sha("c"), digest: "d".repeat(64) },
+  reportersDb: sha("e"),
+};
+
+type Commit = { sha: string; at: number; parents: string[] };
+
+/** A fake upstream: every pin sits at its current value unless overridden. */
+const world = (
+  overrides: {
+    holidays?: Record<string, { at: number; yanked?: boolean }>;
+    tags?: { tag: string; commit: string; at: number; annotated: boolean }[];
+    courts?: Commit[];
+    reporters?: Commit[];
+    compare?: Record<string, string>;
+    failing?: string;
+  } = {},
+): Upstream => {
+  const routes = new Map<string, () => unknown>();
+  const holidays = overrides.holidays ?? {
+    "0.109": { at: CUTOFF_MS - 30 * DAY_MS },
+  };
+  routes.set("https://pypi.org/pypi/holidays/json", () => ({
+    releases: Object.fromEntries(
+      Object.entries(holidays).map(([version, { at, yanked }]) => [
+        version,
+        [{ upload_time_iso_8601: iso(at), yanked: yanked ?? false }],
+      ]),
+    ),
+  }));
+
+  const tags = overrides.tags ?? [
+    {
+      tag: "v3.1.1",
+      commit: sha("a"),
+      at: CUTOFF_MS - 90 * DAY_MS,
+      annotated: true,
+    },
+  ];
+  routes.set(
+    "https://api.github.com/repos/snowballstem/snowball/git/matching-refs/tags/v?per_page=100&page=1",
+    () =>
+      tags.map(({ tag, commit, annotated }) => ({
+        ref: `refs/tags/${tag}`,
+        object: annotated
+          ? { type: "tag", sha: sha(tag.replaceAll(/\D/gu, "")) }
+          : { type: "commit", sha: commit },
+      })),
+  );
+  for (const { tag, commit, at, annotated } of tags) {
+    if (annotated) {
+      routes.set(
+        `https://api.github.com/repos/snowballstem/snowball/git/tags/${sha(tag.replaceAll(/\D/gu, ""))}`,
+        () => ({
+          tagger: { date: iso(at) },
+          object: { type: "commit", sha: commit },
+        }),
+      );
+    } else {
+      routes.set(
+        `https://api.github.com/repos/snowballstem/snowball/git/commits/${commit}`,
+        () => ({ committer: { date: iso(at) } }),
+      );
+    }
+  }
+
+  const branch = (repo: string, commits: Commit[]) => {
+    const [head] = commits;
+    if (head === undefined) {
+      return;
+    }
+    routes.set(
+      `https://api.github.com/repos/${repo}/git/ref/heads/main`,
+      () => ({
+        object: { sha: head.sha },
+      }),
+    );
+    for (const [at, commit] of commits.entries()) {
+      routes.set(
+        `https://api.github.com/repos/${repo}/commits?sha=${commit.sha}&per_page=100`,
+        () =>
+          commits.slice(at).map((entry) => ({
+            sha: entry.sha,
+            commit: { committer: { date: iso(entry.at) } },
+            parents: entry.parents.map((parent) => ({ sha: parent })),
+          })),
+      );
+    }
+  };
+  branch(
+    "freelawproject/courts-db",
+    overrides.courts ?? [
+      { sha: sha("c"), at: CUTOFF_MS - DAY_MS, parents: [] },
+    ],
+  );
+  branch(
+    "freelawproject/reporters-db",
+    overrides.reporters ?? [
+      { sha: sha("e"), at: CUTOFF_MS - DAY_MS, parents: [] },
+    ],
+  );
+  for (const [range, status] of Object.entries(overrides.compare ?? {})) {
+    const [repo, spec] = range.split(" ");
+    routes.set(
+      `https://api.github.com/repos/${String(repo)}/compare/${String(spec)}?per_page=1`,
+      () => ({ status }),
+    );
+  }
+
+  return {
+    githubToken: "token",
+    fetch: async (url) => {
+      if (url === overrides.failing) {
+        return new Response("upstream trouble", { status: 502 });
+      }
+      if (
+        url.startsWith(
+          "https://raw.githubusercontent.com/freelawproject/courts-db/",
+        )
+      ) {
+        return new Response("[]");
+      }
+      const route = routes.get(url);
+      return route === undefined
+        ? new Response("not found", { status: 404 })
+        : Response.json(route());
+    },
+  };
+};
+
+describe("pin resolution", () => {
+  test("nothing moved: an unchanged upstream yields an empty plan", async () => {
+    const plan = await resolvePlan(world(), PINS, NOW);
+    expect(plan).toEqual({ cutoff: iso(CUTOFF_MS), bumps: [] });
+  });
+
+  test("the quarantine admits a release published exactly at the cutoff", async () => {
+    const atCutoff = await resolvePlan(
+      world({
+        holidays: {
+          "0.109": { at: CUTOFF_MS - 30 * DAY_MS },
+          "0.110": { at: CUTOFF_MS },
+          "0.111": { at: CUTOFF_MS + 1 },
+          "0.112rc1": { at: CUTOFF_MS - DAY_MS },
+        },
+      }),
+      PINS,
+      NOW,
+    );
+    expect(atCutoff.bumps).toEqual([
+      {
+        pin: "holidays",
+        from: "0.109",
+        to: "0.110",
+        publishedAt: iso(CUTOFF_MS),
+      },
+    ]);
+  });
+
+  test("the quarantine refuses a release one millisecond too young, and a yanked one", async () => {
+    const plan = await resolvePlan(
+      world({
+        holidays: {
+          "0.109": { at: CUTOFF_MS - 30 * DAY_MS },
+          "0.110": { at: CUTOFF_MS - DAY_MS, yanked: true },
+          "0.111": { at: CUTOFF_MS + 1 },
+        },
+      }),
+      PINS,
+      NOW,
+    );
+    expect(plan.bumps).toEqual([]);
+  });
+
+  test("Snowball takes the newest quarantined tag with its commit, never a fresher one", async () => {
+    const plan = await resolvePlan(
+      world({
+        tags: [
+          {
+            tag: "v3.1.1",
+            commit: sha("a"),
+            at: CUTOFF_MS - 90 * DAY_MS,
+            annotated: true,
+          },
+          {
+            tag: "v3.2.0",
+            commit: sha("b"),
+            at: CUTOFF_MS - 40 * DAY_MS,
+            annotated: false,
+          },
+          {
+            tag: "v3.2.1",
+            commit: sha("f"),
+            at: CUTOFF_MS + DAY_MS,
+            annotated: false,
+          },
+        ],
+      }),
+      PINS,
+      NOW,
+    );
+    expect(plan.bumps).toEqual([
+      {
+        pin: "snowball",
+        from: PINS.snowball,
+        to: { release: "v3.2.0", commit: sha("b") },
+        publishedAt: iso(CUTOFF_MS - 40 * DAY_MS),
+      },
+    ]);
+  });
+
+  test("a pinned tag that now resolves to a different commit fails the whole plan", async () => {
+    const moved = world({
+      holidays: {
+        "0.109": { at: CUTOFF_MS - 30 * DAY_MS },
+        "0.110": { at: CUTOFF_MS - DAY_MS },
+      },
+      tags: [
+        {
+          tag: "v3.1.1",
+          commit: sha("9"),
+          at: CUTOFF_MS - 90 * DAY_MS,
+          annotated: true,
+        },
+      ],
+    });
+    expect(await rejectionOf(resolvePlan(moved, PINS, NOW))).toMatchObject({
+      message: expect.stringMatching(/the tag moved/u),
+    });
+  });
+
+  test("an upstream API error fails the whole plan, so no other pin moves", async () => {
+    const failing = world({
+      holidays: {
+        "0.109": { at: CUTOFF_MS - 30 * DAY_MS },
+        "0.110": { at: CUTOFF_MS - DAY_MS },
+      },
+      failing:
+        "https://api.github.com/repos/freelawproject/reporters-db/git/ref/heads/main",
+    });
+    expect(await rejectionOf(resolvePlan(failing, PINS, NOW))).toMatchObject({
+      message: expect.stringMatching(/answered 502/u),
+    });
+  });
+
+  test("a branch pin follows first parents to the branch as it stood at the cutoff", async () => {
+    // main: head (fresh) -> merge (fresh, merging an old side commit) -> base.
+    const plan = await resolvePlan(
+      world({
+        reporters: [
+          { sha: sha("1"), at: CUTOFF_MS + 2 * DAY_MS, parents: [sha("2")] },
+          {
+            sha: sha("2"),
+            at: CUTOFF_MS + DAY_MS,
+            parents: [sha("3"), sha("4")],
+          },
+          { sha: sha("3"), at: CUTOFF_MS - DAY_MS, parents: [sha("e")] },
+          { sha: sha("e"), at: CUTOFF_MS - 9 * DAY_MS, parents: [] },
+        ],
+        compare: {
+          [`freelawproject/reporters-db ${sha("e")}...${sha("3")}`]: "ahead",
+        },
+      }),
+      PINS,
+      NOW,
+    );
+    expect(plan.bumps).toEqual([
+      {
+        pin: "reporters-db",
+        from: PINS.reportersDb,
+        to: sha("3"),
+        publishedAt: iso(CUTOFF_MS - DAY_MS),
+      },
+    ]);
+  });
+
+  test("a branch pin never moves backwards and refuses a pin off the branch", async () => {
+    const reporters = [{ sha: sha("3"), at: CUTOFF_MS - DAY_MS, parents: [] }];
+    const behind = await resolvePlan(
+      world({
+        reporters,
+        compare: {
+          [`freelawproject/reporters-db ${sha("e")}...${sha("3")}`]: "behind",
+        },
+      }),
+      PINS,
+      NOW,
+    );
+    expect(behind.bumps).toEqual([]);
+    expect(
+      await rejectionOf(
+        resolvePlan(
+          world({
+            reporters,
+            compare: {
+              [`freelawproject/reporters-db ${sha("e")}...${sha("3")}`]:
+                "diverged",
+            },
+          }),
+          PINS,
+          NOW,
+        ),
+      ),
+    ).toMatchObject({
+      message: expect.stringMatching(/is not on the main history/u),
+    });
+  });
+
+  test("a courts-db move records the digest of the file at the new commit", async () => {
+    const plan = await resolvePlan(
+      world({
+        courts: [
+          { sha: sha("5"), at: CUTOFF_MS - DAY_MS, parents: [sha("c")] },
+        ],
+        compare: {
+          [`freelawproject/courts-db ${sha("c")}...${sha("5")}`]: "ahead",
+        },
+      }),
+      PINS,
+      NOW,
+    );
+    expect(plan.bumps).toEqual([
+      {
+        pin: "courts-db",
+        from: PINS.courtsDb.commit,
+        to: sha("5"),
+        publishedAt: iso(CUTOFF_MS - DAY_MS),
+        // SHA-256 of "[]".
+        courtsJsonSha256:
+          "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      },
+    ]);
+  });
+
+  test("versions order numerically", () => {
+    expect(compareVersions("0.110", "0.109")).toBe(1);
+    expect(compareVersions("0.11.2", "0.110")).toBe(-1);
+    expect(compareVersions("v3.10.0", "v3.9.9")).toBe(1);
+    expect(compareVersions("0.109", "0.109.0")).toBe(0);
+  });
+});
+
+describe("the committed pins", () => {
+  test("each pin constant is found exactly once in its source", async () => {
+    const pins = readCurrentPins(await readSourceTexts());
+    expect(pins.holidays).toMatch(/^\d+\.\d+$/u);
+    expect(pins.snowball.release).toMatch(/^v\d+\.\d+\.\d+$/u);
+    expect(pins.snowball.commit).toMatch(/^[0-9a-f]{40}$/u);
+    expect(pins.courtsDb.commit).toMatch(/^[0-9a-f]{40}$/u);
+    expect(pins.courtsDb.digest).toMatch(/^[0-9a-f]{64}$/u);
+    expect(pins.reportersDb).toMatch(/^[0-9a-f]{40}$/u);
+  });
+
+  test("a plan rewrites only the pin values, and all of them or none", async () => {
+    const texts = await readSourceTexts();
+    const current = readCurrentPins(texts);
+    const plan: Plan = {
+      cutoff: iso(CUTOFF_MS),
+      bumps: [
+        {
+          pin: "holidays",
+          from: current.holidays,
+          to: "9.999",
+          publishedAt: iso(CUTOFF_MS),
+        },
+        {
+          pin: "snowball",
+          from: current.snowball,
+          to: { release: "v9.9.9", commit: sha("b") },
+          publishedAt: iso(CUTOFF_MS),
+        },
+        {
+          pin: "courts-db",
+          from: current.courtsDb.commit,
+          to: sha("5"),
+          publishedAt: iso(CUTOFF_MS),
+          courtsJsonSha256: "f".repeat(64),
+        },
+        {
+          pin: "reporters-db",
+          from: current.reportersDb,
+          to: sha("6"),
+          publishedAt: iso(CUTOFF_MS),
+        },
+      ],
+    };
+    const changed = applyPlan(plan, texts);
+    expect(readCurrentPins(new Map([...texts, ...changed]))).toEqual({
+      holidays: "9.999",
+      snowball: { release: "v9.9.9", commit: sha("b") },
+      courtsDb: { commit: sha("5"), digest: "f".repeat(64) },
+      reportersDb: sha("6"),
+    });
+    for (const [file, text] of changed) {
+      const before = texts.get(file)?.split("\n") ?? [];
+      const after = text.split("\n");
+      expect(after).toHaveLength(before.length);
+      expect(
+        after.filter((line, at) => line !== before[at]).length,
+      ).toBeLessThanOrEqual(2);
+    }
+    expect(() =>
+      applyPlan(
+        {
+          ...plan,
+          bumps: [
+            ...plan.bumps.slice(0, 3),
+            {
+              pin: "reporters-db",
+              from: sha("0"),
+              to: sha("6"),
+              publishedAt: iso(CUTOFF_MS),
+            },
+          ],
+        },
+        texts,
+      ),
+    ).toThrow(/the plan moves it from/u);
+  });
+});
+
+describe("plan and report hygiene", () => {
+  const plan: Plan = {
+    cutoff: iso(CUTOFF_MS),
+    bumps: [
+      {
+        pin: "snowball",
+        from: PINS.snowball,
+        to: { release: "v3.2.0", commit: sha("b") },
+        publishedAt: iso(CUTOFF_MS - DAY_MS),
+      },
+      {
+        pin: "reporters-db",
+        from: PINS.reportersDb,
+        to: sha("6"),
+        publishedAt: iso(CUTOFF_MS - DAY_MS),
+      },
+    ],
+  };
+
+  test("a plan carries only validated tags, versions and full commit SHAs", () => {
+    expect(parsePlan(structuredClone(plan))).toEqual(plan);
+    const tampered = (change: (draft: Record<string, unknown>) => void) => {
+      const draft = structuredClone(plan) as unknown as {
+        bumps: Record<string, unknown>[];
+      };
+      const [first] = draft.bumps;
+      if (first !== undefined) {
+        change(first);
+      }
+      return () => parsePlan(draft);
+    };
+    expect(
+      tampered((bump) => {
+        bump["to"] = { release: "v3.2.0$(id)", commit: sha("b") };
+      }),
+    ).toThrow(/snowball to release is not a valid value/u);
+    expect(
+      tampered((bump) => {
+        bump["to"] = { release: "v3.2.0", commit: "main" };
+      }),
+    ).toThrow(/snowball to commit is not a valid value/u);
+    expect(
+      tampered((bump) => {
+        bump["pin"] = "other";
+      }),
+    ).toThrow(/unknown pin "other"/u);
+  });
+
+  test("the body links every move to its upstream comparison and lists failures", () => {
+    const failures = parseFailures(
+      { failures: [{ label: "@stll/api-contract tests" }] },
+      plan,
+    );
+    const body = renderBody(plan, failures);
+    expect(body).toContain(
+      "[v3.1.1...v3.2.0](https://github.com/snowballstem/snowball/compare/v3.1.1...v3.2.0)",
+    );
+    expect(body).toContain(
+      `(https://github.com/freelawproject/reporters-db/compare/${PINS.reportersDb}...${sha("6")})`,
+    );
+    expect(body).toContain("stays a draft");
+    expect(body).toContain("- @stll/api-contract tests (reporters-db)");
+    expect(renderBody(plan, [])).not.toContain("draft");
+    expect(() =>
+      parseFailures({ failures: [{ label: "made up" }] }, plan),
+    ).toThrow(/unknown failed job/u);
+  });
+
+  test("regenerated files are confined to what the moved pins generate", () => {
+    expect(
+      regeneratedFiles(plan, [
+        { status: " M", file: "scripts/generate-snowball-stemmers.ts" },
+        {
+          status: " M",
+          file: "packages/legal-morphology/src/snowball/czech.gen.ts",
+        },
+        {
+          status: " M",
+          file: "packages/legal-morphology/src/snowball/__fixtures__/czech.conformance.txt",
+        },
+        {
+          status: " M",
+          file: "packages/api-contract/src/us-reporters.LICENSE",
+        },
+      ]),
+    ).toEqual([
+      "packages/legal-morphology/src/snowball/czech.gen.ts",
+      "packages/legal-morphology/src/snowball/__fixtures__/czech.conformance.txt",
+      "packages/api-contract/src/us-reporters.LICENSE",
+    ]);
+    for (const change of [
+      {
+        status: " M",
+        file: "packages/api-contract/src/us-courts.generated.ts",
+      },
+      { status: "??", file: "packages/legal-morphology/src/stem.ts" },
+      {
+        status: " D",
+        file: "packages/legal-morphology/src/snowball/czech.gen.ts",
+      },
+    ]) {
+      expect(() => regeneratedFiles(plan, [change]), change.file).toThrow(
+        /which no moved pin owns/u,
+      );
+    }
+  });
+});
+
+describe("the refresh workflow", () => {
+  type Job = {
+    if?: string;
+    permissions?: Record<string, string>;
+    steps: {
+      name?: string;
+      run?: string;
+      with?: Record<string, unknown>;
+    }[];
+  };
+  const workflow = Bun.YAML.parse(
+    readFileSync(
+      new URL(
+        "../.github/workflows/refresh-upstream-pins.yml",
+        import.meta.url,
+      ),
+      "utf-8",
+    ),
+  ) as { jobs: Record<string, Job> };
+  const job = (name: string): Job =>
+    workflow.jobs[name] ?? expect.unreachable(`missing job ${name}`);
+
+  test("resolution needs no install, so a run where nothing moved stays cheap", () => {
+    const resolve = job("resolve");
+    expect(resolve.permissions).toEqual({ contents: "read" });
+    expect(JSON.stringify(resolve.steps)).not.toMatch(
+      /bun (?:ci|install)|setup-bun-cached/u,
+    );
+    expect(job("regenerate").if).toBe("needs.resolve.outputs.moved == 'true'");
+  });
+
+  test("upstream code runs without write access, secrets or a saved cache", () => {
+    const regenerate = job("regenerate");
+    expect(regenerate.permissions).toEqual({ contents: "read" });
+    expect(JSON.stringify(regenerate)).not.toContain("secrets.");
+    const bun = regenerate.steps.find((step) => step.name === "Setup Bun");
+    expect(bun?.with?.["save"]).toBe(false);
+  });
+
+  test("only a refresh of main publishes, never a dry run or a pull request", () => {
+    const publish = job("publish");
+    for (const condition of [
+      "github.ref == 'refs/heads/main'",
+      "github.event_name != 'pull_request'",
+      "!inputs.dry_run",
+      "needs.resolve.outputs.moved == 'true'",
+    ]) {
+      expect(publish.if).toContain(condition);
+    }
+    expect(publish.permissions).toEqual({ contents: "read", actions: "read" });
+    // The publishing job runs only this repository's script, jq and gh;
+    // nothing it downloads is executed.
+    for (const step of publish.steps) {
+      expect(step.run ?? "").not.toMatch(
+        /\bbun (?:run|test|ci|install)\b|generate-|python/u,
+      );
+    }
+  });
+});

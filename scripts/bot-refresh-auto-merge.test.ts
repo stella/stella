@@ -3,7 +3,14 @@ import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import * as v from "valibot";
 
+import { GENERATED_FILES, PIN_SOURCE_FILES } from "./refresh-upstream-pins";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
+
+const BRANCHES = [
+  "chore/provenance-update",
+  "bot/model-catalog-refresh",
+  "bot/upstream-pins-refresh",
+];
 
 const workflow = v.parse(
   v.looseObject({ on: v.record(v.string(), v.unknown()) }),
@@ -20,7 +27,7 @@ const workflow = v.parse(
 test("queues only for generated-refresh CI branches", () => {
   expect(workflow.on["workflow_run"]).toEqual({
     workflows: ["CI Checks"],
-    branches: ["chore/provenance-update", "bot/model-catalog-refresh"],
+    branches: BRANCHES,
     types: ["completed"],
   });
 });
@@ -46,11 +53,13 @@ const fixture = (branch = "chore/provenance-update") => {
     base: { ref: "main", repo: { full_name: "stella/stella" } },
   };
   const pull = { ...structuredClone(summary), changed_files: 1 };
-  const file = {
+  const file: { filename: string; status: string; patch?: string } = {
     filename:
-      branch === "chore/provenance-update"
-        ? "provenance/projects/root/sbom.cdx.json"
-        : "packages/ai-catalog/src/model-rates.gen.ts",
+      {
+        "chore/provenance-update": "provenance/projects/root/sbom.cdx.json",
+        "bot/model-catalog-refresh":
+          "packages/ai-catalog/src/model-rates.gen.ts",
+      }[branch] ?? "packages/api-contract/src/us-reporters.LICENSE",
     status: "modified",
   };
   return {
@@ -98,7 +107,7 @@ const select = async (input: ReturnType<typeof fixture>) => {
   return { outputs, routes };
 };
 
-for (const branch of ["chore/provenance-update", "bot/model-catalog-refresh"]) {
+for (const branch of BRANCHES) {
   test(`only a current generated refresh is selected: ${branch}`, async () => {
     const input = fixture(branch);
     expect(input.summary).not.toHaveProperty("changed_files");
@@ -252,7 +261,7 @@ const invalid: { name: string; change: (input: Fixture) => void }[] = [
     },
   },
 ];
-for (const branch of ["chore/provenance-update", "bot/model-catalog-refresh"]) {
+for (const branch of BRANCHES) {
   for (const { name, change } of invalid) {
     test(`unsafe generated refresh is rejected: ${branch}, ${name}`, async () => {
       const input = fixture(branch);
@@ -261,6 +270,48 @@ for (const branch of ["chore/provenance-update", "bot/model-catalog-refresh"]) {
     });
   }
 }
+
+const pinPatch = (...lines: string[]) =>
+  [
+    '@@ -34,7 +34,7 @@ const UPSTREAM_REPO = "freelawproject/reporters-db";',
+    ...lines,
+  ].join("\n");
+const pinSource = (patch: string | undefined) => {
+  const input = fixture("bot/upstream-pins-refresh");
+  input.file.filename = "scripts/generate-us-reporters.ts";
+  if (patch !== undefined) {
+    input.file.patch = patch;
+  }
+  return input;
+};
+
+test("an upstream pin refresh may change only pin lines in hand-written sources", async () => {
+  const moved = pinPatch(
+    ` const UPSTREAM_REPO = "freelawproject/reporters-db";`,
+    `-const UPSTREAM_COMMIT = "${"e".repeat(40)}";`,
+    `+const UPSTREAM_COMMIT = "${"f".repeat(40)}";`,
+  );
+  expect((await select(pinSource(moved))).outputs).toEqual({
+    number: "42",
+    head: "current-head",
+  });
+  for (const patch of [
+    undefined,
+    pinPatch(`+const UPSTREAM_COMMIT = "main";`),
+    `${moved}\n+console.log("extra");`,
+  ]) {
+    expect((await select(pinSource(patch))).outputs).toEqual({});
+  }
+});
+
+test("the upstream pin allowlist mirrors what the refresh script may change", () => {
+  for (const pattern of Object.values(GENERATED_FILES).flat()) {
+    expect(selection).toContain(`/${pattern.source}/u`);
+  }
+  for (const file of Object.values(PIN_SOURCE_FILES).flat()) {
+    expect(selection).toContain(`'${file}'`);
+  }
+});
 
 test("automatic merging uses only API actions and pins the validated head", () => {
   expect(

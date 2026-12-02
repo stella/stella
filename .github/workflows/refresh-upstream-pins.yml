@@ -1,0 +1,301 @@
+name: Upstream Pins Refresh
+
+defaults:
+  run:
+    shell: bash
+
+# Generated tables pin the upstream data and code they derive from: the PyPI
+# holidays package, a Snowball release, and courts-db and reporters-db
+# commits. This weekly job moves each pin to the newest upstream version
+# published at least 5 days earlier (scripts/refresh-upstream-pins.ts),
+# regenerates what it feeds, and proposes the result on a reserved branch.
+# Bot Refresh Auto Merge arms the proposal once its CI passes; a refresh whose
+# generators or package tests failed stays a draft and fails this run.
+# When nothing moved, the run stops after resolution: no install, no branch,
+# no pull request.
+#
+# Upstream code (the Snowball compiler, the holidays package) runs only in the
+# unprivileged regenerate job. The publish job rewrites the pin constants with
+# this repository's own script, adopts only the generated files the moved pins
+# own, and executes nothing it receives from the regenerate job.
+
+on:
+  schedule:
+    # 06:41 UTC every Tuesday (off-minute to avoid the :00 stampede)
+    - cron: "41 6 * * 2"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Resolve and regenerate without pushing a branch or opening a pull request.
+        type: boolean
+        default: false
+  # A dry run of changes to the refresh itself; it never publishes, and a
+  # generator or test that fails because upstream moved only warns.
+  pull_request:
+    paths:
+      - .github/workflows/refresh-upstream-pins.yml
+      - scripts/refresh-upstream-pins.ts
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || 'refresh' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GIT_CONFIG_COUNT: "3"
+  GIT_CONFIG_KEY_0: maintenance.auto
+  GIT_CONFIG_VALUE_0: "false"
+  GIT_CONFIG_KEY_1: gc.auto
+  GIT_CONFIG_VALUE_1: "0"
+  GIT_CONFIG_KEY_2: gc.autoDetach
+  GIT_CONFIG_VALUE_2: "false"
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.resolve.outputs.base }}
+      plan: ${{ steps.resolve.outputs.plan }}
+      moved: ${{ steps.resolve.outputs.moved }}
+    steps:
+      - name: Checkout pin sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Refresh from current main; any other ref only rehearses.
+          ref: ${{ github.ref == 'refs/heads/main' && github.event.repository.default_branch || github.sha }}
+          sparse-checkout: |
+            package.json
+            scripts/refresh-upstream-pins.ts
+            packages/sha256/src/
+            scripts/generate-snowball-stemmers.ts
+            scripts/generate-us-courts.ts
+            scripts/generate-us-reporters.ts
+            packages/deadlines/scripts/export-holidays.py
+            packages/legal-morphology/src/snowball/base-stemmer.ts
+          sparse-checkout-cone-mode: false
+
+      # The resolver imports only Node builtins and the SHA-256 owner's
+      # source, so it needs no install.
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+          no-cache: true
+
+      - name: Resolve quarantined upstream versions
+        id: resolve
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          plan="$(bun scripts/refresh-upstream-pins.ts resolve)"
+          moved="$(jq -r '.bumps | length > 0' <<< "$plan")"
+          {
+            echo "base=$(git rev-parse HEAD)"
+            echo "plan=$(jq -c . <<< "$plan")"
+            echo "moved=$moved"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Upstream pins"
+            echo
+            if [[ "$moved" == true ]]; then
+              jq -r '.bumps[] | "- \(.pin): \(.from | if type == "object" then .release else . end) -> \(.to | if type == "object" then .release else . end)"' <<< "$plan"
+            else
+              echo "Nothing moved."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  regenerate:
+    needs: resolve
+    if: needs.resolve.outputs.moved == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      failed: ${{ steps.regenerate.outputs.failed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.base }}
+
+      # Restore only: upstream code runs in this job, so it never saves a cache.
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        with:
+          save: false
+          bun-version-file: "package.json"
+
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+        env:
+          # .npmrc references NPM_TOKEN, but installs must not expose
+          # the real npm token to dependency lifecycle scripts.
+          NPM_TOKEN: ""
+
+      - name: Move the pins
+        env:
+          PLAN: ${{ needs.resolve.outputs.plan }}
+        run: |
+          printf '%s\n' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          bun scripts/refresh-upstream-pins.ts apply --plan "$RUNNER_TEMP/plan.json"
+
+      - name: Regenerate and test
+        id: regenerate
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/regenerated"
+          bun scripts/refresh-upstream-pins.ts regenerate --plan "$RUNNER_TEMP/plan.json" --out "$out"
+          failed="$(jq -r '.failures | length > 0' "$out/failures.json")"
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Regeneration"
+            echo
+            if [[ "$failed" == true ]]; then
+              jq -r '.failures[] | "- failed: \(.label)"' "$out/failures.json"
+            else
+              echo "Every moved generator and its package tests passed."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload regenerated files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upstream-pins-regenerated
+          path: ${{ runner.temp }}/regenerated/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [resolve, regenerate]
+    if: >-
+      github.repository == 'stella/stella'
+      && github.ref == 'refs/heads/main'
+      && github.event_name != 'pull_request'
+      && !inputs.dry_run
+      && needs.resolve.outputs.moved == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      REFRESH_BRANCH: bot/upstream-pins-refresh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.base }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+          no-cache: true
+
+      # The pin constants come from this checkout's own script and the
+      # validated plan, never from the regenerate job's working tree.
+      - name: Move the pins
+        env:
+          PLAN: ${{ needs.resolve.outputs.plan }}
+        run: |
+          printf '%s\n' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          bun scripts/refresh-upstream-pins.ts apply --plan "$RUNNER_TEMP/plan.json"
+
+      - name: Download regenerated files
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/download-run-artifact.sh
+          --name upstream-pins-regenerated
+          --path "$RUNNER_TEMP/regenerated"
+
+      - name: Adopt generated files the moved pins own
+        run: bun scripts/refresh-upstream-pins.ts adopt --plan "$RUNNER_TEMP/plan.json" --from "$RUNNER_TEMP/regenerated"
+
+      - name: Describe the refresh
+        id: describe
+        run: |
+          set -euo pipefail
+          body="$(bun scripts/refresh-upstream-pins.ts body --plan "$RUNNER_TEMP/plan.json" --failures "$RUNNER_TEMP/regenerated/failures.json")"
+          delimiter="body-$(openssl rand -hex 16)"
+          {
+            echo "failed=$(jq -r '.failures | length > 0' "$RUNNER_TEMP/regenerated/failures.json")"
+            echo "pr-body<<$delimiter"
+            echo "$body"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Mint app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.PROVENANCE_APP_ID }}
+          private-key: ${{ secrets.PROVENANCE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # A reserved branch replaces the current proposal; the app token lets
+      # the signed refresh commit trigger the pull request checks.
+      - name: Open or update the refresh PR
+        id: commit
+        uses: stella/.github/.github/actions/signed-commit@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          mode: refresh-pr
+          branch: ${{ env.REFRESH_BRANCH }}
+          base: main
+          paths: |
+            packages/deadlines/scripts/export-holidays.py
+            packages/deadlines/data/holidays/holidays.tsv
+            packages/deadlines/data/holidays/provenance.json
+            packages/deadlines/src/holidays.generated.ts
+            packages/legal-morphology/src/snowball
+            scripts/generate-snowball-stemmers.ts
+            scripts/generate-us-courts.ts
+            scripts/generate-us-reporters.ts
+            packages/api-contract/data/us-courts/courts-db-locations.tsv
+            packages/api-contract/data/us-courts/courts-db.LICENSE
+            packages/api-contract/data/us-courts/provenance.json
+            packages/api-contract/src/us-courts.generated.ts
+            packages/api-contract/src/us-abbreviated-courts.generated.ts
+            packages/api-contract/src/us-reporter-editions.generated.ts
+            packages/api-contract/src/us-reporters.LICENSE
+          commit-message: "chore: refresh pinned upstream data"
+          pr-title: "chore: refresh pinned upstream data"
+          pr-body: ${{ steps.describe.outputs.pr-body }}
+
+      # Bot Refresh Auto Merge never arms a draft, so a failed refresh waits
+      # for a maintainer; a passing one becomes ready for review again.
+      - name: Match draft state to the refresh result
+        if: steps.commit.outputs.operation == 'created' || steps.commit.outputs.operation == 'updated'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.commit.outputs.pull-request-number }}
+          FAILED: ${{ steps.describe.outputs.failed }}
+        run: |
+          set -euo pipefail
+          draft="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          if [[ "$FAILED" == true && "$draft" == false ]]; then
+            gh pr ready "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --undo
+          elif [[ "$FAILED" == false && "$draft" == true ]]; then
+            gh pr ready "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
+          fi
+
+      - name: Surface regeneration failures
+        if: steps.describe.outputs.failed == 'true'
+        run: |
+          echo "::error::A generator or package test failed after the pin refresh; the pull request body lists which, and it stays a draft."
+          exit 1
