@@ -168,7 +168,7 @@ export const chatThreadAccessColumns = (reader: ChatThreadReader) => ({
  * through one, so the answer is the same for both. One probe of
  * `chat_thread_shares_target_key` per thread, never per message.
  */
-export const chatThreadSharedColumn = () =>
+const chatThreadSharedColumn = () =>
   sql<boolean>`${exists(
     new QueryBuilder()
       .select({ one: sql`1` })
