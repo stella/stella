@@ -31,6 +31,10 @@
     "time-entries.report.get.query.from": "the route's earlier name for dateFrom, renamed with the route",
     "time-entries.report.get.query.to": "the route's earlier name for dateTo, renamed with the route"
   },
+  "connectBudgetCeilings": {
+    "modelVisibleTokens": 56555,
+    "modelVisibleTools": 77
+  },
   "dateInputsThatAreNotACalendarDate": {
     "check_counterparty.subject.date_of_birth": "a birth date may be known only to the year or month, so it is read as a partial ISO date",
     "list_audit_log.date_from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",

@@ -204,8 +204,10 @@ const isInsideEchoedInput = (path: string): boolean =>
  * ceilings are today's measurements and only move down; the targets are where
  * the surface is headed, so the distance stays visible in one place.
  */
-const MODEL_VISIBLE_TOOL_CEILING = 77;
-const MODEL_VISIBLE_TOKEN_CEILING = 56_555;
+const {
+  modelVisibleTools: MODEL_VISIBLE_TOOL_CEILING,
+  modelVisibleTokens: MODEL_VISIBLE_TOKEN_CEILING,
+} = SURFACE_VOCABULARY.connectBudgetCeilings;
 const MODEL_VISIBLE_TOOL_TARGET = 45;
 const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
 
@@ -481,7 +483,7 @@ describe("MCP surface vocabulary", () => {
     expect(isRecord(base)).toBe(true);
     expect(
       surfaceVocabularyGrowth(VOCABULARY, isRecord(base) ? base : {}),
-      `An entry was added to ${SURFACE_VOCABULARY_PATH}. Its tables only shrink: bring the tool to the rule (reuse the settled name, or rename with an alias row) instead of listing it past the rule.`,
+      `An entry was added to ${SURFACE_VOCABULARY_PATH}, or a ceiling in it rose. Its tables only shrink and its ceilings only fall: bring the tool to the rule (reuse the settled name, or rename with an alias row; shorten a description or a schema) instead of listing it past the rule.`,
     ).toEqual([]);
   });
 
@@ -511,6 +513,23 @@ describe("MCP surface vocabulary", () => {
       "idInputNames.engagement_id",
       "snakeCaseOutputDebt.list_things.items.thing_id",
     ]);
+    // A ceiling moves down, never up.
+    const ceilings = { connectBudgetCeilings: { tokens: 500, tools: 10 } };
+    expect(
+      surfaceVocabularyGrowth(
+        { connectBudgetCeilings: { tokens: 480, tools: 10 } },
+        ceilings,
+      ),
+    ).toEqual([]);
+    expect(
+      surfaceVocabularyGrowth(
+        { connectBudgetCeilings: { tokens: 520, tools: 11 } },
+        ceilings,
+      ),
+    ).toEqual([
+      "connectBudgetCeilings.tokens (500 to 520)",
+      "connectBudgetCeilings.tools (10 to 11)",
+    ]);
     // A table the base lacked is a rule that starts with the gaps it found.
     expect(
       surfaceVocabularyGrowth(
@@ -521,9 +540,7 @@ describe("MCP surface vocabulary", () => {
   });
 
   test("an entry without a stated reason is refused", () => {
-    const tables = Object.fromEntries(
-      Object.keys(SURFACE_VOCABULARY).map((table) => [table, {}]),
-    );
+    const tables = SURFACE_VOCABULARY;
     expect(parseSurfaceVocabulary(tables).ok).toBe(true);
     expect(
       parseSurfaceVocabulary({

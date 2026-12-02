@@ -66,6 +66,15 @@ const surfaceVocabularySchema = v.strictObject({
    */
   capabilityInputNameExceptions: reasoned,
   /**
+   * The most a model is handed when a client connects to the default
+   * audience: how many tools, and their estimated tokens. A ceiling is a
+   * measurement, so it moves down with the surface and never up.
+   */
+  connectBudgetCeilings: v.strictObject({
+    modelVisibleTools: v.pipe(v.number(), v.integer()),
+    modelVisibleTokens: v.pipe(v.number(), v.integer()),
+  }),
+  /**
    * Date inputs that are not a plain ISO calendar date. Everything else named
    * like a date declares `format: "date"`.
    */
@@ -117,10 +126,10 @@ export const SURFACE_VOCABULARY_PATH =
   "apps/api/src/mcp/surface-vocabulary.json";
 
 /**
- * The entries of `current` that `base` does not hold, as `table.key`. A
- * reworded reason is the same entry and a new key is growth. A table the
- * base lacked is a rule that change starts to hold, so it enters with the
- * gaps that rule found.
+ * The entries of `current` that `base` does not hold, as `table.key`, and the
+ * ceilings that rose. A reworded reason is the same entry and a new key is
+ * growth. A table the base lacked is a rule that change starts to hold, so it
+ * enters with the gaps that rule found.
  */
 export const surfaceVocabularyGrowth = (
   current: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
@@ -131,8 +140,16 @@ export const surfaceVocabularyGrowth = (
     if (typeof known !== "object" || known === null) {
       return [];
     }
-    const knownKeys = new Set(Object.keys(known));
-    return Object.keys(entries)
-      .filter((key) => !knownKeys.has(key))
-      .map((key) => `${table}.${key}`);
+    const prior = new Map<string, unknown>(Object.entries(known));
+    return Object.entries(entries).flatMap(([key, value]) => {
+      if (!prior.has(key)) {
+        return [`${table}.${key}`];
+      }
+      const before = prior.get(key);
+      return typeof value === "number" &&
+        typeof before === "number" &&
+        value > before
+        ? [`${table}.${key} (${String(before)} to ${String(value)})`]
+        : [];
+    });
   });
