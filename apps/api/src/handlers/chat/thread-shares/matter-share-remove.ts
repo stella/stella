@@ -49,47 +49,48 @@ const removeChatThreadMatterShare = createSafeRootHandler(
   }) {
     const organizationId = session.activeOrganizationId;
     yield* Result.await(
-      withChatRunPings(async (pings) =>
-        abortableTx(safeDb, async (tx) => {
-          const owned = await lockOwnedThreadOnTx({
-            tx,
-            threadId,
-            organizationId,
-            userId: user.id,
-          });
-          const deleted = (
-            await tx
-              .delete(chatThreadShares)
-              .where(matterShareOf({ threadId, organizationId }))
-              .returning({ role: chatThreadShares.role })
-          ).at(0);
-          if (deleted === undefined) {
-            abortTransaction(
-              new HandlerError({
-                status: 404,
-                code: CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter,
-                message: "This chat is not shared with its matter.",
+      withChatRunPings(
+        async (pings) =>
+          await abortableTx(safeDb, async (tx) => {
+            const owned = await lockOwnedThreadOnTx({
+              tx,
+              threadId,
+              organizationId,
+              userId: user.id,
+            });
+            const deleted = (
+              await tx
+                .delete(chatThreadShares)
+                .where(matterShareOf({ threadId, organizationId }))
+                .returning({ role: chatThreadShares.role })
+            ).at(0);
+            if (deleted === undefined) {
+              abortTransaction(
+                new HandlerError({
+                  status: 404,
+                  code: CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter,
+                  message: "This chat is not shared with its matter.",
+                }),
+              );
+            }
+            const ended = await endInFlightCoworkOnTx({
+              of: { type: "lost-cowork" },
+              pings,
+              threadId,
+              tx,
+            });
+            await recordAuditEvent(
+              tx,
+              shareAuditEvent({
+                threadId,
+                workspaceId: owned.workspaceId,
+                target: { type: CHAT_THREAD_SHARE_TARGET.matter },
+                event: CHAT_THREAD_SHARE_EVENT.removed,
+                role: { old: deleted.role, new: null },
+                ended,
               }),
             );
-          }
-          const ended = await endInFlightCoworkOnTx({
-            of: { type: "lost-cowork" },
-            pings,
-            threadId,
-            tx,
-          });
-          await recordAuditEvent(
-            tx,
-            shareAuditEvent({
-              threadId,
-              workspaceId: owned.workspaceId,
-              target: { type: CHAT_THREAD_SHARE_TARGET.matter },
-              event: CHAT_THREAD_SHARE_EVENT.removed,
-              role: { old: deleted.role, new: null },
-              ended,
-            }),
-          );
-        }),
+          }),
       ),
     );
     return Result.ok({ removed: true });

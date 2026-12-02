@@ -50,52 +50,53 @@ const removeChatThreadParticipant = createSafeRootHandler(
     const organizationId = session.activeOrganizationId;
     const participantId = brandPersistedUserId(requestedUserId);
     yield* Result.await(
-      withChatRunPings(async (pings) =>
-        abortableTx(safeDb, async (tx) => {
-          const owned = await lockOwnedThreadOnTx({
-            tx,
-            threadId,
-            organizationId,
-            userId: user.id,
-          });
-          const deleted = (
-            await tx
-              .delete(chatThreadShares)
-              .where(
-                memberShareOf({
-                  threadId,
-                  organizationId,
-                  userId: participantId,
-                }),
-              )
-              .returning({ role: chatThreadShares.role })
-          ).at(0);
-          if (deleted === undefined) {
-            abortTransaction(notParticipantError());
-          }
-          // Their queued messages and running turn end with their co-working,
-          // unless the matter share still lets them co-work.
-          const ended = await endInFlightCoworkOnTx({
-            of: { type: "lost-cowork" },
-            pings,
-            threadId,
-            tx,
-          });
-          await recordAuditEvent(
-            tx,
-            shareAuditEvent({
+      withChatRunPings(
+        async (pings) =>
+          await abortableTx(safeDb, async (tx) => {
+            const owned = await lockOwnedThreadOnTx({
+              tx,
               threadId,
-              workspaceId: owned.workspaceId,
-              target: {
-                type: CHAT_THREAD_SHARE_TARGET.member,
-                userId: participantId,
-              },
-              event: CHAT_THREAD_SHARE_EVENT.removed,
-              role: { old: deleted.role, new: null },
-              ended,
-            }),
-          );
-        }),
+              organizationId,
+              userId: user.id,
+            });
+            const deleted = (
+              await tx
+                .delete(chatThreadShares)
+                .where(
+                  memberShareOf({
+                    threadId,
+                    organizationId,
+                    userId: participantId,
+                  }),
+                )
+                .returning({ role: chatThreadShares.role })
+            ).at(0);
+            if (deleted === undefined) {
+              abortTransaction(notParticipantError());
+            }
+            // Their queued messages and running turn end with their co-working,
+            // unless the matter share still lets them co-work.
+            const ended = await endInFlightCoworkOnTx({
+              of: { type: "lost-cowork" },
+              pings,
+              threadId,
+              tx,
+            });
+            await recordAuditEvent(
+              tx,
+              shareAuditEvent({
+                threadId,
+                workspaceId: owned.workspaceId,
+                target: {
+                  type: CHAT_THREAD_SHARE_TARGET.member,
+                  userId: participantId,
+                },
+                event: CHAT_THREAD_SHARE_EVENT.removed,
+                role: { old: deleted.role, new: null },
+                ended,
+              }),
+            );
+          }),
       ),
     );
     broadcastToUser(

@@ -63,75 +63,76 @@ const leaveChatThread = createSafeRootHandler(
     const organizationId = session.activeOrganizationId;
     const reader = { organizationId, userId: user.id };
     yield* Result.await(
-      withChatRunPings(async (pings) =>
-        abortableTx(safeDb, async (tx) => {
-          // Read before the delete: the share being removed may be what makes
-          // the thread readable. A participant who has lost the thread's matter
-          // can still leave; the entry then names no matter.
-          const thread = (
-            await tx
-              .select({
-                workspaceId: chatThreads.workspaceId,
-                ...chatThreadAccessColumns(reader),
-              })
-              .from(chatThreads)
-              .where(
-                and(
-                  eq(chatThreads.id, threadId),
-                  readableChatThreadPredicate(reader),
-                ),
-              )
-              .limit(1)
-          ).at(0);
-          // A co-worker leaving takes their queued messages and running turn
-          // with them, while their share still lets them.
-          // Under the thread lock, so a message they queue meanwhile waits
-          // for this and then finds them gone.
-          const ended =
-            thread?.sharedRole === CHAT_THREAD_PARTICIPANT_ROLE.cowork &&
-            (await lockChatThreadForTurnOnTx({ threadId, tx }))
-              ? await endInFlightCoworkOnTx({
-                  of: { type: "member", userId: user.id },
-                  pings,
-                  threadId,
-                  tx,
+      withChatRunPings(
+        async (pings) =>
+          await abortableTx(safeDb, async (tx) => {
+            // Read before the delete: the share being removed may be what makes
+            // the thread readable. A participant who has lost the thread's matter
+            // can still leave; the entry then names no matter.
+            const thread = (
+              await tx
+                .select({
+                  workspaceId: chatThreads.workspaceId,
+                  ...chatThreadAccessColumns(reader),
                 })
-              : undefined;
-          const deleted = (
-            await tx
-              .delete(chatThreadShares)
-              .where(
-                memberShareOf({ threadId, organizationId, userId: user.id }),
-              )
-              .returning({ role: chatThreadShares.role })
-          ).at(0);
-          if (deleted === undefined) {
-            abortTransaction(
-              thread !== undefined && thread.ownerUserId !== user.id
-                ? new HandlerError({
-                    status: 409,
-                    code: CHAT_THREAD_SHARE_REFUSAL_CODE.matterShareCannotBeLeft,
-                    message:
-                      "You see this chat because it is shared with everyone in its matter. Only the person who owns it can stop sharing it.",
+                .from(chatThreads)
+                .where(
+                  and(
+                    eq(chatThreads.id, threadId),
+                    readableChatThreadPredicate(reader),
+                  ),
+                )
+                .limit(1)
+            ).at(0);
+            // A co-worker leaving takes their queued messages and running turn
+            // with them, while their share still lets them.
+            // Under the thread lock, so a message they queue meanwhile waits
+            // for this and then finds them gone.
+            const ended =
+              thread?.sharedRole === CHAT_THREAD_PARTICIPANT_ROLE.cowork &&
+              (await lockChatThreadForTurnOnTx({ threadId, tx }))
+                ? await endInFlightCoworkOnTx({
+                    of: { type: "member", userId: user.id },
+                    pings,
+                    threadId,
+                    tx,
                   })
-                : notParticipantError(),
+                : undefined;
+            const deleted = (
+              await tx
+                .delete(chatThreadShares)
+                .where(
+                  memberShareOf({ threadId, organizationId, userId: user.id }),
+                )
+                .returning({ role: chatThreadShares.role })
+            ).at(0);
+            if (deleted === undefined) {
+              abortTransaction(
+                thread !== undefined && thread.ownerUserId !== user.id
+                  ? new HandlerError({
+                      status: 409,
+                      code: CHAT_THREAD_SHARE_REFUSAL_CODE.matterShareCannotBeLeft,
+                      message:
+                        "You see this chat because it is shared with everyone in its matter. Only the person who owns it can stop sharing it.",
+                    })
+                  : notParticipantError(),
+              );
+            }
+            await recordAuditEvent(
+              tx,
+              shareAuditEvent({
+                threadId,
+                workspaceId: thread?.workspaceId ?? null,
+                target: {
+                  type: CHAT_THREAD_SHARE_TARGET.member,
+                  userId: user.id,
+                },
+                event: CHAT_THREAD_SHARE_EVENT.left,
+                role: { old: deleted.role, new: null },
+                ended,
+              }),
             );
-          }
-          await recordAuditEvent(
-            tx,
-            shareAuditEvent({
-              threadId,
-              workspaceId: thread?.workspaceId ?? null,
-              target: {
-                type: CHAT_THREAD_SHARE_TARGET.member,
-                userId: user.id,
-              },
-              event: CHAT_THREAD_SHARE_EVENT.left,
-              role: { old: deleted.role, new: null },
-              ended,
-            }),
-          );
-        }),
+          }),
       ),
     );
     broadcastToUser(user.id, organizationId, chatThreadsChangedRealtimeEvent());

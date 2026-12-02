@@ -61,98 +61,99 @@ const setChatThreadMatterShare = createSafeRootHandler(
     const organizationId = session.activeOrganizationId;
     return Result.ok(
       yield* Result.await(
-        withChatRunPings(async (pings) =>
-          abortableTx(safeDb, async (tx) => {
-            const owned = await lockOwnedThreadOnTx({
-              tx,
-              threadId,
-              organizationId,
-              userId: user.id,
-            });
-            const { workspaceId } = owned;
-            if (workspaceId === null) {
-              abortTransaction(
-                new HandlerError({
-                  status: 400,
-                  code: CHAT_THREAD_SHARE_REFUSAL_CODE.threadHasNoMatter,
-                  message:
-                    "This chat belongs to no matter, so it cannot be shared with one. Share it with named colleagues instead.",
-                }),
-              );
-            }
-            const current = (
-              await tx
-                .select({ role: chatThreadShares.role })
-                .from(chatThreadShares)
-                .where(matterShareOf({ threadId, organizationId }))
-                .limit(1)
-            ).at(0);
-            refuseCoworkOnComputerOnTx(owned, role);
-            if (current !== undefined) {
-              if (current.role === role) {
+        withChatRunPings(
+          async (pings) =>
+            await abortableTx(safeDb, async (tx) => {
+              const owned = await lockOwnedThreadOnTx({
+                tx,
+                threadId,
+                organizationId,
+                userId: user.id,
+              });
+              const { workspaceId } = owned;
+              if (workspaceId === null) {
+                abortTransaction(
+                  new HandlerError({
+                    status: 400,
+                    code: CHAT_THREAD_SHARE_REFUSAL_CODE.threadHasNoMatter,
+                    message:
+                      "This chat belongs to no matter, so it cannot be shared with one. Share it with named colleagues instead.",
+                  }),
+                );
+              }
+              const current = (
+                await tx
+                  .select({ role: chatThreadShares.role })
+                  .from(chatThreadShares)
+                  .where(matterShareOf({ threadId, organizationId }))
+                  .limit(1)
+              ).at(0);
+              refuseCoworkOnComputerOnTx(owned, role);
+              if (current !== undefined) {
+                if (current.role === role) {
+                  return { workspaceId, role };
+                }
+                await tx
+                  .update(chatThreadShares)
+                  .set({ role })
+                  .where(matterShareOf({ threadId, organizationId }));
+                const ended = await endInFlightCoworkOnTx({
+                  of: { type: "lost-cowork" },
+                  pings,
+                  threadId,
+                  tx,
+                });
+                await recordAuditEvent(
+                  tx,
+                  shareAuditEvent({
+                    threadId,
+                    workspaceId,
+                    target: { type: CHAT_THREAD_SHARE_TARGET.matter },
+                    event: CHAT_THREAD_SHARE_EVENT.roleChanged,
+                    role: { old: current.role, new: role },
+                    ended,
+                  }),
+                );
                 return { workspaceId, role };
               }
-              await tx
-                .update(chatThreadShares)
-                .set({ role })
-                .where(matterShareOf({ threadId, organizationId }));
-              const ended = await endInFlightCoworkOnTx({
-                of: { type: "lost-cowork" },
-                pings,
+              await refuseFirstShareWhileTurnRunsOnTx({ threadId, tx });
+              await tx.insert(chatThreadShares).values({
                 threadId,
-                tx,
+                organizationId,
+                targetKind: CHAT_THREAD_SHARE_TARGET.matter,
+                workspaceId,
+                role,
+                invitedByUserId: user.id,
               });
+              // A share changes the thread, so it adopts a thread its creating send
+              // has not adopted yet: that send's disconnect compensation then leaves
+              // the thread, and this share, in place.
+              await tx
+                .update(chatThreads)
+                .set({
+                  rollbackToken: null,
+                  updatedAt: sql`${chatThreads.updatedAt}`,
+                })
+                .where(
+                  and(
+                    eq(chatThreads.id, threadId),
+                    eq(chatThreads.organizationId, organizationId),
+                    eq(chatThreads.userId, user.id),
+                    isNotNull(chatThreads.rollbackToken),
+                  ),
+                );
               await recordAuditEvent(
                 tx,
                 shareAuditEvent({
                   threadId,
                   workspaceId,
                   target: { type: CHAT_THREAD_SHARE_TARGET.matter },
-                  event: CHAT_THREAD_SHARE_EVENT.roleChanged,
-                  role: { old: current.role, new: role },
-                  ended,
+                  event: CHAT_THREAD_SHARE_EVENT.shared,
+                  role: { old: null, new: role },
                 }),
               );
               return { workspaceId, role };
-            }
-            await refuseFirstShareWhileTurnRunsOnTx({ threadId, tx });
-            await tx.insert(chatThreadShares).values({
-              threadId,
-              organizationId,
-              targetKind: CHAT_THREAD_SHARE_TARGET.matter,
-              workspaceId,
-              role,
-              invitedByUserId: user.id,
-            });
-            // A share changes the thread, so it adopts a thread its creating send
-            // has not adopted yet: that send's disconnect compensation then leaves
-            // the thread, and this share, in place.
-            await tx
-              .update(chatThreads)
-              .set({
-                rollbackToken: null,
-                updatedAt: sql`${chatThreads.updatedAt}`,
-              })
-              .where(
-                and(
-                  eq(chatThreads.id, threadId),
-                  eq(chatThreads.organizationId, organizationId),
-                  eq(chatThreads.userId, user.id),
-                  isNotNull(chatThreads.rollbackToken),
-                ),
-              );
-            await recordAuditEvent(
-              tx,
-              shareAuditEvent({
-                threadId,
-                workspaceId,
-                target: { type: CHAT_THREAD_SHARE_TARGET.matter },
-                event: CHAT_THREAD_SHARE_EVENT.shared,
-                role: { old: null, new: role },
-              }),
-            );
-            return { workspaceId, role };
-          }),
+            }),
         ),
       ),
     );
