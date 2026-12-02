@@ -749,6 +749,16 @@ const buildStatuteOutline = (
   };
 };
 
+// Reader hrefs are UI navigation metadata; the tool keeps its established
+// publisher-ELI projection and does not carry browser-only canonical routes.
+const projectToolAmendmentPage = (page: StatuteDocument["pendingChanges"]) =>
+  page === null
+    ? null
+    : {
+        ...page,
+        items: page.items.map(({ amendingHref: _uiHref, ...item }) => item),
+      };
+
 type ReadStatutePageContextOptions = {
   cursor: string | undefined;
   document: StatuteDocument;
@@ -790,7 +800,7 @@ const readStatutePageContext = async ({
   return {
     ...navigation,
     versions: versionsPage.items.map((version) => ({
-      amendedBy: version.amendedBy ?? null,
+      amendedBy: projectToolAmendmentPage(version.amendedBy ?? null),
       documentId: version.id,
       resourceName: legislationResourceName(version.id),
       versionValidFrom: version.versionValidFrom,
@@ -902,7 +912,7 @@ const handleReadStatuteTool: TypedMcpToolHandler<
         expressionKind: document.expressionKind,
         windowDisposition: document.windowDisposition,
         windowDispositionBasis: document.windowDispositionBasis,
-        pendingChanges: document.pendingChanges,
+        pendingChanges: projectToolAmendmentPage(document.pendingChanges),
         ...(document.allowsDerivedAi
           ? {}
           : {

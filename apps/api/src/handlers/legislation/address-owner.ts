@@ -1,5 +1,5 @@
-import { panic, Result, TaggedError } from "better-result";
-import { and, desc, eq, isNotNull, not, sql } from "drizzle-orm";
+import { panic } from "better-result";
+import { and, desc, eq, isNotNull, or, sql } from "drizzle-orm";
 
 import {
   createStatuteSlug,
@@ -11,10 +11,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { legislationDocuments } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  withAggregateLock,
-  withAggregateSavepoint,
-} from "@/api/lib/db/aggregate-lock";
+import { withAggregateAdvisoryBatch } from "@/api/lib/db/aggregate-lock";
 import { versionSortKey } from "@/api/lib/legal-search/legislation-validity-window";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -37,11 +34,6 @@ const workWhere = (work: Work) =>
     eq(legislationDocuments.language, work.language),
   );
 
-class LegislationAddressReplan extends TaggedError("LegislationAddressReplan")<{
-  message: string;
-  nextAttempts: readonly (readonly [string, number])[];
-}> {}
-
 type AddressOutcome =
   | "retained"
   | "retained-legacy-shared"
@@ -52,9 +44,75 @@ type AddressOutcome =
   | "unavailable";
 type AddressAssignment = { slug: string | null; outcome: AddressOutcome };
 
-const discriminatedSlug = (base: string, work: Work, attempt: number) => {
-  const suffix = `-work-${sha256Hex(workKey(work))}${attempt === 1 ? "" : `-${attempt}`}`;
-  return `${base.slice(0, STATUTE_SLUG_MAX_LENGTH - suffix.length).replace(/-+$/u, "")}${suffix}`;
+// This final suffix belongs exclusively to identity-derived allocations.
+// createStatuteSlug remains a raw candidate projection. This allocation owner
+// never persists a reserved ordinary candidate: a literal title producing it
+// must receive its own identity suffix too.
+const RESERVED_ADDRESS = /-work-[a-f0-9]{64}$/u;
+const discriminatedSlug = (base: string, work: Work) => {
+  const suffix = `-work-${sha256Hex(workKey(work))}`;
+  let stem = base.slice(0, STATUTE_SLUG_MAX_LENGTH - suffix.length);
+  while (stem.endsWith("-")) {
+    stem = stem.slice(0, -1);
+  }
+  return `${stem}${suffix}`;
+};
+
+type AddressPlan = AddressRequest & {
+  base: string | null;
+  established: boolean;
+};
+const reportAddressChoices = (
+  plans: readonly AddressPlan[],
+  chosen: readonly AddressAssignment[],
+) => {
+  const discriminated = chosen.filter(
+    (item) => item.outcome === "discriminated",
+  ).length;
+  const legacyShared = chosen.filter(
+    (item) =>
+      item.outcome === "retained-legacy-shared" ||
+      item.outcome === "inherited-legacy-shared",
+  ).length;
+  if (discriminated > 0 || legacyShared > 0) {
+    const choices = chosen.flatMap((assignment, index) => {
+      switch (assignment.outcome) {
+        case "discriminated":
+        case "retained-legacy-shared":
+        case "inherited-legacy-shared": {
+          const plan = plans[index];
+          if (plan === undefined || assignment.slug === null) {
+            return panic("Legislation address choice identity is missing");
+          }
+          return [
+            {
+              type: assignment.outcome,
+              work: {
+                sourceId: plan.sourceId,
+                eli: plan.eli,
+                language: plan.language,
+              },
+              candidateAddress: { country: plan.country, slug: plan.base },
+              address: { country: plan.country, slug: assignment.slug },
+            },
+          ];
+        }
+        case "retained":
+        case "inherited":
+        case "minted":
+        case "unavailable":
+          return [];
+        default:
+          assignment.outcome satisfies never;
+          return panic("Unknown legislation address outcome");
+      }
+    });
+    logger.info("legislation.addresses.chosen", {
+      discriminated,
+      legacyShared,
+      choices,
+    });
+  }
 };
 
 /** The caller writes these assignments in this transaction, before locks end.
@@ -63,186 +121,187 @@ export const resolveLegislationAddressesTx = async (
   tx: Transaction,
   requests: readonly AddressRequest[],
 ): Promise<AddressAssignment[]> => {
-  const works = [
-    ...new Map(requests.map((request) => [workKey(request), request])).values(),
-  ].toSorted(
-    (a, b) =>
-      compareCodeUnit(a.sourceId, b.sourceId) ||
-      compareCodeUnit(a.eli, b.eli) ||
-      compareCodeUnit(a.language, b.language),
+  // Ingest supplies one title; an unaddressed backfill Work may have several
+  // historical titles in one page. Pick the same candidate in either row order.
+  const workRequests = new Map<string, AddressRequest>();
+  for (const request of requests) {
+    const key = workKey(request);
+    const prior = workRequests.get(key);
+    if (prior !== undefined && prior.country !== request.country) {
+      return panic("A legislation Work must have one country");
+    }
+    if (
+      prior === undefined ||
+      compareCodeUnit(request.title, prior.title) < 0
+    ) {
+      workRequests.set(key, request);
+    }
+  }
+  const works = [...workRequests.values()].toSorted((a, b) =>
+    compareCodeUnit(workKey(a), workKey(b)),
   );
-  for (const work of works) {
-    await withAggregateLock({
-      aggregate: "legislationAmendmentWork",
-      id: work,
-      tx,
-    });
+  if (works.length === 0) {
+    return [];
   }
-  const inherited = new Map<string, { slug: string | null; stored: boolean }>();
-  for (const work of works) {
-    const [stored] = await tx
-      .select({ slug: legislationDocuments.slug })
-      .from(legislationDocuments)
-      .where(and(workWhere(work), isNotNull(legislationDocuments.slug)))
-      // Match the sitemap's newest listed-expression owner; withdrawn-only
-      // Works still retain their addresses for later publisher observations.
-      .orderBy(
-        desc(sql`${legislationDocuments.windowDisposition} <> 'withdrawn'`),
-        desc(versionSortKey(legislationDocuments.versionValidFrom)),
-        desc(legislationDocuments.id),
-      )
-      .limit(1);
-    inherited.set(workKey(work), {
-      slug:
-        stored?.slug ?? createStatuteSlug({ eli: work.eli, title: work.title }),
-      stored: stored !== undefined,
-    });
-  }
-  let attempts = new Map<string, number>();
-  for (;;) {
-    const planAttempts = attempts;
-    const assignments = requests.map((request) => {
-      const owner = inherited.get(workKey(request));
-      if (owner === undefined) {
-        return panic("Legislation address Work was not locked");
-      }
-      const attempt = planAttempts.get(workKey(request)) ?? 0;
-      const slug =
-        request.existingSlug ??
-        (owner.slug === null || attempt === 0
-          ? owner.slug
-          : discriminatedSlug(owner.slug, request, attempt));
-      let outcome: AddressOutcome;
-      if (request.existingSlug !== null) {
-        outcome = "retained";
-      } else if (slug === null) {
-        outcome = "unavailable";
-      } else if (attempt > 0) {
-        outcome = "discriminated";
-      } else {
-        outcome = owner.stored ? "inherited" : "minted";
-      }
-      return {
-        ...request,
-        slug,
-        outcome,
-        storedWorkAddress: owner.stored && attempt === 0,
-      };
-    });
-    const addresses = assignments.flatMap((assignment) =>
-      assignment.slug === null
-        ? []
-        : [{ ...assignment, slug: assignment.slug, original: assignment }],
-    );
-    const addressKey = (address: { country: string; slug: string }) =>
-      JSON.stringify([address.country, address.slug]);
-    const distinct = [
-      ...new Map(
-        addresses.map((address) => [addressKey(address), address]),
-      ).values(),
-    ].toSorted(
-      (a, b) =>
-        compareCodeUnit(a.country, b.country) ||
-        compareCodeUnit(a.slug, b.slug),
-    );
-    const planned = await Result.tryPromise({
-      try: async () =>
-        await withAggregateSavepoint(tx, async (savepoint) => {
-          for (const address of distinct) {
-            await withAggregateLock({
-              aggregate: "legislationAddress",
-              id: address,
-              tx: savepoint,
-            });
-          }
-          const claimed = new Map<string, string>();
-          const sharedEstablished = new Set<(typeof assignments)[number]>();
-          const nextAttempts = new Map(planAttempts);
-          let replan = false;
-          for (const address of addresses.toSorted((a, b) =>
-            compareCodeUnit(workKey(a), workKey(b)),
-          )) {
-            const key = workKey(address);
-            const [storedOther] = await savepoint
-              .select({ id: legislationDocuments.id })
-              .from(legislationDocuments)
-              .where(
+  await withAggregateAdvisoryBatch({
+    aggregate: "legislationAmendmentWork",
+    ids: works,
+    tx,
+  });
+  const storedRows = await tx
+    .selectDistinctOn(
+      [
+        legislationDocuments.sourceId,
+        legislationDocuments.eli,
+        legislationDocuments.language,
+      ],
+      {
+        sourceId: legislationDocuments.sourceId,
+        eli: legislationDocuments.eli,
+        language: legislationDocuments.language,
+        slug: legislationDocuments.slug,
+      },
+    )
+    .from(legislationDocuments)
+    .where(
+      and(or(...works.map(workWhere)), isNotNull(legislationDocuments.slug)),
+    )
+    .orderBy(
+      legislationDocuments.sourceId,
+      legislationDocuments.eli,
+      legislationDocuments.language,
+      desc(sql`${legislationDocuments.windowDisposition} <> 'withdrawn'`),
+      desc(versionSortKey(legislationDocuments.versionValidFrom)),
+      desc(legislationDocuments.id),
+    )
+    .limit(works.length);
+  const storedByWork = new Map(storedRows.map((row) => [workKey(row), row]));
+  const inherited = new Map(
+    works.map((work) => {
+      const stored = storedByWork.get(workKey(work));
+      return [
+        workKey(work),
+        {
+          slug:
+            stored?.slug ??
+            createStatuteSlug({ eli: work.eli, title: work.title }),
+          stored: stored !== undefined,
+        },
+      ] as const;
+    }),
+  );
+  const plans: AddressPlan[] = requests.map((request) => {
+    const owner = inherited.get(workKey(request));
+    if (owner === undefined) {
+      return panic("Legislation address Work was not locked");
+    }
+    return {
+      ...request,
+      base: request.existingSlug ?? owner.slug,
+      established: request.existingSlug !== null || owner.stored,
+    };
+  });
+  const addressKey = (address: { country: string; slug: string }) =>
+    JSON.stringify([address.country, address.slug]);
+  const bases = plans.flatMap((plan) =>
+    plan.base === null ? [] : [{ country: plan.country, slug: plan.base }],
+  );
+  const distinct = [
+    ...new Map(bases.map((base) => [addressKey(base), base])).values(),
+  ];
+  await withAggregateAdvisoryBatch({
+    aggregate: "legislationAddress",
+    ids: distinct,
+    tx,
+  });
+  // Equality predicates use the existing country+slug index. Derived suffixes
+  // never belong to ordinary allocations, so no family search or retry is
+  // needed; a retained Work continues to own all its established aliases.
+  const storedOwners =
+    distinct.length === 0
+      ? []
+      : await tx
+          .select({
+            sourceId: legislationDocuments.sourceId,
+            eli: legislationDocuments.eli,
+            language: legislationDocuments.language,
+            country: legislationDocuments.country,
+            slug: legislationDocuments.slug,
+          })
+          .from(legislationDocuments)
+          .where(
+            or(
+              ...distinct.map((address) =>
                 and(
                   eq(legislationDocuments.country, address.country),
                   eq(legislationDocuments.slug, address.slug),
-                  not(workWhere(address)),
                 ),
-              )
-              .limit(1);
-            const retainedOther = addresses.some(
-              (other) =>
-                (other.existingSlug !== null || other.storedWorkAddress) &&
-                addressKey(other) === addressKey(address) &&
-                workKey(other) !== key,
-            );
-            const claimedBy = claimed.get(addressKey(address));
-            const shared =
-              storedOther !== undefined ||
-              retainedOther ||
-              (claimedBy !== undefined && claimedBy !== key);
-            if (address.existingSlug !== null || address.storedWorkAddress) {
-              // Persisted aliases and inherited Work ownership stay byte-exact.
-              // Another expression adds no new cross-Work address owner.
-              if (shared) {
-                sharedEstablished.add(address.original);
-              }
-            } else if (shared) {
-              nextAttempts.set(key, (planAttempts.get(key) ?? 0) + 1);
-              replan = true;
-            } else {
-              claimed.set(addressKey(address), key);
-            }
-          }
-          if (replan) {
-            // Roll back only planning locks, then acquire the complete next
-            // candidate set in order. Never acquire a lower address key late.
-            throw new LegislationAddressReplan({
-              message: "Plan the next stable legislation address",
-              nextAttempts: [...nextAttempts],
-            });
-          }
-          return assignments.map((assignment) => {
-            if (!sharedEstablished.has(assignment)) {
-              return { slug: assignment.slug, outcome: assignment.outcome };
-            }
-            return {
-              slug: assignment.slug,
-              outcome:
-                assignment.existingSlug === null
-                  ? ("inherited-legacy-shared" as const)
-                  : ("retained-legacy-shared" as const),
-            };
-          });
-        }),
-      catch: (cause: unknown) => cause,
-    });
-    if (Result.isError(planned)) {
-      if (!(planned.error instanceof LegislationAddressReplan)) {
-        throw planned.error;
-      }
-      attempts = new Map(planned.error.nextAttempts);
+              ),
+            ),
+          );
+  const owners = new Map<string, Set<string>>();
+  const claim = (country: string, slug: string, work: Work) => {
+    const key = addressKey({ country, slug });
+    const prior = owners.get(key) ?? new Set<string>();
+    prior.add(workKey(work));
+    owners.set(key, prior);
+  };
+  for (const owner of storedOwners) {
+    if (owner.slug !== null) {
+      claim(owner.country, owner.slug, owner);
+    }
+  }
+  for (const plan of plans) {
+    if (plan.established && plan.base !== null) {
+      claim(plan.country, plan.base, plan);
+    }
+  }
+  const newAssignments = new Map<string, AddressAssignment>();
+  for (const plan of plans.toSorted((a, b) =>
+    compareCodeUnit(workKey(a), workKey(b)),
+  )) {
+    if (
+      plan.established ||
+      plan.base === null ||
+      newAssignments.has(workKey(plan))
+    ) {
       continue;
     }
-    const chosen = planned.value;
-    const discriminated = chosen.filter(
-      (item) => item.outcome === "discriminated",
-    ).length;
-    const legacyShared = chosen.filter(
-      (item) =>
-        item.outcome === "retained-legacy-shared" ||
-        item.outcome === "inherited-legacy-shared",
-    ).length;
-    if (discriminated > 0 || legacyShared > 0) {
-      logger.info("legislation.addresses.chosen", {
-        discriminated,
-        legacyShared,
-      });
-    }
-    return chosen;
+    const key = addressKey({ country: plan.country, slug: plan.base });
+    const occupied = (owners.get(key)?.size ?? 0) > 0;
+    const discriminate = occupied || RESERVED_ADDRESS.test(plan.base);
+    const slug = discriminate ? discriminatedSlug(plan.base, plan) : plan.base;
+    newAssignments.set(workKey(plan), {
+      slug,
+      outcome: discriminate ? "discriminated" : "minted",
+    });
+    claim(plan.country, slug, plan);
   }
+  const chosen = plans.map((plan): AddressAssignment => {
+    if (plan.base === null) {
+      return { slug: null, outcome: "unavailable" };
+    }
+    if (!plan.established) {
+      return (
+        newAssignments.get(workKey(plan)) ??
+        panic("Legislation address assignment is missing")
+      );
+    }
+    const shared = [
+      ...(owners.get(addressKey({ country: plan.country, slug: plan.base })) ??
+        []),
+    ].some((key) => key !== workKey(plan));
+    if (plan.existingSlug !== null) {
+      return {
+        slug: plan.base,
+        outcome: shared ? "retained-legacy-shared" : "retained",
+      };
+    }
+    return {
+      slug: plan.base,
+      outcome: shared ? "inherited-legacy-shared" : "inherited",
+    };
+  });
+  reportAddressChoices(plans, chosen);
+  return chosen;
 };

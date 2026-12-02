@@ -13,6 +13,7 @@ import {
   legislationSources,
   legislationWorkIdentifiers,
 } from "@/api/db/schema";
+import { readerOwnedLegislationSlug } from "@/api/handlers/legislation/reader-address";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { LEGISLATION_AMENDMENT_PAGE_MAX } from "@/api/lib/legal-search/legislation-amendments";
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
@@ -23,7 +24,6 @@ const addressDocument = alias(
   legislationDocuments,
   "amendment_address_document",
 );
-const otherDocument = alias(legislationDocuments, "amendment_other_address");
 const addressRow = v.object({
   key: v.string(),
   id: v.pipe(v.string(), v.uuid()),
@@ -33,7 +33,7 @@ const addressRow = v.object({
 });
 
 /** Resolve publisher identifiers to stored Works; never mint a citation URL.
- * Ambiguous ELI ownership has no link. A colliding legacy slug uses the
+ * Ambiguous ELI ownership has no link. A non-incumbent legacy-shared slug uses the
  * existing document-id route rather than selecting another Work by slug. */
 export const readAmendmentAddresses = async (
   tx: LegislationReadTransaction,
@@ -84,11 +84,13 @@ export const readAmendmentAddresses = async (
       SELECT works.*, count(*) OVER (PARTITION BY key) AS owners FROM works
     )
     SELECT w.key, a.id, w.country, w.eli,
-      CASE WHEN EXISTS (
-        SELECT 1 FROM ${legislationDocuments} AS ${otherDocument}
-        WHERE ${otherDocument.country} = w.country AND ${otherDocument.slug} = a.slug
-          AND (${otherDocument.sourceId} <> w.source_id OR ${otherDocument.eli} <> w.eli OR ${otherDocument.language} <> w.language)
-      ) THEN NULL ELSE a.slug END AS slug
+      ${readerOwnedLegislationSlug({
+        sourceId: sql`w.source_id`,
+        eli: sql`w.eli`,
+        language: sql`w.language`,
+        country: sql`w.country`,
+        slug: sql`a.slug`,
+      })} AS slug
     FROM counted w
     CROSS JOIN LATERAL (
       SELECT ${addressDocument.id} AS id, ${addressDocument.slug} AS slug

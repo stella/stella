@@ -58,12 +58,11 @@ const CONSUMERS = {
   "apps/api/src/lib/case-law/decision-reviews.ts": "pages",
   "apps/api/src/lib/case-law/language-alternates.ts": "pages",
   "apps/api/src/handlers/legislation/by-slug.ts": "pages",
+  "apps/api/src/handlers/legislation/reader-address.ts": "pages",
   "apps/web/src/routes/law/-case-detail.logic.ts": "pages",
   "apps/web/src/components/chat/case-law-open.ts": "pages",
   "apps/web/src/components/chat/chat-decision-citation.tsx": "pages",
   "apps/web/src/features/statutes/statute-route-resolution.ts": "pages",
-  "apps/web/src/features/statutes/components/pending-statute-changes.logic.ts":
-    "pages",
   // The iOS app opens decisions as the web's decision pages do.
   "apps/mobile/src/state/case-law.ts": "pages",
   // Jurisdiction and court hubs: crawlable pages that link into decisions.
@@ -167,6 +166,8 @@ const DEFINERS = [
 const SQL_HELPER_CALLERS = {
   // Page reads and the SQL behind sitemaps.
   "apps/api/src/handlers/legislation/by-slug.ts": "pages",
+  "apps/api/src/handlers/legislation/amendment-addresses.ts": "pages",
+  "apps/api/src/handlers/legislation/reader-address.ts": "pages",
   "apps/api/src/handlers/legislation/provision-preview.ts": "pages",
   "apps/api/src/handlers/legislation/matter-links/link-writes.ts": "search",
   "apps/api/src/lib/legal-search/legislation-matter-link-provisions.ts":

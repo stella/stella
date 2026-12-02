@@ -3,6 +3,12 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import {
+  createStatutePath,
+  createStatuteRouteParams,
+  extractStatuteDocumentIdFromRouteParam,
+  parseStatutePath,
+} from "@stll/api-contract/statute-route";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -10,6 +16,7 @@ import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { resolveLegislationAddressesTx } from "@/api/handlers/legislation/address-owner";
 import { readAmendmentAddresses } from "@/api/handlers/legislation/amendment-addresses";
 import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
+import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import {
   LEGISLATION_WRITER_CONTRACT,
   processLegislationDocument,
@@ -19,6 +26,7 @@ import type {
   ProcessLegislationResult,
 } from "@/api/handlers/legislation/ingestion";
 import { backfillStatuteSlugsPage } from "@/api/handlers/legislation/slug-backfill";
+import { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import { toSafeId } from "@/api/lib/branded-types";
 import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
 import type {
@@ -398,7 +406,37 @@ describe("legislation writer identity", () => {
       ...input,
       eli: "https://example.test/other/eli/cz/sb/2040/504",
     };
-    const second = await store(other);
+    const reported = spyOn(logger, "info");
+    let second: Extract<ProcessLegislationResult, { type: "stored" }>;
+    try {
+      second = await store(other);
+      expect(reported).toHaveBeenCalledWith("legislation.addresses.chosen", {
+        discriminated: 1,
+        legacyShared: 0,
+        choices: [
+          {
+            type: "discriminated",
+            work: {
+              sourceId: other.sourceId,
+              eli: other.eli,
+              language: other.language,
+            },
+            candidateAddress: {
+              country: "CZE",
+              slug: "504-2040-sb-shared-title",
+            },
+            address: {
+              country: "CZE",
+              slug: expect.stringMatching(
+                /^504-2040-sb-shared-title-work-[a-f0-9]{64}$/u,
+              ),
+            },
+          },
+        ],
+      });
+    } finally {
+      reported.mockRestore();
+    }
     const [stored] = await db
       .select({ slug: legislationDocuments.slug })
       .from(legislationDocuments)
@@ -520,42 +558,132 @@ describe("legislation writer identity", () => {
     });
   });
 
-  test("an occupied first discriminator advances without changing either incumbent", async () => {
-    const input = version({
-      act: "2040/520",
-      validFrom: "2024-01-01",
-      title: "Shared title",
+  for (const reverse of [false, true]) {
+    test(`a literal reserved title cannot claim another Work's derived address (${reverse ? "literal first" : "collision first"})`, async () => {
+      const act = reverse ? "2040/521" : "2040/520";
+      const input = version({
+        act,
+        validFrom: "2024-01-01",
+        title: "Shared title",
+      });
+      const first = await store(input);
+      const other = {
+        ...input,
+        eli: `https://example.test/other/eli/cz/sb/${act}`,
+      };
+      const number = reverse ? "521" : "520";
+      const base = `${number}-2040-sb-shared-title`;
+      const digest = sha256Hex(
+        JSON.stringify([SOURCE_ID, other.eli, other.language]),
+      );
+      const derived = `${base}-work-${digest}`;
+      const literal = {
+        ...input,
+        eli: `https://example.test/third/eli/cz/sb/${act}`,
+        title: `Shared title work ${digest}`,
+      };
+      const literalAddress = `${derived}-work-${sha256Hex(JSON.stringify([SOURCE_ID, literal.eli, literal.language]))}`;
+      const ordered = reverse ? [literal, other] : [other, literal];
+      for (const observation of ordered) {
+        await store(observation);
+      }
+      const second = await store({ ...other, title: "Later stated title" });
+      const third = await store({ ...literal, title: "Later literal title" });
+      expect(await readAddress({ slug: base })).toMatchObject({ id: first.id });
+      expect(await readAddress({ slug: derived })).toMatchObject({
+        id: second.id,
+        slug: derived,
+      });
+      expect(await readAddress({ slug: literalAddress })).toMatchObject({
+        id: third.id,
+        slug: literalAddress,
+      });
     });
-    const first = await store(input);
+  }
+
+  test("new Works sharing a batch base have the same canonical winner in either input order", async () => {
+    const input = version({
+      act: "2040/534",
+      validFrom: "2024-01-01",
+      title: "Shared batch title",
+    });
     const other = {
       ...input,
-      eli: "https://example.test/other/eli/cz/sb/2040/520",
+      eli: "https://example.test/other/eli/cz/sb/2040/534",
     };
-    const base = "520-2040-sb-shared-title";
-    const firstDiscriminator = `${base}-work-${sha256Hex(JSON.stringify([SOURCE_ID, other.eli, other.language]))}`;
-    const reserved = await store(
-      version({
-        act: "2040/521",
-        validFrom: "2024-01-01",
-        title: "Prior address",
-      }),
-    );
-    await db
-      .update(legislationDocuments)
-      .set({ slug: firstDiscriminator })
-      .where(eq(legislationDocuments.id, reserved.id));
-    const second = await store(other);
-    expect(await readAddress({ slug: base })).toMatchObject({ id: first.id });
-    expect(await readAddress({ slug: firstDiscriminator })).toMatchObject({
-      id: reserved.id,
+    const expectedOther = `534-2040-sb-shared-batch-title-work-${sha256Hex(JSON.stringify([SOURCE_ID, other.eli, other.language]))}`;
+    for (const inputs of [
+      [input, other],
+      [other, input],
+    ]) {
+      const result = await scopedDb(
+        async (tx) =>
+          await resolveLegislationAddressesTx(
+            tx,
+            inputs.map((item) => ({ ...item, existingSlug: null })),
+          ),
+      );
+      const byEli = new Map(
+        inputs.map((item, index) => [item.eli, result[index]?.slug]),
+      );
+      expect(byEli.get(input.eli)).toBe("534-2040-sb-shared-batch-title");
+      expect(byEli.get(other.eli)).toBe(expectedOther);
+    }
+  });
+
+  test("an unaddressed Work with multiple historical titles chooses consistently in either page order", async () => {
+    const input = version({
+      act: "2040/536",
+      validFrom: "2024-01-01",
+      title: "Alpha stated title",
     });
+    const later = { ...input, title: "Zulu stated title" };
+    for (const inputs of [
+      [input, later],
+      [later, input],
+    ]) {
+      const addresses = await scopedDb(
+        async (tx) =>
+          await resolveLegislationAddressesTx(
+            tx,
+            inputs.map((item) => ({ ...item, existingSlug: null })),
+          ),
+      );
+      expect(addresses.map((item) => item.slug)).toEqual([
+        "536-2040-sb-alpha-stated-title",
+        "536-2040-sb-alpha-stated-title",
+      ]);
+    }
+  });
+
+  test("a maximum-length base is shortened before the complete identity suffix", async () => {
+    const input = version({
+      act: "2040/535",
+      validFrom: "2024-01-01",
+      title: "a".repeat(400),
+    });
+    await store(input);
+    const other = {
+      ...input,
+      eli: "https://example.test/other/eli/cz/sb/2040/535",
+    };
+    const stored = await store(other);
+    const [row] = await db
+      .select({ slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.id, stored.id));
+    if (row?.slug === undefined || row.slug === null) {
+      panic("A derived address must be stored");
+    }
+    expect(row.slug).toHaveLength(256);
     expect(
-      await readAddress({ slug: `${firstDiscriminator}-2` }),
-    ).toMatchObject({ id: second.id });
-    await store({ ...other, title: "Another stated name" });
-    expect(
-      await readAddress({ slug: `${firstDiscriminator}-2` }),
-    ).toMatchObject({ id: second.id });
+      row.slug.endsWith(
+        `-work-${sha256Hex(JSON.stringify([SOURCE_ID, other.eli, other.language]))}`,
+      ),
+    ).toBe(true);
+    expect(await readAddress({ slug: row.slug })).toMatchObject({
+      id: stored.id,
+    });
   });
 
   test("one backfill page assigns a colliding Work and an unrelated Work", async () => {
@@ -677,6 +805,131 @@ describe("legislation writer identity", () => {
     }
   });
 
+  test.each(["CZE", "SVK"] as const)(
+    "a %s amendment ID address remains self-canonical for the non-incumbent Work",
+    async (country) => {
+      const countrySegment = country === "CZE" ? "cz/sb" : "sk/zz";
+      const act = country === "CZE" ? "2040/530" : "2040/531";
+      const nextAct = country === "CZE" ? "2040/532" : "2040/533";
+      const input = {
+        ...version({ act, validFrom: "2024-01-01", title: "Established Work" }),
+        country,
+        language: country === "CZE" ? "cs" : "sk",
+        eli: `eli/${countrySegment}/${act}`,
+      };
+      const incumbent = await store(input);
+      const otherInput = {
+        ...version({
+          act: nextAct,
+          validFrom: "2024-01-01",
+          title: "Referenced Work",
+        }),
+        country,
+        language: input.language,
+        eli: `eli/${countrySegment}/${nextAct}`,
+      };
+      const other = await store(otherInput);
+      const [stored] = await db
+        .select({ slug: legislationDocuments.slug })
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.id, incumbent.id));
+      if (stored?.slug === undefined || stored.slug === null) {
+        panic("Incumbent fixture needs a stored address");
+      }
+      await db
+        .update(legislationDocuments)
+        .set({ slug: stored.slug })
+        .where(eq(legislationDocuments.id, other.id));
+      const readDb: Parameters<typeof readPublicLegislationHandler>[1] = async (
+        read,
+      ) =>
+        await withPublicLawReaderRole(
+          db,
+          async (tx) => await read(asTestRaw(tx)),
+        );
+      const addresses = await withPublicLawReaderRole(
+        db,
+        async (tx) =>
+          await readAmendmentAddresses(
+            asTestRaw(tx),
+            [otherInput.eli],
+            input.language,
+          ),
+      );
+      const href = addresses.get(otherInput.eli);
+      if (href === undefined) {
+        panic("Amendment fixture needs an address");
+      }
+      const route = parseStatutePath(href);
+      if (route === null) {
+        panic("Amendment address must parse as a real route");
+      }
+      const documentId = extractStatuteDocumentIdFromRouteParam(route.slug);
+      if (documentId === null) {
+        panic("A non-incumbent Work requires its id route");
+      }
+      const addressed = await readPublicLegislationHandler(
+        toSafeId<"legislationDocument">(documentId),
+        readDb,
+        "pages",
+      );
+      if (!("id" in addressed)) {
+        panic("Amendment id address must read its document");
+      }
+      expect(addressed).toMatchObject({ id: other.id, slug: null });
+      const canonical = createStatutePath(
+        createStatuteRouteParams({
+          country: addressed.country,
+          documentId: addressed.id,
+          eli: addressed.eli,
+          slug: addressed.slug,
+          version: null,
+        }),
+      );
+      expect(canonical).toBe(href); // The shared web canonical planner has no redirect to the incumbent's slug.
+      const canonicalRoute = parseStatutePath(canonical);
+      if (canonicalRoute === null) {
+        panic("Canonical id address must parse");
+      }
+      const canonicalId = extractStatuteDocumentIdFromRouteParam(
+        canonicalRoute.slug,
+      );
+      if (canonicalId === null) {
+        panic("Canonical address must retain its document identity");
+      }
+      expect(
+        await readPublicLegislationHandler(
+          toSafeId<"legislationDocument">(canonicalId),
+          readDb,
+          "pages",
+        ),
+      ).toMatchObject({ id: other.id, slug: null });
+      expect(await readAddress({ slug: stored.slug, country })).toMatchObject({
+        id: incumbent.id,
+        slug: stored.slug,
+      });
+      const versions = await listStatuteVersionsHandler({
+        documentId: other.id,
+        query: {},
+        legislationDb: readDb,
+        surface: "pages",
+      });
+      if (!("items" in versions)) {
+        panic("The referenced Work needs a version listing");
+      }
+      expect(versions.items).toMatchObject([
+        { id: other.id, slug: null, isDefault: true },
+      ]);
+      const rawRows = await db
+        .select({
+          id: legislationDocuments.id,
+          slug: legislationDocuments.slug,
+        })
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.id, other.id));
+      expect(rawRows).toEqual([{ id: other.id, slug: stored.slug }]);
+    },
+  );
   test("an amendment ELI resolves to the stored named address", async () => {
     const stored = await store(
       version({

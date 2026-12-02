@@ -20,6 +20,7 @@ import {
   statuteCitationCaseCount,
   statuteCitationCountStateJoin,
 } from "@/api/handlers/legislation/citation-count";
+import { readerOwnedLegislationSlug } from "@/api/handlers/legislation/reader-address";
 import {
   projectStatuteAmendments,
   projectStatuteReader,
@@ -77,7 +78,7 @@ export const readPublicLegislationHandler = async (
           ...versionTextColumns,
           sourceId: legislationDocuments.sourceId,
           eli: legislationDocuments.eli,
-          slug: legislationDocuments.slug,
+          slug: readerOwnedLegislationSlug(legislationDocuments),
           title: legislationDocuments.title,
           country: legislationDocuments.country,
           language: legislationDocuments.language,

@@ -1523,6 +1523,8 @@ const workspaceKeyed = ({
   second: sql`hashtext(${id.workspaceId})`,
   order: [aggregate, id.workspaceId],
 });
+const LEGISLATION_ADDRESS_NAMESPACE = 0x0f_10_cc_ba;
+const LEGISLATION_WORK_NAMESPACE = 0x0f_10_cc_ad;
 const advisoryResource = (options: AdvisoryIdentityOptions) => {
   switch (options.aggregate) {
     case "organizationObjectIntent":
@@ -1532,13 +1534,13 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
       };
     case "legislationAddress":
       return {
-        first: sql`${0x0f_10_cc_ba}::integer`,
+        first: sql`${LEGISLATION_ADDRESS_NAMESPACE}::integer`,
         second: sql`hashtext(${JSON.stringify([options.id.country, options.id.slug])})`,
         order: [options.aggregate, options.id.country, options.id.slug],
       };
     case "legislationAmendmentWork":
       return {
-        first: sql`${0x0f_10_cc_ad}::integer`,
+        first: sql`${LEGISLATION_WORK_NAMESPACE}::integer`,
         second: sql`hashtext(${JSON.stringify([options.id.sourceId, options.id.eli, options.id.language])})`,
         order: [
           options.aggregate,
@@ -1827,6 +1829,124 @@ const physicalAdvisoryKey = (row: unknown): string => {
 export const withAggregateLock = async (
   options: AggregateLockOptions,
 ): Promise<AggregateLockResult> => await acquireAggregateLock(options);
+
+type AdvisoryBatchOptions = {
+  [Name in "legislationAmendmentWork" | "legislationAddress"]: {
+    aggregate: Name;
+    ids: readonly AggregateIdentities[Name][];
+    tx: ExecuteTransaction;
+  };
+}["legislationAmendmentWork" | "legislationAddress"];
+
+/** Blocking exclusive locks for one typed identity set, in canonical order.
+ * One statement retains each physical alias, lock and ordering reservation in
+ * the same transaction/savepoint ledger as individual acquisitions. */
+export const withAggregateAdvisoryBatch = async (
+  options: AdvisoryBatchOptions,
+): Promise<void> => {
+  const history = lockHistory(options.tx);
+  assertAggregateLevelAvailable(history);
+  const resources =
+    options.aggregate === "legislationAddress"
+      ? options.ids.map((id) =>
+          advisoryResource({ aggregate: "legislationAddress", id }),
+        )
+      : options.ids.map((id) =>
+          advisoryResource({ aggregate: "legislationAmendmentWork", id }),
+        );
+  const planned = [
+    ...new Map(
+      resources.map((resource) => [JSON.stringify(resource.order), resource]),
+    ).entries(),
+  ]
+    .toSorted(([a], [b]) => compareCodeUnit(a, b))
+    .map(([orderKey, resource]) => ({
+      resource,
+      lock: {
+        rank: AGGREGATE_LOCKS[options.aggregate].rank,
+        orderKey,
+        key: knownAdvisoryKey(history, orderKey),
+        mode: "advisory exclusive" as const,
+      },
+    }));
+  if (planned.length === 0) {
+    return;
+  }
+  const namespace =
+    options.aggregate === "legislationAddress"
+      ? LEGISLATION_ADDRESS_NAMESPACE
+      : LEGISLATION_WORK_NAMESPACE;
+  const payload = JSON.stringify(
+    planned.map(({ resource }, ordinal) => ({
+      ordinal,
+      identity: JSON.stringify(resource.order.slice(1)),
+    })),
+  );
+  const keys = sql`SELECT ordinal, ${namespace}::integer AS key1, hashtext(identity) AS key2
+    FROM jsonb_to_recordset(${payload}::text::jsonb) AS batch(ordinal integer, identity text)`;
+  const sharedKeys = new Set(
+    allHeldLocks(history)
+      .filter((lock) => lock.mode === "advisory shared")
+      .map((lock) => lock.key),
+  );
+  // Match individual acquisitions: resolve physical aliases before checking
+  // shared-to-exclusive upgrades or canonical order. This conditional read
+  // acquires no advisory lock and changes no ledger entry.
+  if (sharedKeys.size > 0) {
+    history.status = "acquiring";
+    const metadata = executedRows(
+      await options.tx.execute(sql`
+      SELECT ordinal, key1, key2 FROM (${keys}) AS keys ORDER BY ordinal
+    `),
+    );
+    completeAcquisition(history);
+    if (metadata.length !== planned.length) {
+      return panic("Aggregate batch key resolution is incomplete");
+    }
+    for (const [ordinal, { lock }] of planned.entries()) {
+      const row = metadata.at(ordinal);
+      if (!isRecord(row) || row["ordinal"] !== ordinal) {
+        return panic("Missing ordered aggregate batch key");
+      }
+      lock.key = physicalAdvisoryKey(row);
+    }
+    if (planned.some(({ lock }) => sharedKeys.has(lock.key))) {
+      return abortTransaction(
+        new AggregateLockUpgradeRefused({
+          aggregate: options.aggregate,
+          message:
+            "Take the exclusive advisory mode before holding the shared mode",
+        }),
+      );
+    }
+  }
+  for (const { lock } of planned) {
+    assertLockOrder(history, lock, "block");
+  }
+  history.status = "acquiring";
+  const rows = executedRows(
+    await options.tx.execute(sql`
+    WITH ordered AS MATERIALIZED (
+      SELECT * FROM (${keys}) AS keys ORDER BY ordinal
+    )
+    SELECT ordinal, key1, key2, pg_advisory_xact_lock(key1,key2) AS acquired
+    FROM ordered ORDER BY ordinal
+  `),
+  );
+  if (rows.length !== planned.length) {
+    return panic("Aggregate batch acquisition is incomplete");
+  }
+  for (const [ordinal, { lock }] of planned.entries()) {
+    const row = rows.at(ordinal);
+    if (!isRecord(row) || row["ordinal"] !== ordinal) {
+      return panic("Missing ordered aggregate batch acquisition outcome");
+    }
+    const key = physicalAdvisoryKey(row);
+    history.aliases.set(lock.orderKey, key);
+    retainLock(history, { ...lock, key });
+  }
+  completeAcquisition(history);
+};
 
 /**
  * `alongside` is one further blocking transaction-scoped advisory lock this

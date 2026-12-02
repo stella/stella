@@ -9,6 +9,7 @@ import { servedStatuteVersionChanges } from "@stll/api-contract/statute-version-
 
 import { legislationDocuments } from "@/api/db/schema";
 import { readAmendmentAddresses } from "@/api/handlers/legislation/amendment-addresses";
+import { readerOwnedLegislationSlug } from "@/api/handlers/legislation/reader-address";
 import {
   projectStatuteAmendments,
   projectStatuteVersion,
@@ -154,7 +155,7 @@ export const listStatuteVersionsHandler = async ({
       .select({
         id: legislationDocuments.id,
         eli: legislationDocuments.eli,
-        slug: legislationDocuments.slug,
+        slug: readerOwnedLegislationSlug(legislationDocuments),
         title: legislationDocuments.title,
         country: legislationDocuments.country,
         language: legislationDocuments.language,
