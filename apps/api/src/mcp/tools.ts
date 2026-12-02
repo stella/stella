@@ -38,6 +38,10 @@ import {
   bindApprovedMcpAuditContext,
   type McpRequestResources,
 } from "@/api/mcp/context";
+import {
+  resolveDeprecatedInputAliases,
+  withDeprecatedOutputAliases,
+} from "@/api/mcp/deprecated-aliases";
 import { finalizeToolEgress } from "@/api/mcp/egress";
 import {
   isMcpDescriptorFeatureEnabled,
@@ -492,7 +496,31 @@ const undeclaredToolArgumentsResult = ({
 // before windowing; this transport boundary then serializes. Both steps run
 // inside one Result so an anonymization or windowing failure is captured like
 // any handler failure.
-const dispatchMcpToolCall = async ({
+/**
+ * A client that listed the tools before a rename still sends the old input
+ * name; the dispatcher below sees the current names only.
+ */
+const dispatchMcpToolCall = async (
+  call: McpToolCallArgs,
+): Promise<CallToolResult> => {
+  const aliased = resolveDeprecatedInputAliases(call.toolName, call.args);
+  if (aliased.ok) {
+    return await dispatchCurrentMcpToolCall({ ...call, args: aliased.value });
+  }
+  return createSurfaceSerializer({
+    context: call.context,
+    mode: call.mode ?? "default",
+  })(
+    structuredErrorResult({
+      code: "validation_error",
+      message: `${call.toolName} received an input under both its current and its deprecated name`,
+      issues: aliased.issues,
+      hint: "Send each input once, under its current name.",
+    }),
+  );
+};
+
+const dispatchCurrentMcpToolCall = async ({
   args,
   context,
   mode = "default",
@@ -687,7 +715,10 @@ const dispatchMcpToolCall = async ({
             },
           );
           return withInputNotes(
-            serializeForSurface(finalized, outputContract, toolName),
+            withDeprecatedOutputAliases(
+              toolName,
+              serializeForSurface(finalized, outputContract, toolName),
+            ),
             inputNotes,
           );
         },
