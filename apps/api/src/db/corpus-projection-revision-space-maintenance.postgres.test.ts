@@ -13,6 +13,7 @@ import {
   openOnlineIndexObserver,
   openOnlineRepairConnection,
 } from "./online-index-observer";
+import { MAX_MAINTENANCE_WRITER_WAIT_MS } from "./online-maintenance-writer-window";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
 import {
   ONLINE_MIGRATION_REPAIRS,
@@ -143,6 +144,10 @@ describe.skipIf(!runPostgresMaintenanceTests)(
   () => {
     test("compacts both constraint indexes once through explicit selection", async () => {
       await withFixture(async ({ owner, run }) => {
+        await owner`ALTER TABLE public.corpus_index_projection_revisions
+          CLUSTER ON corpus_index_projection_revisions_pkey`;
+        await owner`ALTER TABLE public.corpus_index_projection_revisions
+          REPLICA IDENTITY USING INDEX corpus_index_projection_revisions_pkey`;
         expect(ONLINE_MIGRATION_REPAIRS.some(({ name }) => name === UNIT)).toBe(
           false,
         );
@@ -192,6 +197,10 @@ describe.skipIf(!runPostgresMaintenanceTests)(
         expect(after.rows).toEqual(before.rows);
         expect(after.heap).toBe(before.heap);
         expect(after.indexes).toHaveLength(2);
+        expect(
+          await owner`SELECT indisclustered, indisreplident FROM pg_index
+          WHERE indexrelid = 'public.corpus_index_projection_revisions_pkey'::regclass`,
+        ).toEqual([{ indisclustered: true, indisreplident: true }]);
         for (const [position, rebuilt] of after.indexes.entries()) {
           const original =
             before.indexes.at(position) ?? panic("Missing original index");
@@ -368,8 +377,8 @@ describe.skipIf(!runPostgresMaintenanceTests)(
       });
     });
 
-    test("the observer releases a writer waiting during a slow final catalog check", async () => {
-      await withFixture(async ({ openClient, run }) => {
+    test("a writer queued at the start of a slow catalog window commits within the fence budget", async () => {
+      await withFixture(async ({ owner, openClient, run }) => {
         const writer = openClient();
         let passes = 0;
         let waiting: Promise<Result<number, unknown>> | undefined;
@@ -388,26 +397,45 @@ describe.skipIf(!runPostgresMaintenanceTests)(
               }
               // Exercise the absolute watchdog independently of the shorter per-statement backstop.
               await connection.execute("SET LOCAL statement_timeout = '0'");
-              waiting = Result.tryPromise(
-                async () =>
-                  await writer.begin(async (tx) => {
-                    await tx`SET LOCAL lock_timeout = '2s'`;
-                    const started =
-                      (
-                        await tx<{ at: number }[]>`
+              waiting = Result.tryPromise(async () => {
+                const writerStart = await writer.begin(async (tx) => {
+                  await tx`SET LOCAL lock_timeout = '2s'`;
+                  await tx`SET LOCAL statement_timeout = '2s'`;
+                  const started =
+                    (
+                      await tx<{ at: number }[]>`
                       SELECT (extract(epoch FROM clock_timestamp()) * 1000)::float8 AS at
                     `
-                      ).at(0)?.at ?? panic("Missing writer start time");
-                    await tx`SELECT public.lock_corpus_projection_mutations_shared()`;
-                    return (
-                      (
-                        await tx<{ elapsed: number }[]>`
-                      SELECT (extract(epoch FROM clock_timestamp()) * 1000)::float8 - ${started} AS elapsed
+                    ).at(0)?.at ?? panic("Missing writer start time");
+                  await tx`SELECT public.lock_corpus_projection_mutations_shared()`;
+                  await tx`INSERT INTO public.corpus_index_projection_revisions (family, generation, transaction_id)
+                      VALUES ('case_law', ${GENERATION}, 60001)`;
+                  return started;
+                });
+                return (
+                  (
+                    await writer<{ elapsed: number }[]>`
+                      SELECT (extract(epoch FROM clock_timestamp()) * 1000)::float8 - ${writerStart} AS elapsed
                     `
-                      ).at(0)?.elapsed ?? panic("Missing writer wait time")
-                    );
-                  }),
-              );
+                  ).at(0)?.elapsed ?? panic("Missing writer commit time")
+                );
+              });
+              await waitForExternalState({
+                timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+                description:
+                  "projection writer is waiting on the catalog fence",
+                read: async () =>
+                  (
+                    await owner<{ pending: boolean }[]>`
+                      SELECT EXISTS (
+                        SELECT 1 FROM pg_locks
+                        WHERE locktype = 'advisory' AND mode = 'ShareLock'
+                          AND NOT granted AND classid = 1937007986 AND objid = 1
+                          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                      ) AS pending
+                    `
+                  ).at(0)?.pending,
+              });
               await connection.query("SELECT pg_sleep(10)");
             },
           },
@@ -419,8 +447,52 @@ describe.skipIf(!runPostgresMaintenanceTests)(
         });
         const waited = await waiting;
         expect(waited?.isOk()).toBe(true);
-        expect(waited?.unwrapOr(Infinity) ?? Infinity).toBeLessThan(1500);
+        expect(waited?.unwrapOr(Infinity) ?? Infinity).toBeLessThan(
+          MAX_MAINTENANCE_WRITER_WAIT_MS,
+        );
+        expect(
+          await owner`SELECT 1 FROM public.corpus_index_projection_revisions
+          WHERE family = 'case_law' AND generation = ${GENERATION} AND transaction_id = 60001`,
+        ).toHaveLength(1);
         expect(await run()).toMatchObject({ type: "done" });
+      });
+    });
+
+    test("the final catalog check rejects a change to an index's dependent objects", async () => {
+      await withFixture(async ({ owner, run }) => {
+        await owner`CREATE TABLE public.maintenance_index_reference (
+          family text, generation text, transaction_id bigint,
+          FOREIGN KEY (family, generation, transaction_id)
+            REFERENCES public.corpus_index_projection_revisions (family, generation, transaction_id)
+        )`;
+        try {
+          let rebuilds = 0;
+          let removed = false;
+          const outcome = await run(
+            async () => {
+              rebuilds++;
+            },
+            {
+              beforeQuery: async (query) => {
+                if (
+                  rebuilds === 2 &&
+                  !removed &&
+                  query.includes("AS signature")
+                ) {
+                  removed = true;
+                  await owner`DROP TABLE public.maintenance_index_reference`;
+                }
+              },
+            },
+          );
+          expect(removed).toBe(true);
+          expect(outcome).toMatchObject({
+            type: "failed-step",
+            step: "verify",
+          });
+        } finally {
+          await owner`DROP TABLE IF EXISTS public.maintenance_index_reference`;
+        }
       });
     });
 

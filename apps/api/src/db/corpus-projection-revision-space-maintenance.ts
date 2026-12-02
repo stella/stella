@@ -52,6 +52,9 @@ const oldReceiptSchema = v.object({
 });
 type Receipt = v.InferOutput<typeof receiptSchema>;
 
+// PostgreSQL retains index statistics targets, comments and ownership during
+// concurrent reindex. See index_concurrently_create_copy, index_concurrently_swap
+// and index_create in https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/catalog/index.c
 const readIndex = async (
   connection: OnlineMigrationConnection,
   target: RequiredMigrationIndex,
@@ -62,7 +65,18 @@ const readIndex = async (
             pg_relation_size(i.indexrelid)::float8 AS bytes,
             jsonb_build_array(pg_get_indexdef(i.indexrelid), i.indisunique,
               pg_get_expr(i.indpred, i.indrelid), i.indkey::text, i.indclass::text,
-              i.indcollation::text, idx.reltablespace::text, c.oid::text)::text AS signature
+              i.indcollation::text, idx.reltablespace::text, c.oid::text,
+              i.indisreplident, i.indisclustered,
+              (SELECT jsonb_agg(
+                jsonb_build_array(d.classid, d.objid, d.objsubid, d.refobjsubid,
+                  d.deptype, fk.conindid = i.indexrelid)
+                ORDER BY d.classid, d.objid, d.objsubid, d.refobjsubid, d.deptype)
+               FROM pg_catalog.pg_depend AS d
+               LEFT JOIN pg_catalog.pg_constraint AS fk
+                 ON d.classid = 'pg_catalog.pg_constraint'::regclass
+                AND fk.oid = d.objid AND fk.contype = 'f'
+               WHERE d.refclassid = 'pg_catalog.pg_class'::regclass
+                 AND d.refobjid = i.indexrelid))::text AS signature
      FROM pg_catalog.pg_index AS i
      JOIN pg_catalog.pg_constraint AS c ON c.conindid = i.indexrelid
      JOIN pg_catalog.pg_class AS idx ON idx.oid = i.indexrelid

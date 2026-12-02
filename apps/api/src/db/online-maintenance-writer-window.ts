@@ -7,6 +7,11 @@ import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
 
+// Maximum time one catalog window can hold the fence against a new writer.
+// The observer requests termination before the server transaction deadline.
+export const MAX_MAINTENANCE_WRITER_WAIT_MS = 1500;
+const TERMINATION_WAIT_MS = 500;
+
 type WriterWindowOutcome<T> =
   | { type: "read"; value: T }
   | { type: "deferred"; reason: "writer-active" | "writer-window-expired" };
@@ -32,7 +37,14 @@ export const createMaintenanceWriterWindow =
     const finished = new AbortController();
     const watchdog = Result.tryPromise(async () => {
       const delay = await Result.tryPromise(
-        async () => await sleep(1000, undefined, { signal: finished.signal }),
+        async () =>
+          await sleep(
+            MAX_MAINTENANCE_WRITER_WAIT_MS - TERMINATION_WAIT_MS,
+            undefined,
+            {
+              signal: finished.signal,
+            },
+          ),
       );
       if (delay.isErr() || finished.signal.aborted) {
         return "finished" as const;
@@ -41,7 +53,10 @@ export const createMaintenanceWriterWindow =
       // the observer cannot reach the backend.
       await Result.tryPromise(
         async () =>
-          await observer.query("SELECT pg_terminate_backend($1, 500)", [pid]),
+          await observer.query("SELECT pg_terminate_backend($1, $2)", [
+            pid,
+            TERMINATION_WAIT_MS,
+          ]),
       );
       return "expired" as const;
     });
@@ -49,7 +64,10 @@ export const createMaintenanceWriterWindow =
       await connection.execute("BEGIN");
       const attempted = await Result.tryPromise(async () => {
         // The server also enforces a total transaction budget independently of the observer.
-        await connection.execute("SET LOCAL transaction_timeout = '1500ms'");
+        await connection.query(
+          "SELECT set_config('transaction_timeout', $1, true)",
+          [`${MAX_MAINTENANCE_WRITER_WAIT_MS}ms`],
+        );
         await connection.execute("SET LOCAL statement_timeout = '500ms'");
         await connection.execute("SET LOCAL lock_timeout = '150ms'");
         if (!(await tryHoldCorpusProjectionWritersForMaintenance(connection))) {
