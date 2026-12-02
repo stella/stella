@@ -34,8 +34,7 @@ export const measureInfoSoudLookup = async ({
           organizationId,
           userId,
           userEmail: "fixture@example.test",
-          recordAuditEvent: async () =>
-            panic("InfoSoud lookup does not mutate data"),
+          recordAuditEvent: () => panic("InfoSoud lookup does not mutate data"),
           safeDb,
           scopedDb: async (work) => (await safeDb(work)).unwrap(),
           thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),

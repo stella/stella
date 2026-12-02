@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
@@ -117,12 +117,11 @@ export const lookupCourtProceeding = async (
         },
         infoSoudClient,
       );
-      return result.map(
-        (proceeding) =>
-          ({
-            proceeding: { source: source.type, ...proceeding },
-          }) satisfies v.InferOutput<typeof COURT_PROCEEDING_OUTPUT>,
-      );
+      return result.status === "error"
+        ? result
+        : Result.ok({
+            proceeding: { source: source.type, ...result.value },
+          } satisfies v.InferOutput<typeof COURT_PROCEEDING_OUTPUT>);
     }
     case "cz-isir": {
       const result = await lookupIsirProceeding({
@@ -131,12 +130,11 @@ export const lookupCourtProceeding = async (
         observer,
         signal,
       });
-      return result.map(
-        (proceeding) =>
-          ({
-            proceeding: { source: source.type, ...proceeding },
-          }) satisfies v.InferOutput<typeof COURT_PROCEEDING_OUTPUT>,
-      );
+      return result.status === "error"
+        ? result
+        : Result.ok({
+            proceeding: { source: source.type, ...result.value },
+          } satisfies v.InferOutput<typeof COURT_PROCEEDING_OUTPUT>);
     }
     default:
       source satisfies never;

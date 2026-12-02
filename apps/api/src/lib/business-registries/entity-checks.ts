@@ -492,5 +492,8 @@ export const lookupIsirProceeding = async ({
         sourceUrl: finding.url,
       });
     }
+    default:
+      result satisfies never;
+      return panic("Unknown insolvency proceeding result");
   }
 };

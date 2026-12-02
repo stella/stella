@@ -5,8 +5,8 @@ import {
   COURT_PROCEEDING_TOOL,
   courtProceedingInput,
   lookupCourtProceeding,
-} from "@/api/lib/court-proceedings/lookup";
-import type { COURT_PROCEEDING_OUTPUT } from "@/api/lib/court-proceedings/lookup";
+} from "@/api/lib/business-registries/court-proceedings";
+import type { COURT_PROCEEDING_OUTPUT } from "@/api/lib/business-registries/court-proceedings";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -65,9 +65,13 @@ export const handleCourtProceedingTool = withThirdPartyOutbound<
       ),
       signal: context.request?.signal,
     },
-    dependencies,
+    {
+      infoSoudClient:
+        dependencies?.infoSoudClient ??
+        context.testDependencies?.infoSoudClient,
+    },
   );
-  return result.isOk()
+  return result.status === "ok"
     ? toolDataResult(result.value)
     : structuredErrorResult(result.error);
 });

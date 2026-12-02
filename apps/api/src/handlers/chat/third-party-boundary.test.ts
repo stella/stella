@@ -19,6 +19,7 @@ import {
   getChatAttachmentUrl,
   isChatAttachmentPart,
   isProviderVisibleChatPart,
+  normalizePersistedChatMessageContent,
   toPersistedChatMessageContentV3,
 } from "@/api/handlers/chat/chat-message-parts";
 import {
@@ -828,21 +829,32 @@ describe("chat third-party anonymization boundary", () => {
         (name): ChatMessage => ({
           id: name,
           role: "assistant",
-          parts: [
-            {
-              type: "tool-call",
-              id: `call_${name}`,
-              name,
-              arguments: JSON.stringify({ file_number: "21 C 123/2024" }),
-              state: "complete",
-            },
-            {
-              type: "tool-result",
-              toolCallId: `call_${name}`,
-              content: JSON.stringify({ proceeding: "synthetic case" }),
-              state: "complete",
-            },
-          ],
+          parts: normalizePersistedChatMessageContent({
+            version: 3,
+            data: [
+              {
+                type: "tool-call",
+                id: `call_${name}`,
+                name,
+                input: {
+                  status: "raw",
+                  rawArguments: JSON.stringify({
+                    file_number: "21 C 123/2024",
+                  }),
+                },
+                state: "complete",
+              },
+              {
+                type: "tool-result",
+                toolCallId: `call_${name}`,
+                content: {
+                  type: "text",
+                  value: JSON.stringify({ proceeding: "synthetic case" }),
+                },
+                state: "complete",
+              },
+            ],
+          }).parts,
         }),
       ),
     ];

@@ -16,7 +16,7 @@ const config = {
   body: infosoudLookupBodySchema,
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  mcp: { type: "internal", reason: "native_tool_ui" },
+  mcp: { type: "covered", by: "lookup_court_proceeding" },
   access: "read",
 } satisfies WorkspaceHandlerConfig;
 

@@ -37,15 +37,17 @@ test.each([
       lookup_court_proceeding.execute ?? panic("Expected an executable tool");
 
     const failure = await rejectionOf(
-      execute(
-        {
-          source: {
-            type: "cz-infosoud",
-            court: "NS",
-            file_number: "30 Cdo 161/2024",
+      Promise.resolve(
+        execute(
+          {
+            source: {
+              type: "cz-infosoud",
+              court: "NS",
+              file_number: "30 Cdo 161/2024",
+            },
           },
-        },
-        { emitCustomEvent: () => undefined },
+          { emitCustomEvent: () => undefined },
+        ),
       ),
     );
     expect(failure).toMatchObject({
@@ -62,7 +64,7 @@ test("an explicit case-law source refuses ISIR before lookup", async () => {
   });
   const { description, inputSchema } = lookup_court_proceeding;
   if (!isStandardSchemaInput(inputSchema)) {
-    return panic("Expected a chat tool input validator");
+    panic("Expected a chat tool input validator");
   }
   const standard = inputSchema["~standard"];
   const input = { source: { type: "cz-isir", file_number: "invalid" } };
@@ -88,11 +90,13 @@ test("an explicit case-law source refuses ISIR before lookup", async () => {
   const execute =
     lookup_court_proceeding.execute ?? panic("Expected an executable tool");
   const failure = await rejectionOf(
-    execute(
-      {
-        source: { type: "cz-isir", file_number: "invalid" },
-      },
-      { emitCustomEvent: () => undefined },
+    Promise.resolve(
+      execute(
+        {
+          source: { type: "cz-isir", file_number: "invalid" },
+        },
+        { emitCustomEvent: () => undefined },
+      ),
     ),
   );
   expect(failure).toMatchObject({
@@ -108,7 +112,7 @@ test("chat schema accepts a prefixed ISIR file number with an omitted or null co
   const { inputSchema } =
     createCourtProceedingTools("unobserved").lookup_court_proceeding;
   if (!isStandardSchemaInput(inputSchema)) {
-    return panic("Expected a chat tool input validator");
+    panic("Expected a chat tool input validator");
   }
   const source = { type: "cz-isir", file_number: "KSPH 38 INS 1234/2024" };
   const omitted = await inputSchema["~standard"].validate({ source });

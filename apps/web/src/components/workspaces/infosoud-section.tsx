@@ -1,7 +1,6 @@
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
@@ -31,9 +30,14 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import {
+  useResourceMutation,
+  useResourceQuery,
+} from "@/lib/workspace-realtime";
 import { workspacesKeys } from "@/lib/workspaces/queries";
 
 export const InfoSoudSection = ({ workspaceId }: { workspaceId: string }) => {
@@ -86,16 +90,24 @@ const InfoSoudForm = ({ workspaceId }: { workspaceId: string }) => {
   const [fileNumber, setFileNumber] = useState("");
   const submit = useSingleFlight();
   const routes = api.workspaces({ workspaceId }).infosoud;
-  const courts = useQuery({
+  const courts = useResourceQuery({
     queryKey: [...workspacesKeys.byId(workspaceId), "infosoud-courts"],
     queryFn: async ({ signal }) =>
       unwrapApiResponse(await routes.courts.get({ fetch: { signal } })).courts,
     staleTime: COURT_MAX_AGE_MS,
     retry: false,
+    resourceReads: { type: "independent" },
   });
-  const lookup = useMutation({
+  const lookup = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "The lookup reads a court proceeding without modifying matter data.",
+    },
     mutationFn: async (body: CaseInput) =>
-      unwrapApiResponse(await routes.lookup.post(body)),
+      await invokeAppOnlyWrite("workspaces.infosoud.lookup", async () =>
+        unwrapApiResponse(await routes.lookup.post(body)),
+      ),
     onError: (error) => {
       notifyUserError(
         error,
@@ -105,9 +117,19 @@ const InfoSoudForm = ({ workspaceId }: { workspaceId: string }) => {
       );
     },
   });
-  const importAgenda = useMutation({
-    mutationFn: async (body: CaseInput) =>
-      unwrapApiResponse(await routes["import-agenda"].post(body)),
+  const importAgenda = useResourceMutation({
+    resource: { mutation: "importInfoSoudAgenda" },
+    mutationFn: async ({
+      workspaceId: targetWorkspaceId,
+      ...body
+    }: CaseInput & { workspaceId: string }) =>
+      await invokeAppOnlyWrite("workspaces.infosoud.agenda.import", async () =>
+        unwrapApiResponse(
+          await api
+            .workspaces({ workspaceId: targetWorkspaceId })
+            .infosoud["import-agenda"].post(body),
+        ),
+      ),
     onError: (error) => {
       notifyUserError(error, t("workspaces.infosoud.importFailed"));
     },
@@ -240,7 +262,7 @@ const InfoSoudForm = ({ workspaceId }: { workspaceId: string }) => {
                     detached(
                       submit.runSettled((onSettled) => {
                         importAgenda.mutate(
-                          { courtCode, spisZn: caseMark },
+                          { workspaceId, courtCode, spisZn: caseMark },
                           { onSettled },
                         );
                       }),

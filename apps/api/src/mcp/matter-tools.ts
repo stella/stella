@@ -77,6 +77,7 @@ import { updateWorkspaceHandler } from "@/api/handlers/workspaces/update";
 import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/business-registries/court-proceedings";
 import {
   BUSINESS_REGISTRY_SLUGS,
   LOOKUP_DETAIL_DESCRIPTION,
@@ -107,7 +108,6 @@ import {
   SAVE_MATTER_PROJECTION,
   SAVE_TASK_PROJECTION,
 } from "@/api/lib/chat/projections";
-import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/court-proceedings/lookup";
 import {
   emailColumnMatches,
   normalizeEmail,

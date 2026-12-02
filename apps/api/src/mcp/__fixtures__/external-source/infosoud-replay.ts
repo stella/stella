@@ -23,7 +23,7 @@ export const replayInfoSoudClient = (body: string) => {
           if (typeof init?.body !== "string") {
             return panic("InfoSoud case lookup must post JSON");
           }
-          const request: unknown = JSON.parse(init.body);
+          const request: unknown = await new Response(init.body).json();
           if (!isRecord(request) || request["typOrganizace"] !== "NEJVYSSI") {
             return panic("InfoSoud case lookup must request the Supreme Court");
           }
@@ -41,5 +41,5 @@ export const replayInfoSoudClient = (body: string) => {
   return { client, requests };
 };
 
-export const infoSoudReplayBody = () =>
-  Bun.file(`${import.meta.dir}/infosoud-case.json`).text();
+export const infoSoudReplayBody = async () =>
+  await Bun.file(`${import.meta.dir}/infosoud-case.json`).text();

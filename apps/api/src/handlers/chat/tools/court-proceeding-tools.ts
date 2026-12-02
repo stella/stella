@@ -13,16 +13,26 @@ import {
   COURT_PROCEEDING_TOOL,
   courtProceedingInput,
   lookupCourtProceeding,
-} from "@/api/lib/court-proceedings/lookup";
+} from "@/api/lib/business-registries/court-proceedings";
 
-const standard = toTanStackToolSchema(courtProceedingInput)["~standard"];
-const caseLawSchema = toTanStackToolSchema(caseLawCourtProceedingInput);
+const fullSchema = toTanStackToolSchema(courtProceedingInput);
+const standard = fullSchema["~standard"];
+const caseLaw = toTanStackToolSchema(caseLawCourtProceedingInput)["~standard"];
 const declaredInput = standard.jsonSchema.input({ target: "draft-07" });
-const chatInputSchema = {
+const chatInputSchema: typeof fullSchema = {
   "~standard": {
     ...standard,
-    validate: (input: unknown) =>
-      standard.validate(withModelPlaceholdersOmitted(declaredInput, input)),
+    validate: async (input: unknown) =>
+      await standard.validate(
+        withModelPlaceholdersOmitted(declaredInput, input),
+      ),
+  },
+};
+const caseLawSchema: typeof fullSchema = {
+  "~standard": {
+    ...standard,
+    jsonSchema: caseLaw.jsonSchema,
+    validate: caseLaw.validate,
   },
 };
 
@@ -58,7 +68,7 @@ export const createCourtProceedingTools = (
       { source, observer },
       dependencies,
     );
-    return result.isOk()
+    return result.status === "ok"
       ? result.value
       : raiseChatToolError(
           toRegistryChatToolError({ type: "structured", ...result.error }),
