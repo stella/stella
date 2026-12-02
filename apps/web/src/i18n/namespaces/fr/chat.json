@@ -531,7 +531,9 @@
       "stateUnsupported": "Cette version n’est pas prise en charge",
       "waitingForComputer": "En attente de la reconnexion de votre ordinateur…",
       "waitingForPickup": "En attente de la prise en charge de cette réponse par votre ordinateur…",
-      "waitingSentAt": "Envoyé à {time}"
+      "waitingSentAt": "Envoyé à {time}",
+      "stateOrganizationOff": "Désactivé par votre organisation",
+      "refusalOrganizationOff": "Votre organisation n’autorise pas l’exécution de l’IA sur les ordinateurs des membres."
     },
     "localRunQuestion": {
       "chooseSeveral": "Choisissez toutes les réponses qui s’appliquent",
@@ -749,6 +751,7 @@
       "hintCheck": "Vérifiez-le dans stella desktop",
       "hintInstall": "Installez-le depuis stella desktop",
       "hintOffline": "Ouvrez stella desktop sur votre ordinateur",
+      "hintOrganizationOff": "Votre organisation n’autorise pas l’IA sur les ordinateurs des membres",
       "hintSignIn": "Connectez-vous dans stella desktop",
       "hintUpdate": "Mettez-le à jour depuis stella desktop",
       "localFolderPlace": "Votre ordinateur, {harness}, {folder}",

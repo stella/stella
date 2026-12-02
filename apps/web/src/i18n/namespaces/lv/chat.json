@@ -531,7 +531,9 @@
       "stateUnsupported": "Šī versija netiek atbalstīta",
       "waitingForComputer": "Gaida, līdz jūsu dators atkal izveidos savienojumu…",
       "waitingForPickup": "Gaida, līdz jūsu dators pārņems šo atbildi…",
-      "waitingSentAt": "Nosūtīts {time}"
+      "waitingSentAt": "Nosūtīts {time}",
+      "stateOrganizationOff": "Izslēdza jūsu organizācija",
+      "refusalOrganizationOff": "Jūsu organizācija neatļauj palaist AI dalībnieku datoros."
     },
     "localRunQuestion": {
       "chooseSeveral": "Izvēlieties visus atbilstošos",
@@ -749,6 +751,7 @@
       "hintCheck": "Pārbaudiet to lietotnē stella desktop",
       "hintInstall": "Instalējiet to no stella desktop",
       "hintOffline": "Atveriet stella desktop savā datorā",
+      "hintOrganizationOff": "Jūsu organizācija neatļauj AI dalībnieku datoros",
       "hintSignIn": "Piesakieties stella desktop",
       "hintUpdate": "Atjauniniet to no stella desktop",
       "localFolderPlace": "Jūsu dators, {harness}, {folder}",

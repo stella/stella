@@ -66,6 +66,29 @@ describe("the Run on choices", () => {
     expect(chatLocalHarnessOptions(undefined)).toBeNull();
   });
 
+  test("an organization that keeps AI off members' computers lists each harness stella desktop installs as turned off, and a turn there says so", () => {
+    const off = {
+      status: "organization_off",
+      maxApprovals: "full_auto",
+    } as const;
+    expect(chatLocalHarnessOptions(off)).toEqual([
+      { harness: "codex", state: "organization_off" },
+      { harness: "claude-code", state: "organization_off" },
+    ]);
+    expect(
+      localRunTargetState(off, {
+        kind: "local",
+        harness: "codex",
+        model: "gpt-5-codex",
+        approvals: "ask",
+        reasoningEffort: null,
+      }),
+    ).toEqual({
+      type: "harness",
+      option: { harness: "codex", state: "organization_off" },
+    });
+  });
+
   test("every harness a turn can run on is listed, by its product name", () => {
     const options = chatLocalHarnessOptions({
       status: "enabled",

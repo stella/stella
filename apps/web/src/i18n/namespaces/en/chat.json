@@ -531,7 +531,9 @@
       "stateUnsupported": "This version is not supported",
       "waitingForComputer": "Waiting for your computer to reconnect…",
       "waitingForPickup": "Waiting for your computer to pick up this turn…",
-      "waitingSentAt": "Sent at {time}"
+      "waitingSentAt": "Sent at {time}",
+      "stateOrganizationOff": "Turned off by your organization",
+      "refusalOrganizationOff": "Your organization does not allow AI to run on members' computers."
     },
     "localRunQuestion": {
       "chooseSeveral": "Choose any that apply",
@@ -749,6 +751,7 @@
       "hintCheck": "Check it in stella desktop",
       "hintInstall": "Install it from stella desktop",
       "hintOffline": "Open stella desktop on your computer",
+      "hintOrganizationOff": "Your organization keeps AI off members' computers",
       "hintSignIn": "Sign in from stella desktop",
       "hintUpdate": "Update it from stella desktop",
       "localFolderPlace": "Your computer, {harness}, {folder}",

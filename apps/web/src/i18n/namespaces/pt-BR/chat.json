@@ -531,7 +531,9 @@
       "stateUnsupported": "Esta versão não é compatível",
       "waitingForComputer": "Aguardando seu computador se reconectar…",
       "waitingForPickup": "Aguardando seu computador assumir esta resposta…",
-      "waitingSentAt": "Enviado às {time}"
+      "waitingSentAt": "Enviado às {time}",
+      "stateOrganizationOff": "Desativado pela sua organização",
+      "refusalOrganizationOff": "Sua organização não permite que a IA seja executada nos computadores dos membros."
     },
     "localRunQuestion": {
       "chooseSeveral": "Escolha todas as que se aplicam",
@@ -749,6 +751,7 @@
       "hintCheck": "Verifique-o no stella desktop",
       "hintInstall": "Instale pelo stella desktop",
       "hintOffline": "Abra o stella desktop no seu computador",
+      "hintOrganizationOff": "Sua organização não permite IA nos computadores dos membros",
       "hintSignIn": "Entre no stella desktop",
       "hintUpdate": "Atualize pelo stella desktop",
       "localFolderPlace": "Seu computador, {harness}, {folder}",
