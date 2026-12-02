@@ -15,6 +15,7 @@ import {
 import { measureCourtCatalogTool } from "./case-law-courts";
 import { measureInfoSoudLookup } from "./infosoud";
 import { measureCompareDocumentsDownload } from "./mcp-compare-download";
+import { measureReadFileDeliveryText } from "./mcp-file-delivery-text";
 import { measureReformatDownloadTool } from "./mcp-reformat-download";
 import { measureCreateOrganizationTool } from "./organization-create";
 import { measureReadSiteNotesTool } from "./site-notes";
@@ -43,6 +44,11 @@ export const mcpScalingScenarios = [
     name: "compare_documents_download" satisfies McpToolName,
     kind: "database-read" as const,
     measure: measureCompareDocumentsDownload,
+  },
+  {
+    name: "read_file_delivery_text" satisfies McpToolName,
+    kind: "database-read" as const,
+    measure: measureReadFileDeliveryText,
   },
   {
     name: "list_documents" satisfies McpToolName,

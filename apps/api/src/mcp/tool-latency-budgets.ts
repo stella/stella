@@ -60,6 +60,7 @@ type LongByDesignTool = Extract<
   | "read_case_law_decision"
   | "preview_template_conditions"
   | "read_content_across_matters"
+  | "read_file_delivery_text"
   | "external_mcp"
   | "create_template"
   | "prepare_file_comparison_from_links"
@@ -113,6 +114,11 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
     budgetMs: 35_000,
     reason:
       "Converts a stored DOCX to Markdown on read, bounded at thirty seconds.",
+  },
+  read_file_delivery_text: {
+    budgetMs: 95_000,
+    reason:
+      "Reads the original owned delivery from object storage and extracts its bounded PDF or DOCX text layer.",
   },
   external_mcp: {
     budgetMs: 35_000,
