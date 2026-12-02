@@ -271,6 +271,10 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "case_law_population_deltas",
   "case_law_population_projections",
   "case_law_population_seed_state",
+  "case_law_calendar_counts",
+  "case_law_calendar_deltas",
+  "case_law_calendar_projections",
+  "case_law_calendar_seed_state",
   // Removal generations are owner/ingestion-only, beside shard staging counts.
   "case_law_sitemap_country_generations",
   "case_law_replay_batches",

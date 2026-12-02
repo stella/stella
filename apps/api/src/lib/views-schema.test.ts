@@ -13,11 +13,33 @@ import {
   parseStoredViewLayout,
   parseViewLayout,
   parseViewLayoutSafe,
+  tCreateViewInputSchema,
+  tUpdateViewBodySchema,
   tViewLayoutSchema,
   tViewTemplatePropertySchema,
   viewLayoutSchema,
 } from "@/api/lib/views-schema";
 import type { ViewLayout } from "@/api/lib/views-schema";
+
+test("workspace views can be created unnamed and cleared by an update", () => {
+  const view = {
+    id: "277c5d58-7262-4c8d-b8c8-53e1e44e5fcd",
+    layout: {
+      version: 1,
+      type: "table",
+      filters: [],
+      sorts: [],
+      hiddenProperties: [],
+      calculations: [],
+      columnOrder: [],
+      columnPinning: [],
+    },
+  };
+  expect(v.parse(tCreateViewInputSchema, { ...view, name: "" }).name).toBe("");
+  expect(v.is(tCreateViewInputSchema, view)).toBe(false);
+  expect(v.parse(tUpdateViewBodySchema, { name: "" })).toEqual({ name: "" });
+  expect(v.parse(tUpdateViewBodySchema, {})).toEqual({});
+});
 
 describe("parseViewLayout", () => {
   test("keeps versioned layouts unchanged", () => {

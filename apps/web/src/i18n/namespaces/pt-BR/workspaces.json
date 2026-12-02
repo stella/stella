@@ -286,9 +286,7 @@
     "snoozeTomorrow": "Até amanhã",
     "snoozedUntil": "Adiado até {date}",
     "suggestion": {
-      "assign": "Atribuir",
-      "createDeadline": "Criar prazo",
-      "createTask": "Criar tarefa"
+      "assign": "Atribuir"
     },
     "verdict": {
       "safe": "Seguro"
@@ -427,6 +425,7 @@
     "linkedEntities": "Itens vinculados",
     "myTasksTitle": "Minhas tarefas",
     "myWorkTitle": "Meu trabalho",
+    "newDeadline": "Novo prazo",
     "newTask": "Nova tarefa",
     "noActivity": "Ainda não há atividade",
     "noAssignees": "Sem colaboradores",
@@ -903,7 +902,6 @@
       "removeMemberConfirm": "Remover este membro do caso?",
       "selectMemberToAdd": "Selecione um membro para adicionar."
     },
-    "newDocument": "Novo documento",
     "newFolder": "Nova pasta",
     "noDocuments": "Ainda não há documentos",
     "noGrouping": "Sem agrupamento",
@@ -1311,7 +1309,8 @@
         "locked": "Bloqueada",
         "unlock": "Desbloquear célula"
       },
-      "portraitDescription": "Tabelas precisam de mais largura no celular. Gire o dispositivo para continuar.",
+      "portraitDescription": "Gire o dispositivo para ver a tabela inteira ou mostre-a aqui mesmo assim.",
+      "portraitReveal": "Mostrar mesmo assim",
       "portraitTitle": "Gire para horizontal",
       "tightContent": "Compacto",
       "wrapContent": "Quebrar linhas"

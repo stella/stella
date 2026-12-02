@@ -10,7 +10,11 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { explainOwnerStatement, metricsFromPlan } from "./measurement";
 import { withQueryPerfRollback } from "./rollback";
 import { confirmedExecutionTimes } from "./sampling";
-import { applyPlannerSettings, assertPlannerSettings } from "./settings";
+import {
+  applyPlannerSettings,
+  assertPlannerSettings,
+  type PlannerOverrides,
+} from "./settings";
 
 type Statement = { text: string; params: unknown[] };
 
@@ -101,6 +105,8 @@ type MeasureJobStatementsOptions<T> = {
   run: (database: GatedTestDb) => Promise<T>;
   /** Whether one sample exceeds the statement's scaled-time allowance and needs confirming. */
   overTimeAllowance: (executionTimeMs: number) => boolean;
+  /** Planner values that differ from the file's for this measurement only. */
+  plannerOverrides?: PlannerOverrides;
 };
 
 /**
@@ -112,6 +118,7 @@ export const measureJobStatements = async <T>({
   database,
   run,
   overTimeAllowance,
+  plannerOverrides = {},
 }: MeasureJobStatementsOptions<T>) => {
   // Keep EXPLAIN and planner setup outside the job's statement-ceiling
   // context. Its real queries and native transactions retain that context.
@@ -170,7 +177,9 @@ export const measureJobStatements = async <T>({
     tx: TransactionOf<GatedTestDb>,
     work: (transaction: TransactionOf<GatedTestDb>) => Promise<Value>,
   ): Promise<Value> => {
-    await outsideJob(async () => await applyPlannerSettings(tx));
+    await outsideJob(
+      async () => await applyPlannerSettings(tx, plannerOverrides),
+    );
     const nativeTransaction = tx.transaction.bind(tx);
     const restore = instrumentSession(
       tx,
@@ -183,7 +192,9 @@ export const measureJobStatements = async <T>({
     try {
       const value = await work(tx);
       restore();
-      await outsideJob(async () => await assertPlannerSettings(tx, "owner"));
+      await outsideJob(
+        async () => await assertPlannerSettings(tx, "owner", plannerOverrides),
+      );
       return value;
     } finally {
       restore();
@@ -196,9 +207,9 @@ export const measureJobStatements = async <T>({
       await outsideJob(
         async () =>
           await database.transaction(async (tx) => {
-            await applyPlannerSettings(tx);
+            await applyPlannerSettings(tx, plannerOverrides);
             const after = await measure(tx, query);
-            await assertPlannerSettings(tx, "owner");
+            await assertPlannerSettings(tx, "owner", plannerOverrides);
             return after;
           }),
       ),

@@ -286,9 +286,7 @@
     "snoozeTomorrow": "Homseni",
     "snoozedUntil": "Edasi lükatud kuni {date}",
     "suggestion": {
-      "assign": "Määra",
-      "createDeadline": "Loo tähtaeg",
-      "createTask": "Loo ülesanne"
+      "assign": "Määra"
     },
     "verdict": {
       "safe": "Ohutu"
@@ -427,6 +425,7 @@
     "linkedEntities": "Seotud üksused",
     "myTasksTitle": "Minu ülesanded",
     "myWorkTitle": "Minu töö",
+    "newDeadline": "Uus tähtaeg",
     "newTask": "Uus ülesanne",
     "noActivity": "Tegevusi veel pole",
     "noAssignees": "Kaasosalisi pole",
@@ -903,7 +902,6 @@
       "removeMemberConfirm": "Kas eemaldada see liige toimikust?",
       "selectMemberToAdd": "Valige lisatav liige."
     },
-    "newDocument": "Uus dokument",
     "newFolder": "Uus kaust",
     "noDocuments": "Dokumente pole veel",
     "noGrouping": "Ära rühmita",
@@ -1311,7 +1309,8 @@
         "locked": "Lukus",
         "unlock": "Vabasta lahter"
       },
-      "portraitDescription": "Tabelid vajavad mobiilis laiemat vaadet. Jätkamiseks pööra seade külili.",
+      "portraitDescription": "Kogu tabeli nägemiseks pööra seade külili või näita seda siiski siin.",
+      "portraitReveal": "Näita siiski",
       "portraitTitle": "Pööra rõhtpaigutusse",
       "tightContent": "Kompaktne",
       "wrapContent": "Murra tekst"

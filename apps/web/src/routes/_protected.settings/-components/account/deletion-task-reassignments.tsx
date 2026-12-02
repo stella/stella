@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { TaskName } from "@stll/ui/task-name";
 
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import type { MemberOption } from "@/components/member-combobox";
@@ -110,7 +111,9 @@ export const DeletionTaskReassignments = ({
                       {task.role}
                     </span>
                   </div>
-                  <span className="text-sm font-medium">{task.taskName}</span>
+                  <span className="text-sm font-medium">
+                    <TaskName name={task.taskName} />
+                  </span>
                   <div className="mt-2">
                     {candidates.length > 0 ? (
                       <MemberCombobox

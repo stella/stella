@@ -127,7 +127,7 @@ const authErrorResponseSchema = v.object({
 });
 
 const BETTER_AUTH_SIGN_UP_EMAIL_PATH = "/api/auth/sign-up/email";
-const termsUrl = sanitizeHref(env.VITE_TERMS_URL) ?? "/terms";
+const termsUrl = env.VITE_TERMS_URL;
 const renderTermsLink = (chunks: ReactNode) => (
   <a
     className="hover:text-foreground underline"

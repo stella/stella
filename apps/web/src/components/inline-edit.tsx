@@ -25,6 +25,7 @@ type InlineEditProps = {
   inputAriaLabel?: string | undefined;
   /** Longest value the field accepts; typing and pasting stop there. */
   maxLength?: number | undefined;
+  placeholder?: string | undefined;
   className?: string | undefined;
   inputClassName?: string | undefined;
 };
@@ -42,6 +43,7 @@ export const InlineEdit = ({
   action,
   inputAriaLabel,
   maxLength,
+  placeholder,
   className,
   inputClassName,
 }: InlineEditProps) => {
@@ -74,6 +76,7 @@ export const InlineEdit = ({
         onCancel={onCancel}
         onCommit={onCommit}
         onValueChange={onChange}
+        placeholder={placeholder}
         value={value}
       />
       {suffix}

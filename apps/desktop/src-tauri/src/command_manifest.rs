@@ -168,6 +168,7 @@ macro_rules! with_stella_commands {
       activity_commands::activity_assign_ranges => "activity_assign_ranges",
       activity_matter_learning::activity_get_matter_learning => "activity_get_matter_learning",
       activity_matter_learning::activity_save_matter_learning => "activity_save_matter_learning",
+      activity_matter_rules::activity_get_matter_rule_preview_day => "activity_get_matter_rule_preview_day",
       activity_matter_rules::activity_get_matter_rules => "activity_get_matter_rules",
       activity_matter_rules::activity_save_matter_rules => "activity_save_matter_rules",
       time_entry_settings_commands::time_entry_resolve_rule_matters => "time_entry_resolve_rule_matters",

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -409,6 +409,29 @@ const seedLegislationChunk = async (
 };
 
 /**
+ * Folds a change log to empty in bounded batches. `fold` returns one row with
+ * the batch's `folded` count and whether the log is `done`.
+ */
+const foldFixtureQueue = async (database: GatedTestDb, fold: SQL) => {
+  let done = false;
+  while (!done) {
+    // db-await-in-loop: fixture preparation folds bounded batches before the measured read-only refresh.
+    const row = executedRows(await database.execute(fold)).find(isRecord);
+    if (
+      !row ||
+      typeof row["folded"] !== "number" ||
+      typeof row["done"] !== "boolean"
+    ) {
+      panic("Invalid fixture fold result");
+    }
+    if (row["folded"] === 0 && !row["done"]) {
+      panic("Fixture fold owner is busy");
+    }
+    done = row["done"];
+  }
+};
+
+/**
  * An unfolded change log the size of a population burst, below the
  * maintenance high water so decision backfills stay admitted. The size is
  * fixed, so both backfill sizes read the same backlog, and the rows cancel in
@@ -417,6 +440,12 @@ const seedLegislationChunk = async (
 const POPULATION_BACKLOG_ROWS = CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER / 2;
 
 const seedPopulationBacklog = async (database: GatedTestDb) => {
+  // The fold keeps the calendar log current, so only the population burst
+  // waits: maintenance admission reads the longer of the two logs.
+  await foldFixtureQueue(
+    database,
+    sql`SELECT folded, done FROM public.fold_case_law_calendar_counts(${CASE_LAW_POPULATION_FOLD_BATCH_LIMIT})`,
+  );
   await database.execute(sql`INSERT INTO case_law_population_deltas
       (kind, country, source_id, value, delta)
     SELECT 'court', 'CZE', ${PROVISION_SOURCE_ID}::uuid, 'Fixture court',
@@ -1007,28 +1036,21 @@ const replaceCoverageRefreshState = async (
 
 const COVERAGE_DECISION_ID_PREFIX = "01990000-00c3-7000-8000-";
 
-/** Read measurements start after fixture writes have reached the persisted owner. */
+/**
+ * Read measurements start after fixture writes have reached the persisted
+ * owners: the population and calendar logs, folded together as the fold task
+ * folds them.
+ */
 const foldFixturePopulation = async (database: GatedTestDb) => {
-  let done = false;
-  while (!done) {
-    // db-await-in-loop: fixture preparation folds bounded batches before the measured read-only refresh.
-    const row = executedRows(
-      await database.execute(sql`
-      SELECT folded, done FROM public.fold_case_law_population_counts(${CASE_LAW_POPULATION_FOLD_BATCH_LIMIT})
-    `),
-    ).find(isRecord);
-    if (
-      !row ||
-      typeof row["folded"] !== "number" ||
-      typeof row["done"] !== "boolean"
-    ) {
-      panic("Invalid fixture population fold result");
-    }
-    if (row["folded"] === 0 && !row["done"]) {
-      panic("Fixture population fold owner is busy");
-    }
-    done = row["done"];
-  }
+  await foldFixtureQueue(
+    database,
+    sql`
+      SELECT population.folded + calendar.folded AS folded,
+        population.done AND calendar.done AS done
+      FROM public.fold_case_law_population_counts(${CASE_LAW_POPULATION_FOLD_BATCH_LIMIT}) population,
+        public.fold_case_law_calendar_counts(${CASE_LAW_POPULATION_FOLD_BATCH_LIMIT}) calendar
+    `,
+  );
 };
 
 /**

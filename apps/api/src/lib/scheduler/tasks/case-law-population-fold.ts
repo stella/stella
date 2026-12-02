@@ -32,7 +32,10 @@ type PopulationFoldOptions = {
   clock?: () => number;
 };
 
-/** Writers append deltas; this owner folds bounded batches in separate transactions. */
+/**
+ * Writers append population and calendar deltas; this owner folds bounded
+ * batches of both in separate transactions.
+ */
 export const createCaseLawPopulationFoldTask =
   ({
     createRuntime = createScriptBackfillRuntime,
@@ -81,26 +84,42 @@ export const createCaseLawPopulationFoldTask =
             boundedSignal.throwIfAborted();
             const result = await runtime.step(async ({ tx, size }) => {
               boundedSignal.throwIfAborted();
+              // The calendar queue is folded beside the population queue, by
+              // its own lock, in the same bounded transaction.
               const row = executedRows(
                 await tx.execute(sql`
-              SELECT folded, done FROM public.fold_case_law_population_counts(${size})
+              SELECT population.folded AS population,
+                calendar.folded AS calendar,
+                population.done AND calendar.done AS done,
+                calendar.busy AS busy
+              FROM public.fold_case_law_population_counts(${size}) population,
+                public.fold_case_law_calendar_counts(${size}) calendar
             `),
               ).find(isRecord);
               if (
                 !row ||
-                typeof row["folded"] !== "number" ||
-                typeof row["done"] !== "boolean"
+                typeof row["population"] !== "number" ||
+                typeof row["calendar"] !== "number" ||
+                typeof row["done"] !== "boolean" ||
+                typeof row["busy"] !== "boolean"
               ) {
                 return panic("Invalid case-law population fold result");
               }
               await recordSystemAudit(tx, "system:case-law-population-fold", {
                 subject: runId,
-                counts: { deltas: row["folded"] },
+                counts: {
+                  deltas: row["population"],
+                  calendarDeltas: row["calendar"],
+                },
               });
               return {
                 cursor: null,
                 done: row["done"],
-                value: { folded: row["folded"], done: row["done"] },
+                value: {
+                  folded: row["population"] + row["calendar"],
+                  done: row["done"],
+                  busy: row["busy"],
+                },
               };
             });
             logger.info("scheduler.case_law_population_folded", {
@@ -109,7 +128,10 @@ export const createCaseLawPopulationFoldTask =
             if (result.value.done) {
               return;
             }
-            if (result.value.folded === 0) {
+            // Nothing folded ends the run, unless the calendar lock was busy:
+            // a seed batch holds it while it drains its own deltas, and the
+            // queue behind it is still this owner's to fold.
+            if (result.value.folded === 0 && !result.value.busy) {
               return;
             }
             if (clock() + result.sleepMs + BATCH_START_RESERVE_MS >= deadline) {

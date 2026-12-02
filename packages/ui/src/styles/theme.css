@@ -187,6 +187,34 @@
       transform: scale(1);
     }
   }
+  /* RotateToLandscapeGlyph: the phone and its arrow turn a quarter, rest
+     on their side, fade, and come back upright. Transform and opacity only;
+     the component stills it under reduced motion. */
+  --animate-rotate-hint: rotate-hint 3.2s var(--ease-in-out) infinite;
+  @keyframes rotate-hint {
+    0%,
+    15% {
+      opacity: 1;
+      transform: rotate(0deg);
+    }
+    45%,
+    75% {
+      opacity: 1;
+      transform: rotate(90deg);
+    }
+    88% {
+      opacity: 0;
+      transform: rotate(90deg);
+    }
+    89% {
+      opacity: 0;
+      transform: rotate(0deg);
+    }
+    100% {
+      opacity: 1;
+      transform: rotate(0deg);
+    }
+  }
   /* StatusMark: the running arc turns (paused, never reset, when it stops);
      under reduced motion a running ring breathes instead. Its state
      changes are transitions, owned by the component. */

@@ -305,6 +305,8 @@ const searchCaseLawToolSurface: RequestSurface<SearchCaseLawInput> = {
 export const callSearchCaseLawTool = async (
   input: Record<string, unknown>,
   caseLawDb: CaseLawPublicReadDb,
+  /** Who calls: each user is its own caller in the engine queue. */
+  userId = "user_request_work",
 ) => {
   const { safeDb, scopedDb } = createScopedDbMock({
     query: {
@@ -336,7 +338,7 @@ export const callSearchCaseLawTool = async (
         // The call waits for its own answer instead of handing a token back.
         publicReadResponseDeadlineMs: 120_000,
       },
-      userId: toSafeId<"user">("user_request_work"),
+      userId: toSafeId<"user">(userId),
       userEmail: "request-work@example.test",
     }),
     mode: "default",
