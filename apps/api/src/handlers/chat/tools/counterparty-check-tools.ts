@@ -45,7 +45,9 @@ const TOOL_DESCRIPTION =
   "match: not a clearance), unavailable (not cleared; name unchecked " +
   "lists). Overall clear only when every list was fully screened clear. " +
   "For screened lists cite the edition and binding/informational status; " +
-  "unavailable editions were not screened. Mention pending updates.";
+  "unavailable editions were not screened. Mention pending updates. " +
+  "Use the Slovak company IČO with country SK for VAT status, tax reliability, and published arrears. " +
+  "A found tax reliability grade may be unassessed.";
 
 type CreateCounterpartyCheckToolsArgs = {
   scopedDb: ScopedDb;

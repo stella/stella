@@ -4737,7 +4737,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Check counterparty does not change state.",
       "openWorldHint": "Check counterparty can access public or external entities outside the private workspace."
     },
-    "description": "Screen a company or person; \`check\` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date.",
+    "description": "Screen a company or person; \`check\` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date. Slovak tax checks cover VAT registration and cancellation grounds, the tax reliability index, and published arrears. Read Slovak status details from skTaxRecord and findings. A found tax reliability grade may be unassessed. An absent arrears match is limited to the exact registered name and seat in the published edition.",
     "annotations": {
       "title": "Check counterparty",
       "destructiveHint": false,
@@ -4756,10 +4756,13 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "enum": [
             "cz-insolvency",
             "cz-vat-reliability",
+            "sk-vat-status",
+            "sk-tax-reliability",
+            "sk-tax-arrears",
             "sanctions"
           ],
           "type": "string",
-          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
+          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
           "x-stella-agent-input": {
             "kind": "enum"
           }
@@ -4786,7 +4789,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default) or SK; register checks cover CZ only. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default) or SK. Pass SK for Slovak tax checks. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -12687,7 +12690,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Check counterparty does not change state.",
       "openWorldHint": "Check counterparty can access public or external entities outside the private workspace."
     },
-    "description": "Screen a company or person; \`check\` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date.",
+    "description": "Screen a company or person; \`check\` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date. Slovak tax checks cover VAT registration and cancellation grounds, the tax reliability index, and published arrears. Read Slovak status details from skTaxRecord and findings. A found tax reliability grade may be unassessed. An absent arrears match is limited to the exact registered name and seat in the published edition.",
     "annotations": {
       "title": "Check counterparty",
       "destructiveHint": false,
@@ -12706,10 +12709,13 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "enum": [
             "cz-insolvency",
             "cz-vat-reliability",
+            "sk-vat-status",
+            "sk-tax-reliability",
+            "sk-tax-arrears",
             "sanctions"
           ],
           "type": "string",
-          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
+          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
           "x-stella-agent-input": {
             "kind": "enum"
           }
@@ -12736,7 +12742,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default) or SK; register checks cover CZ only. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default) or SK. Pass SK for Slovak tax checks. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {

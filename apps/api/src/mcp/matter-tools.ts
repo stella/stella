@@ -1228,7 +1228,7 @@ const checkCounterpartySubjectSchema = v.variant("type", [
     ),
     country: v.optional(
       countryInputSchema(
-        "ID country: CZ (default) or SK; register checks cover CZ only.",
+        "ID country: CZ (default) or SK. Pass SK for Slovak tax checks.",
       ),
     ),
   }),
@@ -1291,6 +1291,7 @@ const checkCounterpartyInputSchema = v.strictObject({
     v.description(
       "cz-insolvency: ISIR proceedings, company ID or person with full birth date. " +
         "cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. " +
+        "sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. " +
         "sanctions: all EU, UN and national lists; company ID, organization name, " +
         "or person with any known birth date and nationalities.",
     ),
@@ -2827,7 +2828,11 @@ const MATTER_TOOL_DEFINITIONS = [
       "and outcome: clear, possible-match requiring human review, incomplete " +
       "(not cleared), or unavailable (not cleared). Only fully screened clear " +
       "lists produce top-level clear. " +
-      "Verify person matches against name and birth date.",
+      "Verify person matches against name and birth date. Slovak tax checks cover VAT registration " +
+      "and cancellation grounds, the tax reliability index, and published arrears. Read Slovak " +
+      "status details from skTaxRecord and findings. A found " +
+      "tax reliability grade may be unassessed. An absent " +
+      "arrears match is limited to the exact registered name and seat in the published edition.",
     inputSchema: CHECK_COUNTERPARTY_ARGS_SCHEMA,
     inputNormalization: {
       check: { kind: AGENT_INPUT_NORMALIZATION_KIND.enum },

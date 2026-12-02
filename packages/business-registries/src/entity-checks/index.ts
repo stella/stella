@@ -18,7 +18,12 @@ export {
   ENTITY_CHECK_SUBJECT_TYPES,
   ENTITY_CHECK_UNAVAILABLE_REASONS,
 } from "./result.js";
-export type { EntityCheckSubject } from "./result.js";
+export type {
+  EntityCheckOutcome,
+  EntityCheckSource,
+  EntityCheckSubject,
+  EntityCheckUnavailableReason,
+} from "./result.js";
 export {
   ENTITY_CHECK_KINDS,
   EntityCheckInputError,

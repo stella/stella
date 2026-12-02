@@ -16,4 +16,4 @@ export type {
   RpoSearchResult,
   RpoView,
 } from "./types.js";
-export { isIcoShape } from "./validation.js";
+export { isIcoShape, normalizeIco } from "./validation.js";
