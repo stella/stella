@@ -209,7 +209,12 @@ export const readThreadValidationState = async ({
     const persistedMessage = thread.messages.at(0);
     const activeSkill = resolveSendThreadSkill({
       activeSkill: initialActiveSkill,
-      stored: { fields: storedSendThreadFieldsOf(thread), hasMessages },
+      // What a thread's first message decides is its owner's: a co-worker's
+      // send runs with the stored skill, as if the thread held a message.
+      stored: {
+        fields: storedSendThreadFieldsOf(thread),
+        hasMessages: hasMessages || writeAccess.writer.type !== "owner",
+      },
     });
     return Result.ok({
       activeSkill: activeSkill ?? undefined,

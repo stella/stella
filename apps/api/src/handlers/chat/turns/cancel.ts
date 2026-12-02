@@ -7,9 +7,9 @@ import {
 } from "@/api/handlers/chat/chat-turn-persistence";
 import { stopLocalChatTurnRun } from "@/api/handlers/chat/chat-turn-run";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
+import { othersTurnStopAuditEvent } from "@/api/handlers/chat/thread-shares/shared";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -84,19 +84,18 @@ const cancelChatTurn = createSafeRootHandler(
               tx,
               turnId,
             });
-            if (
-              stopped.type !== "not-found" &&
-              stopped.senderUserId !== user.id
-            ) {
-              await recordAuditEvent(tx, {
-                action: AUDIT_ACTION.UPDATE,
-                resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-                resourceId: threadId,
-                workspaceId: stopped.workspaceId,
-                metadata: {
-                  turnStop: { turnId, senderUserId: stopped.senderUserId },
-                },
-              });
+            const entry =
+              stopped.type === "not-found"
+                ? null
+                : othersTurnStopAuditEvent({
+                    senderUserId: stopped.senderUserId,
+                    stoppedBy: user.id,
+                    threadId,
+                    turnId,
+                    workspaceId: stopped.workspaceId,
+                  });
+            if (entry !== null) {
+              await recordAuditEvent(tx, entry);
             }
             return stopped;
           }),

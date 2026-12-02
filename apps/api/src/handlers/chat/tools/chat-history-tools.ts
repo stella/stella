@@ -304,9 +304,8 @@ export const createChatHistoryTools = ({
           FROM chat_messages m
           JOIN chat_threads t ON t.id = m.thread_id
           WHERE m.id = ${persistedMessageId}
-            AND t.user_id = ${userId}
             AND t.organization_id = ${organizationId}
-            AND (t.id = ${threadId} OR (TRUE ${pastChatScopeSql(pastChatScope)}))
+            AND (t.id = ${threadId} OR (t.user_id = ${userId} ${pastChatScopeSql(pastChatScope)}))
           LIMIT 1
         ),
         window_rows AS (

@@ -152,6 +152,11 @@ export const CHAT_THREAD_SHARE_REFUSAL_CODE = {
    */
   scopeLocked: "chat_share_scope_locked",
   /**
+   * The chat is shared with no one yet and an answer is still running in it
+   * with the owner's personal context; share it once that answer ends.
+   */
+  turnRunning: "chat_share_turn_running",
+  /**
    * Only the person who queued the message may change it; they or the
    * thread's owner may remove it.
    */

@@ -1014,6 +1014,11 @@ const personalToolsForTurn = (
       : {},
     memoryEnabled: allowed("memoryWrites") && resolveMemoryEnabled(props),
     pastChats: allowed("pastChats"),
+    // The chat's own history stays readable; other chats only where past
+    // chats are.
+    historyScope: allowed("pastChats")
+      ? props.pastChatScope
+      : { type: PAST_CHAT_SCOPE_TYPE.none },
     secretTools: allowed("secrets")
       ? createSecretToolsForTurn({
           delegationDepth: props.delegationDepth,
@@ -1431,7 +1436,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const historyTools = createChatHistoryTools({
     excludedMessageIds: excludedChatHistoryMessageIds,
     organizationId,
-    pastChatScope,
+    pastChatScope: personal.historyScope,
     refRegistry,
     safeDb,
     threadId,

@@ -27,6 +27,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { isRecord } from "@/api/lib/type-guards";
 import { authorizedWorkspaceIdSubquery } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 // The one owner of "may this caller read this chat thread": its owner, a
@@ -373,6 +374,26 @@ export const chatThreadWriterOf = (
  */
 const SHARED_SCOPE_LOCK_CONSTRAINT = "chat_threads_shared_scope_lock";
 
+/**
+ * The matters the scope lock named in its refusal (`DETAIL`, comma
+ * separated), read from the driver error the failure wraps; empty when the
+ * failure carries none.
+ */
+const blockedMatterIdsOf = (error: unknown): ReadonlySet<string> => {
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && isRecord(current); depth += 1) {
+    const detail = current["detail"];
+    if (
+      current["constraint"] === SHARED_SCOPE_LOCK_CONSTRAINT &&
+      typeof detail === "string"
+    ) {
+      return new Set(detail.split(","));
+    }
+    current = current["cause"];
+  }
+  return new Set();
+};
+
 type SharedScopeRefusalOptions = {
   /** The matters the refused write would have added; the writer can open each. */
   addedMatterIds: readonly SafeId<"workspace">[];
@@ -399,16 +420,27 @@ export const sharedScopeRefusalOf = async <E>(
   ) {
     return error;
   }
-  const ids = [...new Set(addedMatterIds)];
-  const matters = await safeDb(
-    async (tx) =>
-      await tx
-        .select({ id: workspaces.id, name: workspaces.name })
-        .from(workspaces)
-        .where(inArray(workspaces.id, ids))
-        .orderBy(workspaces.name)
-        .limit(ids.length),
-  );
+  // Only the matters the database named as blocking, and only those the
+  // sender can still open; without the database's list, none are named.
+  const blocked = blockedMatterIdsOf(error);
+  const ids = [...new Set(addedMatterIds)].filter((id) => blocked.has(id));
+  const matters =
+    ids.length === 0
+      ? Result.ok([])
+      : await safeDb(
+          async (tx) =>
+            await tx
+              .select({ id: workspaces.id, name: workspaces.name })
+              .from(workspaces)
+              .where(
+                and(
+                  inArray(workspaces.id, ids),
+                  sql`${workspaces.id} IN (${authorizedWorkspaceIdSubquery()})`,
+                ),
+              )
+              .orderBy(workspaces.name)
+              .limit(ids.length),
+        );
   if (Result.isError(matters)) {
     return matters.error;
   }

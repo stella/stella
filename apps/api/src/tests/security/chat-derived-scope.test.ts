@@ -158,10 +158,11 @@ describe("chat-derived rows carry the thread's data scope", () => {
 
   test("a write policy that admits a share admits only a cowork share", () => {
     // Besides the owner, the one writer a chat write policy may admit is a
-    // co-worker: a `cowork` share covering the writer. A clause that probes
-    // the thread's shares must hold every probe to that role, so a `view`
-    // share never writes. thread-cowork.db.test.ts asserts the behavior: a
-    // view reader's message, turn and queue inserts are refused.
+    // co-worker: a `cowork` share covering the writer. This matches the SQL
+    // pattern only: every share probe in a write clause must carry a
+    // `cts.role = 'cowork'` comparison; it cannot prove the comparison is
+    // required on every branch. thread-shares.postgres.test.ts asserts the
+    // behavior: a view reader's message and queue inserts are refused.
     const dialect = new PgDialect();
     const viewWriters = Object.values(schemaExports)
       .filter(isPgTable)

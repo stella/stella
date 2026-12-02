@@ -25,6 +25,7 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
+import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { broadcastToUser } from "@/api/lib/sse";
@@ -84,8 +85,11 @@ const leaveChatThread = createSafeRootHandler(
           ).at(0);
           // A co-worker leaving takes their queued messages and running turn
           // with them, while their share still lets them.
+          // Under the thread lock, so a message they queue meanwhile waits
+          // for this and then finds them gone.
           const ended =
-            thread?.sharedRole === CHAT_THREAD_PARTICIPANT_ROLE.cowork
+            thread?.sharedRole === CHAT_THREAD_PARTICIPANT_ROLE.cowork &&
+            (await lockChatThreadForTurnOnTx({ threadId, tx }))
               ? await endInFlightCoworkOnTx({
                   of: { type: "member", userId: user.id },
                   pings,

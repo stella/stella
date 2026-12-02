@@ -16,6 +16,7 @@ import {
   queuedMessageNotFound,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
+import { othersTurnStopAuditEvent } from "@/api/handlers/chat/thread-shares/shared";
 import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -56,7 +57,13 @@ type SendNowPlan =
 
 const sendQueuedChatMessageNow = createSafeRootHandler(
   config,
-  async function* ({ params: { messageId, threadId }, safeDb, session, user }) {
+  async function* ({
+    params: { messageId, threadId },
+    recordAuditEvent,
+    safeDb,
+    session,
+    user,
+  }) {
     const outcome = yield* Result.await(
       withChatRunPings(
         async (pings) =>
@@ -138,6 +145,19 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
               tx,
               turnId: active.id,
             });
+            const entry =
+              stop.type === "not-found"
+                ? null
+                : othersTurnStopAuditEvent({
+                    senderUserId: stop.senderUserId,
+                    stoppedBy: user.id,
+                    threadId,
+                    turnId: active.id,
+                    workspaceId: stop.workspaceId,
+                  });
+            if (entry !== null) {
+              await recordAuditEvent(tx, entry);
+            }
             const plan: SendNowPlan = {
               type: "stop",
               executionId: stop.type === "requested" ? stop.executionId : null,

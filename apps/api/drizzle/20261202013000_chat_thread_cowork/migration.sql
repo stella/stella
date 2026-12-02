@@ -151,12 +151,15 @@ FOR EACH ROW EXECUTE FUNCTION public.enforce_chat_thread_shared_scope();--> stat
 -- A thread that runs on a member's computer is shared to `view` only. Runs as
 -- the writer, who is the thread's owner (the inviter trigger refuses anyone
 -- else), so it reads the thread under their own row security.
+-- It locks the thread first, so a change of its run target waits for the
+-- share (or the share for it) and neither reads the other's stale state.
 CREATE FUNCTION public.enforce_chat_thread_share_cowork_in_cloud()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
+  PERFORM 1 FROM public.chat_threads ct WHERE ct.id = NEW.thread_id FOR UPDATE;
   IF NEW.role = 'cowork' AND EXISTS (
     SELECT 1 FROM public.chat_threads ct
     WHERE ct.id = NEW.thread_id AND ct.chat_local_run_target IS NOT NULL

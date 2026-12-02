@@ -16,6 +16,7 @@ import {
   matterShareOf,
   participantRoleSchema,
   refuseCoworkOnComputerOnTx,
+  refuseFirstShareWhileTurnRunsOnTx,
   shareAuditEvent,
   threadParams,
 } from "@/api/handlers/chat/thread-shares/shared";
@@ -114,6 +115,7 @@ const setChatThreadMatterShare = createSafeRootHandler(
               );
               return { workspaceId, role };
             }
+            await refuseFirstShareWhileTurnRunsOnTx({ threadId, tx });
             await tx.insert(chatThreadShares).values({
               threadId,
               organizationId,

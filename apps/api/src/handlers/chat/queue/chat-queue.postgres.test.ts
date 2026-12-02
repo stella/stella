@@ -4,6 +4,10 @@ import { and, asc, countDistinct, eq, inArray, sql } from "drizzle-orm";
 import fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import {
+  CHAT_QUEUE_LIMIT,
+  CHAT_QUEUE_PER_SENDER_LIMIT,
+} from "@stll/api-contract/chat-queue";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { assertProperty } from "@stll/property-testing";
 import { createTestClock } from "@stll/test-kit";
@@ -530,8 +534,13 @@ const suite = (
               uploadedFileIds: [],
             }),
         );
-        if (model.queue.length >= 20) {
+        if (model.queue.length >= CHAT_QUEUE_LIMIT) {
           expect(enqueued.type).toBe("full");
+          return;
+        }
+        // One member queues every message here, so their own limit comes first.
+        if (model.queue.length >= CHAT_QUEUE_PER_SENDER_LIMIT) {
+          expect(enqueued.type).toBe("sender-full");
           return;
         }
         expect(enqueued.type).toBe("queued");

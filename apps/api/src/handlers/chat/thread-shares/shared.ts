@@ -214,7 +214,10 @@ type InFlightOf =
 /** In-flight work a share change ended, as its audit entry records it. */
 export type EndedInFlight = {
   queuedMessageIds: SafeId<"chatMessage">[];
-  stoppedTurnId: SafeId<"chatTurn"> | null;
+  /** The unsettled turn it ended: `stopped` now, or `stop-requested` of a running one its run settles. */
+  turn:
+    | { type: "none" }
+    | { type: "stopped" | "stop-requested"; turnId: SafeId<"chatTurn"> };
 };
 
 const endsFor =
@@ -290,14 +293,99 @@ export const endInFlightCoworkOnTx = async ({
       )
       .limit(1)
   ).at(0);
-  if (turn !== undefined) {
-    await stopChatTurnOnTx({ pings, threadId, tx, turnId: turn.id });
+  // The queue keeps positions 1..n.
+  if (removed.length > 0) {
+    await tx.execute(sql`
+      UPDATE ${chatQueuedMessages} q
+      SET position = ordered.position
+      FROM (
+        SELECT id, row_number() OVER (ORDER BY position, created_at, id)::integer AS position
+        FROM ${chatQueuedMessages}
+        WHERE thread_id = ${threadId}
+      ) ordered
+      WHERE q.id = ordered.id AND q.position <> ordered.position
+    `);
   }
+  const queuedMessageIds = removed.map(({ id }) => id);
+  if (turn === undefined) {
+    return { queuedMessageIds, turn: { type: "none" } };
+  }
+  const stop = await stopChatTurnOnTx({ pings, threadId, tx, turnId: turn.id });
   return {
-    queuedMessageIds: removed.map(({ id }) => id),
-    stoppedTurnId: turn?.id ?? null,
+    queuedMessageIds,
+    turn: {
+      type: stop.type === "requested" ? "stop-requested" : "stopped",
+      turnId: turn.id,
+    },
   };
 };
+
+/**
+ * Aborts the first share of a thread while one of its turns is unsettled:
+ * that turn was given the owner's personal context (memory, past chats,
+ * connectors) for a private thread, and its answer would land in a shared
+ * one. A thread already shared runs every turn without it. The caller holds
+ * the thread lock, under which turns are accepted.
+ */
+export const refuseFirstShareWhileTurnRunsOnTx = async ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<void> => {
+  const [busy] = await tx
+    .select({
+      running: sql<boolean>`EXISTS (
+        SELECT 1 FROM ${chatTurns}
+        WHERE ${chatTurns.threadId} = ${threadId}
+          AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)}
+      ) AND NOT EXISTS (
+        SELECT 1 FROM ${chatThreadShares}
+        WHERE ${chatThreadShares.threadId} = ${threadId}
+      )`,
+    })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, threadId));
+  if (busy?.running === true) {
+    abortTransaction(
+      new HandlerError({
+        status: 409,
+        code: CHAT_THREAD_SHARE_REFUSAL_CODE.turnRunning,
+        message:
+          "An answer is still running in this chat. Share it once the answer ends.",
+      }),
+    );
+  }
+};
+
+/**
+ * The audit entry for stopping a turn someone else's message started (a
+ * co-worker's, or the owner's), naming the turn and its sender; the entry's
+ * actor is whoever stopped it. Stopping one's own turn records nothing here.
+ */
+export const othersTurnStopAuditEvent = ({
+  senderUserId,
+  stoppedBy,
+  threadId,
+  turnId,
+  workspaceId,
+}: {
+  senderUserId: SafeId<"user">;
+  stoppedBy: SafeId<"user">;
+  threadId: SafeId<"chatThread">;
+  turnId: SafeId<"chatTurn">;
+  workspaceId: SafeId<"workspace"> | null;
+}): AuditEvent | null =>
+  senderUserId === stoppedBy
+    ? null
+    : {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+        resourceId: threadId,
+        workspaceId,
+        metadata: { turnStop: { turnId, senderUserId } },
+      };
 
 /** Whom a share covers, as its audit entry names it. */
 type ShareAuditTarget =
@@ -339,11 +427,11 @@ export const shareAuditEvent = ({
         ? { participantUserId: target.userId }
         : {}),
       ...(ended === undefined ||
-      (ended.queuedMessageIds.length === 0 && ended.stoppedTurnId === null)
+      (ended.queuedMessageIds.length === 0 && ended.turn.type === "none")
         ? {}
         : {
             endedQueuedMessageIds: ended.queuedMessageIds,
-            stoppedTurnId: ended.stoppedTurnId,
+            endedTurn: ended.turn,
           }),
     },
   }) satisfies AuditEvent;
