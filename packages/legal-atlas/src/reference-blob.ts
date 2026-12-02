@@ -2497,14 +2497,21 @@ export const createDecisionReferenceBlob = async (
   input: ReferenceBlobInput,
 ): Promise<Result<DecisionReferenceBlob, ReferenceBlobError>> =>
   await boundary(async () => {
-    const budget = { remaining: REFERENCE_BLOB_LIMITS.workUnits };
+    // Construction size admission is bounded independently of model validation,
+    // just as coordinate hashing is; it must not surcharge the shared model gate.
+    const constructionBudget = { remaining: REFERENCE_BLOB_LIMITS.workUnits };
     const tables = preflightTables(input);
     if (tables.isErr()) {
       return Result.err(tables.error);
     }
     // Six decimal digits cover every reference index allowed by the table caps.
     // Remapping can widen indexes before the output tables have been built.
-    const initialBytes = preflightJson(input, budget, "coordinates", 6);
+    const initialBytes = preflightJson(
+      input,
+      constructionBudget,
+      "coordinates",
+      6,
+    );
     if (initialBytes.isErr()) {
       return Result.err(initialBytes.error);
     }
@@ -2512,7 +2519,11 @@ export const createDecisionReferenceBlob = async (
     if (snapshotPlan.isErr()) {
       return Result.err(snapshotPlan.error);
     }
-    const size = preflightWriterSize(input, initialBytes.value, budget);
+    const size = preflightWriterSize(
+      input,
+      initialBytes.value,
+      constructionBudget,
+    );
     if (size.isErr()) {
       return Result.err(size.error);
     }
@@ -2532,6 +2543,7 @@ export const createDecisionReferenceBlob = async (
       }
       return { field: piece.field, id, utf16Length: piece.text.length };
     });
+    const budget = { remaining: REFERENCE_BLOB_LIMITS.workUnits };
     const validated = validateKnownBlob(
       {
         format: "stella-reference-blob",

@@ -96,7 +96,7 @@ const readerShape = (value: unknown): value is ReaderTextDecision => {
 // malformed-input fallback semantics; admission does not parse JSON.
 const serializedAst = (
   source: string,
-): Result<string, ReferenceCoordinateError> => {
+): Result<{ source: string; pieceBound: number }, ReferenceCoordinateError> => {
   if (source.length > REFERENCE_BLOB_LIMITS.coordinateUnits) {
     return Result.err(refused("oversized"));
   }
@@ -126,7 +126,7 @@ const serializedAst = (
       return Result.err(refused("oversized"));
     }
   }
-  return Result.ok(source);
+  return Result.ok({ source, pieceBound: entries });
 };
 
 const boundedReaderValues = (
@@ -218,6 +218,7 @@ const boundedReaderValues = (
 
 const boundedReaderPieces = (
   reader: ReaderTextDecision,
+  serializedPieceBound: number,
 ): ReferenceCoordinateError | undefined => {
   const paragraphCount = (text: string): number => {
     let count = 1;
@@ -241,7 +242,12 @@ const boundedReaderPieces = (
   if (fallbackCount > REFERENCE_BLOB_LIMITS.pieces) {
     return refused("oversized");
   }
-  let potentialPieces = fallbackCount;
+  // Each projected serialized body piece requires an array entry. Reserve the
+  // lexical aggregate-entry bound with supplements before parsing or allocation.
+  let potentialPieces = fallbackCount + serializedPieceBound;
+  if (potentialPieces > REFERENCE_BLOB_LIMITS.pieces) {
+    return refused("oversized");
+  }
   if (record(reader.documentAst)) {
     const blocks = own(reader.documentAst, "blocks");
     if (Array.isArray(blocks)) {
@@ -333,12 +339,14 @@ export const admitReferenceReaderInput = (
         return { type, reason: own(value, "reason") };
       };
       let documentAst = own(input, "documentAst");
+      let serializedPieceBound = 0;
       if (typeof documentAst === "string") {
         const admitted = serializedAst(documentAst);
         if (admitted.isErr()) {
           return Result.err(admitted.error);
         }
-        documentAst = admitted.value;
+        documentAst = admitted.value.source;
+        serializedPieceBound = admitted.value.pieceBound;
       }
       const reader = {
         caseNumberType: own(input, "caseNumberType"),
@@ -358,7 +366,7 @@ export const admitReferenceReaderInput = (
       if (valueFailure) {
         return Result.err(valueFailure);
       }
-      const pieceFailure = boundedReaderPieces(reader);
+      const pieceFailure = boundedReaderPieces(reader, serializedPieceBound);
       if (pieceFailure) {
         return Result.err(pieceFailure);
       }

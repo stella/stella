@@ -14,6 +14,7 @@ import {
 import { REFERENCE_BLOB_LIMITS } from "@stll/legal-atlas/reference-blob";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import * as readerTextPieces from "./reader-text-pieces.logic";
 import { decisionReaderTextPieces } from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
 import { projectDecisionReferenceCoordinates } from "./reference-blob-coordinates.logic";
@@ -492,4 +493,53 @@ test("publisher field segmentation is bounded before editorial block allocation"
     decisionDate: null,
   });
   expect(caller.isErr() ? caller.error.reason : null).toBe("oversized");
+});
+
+test("serialized body and publisher pieces share admission before either is materialized", () => {
+  const decision = readerDecision([
+    paragraph("first", "První odstavec."),
+    paragraph("second", "Druhý odstavec."),
+  ]);
+  decision.documentAst = JSON.stringify(decision.documentAst);
+  decision.fulltext = null;
+  const supplements = spyOn(readerTextPieces, "editorialSupplementBlocks");
+  const anchors = spyOn(caseLawReader, "readerAnchorPiecesOf");
+  const parsing = spyOn(JSON, "parse");
+  try {
+    const probe = {
+      ...decision,
+      textFields: {
+        ...decision.textFields,
+        legalSentence: { type: "present", text: "A." },
+      },
+    };
+    expect(projectReferenceReaderPieces(probe).unwrap()).toHaveLength(3);
+    expect(supplements).toHaveBeenCalledTimes(1);
+    expect(anchors).toHaveBeenCalled();
+    expect(parsing).toHaveBeenCalledTimes(1);
+    supplements.mockClear();
+    anchors.mockClear();
+    parsing.mockClear();
+    decision.textFields = {
+      ...decision.textFields,
+      legalSentence: {
+        type: "present",
+        text: "A.".repeat(REFERENCE_BLOB_LIMITS.pieces - 1),
+      },
+    };
+    const direct = projectReferenceReaderPieces(decision);
+    const adapter = projectDecisionReferenceCoordinates({
+      decision,
+      decisionDate: null,
+    });
+    expect(direct.isErr() ? direct.error.reason : null).toBe("oversized");
+    expect(adapter.isErr() ? adapter.error.reason : null).toBe("oversized");
+    expect(supplements).toHaveBeenCalledTimes(0);
+    expect(anchors).toHaveBeenCalledTimes(0);
+    expect(parsing).toHaveBeenCalledTimes(0);
+  } finally {
+    supplements.mockRestore();
+    anchors.mockRestore();
+    parsing.mockRestore();
+  }
 });

@@ -1986,43 +1986,73 @@ test("writer and both reader modes reserve the same source work at the name boun
   }
 }, 30_000);
 
-// timeout: The boundary matrix hashes and verifies 12 MiB inputs across both reader modes.
-test("emitted bounded-work models are admitted by structural and verified reader gates", async () => {
-  for (const [spaces, variants] of [
-    [4, 4],
-    [1024, 4],
-    [128 * 1024, 8],
-    [12 * 1024 * 1024, 1],
-  ] as const) {
-    const { blob, coordinates } = await workBoundaryBlob(spaces, variants);
-    const encoded = valueOf(await encodeDecisionReferenceBlob(blob));
-    const structural = valueOf(
-      await decodeDecisionReferenceBlob(encoded.canonicalJson),
-    );
-    const verified = valueOf(
-      await decodeDecisionReferenceBlob(encoded.canonicalJson, coordinates),
-    );
-    expect(structural.coordinateVerification).toBe("structural-only");
-    expect(verified.coordinateVerification).toBe(
-      "anchored-coordinates-verified",
-    );
-    expect(structural.degradations).toEqual([]);
-    expect(verified.degradations).toEqual([]);
-    expect(verified.model).toEqual(structural.model);
-    expect(verified.model.occurrences.at(0)?.targets.length).toBe(variants);
-    const created = valueOf(
-      await createDecisionReferenceBlob({
-        identity: blob.identity,
-        scope: blob.scope,
-        strings: blob.strings,
-        spans: blob.spans,
-        identities: blob.identities,
-        occurrences: blob.occurrences,
-        coverage: blob.coverage,
-        coordinates,
-      }),
-    );
-    const reencoded = valueOf(await encodeDecisionReferenceBlob(created));
-    expect(reencoded.canonicalJson).toBe(encoded.canonicalJson);
-  }
-}, 30_000);
+// timeout: The property steps multi-megabyte models across the work boundary in all four modes.
+test("creation encoding and both readers agree across the charged-work boundary", async () => {
+  await assertProperty(
+    "reference admission agrees across the charged-work boundary",
+    fc.asyncProperty(
+      fc.integer({ min: 1, max: 4 }),
+      fc.integer({ min: -4096, max: 4096 }),
+      async (variants, jitter) => {
+        // One string scan plus matching and two reserved source passes per
+        // evidence variant determine the large-name boundary; fixed overhead
+        // falls within the one-MiB steps on either side.
+        const boundary = Math.floor(
+          REFERENCE_BLOB_LIMITS.workUnits / (1 + 3 * variants),
+        );
+        let accepted = false;
+        let refused = false;
+        for (const step of [-2, -1, 0, 1]) {
+          const spaces = boundary + step * 1024 * 1024 + jitter;
+          const { blob, coordinates } = await workBoundaryBlob(
+            spaces,
+            variants,
+          );
+          const canonical = canonicalReferenceJson(blob);
+          if (canonical.isErr()) {
+            expect(canonical.error.reason).toBe("oversized");
+          }
+          // Oversized cases still exercise decoder admission on actual bytes.
+          const wire = canonical.isOk()
+            ? canonical.value
+            : JSON.stringify(blob);
+          const created = await createDecisionReferenceBlob({
+            identity: blob.identity,
+            scope: blob.scope,
+            strings: blob.strings,
+            spans: blob.spans,
+            identities: blob.identities,
+            occurrences: blob.occurrences,
+            coverage: blob.coverage,
+            coordinates,
+          });
+          const encoded = await encodeDecisionReferenceBlob(blob);
+          const structural = await decodeDecisionReferenceBlob(wire);
+          const verified = await decodeDecisionReferenceBlob(wire, coordinates);
+          const outcomes = [created, encoded, structural, verified].map(
+            (result) => (result.isOk() ? "accepted" : result.error.reason),
+          );
+          const answer = encoded.isOk() ? "accepted" : "oversized";
+          expect(outcomes).toEqual([answer, answer, answer, answer]);
+          accepted ||= encoded.isOk();
+          refused ||= encoded.isErr();
+          if (created.isOk() && encoded.isOk()) {
+            expect(valueOf(canonicalReferenceJson(created.value))).toBe(
+              encoded.value.canonicalJson,
+            );
+          }
+        }
+        expect(accepted).toBe(true);
+        expect(refused).toBe(true);
+      },
+    ),
+    {
+      numRuns: 3,
+      examples: [
+        [1, 0],
+        [2, 0],
+        [4, 0],
+      ],
+    },
+  );
+}, 60_000);
