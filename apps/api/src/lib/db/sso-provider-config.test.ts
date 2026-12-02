@@ -115,7 +115,7 @@ const refusalOf = <T extends string, E extends Error>(
 ) =>
   result.match({
     ok: (admitted) => {
-      expect(admitted).toBe(json);
+      expect(json).toBe(admitted);
       return undefined;
     },
     err: (error) => error.message,
@@ -229,7 +229,7 @@ describe("stored OIDC configuration", () => {
         );
         const parsed = parseSsoOidcConfig(json);
         if (parsed.isOk()) {
-          expect(parsed.value.json).toBe(json);
+          expect(json).toBe(parsed.value.json);
           expect(parsed.value.type).toBe(
             legacy.lacksEndpoints(json) ? "endpoints_missing" : "usable",
           );
@@ -322,15 +322,15 @@ describe("stored OIDC configuration", () => {
   ])("a stored $name still reads, byte for byte", ({ config, type }) => {
     const json = JSON.stringify(config);
     const parsed = parseSsoOidcConfig(json).unwrap();
-    expect(parsed.type).toBe(type);
-    expect(parsed.json).toBe(json);
-    expect(SSO_OIDC_CONFIG_ADMISSION.read(json).unwrap()).toBe(json);
+    expect(type).toBe(parsed.type);
+    expect(json).toBe(parsed.json);
+    expect(json).toBe(SSO_OIDC_CONFIG_ADMISSION.read(json).unwrap());
   });
 
   test("encodes a new configuration as the plugin's JSON, unchanged", () => {
     for (const config of [current, currentWithMapping]) {
-      expect(encodeNewSsoOidcConfig(config).unwrap()).toBe(
-        JSON.stringify(config),
+      expect(JSON.stringify(config)).toBe(
+        encodeNewSsoOidcConfig(config).unwrap(),
       );
     }
     const { jwksEndpoint: _omitted, ...withoutJwks } = current;
@@ -409,11 +409,11 @@ describe("stored SAML configuration", () => {
 
   test("a configuration stored before Name ID formats still reads; a new one must name one", () => {
     const before = JSON.stringify(beforeNameIdFormat);
-    expect(SSO_SAML_CONFIG_ADMISSION.read(before).unwrap()).toBe(before);
+    expect(before).toBe(SSO_SAML_CONFIG_ADMISSION.read(before).unwrap());
     expect(SSO_SAML_CONFIG_ADMISSION.write(before).isErr()).toBe(true);
     const json = JSON.stringify(current);
-    expect(SSO_SAML_CONFIG_ADMISSION.read(json).unwrap()).toBe(json);
-    expect(encodeNewSsoSamlConfig(current).unwrap()).toBe(json);
+    expect(json).toBe(SSO_SAML_CONFIG_ADMISSION.read(json).unwrap());
+    expect(json).toBe(encodeNewSsoSamlConfig(current).unwrap());
     // @ts-expect-error -- a new configuration must name its Name ID format.
     expect(encodeNewSsoSamlConfig(beforeNameIdFormat).isErr()).toBe(true);
   });
