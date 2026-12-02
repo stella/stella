@@ -1,5 +1,8 @@
 import type { BusinessRegistrySlug } from "@stll/api-contract";
 
+export const POLISH_SANCTIONS_COVERAGE_NOTE =
+  "Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.";
+
 /**
  * Countries whose company IDs the sanctions check resolves to a company name
  * through their business register (ARES for CZ, RPO for SK, KRS for PL).

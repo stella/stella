@@ -2639,6 +2639,7 @@ const sanctionsCheckProjection = v.strictObject({
   checkedAt: v.string(),
   cutoff: v.number(),
   lists: v.array(sanctionsListOutcomeProjection),
+  coverageNote: v.optional(v.string()),
 });
 
 /**

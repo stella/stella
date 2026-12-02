@@ -14,6 +14,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { runEntityCheckShared } from "@/api/lib/business-registries/entity-checks";
 import type { CounterpartyCheckResult } from "@/api/lib/business-registries/entity-checks";
 import type { runSanctionsCheck } from "@/api/lib/business-registries/sanctions-check";
+import { POLISH_SANCTIONS_COVERAGE_NOTE } from "@/api/lib/business-registries/sanctions-check-vocabulary";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -42,7 +43,8 @@ const TOOL_DESCRIPTION =
   "Treat possible matches as tentative and send for human review. " +
   "Name unchecked lists, cite editions and binding status, and flag pending updates. " +
   "SK tax checks use company IČO. A found reliability grade can be unassessed." +
-  " For Polish VAT use pl-vat-status with a NIP and optional as_of.";
+  " For Polish VAT use pl-vat-status with a NIP and optional as_of." +
+  ` ${POLISH_SANCTIONS_COVERAGE_NOTE}`;
 
 type CreateCounterpartyCheckToolsArgs = {
   scopedDb: ScopedDb;

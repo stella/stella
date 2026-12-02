@@ -88,7 +88,10 @@ import {
 } from "@/api/lib/business-registries/entity-checks";
 import type { CounterpartyCheckSubject } from "@/api/lib/business-registries/entity-checks";
 import { lookupBusinessRegistryShared } from "@/api/lib/business-registries/registry-lookup";
-import { SANCTIONS_COMPANY_ID_COUNTRIES } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import {
+  POLISH_SANCTIONS_COVERAGE_NOTE,
+  SANCTIONS_COMPANY_ID_COUNTRIES,
+} from "@/api/lib/business-registries/sanctions-check-vocabulary";
 import {
   CHECK_COUNTERPARTY_PROJECTION,
   DELETED_TRUE_PROJECTION,
@@ -1293,7 +1296,7 @@ const checkCounterpartyInputSchema = v.strictObject({
         "cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. " +
         "pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. " +
         "sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. " +
-        "sanctions: all EU, UN and national lists; company ID, organization name, " +
+        "sanctions: supported EU, UN and national lists; company ID, organization name, " +
         "or person with any known birth date and nationalities.",
     ),
   ),
@@ -2836,7 +2839,8 @@ const MATTER_TOOL_DEFINITIONS = [
       "Unavailable and absent results give no clearance. Sanctions clears only when " +
       "every list is fully screened and clear. Verify name and birth date. Slovak tax checks " +
       "include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat." +
-      " For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date.",
+      " For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date." +
+      ` ${POLISH_SANCTIONS_COVERAGE_NOTE}`,
     inputSchema: CHECK_COUNTERPARTY_ARGS_SCHEMA,
     inputNormalization: {
       check: { kind: AGENT_INPUT_NORMALIZATION_KIND.enum },

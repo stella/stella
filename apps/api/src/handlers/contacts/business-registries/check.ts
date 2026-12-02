@@ -15,7 +15,10 @@ import {
 } from "@/api/lib/business-registries/entity-checks";
 import type { CounterpartyCheckSubject } from "@/api/lib/business-registries/entity-checks";
 import { nationalityCodesSchema } from "@/api/lib/business-registries/nationality-codes";
-import { SANCTIONS_COMPANY_ID_COUNTRIES } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import {
+  POLISH_SANCTIONS_COVERAGE_NOTE,
+  SANCTIONS_COMPANY_ID_COUNTRIES,
+} from "@/api/lib/business-registries/sanctions-check-vocabulary";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   ACTION_COST_CALL_KIND,
@@ -27,8 +30,8 @@ const bodySchema = v.object({
   check: v.pipe(
     v.picklist(COUNTERPARTY_CHECK_KINDS),
     v.description(
-      "Which official source to screen the subject against; 'sanctions' " +
-        "screens every sanctions list and answers per list. Slovak tax checks take a Slovak IČO.",
+      `Select an official source. Sanctions reports each supported list separately. ` +
+        `Slovak tax checks use a Slovak IČO. ${POLISH_SANCTIONS_COVERAGE_NOTE}`,
     ),
   ),
   asOf: v.optional(
@@ -181,7 +184,7 @@ const businessRegistriesCheck = createSafeRootHandler(
     contract: "patch",
     description:
       "Screen a company or person against an official source, such as the " +
-      "Czech insolvency or VAT register, Slovak tax lists, or sanctions. " +
+      `Czech insolvency or VAT register, Slovak tax lists, Polish VAT register, or supported sanctions lists. ${POLISH_SANCTIONS_COVERAGE_NOTE} ` +
       "A register check returns one outcome: clear (the source answered and " +
       "holds nothing adverse), found (with matching records, which can include an " +
       "unassessed Slovak tax reliability grade), " +
@@ -190,7 +193,7 @@ const businessRegistriesCheck = createSafeRootHandler(
       "or not-covered (the source cannot answer for this subject type). The " +
       "sanctions check returns one outcome per list (clear, possible-match, " +
       "incomplete or unavailable) with the edition screened, and is clear " +
-      "only when every list was fully screened and clear. Incomplete means " +
+      "only when every applicable supported list was fully screened and clear. Incomplete means " +
       "only a bounded subset of the list was screened and nothing matched; " +
       "it is not a clearance.",
     permissions: { workspace: ["read"] },

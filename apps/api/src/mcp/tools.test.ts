@@ -2464,6 +2464,30 @@ describe("OpenAI-compatible MCP tools", () => {
         expect(parseToolPayload(result)).toEqual(sanctionsResult);
       });
 
+      test("retains the Polish sanctions coverage note after name resolution", async () => {
+        const runSanctionsCheck = mock<typeof runSanctionsCheckForTest>(
+          async () =>
+            Result.ok({
+              ...sanctionsResult,
+              coverageNote:
+                "Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
+            }),
+        );
+        const result = await callSanctions(runSanctionsCheck, {
+          type: "company-id",
+          company_id: "0000028860",
+          country: "Poland",
+        });
+        expect(runSanctionsCheck.mock.calls.at(0)?.at(0)?.subject).toEqual({
+          type: "company-id",
+          value: "0000028860",
+          country: "PL",
+        });
+        expect(parseToolPayload(result)).toMatchObject({
+          coverageNote: expect.stringContaining("MSWiA and GIIF"),
+        });
+      });
+
       test("reads country and nationality spellings and a partial birth date", async () => {
         const runSanctionsCheck = mock<typeof runSanctionsCheckForTest>(
           async () => Result.ok(structuredClone(sanctionsResult)),

@@ -14,7 +14,10 @@ import {
 } from "@/api/lib/business-registries/dispatch";
 import type { executeRegistryLookup } from "@/api/lib/business-registries/dispatch";
 import { lookupBusinessRegistryShared } from "@/api/lib/business-registries/registry-lookup";
-import { SANCTIONS_COMPANY_REGISTRY_BY_COUNTRY } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import {
+  POLISH_SANCTIONS_COVERAGE_NOTE,
+  SANCTIONS_COMPANY_REGISTRY_BY_COUNTRY,
+} from "@/api/lib/business-registries/sanctions-check-vocabulary";
 import type {
   SanctionsCompanyIdCountry,
   SanctionsCompanyRegistry,
@@ -95,6 +98,7 @@ type SanctionsCheckedSubject =
 export type SanctionsCheckResult = SignedInSanctionsScreening & {
   kind: "sanctions";
   subject: SanctionsCheckedSubject;
+  coverageNote?: string;
 };
 
 export type SanctionsCheckDependencies = {
@@ -335,6 +339,13 @@ export const runSanctionsCheck = async ({
     return Result.err(jurisdictions.error);
   }
   const practiceJurisdictions = jurisdictions.value;
+  const hasPolishScope =
+    practiceJurisdictions.includes("PL") ||
+    (subject.type === "company-id" && subject.country === "PL") ||
+    (subject.type === "person" && subject.nationalityCodes.includes("PL"));
+  const coverage = hasPolishScope
+    ? { coverageNote: POLISH_SANCTIONS_COVERAGE_NOTE }
+    : {};
   const outcome = resolved.value;
   if (outcome.type === "unresolved") {
     if (subject.type !== "company-id") {
@@ -342,6 +353,7 @@ export const runSanctionsCheck = async ({
     }
     return Result.ok({
       kind: "sanctions",
+      ...coverage,
       subject: {
         type: "company-id",
         value: subject.value.trim(),
@@ -365,6 +377,7 @@ export const runSanctionsCheck = async ({
     if (subject.type === "company-id") {
       return Result.ok({
         kind: "sanctions",
+        ...coverage,
         subject: outcome.checked,
         ...signedInScreening(
           unavailableSanctionsScreening({
@@ -380,6 +393,7 @@ export const runSanctionsCheck = async ({
   }
   return Result.ok({
     kind: "sanctions",
+    ...coverage,
     subject: outcome.checked,
     ...signedInScreening(screened.value),
   });
