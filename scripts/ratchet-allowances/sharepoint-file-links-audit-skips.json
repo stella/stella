@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "A SharePoint file link is an index of the import that wrote it: it is written in the same transaction as the audited document or version, whose event carries the same SharePoint source, or reconstructed once from that source for a file imported before links existed."
+}
