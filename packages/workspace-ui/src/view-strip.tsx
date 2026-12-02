@@ -21,8 +21,9 @@ export type WorkspaceViewStripProps = {
   /** The strip's reading direction; the document's when left out. */
   direction?: InlineDirection | undefined;
   addControl?: ReactNode;
+  addControlRef?: Ref<HTMLDivElement>;
   /**
-   * Drawn right after the tabs, in the room they share: the menu that holds
+   * Drawn beside the tabs and add control: the menu that holds
    * the views the strip has no room for, and the copy it measures them by.
    */
   overflowControl?: ReactNode;
@@ -37,8 +38,8 @@ export type WorkspaceViewStripProps = {
 
 /**
  * The saved-view strip without behaviour: one toolbar row of underline tabs,
- * the overflow menu right after them when some views have no room, and the
- * add control at the row's end. `WorkspaceViewSwitcher` renders its tabs
+ * the add control beside the last tab and the overflow menu for views with
+ * no room. `WorkspaceViewSwitcher` renders its tabs
  * inside it; a loading view renders `WorkspaceViewSwitcherFace` in the same
  * strip, so the row does not move when the switcher takes over.
  *
@@ -56,6 +57,7 @@ export const WorkspaceViewStrip = ({
   ariaLabel,
   direction,
   addControl,
+  addControlRef,
   overflowControl,
   onViewChange,
   stripRef,
@@ -92,11 +94,13 @@ export const WorkspaceViewStrip = ({
           {children}
         </TabsList>
       </Tabs>
+      {addControl === null || addControl === undefined ? null : (
+        <div className="flex shrink-0 items-center" ref={addControlRef}>
+          {addControl}
+        </div>
+      )}
       {overflowControl}
     </div>
-    {addControl === null || addControl === undefined ? null : (
-      <div className="flex shrink-0 items-center">{addControl}</div>
-    )}
   </div>
 );
 

@@ -8,6 +8,7 @@ import {
   isApprovalModeWithin,
   isChatLocalRunHarness,
 } from "@stll/api-contract/chat-run-target";
+import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import {
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerApprovalMode,
@@ -63,6 +64,14 @@ export type ResolveChatLocalRunOptions = {
     Result<DesktopRunnerApprovalMode, SafeDbError>
   >;
   /**
+   * Whether the organization lets AI run on members' computers
+   * (`readDesktopAIActionPolicy`, the reader the AI action owner uses), read
+   * when the turn starts so turning it off holds the next turn.
+   */
+  readDesktopAIActionPolicy: () => Promise<
+    Result<DesktopAIActionPolicy, SafeDbError>
+  >;
+  /**
    * The member's website approvals (`browser-site-grants`), read when the
    * turn starts: the run's browser steps on those websites follow them.
    */
@@ -94,8 +103,9 @@ const refuse = (
 /**
  * Check that a turn bound for the member's computer may be asked for at all,
  * before anything about it is stored: the request does not also ask for the
- * agent sandbox, local runs are enabled for the member, and the approval mode
- * is within the organization's ceiling. These depend on the request and the
+ * agent sandbox, local runs are enabled for the member, the organization lets
+ * AI run on members' computers, and the approval mode is within the
+ * organization's ceiling. These depend on the request and the
  * member alone, so a refusal here repeats however often it is sent.
  *
  * Which computer takes the turn is decided once the turn is stored, as its
@@ -114,6 +124,7 @@ export const resolveChatLocalRun = async ({
   chatThreadId,
   workspaceIds,
   readApprovalCeiling,
+  readDesktopAIActionPolicy,
   readBrowserSiteGrants,
   steeredQueue,
   runtime = getDesktopRunnerControl(),
@@ -182,6 +193,19 @@ export const resolveChatLocalRun = async ({
       400,
       CHAT_LOCAL_RUN_REFUSAL.conflictingRunMode,
       "A run on your computer takes answers on the request it asked, not as a resumed turn.",
+    );
+  }
+  // An organization that keeps AI off members' computers keeps chat off
+  // them too; a run already going when it was turned off finishes.
+  const policy = await readDesktopAIActionPolicy();
+  if (policy.isErr()) {
+    return Result.err(policy.error);
+  }
+  if (policy.value === "off") {
+    return refuse(
+      403,
+      CHAT_LOCAL_RUN_REFUSAL.organizationOff,
+      "Your organization keeps AI off members' computers.",
     );
   }
   // The organization's ceiling holds whichever computer takes the turn.

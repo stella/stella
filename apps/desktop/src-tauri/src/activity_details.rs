@@ -1,12 +1,9 @@
-//! Opt-in local window metadata. Browser details are withheld when privacy
-//! require separate browser consent: captions can omit private markers.
+//! Opt-in local window metadata. Browser titles and sites require separate
+//! consent and are withheld in recognized private windows.
 //!
 //! Ported from screenpipe's crates/screenpipe-a11y/src/incognito/titles.rs at commit 892199f7 (MIT, see NOTICE).
 //! Ported from screenpipe's crates/screenpipe-a11y/src/tree/macos.rs at commit 892199f7 (MIT, see NOTICE).
-use crate::{
-  activity::{ActivityDetailsAccess, MAX_DETAIL_BYTES},
-  foreground_app::{self, ForegroundApp},
-};
+use crate::{activity::ActivityDetailsAccess, foreground_app::ForegroundApp};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CapturedWindowPrivacy {
@@ -20,6 +17,7 @@ pub struct WindowDetails {
   pub privacy: CapturedWindowPrivacy,
   pub window_title: Option<String>,
   pub document: Option<String>,
+  pub browser_host: Option<String>,
 }
 
 /// What kind of app owns a window, which decides what its title may say
@@ -260,6 +258,7 @@ const PRIVATE: WindowDetails = WindowDetails {
   privacy: CapturedWindowPrivacy::Private,
   window_title: None,
   document: None,
+  browser_host: None,
 };
 
 pub(crate) fn sanitized_details(
@@ -281,29 +280,34 @@ pub(crate) fn sanitized_details(
   WindowDetails {
     privacy: CapturedWindowPrivacy::Ordinary,
     // Kept in the comparable form, so a changed unread count or unsaved
-    // marker neither splits the segment nor is stored.
+    // marker neither splits the segment nor is stored, then scrubbed of
+    // credentials and account numbers before the storage limit, so none is
+    // cut into a part that no longer reads as one.
     window_title: title.as_deref().and_then(|value| {
-      foreground_app::bounded_metadata(
-        &crate::activity_titles::normalized_title(owner, value),
-        MAX_DETAIL_BYTES,
-      )
+      crate::activity_scrub::kept_title(&crate::activity_titles::normalized_title(
+        owner, value,
+      ))
     }),
     document: document
       .as_deref()
-      .and_then(|value| foreground_app::bounded_metadata(value, MAX_DETAIL_BYTES)),
+      .and_then(crate::activity_scrub::kept_document),
+    browser_host: None,
   }
 }
 
-/// The focused window of process `process_id`, read within the platform's
-/// bounded calls and sanitized for `owner`; empty when the read failed. A
-/// password manager's window is not read at all.
-pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetails {
-  read_focused_window(owner, process_id, true).unwrap_or_default()
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+fn browser_window_allows_page(title: Option<&str>, identifier: Option<&str>) -> bool {
+  title.is_some_and(|title| !is_private_window(WindowOwner::Browser, title))
+    && !identifier
+      .is_some_and(|id| is_private_window_identifier(WindowOwner::Browser, id))
 }
 
-/// [`focused_window`], or `None` when the window did not answer in time or
-/// the read failed, which says nothing about its title or document. Windows
-/// serves captions from its own cache, so a busy app still answers there.
+/// The title and privacy classification for consumers such as dictation.
+pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetails {
+  read_window(owner, process_id, true, false).unwrap_or_default()
+}
+
+/// The window within bounded platform calls, or `None` if it did not answer.
 #[cfg_attr(
   not(any(target_os = "macos", target_os = "windows")),
   allow(unused_variables, reason = "no window details on this platform")
@@ -315,18 +319,19 @@ pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetai
     reason = "only the macOS read can fail to answer"
   )
 )]
-fn read_focused_window(
+fn read_window(
   owner: WindowOwner,
   process_id: i64,
   titles_allowed: bool,
+  read_document_metadata: bool,
 ) -> Option<WindowDetails> {
   #[cfg(any(target_os = "macos", target_os = "windows"))]
   {
-    // Only a browser's identifier can name a private window.
     let details = stella_desktop_macos::capture_activity_window(
       process_id,
       titles_allowed && owner != WindowOwner::PasswordManager,
-      owner == WindowOwner::Browser,
+      read_document_metadata,
+      (owner == WindowOwner::Browser).then_some(browser_window_allows_page),
     )?;
     if details
       .window_identifier
@@ -335,18 +340,15 @@ fn read_focused_window(
     {
       return Some(PRIVATE);
     }
-    Some(sanitized_details(
-      owner,
-      details.window_title,
-      details.document,
-    ))
+    let mut captured = sanitized_details(owner, details.window_title, details.document);
+    captured.browser_host = details.browser_host;
+    Some(captured)
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
   Some(WindowDetails::default())
 }
 
-/// The foreground app's window details; `None` when the window did not
-/// answer (see [`read_focused_window`]).
+/// The foreground app's window details, or `None` when the read failed.
 pub fn capture(
   foreground: &ForegroundApp,
   include_details: bool,
@@ -362,10 +364,11 @@ pub fn capture(
     } else {
       WindowOwner::Other
     };
-    read_focused_window(
+    read_window(
       owner,
       i64::from(foreground.process_id),
       include_details && (browser_titles_enabled || owner != WindowOwner::Browser),
+      true,
     )
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -423,10 +426,25 @@ pub fn open_accessibility_settings() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::activity::MAX_DETAIL_BYTES;
 
   fn private(owner: WindowOwner, title: &str) -> bool {
     sanitized_details(owner, Some(title.into()), Some("/private.docx".into()))
       == PRIVATE
+  }
+
+  #[test]
+  fn page_reads_require_a_title_and_reject_private_titles_and_identifiers() {
+    assert!(browser_window_allows_page(Some("Matter list"), None));
+    assert!(!browser_window_allows_page(None, None));
+    assert!(!browser_window_allows_page(
+      Some("Matter list — Incognito"),
+      None
+    ));
+    assert!(!browser_window_allows_page(
+      Some("Matter list"),
+      Some("bigIncognitoBrowserWindow-2"),
+    ));
   }
 
   #[test]
@@ -617,6 +635,32 @@ mod tests {
         assert!(is_browser(identifier, name), "{identifier}");
       }
     }
+  }
+
+  #[test]
+  fn details_are_scrubbed_after_cleanup_and_before_the_cap() {
+    // The number straddles the cap: the cap alone would keep its first part.
+    let padding = "ž".repeat(250);
+    let title = format!("{padding} RČ 855210/1239.docx - Word");
+    assert!(title.find("855210").unwrap() < MAX_DETAIL_BYTES);
+    let details = sanitized_details(
+      WindowOwner::Word,
+      Some(title),
+      Some("/Spisy/2024-017 Dvořáková/Plna_moc_rc_855210-1239.docx".into()),
+    );
+    let kept = details.window_title.unwrap();
+    assert!(kept.len() <= MAX_DETAIL_BYTES);
+    assert!(kept.starts_with(&format!("{padding} RČ [")), "{kept}");
+    assert!(!kept.contains("8552"), "{kept}");
+    assert_eq!(
+      details.document.as_deref(),
+      Some("/Spisy/2024-017 Dvořáková/Plna_moc_rc_[redacted].docx")
+    );
+    // The private-window check reads the raw caption first.
+    assert!(private(
+      WindowOwner::Browser,
+      "RČ 855210/1239 - Google Chrome (Anonymní režim)"
+    ));
   }
 
   #[test]

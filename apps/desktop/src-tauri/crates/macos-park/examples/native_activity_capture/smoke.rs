@@ -41,6 +41,8 @@ pub fn run() -> Result<(), String> {
   #[cfg(target_os = "windows")]
   let denied = false;
   #[cfg(target_os = "macos")]
+  platform::log_session();
+  #[cfg(target_os = "macos")]
   if stella_desktop_macos::accessibility_trusted() == denied {
     return Err(if denied {
       "macOS prerequisite missing: AXIsProcessTrusted must be false for the denial run"
@@ -55,7 +57,7 @@ pub fn run() -> Result<(), String> {
   let first = Fixture::launch(&launcher, &scratch.0, 0)?;
   first.activate(None)?;
   if denied {
-    if read(first.target.pid, true)?.is_some() {
+    if read(first.target.pid, true)? != Some(FocusedWindowDetails::default()) {
       return Err("Untrusted Activity capture returned window metadata".into());
     }
     first.confirm_foreground()?;
@@ -63,6 +65,8 @@ pub fn run() -> Result<(), String> {
   }
   first.assert_caption()?;
   let second = Fixture::launch(&launcher, &scratch.0, 1)?;
+  #[cfg(target_os = "macos")]
+  first.activate(Some(&second))?;
   for (previous, next) in [(&first, &second), (&second, &first), (&first, &second)] {
     next.activate(Some(previous))?;
     next.assert_caption()?;
@@ -79,7 +83,7 @@ pub fn run() -> Result<(), String> {
   })
   .ok_or("Activity fixture did not acknowledge window closure")?;
   assert_blank(read(second.target.pid, true)?)?;
-  first.activate(None)?;
+  first.activate(Some(&second))?;
   first.assert_caption()?;
   #[cfg(target_os = "macos")]
   if mode
@@ -111,7 +115,7 @@ fn read(
   let (send, receive) = mpsc::sync_channel(1);
   thread::spawn(move || {
     let start = Instant::now();
-    let result = capture_activity_window(i64::from(pid), titles_allowed, false);
+    let result = capture_activity_window(i64::from(pid), titles_allowed, true, None);
     let _delivery = send.send((result, start.elapsed()));
   });
   let (result, elapsed) =
@@ -207,6 +211,7 @@ impl Fixture {
       .map_err(|error| error.to_string())
   }
 
+  #[cfg(target_os = "windows")]
   fn activate(&self, previous: Option<&Self>) -> Result<(), String> {
     if let Some(previous) =
       previous.filter(|fixture| platform::is_foreground(fixture.target))

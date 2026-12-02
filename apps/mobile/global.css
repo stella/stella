@@ -2,6 +2,7 @@
 @import "tailwindcss";
 @import "uniwind";
 @import "./ui-theme.gen.css";
+@import "../../packages/ui/src/styles/matter-tile.css";
 
 /* Classes the app takes from @stll/ui, which uniwind generates only for the
    files it scans: the shared tokens and the React Native renderers. */

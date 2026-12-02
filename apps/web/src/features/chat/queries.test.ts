@@ -575,6 +575,7 @@ describe("mergeGroupedChatThreadPages", () => {
           {
             workspaceId: "workspace-A",
             workspaceName: "Matter A",
+            workspaceColor: null,
             threads: [
               {
                 access: { type: "owner" as const, sharing: "private" as const },
@@ -627,6 +628,7 @@ describe("mergeGroupedChatThreadPages", () => {
           {
             workspaceId: "workspace-A",
             workspaceName: "Matter A",
+            workspaceColor: null,
             threads: [
               {
                 access: { type: "owner" as const, sharing: "private" as const },
@@ -659,6 +661,7 @@ describe("mergeGroupedChatThreadPages", () => {
           {
             workspaceId: "workspace-B",
             workspaceName: "Matter B",
+            workspaceColor: "--option-amber",
             threads: [
               {
                 access: { type: "owner" as const, sharing: "private" as const },

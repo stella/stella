@@ -59,6 +59,11 @@ import {
   useOpenChatThreadDecision,
 } from "@/components/chat/chat-thread-decision";
 import { ChatThreadOriginPrefix } from "@/components/chat/chat-thread-origin-prefix";
+import {
+  ThreadContextLine,
+  ThreadContextTooltip,
+} from "@/components/chat/thread-context-line";
+import { layoutThreadContext } from "@/components/chat/thread-context-line.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import {
@@ -114,8 +119,6 @@ import {
   ChatHistoryRowsPending,
   ChatHistoryShell,
 } from "./chat-history.pending";
-import { ThreadContextLine, ThreadContextTooltip } from "./thread-context-line";
-import { layoutThreadContext } from "./thread-context-line.logic";
 
 const SEARCH_DEBOUNCE_MS = 250;
 

@@ -33,6 +33,7 @@ use crate::{
   activity_capture::{CaptureRecords, StopReason},
   activity_details::{CapturedWindowPrivacy, WindowDetails},
   activity_pause::{AccountPause, Pause, PauseDuration},
+  activity_sampler_health::{self, Phase, SamplerHealth},
   activity_schedule::{SampleSchedule, SampleTrigger},
   activity_store::ActivityStore,
   config::APP_DATA_DIR_NAME,
@@ -47,7 +48,7 @@ use crate::{
   logging::with_cause_logged,
 };
 
-const CHANGED_EVENT: &str = "activity-timeline-changed";
+pub(crate) const CHANGED_EVENT: &str = "activity-timeline-changed";
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(5);
 /// A sample later than this after the previous one means the machine slept
 /// or the sampler stalled; the open segment ends at the last sample.
@@ -201,6 +202,8 @@ pub struct ActivitySegment {
   pub window_title: Option<String>,
   #[serde(default)]
   pub document: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub browser_host: Option<String>,
   #[serde(default)]
   pub matter_id: Option<String>,
   /// Time on a call in this app, whatever was in front.
@@ -208,6 +211,20 @@ pub struct ActivitySegment {
   pub call: bool,
   pub start: DateTime<Utc>,
   pub end: DateTime<Utc>,
+}
+
+impl ActivitySegment {
+  /// Whether `next` is the same stretch going on: the same app, details,
+  /// matter and call, starting where this one ends.
+  pub(crate) fn continues_into(&self, next: &Self) -> bool {
+    self.app_identifier == next.app_identifier
+      && self.window_title == next.window_title
+      && self.document == next.document
+      && self.browser_host == next.browser_host
+      && self.matter_id == next.matter_id
+      && self.call == next.call
+      && self.end == next.start
+  }
 }
 
 macro_rules! define_gap_kinds {
@@ -331,6 +348,7 @@ pub enum Observation {
     name: String,
     window_title: Option<String>,
     document: Option<String>,
+    browser_host: Option<String>,
     privacy: CapturedWindowPrivacy,
     /// The window details were read from, when known.
     window: Option<FrontWindow>,
@@ -342,6 +360,8 @@ pub enum Observation {
     identifier: String,
     name: String,
     window_title: Option<String>,
+    browser_host: Option<String>,
+    in_background: bool,
     privacy: CapturedWindowPrivacy,
   },
   /// No input for at least the idle threshold, for `idle` in total, with
@@ -675,8 +695,13 @@ static PREVIEW_APPS: std::sync::LazyLock<Vec<PreviewApp>> =
 
 impl ActivityDaySnapshot {
   /// Adds why Activity cannot record now, while it cannot.
-  pub(crate) fn add_capture(&mut self, binding: Option<&(u64, String)>) {
-    self.stopped_reason = binding.and_then(crate::activity_capture::stop_for_binding);
+  pub(crate) fn add_capture(
+    &mut self,
+    app: &AppHandle,
+    binding: Option<&(u64, String)>,
+  ) {
+    self.stopped_reason =
+      binding.and_then(|binding| stop_reason_for_binding(app, binding));
   }
   pub(crate) fn resolve_app_visuals(&mut self) {
     self.source_app_visuals = crate::foreground_app_visual::cached_app_visuals(
@@ -744,8 +769,13 @@ pub struct ActivitySettingsSnapshot {
 }
 
 impl ActivitySettingsSnapshot {
-  pub(crate) fn add_capture(&mut self, binding: Option<&(u64, String)>) {
-    self.stopped_reason = binding.and_then(crate::activity_capture::stop_for_binding);
+  pub(crate) fn add_capture(
+    &mut self,
+    app: &AppHandle,
+    binding: Option<&(u64, String)>,
+  ) {
+    self.stopped_reason =
+      binding.and_then(|binding| stop_reason_for_binding(app, binding));
   }
 
   pub(crate) fn resolve_app_visuals(&mut self) {
@@ -808,11 +838,21 @@ struct DetailCaptureApp<'a> {
 /// from history: never for a password manager, whose titles name vault
 /// entries.
 fn details_enabled(settings: &ActivitySettings, app: DetailCaptureApp<'_>) -> bool {
+  details_enabled_under(settings, crate::managed_policy::current(), app)
+}
+
+fn details_enabled_under(
+  settings: &ActivitySettings,
+  policy: &crate::managed_policy::ManagedPolicy,
+  app: DetailCaptureApp<'_>,
+) -> bool {
   use crate::activity_details::WindowOwner;
-  settings.records_details()
+  settings.records_details_under(policy)
     && !is_excluded(&settings.app_name_only_apps, app.identifier)
     && match WindowOwner::of(app.identifier, app.name) {
-      WindowOwner::Browser => settings.records_browser_titles(app.identifier),
+      WindowOwner::Browser => {
+        settings.records_browser_titles_under(policy, app.identifier)
+      }
       WindowOwner::PasswordManager => false,
       WindowOwner::Word | WindowOwner::Other => true,
     }
@@ -842,6 +882,7 @@ struct ObservationCommit {
 }
 
 pub struct ActivityManager {
+  sampler_health: Arc<SamplerHealth>,
   initialization: Arc<Mutex<()>>,
   settings: ActivitySettings,
   persistence: ActivityPersistence,
@@ -1163,6 +1204,7 @@ fn split_by_day_in<T: TimeZone>(
         app_name: segment.app_name.clone(),
         window_title: segment.window_title.clone(),
         document: segment.document.clone(),
+        browser_host: segment.browser_host.clone(),
         matter_id: segment.matter_id.clone(),
         call: segment.call,
         start,
@@ -1194,17 +1236,20 @@ fn push_merged(segments: &mut Vec<ActivitySegment>, mut segment: ActivitySegment
     return;
   }
   if let Some(last) = segments.last_mut()
-    && last.app_identifier == segment.app_identifier
-    && last.window_title == segment.window_title
-    && last.document == segment.document
-    && last.matter_id == segment.matter_id
-    && last.call == segment.call
-    && last.end == segment.start
+    && last.continues_into(&segment)
   {
     last.end = segment.end;
     return;
   }
   segments.push(segment);
+}
+
+/// Scrubs what the store kept before the current detectors. History that
+/// cannot be read now is scrubbed when it is read, or by a later sweep.
+fn scrub_history(store: &ActivityStore) {
+  if store.scrub_history().is_err() {
+    tracing::warn!("activity history could not be scrubbed");
+  }
 }
 
 struct UnreadableRecoveryOptions {
@@ -1215,6 +1260,7 @@ struct UnreadableRecoveryOptions {
 impl ActivityManager {
   pub fn new() -> Self {
     Self {
+      sampler_health: Arc::default(),
       initialization: Arc::new(Mutex::new(())),
       settings: ActivitySettings::default(),
       persistence: ActivityPersistence::Initializing,
@@ -1237,6 +1283,25 @@ impl ActivityManager {
       pause: None,
       deferred_pause_cancellations: BTreeMap::new(),
     }
+  }
+
+  pub(crate) fn sampler_health(&self) -> Arc<SamplerHealth> {
+    Arc::clone(&self.sampler_health)
+  }
+
+  fn publish_recording_intent(&self) {
+    let store = match &self.persistence {
+      ActivityPersistence::Encrypted(store) => Some(store),
+      _ => None,
+    };
+    self.sampler_health.set_recording(
+      self
+        .account_generation
+        .as_ref()
+        .zip(self.namespace.as_ref()),
+      store,
+      self.is_recording(),
+    );
   }
 
   fn is_initialized(&self) -> bool {
@@ -1280,7 +1345,10 @@ impl ActivityManager {
           })
           .and_then(|_| store.recorded_until(earliest))
         {
-          Ok(floor) => (ActivityPersistence::Encrypted(store), settings, floor),
+          Ok(floor) => {
+            scrub_history(&store);
+            (ActivityPersistence::Encrypted(store), settings, floor)
+          }
           Err(error) => {
             tracing::warn!("activity recording boundary could not be loaded");
             (
@@ -1334,6 +1402,7 @@ impl ActivityManager {
     self.last_sample = None;
     self.wall_floor = wall_floor;
     self.observation_generation = self.observation_generation.wrapping_add(1);
+    self.publish_recording_intent();
   }
 
   fn install_account(
@@ -1343,12 +1412,13 @@ impl ActivityManager {
     settings: ActivitySettings,
     now: DateTime<Utc>,
   ) {
-    self.install(persistence, settings, now);
     self.account_generation = Some(binding.0);
     self.namespace = Some(binding.1);
+    self.install(persistence, settings, now);
   }
 
   fn unload_account(&mut self, now: DateTime<Utc>) -> Result<(), String> {
+    self.sampler_health.set_recording(None, None, false);
     let result = self.stop(now);
     self.install(
       ActivityPersistence::Initializing,
@@ -1434,6 +1504,9 @@ impl ActivityManager {
     if let Err(error) = self.persist_settings() {
       self.settings = previous;
       return Err(error);
+    }
+    if self.settings.recording_status != previous.recording_status {
+      self.publish_recording_intent();
     }
     self.observation_generation = self.observation_generation.wrapping_add(1);
     Ok(())
@@ -1945,6 +2018,25 @@ impl ActivityManager {
       }
       _ => false,
     };
+    // Keep the call's site across a day partition boundary while its app
+    // stays in the background. The call arm applies this sample's gates.
+    let background_call_host = (continues_call
+      && matches!(
+        observation,
+        Observation::Call {
+          in_background: true,
+          ..
+        }
+      ))
+    .then(|| {
+      self
+        .open
+        .as_ref()
+        .and_then(|open| open.segment.browser_host.as_ref())
+        .filter(|host| crate::activity_calls::browser_call_service(host).is_some())
+        .cloned()
+    })
+    .flatten();
     if !continues_call && self.open.as_ref().is_some_and(|open| open.segment.call) {
       closed |= self.close_open_at_last_sample();
     }
@@ -2038,18 +2130,21 @@ impl ActivityManager {
         identifier,
         name,
         window_title,
+        browser_host,
         privacy,
+        ..
       } => {
         if self.is_excluded(&identifier) {
           return closed | self.close_open(now);
         }
-        let details = if details_enabled(
+        let include_details = details_enabled(
           &self.settings,
           DetailCaptureApp {
             identifier: &identifier,
             name: &name,
           },
-        ) {
+        );
+        let details = if include_details {
           crate::activity_details::sanitized_details(
             crate::activity_details::WindowOwner::of(&identifier, &name),
             window_title,
@@ -2058,11 +2153,21 @@ impl ActivityManager {
         } else {
           WindowDetails::default()
         };
-        let window_title = (privacy == CapturedWindowPrivacy::Ordinary
-          && details.privacy == CapturedWindowPrivacy::Ordinary)
-          .then_some(details.window_title)
-          .flatten();
-        if continues_call && let Some(open) = self.open.as_mut() {
+        let ordinary = privacy == CapturedWindowPrivacy::Ordinary
+          && details.privacy == CapturedWindowPrivacy::Ordinary;
+        let window_title = ordinary.then_some(details.window_title).flatten();
+        let browser_host = if include_details
+          && ordinary
+          && crate::activity_details::is_browser(&identifier, &name)
+        {
+          browser_host.or(background_call_host)
+        } else {
+          None
+        };
+        if continues_call
+          && let Some(open) = self.open.as_mut()
+          && open.segment.browser_host == browser_host
+        {
           open.segment.end = now;
           open.last_seen = now;
           if open.segment.window_title.is_none() {
@@ -2077,6 +2182,7 @@ impl ActivityManager {
             app_name: name,
             window_title,
             document: None,
+            browser_host,
             matter_id: None,
             call: true,
             start: segment_start,
@@ -2086,7 +2192,7 @@ impl ActivityManager {
           last_input: now,
           idle_since: None,
           partition,
-          privacy: CapturedWindowPrivacy::Ordinary,
+          privacy,
           window: None,
         });
       }
@@ -2095,6 +2201,7 @@ impl ActivityManager {
         name,
         window_title,
         document,
+        browser_host,
         privacy,
         window,
         read,
@@ -2122,6 +2229,11 @@ impl ActivityManager {
         } else {
           CapturedWindowPrivacy::Ordinary
         };
+        let browser_host = (include_details
+          && privacy == CapturedWindowPrivacy::Ordinary
+          && crate::activity_details::is_browser(&identifier, &name))
+        .then_some(browser_host)
+        .flatten();
         let (window_title, document) = if privacy == CapturedWindowPrivacy::Ordinary {
           (details.window_title, details.document)
         } else {
@@ -2141,6 +2253,7 @@ impl ActivityManager {
           && (unanswered_same_window(open)
             || (open.segment.window_title == window_title
               && open.segment.document == document
+              && open.segment.browser_host == browser_host
               && open.privacy == privacy))
         {
           open.segment.end = now.min(open.last_input);
@@ -2157,6 +2270,7 @@ impl ActivityManager {
             app_name: name,
             window_title,
             document,
+            browser_host,
             matter_id: None,
             call: false,
             start: segment_start,
@@ -2487,7 +2601,11 @@ impl ActivityManager {
     }
     let earliest = self.earliest_date(local_date(now));
     let deleted = match &self.persistence {
-      ActivityPersistence::Encrypted(store) => store.delete_days_before(earliest)?,
+      ActivityPersistence::Encrypted(store) => {
+        let deleted = store.delete_days_before(earliest)?;
+        scrub_history(store);
+        deleted
+      }
       _ => 0,
     };
     let Ok(pending_dates) = self.pending_dates() else {
@@ -2695,6 +2813,7 @@ impl ActivityManager {
     if let Some(error) = incompatible_file {
       self.cached_pending_dates = Err(error.to_string());
       self.persistence = ActivityPersistence::Incompatible(store.root().to_path_buf());
+      self.publish_recording_intent();
       self.observation_generation = self.observation_generation.wrapping_add(1);
       return Err(ActivityDeletionError::Incompatible);
     }
@@ -3214,6 +3333,7 @@ impl ActivityManager {
         },
       ) {
         segment.document = None;
+        segment.browser_host = None;
         segment.window_title = None;
       }
       // Titles kept before they were stored in the comparable form are
@@ -3267,8 +3387,17 @@ impl ActivityManager {
     details_access: ActivityDetailsAccess,
   ) -> ActivityDaySnapshot {
     let today = local_date(now);
-    let (segments, unreadable) = self.day_segments_with_allowed_details(date);
+    let (mut segments, unreadable) = self.day_segments_with_allowed_details(date);
     let browser_apps = self.browser_apps(&segments);
+    for segment in segments.iter_mut().filter(|segment| segment.call) {
+      if let Some(service) = segment
+        .browser_host
+        .as_deref()
+        .and_then(crate::activity_calls::browser_call_service)
+      {
+        segment.app_name = service.to_owned();
+      }
+    }
     let (drafted_entries, draft_unreadable) = match self.drafted_for_day(date) {
       Ok(entries) => (entries, false),
       Err(_) => (Vec::new(), true),
@@ -3693,11 +3822,28 @@ pub(crate) fn refresh_tray(app: &AppHandle) {
   });
 }
 
+fn activity_stopped(
+  app: &AppHandle,
+) -> Option<crate::activity_capture::ActivityStopped> {
+  activity_sampler_health::stopped(app).or_else(crate::activity_capture::stopped)
+}
+
+fn stop_reason_for_binding(
+  app: &AppHandle,
+  binding: &(u64, String),
+) -> Option<StopReason> {
+  if capture_binding(app).as_ref() == Some(binding)
+    && let Some(stopped) = activity_sampler_health::stopped_for_binding(binding)
+  {
+    return Some(stopped.reason);
+  }
+  crate::activity_capture::stop_for_binding(binding)
+}
+
 /// The tray's Activity entry; `None` when there is nothing to show.
 pub fn tray_activity(app: &AppHandle) -> Option<TrayActivity> {
-  // The last check's stop comes first: Activity can be enabled for an
-  // account whose store cannot open.
-  let Some(stopped) = crate::activity_capture::stopped() else {
+  // Activity can be enabled for an account whose store cannot open.
+  let Some(stopped) = activity_stopped(app) else {
     return capture_binding(app).map(|_| TrayActivity::Live(tray_snapshot(app)));
   };
   Some(TrayActivity::Stopped(
@@ -3713,7 +3859,7 @@ pub fn tray_activity(app: &AppHandle) -> Option<TrayActivity> {
 fn tray_snapshot(app: &AppHandle) -> Option<TrayActivitySnapshot> {
   let binding = capture_binding(app)?;
   let state = app.try_state::<ActivityAppState>()?;
-  let manager = state.lock().ok()?;
+  let manager = state.try_lock().ok()?;
   manager.require_account_binding(&binding).ok()?;
   let snapshot = manager.tray_snapshot(Utc::now())?;
   drop(manager);
@@ -3861,8 +4007,17 @@ pub fn apply_feature_gate(app: &AppHandle, enabled: bool) {
 
 /// Writes pending activity before the process exits.
 pub fn flush_on_exit(app: &AppHandle) {
-  if let Some(state) = app.try_state::<ActivityAppState>()
-    && let Ok(mut manager) = state.lock()
+  let Some(state) = app.try_state::<ActivityAppState>() else {
+    return;
+  };
+  let nonblocking =
+    activity_sampler_health::running().is_some_and(SamplerHealth::exit_may_be_blocked);
+  let manager = if nonblocking {
+    state.try_lock().ok()
+  } else {
+    state.lock().ok()
+  };
+  if let Some(mut manager) = manager
     && manager.stop(Utc::now()).is_err()
   {
     tracing::warn!("activity timeline could not be written on exit");
@@ -3958,6 +4113,7 @@ fn observe_now(
     name: foreground.name,
     window_title: details.window_title,
     document: details.document,
+    browser_host: details.browser_host,
     privacy: details.privacy,
     window,
     read,
@@ -3971,19 +4127,26 @@ fn call_observation(
   call: Call,
   settings: &ActivitySettings,
 ) -> Observation {
-  let (window_title, privacy) = match observe_now(app, Duration::ZERO, settings) {
-    Observation::Active {
-      identifier,
-      window_title,
-      privacy,
-      ..
-    } if identifier == call.identifier => (window_title, privacy),
-    _ => (None, CapturedWindowPrivacy::Ordinary),
-  };
+  let (window_title, browser_host, privacy, in_background) =
+    match observe_now(app, Duration::ZERO, settings) {
+      Observation::Active {
+        identifier,
+        window_title,
+        browser_host,
+        privacy,
+        ..
+      } if identifier.eq_ignore_ascii_case(&call.identifier) => {
+        (window_title, browser_host, privacy, false)
+      }
+      Observation::Active { .. } => (None, None, CapturedWindowPrivacy::Ordinary, true),
+      _ => (None, None, CapturedWindowPrivacy::Ordinary, false),
+    };
   Observation::Call {
     identifier: call.identifier,
     name: call.name,
     window_title,
+    browser_host,
+    in_background,
     privacy,
   }
 }
@@ -3992,6 +4155,19 @@ fn call_observation(
 fn capture_permitted(app: &AppHandle, manager: &ActivityManager) -> bool {
   capture_binding(app)
     .is_some_and(|binding| manager.require_account_binding(&binding).is_ok())
+}
+
+/// The detector counts polls to confirm a call. A switch sample reuses
+/// what the last poll settled on.
+fn call_for_trigger(
+  calls: &mut CallDetector,
+  trigger: SampleTrigger,
+  poll: impl FnOnce(&mut CallDetector) -> Option<Call>,
+) -> Option<Call> {
+  match trigger {
+    SampleTrigger::Poll => poll(calls),
+    SampleTrigger::AppSwitch => calls.current(),
+  }
 }
 
 fn reconcile_timed_pause(app: &AppHandle, state: &ActivityAppState) {
@@ -4056,11 +4232,13 @@ fn sample(
   calls: &mut CallDetector,
   trigger: SampleTrigger,
   input: SampleInput,
+  health: &SamplerHealth,
 ) -> bool {
-  // Check a paused account on the same cadence as capture, including the
-  // first poll after sleep. Only the wall clock decides if it has expired.
+  health.phase(Phase::ManagerLock);
+  // A resumed pause advances the recording generation. Any input read
+  // before that transition is dropped, and the next sample starts fresh.
   reconcile_timed_pause(app, state);
-  let (generation, settings) = {
+  let (mut generation, settings) = {
     let Ok(mut manager) = state.lock() else {
       return false;
     };
@@ -4081,6 +4259,7 @@ fn sample(
     };
     (generation, manager.settings.clone())
   };
+  health.phase(Phase::Reading);
   // The foreground lookup hops to the main thread, so it runs without the
   // lock and commands never wait on it.
   let SampleInput {
@@ -4093,13 +4272,8 @@ fn sample(
     calls.reset();
     None
   } else {
-    // The detector counts polls to confirm a call; a switch sample reuses
-    // what the last poll settled on.
-    match trigger {
-      SampleTrigger::Poll => calls.sample(),
-      SampleTrigger::AppSwitch => calls.current(),
-    }
-    .filter(|call| !is_excluded(&settings.excluded_apps, &call.identifier))
+    call_for_trigger(calls, trigger, CallDetector::sample)
+      .filter(|call| !is_excluded(&settings.excluded_apps, &call.identifier))
   };
   // Time on a call is never idle.
   let (idle, observation) = match call {
@@ -4125,12 +4299,28 @@ fn sample(
       }),
     _ => None,
   };
+  health.phase(Phase::ManagerLock);
   let Ok(mut manager) = state.lock() else {
     return true;
   };
+  health.phase(Phase::Committing);
   let permitted = capture_permitted(app, &manager);
   if !manager.accepts_observation(generation, permitted) {
     return permitted && manager.is_recording();
+  }
+  // A read that returns after a stall cannot stand in for all the missed
+  // samples. End the old segment at its last observation and sample again.
+  let discard =
+    health.stalled() || monotonic_now().saturating_sub(monotonic) > MAX_SAMPLE_GAP;
+  if health.take_sample_boundary() || discard {
+    manager.last_sample = None;
+    if manager.stop(Utc::now()).is_err() {
+      tracing::warn!("activity timeline could not be written");
+    }
+    if discard {
+      return true;
+    }
+    generation = manager.observation_generation;
   }
   if idle == Err(crate::idle_time::IdleUnknown::Unavailable) {
     if manager.stop(now).is_err() {
@@ -4140,6 +4330,7 @@ fn sample(
     emit_changed(app);
     return true;
   }
+  health.observing(monotonic);
   let Some(closed) = manager.commit_observation(ObservationCommit {
     generation,
     enabled: permitted,
@@ -4192,10 +4383,16 @@ fn watch_app_switches(_switched: &std::sync::mpsc::SyncSender<()>) -> Option<()>
 
 /// Starts the sampler and the hourly retention sweep. Both are cheap while
 /// the feature is off: the sampler only checks the gate.
-pub fn start(app: AppHandle, state: ActivityAppState) {
+pub(crate) fn start(
+  app: AppHandle,
+  state: ActivityAppState,
+  health: Arc<SamplerHealth>,
+) {
   if !is_supported() {
     return;
   }
+  let worker_health = Arc::clone(&health);
+  let watchdog_app = app.clone();
   let sweep_app = app.clone();
   let sweep_state = Arc::clone(&state);
   tauri::async_runtime::spawn(async move {
@@ -4240,6 +4437,7 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
         };
         // A command can change the recording generation during the capture
         // check. Bind the input and foreground lookup to the same generation.
+        worker_health.phase(Phase::ManagerLock);
         let generation = state
           .lock()
           .ok()
@@ -4253,8 +4451,11 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
           idle: idle.read(monotonic),
         };
         // The check decides what this sample may do, so it runs first.
+        worker_health.phase(Phase::CaptureCheck);
         capture.tick(&app, &state, &input);
-        let recording = sample(&app, &state, &mut calls, trigger, input);
+        let recording =
+          sample(&app, &state, &mut calls, trigger, input, &worker_health);
+        worker_health.phase(Phase::Refreshing);
         // Listening for switches only while recording; dropping the watch
         // removes the observer or hook.
         if !recording {
@@ -4266,12 +4467,17 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
           refresh_tray(&app);
           last_tray_refresh = Instant::now();
         }
+        worker_health.completed(monotonic_now());
       }
     });
   if spawned.is_err() {
     tracing::error!("activity sampler could not start");
   }
+  activity_sampler_health::start(watchdog_app, health);
 }
+
+#[cfg(test)]
+mod call_replay;
 
 #[cfg(test)]
 #[allow(
@@ -4281,19 +4487,20 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
 mod tests {
   use super::*;
 
-  fn at(seconds: i64) -> DateTime<Utc> {
+  pub(super) fn at(seconds: i64) -> DateTime<Utc> {
     // Local noon keeps every test segment inside one local day.
     local_midnight(NaiveDate::from_ymd_opt(2026, 3, 10).unwrap())
       + chrono::Duration::hours(12)
       + chrono::Duration::seconds(seconds)
   }
 
-  fn active(identifier: &str) -> Observation {
+  pub(super) fn active(identifier: &str) -> Observation {
     Observation::Active {
       identifier: identifier.to_string(),
       name: identifier.to_uppercase(),
       window_title: None,
       document: None,
+      browser_host: None,
       privacy: CapturedWindowPrivacy::Ordinary,
       window: None,
       read: DetailsRead::Answered,
@@ -4306,13 +4513,14 @@ mod tests {
       name: identifier.to_uppercase(),
       window_title: Some("Draft title".to_string()),
       document: Some("/private/draft.docx".to_string()),
+      browser_host: None,
       privacy: CapturedWindowPrivacy::Ordinary,
       window: None,
       read: DetailsRead::Answered,
     }
   }
 
-  fn recording_manager() -> ActivityManager {
+  pub(super) fn recording_manager() -> ActivityManager {
     let mut manager = ActivityManager::new();
     manager.install(
       ActivityPersistence::MemoryOnly,
@@ -4716,8 +4924,12 @@ mod tests {
       activity_browser_titles_disabled: true,
       ..crate::managed_policy::ManagedPolicy::default()
     };
-    assert!(chosen.records_browser_titles_under(&open, "com.google.chrome"));
-    assert!(!chosen.records_browser_titles_under(&managed, "com.google.chrome"));
+    let browser = || DetailCaptureApp {
+      identifier: "com.google.chrome",
+      name: "Chrome",
+    };
+    assert!(details_enabled_under(&chosen, &open, browser()));
+    assert!(!details_enabled_under(&chosen, &managed, browser()));
     assert!(!chosen.records_browser_titles_under(&open, "com.apple.safari"));
     // Details for apps other than browsers are not the key's to change.
     assert!(chosen.records_details_under(&managed));
@@ -5485,6 +5697,7 @@ mod tests {
         app_name: "1Password".into(),
         window_title: Some("Bank - login".into()),
         document: None,
+        browser_host: None,
         matter_id: None,
         call: false,
         start: at(0),
@@ -5565,6 +5778,7 @@ mod tests {
             name: name.into(),
             window_title: Some(title.into()),
             document: None,
+            browser_host: None,
             privacy: CapturedWindowPrivacy::Ordinary,
             window: None,
             read: DetailsRead::Answered,
@@ -5590,6 +5804,7 @@ mod tests {
         app_name: "Microsoft Teams".into(),
         window_title: Some(title.into()),
         document: None,
+        browser_host: None,
         matter_id: None,
         call: false,
         start: at(start),
@@ -5645,6 +5860,7 @@ mod tests {
             name: "Word".into(),
             window_title: Some(title.into()),
             document: Some(document.into()),
+            browser_host: None,
             privacy: CapturedWindowPrivacy::Ordinary,
             window: None,
             read: DetailsRead::Answered,
@@ -5663,6 +5879,50 @@ mod tests {
     for pair in recorded.windows(2) {
       assert_eq!(pair[0].end, pair[1].start);
     }
+    ActivityStore::remove(&root).unwrap();
+  }
+
+  #[test]
+  fn navigations_split_browser_activity_even_with_the_same_title() {
+    let root =
+      std::env::temp_dir().join(format!("stella-site-splits-{}", uuid::Uuid::new_v4()));
+    let store = ActivityStore::new([3; 32], root.clone());
+    let mut manager = recording_manager();
+    manager.persistence = ActivityPersistence::Encrypted(store.clone());
+    manager.set_capture_details(true, at(0)).unwrap();
+    manager
+      .set_browser_title_capture("chrome.exe", "Chrome", true, at(0))
+      .unwrap();
+    for (second, host) in [
+      (0, "portal.invalid"),
+      (5, "portal.invalid"),
+      (10, "registry.invalid"),
+      (15, "registry.invalid"),
+    ] {
+      manager.observe(
+        at(second),
+        Observation::Active {
+          identifier: "chrome.exe".into(),
+          name: "Chrome".into(),
+          window_title: Some("Sign in".into()),
+          document: None,
+          browser_host: Some(host.into()),
+          privacy: CapturedWindowPrivacy::Ordinary,
+          window: None,
+          read: DetailsRead::Answered,
+        },
+      );
+      manager.flush(at(second)).unwrap();
+    }
+    manager.stop(at(15)).unwrap();
+    let recorded = store.load_day(local_date(at(0))).unwrap();
+    assert_eq!(
+      recorded
+        .iter()
+        .map(|segment| segment.browser_host.as_deref())
+        .collect::<Vec<_>>(),
+      [Some("portal.invalid"), Some("registry.invalid")],
+    );
     ActivityStore::remove(&root).unwrap();
   }
 
@@ -5845,6 +6105,7 @@ mod tests {
                     .into(),
                   ),
                   document: Some("/private/draft.docx".into()),
+                  browser_host: Some("portal.invalid".into()),
                   // Ingestion must independently reject a recognized marker,
                   // even when a producer incorrectly reports ordinary privacy.
                   privacy: CapturedWindowPrivacy::Ordinary,
@@ -5857,6 +6118,7 @@ mod tests {
             let open = manager.open.as_ref().unwrap();
             assert_eq!(open.segment.window_title.is_some(), details);
             assert_eq!(open.segment.document.is_some(), details);
+            assert_eq!(open.segment.browser_host.is_some(), details);
             let tray = manager.tray_snapshot(at(5)).unwrap();
             assert_eq!(tray.now.as_deref(), details.then_some("draft.docx"));
             assert_eq!(tray.total_ms, 5000);
@@ -5930,6 +6192,7 @@ mod tests {
             name: "Word".into(),
             window_title: Some("A full sensitive caption".into()),
             document: Some(path.into()),
+            browser_host: None,
             privacy: CapturedWindowPrivacy::Ordinary,
             window: None,
             read: DetailsRead::Answered,
@@ -5975,6 +6238,7 @@ mod tests {
         name: "Chrome".into(),
         window_title: None,
         document: None,
+        browser_host: None,
         privacy: CapturedWindowPrivacy::Private,
         window: None,
         read: DetailsRead::Answered,
@@ -6053,6 +6317,34 @@ mod tests {
     fn drop(&mut self) {
       drop(std::fs::remove_dir_all(&self.root));
     }
+  }
+
+  #[test]
+  fn watchdog_disarms_through_a_timed_pause_and_rearms_when_it_expires() {
+    let fixture = TimedPauseFixture::new();
+    let mut manager = fixture.open(at(0));
+    let health = manager.sampler_health();
+    manager
+      .set_recording_status(ActivityRecordingStatus::Recording, at(0))
+      .unwrap();
+    let before_pause = health.recording_revision(&fixture.binding).unwrap();
+
+    manager
+      .set_recording_choice(
+        ActivityRecordingStatus::Paused,
+        Some(PauseDuration::Fifteen),
+        at(0),
+      )
+      .unwrap();
+    for seconds in (15..900).step_by(15) {
+      assert!(!manager.reconcile_pause(at(seconds), Ok(&fixture.binding)));
+      assert_eq!(health.recording_revision(&fixture.binding), None);
+    }
+
+    assert!(manager.reconcile_pause(at(900), Ok(&fixture.binding)));
+    let after_pause = health.recording_revision(&fixture.binding).unwrap();
+    assert_ne!(before_pause, after_pause);
+    assert!(manager.is_recording());
   }
 
   #[test]
@@ -6376,6 +6668,7 @@ mod tests {
           name: "Word".into(),
           window_title: Some(raw.clone()),
           document: Some(raw.clone()),
+          browser_host: None,
           privacy: CapturedWindowPrivacy::Ordinary,
           window: None,
           read: DetailsRead::Answered,
@@ -6563,6 +6856,7 @@ mod tests {
       name: "WORD".into(),
       window_title: title.map(str::to_string),
       document: title.map(|title| format!("/matters/{title}.docx")),
+      browser_host: None,
       privacy: CapturedWindowPrivacy::Ordinary,
       window: window.map(|window| FrontWindow::new(7, window)),
       read: if title.is_some() {
@@ -6649,6 +6943,7 @@ mod tests {
         name: "MAIL".into(),
         window_title: None,
         document: None,
+        browser_host: None,
         privacy: CapturedWindowPrivacy::Ordinary,
         window: Some(FrontWindow::new(7, 1)),
         read: DetailsRead::Failed,
@@ -6677,6 +6972,7 @@ mod tests {
       name: "Chrome".into(),
       window_title: None,
       document: None,
+      browser_host: None,
       privacy: if read == DetailsRead::Answered {
         CapturedWindowPrivacy::Private
       } else {
@@ -6896,6 +7192,7 @@ mod tests {
       app_name: "Word".into(),
       window_title: None,
       document: None,
+      browser_host: None,
       matter_id: None,
       call: false,
       start: midnight - chrono::Duration::minutes(10),
@@ -8085,6 +8382,7 @@ mod tests {
           app_name: "Word".into(),
           window_title: None,
           document: None,
+          browser_host: None,
           matter_id: None,
           call: false,
           start: at(0),
@@ -8117,6 +8415,7 @@ mod tests {
       app_name: app.into(),
       window_title: Some(format!("{app} title")),
       document: Some(format!("/private/{app}.docx")),
+      browser_host: None,
       matter_id: None,
       call: false,
       start: at(start),
@@ -8282,6 +8581,7 @@ mod tests {
         app_name: "Word".into(),
         window_title: None,
         document: None,
+        browser_host: None,
         matter_id: None,
         call: false,
         start: transition - chrono::Duration::seconds(5),
@@ -8497,6 +8797,7 @@ mod tests {
           app_name: "Word".into(),
           window_title: None,
           document: None,
+          browser_host: None,
           matter_id: None,
           call: false,
           start: at(0),
@@ -8651,11 +8952,13 @@ mod tests {
     );
   }
 
-  fn call(identifier: &str, window_title: Option<&str>) -> Observation {
+  pub(super) fn call(identifier: &str, window_title: Option<&str>) -> Observation {
     Observation::Call {
       identifier: identifier.to_string(),
       name: identifier.to_uppercase(),
       window_title: window_title.map(str::to_string),
+      browser_host: None,
+      in_background: false,
       privacy: CapturedWindowPrivacy::Ordinary,
     }
   }
@@ -8680,6 +8983,103 @@ mod tests {
       .flatten()
       .map(|segment| segment.call)
       .collect()
+  }
+
+  #[test]
+  fn a_background_browser_call_keeps_its_site_across_midnight() {
+    let midnight = Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap();
+    let mut manager = recording_manager();
+    let browser = "chrome.exe";
+    let before = midnight - chrono::Duration::seconds(5);
+    manager.set_capture_details(true, before).unwrap();
+    manager
+      .set_browser_title_capture(browser, browser, true, before)
+      .unwrap();
+    for (offset, host) in [(-5, Some("meet.google.com")), (0, None), (5, None)] {
+      let instant = midnight + chrono::Duration::seconds(offset);
+      manager.observe_at(
+        instant,
+        Duration::from_secs(u64::try_from(offset + 5).unwrap()),
+        Duration::ZERO,
+        Observation::Call {
+          identifier: browser.into(),
+          name: "Google Chrome".into(),
+          window_title: None,
+          browser_host: host.map(str::to_owned),
+          in_background: host.is_none(),
+          privacy: CapturedWindowPrivacy::Ordinary,
+        },
+        partition_in(&Utc, instant),
+      );
+    }
+    let (segments, _) = manager.day_segments(midnight.date_naive());
+    assert_eq!(segments.len(), 1);
+    assert_eq!(segments[0].browser_host.as_deref(), Some("meet.google.com"));
+    assert_eq!(segments[0].start, midnight);
+  }
+
+  #[test]
+  fn a_browser_call_uses_the_service_only_when_the_host_is_recorded() {
+    let mut manager = recording_manager();
+    manager.set_capture_details(true, at(0)).unwrap();
+    let browser = "chrome.exe";
+    manager
+      .set_browser_title_capture(browser, browser, true, at(0))
+      .unwrap();
+    for (second, host) in [
+      (0, "meet.google.com"),
+      (5, "meet.google.com"),
+      (10, "other.meet.google.com"),
+      (15, "other.meet.google.com"),
+    ] {
+      manager.observe(
+        at(second),
+        Observation::Call {
+          identifier: browser.into(),
+          name: "Google Chrome".into(),
+          window_title: None,
+          browser_host: Some(host.into()),
+          in_background: false,
+          privacy: CapturedWindowPrivacy::Ordinary,
+        },
+      );
+    }
+    let snapshot = manager.day_snapshot(
+      local_date(at(0)),
+      at(15),
+      &ActivityCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
+    );
+    let names = |snapshot: &ActivityDaySnapshot| {
+      snapshot
+        .segments
+        .iter()
+        .map(|segment| segment.app_name.clone())
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&snapshot), ["Google Meet", "Google Chrome"]);
+    assert_eq!(
+      snapshot.segments[1].browser_host.as_deref(),
+      Some("other.meet.google.com")
+    );
+    manager
+      .set_browser_title_capture(browser, browser, false, at(15))
+      .unwrap();
+    let snapshot = manager.day_snapshot(
+      local_date(at(0)),
+      at(15),
+      &ActivityCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
+    );
+    assert_eq!(names(&snapshot), ["Google Chrome", "Google Chrome"]);
+    assert!(
+      snapshot
+        .segments
+        .iter()
+        .all(|segment| segment.browser_host.is_none())
+    );
   }
 
   #[test]
@@ -9156,6 +9556,7 @@ mod tests {
           app_name: "Word".into(),
           window_title: None,
           document: None,
+          browser_host: None,
           matter_id: None,
           call: false,
           start: at(0),

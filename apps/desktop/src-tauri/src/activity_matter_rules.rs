@@ -19,11 +19,18 @@ use crate::{
 /// The rules alone, for Settings: never the learned weights, which come from
 /// window titles.
 #[derive(Debug, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(
+  tag = "type",
+  rename_all = "camelCase",
+  rename_all_fields = "camelCase"
+)]
 pub enum MatterRulesRead {
   Stored {
     revision: u64,
     rules: Vec<MatterRule>,
+    /// Rules that name a credential or account number, which recorded
+    /// details no longer show.
+    review_rule_ids: Vec<String>,
   },
   Unavailable,
 }
@@ -37,6 +44,7 @@ pub fn activity_get_matter_rules(
   Ok(match read(&app, &state, &caller)? {
     Some(stored) => MatterRulesRead::Stored {
       revision: stored.revision,
+      review_rule_ids: stored.learning.rules_to_review(),
       rules: stored.learning.rules,
     },
     None => MatterRulesRead::Unavailable,
@@ -73,6 +81,7 @@ struct PreviewEvidence {
   app: String,
   title: Option<String>,
   document_path: Option<String>,
+  browser_host: Option<String>,
   duration_ms: i64,
 }
 
@@ -111,23 +120,24 @@ impl MatterRulePreviewDay {
       };
       protected_ms += protected;
       if protected < duration {
-        let (title, document_path) = if capture_details {
-          (segment.window_title, segment.document)
+        let (title, document_path, browser_host) = if capture_details {
+          (segment.window_title, segment.document, segment.browser_host)
         } else {
-          (None, None)
+          (None, None, None)
         };
         *durations
-          .entry((segment.app_name, title, document_path))
+          .entry((segment.app_name, title, document_path, browser_host))
           .or_default() += duration - protected;
       }
     }
     let evidence = durations
       .into_iter()
       .map(
-        |((app, title, document_path), duration_ms)| PreviewEvidence {
+        |((app, title, document_path, browser_host), duration_ms)| PreviewEvidence {
           app,
           title,
           document_path,
+          browser_host,
           duration_ms,
         },
       )
@@ -191,6 +201,7 @@ mod tests {
         app_name: "Microsoft Word".into(),
         window_title: Some(title.into()),
         document: Some("/Hartwell/Lease.docx".into()),
+        browser_host: None,
         matter_id,
         call: false,
         start: at(start).parse::<DateTime<Utc>>().unwrap(),

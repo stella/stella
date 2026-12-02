@@ -89,6 +89,7 @@ const segment = ({
   end: at(to),
   matterId: matterId ?? null,
   windowTitle: title ?? null,
+  browserHost: null,
 });
 
 const day = (

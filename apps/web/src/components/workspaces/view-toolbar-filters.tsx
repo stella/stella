@@ -89,6 +89,7 @@ type FilterChipsProps = {
   filters: ConditionNode[];
   properties: WorkspaceProperty[];
   facetContext?: FacetContext | undefined;
+  isImplicitFilter?: (filter: ConditionNode) => boolean;
   onUpdate: (filters: ConditionNode[]) => void;
 };
 
@@ -96,6 +97,7 @@ export const FilterChips = ({
   filters,
   properties,
   facetContext,
+  isImplicitFilter,
   onUpdate,
 }: FilterChipsProps) => {
   const t = useTranslations();
@@ -124,12 +126,17 @@ export const FilterChips = ({
     onUpdate([...filters, node]);
   };
 
-  // The backend rejects a second top-level kind filter, so drop "Kind" from
-  // the add picker once one already exists.
-  const hasKindFilter = filters.some(
-    (node) => node.type === "predicate" && node.operand.type === "kind",
+  // The implicit kind can still be edited from the add-filter picker.
+  const implicitIndex = isImplicitFilter
+    ? filters.findIndex(isImplicitFilter)
+    : -1;
+  const hasExplicitKindFilter = filters.some(
+    (node, index) =>
+      index !== implicitIndex &&
+      node.type === "predicate" &&
+      node.operand.type === "kind",
   );
-  const pickerFields = hasKindFilter
+  const pickerFields = hasExplicitKindFilter
     ? fields.filter((field) => field.operand.type !== "kind")
     : fields;
   // The backend caps a layout's top-level filters; disable the add trigger at
@@ -139,10 +146,20 @@ export const FilterChips = ({
   // The seeded group lands at the current end, so open the chip at that index.
   const addAdvanced = () => {
     setOpenIndex(filters.length);
-    append(seededAdvancedGroup(pickerFields));
+    append(
+      seededAdvancedGroup(
+        implicitIndex === -1
+          ? pickerFields
+          : pickerFields.filter(({ operand }) => operand.type !== "kind"),
+      ),
+    );
   };
 
   const addField = (field: FieldOption) => {
+    if (implicitIndex !== -1 && field.operand.type === "kind") {
+      setOpenIndex(implicitIndex);
+      return;
+    }
     setOpenIndex(filters.length);
     append(leafFromField(field));
   };
@@ -151,12 +168,16 @@ export const FilterChips = ({
   // chips when there are.
   const addFilterPicker = (
     <AddFilterPicker
-      fields={pickerFields}
-      onAddAdvanced={addAdvanced}
+      fields={
+        atFilterCap
+          ? pickerFields.filter(({ operand }) => operand.type === "kind")
+          : pickerFields
+      }
+      onAddAdvanced={atFilterCap ? undefined : addAdvanced}
       onAddField={addField}
       trigger={
         <ViewFilterButton
-          disabled={atFilterCap}
+          disabled={atFilterCap && implicitIndex === -1}
           label={t("workspaces.views.filter")}
         />
       }
@@ -170,6 +191,9 @@ export const FilterChips = ({
   return (
     <>
       {filters.map((node, index) => {
+        if (index === implicitIndex && openIndex !== index) {
+          return null;
+        }
         if (node.type === "group") {
           return (
             <AdvancedFilterChip
@@ -506,7 +530,7 @@ type AddFilterPickerProps = {
   fields: FieldOption[];
   trigger: React.ReactElement;
   onAddField: (field: FieldOption) => void;
-  onAddAdvanced: () => void;
+  onAddAdvanced?: (() => void) | undefined;
 };
 
 const AddFilterPicker = ({
@@ -557,17 +581,21 @@ const AddFilterPicker = ({
                 {field.label}
               </CommandItem>
             ))}
-            <CommandSeparator className="my-1" />
-            <CommandItem
-              onClick={() => {
-                onAddAdvanced();
-                close();
-              }}
-              value="__advanced__"
-            >
-              <SlidersHorizontalIcon className="text-muted-foreground" />
-              {t("workspaces.views.addAdvancedFilter")}
-            </CommandItem>
+            {onAddAdvanced && (
+              <>
+                <CommandSeparator className="my-1" />
+                <CommandItem
+                  onClick={() => {
+                    onAddAdvanced();
+                    close();
+                  }}
+                  value="__advanced__"
+                >
+                  <SlidersHorizontalIcon className="text-muted-foreground" />
+                  {t("workspaces.views.addAdvancedFilter")}
+                </CommandItem>
+              </>
+            )}
           </CommandList>
         </Command>
       </PopoverPopup>

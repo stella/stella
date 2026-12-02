@@ -219,7 +219,9 @@ test.each([
     } as const satisfies GlobalSearchHit;
     const markup = renderToStaticMarkup(<SearchHitIcon hit={matter} />);
     expect(markup).not.toContain('data-slot="document-identity-badge"');
-    expect(markup).toContain("lucide-layers");
-    expect(markup).toContain(`color:${expected}`);
+    expect(markup).toContain('data-slot="matter-tile"');
+    expect(markup).toContain("aria-hidden");
+    expect(markup).toContain(">C</text>");
+    expect(markup).toContain(`color-mix(in srgb, ${expected},`);
   },
 );

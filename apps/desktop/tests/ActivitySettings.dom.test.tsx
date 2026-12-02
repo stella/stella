@@ -58,6 +58,7 @@ const renderPane = async (native: {
   draftPolicy?: "account" | "managedOff";
   browserTitlesManaged?: boolean;
   rulePreviewDates?: string[];
+  reviewRuleIds?: string[];
   apps?: { identifier: string; name: string }[];
 }) => {
   mockIPC(
@@ -77,6 +78,7 @@ const renderPane = async (native: {
                 matterId,
               },
             ],
+            reviewRuleIds: native.reviewRuleIds ?? [],
           };
         }
         if (command === "time_entry_resolve_rule_matters") {
@@ -101,6 +103,7 @@ const renderPane = async (native: {
                 app: "Microsoft Word",
                 title: "Hartwell lease renewal",
                 documentPath: null,
+                browserHost: null,
                 durationMs: 600_000,
               },
             ],
@@ -185,6 +188,18 @@ test("editing a rule previews the selected day before a save", async () => {
   await findByText(messages.matterRulePreviewEmpty);
   expect(queryByText(messages.matterRulePreviewNew)).toBeNull();
   expect(rulePreviewDates).toEqual([SETTINGS.date]);
+  expect(queryByText(messages.matterRuleReview)).toBeNull();
+});
+
+test("a rule the native side flags asks for review and keeps its value", async () => {
+  const { findByRole, findByText } = await renderPane({
+    readable: true,
+    rulePreviewDates: [],
+    reviewRuleIds: ["lease"],
+  });
+  await findByText(messages.matterRuleReview);
+  const input = await findByRole("textbox", { name: messages.matterRuleValue });
+  expect(input).toHaveProperty("value", "Renewal notes");
 });
 
 test("a read that succeeds clears the error an earlier read left", async () => {
@@ -257,7 +272,7 @@ test("where policy keeps details off, the row says so and offers nothing to turn
   ).toBe(false);
 });
 
-test("where policy keeps browser titles off, a browser offers no titles and the list says who decided", async () => {
+test("where policy keeps browser titles off, the browser recording choice is disabled and the list says who decided", async () => {
   const { findByRole, findByText } = await renderPane({
     readable: true,
     captureDetails: true,
@@ -270,12 +285,12 @@ test("where policy keeps browser titles off, a browser offers no titles and the 
   });
   expect(group.getAttribute("aria-describedby")).toBe(note.id);
   const titles = [...group.querySelectorAll("button")].find(
-    (button) => button.textContent === messages.captureModeTitles,
+    (button) => button.textContent === messages.captureModeBrowserTitles,
   );
   expect(titles?.disabled).toBe(true);
 });
 
-test("without the browser policy, a browser can still be chosen for titles", async () => {
+test("without the browser policy, a browser can still be chosen for tab titles and sites", async () => {
   const { findByRole, queryByText } = await renderPane({
     readable: true,
     captureDetails: true,
@@ -287,7 +302,7 @@ test("without the browser policy, a browser can still be chosen for titles", asy
   });
   expect(queryByText(messages.browserTitlesManaged)).toBeNull();
   const titles = [...group.querySelectorAll("button")].find(
-    (button) => button.textContent === messages.captureModeTitles,
+    (button) => button.textContent === messages.captureModeBrowserTitles,
   );
   expect(titles?.disabled).toBe(false);
 });

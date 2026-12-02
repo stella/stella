@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { isBrowserHost } from "@stll/api-contract/desktop-billing-drafts";
 import type { DesktopTimeEntryBatch } from "@stll/api-contract/desktop-time-entries";
 import { Temporal } from "@stll/time";
 
@@ -54,6 +55,7 @@ export type ActivitySegment = {
   matterId?: string | null;
   windowTitle?: string | null;
   document?: string | null;
+  browserHost?: string | null;
   /** Time on a call in this app, whatever was in front. */
   call?: boolean;
   /** RFC 3339 instants. */
@@ -276,6 +278,7 @@ const isSegment = (value: unknown): value is ActivitySegment => {
     end,
     windowTitle,
     document,
+    browserHost,
     matterId,
     call,
   } = value;
@@ -289,6 +292,9 @@ const isSegment = (value: unknown): value is ActivitySegment => {
       typeof matterId === "string") &&
     isOptionalMetadata(windowTitle) &&
     isOptionalMetadata(document) &&
+    (browserHost === undefined ||
+      browserHost === null ||
+      (typeof browserHost === "string" && isBrowserHost(browserHost))) &&
     (call === undefined || typeof call === "boolean")
   );
 };

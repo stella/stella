@@ -3,7 +3,7 @@
 //! the field a dictation went into while a speaker who chose to teach stella
 //! from their edits corrects it.
 
-use crate::FocusedWindowDetails;
+use crate::{FocusedWindowDetails, activity_window::BrowserPagePermission};
 use core_foundation::{
   base::{CFIndex, CFRange, CFType, CFTypeRef, TCFType},
   boolean::CFBoolean,
@@ -13,7 +13,7 @@ use core_foundation::{
 };
 use std::{ffi::c_void, ptr};
 
-use crate::FieldRead;
+use crate::{FieldRead, browser_page::page_host};
 
 const AX_SUCCESS: i32 = 0;
 /// The element has no such attribute, or no value for it: not a failed read.
@@ -198,21 +198,16 @@ fn local_document_path(value: &str) -> Option<String> {
 
 /// Reads one focused window without prompting or logging captured values.
 /// `None` when the app did not answer in time, a read failed or focus moved
-/// during the bounded reads: that says nothing about the window. An app
-/// that answered without a window, this process (which never reads its own
-/// windows, as on Windows) and a process this one may not read give empty
-/// details. With `read_identifier` the window's `AXIdentifier` is read too,
-/// under the same per-element timeout as the title. A window without one is
-/// read as usual; a failed or oversized read of it discards the observation.
+/// during the bounded reads. An app that answered without a window, this
+/// process and a process this one may not read give empty details.
+/// For a browser, the caller checks the raw title and window identifier
+/// before requesting the document. A failed identifier read aborts capture.
 pub fn focused_window_details(
   pid: i32,
-  read_identifier: bool,
+  read_document_metadata: bool,
+  browser_allows_page: Option<BrowserPagePermission>,
 ) -> Option<FocusedWindowDetails> {
-  let nothing = FocusedWindowDetails {
-    window_title: None,
-    document: None,
-    window_identifier: None,
-  };
+  let nothing = FocusedWindowDetails::default();
   if pid <= 0
     || !accessibility_trusted()
     || u32::try_from(pid).is_ok_and(|pid| pid == std::process::id())
@@ -229,15 +224,30 @@ pub fn focused_window_details(
     return Some(nothing);
   };
   let window_title = string_attribute(&window, "AXTitle").ok()?;
-  let document = string_attribute(&window, "AXDocument")
-    .ok()?
-    .and_then(|value| local_document_path(&value));
-  // A private window may be named only here: a failed read withholds the
-  // observation instead of passing the window as an ordinary one.
-  let window_identifier = if read_identifier {
+  let window_identifier = if browser_allows_page.is_some() {
     string_attribute(&window, "AXIdentifier").ok()?
   } else {
     None
+  };
+  let (document, browser_host) = match (read_document_metadata, browser_allows_page) {
+    (true, Some(allows))
+      if allows(window_title.as_deref(), window_identifier.as_deref()) =>
+    {
+      let host = string_attribute(&window, "AXDocument")
+        .ok()
+        .flatten()
+        .as_deref()
+        .and_then(page_host);
+      (None, host)
+    }
+    (true, None) => {
+      let path = string_attribute(&window, "AXDocument")
+        .ok()?
+        .as_deref()
+        .and_then(local_document_path);
+      (path, None)
+    }
+    _ => (None, None),
   };
   if Some(window) != focused_window(&application).ok()? {
     return None;
@@ -245,6 +255,7 @@ pub fn focused_window_details(
   Some(FocusedWindowDetails {
     window_title,
     document,
+    browser_host,
     window_identifier,
   })
 }

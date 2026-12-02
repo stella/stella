@@ -531,7 +531,9 @@
       "stateUnsupported": "Táto verzia nie je podporovaná",
       "waitingForComputer": "Čaká sa, kým sa váš počítač znova pripojí…",
       "waitingForPickup": "Čaká sa, kým túto odpoveď prevezme váš počítač…",
-      "waitingSentAt": "Odoslané o {time}"
+      "waitingSentAt": "Odoslané o {time}",
+      "stateOrganizationOff": "Vypnuté vašou organizáciou",
+      "refusalOrganizationOff": "Vaša organizácia nepovoľuje spúšťať AI na počítačoch členov."
     },
     "localRunQuestion": {
       "chooseSeveral": "Vyberte všetko, čo platí",
@@ -749,6 +751,7 @@
       "hintCheck": "Skontrolujte ho v stella desktop",
       "hintInstall": "Nainštalujte ho v stella desktop",
       "hintOffline": "Otvorte stella desktop vo svojom počítači",
+      "hintOrganizationOff": "Vaša organizácia nepovoľuje AI na počítačoch členov",
       "hintSignIn": "Prihláste sa v stella desktop",
       "hintUpdate": "Aktualizujte ho v stella desktop",
       "localFolderPlace": "Váš počítač, {harness}, {folder}",

@@ -3,6 +3,7 @@ import type * as React from "react";
 import { useTranslations } from "use-intl";
 
 import { MCP_HTTP_PATH } from "@stll/api-contract";
+import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -14,7 +15,10 @@ import {
 } from "@/components/assistant-setup.pending";
 import { CopyControl } from "@/components/copy-control";
 import { externalApiOrigin } from "@/lib/api-origins";
-import { CONNECT_AI_ASSISTANT_DOCS_URL } from "@/lib/consts";
+
+/** The one source of setup steps for connecting an assistant or agent: the
+ *  copied agent instructions point here, and so do the manual guide links. */
+const GUIDE_URL = publicSiteUrl("connectAiAssistantDocs");
 
 /** Heading anchors on the setup guide, the single source of the steps. */
 const GUIDE_ANCHOR = {
@@ -40,7 +44,7 @@ export const AssistantSetup = ({
   const t = useTranslations();
   const mcpUrl = `${externalApiOrigin().replace(/\/$/u, "")}${MCP_HTTP_PATH}`;
   const instructions = t("agentSetup.instructions", {
-    guideUrl: `${CONNECT_AI_ASSISTANT_DOCS_URL}${GUIDE_ANCHOR.agent}`,
+    guideUrl: `${GUIDE_URL}${GUIDE_ANCHOR.agent}`,
     mcpUrl,
   });
 
@@ -51,14 +55,14 @@ export const AssistantSetup = ({
       </p>
       <div className="flex gap-3">
         <GuideTile
-          href={`${CONNECT_AI_ASSISTANT_DOCS_URL}${GUIDE_ANCHOR.claude}`}
+          href={`${GUIDE_URL}${GUIDE_ANCHOR.claude}`}
           label={t("agentSetup.openGuide", { assistant: "Claude" })}
           name="Claude"
         >
           <AIProviderIcon className="size-5" provider="anthropic" />
         </GuideTile>
         <GuideTile
-          href={`${CONNECT_AI_ASSISTANT_DOCS_URL}${GUIDE_ANCHOR.generic}`}
+          href={`${GUIDE_URL}${GUIDE_ANCHOR.generic}`}
           label={t("agentSetup.openGuide", { assistant: "ChatGPT" })}
           name="ChatGPT"
         >

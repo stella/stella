@@ -171,6 +171,13 @@ export const CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH = 10_000;
  * to the batch and left for a later one. Only rows no writer touches again
  * are locked, so the batch needs no fence; the fenced prune above takes the
  * same rows a few at a time while it holds the exclusive side anyway.
+ *
+ * Collect tuple IDs directly from the primary-key range for each generation.
+ * The DELETE can fetch those tuples directly without joining back to the heap.
+ * Recheck the selected key at deletion. Its revision was strictly below the
+ * latest read in this statement, so the latest row cannot match that key.
+ * IS TRUE keeps key membership as a filter on direct TID access instead of
+ * letting the planner pull it up into a join that scans the target index.
  */
 export const supersededCorpusIndexProjectionRevisionsDeleteSql = (
   limit: number,
@@ -185,8 +192,8 @@ export const supersededCorpusIndexProjectionRevisionsDeleteSql = (
     );
   }
   return sql`
-    WITH superseded AS (
-      SELECT older.family, older.generation, older.revision
+    WITH superseded AS MATERIALIZED (
+      SELECT older.ctid, registered.family, registered.generation, older.revision
       FROM ${corpusIndexGenerations} registered
       CROSS JOIN LATERAL (
         SELECT newest.revision
@@ -197,7 +204,7 @@ export const supersededCorpusIndexProjectionRevisionsDeleteSql = (
         LIMIT 1
       ) latest
       CROSS JOIN LATERAL (
-        SELECT candidate.family, candidate.generation, candidate.revision
+        SELECT candidate.ctid, candidate.revision
         FROM ${corpusIndexProjectionRevisions} candidate
         WHERE candidate.family = registered.family
           AND candidate.generation = registered.generation
@@ -209,10 +216,11 @@ export const supersededCorpusIndexProjectionRevisionsDeleteSql = (
     ),
     deleted AS (
       DELETE FROM ${corpusIndexProjectionRevisions} revision
-      USING superseded
-      WHERE revision.family = superseded.family
-        AND revision.generation = superseded.generation
-        AND revision.revision = superseded.revision
+      WHERE revision.ctid = ANY (ARRAY(SELECT ctid FROM superseded))
+        AND (
+          (revision.ctid, revision.family, revision.generation, revision.revision)
+            IN (SELECT ctid, family, generation, revision FROM superseded)
+        ) IS TRUE
       RETURNING 1
     )
     SELECT count(*)::int AS deleted FROM deleted

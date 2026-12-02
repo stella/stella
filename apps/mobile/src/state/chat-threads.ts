@@ -35,6 +35,7 @@ const threadsPageSchema = v.object({
     v.object({
       workspaceId: v.pipe(v.string(), v.minLength(1)),
       workspaceName: v.string(),
+      workspaceColor: v.nullable(v.string()),
       threads: v.array(threadSchema),
     }),
   ),
@@ -47,6 +48,7 @@ export type ChatThreadHeading = {
   readonly updatedAt: string;
   readonly matterId: string | undefined;
   readonly matterName: string | undefined;
+  readonly matterColor: string | null;
 };
 
 /** A thread as the list read it, with how the reader marked it. */
@@ -85,12 +87,14 @@ export const flattenThreadsPage = (
       ...thread,
       matterId: undefined,
       matterName: undefined,
+      matterColor: null,
     })),
     ...page.workspaces.flatMap((group) =>
       group.threads.map((thread) => ({
         ...thread,
         matterId: group.workspaceId,
         matterName: group.workspaceName,
+        matterColor: group.workspaceColor,
       })),
     ),
   ].sort(byNewest),

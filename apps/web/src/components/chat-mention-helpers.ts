@@ -16,6 +16,7 @@ export const CHAT_MENTION_ENTITY_RESULT_LIMIT = 50;
 export const CHAT_MENTION_SEARCH_DEBOUNCE_MS = 150;
 
 type MentionWorkspace = {
+  color: string | null;
   id: string;
   name: string;
 };
@@ -54,6 +55,7 @@ export const buildWorkspaceMentionOptions = ({
         id: toSafeId<"workspace">(workspace.id),
       }),
       label: workspace.name,
+      color: workspace.color,
       category: "workspace",
       kind: "workspace",
       mimeType: null,

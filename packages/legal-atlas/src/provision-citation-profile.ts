@@ -6,9 +6,10 @@ import {
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
-import type {
-  ListedAnchorScheme,
-  StatuteAnchorLevel,
+import {
+  type ListedAnchorScheme,
+  type StatuteAnchorLevel,
+  statuteSectionDesignatorOf,
 } from "@stll/legal-ast/statute-anchor-scheme";
 import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
 
@@ -35,14 +36,17 @@ export const SECTION_UNITS = Object.freeze([
 export type SectionUnit = (typeof SECTION_UNITS)[number];
 
 /**
- * Levels below the section, deepest last.
+ * Levels below the section, in the default nesting order (shallowest first).
  *
+ * `paragraph` is a numbered `§` inside an article (`art. 98 § 1` of a Polish
+ * code); a profile reads one only where its publisher's scheme names it.
  * `sentence` is recorded but never anchored: no publisher in scope gives a
  * sentence its own id, so a sentence anchor would be a link to nowhere. It is
  * still read, because dropping it would silently widen `§ 243c odst. 1 věty
  * první` into the whole subsection.
  */
 export const SUBDIVISION_LEVELS = Object.freeze([
+  "paragraph",
   "subsection",
   "letter",
   "point",
@@ -56,6 +60,7 @@ export type SubdivisionLevel = (typeof SUBDIVISION_LEVELS)[number];
  * one the scheme names a segment kind for.
  */
 export const ANCHORED_SUBDIVISION_LEVELS = Object.freeze([
+  "paragraph",
   "subsection",
   "letter",
   "point",
@@ -205,7 +210,63 @@ export type SectionTermSpec = {
 export type SubdivisionTermSpec = {
   text: string;
   level: SubdivisionLevel;
+  /**
+   * The units whose number this term may follow directly, and the only
+   * place it is read. A spelling that is also a section term is this
+   * subdivision only there: `§` straight after `art. 98` is a paragraph,
+   * `§` anywhere else opens a section.
+   */
+  after?: readonly SectionUnit[];
 };
+
+/**
+ * How a level's value is spelled.
+ *
+ * - `digits`: `2`.
+ * - `digits-suffix`: `2`, or an inserted unit `2a`.
+ * - `letters`: `a`, `aa`, Czech `ch`.
+ * - `letters-or-digits`: a lettered or a numbered item (`a`, `26`).
+ * - `digits-or-words`: digits or a word (`2`, `první`), the sentence form.
+ */
+export type LevelValueShape =
+  | "digits"
+  | "digits-suffix"
+  | "letters"
+  | "letters-or-digits"
+  | "digits-or-words";
+
+/**
+ * A level's value: its shape, the closing marks it may carry (`)` of `a)`),
+ * any one of them or none, and whether a Roman numeral may stand for its
+ * number (`II. mondata`). A Roman value is read only in capitals or with a
+ * closer, never as a lone lower-case word of the running text (`bod v`).
+ */
+export type LevelValueSpec = {
+  shape: LevelValueShape;
+  closers?: readonly string[];
+  roman?: boolean;
+};
+
+/** How each level's value reads where a profile does not say otherwise. */
+export const DEFAULT_LEVEL_VALUES = {
+  paragraph: { shape: "digits" },
+  subsection: { shape: "digits-suffix" },
+  letter: { shape: "letters", closers: [")"] },
+  point: { shape: "digits" },
+  sentence: { shape: "digits-or-words" },
+} as const satisfies Record<SubdivisionLevel, LevelValueSpec>;
+
+/**
+ * How a section number may be spelled beyond digits and a lower-case letter
+ * suffix (`§ 72a`):
+ *
+ * - `book-colon`: a book before the number, `6:519`.
+ * - `slash-capital`: a capital suffix after a slash, `263/A`.
+ * - `superscript`: an inserted article's superscript, `385¹`, `385[1]`,
+ *   `385^1`. A superscript printed flat (`3851`) cannot be told from a
+ *   number, so it is read as the number it shows.
+ */
+export type SectionNumberShape = "book-colon" | "slash-capital" | "superscript";
 
 /** A national collection and every spelling a court uses for it. */
 export type CollectionSpec = {
@@ -347,6 +408,8 @@ export type VersionGrammar = {
 export type CitationTerms = {
   readonly section: string;
   readonly article: string;
+  /** A paragraph in an article, where the profile reads one. */
+  readonly paragraph?: string;
   readonly subsection: string;
   readonly letter: string;
   readonly point: string;
@@ -380,6 +443,10 @@ export type JurisdictionProfile = {
    * (`pkt 2 lit. a`, `pint_2-lett_a`).
    */
   subdivisionOrder?: readonly SubdivisionLevel[];
+  /** Value spellings per level, over `DEFAULT_LEVEL_VALUES`. */
+  levelValues?: Readonly<Partial<Record<SubdivisionLevel, LevelValueSpec>>>;
+  /** Section number spellings beyond digits and a suffix; none unless stated. */
+  sectionNumberShapes?: readonly SectionNumberShape[];
   /** `,` and `;` are always connectors; these are the word-shaped ones. */
   enumerationConnectors: readonly string[];
   /** Word-shaped range connectors. Dashes are always range connectors. */
@@ -422,6 +489,13 @@ export type JurisdictionProfile = {
    */
   anchor: ListedAnchorScheme;
 };
+
+/** How a profile spells one level's value. */
+export const levelValueOf = (
+  profile: Pick<JurisdictionProfile, "levelValues">,
+  level: SubdivisionLevel,
+): LevelValueSpec =>
+  profile.levelValues?.[level] ?? DEFAULT_LEVEL_VALUES[level];
 
 /** The order a profile's publisher nests subdivision levels in. */
 export const subdivisionOrderOf = (
@@ -469,6 +543,9 @@ export const spellingLists = (
   ordinalWords: Object.keys(profile.ordinalWords),
   citationTerms: Object.values(profile.citationTerms),
   sentenceAbbreviations: profile.sentenceAbbreviations,
+  levelValueClosers: Object.values(profile.levelValues ?? {}).flatMap(
+    (spec) => spec.closers ?? [],
+  ),
 });
 
 /**
@@ -483,6 +560,49 @@ export const blankSpellingProblems = (
       ? [`${list}: a blank spelling`]
       : [],
   );
+
+/**
+ * Separators of the designator parts the profile reads, where they could
+ * make two designators one anchor or an anchor unreadable: each must be one
+ * mark (no letter or digit), distinct from the others and from the scheme's
+ * segment separator. A plain letter suffix (`72a`) needs none. They shape
+ * anchors only; a printed citation uses the profile's own forms.
+ */
+const designatorProblems = (profile: JurisdictionProfile): string[] => {
+  const shapes = new Set(profile.sectionNumberShapes);
+  const scheme = profile.anchor;
+  const separators = statuteSectionDesignatorOf(scheme);
+  const used = [
+    ...(shapes.has("book-colon")
+      ? [["bookSeparator", separators.bookSeparator] as const]
+      : []),
+    ...(shapes.has("slash-capital")
+      ? [["suffixSeparator", separators.suffixSeparator] as const]
+      : []),
+    ...(shapes.has("superscript")
+      ? [["superscriptSeparator", separators.superscriptSeparator] as const]
+      : []),
+  ];
+  const problems: string[] = [];
+  for (const [name, separator] of used) {
+    if (separator.length !== 1 || /[\p{L}\p{N}]/u.test(separator)) {
+      problems.push(`anchor: ${name} must be a single mark`);
+    }
+    if (
+      separator !== "" &&
+      // The kind separator may recur inside a value (`arti_385_1`): the
+      // kind's prefix is cut off before the value is read.
+      (separator.includes(scheme.segmentSeparator) ||
+        scheme.segmentSeparator.includes(separator))
+    ) {
+      problems.push(`anchor: ${name} meets the scheme's segment separator`);
+    }
+  }
+  if (new Set(used.map(([, separator]) => separator)).size !== used.length) {
+    problems.push("anchor: two designator separators are the same");
+  }
+  return problems;
+};
 
 /** Spellings one reader cannot tell apart but the profile gives two meanings. */
 const termProblems = <Term extends { text: string }>(
@@ -543,12 +663,40 @@ export const provisionProfileProblems = (
     ),
   );
   const { kinds } = profile.anchor;
-  const levelKinds = ANCHORED_SUBDIVISION_LEVELS.map((level) => kinds[level]);
+  for (const term of profile.subdivisionTerms) {
+    if (term.level === "paragraph" && kinds.paragraph === undefined) {
+      problems.push(
+        `subdivisionTerms: "${term.text}" names a paragraph the anchor scheme has no kind for`,
+      );
+    }
+    // A paragraph is a `§` inside an article: read anywhere else, a
+    // section's own `§` (`§ 2 § 3`) would be taken for one.
+    if (term.level === "paragraph" && term.after?.join(",") !== "article") {
+      problems.push(
+        `subdivisionTerms: "${term.text}" names a paragraph read other than straight after an article`,
+      );
+    }
+    if (term.after?.length === 0) {
+      problems.push(`subdivisionTerms: "${term.text}" follows no unit`);
+    }
+  }
+  problems.push(...designatorProblems(profile));
+  const levelKinds = ANCHORED_SUBDIVISION_LEVELS.flatMap((level) => {
+    const kind = kinds[level];
+    return kind === undefined ? [] : [kind];
+  });
   if (new Set(levelKinds).size !== levelKinds.length) {
     problems.push("anchor: two subdivision levels share a kind");
   }
+  // A paragraph is read only after an article, never at the head of a
+  // path, so it may share the kind a top-level section is filed under
+  // (`para_14`, `arti_98-para_1`); every other level may not.
   const unitKinds = new Set(SECTION_UNITS.map((unit) => kinds[unit]));
-  if (levelKinds.some((kind) => unitKinds.has(kind))) {
+  const headlessKinds = ANCHORED_SUBDIVISION_LEVELS.flatMap((level) => {
+    const kind = kinds[level];
+    return level === "paragraph" || kind === undefined ? [] : [kind];
+  });
+  if (headlessKinds.some((kind) => unitKinds.has(kind))) {
     problems.push("anchor: a subdivision level shares a section unit's kind");
   }
   return problems;
@@ -651,7 +799,8 @@ export const readableProfile = (
   const shape = notPlainData(profile, "profile");
   if (shape !== null) {
     return panic(
-      `Provision profile ${profile.jurisdiction} is not plain data: ${shape}`,
+      // The rejected object is not read again: an accessor may throw.
+      `A provision profile is not plain data: ${shape}`,
     );
   }
   // The order a profile leaves to the default is fixed into the copy, so

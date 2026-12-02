@@ -35,6 +35,7 @@ export type ChatMentionOption =
   | (ChatMentionOptionBase & {
       category: "workspace";
       kind: "workspace";
+      color: string | null;
       resource: ResourceRef<"workspace">;
       sourceViewId?: string;
     })

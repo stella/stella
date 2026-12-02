@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Mulle määratud"
     },
-    "openMatter": "Ava toimik",
     "origin": {
       "manual": "Kolleeg",
       "model": "AI",
@@ -1323,6 +1322,7 @@
     "uploadDocuments": "Laadi dokumendid üles",
     "views": {
       "addAdvancedFilter": "Lisa täpsem filter",
+      "addView": "Lisa vaade",
       "advancedFilterCount": "{count, plural, =0 {suvaline} one {# reegel} other {# reeglit}}",
       "aiGenerated": "Tehisintellektiga loodud",
       "calendar": {

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { useFormatter, useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import { normalizeBrowserHost } from "@stll/api-contract/desktop-billing-drafts";
 import type { DesktopMatterResolution } from "@stll/api-contract/desktop-time-entries";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
@@ -90,6 +91,7 @@ const RuleRow = ({
   date,
   names,
   matter,
+  review,
   onSave,
   onDelete,
 }: {
@@ -98,6 +100,9 @@ const RuleRow = ({
   date: string;
   names: MatterNames;
   matter: string | null;
+  /** The rule names a credential or account number, which recorded details
+   * no longer show: it is never changed for the member, only flagged. */
+  review: boolean;
   onSave: (value: string) => void;
   onDelete: () => void;
 }) => {
@@ -105,8 +110,12 @@ const RuleRow = ({
   const tClipboard = useTranslations("clipboard");
   const ruleLabel = useRuleLabel();
   const [value, setValue] = useState(rule.value);
-  const draftValue = value.trim();
-  const changed = draftValue.length > 0 && draftValue !== rule.value;
+  const errorId = useId();
+  const candidate =
+    rule.field === "browserHost" ? normalizeBrowserHost(value) : value.trim();
+  const invalidSite = rule.field === "browserHost" && candidate === null;
+  const changed =
+    candidate !== null && candidate.length > 0 && candidate !== rule.value;
   return (
     <li className="flex flex-col gap-2 rounded-lg border p-3">
       <p className="text-sm text-pretty">
@@ -117,16 +126,23 @@ const RuleRow = ({
           {t("matterRuleFiles", { matter })}
         </p>
       )}
+      {review ? (
+        <p className="text-destructive text-xs text-pretty">
+          {t("matterRuleReview")}
+        </p>
+      ) : null}
       <Form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           if (changed) {
-            onSave(draftValue);
+            onSave(candidate);
           }
         }}
       >
         <Input
+          aria-describedby={invalidSite ? errorId : undefined}
+          aria-invalid={invalidSite}
           aria-label={t("matterRuleValue")}
           className="min-w-0 flex-1"
           onChange={(event) => setValue(event.target.value)}
@@ -140,11 +156,16 @@ const RuleRow = ({
           {t("matterRuleDelete")}
         </Button>
       </Form>
+      {invalidSite ? (
+        <p className="text-destructive text-xs" id={errorId}>
+          {t("matterRuleInvalidSite")}
+        </p>
+      ) : null}
       {changed ? (
         <RulePreview
           key={date}
           date={date}
-          draft={{ ...rule, value: draftValue }}
+          draft={{ ...rule, value: candidate }}
           names={names}
           rules={rules}
         />
@@ -158,7 +179,10 @@ const RuleRow = ({
 export const MatterRulesSettings = ({ date }: { date: string }) => {
   const t = useTranslations("activity");
   const { state, saveFailed, update, retry } = useMatterRules();
-  const rules = state.type === "ready" ? state.value : [];
+  const rules = state.type === "ready" ? state.value.rules : [];
+  const reviewRuleIds = new Set(
+    state.type === "ready" ? state.value.reviewRuleIds : [],
+  );
   const { names, retry: retryNames } = useRuleMatterNames(rules);
   const matterLabel = (matterId: string) => {
     if (names.type !== "ready") {
@@ -227,11 +251,15 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
               rules={rules}
               matter={matterLabel(rule.matterId)}
               onDelete={() =>
-                update((current) => current.filter(({ id }) => id !== rule.id))
+                update((current) => ({
+                  ...current,
+                  rules: current.rules.filter(({ id }) => id !== rule.id),
+                }))
               }
               onSave={(value) =>
-                update((current) =>
-                  current.map((saved) =>
+                update((current) => ({
+                  ...current,
+                  rules: current.rules.map((saved) =>
                     saved.id === rule.id
                       ? {
                           id: saved.id,
@@ -242,8 +270,9 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
                         }
                       : saved,
                   ),
-                )
+                }))
               }
+              review={reviewRuleIds.has(rule.id)}
               rule={rule}
             />
           ))}

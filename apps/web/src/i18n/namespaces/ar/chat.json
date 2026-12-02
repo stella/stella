@@ -531,7 +531,9 @@
       "stateUnsupported": "هذا الإصدار غير مدعوم",
       "waitingForComputer": "في انتظار إعادة اتصال حاسوبك…",
       "waitingForPickup": "في انتظار أن يستلم حاسوبك هذا الرد…",
-      "waitingSentAt": "أُرسل في {time}"
+      "waitingSentAt": "أُرسل في {time}",
+      "stateOrganizationOff": "أوقفته مؤسستك",
+      "refusalOrganizationOff": "لا تسمح مؤسستك بتشغيل الذكاء الاصطناعي على أجهزة الأعضاء."
     },
     "localRunQuestion": {
       "chooseSeveral": "اختر كل ما ينطبق",
@@ -749,6 +751,7 @@
       "hintCheck": "تحقّق منه في stella desktop",
       "hintInstall": "ثبّته من stella desktop",
       "hintOffline": "افتح stella desktop على حاسوبك",
+      "hintOrganizationOff": "لا تسمح مؤسستك بالذكاء الاصطناعي على أجهزة الأعضاء",
       "hintSignIn": "سجّل الدخول من stella desktop",
       "hintUpdate": "حدّثه من stella desktop",
       "localFolderPlace": "حاسوبك، {harness}، {folder}",

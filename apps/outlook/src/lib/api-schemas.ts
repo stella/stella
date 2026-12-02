@@ -16,6 +16,7 @@ const workspacesResponseSchema = v.object({
   workspaces: v.array(
     v.object({
       client: v.nullable(v.object({ displayName: v.string() })),
+      color: nullableString,
       id: v.string(),
       lastActivityAt: nullableString,
       name: v.string(),

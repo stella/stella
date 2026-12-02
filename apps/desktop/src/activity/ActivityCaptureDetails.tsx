@@ -196,6 +196,7 @@ export const BrowserTitlesNotice = ({
           )}
         </div>
       ))}
+      <p className="text-muted-foreground">{t("browserQuestionDescription")}</p>
       <p className="text-muted-foreground">{t("earlierTimeStaysUntitled")}</p>
     </div>
   );
