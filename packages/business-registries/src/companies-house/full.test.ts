@@ -62,10 +62,14 @@ test("projects officer names, roles and dates without forwarding private fields"
   expect(result?.items.map((item) => item.name)).toEqual(
     officers.items.map((item) => item.name),
   );
+  const first = officers.items.at(0);
+  if (!first) {
+    throw new Error("Recorded officer fixture must contain an appointment");
+  }
   expect(result?.items[0]).toEqual({
-    name: officers.items[0]?.name,
-    role: officers.items[0]?.officer_role,
-    appointedOn: officers.items[0]?.appointed_on,
+    name: first.name,
+    role: first.officer_role,
+    appointedOn: first.appointed_on ?? null,
     appointedBefore: null,
     resignedOn: null,
   });
