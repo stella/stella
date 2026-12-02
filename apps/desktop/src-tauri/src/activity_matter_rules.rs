@@ -73,6 +73,7 @@ struct PreviewEvidence {
   app: String,
   title: Option<String>,
   document_path: Option<String>,
+  browser_host: Option<String>,
   duration_ms: i64,
 }
 
@@ -111,23 +112,24 @@ impl MatterRulePreviewDay {
       };
       protected_ms += protected;
       if protected < duration {
-        let (title, document_path) = if capture_details {
-          (segment.window_title, segment.document)
+        let (title, document_path, browser_host) = if capture_details {
+          (segment.window_title, segment.document, segment.browser_host)
         } else {
-          (None, None)
+          (None, None, None)
         };
         *durations
-          .entry((segment.app_name, title, document_path))
+          .entry((segment.app_name, title, document_path, browser_host))
           .or_default() += duration - protected;
       }
     }
     let evidence = durations
       .into_iter()
       .map(
-        |((app, title, document_path), duration_ms)| PreviewEvidence {
+        |((app, title, document_path, browser_host), duration_ms)| PreviewEvidence {
           app,
           title,
           document_path,
+          browser_host,
           duration_ms,
         },
       )
@@ -191,6 +193,7 @@ mod tests {
         app_name: "Microsoft Word".into(),
         window_title: Some(title.into()),
         document: Some("/Hartwell/Lease.docx".into()),
+        browser_host: None,
         matter_id,
         call: false,
         start: at(start).parse::<DateTime<Utc>>().unwrap(),

@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import type { Result } from "better-result";
 import { Link, useRouter } from "expo-router";
 import { View } from "react-native";
-import { useFormatter, useTranslations } from "use-intl";
+import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { MatterIcon } from "@stll/ui/matter-icon";
@@ -46,6 +46,7 @@ export const MatterRow = ({
   timers: readonly Timer[] | null;
   underClient?: boolean;
 }) => {
+  const locale = useLocale();
   const format = useFormatter();
   const t = useTranslations("matter");
   const timerText = useTranslations("timers");
@@ -132,7 +133,15 @@ export const MatterRow = ({
               <Separator className="absolute inset-x-0 bottom-0" />
               <View className="flex-1 flex-row gap-3">
                 <View className="pt-0.5">
-                  <MatterIcon matter={matter} size={18} />
+                  <MatterIcon
+                    locale={locale}
+                    matter={{
+                      id: matter.id,
+                      color: matter.color ?? null,
+                      name: matter.name,
+                    }}
+                    size={18}
+                  />
                 </View>
                 <View className="flex-1 gap-0.5">
                   <Text numberOfLines={2} variant="rowTitle">

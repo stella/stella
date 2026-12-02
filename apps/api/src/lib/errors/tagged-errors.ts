@@ -142,6 +142,15 @@ export type HandlerErrorMissingRequiredField = {
 };
 
 /**
+ * A matter a refusal names (one the caller may see), by id and name, so a
+ * client renders it in its own language instead of reading `message`.
+ */
+export type HandlerErrorMatter = {
+  id: string;
+  name: string;
+};
+
+/**
  * One field-level reason a request was rejected: the dot path of the offending
  * input (`fields.2`) and what is wrong with it. Structurally mirrors the MCP
  * envelope's issue shape rather than importing it, so this foundational module
@@ -193,6 +202,9 @@ type HandlerErrorBaseProps<
    *  the summary message. */
   issues?: HandlerErrorValidationIssue[] | undefined;
   workspaceId?: string | undefined;
+  /** The matters a refusal is about (`HandlerErrorMatter`), e.g. those a
+   *  colleague cannot open. */
+  matters?: HandlerErrorMatter[] | undefined;
   retryable?: boolean | undefined;
   retryAfterMs?: number | undefined;
 };
@@ -229,6 +241,7 @@ export class HandlerError<
   declare requiredFields?: HandlerErrorMissingRequiredField[] | undefined;
   declare issues?: HandlerErrorValidationIssue[] | undefined;
   declare workspaceId?: string | undefined;
+  declare matters?: HandlerErrorMatter[] | undefined;
 
   constructor(props: HandlerErrorProps<TStatus>) {
     super(props);
@@ -247,6 +260,7 @@ export class HandlerError<
     this.requiredFields = props.requiredFields;
     this.issues = props.issues;
     this.workspaceId = props.workspaceId;
+    this.matters = props.matters;
   }
 }
 

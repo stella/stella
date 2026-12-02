@@ -32,11 +32,26 @@ export const CHAT_THREAD_ACCESS_TYPE = {
   participant: "participant",
 } as const;
 
+/** Whether the owner's thread is shared with anyone now. */
+export const CHAT_THREAD_SHARING = {
+  private: "private",
+  shared: "shared",
+} as const;
+export type ChatThreadSharing =
+  (typeof CHAT_THREAD_SHARING)[keyof typeof CHAT_THREAD_SHARING];
+
 export type ChatThreadAccess =
-  | { type: typeof CHAT_THREAD_ACCESS_TYPE.owner }
+  | { type: typeof CHAT_THREAD_ACCESS_TYPE.owner; sharing: ChatThreadSharing }
   | {
       type: typeof CHAT_THREAD_ACCESS_TYPE.participant;
       role: ChatThreadParticipantRole;
+      /** Who owns the thread, as a member of its organization. */
+      owner: ChatThreadPerson;
+      /**
+       * Which share the reader reaches it through: one naming them (`member`,
+       * the one they can leave), else the share with its matter (`matter`).
+       */
+      via: ChatThreadShareTarget;
     };
 
 /** One named colleague a thread is shared with, as its owner lists them. */
@@ -63,7 +78,8 @@ export const CHAT_THREAD_SHARE_REFUSAL_CODE = {
   inviteeNotMember: "chat_share_invitee_not_member",
   /**
    * The colleague cannot open the thread's matter or a matter whose content
-   * the thread holds; give them access to those matters first.
+   * the thread holds; give them access to those matters first. The refusal
+   * names them in `matters` (id and name).
    */
   inviteeLacksMatterAccess: "chat_share_invitee_lacks_matter_access",
   /** The owner tried to share the thread with themself. */
@@ -89,3 +105,25 @@ export const CHAT_THREAD_SHARE_REFUSAL_CODE = {
 
 export type ChatThreadShareRefusalCode =
   (typeof CHAT_THREAD_SHARE_REFUSAL_CODE)[keyof typeof CHAT_THREAD_SHARE_REFUSAL_CODE];
+
+/**
+ * A person a shared thread names (its owner, or who wrote a message), as a
+ * member of the thread's organization: `member` with their display identity,
+ * or `former_member` once they left it, by id alone.
+ */
+export type ChatThreadPerson =
+  | { type: "member"; id: string; name: string; image: string | null }
+  | { type: "former_member"; id: string };
+
+/**
+ * Who wrote a page of a thread. A thread shared with no one is `private`
+ * and names no one; a shared thread names its owner and each message's
+ * author (an answer's author is who asked for it), in page order.
+ */
+export type ChatThreadAuthorship =
+  | { type: "private" }
+  | {
+      type: "shared";
+      owner: ChatThreadPerson;
+      authors: { messageId: string; author: ChatThreadPerson }[];
+    };

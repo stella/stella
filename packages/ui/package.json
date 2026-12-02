@@ -1,6 +1,6 @@
 {
   "name": "@stll/ui",
-  "version": "0.97.0",
+  "version": "0.98.0",
   "description": "Stella's design system: bidi-aware React primitives built on Base UI, the dockable inspector pane, and the Tailwind v4 theme they are styled with.",
   "keywords": [
     "base-ui",
@@ -347,7 +347,8 @@
     "input-otp": "^1.5.0",
     "lucide-react": "catalog:",
     "tailwind-merge": "^3.7.1",
-    "temporal-polyfill": "catalog:"
+    "temporal-polyfill": "catalog:",
+    "unicode-segmenter": "0.14.4"
   },
   "devDependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",

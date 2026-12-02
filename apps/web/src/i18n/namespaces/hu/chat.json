@@ -39,6 +39,7 @@
       "seatRequired": "Kérje meg a szervezet egyik rendszergazdáját, hogy rendeljen Önhöz licencet.",
       "title": "AI-szolgáltató csatlakoztatása"
     },
+    "ranOnYourComputer": "Az Ön számítógépén futott · {harness}",
     "refinePlaceholder": "Hogyan igazítsa az AI a megfogalmazást?",
     "rewriteDisabled": "Várja meg, amíg a szöveg szerkeszthető lesz.",
     "rewriteDraftChanged": "A piszkozat megváltozott, ezért az átírás nem lett alkalmazva.",
@@ -530,7 +531,9 @@
       "stateUnsupported": "Ez a verzió nem támogatott",
       "waitingForComputer": "Várakozás a számítógép újracsatlakozására…",
       "waitingForPickup": "Várakozás, hogy a számítógépe átvegye ezt a választ…",
-      "waitingSentAt": "Elküldve: {time}"
+      "waitingSentAt": "Elküldve: {time}",
+      "stateOrganizationOff": "A szervezete kikapcsolta",
+      "refusalOrganizationOff": "A szervezete nem engedélyezi, hogy AI fusson a tagok számítógépein."
     },
     "localRunQuestion": {
       "chooseSeveral": "Jelölje be az összes megfelelőt",
@@ -748,6 +751,7 @@
       "hintCheck": "Ellenőrizze a stella desktopban",
       "hintInstall": "Telepítse a stella desktopból",
       "hintOffline": "Nyissa meg a stella desktopot a számítógépén",
+      "hintOrganizationOff": "A szervezete nem engedélyezi az AI-t a tagok számítógépein",
       "hintSignIn": "Jelentkezzen be a stella desktopban",
       "hintUpdate": "Frissítse a stella desktopból",
       "localFolderPlace": "Az Ön számítógépe, {harness}, {folder}",

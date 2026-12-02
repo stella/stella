@@ -153,7 +153,7 @@ export const InspectorGroupIcon = ({
   group.type === "matter" ? (
     <MatterIcon
       className="size-4 shrink-0"
-      matter={{ id: group.workspaceId, color: group.color }}
+      matter={{ id: group.workspaceId, color: group.color, name: group.name }}
     />
   ) : (
     <span style={{ color: resolveMatterColor(group.id, group.color) }}>

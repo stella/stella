@@ -21,7 +21,10 @@ import type {
   PublicLawTableLayout,
   PublicLawTableLayoutUpdate,
 } from "@/components/public-law-table/public-law-table-layout.logic";
-import { PublicLawTableFrame } from "@/components/public-law-table/public-law-table.pending";
+import {
+  PUBLIC_LAW_TABLE_VIEW,
+  PublicLawTableFrame,
+} from "@/components/public-law-table/public-law-table.pending";
 import { FindHighlightScope } from "@/components/workspaces/table/find-highlight";
 import type { TableFindHighlight } from "@/components/workspaces/table/find-highlight";
 import { MobileTableOrientationGate } from "@/components/workspaces/table/mobile-table-orientation-gate";
@@ -38,7 +41,6 @@ import { useTableState } from "@/components/workspaces/table/use-table-state";
 import type { TableSortingLayout } from "@/components/workspaces/table/use-table-state";
 import { tableSkeletonRowCount } from "@/components/workspaces/table/workspace-table/skeleton-rows.logic";
 import { WorkspaceTable } from "@/components/workspaces/table/workspace-table/workspace-table";
-import type { TableViewRef } from "@/lib/workspaces/table-store";
 
 /** The row kinds a public-law results table draws. */
 export type PublicLawRowData = DecisionRowData | StatuteRowData;
@@ -231,10 +233,3 @@ export const PublicLawTable = <
     </MobileTableOrientationGate>
   );
 };
-
-// Every results table is one table to the phone gate: a reader who chose to
-// see results upright sees the next search's results upright too.
-const PUBLIC_LAW_TABLE_VIEW = {
-  workspaceId: "public-law",
-  viewId: "results",
-} as const satisfies TableViewRef;

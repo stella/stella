@@ -36,6 +36,7 @@ const segment = (
   appName: app,
   document: null,
   windowTitle: null,
+  browserHost: null,
   matterId: null,
   call,
   startMs,

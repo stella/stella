@@ -202,7 +202,7 @@ describe("custom oxlint guardrails", () => {
     );
     expect(pluginSource).toContain("/workspaces/$workspaceId");
     expect(pluginSource).toContain("MatterContextMenu");
-    expect(pluginSource).toContain("MatterRefLink");
+    expect(pluginSource).toContain("<MatterRef matter={...} />");
     expect(pluginSource).toContain("Navigate");
   });
 

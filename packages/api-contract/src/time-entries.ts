@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { aiRanOnSchema } from "./ai-execution";
 import { TIME_ENTRY_SOURCES } from "./billing";
 import { ENTITY_CONTEXT_REFERENCE_SCHEMA } from "./entity-reference";
 import type {
@@ -343,10 +344,16 @@ export const parseTimeEntrySplitResponse = (input: unknown) => {
   return { entryIds: input.entryIds, splitGroupId: input.splitGroupId };
 };
 
-export const parsePolishedTimeEntryNarrativeResponse = (input: unknown) =>
-  isRecord(input) && typeof input.narrative === "string"
-    ? { narrative: input.narrative }
-    : null;
+export const parsePolishedTimeEntryNarrativeResponse = (input: unknown) => {
+  if (!isRecord(input) || typeof input.narrative !== "string") {
+    return null;
+  }
+  const ranOn = v.safeParse(aiRanOnSchema, input["ranOn"]);
+  return {
+    narrative: input.narrative,
+    ranOn: ranOn.success ? ranOn.output : null,
+  };
+};
 
 export const parseTimeEntrySuggestionEvidence = (
   input: unknown,

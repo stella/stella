@@ -125,12 +125,15 @@ const EntityViewTablePending = ({
   organizationId: string;
   viewId: string;
 }) => {
+  // The view as the loaded table keys it: its column widths and the phone
+  // gate's choice.
+  const tableView = {
+    workspaceId: entityViewSizingScope(organizationId),
+    viewId,
+  };
   const grid = entityViewPendingGrid({
     layout,
-    sizing: storedColumnSizing({
-      workspaceId: entityViewSizingScope(organizationId),
-      viewId,
-    }),
+    sizing: storedColumnSizing(tableView),
   });
   const style: TableGridStyle = {
     "--workspace-table-columns": grid.templateColumns,
@@ -140,7 +143,7 @@ const EntityViewTablePending = ({
   const groupBy = layout.groupByPropertyId ?? "";
   if (groupBy === "") {
     return (
-      <MobileTableOrientationGateFace>
+      <MobileTableOrientationGateFace view={tableView}>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div
             aria-hidden="true"
@@ -171,7 +174,7 @@ const EntityViewTablePending = ({
     );
   }
   return (
-    <MobileTableOrientationGateFace>
+    <MobileTableOrientationGateFace view={tableView}>
       <div
         aria-hidden="true"
         className="min-h-0 flex-1 overflow-auto"

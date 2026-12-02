@@ -8696,4 +8696,21 @@ describe("completion runs", () => {
     expect(await storedSeqs(runId)).toEqual([]);
     await desktop.close();
   });
+
+  test("concurrent completion assignments cannot exceed the member's capacity", async () => {
+    const desktopId = Bun.randomUUIDv7();
+    await insertReadyRunner(desktopId, COMPLETING);
+    const outcomes = await Promise.all(
+      Array.from({ length: 4 }, async () =>
+        (await control.startCompletionRun(completionInput(desktopId))).unwrap(),
+      ),
+    );
+    expect(outcomes.map(({ type }) => type).toSorted()).toEqual([
+      "assigned",
+      "assigned",
+      "assigned",
+      "completion_busy",
+    ]);
+    await retireRunner(desktopId);
+  });
 });

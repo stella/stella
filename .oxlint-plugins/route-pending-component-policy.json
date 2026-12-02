@@ -3,6 +3,8 @@
   "pendingSafeModules": [
     "react",
     "@stll/api-contract/feature-enrolments",
+    "@stll/api-contract/public-site",
+    "@stll/decision-reader/sanitize-href",
     "@stll/ui/bidi-text",
     "@stll/ui/calendar-primitives",
     "@stll/ui/composer-frame",
@@ -53,6 +55,7 @@
     "@/features/knowledge/views/playbooks/playbooks-page-shape",
     "@/features/knowledge/views/templates/template-list-shape",
     "@/lib/consts",
+    "@/lib/workspaces/portrait-reveal-store",
     "@/lib/workspaces/types",
     "@/routes/knowledge/-tools/tools-page-shape",
     "@/stores/config-store"

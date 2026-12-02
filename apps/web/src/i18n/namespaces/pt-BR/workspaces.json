@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Atribuídas a mim"
     },
-    "openMatter": "Abrir caso",
     "origin": {
       "manual": "Colega",
       "model": "IA",
@@ -1323,6 +1322,7 @@
     "uploadDocuments": "Carregar documentos",
     "views": {
       "addAdvancedFilter": "Adicionar filtro avançado",
+      "addView": "Adicionar visualização",
       "advancedFilterCount": "{count, plural, =0 {Qualquer} one {# regra} other {# regras} many {# regras}}",
       "aiGenerated": "Gerado por IA",
       "calendar": {

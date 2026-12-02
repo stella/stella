@@ -13,6 +13,7 @@ import { ContextMenuSurface } from "@stll/ui/entity-actions";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { getInitials } from "@stll/ui/initials";
 import { getMatterColor } from "@stll/ui/matter-colors";
+import { MatterIcon } from "@stll/ui/matter-icon";
 import { SortableHead, TableCell, TableHead, TableRow } from "@stll/ui/table";
 import { HEAD_CONTENT_CLASS } from "@stll/ui/table-shell";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -160,12 +161,7 @@ type CellProps = { workspace: Workspace };
 
 const NameCell = ({ workspace }: CellProps) => (
   <div className="flex min-w-0 items-center gap-2">
-    <span
-      className="size-2 shrink-0 rounded-full"
-      style={{
-        backgroundColor: getMatterColor(workspace.id),
-      }}
-    />
+    <MatterIcon className="size-4 shrink-0" matter={workspace} />
     <TruncatedText
       className="font-medium whitespace-pre"
       render={<BidiText as="span" />}

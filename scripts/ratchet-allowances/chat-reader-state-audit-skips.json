@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "A reader's read marker of a shared thread is written on every open and carries no content, scope or access change, exactly as the owner's marker on the thread row, which is not audited either; a reader's pin change is audited by its handler."
+}

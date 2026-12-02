@@ -138,6 +138,8 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
   // The view being renamed stays on screen like the active one.
   const pinnedViewId = editing?.viewId ?? activeViewId;
   const pinnedIndex = views.findIndex((view) => view.id === pinnedViewId);
+  const [addControlElement, setAddControlElement] =
+    useState<HTMLDivElement | null>(null);
   const {
     container: stripContainer,
     containerRef,
@@ -147,6 +149,7 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
   } = useInlineOverflow({
     activeIndex: pinnedIndex,
     itemKeys: views.map((view) => view.id),
+    reservedControl: addControlElement,
   });
   const { visible: visibleTabs, overflow: overflowTabs } = splitInlineOverflow(
     viewTabs,
@@ -188,6 +191,7 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
     <WorkspaceViewStrip
       activeViewId={activeViewId}
       addControl={addControl}
+      addControlRef={setAddControlElement}
       ariaLabel={ariaLabel}
       direction={direction}
       onViewChange={onViewChange}

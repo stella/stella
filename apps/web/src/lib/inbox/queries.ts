@@ -70,7 +70,7 @@ export const inboxSignalOptions = (
       staleTime: INBOX_STALE_TIME_MS,
     }),
     {
-      resources: [RESOURCE_TYPE.ENTITY],
+      resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.WORKSPACE],
       scope: { type: "organization", organizationId, userId },
     },
   );

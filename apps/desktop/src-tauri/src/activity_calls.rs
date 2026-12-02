@@ -8,6 +8,8 @@
 //! fifteen seconds: voice notes and dictation fields open the microphone for
 //! a few seconds, calls hold it for minutes. One missed sample is tolerated
 //! so a brief device switch does not split a call.
+//!
+//! Approach informed by screenpipe (MIT).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum CallAppKind {
@@ -229,6 +231,19 @@ impl CallDetector {
   }
 }
 
+/// Names a confirmed browser call using only its canonical, loaded site.
+pub(crate) fn browser_call_service(host: &str) -> Option<&'static str> {
+  match host {
+    "meet.google.com" => Some("Google Meet"),
+    "teams.microsoft.com" | "teams.live.com" | "teams.cloud.microsoft" => {
+      Some("Microsoft Teams")
+    }
+    "zoom.us" | "app.zoom.us" | "app.zoom.com" => Some("Zoom"),
+    "webex.com" | "web.webex.com" => Some("Webex"),
+    _ => None,
+  }
+}
+
 fn required_samples(kind: CallAppKind) -> u8 {
   match kind {
     CallAppKind::Native => 1,
@@ -328,6 +343,27 @@ mod tests {
 
   fn active(detector: &mut CallDetector, apps: &[DetectedApp]) -> Option<String> {
     detector.observe(apps).map(|call| call.identifier)
+  }
+
+  #[test]
+  fn calls_name_only_exact_meeting_hosts() {
+    for (host, service) in [
+      ("meet.google.com", "Google Meet"),
+      ("teams.cloud.microsoft", "Microsoft Teams"),
+      ("app.zoom.us", "Zoom"),
+      ("app.zoom.com", "Zoom"),
+      ("web.webex.com", "Webex"),
+    ] {
+      assert_eq!(browser_call_service(host), Some(service));
+      for other in [
+        format!("not-{host}"),
+        format!("other.{host}"),
+        format!("{host}.invalid"),
+      ] {
+        assert_eq!(browser_call_service(&other), None);
+      }
+    }
+    assert_eq!(browser_call_service("calendar.google.com"), None);
   }
 
   #[test]

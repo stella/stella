@@ -5,7 +5,13 @@ import {
   statuteGazetteAbbreviation,
   statuteGazetteEliCollection,
 } from "@stll/api-contract/statute-gazette";
-import { statuteAnchorKindPrefix } from "@stll/legal-ast/statute-anchor-scheme";
+import {
+  optionalStatuteAnchorKindPrefix,
+  readStatuteSectionDesignator,
+  statuteAnchorKindPrefix,
+  statuteSectionDesignator,
+  type StatuteSectionDesignatorParts,
+} from "@stll/legal-ast/statute-anchor-scheme";
 import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
 
 import {
@@ -14,6 +20,8 @@ import {
   formatWorkIdentifier,
   isReadableProfile,
   type JurisdictionProfile,
+  levelValueOf,
+  type LevelValueShape,
   type ReadableProfile,
   readableProfile,
   SECTION_UNITS,
@@ -47,6 +55,12 @@ export type ResolvedProvisionCitation = {
   unit: SectionUnit;
   section: number;
   sectionSuffix: string | null;
+  /** The book of a code numbered per book (`6:519`), where printed. */
+  book?: string;
+  /** An inserted article's superscript (`385¹` is `1`), where printed. */
+  sectionSuperscript?: string;
+  /** A paragraph inside an article (`art. 98 § 1`), where printed. */
+  paragraph?: string;
   subsection: string | null;
   letter: string | null;
   point: string | null;
@@ -80,20 +94,109 @@ type ResolveWithProfileOptions = {
    * act in force then; a caller asking about current law passes today.
    */
   citedOn: string;
+  /**
+   * Where the text comes from. A bracketed or caret superscript (`385[1]`,
+   * `385^1`) is read only in a citation a person typed as one: in prose the
+   * same marks are as often a footnote, so there it is not read. Prose
+   * unless stated.
+   */
+  context?: "typed-citation" | "prose";
 };
 
 const SPACES = /[\s   ]+/gu;
-// A suffix is written on the number (`§ 1a`); `§ 316 a § 317` is two sections.
-const SECTION_VALUE = String.raw`(?<number>\d{1,5})(?<suffix>[a-z])?(?![\p{L}\p{N}])`;
 /** A lettered item's letter: Czech orders `ch` after `h` as one letter. */
 const LETTER = String.raw`(?:ch|[a-z])`;
-/** What each level's value looks like; a sentence is read only to be skipped. */
-const SUBDIVISION_VALUES = {
-  subsection: String.raw`(?<value>\d{1,4}[a-z]?)`,
-  letter: String.raw`(?<value>${LETTER})\)?`,
-  point: String.raw`(?<value>\d{1,4})`,
-  sentence: String.raw`(?<value>\d{1,2}|\p{L}+)`,
-} as const;
+
+const SUPERSCRIPT_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+
+/**
+ * A section designator in the shapes the profile reads. A suffix is written
+ * on the number (`§ 1a`); `§ 316 a § 317` is two sections.
+ */
+const sectionValueSource = (profile: JurisdictionProfile): string => {
+  const shapes = new Set(profile.sectionNumberShapes);
+  const book = shapes.has("book-colon")
+    ? String.raw`(?:(?<book>\d{1,2}):)?`
+    : "";
+  // A capital suffix is written after a slash only (`263/A`); a letter run
+  // into the number is not one, and the case is the publisher's (upper).
+  const suffix = shapes.has("slash-capital")
+    ? String.raw`(?:\s?\/\s?(?<capital>[a-z]))?`
+    : String.raw`(?<suffix>[a-z])?`;
+  const superscript = shapes.has("superscript")
+    ? String.raw`(?:(?<superscript>[${SUPERSCRIPT_DIGITS}]{1,2})|\[(?<bracketed>\d{1,2})\]|\^(?<caret>\d{1,2}))?`
+    : "";
+  return String.raw`${book}(?<number>\d{1,5})${suffix}${superscript}(?![\p{L}\p{N}])`;
+};
+
+/** What a level's value looks like in one shape. */
+const SHAPE_VALUES = {
+  digits: String.raw`\d{1,4}`,
+  "digits-suffix": String.raw`\d{1,4}[a-z]?`,
+  letters: LETTER,
+  "letters-or-digits": String.raw`${LETTER}|\d{1,3}`,
+  "digits-or-words": String.raw`\d{1,2}|\p{L}+`,
+} as const satisfies Record<LevelValueShape, string>;
+
+/**
+ * The Roman numerals a level may use, 1 to 399: canonical only (`iv`, never
+ * `iiv`, `il` or `vx`). The pattern and `romanNumber` read the same letters.
+ */
+const ROMAN_NUMERAL = String.raw`(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})`;
+const ROMAN_ONLY = new RegExp(String.raw`^(?:${ROMAN_NUMERAL})$`, "iu");
+
+/** The closers a lettered item may carry: `)` unless the profile says otherwise. */
+const letterClosers = (profile: JurisdictionProfile): readonly string[] =>
+  levelValueOf(profile, "letter").closers ?? [];
+
+/**
+ * A lettered item with one of its closers (`b)`, `b/`): what continues a
+ * letter list or names a further one. Matches nowhere where letters carry
+ * no closer.
+ */
+const letteredItemSource = (profile: JurisdictionProfile): string => {
+  const closers = letterClosers(profile);
+  return closers.length === 0
+    ? NEVER
+    : `${LETTER}(?:${closers.map((closer) => RegExp.escape(closer)).join("|")})`;
+};
+
+/** A level's value and the closing marks it may carry, in the profile's spelling. */
+const levelValueSource = (
+  profile: JurisdictionProfile,
+  level: SubdivisionLevel,
+): string => {
+  const { shape, closers = [], roman = false } = levelValueOf(profile, level);
+  const value = `(?<value>${roman ? `${ROMAN_NUMERAL}|` : ""}${SHAPE_VALUES[shape]})`;
+  return closers.length === 0
+    ? value
+    : `${value}(?<closer>${closers.map((closer) => RegExp.escape(closer)).join("|")})?`;
+};
+
+const ROMAN_DIGITS: Readonly<Record<string, number>> = {
+  i: 1,
+  v: 5,
+  x: 10,
+  l: 50,
+  c: 100,
+};
+
+/**
+ * A canonical Roman numeral's number (`iv` is 4), or null where it is not
+ * one. The value pattern admits canonical numerals only.
+ */
+const romanNumber = (numeral: string): number | null => {
+  let total = 0;
+  for (const [index, digit] of numeral.split("").entries()) {
+    const value = ROMAN_DIGITS[digit];
+    const next = ROMAN_DIGITS[numeral.charAt(index + 1)] ?? 0;
+    if (value === undefined) {
+      return null;
+    }
+    total += value < next ? -value : value;
+  }
+  return total;
+};
 
 const normalize = (text: string) =>
   normalizeUnicode(text, "NFC").replace(SPACES, " ").trim();
@@ -149,6 +252,8 @@ type CompiledResolver = {
   /** The profile the reader was built from, checked. */
   profile: ReadableProfile;
   section: RegExp;
+  /** A lettered item with one of the profile's closers, anywhere. */
+  letteredItem: RegExp;
   /** What, right after a provision, continues it into a list or a range. */
   continuation: RegExp;
   /**
@@ -188,7 +293,9 @@ type CompiledResolver = {
   sectionUnits: ReadonlyMap<string, SectionUnit>;
   subdivisions: readonly {
     pattern: RegExp;
-    level: "subsection" | "letter" | "point" | "sentence";
+    level: SubdivisionLevel;
+    /** Read only straight after a section number of one of these units. */
+    after: readonly SectionUnit[] | undefined;
   }[];
   gazette: RegExp;
   collections: readonly { pattern: RegExp; canonical: string }[];
@@ -205,11 +312,11 @@ const compile = (profile: ReadableProfile): CompiledResolver => {
   return {
     profile,
     section: new RegExp(
-      String.raw`(?:(?:ust\.?|ustanoven[íi])\s*)?(?<term>${alternation(sectionTerms)})\s*${SECTION_VALUE}`,
+      String.raw`(?:(?:ust\.?|ustanoven[íi])\s*)?(?<term>${alternation(sectionTerms)})\s*${sectionValueSource(profile)}`,
       "iu",
     ),
     continuation: new RegExp(
-      String.raw`^\s*(?:(?:${alternation(profile.andFollowingMarkers)})|(?:[,;]|[-–—]|(?:${connectorSource(profile)})(?=\s))\s*(?:${alternation(profile.sectionTerms.map(({ text }) => text))}|${alternation(profile.subdivisionTerms.map(({ text }) => text))}|\d|${LETTER}\)))`,
+      String.raw`^\s*(?:(?:${alternation(profile.andFollowingMarkers)})|(?:[,;]|[-–—]|(?:${connectorSource(profile)})(?=\s))\s*(?:${alternation(profile.sectionTerms.map(({ text }) => text))}|${alternation(profile.subdivisionTerms.map(({ text }) => text))}|\d|${letteredItemSource(profile)}))`,
       "iu",
     ),
     laterSubdivision: new RegExp(
@@ -218,7 +325,7 @@ const compile = (profile: ReadableProfile): CompiledResolver => {
           .filter(({ level }) => level !== "sentence")
           .map(
             ({ text, level }) =>
-              String.raw`(?:${termSource(text)})\s*${SUBDIVISION_VALUES[level]}`,
+              String.raw`(?:${termSource(text)})\s*${levelValueSource(profile, level)}`,
           ),
       )})(?![\p{L}\p{N}])`,
       "iu",
@@ -240,11 +347,15 @@ const compile = (profile: ReadableProfile): CompiledResolver => {
         profile.subdivisionTerms
           .filter(({ level }) => level === "sentence")
           .map(({ text }) => termSource(text)),
-      )})\s*${SUBDIVISION_VALUES.sentence}(?![\p{L}\p{N}])`,
+      )})\s*${levelValueSource(profile, "sentence")}(?![\p{L}\p{N}])`,
       "giu",
     ),
+    letteredItem: new RegExp(
+      String.raw`(?<![\p{L}\p{N}])${letteredItemSource(profile)}`,
+      "iu",
+    ),
     laterLetterContinuation: new RegExp(
-      String.raw`(?:[,;]|[-–—]|(?<![\p{L}\p{N}])(?:${connectorSource(profile)})(?=\s))\s*${LETTER}\)`,
+      String.raw`(?:[,;]|[-–—]|(?<![\p{L}\p{N}])(?:${connectorSource(profile)})(?=\s))\s*${letteredItemSource(profile)}`,
       "iu",
     ),
     letterContinuation: new RegExp(
@@ -254,12 +365,13 @@ const compile = (profile: ReadableProfile): CompiledResolver => {
     sectionUnits: new Map(
       profile.sectionTerms.map(({ text, unit }) => [foldKey(text), unit]),
     ),
-    subdivisions: profile.subdivisionTerms.map(({ text, level }) => ({
+    subdivisions: profile.subdivisionTerms.map(({ text, level, after }) => ({
       pattern: new RegExp(
-        String.raw`^\s*,?\s*(?:${termSource(text)})\s*${SUBDIVISION_VALUES[level]}(?![\p{L}\p{N}])`,
+        String.raw`^\s*,?\s*(?:${termSource(text)})\s*${levelValueSource(profile, level)}(?![\p{L}\p{N}])`,
         "iu",
       ),
       level,
+      after,
     })),
     gazette: /(?:č\.\s*)?(?<number>\d{1,5})\s*\/\s*(?<year>\d{4})(?![\p{N}])/iu,
     collections: profile.collections.flatMap(({ canonical, spellings }) =>
@@ -472,7 +584,15 @@ const readNamedAct = (
 
 export type ProvisionPath = Pick<
   ResolvedProvisionCitation,
-  "unit" | "section" | "sectionSuffix" | "subsection" | "letter" | "point"
+  | "unit"
+  | "section"
+  | "sectionSuffix"
+  | "book"
+  | "sectionSuperscript"
+  | "paragraph"
+  | "subsection"
+  | "letter"
+  | "point"
 >;
 
 /**
@@ -510,16 +630,61 @@ export const renderSubdivisionCitation = (
   const terms = profile.citationTerms;
   const parts: string[] = [];
   for (const level of anchoredLevelsInOrder(profile)) {
-    const value = path[level];
-    if (value !== null) {
-      parts.push(
-        level === "letter"
-          ? `${terms.letter} ${value})`
-          : `${terms[level]} ${value}`,
-      );
+    const value = valueAt(path, level);
+    if (value === null) {
+      continue;
+    }
+    switch (level) {
+      case "paragraph":
+        parts.push(`${terms.paragraph ?? terms.section} ${value}`);
+        break;
+      case "letter":
+        parts.push(
+          `${terms.letter} ${value}${letterClosers(profile).at(0) ?? ""}`,
+        );
+        break;
+      case "subsection":
+      case "point":
+        parts.push(`${terms[level]} ${value}`);
+        break;
+      default:
+        level satisfies never;
+        return panic(`Unhandled subdivision level ${String(level)}`);
     }
   }
   return parts.join(" ");
+};
+
+/** A path's value at one anchored level, or null where it names none. */
+const valueAt = (
+  path: SubdivisionPath,
+  level: AnchoredSubdivisionLevel,
+): string | null =>
+  level === "paragraph" ? (path.paragraph ?? null) : path[level];
+
+/**
+ * A section designator as a citation prints it: `6:519`, `263/A`, `385¹`,
+ * `72a`.
+ */
+const printedSection = (
+  profile: ReadableProfile,
+  provision: ProvisionPath,
+): string => {
+  // The printed form is the profile's, as a citation is typed and read back
+  // (`6:519`, `263/A`, `72a`, `385¹`), whatever the publisher's anchor
+  // spells between the parts.
+  const capital = new Set(profile.sectionNumberShapes).has("slash-capital");
+  return [
+    provision.book === undefined ? "" : `${provision.book}:`,
+    String(provision.section),
+    provision.sectionSuffix === null
+      ? ""
+      : `${capital ? "/" : ""}${provision.sectionSuffix}`,
+    (provision.sectionSuperscript ?? "")
+      .split("")
+      .map((digit) => SUPERSCRIPT_DIGITS.charAt("0123456789".indexOf(digit)))
+      .join(""),
+  ].join("");
 };
 
 const renderCitation = (
@@ -529,7 +694,7 @@ const renderCitation = (
 ) => {
   const terms = profile.citationTerms;
   const parts = [
-    `${provision.unit === "article" ? terms.article : terms.section} ${String(provision.section)}${provision.sectionSuffix ?? ""}`,
+    `${provision.unit === "article" ? terms.article : terms.section} ${printedSection(profile, provision)}`,
   ];
   const subdivisions = renderSubdivisionCitation(profile, provision);
   if (subdivisions !== "") {
@@ -549,18 +714,48 @@ export const renderProvisionAnchor = (
   checked(profile);
   const scheme = profile.anchor;
   const segments = [
-    `${statuteAnchorKindPrefix(scheme, resolved.unit)}${String(resolved.section)}${resolved.sectionSuffix ?? ""}`,
+    `${statuteAnchorKindPrefix(scheme, resolved.unit)}${statuteSectionDesignator(
+      scheme,
+      {
+        book: resolved.book,
+        section: resolved.section,
+        suffix: resolved.sectionSuffix ?? undefined,
+        superscript: resolved.sectionSuperscript,
+      },
+    )}`,
   ];
   for (const level of anchoredLevelsInOrder(profile)) {
-    const value = resolved[level];
+    const value = valueAt(resolved, level);
     if (value !== null) {
-      segments.push(`${statuteAnchorKindPrefix(scheme, level)}${value}`);
+      // A checked profile reads no level its scheme has no kind for.
+      const prefix =
+        optionalStatuteAnchorKindPrefix(scheme, level) ??
+        panic(`The anchor scheme has no ${level} kind`);
+      segments.push(`${prefix}${value}`);
     }
   }
   return segments.join(scheme.segmentSeparator);
 };
 
-const SECTION_DESIGNATOR = /^(?<number>\d+)(?<suffix>\p{Ll}*)$/u;
+/**
+ * Whether the profile reads a designator with these parts: a book, a
+ * superscript and a capital suffix only where it states their shapes, and a
+ * suffix in the case its citations give it (lower, or the publisher's upper
+ * after a slash). Anything else is an anchor it could never have minted.
+ */
+const readsDesignator = (
+  profile: ReadableProfile,
+  { book, suffix, superscript }: StatuteSectionDesignatorParts,
+): boolean => {
+  const shapes = new Set(profile.sectionNumberShapes);
+  const capital = shapes.has("slash-capital");
+  return (
+    (book === undefined || shapes.has("book-colon")) &&
+    (superscript === undefined || shapes.has("superscript")) &&
+    (suffix === undefined ||
+      (capital ? /^\p{Lu}$/u.test(suffix) : /^\p{Ll}+$/u.test(suffix)))
+  );
+};
 
 /**
  * The provision path a publisher anchor names, read through the same scheme
@@ -580,32 +775,36 @@ const parseAnchor = (
   if (head === undefined || unit === undefined) {
     return null;
   }
-  const designator = SECTION_DESIGNATOR.exec(
+  const designator = readStatuteSectionDesignator(
+    scheme,
     head.slice(statuteAnchorKindPrefix(scheme, unit).length),
-  )?.groups;
-  if (designator === undefined) {
-    return null;
-  }
-  if (designator["number"] === undefined) {
-    return null;
-  }
-  const subdivisions = Object.fromEntries(
-    ANCHORED_SUBDIVISION_LEVELS.map((level) => {
-      const prefix = statuteAnchorKindPrefix(scheme, level);
-      const segment = rest.find((part) => part.startsWith(prefix));
-      return [level, segment?.slice(prefix.length) ?? null] as const;
-    }),
   );
+  if (designator === null || !readsDesignator(profile, designator)) {
+    return null;
+  }
+  const valueOf = (level: AnchoredSubdivisionLevel): string | null => {
+    const prefix = optionalStatuteAnchorKindPrefix(scheme, level);
+    const segment =
+      prefix === null
+        ? undefined
+        : rest.find((part) => part.startsWith(prefix));
+    return prefix === null || segment === undefined
+      ? null
+      : segment.slice(prefix.length);
+  };
+  const paragraph = valueOf("paragraph");
   const path: ProvisionPath = {
     unit,
-    section: digitsOf(designator["number"]),
-    sectionSuffix:
-      designator["suffix"] === undefined || designator["suffix"] === ""
-        ? null
-        : designator["suffix"],
-    subsection: subdivisions["subsection"] ?? null,
-    letter: subdivisions["letter"] ?? null,
-    point: subdivisions["point"] ?? null,
+    section: designator.section,
+    sectionSuffix: designator.suffix ?? null,
+    ...(designator.book === undefined ? {} : { book: designator.book }),
+    ...(designator.superscript === undefined
+      ? {}
+      : { sectionSuperscript: designator.superscript }),
+    ...(paragraph === null ? {} : { paragraph }),
+    subsection: valueOf("subsection"),
+    letter: valueOf("letter"),
+    point: valueOf("point"),
   };
   return renderProvisionAnchor(profile, path) === anchor ? path : null;
 };
@@ -626,17 +825,24 @@ export const anchorProvisionCitation = ({
   workIdentifier: string;
 }): string | null => {
   const profile = provisionCitationProfileFor(jurisdiction);
-  const path = profile === null ? null : parseAnchor(profile, anchor);
-  return profile === null || path === null
+  return profile === null
     ? null
-    : renderCitation(profile, path, workIdentifier);
+    : readAnchorCitation(profile, { anchor, workIdentifier });
+};
+
+/**
+ * How a publisher anchor reads printed in one profile's spelling, or null
+ * where the anchor names no provision in its scheme.
+ */
+export const readAnchorCitation = (
+  profile: ReadableProfile,
+  { anchor, workIdentifier }: { anchor: string; workIdentifier: string },
+): string | null => {
+  const path = parseAnchor(profile, anchor);
+  return path === null ? null : renderCitation(profile, path, workIdentifier);
 };
 
 const DATE_PATTERN = /\d{1,2}\.\s*\d{1,2}\.\s*\d{4}/gu;
-const LETTERED_ITEM = new RegExp(
-  String.raw`(?<![\p{L}\p{N}])${LETTER}\)`,
-  "iu",
-);
 
 /**
  * Whether the text after the first provision still names another one once
@@ -667,19 +873,47 @@ const namesFurtherProvision = (
     .replace(resolver.versionYear, (match) => " ".repeat(match.length));
   return (
     /\d/u.test(residual) ||
-    LETTERED_ITEM.test(residual) ||
+    resolver.letteredItem.test(residual) ||
     resolver.andFollowing.test(residual)
   );
 };
 
 export type SubdivisionPath = {
+  /** A paragraph inside an article; only where the profile reads one. */
+  paragraph?: string;
   subsection: string | null;
   letter: string | null;
   point: string | null;
 };
 
-const canonicalValue = (value: string) =>
-  value.toLowerCase().replace(/^0+(?=\d)/u, "");
+/** A value as anchors spell it: lower case, no leading zeros, Roman as digits. */
+/**
+ * How a value the pattern read stands: as a Roman number, as the level's
+ * own value (lower case, no leading zeros), or as nothing. A Roman numeral
+ * counts only in capitals or with its closer, so a lower-case word of the
+ * running text (`bod v`, `in civil`) is never a number; where the level's
+ * shape also reads it (`c` among letters), it stays that value.
+ */
+const valueReading = (
+  value: string,
+  closer: string | undefined,
+  profile: JurisdictionProfile,
+  level: SubdivisionLevel,
+): string | null => {
+  const spec = levelValueOf(profile, level);
+  const plain = value.toLowerCase().replace(/^0+(?=\d)/u, "");
+  if (spec.roman !== true || !ROMAN_ONLY.test(value)) {
+    return plain;
+  }
+  if (value === value.toUpperCase() || (closer ?? "") !== "") {
+    return String(romanNumber(plain) ?? plain);
+  }
+  return new RegExp(String.raw`^(?:${SHAPE_VALUES[spec.shape]})$`, "iu").test(
+    value,
+  )
+    ? plain
+    : null;
+};
 
 /**
  * The subdivisions printed after a section, read until text stops naming
@@ -690,7 +924,9 @@ const readSubdivisionPath = (
   text: string,
   start: number,
   resolver: CompiledResolver,
+  unit: SectionUnit | null,
 ): { path: SubdivisionPath; end: number; repeated: boolean } => {
+  const { profile } = resolver;
   let path: SubdivisionPath = { subsection: null, letter: null, point: null };
   // A level named twice (`odst. 2, odst. 3`) is two provisions, never the
   // last one read.
@@ -702,12 +938,23 @@ const readSubdivisionPath = (
   );
   const slashValue = slash?.groups?.["value"];
   if (slash !== null && slashValue !== undefined) {
-    path = { ...path, subsection: canonicalValue(slashValue) };
+    path = {
+      ...path,
+      subsection: slashValue.toLowerCase().replace(/^0+(?=\d)/u, ""),
+    };
     cursor += slash[0].length;
   }
   for (;;) {
     const remaining = text.slice(cursor);
+    // A term bound to a unit (`§` after `art.`) is read only straight after
+    // that unit's number; anywhere else it is not this level.
+    const atSection = cursor === start;
     const step = resolver.subdivisions
+      .filter(
+        ({ after }) =>
+          after === undefined ||
+          (atSection && unit !== null && after.includes(unit)),
+      )
       .map(({ pattern, level }) => ({ match: pattern.exec(remaining), level }))
       .find(({ match }) => match !== null);
     const match = step?.match ?? null;
@@ -715,18 +962,31 @@ const readSubdivisionPath = (
     if (step === undefined || match === null || value === undefined) {
       return { path, end: cursor, repeated };
     }
+    const canonical = valueReading(
+      value,
+      match.groups?.["closer"],
+      profile,
+      step.level,
+    );
+    if (canonical === null) {
+      return { path, end: cursor, repeated };
+    }
     switch (step.level) {
+      case "paragraph":
+        repeated ||= path.paragraph !== undefined;
+        path = { ...path, paragraph: canonical };
+        break;
       case "subsection":
         repeated ||= path.subsection !== null;
-        path = { ...path, subsection: canonicalValue(value) };
+        path = { ...path, subsection: canonical };
         break;
       case "letter":
         repeated ||= path.letter !== null;
-        path = { ...path, letter: canonicalValue(value) };
+        path = { ...path, letter: canonical };
         break;
       case "point":
         repeated ||= path.point !== null;
-        path = { ...path, point: canonicalValue(value) };
+        path = { ...path, point: canonical };
         break;
       case "sentence":
         break;
@@ -744,15 +1004,74 @@ const readSubdivisionPath = (
  * when anything else is left over or a level is named twice: the text then
  * names no single provision's path.
  */
+/** The superscript a section designator printed, in digits (`¹` is `1`). */
+const superscriptOf = (
+  groups: Readonly<Record<string, string | undefined>>,
+): string | undefined => {
+  const raised = groups["superscript"];
+  if (raised !== undefined) {
+    return raised
+      .split("")
+      .map((digit) => String(SUPERSCRIPT_DIGITS.indexOf(digit)))
+      .join("");
+  }
+  return groups["bracketed"] ?? groups["caret"];
+};
+
+/**
+ * Whether a section designator carries a bracket or a caret after its
+ * number outside a typed citation: in prose that is a footnote as often as
+ * a superscript, so the reading abstains rather than pick one.
+ */
+const footnoteLike = (
+  groups: Readonly<Record<string, string | undefined>>,
+  context: ResolveWithProfileOptions["context"],
+): boolean =>
+  context !== "typed-citation" &&
+  (groups["bracketed"] !== undefined || groups["caret"] !== undefined);
+
+/**
+ * A section designator's parts beyond its number: a suffix (a capital in
+ * the publisher's case, a letter in lower case), and a book and superscript
+ * where printed.
+ */
+const designatorParts = (
+  groups: Readonly<Record<string, string | undefined>>,
+) => {
+  const book = groups["book"];
+  const superscript = superscriptOf(groups);
+  return {
+    sectionSuffix:
+      groups["capital"]?.toUpperCase() ??
+      groups["suffix"]?.toLowerCase() ??
+      null,
+    ...(book === undefined ? {} : { book }),
+    ...(superscript === undefined ? {} : { sectionSuperscript: superscript }),
+  };
+};
+
+/** The unit a section term names; a term typed without its period is the same term. */
+const unitOfTerm = (resolver: CompiledResolver, term: string): SectionUnit => {
+  const termKey = foldKey(term);
+  return (
+    resolver.sectionUnits.get(termKey) ??
+    resolver.sectionUnits.get(`${termKey}.`) ??
+    "section"
+  );
+};
+
 export const readSectionSubdivisions = (
   text: string,
   profile: JurisdictionProfile,
+  /** The unit of the section the text follows; a term bound to a unit needs it. */
+  unit: SectionUnit | null = null,
 ): SubdivisionPath | null => {
   const normalized = normalize(text);
   const { path, end, repeated } = readSubdivisionPath(
     normalized,
     0,
     compiledFor(profile),
+    unit,
   );
   return repeated || normalized.slice(end).trim() !== "" ? null : path;
 };
@@ -874,6 +1193,7 @@ export const resolveProvisionCitationWithProfile = ({
   text,
   profile,
   citedOn,
+  context = "prose",
 }: ResolveWithProfileOptions): ProvisionCitationResolution => {
   const resolver = compiledFor(profile);
   const normalized = normalize(text);
@@ -883,16 +1203,15 @@ export const resolveProvisionCitationWithProfile = ({
   if (section === null || term === undefined || number === undefined) {
     return { status: "no_provision" };
   }
-  // A term typed without its period (`cl 10`) is the same term.
-  const termKey = foldKey(term);
-  const unit =
-    resolver.sectionUnits.get(termKey) ??
-    resolver.sectionUnits.get(`${termKey}.`) ??
-    "section";
+  if (footnoteLike(section.groups ?? {}, context)) {
+    return { status: "no_provision" };
+  }
+  const unit = unitOfTerm(resolver, term);
   const { path, end, repeated } = readSubdivisionPath(
     normalized,
     section.index + section[0].length,
     resolver,
+    unit,
   );
   const after = normalized.slice(end);
   if (
@@ -920,13 +1239,12 @@ export const resolveProvisionCitationWithProfile = ({
   if (act.unit !== undefined && act.unit !== unit) {
     return { status: "unit_mismatch", work: act.work, workIdentifier };
   }
-  const suffix = section.groups?.["suffix"];
   const resolved = {
     work: act.work,
     workIdentifier,
     unit,
     section: digitsOf(number),
-    sectionSuffix: suffix === undefined ? null : suffix.toLowerCase(),
+    ...designatorParts(section.groups ?? {}),
     ...path,
   };
   return {
@@ -1033,6 +1351,7 @@ export const resolveActCitation = ({
             normalized,
             section.index + section[0].length,
             resolver,
+            unitOfTerm(resolver, section.groups?.["term"] ?? ""),
           ).end,
         );
   const act = resolveAct(`${before} ${after}`, resolver, profile, citedOn);

@@ -39,6 +39,7 @@
       "seatRequired": "Požádejte správce organizace, aby vám přidělil licenci.",
       "title": "Připojit poskytovatele AI"
     },
+    "ranOnYourComputer": "Spuštěno na vašem počítači · {harness}",
     "refinePlaceholder": "Jak má AI upravit znění?",
     "rewriteDisabled": "Počkejte, až bude možné text upravit.",
     "rewriteDraftChanged": "Text se změnil, takže úprava nebyla použita.",
@@ -530,7 +531,9 @@
       "stateUnsupported": "Tato verze není podporována",
       "waitingForComputer": "Čeká se, až se váš počítač znovu připojí…",
       "waitingForPickup": "Čeká se, až tuto odpověď převezme váš počítač…",
-      "waitingSentAt": "Odesláno v {time}"
+      "waitingSentAt": "Odesláno v {time}",
+      "stateOrganizationOff": "Vypnuto vaší organizací",
+      "refusalOrganizationOff": "Vaše organizace nepovoluje spouštět AI na počítačích členů."
     },
     "localRunQuestion": {
       "chooseSeveral": "Vyberte vše, co platí",
@@ -748,6 +751,7 @@
       "hintCheck": "Zkontrolujte ho ve stella desktop",
       "hintInstall": "Nainstalujte ho ve stella desktop",
       "hintOffline": "Otevřete stella desktop ve svém počítači",
+      "hintOrganizationOff": "Vaše organizace nepovoluje AI na počítačích členů",
       "hintSignIn": "Přihlaste se ve stella desktop",
       "hintUpdate": "Aktualizujte ho ve stella desktop",
       "localFolderPlace": "Váš počítač, {harness}, {folder}",

@@ -11,7 +11,10 @@ import {
 } from "./layout-tokens";
 import { buildKanbanBoardMatrix } from "./matrix";
 import { KANBAN_STICKY_TOP_CLASS, KANBAN_STICKY_TOP_VAR } from "./sticky-lane";
-import { KanbanSubgroupBoard } from "./subgroup-board";
+import {
+  KanbanSubgroupBoard,
+  type KanbanSubgroupBoardProps,
+} from "./subgroup-board";
 
 type Row = { id: string; owner: string | null; status: string | null };
 type Property = { id: string };
@@ -53,6 +56,7 @@ const matrix = buildKanbanBoardMatrix({
 const renderBoard = (
   boardMatrix = matrix,
   collapseLane?: (lane: { value: string | null }) => boolean,
+  renderLaneReference?: KanbanSubgroupBoardProps<Row>["renderLaneReference"],
 ) =>
   renderToStaticMarkup(
     <KanbanSubgroupBoard
@@ -63,6 +67,7 @@ const renderBoard = (
             onLaneCollapsedChange: () => undefined,
           })}
       matrix={boardMatrix}
+      renderLaneReference={renderLaneReference}
       renderCell={({ cell, count, laneValue }) => (
         <span>
           {testLabel(
@@ -93,6 +98,17 @@ const renderBoard = (
   );
 
 describe("KanbanSubgroupBoard", () => {
+  test("keeps the lane reference keyboard reachable beside its collapse control", () => {
+    const markup = renderBoard(matrix, undefined, ({ group: lane }) =>
+      lane.value === "ada" ? <a href="/members/ada">{lane.label}</a> : null,
+    );
+
+    expect(markup).toMatch(
+      /<button [^>]*aria-expanded="true" aria-label="Ada"[^>]*>(?:(?!<button)[\s\S])*?<\/button><a href="\/members\/ada">Ada<\/a>/u,
+    );
+    expect(markup).not.toContain("lane:ada:1");
+    expect(markup).toContain("lane:lin:0");
+  });
   test("aligns every column and renders populated lanes expanded", () => {
     const markup = renderBoard();
 

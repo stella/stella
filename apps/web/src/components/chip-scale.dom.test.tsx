@@ -148,15 +148,23 @@ for (const [kind, chip] of Object.entries(CHIP_KINDS)) {
     for (const heightClass of CHIP_HEIGHT_CLASS.split(" ")) {
       expect(surface.classList.contains(heightClass)).toBe(true);
     }
+    // Every control carries the touch target and the painted surface never
+    // does, so a finger's 44px is a hit area around the chip, not a 44px chip.
     for (const control of [shell, ...shell.querySelectorAll("button, a")]) {
       if (!control.matches("button, a")) {
         continue;
       }
-      const target = control === shell && surface !== shell ? surface : control;
       for (const targetClass of CHIP_TOUCH_TARGET_CLASS.split(" ")) {
-        expect(target.classList.contains(targetClass)).toBe(true);
+        expect(control.classList.contains(targetClass)).toBe(true);
       }
     }
+    const drawnAtFingerSize = [shell, ...shell.querySelectorAll("*")].flatMap(
+      (element) =>
+        [...element.classList].filter((name) =>
+          /^pointer-coarse:(?:min-[hw]|[hw]|size)-/u.test(name),
+        ),
+    );
+    expect(drawnAtFingerSize).toEqual([]);
     const offending = [shell, ...shell.querySelectorAll("*")].flatMap(
       (element) =>
         [...element.classList].filter(

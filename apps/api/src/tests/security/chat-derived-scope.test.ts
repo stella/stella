@@ -27,6 +27,10 @@ const POINTER_ONLY_TABLES: ReadonlyMap<string, string> = new Map([
     "names the conversation a tool approval applies in; holds a tool name, never thread content",
   ],
   [
+    "chat_thread_reader_states",
+    "holds a reader's own read marker and pin of a thread shared with them; ids and timestamps, never thread content, and every read of it joins the thread under the thread's own read policy",
+  ],
+  [
     "chat_thread_shares",
     "names who besides the owner may read a thread, and with which role; holds ids only, and the thread's own read policy applies every reader's matter and data scope",
   ],

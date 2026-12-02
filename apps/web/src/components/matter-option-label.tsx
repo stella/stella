@@ -22,10 +22,7 @@ export const MatterOptionLabel = ({
   matter: MatterOptionLabelMatter;
 }) => (
   <span className="flex min-w-0 items-center gap-2">
-    <MatterIcon
-      className="size-4 shrink-0"
-      matter={{ id: matter.id, color: matter.color }}
-    />
+    <MatterIcon className="size-4 shrink-0" matter={matter} />
     <TruncatedText render={<BidiText />}>{matter.name}</TruncatedText>
     {matter.clientName === null || matter.clientName === undefined ? null : (
       <TruncatedText className="text-muted-foreground text-xs">

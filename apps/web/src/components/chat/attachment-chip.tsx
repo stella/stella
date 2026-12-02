@@ -9,6 +9,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import {
+  CHIP_GAP_CLASS,
   CHIP_HEIGHT_CLASS,
   CHIP_ICON_CLASS,
   CHIP_TOUCH_TARGET_CLASS,
@@ -65,7 +66,7 @@ const titleElement = (open: AttachmentChipOpen, title: string) => {
     case "none":
       return (
         <Button
-          className="min-w-0 cursor-default pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          className="relative min-w-4 cursor-default pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-6 pointer-coarse:after:min-w-6 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2"
           dir="auto"
           variant="plain"
         >
@@ -76,7 +77,7 @@ const titleElement = (open: AttachmentChipOpen, title: string) => {
       return (
         <a
           className={cn(
-            "focus-visible:outline-ring max-w-40 min-w-0 rounded-sm text-start hover:underline focus-visible:outline-2",
+            "focus-visible:outline-ring max-w-40 min-w-4 rounded-sm text-start hover:underline focus-visible:outline-2",
             CHIP_TOUCH_TARGET_CLASS,
           )}
           dir="auto"
@@ -90,7 +91,7 @@ const titleElement = (open: AttachmentChipOpen, title: string) => {
     case "action":
       return (
         <Button
-          className="min-w-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          className="relative min-w-4 pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-6 pointer-coarse:after:min-w-6 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2"
           dir="auto"
           onClick={open.onClick}
           variant="plain"
@@ -121,7 +122,8 @@ export const AttachmentChip = ({
 }: AttachmentChipProps) => (
   <span
     className={cn(
-      "bg-muted/50 inline-flex w-fit max-w-full items-center gap-1 rounded-md border px-1.5 align-middle text-xs",
+      "bg-muted/50 inline-flex w-fit max-w-full items-center rounded-md border px-1.5 align-middle text-xs",
+      CHIP_GAP_CLASS,
       CHIP_HEIGHT_CLASS,
     )}
     data-chip-kind={kind}
@@ -139,13 +141,13 @@ export const AttachmentChip = ({
         <TooltipTrigger
           render={
             // An action fits within the chip's height; the hover fill sits
-            // on the glyph's own square. It stays in flow (static): its own
-            // box is the coarse touch target, nothing positioned overlays it.
+            // on the glyph's own square. Under a coarse pointer a centred
+            // pseudo-element is its touch target, so the chip keeps its size.
             <Button
               aria-controls={action.disclosure?.controls}
               aria-expanded={action.disclosure?.expanded}
               aria-label={action.label}
-              className="static inline-flex size-4 shrink-0 items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              className="relative inline-flex size-4 shrink-0 items-center justify-center pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-6 pointer-coarse:after:min-w-6 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2"
               onClick={action.onClick}
               title={action.label}
               variant="plain"

@@ -113,6 +113,7 @@ const signalColumns = {
   id: signals.id,
   workspaceId: signals.workspaceId,
   workspaceName: workspaces.name,
+  workspaceColor: workspaces.color,
   kind: signals.kind,
   origin: signals.origin,
   scoutKey: signals.scoutKey,
@@ -138,7 +139,7 @@ const signalColumns = {
   updatedAt: signals.updatedAt,
 };
 
-/** The signal row with its matter name and assignee display, one join each. */
+/** The signal row with its matter and assignee display, one join each. */
 const selectSignals = (
   tx: Transaction,
   organizationId: SafeId<"organization">,
@@ -156,12 +157,9 @@ const selectSignals = (
     )
     .leftJoin(user, eq(user.id, member.userId));
 
-type SignalRow = Omit<
-  typeof signals.$inferSelect,
-  "organizationId" | "dedupeKey"
->;
+type SignalRow = Awaited<ReturnType<typeof selectSignals>>[number];
 
-export const serializeSignal = <TRow extends SignalRow>(row: TRow) => {
+export const serializeSignal = (row: SignalRow) => {
   const { snoozedUntil, resolvedAt, createdAt, updatedAt, ...signal } = row;
   return {
     ...signal,

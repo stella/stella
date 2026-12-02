@@ -71,9 +71,9 @@ describe("WorkspaceViewSwitcher", () => {
       'class="absolute inset-e-0 top-1/2 -translate-y-1/2"',
     );
     expect(markup).not.toMatch(/[\s"](?:translate-y-1|mt-1|pt-2)[\s"]/u);
-    // The tabs never scroll, so the add action draws no divider of its own.
+    // The add button immediately follows the tabs in the measured row.
     expect(markup).toContain(
-      'class="flex shrink-0 items-center"><button type="button">Add view</button>',
+      '</div></div><div class="flex shrink-0 items-center"><button type="button">Add view</button>',
     );
     expect(markup).not.toContain("border-s");
     // Before the row is measured every view is a tab, and nothing overflows.

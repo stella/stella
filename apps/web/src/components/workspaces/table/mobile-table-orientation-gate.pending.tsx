@@ -4,6 +4,8 @@ import { OrientationGateFace } from "@stll/ui/orientation-gate-face";
 import type { OrientationGateFit } from "@stll/ui/orientation-gate-face";
 
 import { PendingText } from "@/components/pending-text";
+import { usePortraitRevealed } from "@/lib/workspaces/portrait-reveal-store";
+import type { PortraitRevealRef } from "@/lib/workspaces/portrait-reveal-store";
 
 /**
  * The phone gate's words, the same in a loading view and in the loaded table
@@ -26,20 +28,27 @@ export const MOBILE_TABLE_ORIENTATION_GATE_TEXT = {
 } as const;
 
 /**
- * A table's loading view on a phone held upright: the gate the loaded table
- * draws, so the prompt is there from the first paint, with its "show anyway"
- * button as a face nothing can press. The reader's choice lives in the table
- * store, which a loading view does not load; the loaded table reads it.
+ * A table's loading view on a phone held upright, as the loaded table will
+ * draw it: the gate's face, its "show anyway" button a face nothing can
+ * press, or, for a view the reader already chose to see upright, the table's
+ * skeleton with no gate at all, so the prompt never flashes while the view
+ * reloads.
  */
 export const MobileTableOrientationGateFace = ({
+  view,
   fit,
   children,
 }: {
+  /** The table the reader's choice belongs to: see `MobileTableOrientationGate`. */
+  view: PortraitRevealRef;
   /** The area the prompt fills: see `OrientationGateFace`. */
   fit?: OrientationGateFit | undefined;
   children: ReactNode;
-}) => (
-  <OrientationGateFace {...MOBILE_TABLE_ORIENTATION_GATE_TEXT} fit={fit}>
-    {children}
-  </OrientationGateFace>
-);
+}): ReactNode =>
+  usePortraitRevealed(view) ? (
+    children
+  ) : (
+    <OrientationGateFace {...MOBILE_TABLE_ORIENTATION_GATE_TEXT} fit={fit}>
+      {children}
+    </OrientationGateFace>
+  );

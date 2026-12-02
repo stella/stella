@@ -13,14 +13,12 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { PencilIcon, PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { Select, SelectItem, SelectPopup, SelectValue } from "@stll/ui/select";
 import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@stll/ui/select";
-import { ViewChromeBar, ViewToolbarChrome } from "@stll/ui/view-toolbar";
+  ViewChromeBar,
+  ViewToolbarChrome,
+  ViewToolbarSelectTrigger,
+} from "@stll/ui/view-toolbar";
 import { SortChips } from "@stll/workspace-ui/sorts";
 import { WorkspaceViewSwitcher } from "@stll/workspace-ui/view-switcher";
 
@@ -63,6 +61,7 @@ import {
   ENTITY_VIEW_EXTRA_GROUPS,
   entityViewLastLayout,
   entityViewsWithDefaults,
+  isDefaultEntityViewFilter,
   isUnsavedViewId,
   selectEntityView,
 } from "./defaults.logic";
@@ -369,7 +368,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                         <Button
                           size="icon-xs"
                           variant="ghost"
-                          aria-label={t("common.add")}
+                          aria-label={t("workspaces.views.addView")}
                         />
                       }
                     >
@@ -416,7 +415,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                 }}
                 value={proposalView}
               >
-                <SelectTrigger
+                <ViewToolbarSelectTrigger
                   aria-label={t("inbox.proposalView", {
                     view: t(
                       proposalView === "open"
@@ -424,7 +423,6 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                         : `inbox.view.${proposalView}`,
                     ),
                   })}
-                  size="sm"
                 >
                   <SelectValue>
                     {t("inbox.proposalView", {
@@ -435,7 +433,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                       ),
                     })}
                   </SelectValue>
-                </SelectTrigger>
+                </ViewToolbarSelectTrigger>
                 <SelectPopup>
                   {INBOX_VIEWS.map((view) => (
                     <SelectItem key={view} value={view}>
@@ -451,6 +449,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
               <fieldset disabled={!canEditView} className="contents">
                 <FilterChips
                   filters={activeView.layout.filters}
+                  isImplicitFilter={isDefaultEntityViewFilter}
                   properties={[]}
                   onUpdate={(filters) =>
                     onLayoutChange(mergeLayout(activeView.layout, { filters }))

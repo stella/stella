@@ -1,0 +1,49 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+
+// A package whose `src` holds no TypeScript has nothing to lint: a glob for
+// it would match no file.
+const hasTypeScriptSource = (directory: string): boolean => {
+  const source = path.join(ROOT, "packages", directory, "src");
+  return (
+    existsSync(source) &&
+    readdirSync(source, { recursive: true }).some(
+      (file) => typeof file === "string" && /\.tsx?$/u.test(file),
+    )
+  );
+};
+
+const isPrivatePackage = (directory: string): boolean => {
+  const manifest = path.join(ROOT, "packages", directory, "package.json");
+  if (!existsSync(manifest) || !hasTypeScriptSource(directory)) {
+    return false;
+  }
+  const parsed: unknown = JSON.parse(readFileSync(manifest, "utf-8"));
+  return (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    "private" in parsed &&
+    parsed.private === true
+  );
+};
+
+// Product source that can import the public-site owner
+// (`@stll/api-contract/public-site`, a private package): every app but the
+// site itself, and every private package. A published package depends only on
+// published packages, so it cannot import the owner and is out of scope.
+export const PUBLIC_SITE_LINK_FILES = [
+  "apps/*/src/**/*.{ts,tsx}",
+  ...readdirSync(path.join(ROOT, "packages"))
+    .filter(isPrivatePackage)
+    .map((directory) => `packages/${directory}/src/**/*.{ts,tsx}`),
+];
+
+export const PUBLIC_SITE_LINK_EXCLUDES = [
+  "apps/landing/**",
+  "**/*.{test,spec}.{ts,tsx}",
+  "**/__tests__/**",
+  "**/*.fixtures.ts",
+  "**/fixtures/**",
+];

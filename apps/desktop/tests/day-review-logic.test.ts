@@ -67,6 +67,7 @@ const segment = (
   start: at(start),
   end: at(end),
   windowTitle: title,
+  browserHost: null,
   matterId,
 });
 const review = (
