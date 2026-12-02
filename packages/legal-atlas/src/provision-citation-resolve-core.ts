@@ -36,6 +36,12 @@ import {
   type WorkIdentifier,
 } from "./provision-citation-profile";
 import { provisionCitationProfileFor } from "./provision-citation-profiles";
+import {
+  checkedValueFor,
+  type NotCheckedByProfile,
+  type ProfileChecked,
+  profileChecked,
+} from "./provision-profile-checked";
 import { readCanonicalRoman, ROMAN_NUMERAL_SOURCE } from "./roman-numeral";
 
 /**
@@ -580,6 +586,11 @@ export type ProvisionPath = Pick<
   | "point"
 >;
 
+export type {
+  NotCheckedByProfile,
+  ProfileChecked,
+} from "./provision-profile-checked";
+
 /**
  * Refuse a profile no check registered: a copy of a checked one keeps its
  * type but not its check.
@@ -608,6 +619,18 @@ const anchoredLevelsInOrder = (
  * (`odst. 2 písm. g)`): empty when the path names the whole section.
  */
 export const renderSubdivisionCitation = (
+  profile: ReadableProfile,
+  checkedPath: ProfileChecked<SubdivisionPath>,
+): Result<string, NotCheckedByProfile> => {
+  checked(profile);
+  const read = checkedValueFor(profile, checkedPath);
+  return read.ok
+    ? Result.ok(subdivisionCitationOf(profile, read.value))
+    : Result.err(read.refusal);
+};
+
+/** How a path's subdivisions read printed, for a path the core is building. */
+const subdivisionCitationOf = (
   profile: ReadableProfile,
   path: SubdivisionPath,
 ): string => {
@@ -681,7 +704,7 @@ const renderCitation = (
   const parts = [
     `${provision.unit === "article" ? terms.article : terms.section} ${printedSection(profile, provision)}`,
   ];
-  const subdivisions = renderSubdivisionCitation(profile, provision);
+  const subdivisions = subdivisionCitationOf(profile, provision);
   if (subdivisions !== "") {
     parts.push(subdivisions);
   }
@@ -693,6 +716,18 @@ const renderCitation = (
  * segment per named level, the same anchor a resolved citation carries.
  */
 export const renderProvisionAnchor = (
+  profile: ReadableProfile,
+  checkedPath: ProfileChecked<ProvisionPath>,
+): Result<string, NotCheckedByProfile> => {
+  checked(profile);
+  const read = checkedValueFor(profile, checkedPath);
+  return read.ok
+    ? Result.ok(anchorOf(profile, read.value))
+    : Result.err(read.refusal);
+};
+
+/** The anchor of a path the core is building or checking. */
+const anchorOf = (
   profile: ReadableProfile,
   resolved: ProvisionPath,
 ): string => {
@@ -764,22 +799,19 @@ export type ProvisionPathPart =
 const CANONICAL_SMALL_NUMBER = /^(?:0|[1-9]\d?)$/u;
 
 /**
- * The first part of a path not in the form the readers store it, or null:
- * a whole section number, a one-letter suffix (lower case, or a capital
- * after a slash), and every other value in `plainValue` form.
+ * The first part of a path not in the form any profile's readers store it,
+ * or null: a whole section number, a one-letter suffix, books and
+ * superscripts without leading zeros, and every other value in `plainValue`
+ * form. Needs no profile: what a stored path may look like before anyone
+ * knows which profile reads it.
  */
-const nonCanonicalPart = (
-  profile: ReadableProfile,
+export const nonCanonicalStoredPart = (
   path: ProvisionPath,
 ): ProvisionPathPart | null => {
   if (!Number.isSafeInteger(path.section) || path.section < 0) {
     return "section";
   }
-  const capital = new Set(profile.sectionNumberShapes).has("slash-capital");
-  if (
-    path.sectionSuffix !== null &&
-    !(capital ? /^[A-Z]$/u : /^[a-z]$/u).test(path.sectionSuffix)
-  ) {
+  if (path.sectionSuffix !== null && !/^[A-Za-z]$/u.test(path.sectionSuffix)) {
     return "sectionSuffix";
   }
   for (const part of ["book", "sectionSuperscript"] as const) {
@@ -795,6 +827,26 @@ const nonCanonicalPart = (
     }
   }
   return null;
+};
+
+/**
+ * The first part of a path not in the form this profile's readers store
+ * it, or null: the stored form, with a suffix in the profile's case (lower,
+ * or a capital after a slash).
+ */
+const nonCanonicalPart = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): ProvisionPathPart | null => {
+  const stored = nonCanonicalStoredPart(path);
+  if (stored !== null) {
+    return stored;
+  }
+  const capital = new Set(profile.sectionNumberShapes).has("slash-capital");
+  return path.sectionSuffix !== null &&
+    !(capital ? /^[A-Z]$/u : /^[a-z]$/u).test(path.sectionSuffix)
+    ? "sectionSuffix"
+    : null;
 };
 
 /** The path's designator parts the profile would not read, as a refusal. */
@@ -917,7 +969,7 @@ const emittedByGrammar = (
 export const checkProvisionPathWithProfile = (
   profile: ReadableProfile,
   path: ProvisionPath,
-): Result<ProvisionPath, ProvisionPathRefusal> => {
+): Result<ProfileChecked<ProvisionPath>, ProvisionPathRefusal> => {
   checked(profile);
   const designator = designatorRefusal(profile, path);
   if (designator !== null) {
@@ -940,9 +992,9 @@ export const checkProvisionPathWithProfile = (
   if (outside !== null && !emittedByGrammar(profile, path)) {
     return Result.err({ reason: "value-shape", part: outside });
   }
-  const read = parseAnchor(profile, renderProvisionAnchor(profile, path));
+  const read = parseAnchor(profile, anchorOf(profile, path));
   return read !== null && samePath(read, path)
-    ? Result.ok(path)
+    ? Result.ok(profileChecked(profile, path))
     : Result.err({ reason: "anchor-round-trip" });
 };
 
@@ -995,7 +1047,7 @@ const parseAnchor = (
     letter: valueOf("letter"),
     point: valueOf("point"),
   };
-  return renderProvisionAnchor(profile, path) === anchor ? path : null;
+  return anchorOf(profile, path) === anchor ? path : null;
 };
 
 /**
@@ -1257,10 +1309,10 @@ const unitOfTerm = (resolver: CompiledResolver, term: string): SectionUnit => {
 
 export const readSectionSubdivisions = (
   text: string,
-  profile: JurisdictionProfile,
+  profile: ReadableProfile,
   /** The unit of the section the text follows; a term bound to a unit needs it. */
   unit: SectionUnit | null = null,
-): SubdivisionPath | null => {
+): ProfileChecked<SubdivisionPath> | null => {
   const normalized = normalize(text);
   const { path, end, repeated } = readSubdivisionPath(
     normalized,
@@ -1268,7 +1320,9 @@ export const readSectionSubdivisions = (
     compiledFor(profile),
     unit,
   );
-  return repeated || normalized.slice(end).trim() !== "" ? null : path;
+  return repeated || normalized.slice(end).trim() !== ""
+    ? null
+    : profileChecked(profile, path);
 };
 
 type ActRefusal = Extract<
@@ -1445,7 +1499,7 @@ export const resolveProvisionCitationWithProfile = ({
   return {
     status: "resolved",
     ...resolved,
-    anchor: renderProvisionAnchor(resolver.profile, resolved),
+    anchor: anchorOf(resolver.profile, resolved),
     citation: renderCitation(
       resolver.profile,
       resolved,

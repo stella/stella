@@ -292,6 +292,24 @@ describe("law citation resolution", () => {
       ]);
     });
 
+    test("does not answer a subdivision its profile cannot spell with its whole section", async () => {
+      // Six digits: no reader of the Czech profile prints this section, so
+      // the cited subdivision names no provision and none is read.
+      const asked: { anchor: string; citedAnchor: string | undefined }[] = [];
+      expect(
+        await resolveCzechLaw(
+          {
+            collection: "sb",
+            year: "2006",
+            number: "262",
+            section: "§ 100000 odst. 1",
+          },
+          { ...dependencies(), readPreview: readSection(asked) },
+        ),
+      ).toEqual({ status: "not_found", reason: "unknown_section" });
+      expect(asked).toEqual([]);
+    });
+
     test.each(["§ 52 písm. g) a h)", "§ 52 odst. 1, odst. 2", "§ 52 věty"])(
       "names no single provision in %s",
       async (section) => {

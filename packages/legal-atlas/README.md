@@ -96,6 +96,16 @@ provision resolver, or its jurisdiction's extraction grammar, each by its
 own patterns. Values are stored in the readers' normalised form: lower
 case, with no leading zeros.
 
+A path may be stored before its profile is known, for instance before its
+act or citing country is read. `encodeProvisionSelectionWire` and
+`decodeProvisionSelectionWire` write and read the same envelope and bytes
+with no profile. They check the schema, the abuse bounds and the form any
+profile's readers store values in. `checkProvisionSelection` asks later
+whether an admitted profile can spell the selection, and answers with a
+typed refusal when it cannot. `encodeProvisionSelection` and
+`decodeProvisionSelection` behave as the wire layer followed by that
+check.
+
 Version 1 `section-path` holds:
 
 - a section or an article, with the book, capital suffix, superscript and

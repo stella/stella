@@ -12,16 +12,21 @@ import {
   type AdmittedProfile,
   assertAdmittedProfile,
 } from "./provision-citation-profiles";
+import type { ProfileChecked } from "./provision-citation-resolve";
 import {
+  checkProvisionSelectionWithProfile,
   decodeProvisionSelectionWithProfile,
   encodeProvisionSelectionWithProfile,
   type ProvisionSelectionData,
   type ProvisionSelectionDecodeError,
   type ProvisionSelectionEncodeError,
+  type ProvisionSelectionProblem,
 } from "./provision-path-codec";
 
 export { provisionDesignatorSchema } from "@stll/legal-ast/provision-reference";
 export {
+  decodeProvisionSelectionWire,
+  encodeProvisionSelectionWire,
   MAX_STORED_SELECTION_BYTES,
   PROVISION_SELECTION_VERSION,
   type ProvisionPathData,
@@ -33,6 +38,7 @@ export {
   provisionSelectionSchema,
   SECTION_PATH_KIND,
 } from "./provision-path-codec";
+export type { ProfileChecked } from "./provision-citation-resolve";
 export { readCanonicalRoman } from "./roman-numeral";
 
 /** The stored form of a selection an admitted profile can spell, or why not. */
@@ -50,8 +56,27 @@ export const encodeProvisionSelection = (
  */
 export const decodeProvisionSelection = (
   profile: AdmittedProfile,
-  raw: string,
-): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> => {
+  raw: unknown,
+): Result<
+  ProfileChecked<ProvisionSelectionData>,
+  ProvisionSelectionDecodeError
+> => {
   assertAdmittedProfile(profile);
   return decodeProvisionSelectionWithProfile(profile, raw);
+};
+
+/**
+ * Whether an admitted profile can spell a selection read from its stored
+ * form (`decodeProvisionSelectionWire`): the same check its encoder and
+ * decoder make. A refusal is typed; the caller degrades that one target.
+ */
+export const checkProvisionSelection = (
+  profile: AdmittedProfile,
+  selection: ProvisionSelectionData,
+): Result<
+  ProfileChecked<ProvisionSelectionData>,
+  ProvisionSelectionProblem
+> => {
+  assertAdmittedProfile(profile);
+  return checkProvisionSelectionWithProfile(profile, selection);
 };

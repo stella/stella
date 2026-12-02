@@ -17,6 +17,7 @@ export {
   resolveProvisionCitationWithProfile,
 } from "./provision-citation-resolve-core";
 export {
+  checkProvisionSelectionWithProfile,
   decodeProvisionSelectionWithProfile,
   encodeProvisionSelectionWithProfile,
 } from "./provision-path-codec";
