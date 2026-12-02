@@ -887,21 +887,21 @@ export const handleReformatIntoTemplateDownloadTool = async (
   }
   const recorded = await Result.tryPromise(
     async () =>
-      await context.scopedDb(
-        async (tx) =>
-          await context.recordAuditEvent(tx, {
-            action: AUDIT_ACTION.EXECUTE,
-            resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
-            resourceId: template.templateId,
-            workspaceId,
-            metadata: {
-              operation: "reformat",
-              numbering,
-              sourceEntityId: source.entityId,
-              sourceVersionId: source.versionId,
-            },
-          }),
-      ),
+      await context.scopedDb(async (tx) => {
+        await recordTemplateUse({ tx, templateId: template.templateId });
+        await context.recordAuditEvent(tx, {
+          action: AUDIT_ACTION.EXECUTE,
+          resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
+          resourceId: template.templateId,
+          workspaceId,
+          metadata: {
+            operation: "reformat",
+            numbering,
+            sourceEntityId: source.entityId,
+            sourceVersionId: source.versionId,
+          },
+        });
+      }),
   );
   if (Result.isError(recorded)) {
     return internalFailureResult(

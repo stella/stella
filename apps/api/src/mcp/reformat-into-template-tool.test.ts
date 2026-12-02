@@ -1,8 +1,9 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { templates } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
 import type { scanFile } from "@/api/lib/file-scan/scan";
@@ -54,7 +55,11 @@ const harness = async ({
   >;
 } = {}) => {
   const deliveries: StoreFileDeliveryOptions[] = [];
+  const recordTemplateUseUpdate = mock(() => ({
+    set: () => ({ where: async () => await Promise.resolve() }),
+  }));
   const { safeDb, scopedDb } = createScopedDbMock({
+    update: recordTemplateUseUpdate,
     query: {
       entities: {
         findFirst: async () =>
@@ -140,7 +145,7 @@ const harness = async ({
       });
     },
   };
-  return { context, deliveries, dependencies };
+  return { context, deliveries, dependencies, recordTemplateUseUpdate };
 };
 
 describe("reformat_into_template", () => {
@@ -185,9 +190,8 @@ describe("reformat_into_template", () => {
   });
 
   test("delivers a DOCX with the house style and its formatting note", async () => {
-    const { context, deliveries, dependencies } = await harness({
-      matterStatus: "archived",
-    });
+    const { context, deliveries, dependencies, recordTemplateUseUpdate } =
+      await harness({ matterStatus: "archived" });
     const result = await handleReformatIntoTemplateDownloadTool(
       { args: { entity_id: ENTITY_ID }, context },
       dependencies,
@@ -215,6 +219,8 @@ describe("reformat_into_template", () => {
     });
 
     expect(deliveries).toHaveLength(1);
+    expect(recordTemplateUseUpdate).toHaveBeenCalledTimes(1);
+    expect(recordTemplateUseUpdate).toHaveBeenCalledWith(templates);
     const [delivered] = deliveries;
     expect(delivered).toMatchObject({
       kind: "delivery",
