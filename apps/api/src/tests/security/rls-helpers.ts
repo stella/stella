@@ -27,7 +27,6 @@ import {
   documentReferenceCounters,
   docxSuggestions,
   entities,
-  entityVersionAiSummaries,
   entityVersions,
   expenses,
   extractedContent,
@@ -112,8 +111,6 @@ export const createTestIds = () => ({
   entityVersionA1: id<"entityVersion">(),
   entityVersionA2: id<"entityVersion">(),
   entityVersionB1: id<"entityVersion">(),
-  entityVersionAiSummaryA1: id<"entityVersionAiSummary">(),
-  entityVersionAiSummaryB1: id<"entityVersionAiSummary">(),
   pendingUploadA1: id<"pendingUpload">(),
   pendingUploadB1: id<"pendingUpload">(),
   propertyA1: id<"property">(),
@@ -259,7 +256,6 @@ export const wsScopedTables = [
   expenses,
   invoices,
   caseLawMatterLinks,
-  entityVersionAiSummaries,
   pendingUploads,
   searchDocuments,
   workspaceSearchDocuments,
@@ -1395,38 +1391,6 @@ export const setupRlsTestData = async (db: TestDatabase, ids: TestIds) => {
       iv: encryptedB.iv,
       charCount: 17,
       language: "en",
-    },
-  ]);
-
-  // `sourceTextHash` is the cache key the summary reader compares against, so
-  // it is a real sha256 digest rather than a placeholder. `promptVersion` is
-  // the writer's current version; the unique index is per (version, prompt).
-  await db.insert(entityVersionAiSummaries).values([
-    {
-      id: ids.entityVersionAiSummaryA1,
-      organizationId: ids.orgA,
-      workspaceId: ids.wsA1,
-      entityId: ids.entityA1,
-      entityVersionId: ids.entityVersionA1,
-      promptVersion: 1,
-      sourceTextHash: hashSha256Hex(ids.entityVersionA1),
-      summary: "Summary of agreement A1",
-      language: "en",
-      modelProvider: "anthropic",
-      modelId: "claude-haiku-4-5-20251001",
-    },
-    {
-      id: ids.entityVersionAiSummaryB1,
-      organizationId: ids.orgB,
-      workspaceId: ids.wsB1,
-      entityId: ids.entityB1,
-      entityVersionId: ids.entityVersionB1,
-      promptVersion: 1,
-      sourceTextHash: hashSha256Hex(ids.entityVersionB1),
-      summary: "Summary of agreement B1",
-      language: "en",
-      modelProvider: "anthropic",
-      modelId: "claude-haiku-4-5-20251001",
     },
   ]);
 

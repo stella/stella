@@ -74,7 +74,6 @@ import {
   desktopEditSessions,
   entities,
   entityLinks,
-  entityVersionAiSummaries,
   entityVersions,
   fields,
   folioCollabContributions,
@@ -185,7 +184,6 @@ export const relations = defineRelations(
     taskAssignees,
     entityLinks,
     entityVersions,
-    entityVersionAiSummaries,
     desktopEditSessions,
     desktopEditHandoffs,
     folioCollabRooms,
@@ -826,24 +824,6 @@ export const relations = defineRelations(
       fields: r.many.fields({
         from: r.entityVersions.id,
         to: r.fields.entityVersionId,
-      }),
-      aiSummary: r.one.entityVersionAiSummaries({
-        from: r.entityVersions.id,
-        to: r.entityVersionAiSummaries.entityVersionId,
-      }),
-    },
-    entityVersionAiSummaries: {
-      entity: r.one.entities({
-        from: r.entityVersionAiSummaries.entityId,
-        to: r.entities.id,
-      }),
-      entityVersion: r.one.entityVersions({
-        from: r.entityVersionAiSummaries.entityVersionId,
-        to: r.entityVersions.id,
-      }),
-      workspace: r.one.workspaces({
-        from: r.entityVersionAiSummaries.workspaceId,
-        to: r.workspaces.id,
       }),
     },
     desktopEditSessions: {

@@ -194,7 +194,6 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "document_review_runs",
   "document_translation_runs",
   "document_translation_units",
-  "entity_version_ai_summaries",
   "entity_views",
   "extracted_content",
   "extraction_runs",

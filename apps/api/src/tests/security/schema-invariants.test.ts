@@ -314,8 +314,6 @@ const LEGACY_DERIVED_NAMES_OVER_LIMIT = [
   "desktop_edit_sessions_property_id_workspace_id_properties_id_workspace_id_fk",
   "document_processing_runs_entity_id_workspace_id_entities_id_workspace_id_fk",
   "document_processing_runs_field_id_workspace_id_fields_id_workspace_id_fk",
-  "entity_version_ai_summaries_entity_id_workspace_id_entities_id_workspace_id_fk",
-  "entity_version_ai_summaries_entity_version_id_entity_versions_id_fk",
   "entity_versions_entity_id_workspace_id_entities_id_workspace_id_fk",
   "extracted_content_entity_id_workspace_id_entities_id_workspace_id_fk",
   "extracted_content_source_entity_version_id_entity_versions_id_fk",

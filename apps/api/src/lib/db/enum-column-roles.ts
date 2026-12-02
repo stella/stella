@@ -399,9 +399,6 @@ export const ENUM_COLUMN_ROLES = {
   entity_links: {
     entity_feature_gate: ATTRIBUTE,
   },
-  entity_version_ai_summaries: {
-    entity_feature_gate: ATTRIBUTE,
-  },
   entity_version_minhash_bands: {
     entity_feature_gate: ATTRIBUTE,
   },

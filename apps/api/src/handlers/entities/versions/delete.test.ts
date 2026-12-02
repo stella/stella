@@ -196,8 +196,8 @@ describe("delete-version chain-of-custody guard", () => {
   });
 
   test("no relational fields/cellMetadata read is keyed by entityVersionId", () => {
-    // Class-1 guard (round 4). A relational `tx.query.{fields,cellMetadata,
-    // entityVersionAiSummaries}.find*` cannot join entity_versions inline, so
+    // Class-1 guard (round 4). A relational `tx.query.{fields,cellMetadata}.find*`
+    // cannot join entity_versions inline, so
     // keying one by entityVersionId is the exact TOCTOU shape behind the
     // withdrawn-version content leaks: resolve a live version in one query, then
     // read its content in a SEPARATE query keyed by that id. Such reads must
@@ -207,7 +207,6 @@ describe("delete-version chain-of-custody guard", () => {
     const RELATIONAL_DEPENDENT_READS = [
       "query.fields.find",
       "query.cellMetadata.find",
-      "query.entityVersionAiSummaries.find",
     ];
 
     const offenders: string[] = [];
