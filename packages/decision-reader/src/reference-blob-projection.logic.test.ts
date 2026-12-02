@@ -775,8 +775,8 @@ test("normal admission preserves its result bytes and stops at the serialized pi
   const large = readerDecision([
     propertyTable(1, REFERENCE_BLOB_LIMITS.pieces + 1, "large"),
   ]);
-  large.documentAst = JSON.stringify(large.documentAst);
-  const source = large.documentAst;
+  const source = JSON.stringify(large.documentAst);
+  large.documentAst = source;
   const characters = spyOn(String.prototype, "charAt");
   try {
     const admission = admitReferenceReaderInput(large);
