@@ -11,20 +11,45 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { entities, entityVersions, sharepointFileLinks } from "@/api/db/schema";
-import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { member, organization, user } from "@/api/db/auth-schema";
+import {
+  entities,
+  entityVersions,
+  properties,
+  sharepointFileLinks,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
+import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import {
   importSharepointFile,
   type SharepointImportResult,
 } from "@/api/handlers/sharepoint/import-file";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createBackgroundAuditRecorder,
+} from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { secretSchema } from "@/api/lib/secret-brands";
+import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
+import {
+  type GatedTestClientScope,
+  withGatedTestClients,
+} from "@/api/tests/gated-test-database";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -499,3 +524,228 @@ describe("importing a SharePoint file into a matter (database)", () => {
     expect(await linksOf(itemId)).toEqual([]);
   });
 });
+
+const databaseUrl = process.env["DATABASE_URL"];
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+type GatedSession = ReturnType<GatedTestClientScope["openClient"]>;
+
+/** A matter with one owner and a file property, on a real Postgres. */
+const seedGatedMatter = async (adminDb: GatedSession["db"]) => {
+  const suffix = Bun.randomUUIDv7().replaceAll("-", "");
+  const matter = {
+    organizationId: mintAuthProviderId<"organization">(),
+    workspaceId: createSafeId<"workspace">(),
+    userId: mintAuthProviderId<"user">(),
+  };
+  await adminDb.insert(organization).values({
+    id: matter.organizationId,
+    name: "Berger & Lindqvist",
+    slug: `berger-lindqvist-${suffix}`,
+    createdAt: new Date("2026-11-30T08:00:00Z"),
+  });
+  await recordNewOrganizationAccessState(adminDb, {
+    organizationId: matter.organizationId,
+    now: new Date("2026-11-30T08:00:00Z"),
+  });
+  await adminDb.insert(user).values({
+    id: matter.userId,
+    name: "Maja Lindqvist",
+    email: `maja.lindqvist-${suffix}@berger-lindqvist.test`,
+    emailVerified: true,
+  });
+  await adminDb.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId: matter.organizationId,
+    userId: matter.userId,
+    role: "owner",
+    createdAt: new Date("2026-11-30T08:00:00Z"),
+  });
+  await adminDb.insert(workspaces).values({
+    id: matter.workspaceId,
+    organizationId: matter.organizationId,
+    name: "Halvorsen lease dispute",
+    reference: `HL-${suffix.slice(0, 8)}`,
+  });
+  await adminDb
+    .insert(workspaceMembers)
+    .values({ workspaceId: matter.workspaceId, userId: matter.userId });
+  await adminDb.insert(properties).values({
+    id: createSafeId<"property">(),
+    workspaceId: matter.workspaceId,
+    name: "Documents",
+    status: "fresh",
+    content: { type: "file", version: 1 },
+    tool: { type: "manual-input", version: 1 },
+  });
+  const cleanUp = async () => {
+    await deleteOrganizationsForTest(adminDb, [matter.organizationId]);
+    await adminDb.delete(user).where(eq(user.id, matter.userId));
+  };
+  return { matter, cleanUp };
+};
+
+describe.skipIf(!databaseUrl || !runPostgresTests)(
+  "importing one SharePoint file from two sessions at once (postgres)",
+  () => {
+    test("the second session waits on the first's document, then converges on it", async () => {
+      await withGatedTestClients(
+        databaseUrl ?? panic("Postgres tests need DATABASE_URL"),
+        async (scope) => {
+          const { db: adminDb } = scope.openClient({ max: 1 });
+          const [firstSession, secondSession] = [
+            scope.openClient({ max: 1 }),
+            scope.openClient({ max: 1 }),
+          ];
+          const { matter, cleanUp } = await seedGatedMatter(adminDb);
+          try {
+            const [firstPid, secondPid] = await Promise.all(
+              [firstSession, secondSession].map(
+                async (session) =>
+                  (
+                    await session.db
+                      .select({ pid: sql<number>`pg_backend_pid()` })
+                      .from(sql`(SELECT 1) AS backend_identity`)
+                  ).at(0)?.pid ?? panic("Backend identity missing"),
+              ),
+            );
+            const recorded = createBackgroundAuditRecorder({
+              organizationId: matter.organizationId,
+              workspaceId: matter.workspaceId,
+              userId: matter.userId,
+              execution: {
+                performer: { type: "user", id: matter.userId },
+                trigger: { type: "direct" },
+              },
+            });
+            // The first import's document creation pauses inside its
+            // transaction, after the document rows and before its link.
+            const creating = Promise.withResolvers<undefined>();
+            const release = Promise.withResolvers<undefined>();
+            const pausingRecorder: AuditRecorder = async (tx, event) => {
+              await recorded(tx, event);
+              if (
+                !Array.isArray(event) &&
+                event.action === AUDIT_ACTION.CREATE &&
+                event.resourceType === AUDIT_RESOURCE_TYPE.ENTITY
+              ) {
+                creating.resolve(undefined);
+                await release.promise;
+              }
+            };
+            const importAs = async (
+              session: GatedSession,
+              recorder: AuditRecorder,
+            ) =>
+              (
+                await importSharepointFile({
+                  accessToken,
+                  ref: { driveId: DRIVE_ID, itemId },
+                  target: {
+                    safeDb: createSafeDb(
+                      markRlsDatabase(session.db),
+                      [matter.workspaceId],
+                      matter.organizationId,
+                      matter.userId,
+                    ),
+                    scopedDb: createScopedDb(
+                      markRlsDatabase(session.db),
+                      [matter.workspaceId],
+                      matter.organizationId,
+                      matter.userId,
+                    ),
+                    organizationId: matter.organizationId,
+                    workspaceId: matter.workspaceId,
+                    workspace: { id: matter.workspaceId, status: "active" },
+                    userId: matter.userId,
+                    memberRole: sessionMemberRole("owner"),
+                    recordAuditEvent: recorder,
+                    parentId: null,
+                  },
+                })
+              ).unwrap();
+            const itemId = "01COUNTERCLAIM";
+            const drive: FakeDrive = {
+              files: new Map([
+                [
+                  itemId,
+                  {
+                    name: "Counterclaim.txt",
+                    eTag: '"{F7},1"',
+                    bytes: textBytes("Counterclaim, Halvorsen v. Strand\n"),
+                  },
+                ],
+              ]),
+            };
+
+            const results = await withFakeDrive(drive, async () => {
+              const first = importAs(firstSession, pausingRecorder);
+              await creating.promise;
+              // The first session holds its creating transaction open, so
+              // the second finds no link and must wait on that transaction.
+              const second = importAs(secondSession, recorded);
+              await waitForExternalState({
+                description:
+                  "the second import waits on the first import's transaction",
+                read: async () =>
+                  (
+                    await adminDb
+                      .select({
+                        blocked: sql<boolean>`${firstPid} = ANY(pg_blocking_pids(${secondPid}))`,
+                      })
+                      .from(sql`(SELECT 1) AS lock_observation`)
+                  ).at(0)?.blocked === true,
+              });
+              release.resolve(undefined);
+              return [await first, await second] as const;
+            });
+
+            expect(results.map(({ status }) => status)).toEqual([
+              "created",
+              "unchanged",
+            ]);
+            const winner = entityIdOf(results[0]);
+            expect(entityIdOf(results[1])).toBe(winner);
+            const sourced = await adminDb
+              .selectDistinct({ entityId: entityVersions.entityId })
+              .from(entityVersions)
+              .where(
+                and(
+                  eq(entityVersions.workspaceId, matter.workspaceId),
+                  sql`${entityVersions.source} @> ${JSON.stringify({ kind: "sharepoint", driveId: DRIVE_ID, itemId })}::text::jsonb`,
+                ),
+              );
+            expect(sourced.map(({ entityId }) => entityId)).toEqual([winner]);
+            // Read as the matter's owner: the table forces row security
+            // with no owner policy, so the fixture's owner login sees none.
+            expect(
+              await createScopedDb(
+                markRlsDatabase(scope.openClient({ max: 1 }).db),
+                [matter.workspaceId],
+                matter.organizationId,
+                matter.userId,
+              )(
+                async (tx) =>
+                  await tx
+                    .select({ entityId: sharepointFileLinks.entityId })
+                    .from(sharepointFileLinks)
+                    .where(
+                      eq(sharepointFileLinks.workspaceId, matter.workspaceId),
+                    ),
+              ),
+            ).toEqual([{ entityId: winner }]);
+            // Both imports wrote their bytes; the rolled-back one was reclaimed.
+            expect(
+              s3.requests.filter(({ method }) => method === "PUT"),
+            ).toHaveLength(2);
+            expect(
+              s3.requests.filter(({ method }) => method === "DELETE"),
+            ).toHaveLength(1);
+          } finally {
+            await cleanUp();
+          }
+        },
+      );
+    });
+  },
+);
