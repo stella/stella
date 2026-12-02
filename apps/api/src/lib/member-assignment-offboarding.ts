@@ -1708,7 +1708,6 @@ const endMemberCoworkOnTx = async ({
     );
   const threadIds = threads.map(({ threadId }) => threadId);
   for (const threadId of threadIds) {
-    // db-await-in-loop: one routine per shared thread the member left work in, under that thread's own lock; bounded by the threads holding their queued messages or unsettled turn
     await withChatRunPings(
       async (pings) =>
         await endInFlightCoworkOnTx({

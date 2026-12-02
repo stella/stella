@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/lib/member-assignment-offboarding.ts",
-  "delta": 1,
-  "reason": "A departing member's in-flight work ends thread by thread through the one routine that takes each thread's own lock and settles its turn; the threads are only those holding their queued messages or unsettled turn."
-}
