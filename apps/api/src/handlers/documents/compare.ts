@@ -859,6 +859,7 @@ export const createDocumentCompareGenerator = (
         scopedDb,
         signal: comparisonSignal,
         source: downloadSource,
+        sourceWorkspaceId: workspaceId,
         userId: user.id,
         includeText: body.include_text,
         textCursor: body.text_cursor,

@@ -731,6 +731,7 @@ describe("documents.compare", () => {
       organizationId,
       readSessionAuthority: expect.any(Function),
       scopedDb: harness.context.scopedDb,
+      sourceWorkspaceId: workspaceId,
       userId,
     });
     // Nothing is written to the entity, and no stored file is read back.

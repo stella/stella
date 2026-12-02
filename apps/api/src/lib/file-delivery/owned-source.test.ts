@@ -24,6 +24,9 @@ test("reads only the caller's live delivery directly from scoped storage", async
     const uploadId = toSafeId<"fileComparisonUpload">(
       "00000000-0000-4000-8000-000000000001",
     );
+    const workspaceId = toSafeId<"workspace">(
+      "00000000-0000-4000-8000-000000000002",
+    );
     const key = fileComparisonObjectKey({ organizationId, uploadId });
     const bytes = new TextEncoder().encode("abc");
     const delivery = await deliverFile({
@@ -35,7 +38,7 @@ test("reads only the caller's live delivery directly from scoped storage", async
       owner: {
         organizationId,
         userId,
-        source: { type: "temporary", uploadId },
+        source: { type: "temporary", uploadId, workspaceId },
       },
     });
     const scopedDb: ScopedDb = async (run) =>
@@ -50,7 +53,7 @@ test("reads only the caller's live delivery directly from scoped storage", async
       );
     const safeDb = toSafeDbMock(scopedDb);
     const options = {
-      accessibleWorkspaceIds: new Set<string>(),
+      accessibleWorkspaceIds: new Set([workspaceId]),
       now: () =>
         Temporal.Instant.from("2026-12-02T09:00:00Z").epochMilliseconds,
       organizationId,
@@ -65,6 +68,11 @@ test("reads only the caller's live delivery directly from scoped storage", async
       userId: toSafeId<"user">("user_2"),
     });
     expect(refused.isErr()).toBe(true);
+    const revoked = await readOwnedFileDelivery({
+      ...options,
+      accessibleWorkspaceIds: new Set(),
+    });
+    expect(revoked.isErr()).toBe(true);
     const oversized = await readOwnedFileDelivery({ ...options, maxBytes: 2 });
     expect(
       oversized.isErr() && FileDeliverySourceTooLarge.is(oversized.error),

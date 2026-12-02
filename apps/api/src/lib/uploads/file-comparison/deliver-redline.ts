@@ -1,3 +1,4 @@
+import type { SafeId } from "@/api/lib/branded-types";
 import type { FileDelivery } from "@/api/lib/file-delivery/delivery";
 import {
   DEFAULT_STORE_FILE_DELIVERY_DEPENDENCIES,
@@ -34,7 +35,9 @@ export const stageTemporaryRedline = (
   );
 
 export const deliverTemporaryRedline = async (
-  options: DeliverTemporaryRedlineOptions,
+  options: DeliverTemporaryRedlineOptions & {
+    sourceWorkspaceId: SafeId<"workspace">;
+  },
   dependencies?: DeliverTemporaryRedlineDependencies,
 ) =>
   (
