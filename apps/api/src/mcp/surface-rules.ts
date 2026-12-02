@@ -714,7 +714,11 @@ type Assignment = {
   inputDocuments: readonly unknown[];
   /** Pairs being compared, so a recursive schema is compared once. */
   open: Map<unknown, Set<unknown>>;
+  /** How many more comparisons one echo may take, shared across them all. */
+  steps: { left: number };
 };
+
+const COMPARISON_STEPS = 20_000;
 
 /** A schema with its references followed, or nothing where one dangles. */
 const followed = (
@@ -784,7 +788,78 @@ const takesType = (accepted: readonly string[], type: string): boolean =>
 const saysNothing = (schema: SchemaNode): boolean =>
   admittedTypes(schema).length === 0 &&
   alternativesOf(schema).length === 0 &&
-  listAt(schema, "allOf").length === 0;
+  listAt(schema, "allOf").length === 0 &&
+  !("required" in schema) &&
+  !("additionalProperties" in schema);
+
+const withoutCombinators = (schema: SchemaNode): SchemaNode =>
+  Object.fromEntries(
+    Object.entries(schema).filter(
+      ([keyword]) => !SCHEMA_BRANCH_KEYWORDS.some((name) => name === keyword),
+    ),
+  );
+
+/**
+ * One schema for a value that meets every one of several: the keys of all,
+ * every key any of them requires, and otherwise what the later one says.
+ */
+const narrowed = (
+  schemas: readonly unknown[],
+  documents: readonly unknown[],
+): SchemaNode => {
+  const nodes = schemas.flatMap((schema) => {
+    const node = followed(schema, documents);
+    return node === undefined ? [] : [node];
+  });
+  const properties = nodes.flatMap((node) =>
+    isRecord(node["properties"]) ? Object.entries(node["properties"]) : [],
+  );
+  const required = nodes.flatMap(requiredOf);
+  return {
+    ...Object.fromEntries(nodes.flatMap((node) => Object.entries(node))),
+    ...(properties.length === 0
+      ? {}
+      : { properties: Object.fromEntries(properties) }),
+    ...(required.length === 0 ? {} : { required: [...new Set(required)] }),
+  };
+};
+
+/**
+ * Whether no value can meet both schemas: they admit different types, or
+ * both require a key and name values for it that do not overlap.
+ */
+const apart = (echo: SchemaNode, other: SchemaNode | undefined): boolean => {
+  if (other === undefined) {
+    return false;
+  }
+  const echoTypes = admittedTypes(echo);
+  const otherTypes = admittedTypes(other);
+  if (
+    echoTypes.length > 0 &&
+    otherTypes.length > 0 &&
+    !echoTypes.some((type) => takesType(otherTypes, type)) &&
+    !otherTypes.some((type) => takesType(echoTypes, type))
+  ) {
+    return true;
+  }
+  const echoed = isRecord(echo["properties"]) ? echo["properties"] : {};
+  const taken = isRecord(other["properties"]) ? other["properties"] : {};
+  const always = new Set(requiredOf(echo));
+  return requiredOf(other).some((key) => {
+    if (typeof key !== "string" || !always.has(key)) {
+      return false;
+    }
+    const mine: unknown = echoed[key];
+    const theirs: unknown = taken[key];
+    const sent = isRecord(mine) ? namedValues(mine) : undefined;
+    const allowed = isRecord(theirs) ? namedValues(theirs) : undefined;
+    if (sent === undefined || allowed === undefined) {
+      return false;
+    }
+    const known = new Set(allowed.map((value) => JSON.stringify(value)));
+    return !sent.some((value) => known.has(JSON.stringify(value)));
+  });
+};
 
 /**
  * Why a value the echo schema admits is one the input schema refuses, each
@@ -817,15 +892,30 @@ const refusals = (
     return [];
   }
   assignment.open.set(echo, compared.add(input));
+  // A schema narrowed below is a new object each time, so the pairs above
+  // cannot end a recursion through one; a bound does.
+  assignment.steps.left -= 1;
+  if (assignment.steps.left < 0) {
+    return [`${at} (too deep to compare)`];
+  }
   if (saysNothing(input)) {
     return [];
   }
 
-  // Everything the echo may be has to be taken.
+  // Everything the echo may be has to be taken. What stands beside its
+  // alternatives, and every member of its `allOf`, holds for each of them.
+  const echoMembers = listAt(echo, "allOf");
   const echoAlternatives = alternativesOf(echo);
-  if (echoAlternatives.length > 0) {
-    return echoAlternatives.flatMap((alternative) =>
-      refusals(alternative, input, place, assignment),
+  if (echoAlternatives.length > 0 || echoMembers.length > 0) {
+    const always = [withoutCombinators(echo), ...echoMembers];
+    return (echoAlternatives.length > 0 ? echoAlternatives : [{}]).flatMap(
+      (alternative) =>
+        refusals(
+          narrowed([...always, alternative], assignment.echoDocuments),
+          input,
+          place,
+          assignment,
+        ),
     );
   }
   const echoTypes = admittedTypes(echo);
@@ -838,41 +928,61 @@ const refusals = (
   if (echoType === "null" && mayOmit) {
     return [];
   }
-  // A value that meets every member of an `allOf` is as narrow as each one.
-  const echoMembers = listAt(echo, "allOf");
-  if (echoMembers.length > 0 && echoType === undefined) {
-    const perMember = echoMembers.map((member) =>
-      refusals(member, input, place, assignment),
-    );
-    return perMember.find((found) => found.length === 0) ?? perMember.flat();
-  }
 
-  // One alternative of the input is enough.
-  const inputAlternatives = alternativesOf(input);
-  if (inputAlternatives.length > 0) {
-    const perAlternative = inputAlternatives.map((alternative) =>
-      refusals(echo, alternative, place, {
-        ...assignment,
-        // A pair left open under one alternative is not settled for the next.
-        open: new Map(
-          [...assignment.open].map(([key, seen]) => [key, new Set(seen)]),
-        ),
-      }),
-    );
-    const closest = perAlternative.toSorted(
-      (left, right) => left.length - right.length,
-    )[0];
-    return closest === undefined || closest.length === 0
-      ? []
-      : [
-          `${at} (no alternative of the input takes it; the closest refuses ${closest.join(", ")})`,
-        ];
-  }
+  // The input's own keywords hold beside its combinators: every member of
+  // an `allOf`, some alternative of an `anyOf`, exactly one of a `oneOf`.
   const inputMembers = listAt(input, "allOf");
-  if (inputMembers.length > 0) {
-    return inputMembers.flatMap((member) =>
-      refusals(echo, member, place, assignment),
-    );
+  const anyOf = listAt(input, "anyOf");
+  const oneOf = listAt(input, "oneOf");
+  if (inputMembers.length + anyOf.length + oneOf.length > 0) {
+    // A pair left open under one alternative is not settled for the next.
+    const afresh = (): Assignment => ({
+      ...assignment,
+      open: new Map(
+        [...assignment.open].map(([key, seen]) => [key, new Set(seen)]),
+      ),
+    });
+    const against = (alternative: unknown): string[] =>
+      refusals(echo, alternative, place, afresh());
+    const own = withoutCombinators(input);
+    const none = (perAlternative: readonly string[][]): string[] => {
+      const [closest = []] = perAlternative.toSorted(
+        (left, right) => left.length - right.length,
+      );
+      return [
+        `${at} (no alternative of the input takes it; the closest refuses ${closest.join(", ")})`,
+      ];
+    };
+    const perAny = anyOf.map(against);
+    const perOne = oneOf.map(against);
+    const fitting = oneOf.filter((_, index) => perOne[index]?.length === 0);
+    const exactlyOne = (): string[] => {
+      if (fitting.length === 0) {
+        return none(perOne);
+      }
+      if (fitting.length > 1) {
+        return [`${at} (more than one alternative of the input takes it)`];
+      }
+      // A value the one alternative takes may meet another as well, which
+      // refuses it; only alternatives that cannot share a value rule it out.
+      return oneOf.every(
+        (alternative) =>
+          fitting.includes(alternative) ||
+          apart(echo, followed(alternative, assignment.inputDocuments)),
+      )
+        ? []
+        : [
+            `${at} (cannot tell that only one alternative of the input takes it)`,
+          ];
+    };
+    return [
+      ...(saysNothing(own) ? [] : against(own)),
+      ...inputMembers.flatMap(against),
+      ...(anyOf.length === 0 || perAny.some((found) => found.length === 0)
+        ? []
+        : none(perAny)),
+      ...(oneOf.length === 0 ? [] : exactlyOne()),
+    ];
   }
 
   const inputTypes = admittedTypes(input);
@@ -1063,6 +1173,7 @@ export const echoedSubtreeGaps = ({
             echoDocuments: [output],
             inputDocuments: [input],
             open: new Map(),
+            steps: { left: COMPARISON_STEPS },
           },
         ),
       ),

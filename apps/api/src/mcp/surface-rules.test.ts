@@ -660,6 +660,87 @@ describe("echoed inputs", () => {
     ]);
   });
 
+  describe("what stands beside a combinator", () => {
+    const sent = (echoed: unknown, taken: unknown) =>
+      echoedSubtreeGaps({
+        senders: [
+          { name: "make_thing", outputSchema: closed({ value: echoed }) },
+        ],
+        receivers: [
+          { name: "save_thing", inputSchema: closed({ value: taken }) },
+        ],
+        echoes: { "make_thing.value": { tool: "save_thing", at: "value" } },
+      });
+
+    test("the input's own keywords hold beside its allOf and anyOf", () => {
+      const wrong = { type: "string", const: "wrong" };
+      expect(
+        sent(wrong, { type: "string", enum: ["right"], allOf: [text] }),
+      ).toEqual(['make_thing.value (the input does not take "wrong")']);
+      expect(sent(wrong, { enum: ["right"], anyOf: [text, number] })).toEqual([
+        'make_thing.value (the input does not take "wrong")',
+      ]);
+      expect(
+        sent(closed({ key: text }), {
+          type: "object",
+          required: ["other"],
+          anyOf: [closed({ key: text, other: text })],
+        }),
+      ).toEqual([
+        "make_thing.value.other (the input requires it; the echo may leave it out)",
+      ]);
+      // Every member of an allOf has to take it.
+      expect(
+        sent({ const: "right" }, { allOf: [text, { enum: ["left"] }] }),
+      ).toEqual(['make_thing.value (the input does not take "right")']);
+    });
+
+    test("the echo's own keywords hold for each of its alternatives", () => {
+      expect(
+        sent(
+          { type: "string", anyOf: [{ const: "plain" }, { const: "rich" }] },
+          { enum: ["plain", "rich"] },
+        ),
+      ).toEqual([]);
+      expect(
+        sent(
+          { allOf: [text, { enum: ["plain", "bold"] }] },
+          { enum: ["plain"] },
+        ),
+      ).toEqual(['make_thing.value (the input does not take "bold")']);
+    });
+
+    test("exactly one alternative of a oneOf has to take the value", () => {
+      const file = closed({ type: { const: "file" }, id: text }, [
+        "type",
+        "id",
+      ]);
+      const link = closed({ type: { const: "link" }, id: text }, [
+        "type",
+        "id",
+      ]);
+      expect(sent(file, { oneOf: [file, link] })).toEqual([]);
+      expect(sent(file, { oneOf: [file, file] })).toEqual([
+        "make_thing.value (more than one alternative of the input takes it)",
+      ]);
+      // A short string meets both alternatives, and nothing here says the
+      // echo is never one.
+      expect(
+        sent(
+          { type: "string", minLength: 3 },
+          {
+            oneOf: [text, { type: "string", maxLength: 5, enum: ["abc"] }],
+          },
+        ),
+      ).toEqual([
+        "make_thing.value (cannot tell that only one alternative of the input takes it)",
+      ]);
+      expect(sent(number, { oneOf: [file, link] })).toEqual([
+        "make_thing.value (no alternative of the input takes it; the closest refuses make_thing.value (echoed as number; the input takes object))",
+      ]);
+    });
+  });
+
   test("every alternative of the echo has to fit one of the input's", () => {
     const from = (source: unknown) => ({
       next: closed({ thing_id: text, source }, ["thing_id"]),
