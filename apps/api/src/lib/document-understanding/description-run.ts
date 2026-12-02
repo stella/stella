@@ -98,10 +98,21 @@ const describeThroughOwner = async (
   options: DescriptionGeneration,
   safeDb: SafeDb,
 ) =>
-  await generateCustomerObject(options, {
-    ...customerCompletionDeps(safeDb),
-    generateObject: async (cloud) => await generateTanStackObjectForTask(cloud),
-  });
+  readUnsourcedArtefact(
+    (
+      await generateArtefact({
+        generator: "apps/api/src/lib/document-understanding/description-run.ts",
+        // A description reads the file's own text; it cites no decisions.
+        sources: { decisionIds: [], inputs: [] },
+        generate: async () =>
+          await generateCustomerObject(options, {
+            ...customerCompletionDeps(safeDb),
+            generateObject: async (cloud) =>
+              await generateTanStackObjectForTask(cloud),
+          }),
+      })
+    ).unwrap("A description cites no decisions, so its sources always fit"),
+  );
 
 export type DescriptionRunDependencies = {
   createAdmitter: typeof createModelActionAdmitter;
@@ -240,62 +251,52 @@ export const executeDescriptionRun = async ({
     userId,
     organizationStateDb: writeDb,
     actionKind: "documents.describe",
-  })(async ({ admission }) =>
-    readUnsourcedArtefact(
-      (
-        await generateArtefact({
-          generator:
-            "apps/api/src/lib/document-understanding/description-run.ts",
-          // A description reads the file's own text; it cites no decisions.
-          sources: { decisionIds: [], inputs: [] },
-          generate: async () =>
-            await dependencies.describe(
-              {
-                userId: admission.userId,
-                dataClass: "customer",
-                task: "chat",
-                organizationId: run.organizationId,
-                admission,
-                tenantWorkspaceIds: [run.workspaceId],
-                orgAIConfig,
-                managedAIResidency,
-                analytics: createTanStackAIAnalyticsCallbacks({
-                  dataClass: "customer",
-                  feature: "documents.describe",
-                  modelTask: "chat",
-                  orgAIConfig,
-                  modelTier: admission.modelTier,
-                  properties: {
-                    organization_id: run.organizationId,
-                    workspace_id: run.workspaceId,
-                  },
-                  traceId: Bun.randomUUIDv7(),
-                  usageMetering: {
-                    actionType: "background",
-                    organizationId: run.organizationId,
-                    safeDb: writeSafeDb,
-                    serviceTier: "flex",
-                    userId,
-                    workspaceId: run.workspaceId,
-                  },
-                }),
-                system: DOCUMENT_DESCRIPTION_SYSTEM_PROMPT,
-                prompt,
-                maxOutputTokens: DESCRIPTION_MAX_OUTPUT_TOKENS,
-                caching: resolveCaching({
-                  promptCachingEnabled: false,
-                  task: "chat",
-                  scopeKey: run.organizationId,
-                }),
-                serviceTier: "flex",
-                deadlineMs: DESCRIPTION_GENERATION_TIMEOUT_MS,
-                outputSchema: documentDescriptionOutputSchema,
-              },
-              writeSafeDb,
-            ),
-        })
-      ).unwrap("A description cites no decisions, so its sources always fit"),
-    ),
+  })(
+    async ({ admission }) =>
+      await dependencies.describe(
+        {
+          userId: admission.userId,
+          dataClass: "customer",
+          task: "chat",
+          organizationId: run.organizationId,
+          admission,
+          tenantWorkspaceIds: [run.workspaceId],
+          orgAIConfig,
+          managedAIResidency,
+          analytics: createTanStackAIAnalyticsCallbacks({
+            dataClass: "customer",
+            feature: "documents.describe",
+            modelTask: "chat",
+            orgAIConfig,
+            modelTier: admission.modelTier,
+            properties: {
+              organization_id: run.organizationId,
+              workspace_id: run.workspaceId,
+            },
+            traceId: Bun.randomUUIDv7(),
+            usageMetering: {
+              actionType: "background",
+              organizationId: run.organizationId,
+              safeDb: writeSafeDb,
+              serviceTier: "flex",
+              userId,
+              workspaceId: run.workspaceId,
+            },
+          }),
+          system: DOCUMENT_DESCRIPTION_SYSTEM_PROMPT,
+          prompt,
+          maxOutputTokens: DESCRIPTION_MAX_OUTPUT_TOKENS,
+          caching: resolveCaching({
+            promptCachingEnabled: false,
+            task: "chat",
+            scopeKey: run.organizationId,
+          }),
+          serviceTier: "flex",
+          deadlineMs: DESCRIPTION_GENERATION_TIMEOUT_MS,
+          outputSchema: documentDescriptionOutputSchema,
+        },
+        writeSafeDb,
+      ),
   );
   if (Result.isError(admitted)) {
     const { error } = admitted;
