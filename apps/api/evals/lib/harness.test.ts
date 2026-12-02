@@ -126,7 +126,7 @@ describe("runEval", () => {
     { scenarioFilter: "fails", expected: ["fails"] },
   ])("selects the scenarios in %j", async ({ scenarioFilter, expected }) => {
     const records = (await run({ scenarioFilter })).unwrap();
-    expect(records.map((record) => record.scenarioId)).toEqual(expected);
+    expect(records.map((record) => record.scenarioId)).toEqual([...expected]);
   });
 
   test.each(["fail", "*x", "ss*ss", "passes*passes"])(
