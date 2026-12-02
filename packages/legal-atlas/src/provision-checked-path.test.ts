@@ -9,10 +9,7 @@ import { readFileSync } from "node:fs";
 import * as v from "valibot";
 
 import { ADMITTED_PROVISION_PROFILES } from "./provision-citation-profiles";
-import {
-  profileChecked,
-  type ProvisionPath,
-} from "./provision-citation-resolve-core";
+import type { ProvisionPath } from "./provision-citation-resolve";
 import {
   checkProvisionPathWithProfile,
   renderProvisionAnchor,
@@ -22,6 +19,7 @@ import {
   decodeProvisionSelectionWire,
   encodeProvisionSelectionWire,
 } from "./provision-path-schema";
+import { profileChecked } from "./provision-profile-checked";
 
 const CZECH = ADMITTED_PROVISION_PROFILES.CZE;
 const SLOVAK = ADMITTED_PROVISION_PROFILES.SVK;
@@ -66,6 +64,32 @@ describe("a profile-checked path", () => {
     expect(held.value).toEqual(PATH);
     expect(Object.isFrozen(held.value)).toBe(true);
     expect(renderProvisionAnchor(CZECH, held).unwrap()).toBe("par_5-odst_2");
+  });
+
+  test("is frozen: redefining its value changes nothing a renderer reads", () => {
+    const held = checkProvisionPathWithProfile(CZECH, PATH).unwrap(
+      "the Czech profile spells this path",
+    );
+    expect(Object.isFrozen(held)).toBe(true);
+    expect(() =>
+      Object.defineProperty(held, "value", {
+        value: { ...PATH, section: 100_000 },
+      }),
+    ).toThrow(TypeError);
+    expect(renderProvisionAnchor(CZECH, held).unwrap()).toBe("par_5-odst_2");
+  });
+
+  test("is frozen: replacing its profile check changes nothing a renderer reads", () => {
+    const held = checkProvisionPathWithProfile(CZECH, PATH).unwrap(
+      "the Czech profile spells this path",
+    );
+    expect(() => {
+      held.checkedBy = () => true;
+    }).toThrow(TypeError);
+    expect(Object.isFrozen(Object.getPrototypeOf(held))).toBe(true);
+    expect(refusal(renderProvisionAnchor(SLOVAK, held))).toBe(
+      "checked-by-another-profile",
+    );
   });
 
   test("cannot be made by a spread, a literal, a brand or a stored selection", () => {

@@ -2,7 +2,6 @@
   {
     "name": "CZE decode: a plain section",
     "class": "ok",
-    "reason": null,
     "value": {
       "unit": "section",
       "section": 5,
@@ -12,12 +11,12 @@
       "point": null,
       "sentence": null,
       "openEnded": false
-    }
+    },
+    "error": null
   },
   {
     "name": "CZE decode: every level and a sentence",
     "class": "ok",
-    "reason": null,
     "value": {
       "unit": "section",
       "section": 5,
@@ -27,12 +26,12 @@
       "point": "3",
       "sentence": "2",
       "openEnded": true
-    }
+    },
+    "error": null
   },
   {
     "name": "CZE decode: an article",
     "class": "ok",
-    "reason": null,
     "value": {
       "unit": "article",
       "section": 5,
@@ -42,12 +41,12 @@
       "point": null,
       "sentence": null,
       "openEnded": false
-    }
+    },
+    "error": null
   },
   {
     "name": "CZE decode: a suffix",
     "class": "ok",
-    "reason": null,
     "value": {
       "unit": "section",
       "section": 5,
@@ -57,252 +56,444 @@
       "point": null,
       "sentence": null,
       "openEnded": false
-    }
+    },
+    "error": null
   },
   {
     "name": "CZE decode: over the size limit",
     "class": "malformed",
-    "reason": "too-large",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "too-large"
+      }
+    }
   },
   {
     "name": "CZE decode: not JSON",
     "class": "malformed",
-    "reason": "not-json",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "not-json"
+      }
+    }
   },
   {
     "name": "CZE decode: a bare selection",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "CZE decode: version 0",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "CZE decode: a version as text",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "CZE decode: a kind out of form",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "CZE decode: an extra envelope key",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "CZE decode: a version twice",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "CZE decode: a missing payload",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "CZE decode: envelope keys out of order",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "CZE decode: an array",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "CZE decode: a newer version",
     "class": "unknown-variant",
-    "reason": null,
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unknown-variant",
+      "version": 2,
+      "kind": "section-path"
+    }
   },
   {
     "name": "CZE decode: a new kind",
     "class": "unknown-variant",
-    "reason": null,
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unknown-variant",
+      "version": 1,
+      "kind": "annex"
+    }
   },
   {
     "name": "CZE decode: an unknown level",
     "class": "malformed",
-    "reason": "schema",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "schema"
+      }
+    }
   },
   {
     "name": "CZE decode: a negative section",
     "class": "malformed",
-    "reason": "schema",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "schema"
+      }
+    }
   },
   {
     "name": "CZE decode: a value past 64 characters",
     "class": "malformed",
-    "reason": "schema",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "schema"
+      }
+    }
   },
   {
     "name": "CZE decode: a subsection with a leading zero",
     "class": "malformed",
-    "reason": "not-canonical",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "not-canonical",
+        "part": "subsection"
+      }
+    }
   },
   {
     "name": "CZE decode: a capital letter",
     "class": "malformed",
-    "reason": "not-canonical",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "not-canonical",
+        "part": "letter"
+      }
+    }
   },
   {
     "name": "CZE decode: a book",
     "class": "malformed",
-    "reason": "undeclared-book",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "undeclared-book"
+      }
+    }
   },
   {
     "name": "CZE decode: a superscript",
     "class": "malformed",
-    "reason": "undeclared-superscript",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "undeclared-superscript"
+      }
+    }
   },
   {
     "name": "CZE decode: a paragraph",
     "class": "malformed",
-    "reason": "undeclared-paragraph",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "undeclared-paragraph"
+      }
+    }
   },
   {
     "name": "CZE decode: a capital suffix",
     "class": "malformed",
-    "reason": "suffix-case",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "suffix-case"
+      }
+    }
   },
   {
     "name": "CZE decode: a numbered letter",
     "class": "malformed",
-    "reason": "value-shape",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "value-shape",
+        "part": "letter"
+      }
+    }
   },
   {
     "name": "CZE decode: a three-digit sentence",
     "class": "malformed",
-    "reason": "sentence-shape",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "sentence-shape"
+      }
+    }
   },
   {
     "name": "CZE decode: keys out of order",
     "class": "malformed",
-    "reason": "not-canonical-bytes",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "not-canonical-bytes"
+      }
+    }
   },
   {
     "name": "CZE decode: over the limit and a book",
     "class": "malformed",
-    "reason": "too-large",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "too-large"
+      }
+    }
   },
   {
     "name": "CZE decode: a newer version and an unknown level",
     "class": "unknown-variant",
-    "reason": null,
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unknown-variant",
+      "version": 2,
+      "kind": "section-path"
+    }
   },
   {
     "name": "CZE decode: an extra envelope key and a book",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "CZE decode: keys out of order and a book",
     "class": "malformed",
-    "reason": "undeclared-book",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "undeclared-book"
+      }
+    }
   },
   {
     "name": "CZE decode: a padded book",
     "class": "malformed",
-    "reason": "undeclared-book",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "undeclared-book"
+      }
+    }
   },
   {
     "name": "CZE decode: a padded sentence",
     "class": "malformed",
-    "reason": "sentence-shape",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "sentence-shape"
+      }
+    }
   },
   {
     "name": "CZE encode: a plain section",
     "class": "ok",
-    "reason": null,
-    "value": "{\"version\":1,\"kind\":\"section-path\",\"selection\":{\"unit\":\"section\",\"section\":5,\"sectionSuffix\":null,\"subsection\":null,\"letter\":null,\"point\":null,\"sentence\":null,\"openEnded\":false}}"
+    "value": "{\"version\":1,\"kind\":\"section-path\",\"selection\":{\"unit\":\"section\",\"section\":5,\"sectionSuffix\":null,\"subsection\":null,\"letter\":null,\"point\":null,\"sentence\":null,\"openEnded\":false}}",
+    "error": null
   },
   {
     "name": "CZE encode: every level and a sentence",
     "class": "ok",
-    "reason": null,
-    "value": "{\"version\":1,\"kind\":\"section-path\",\"selection\":{\"unit\":\"section\",\"section\":5,\"sectionSuffix\":null,\"subsection\":\"2\",\"letter\":\"b\",\"point\":\"3\",\"sentence\":\"2\",\"openEnded\":true}}"
+    "value": "{\"version\":1,\"kind\":\"section-path\",\"selection\":{\"unit\":\"section\",\"section\":5,\"sectionSuffix\":null,\"subsection\":\"2\",\"letter\":\"b\",\"point\":\"3\",\"sentence\":\"2\",\"openEnded\":true}}",
+    "error": null
   },
   {
     "name": "CZE encode: an unknown level",
     "class": "unencodable",
-    "reason": "schema",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unencodable",
+      "problem": {
+        "reason": "schema"
+      }
+    }
   },
   {
     "name": "CZE encode: a book",
     "class": "unencodable",
-    "reason": "undeclared-book",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unencodable",
+      "problem": {
+        "reason": "undeclared-book"
+      }
+    }
   },
   {
     "name": "CZE encode: a subsection with a leading zero",
     "class": "unencodable",
-    "reason": "not-canonical",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unencodable",
+      "problem": {
+        "reason": "not-canonical",
+        "part": "subsection"
+      }
+    }
   },
   {
     "name": "CZE encode: a numbered letter",
     "class": "unencodable",
-    "reason": "value-shape",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unencodable",
+      "problem": {
+        "reason": "value-shape",
+        "part": "letter"
+      }
+    }
   },
   {
     "name": "CZE encode: a padded book",
     "class": "unencodable",
-    "reason": "undeclared-book",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unencodable",
+      "problem": {
+        "reason": "undeclared-book"
+      }
+    }
   },
   {
     "name": "CZE encode: a padded sentence",
     "class": "unencodable",
-    "reason": "sentence-shape",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unencodable",
+      "problem": {
+        "reason": "sentence-shape"
+      }
+    }
   },
   {
     "name": "CZE encode: an unknown level and a book",
     "class": "unencodable",
-    "reason": "schema",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unencodable",
+      "problem": {
+        "reason": "schema"
+      }
+    }
   },
   {
     "name": "SVK decode: a plain section",
     "class": "ok",
-    "reason": null,
     "value": {
       "unit": "section",
       "section": 5,
@@ -312,12 +503,12 @@
       "point": null,
       "sentence": null,
       "openEnded": false
-    }
+    },
+    "error": null
   },
   {
     "name": "SVK decode: a suffix",
     "class": "ok",
-    "reason": null,
     "value": {
       "unit": "section",
       "section": 5,
@@ -327,96 +518,167 @@
       "point": null,
       "sentence": null,
       "openEnded": false
-    }
+    },
+    "error": null
   },
   {
     "name": "SVK decode: a bare selection",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "SVK decode: a kind out of form",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "SVK decode: a missing payload",
     "class": "malformed",
-    "reason": "envelope",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "envelope"
+      }
+    }
   },
   {
     "name": "SVK decode: a newer version",
     "class": "unknown-variant",
-    "reason": null,
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unknown-variant",
+      "version": 2,
+      "kind": "section-path"
+    }
   },
   {
     "name": "SVK decode: a negative section",
     "class": "malformed",
-    "reason": "schema",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "schema"
+      }
+    }
   },
   {
     "name": "SVK decode: a capital letter",
     "class": "malformed",
-    "reason": "not-canonical",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "not-canonical",
+        "part": "letter"
+      }
+    }
   },
   {
     "name": "SVK decode: a paragraph",
     "class": "malformed",
-    "reason": "undeclared-paragraph",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "undeclared-paragraph"
+      }
+    }
   },
   {
     "name": "SVK decode: a three-digit sentence",
     "class": "malformed",
-    "reason": "sentence-shape",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "sentence-shape"
+      }
+    }
   },
   {
     "name": "SVK decode: a newer version and an unknown level",
     "class": "unknown-variant",
-    "reason": null,
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unknown-variant",
+      "version": 2,
+      "kind": "section-path"
+    }
   },
   {
     "name": "SVK decode: a padded book",
     "class": "malformed",
-    "reason": "undeclared-book",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "malformed",
+      "problem": {
+        "reason": "undeclared-book"
+      }
+    }
   },
   {
     "name": "SVK encode: a plain section",
     "class": "ok",
-    "reason": null,
-    "value": "{\"version\":1,\"kind\":\"section-path\",\"selection\":{\"unit\":\"section\",\"section\":5,\"sectionSuffix\":null,\"subsection\":null,\"letter\":null,\"point\":null,\"sentence\":null,\"openEnded\":false}}"
+    "value": "{\"version\":1,\"kind\":\"section-path\",\"selection\":{\"unit\":\"section\",\"section\":5,\"sectionSuffix\":null,\"subsection\":null,\"letter\":null,\"point\":null,\"sentence\":null,\"openEnded\":false}}",
+    "error": null
   },
   {
     "name": "SVK encode: an unknown level",
     "class": "unencodable",
-    "reason": "schema",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unencodable",
+      "problem": {
+        "reason": "schema"
+      }
+    }
   },
   {
     "name": "SVK encode: a subsection with a leading zero",
     "class": "unencodable",
-    "reason": "not-canonical",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unencodable",
+      "problem": {
+        "reason": "not-canonical",
+        "part": "subsection"
+      }
+    }
   },
   {
     "name": "SVK encode: a padded book",
     "class": "unencodable",
-    "reason": "undeclared-book",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unencodable",
+      "problem": {
+        "reason": "undeclared-book"
+      }
+    }
   },
   {
     "name": "SVK encode: an unknown level and a book",
     "class": "unencodable",
-    "reason": "schema",
-    "value": null
+    "value": null,
+    "error": {
+      "reason": "unencodable",
+      "problem": {
+        "reason": "schema"
+      }
+    }
   }
 ]

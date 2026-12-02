@@ -1,12 +1,30 @@
+import { panic } from "better-result";
 /**
  * A fixed set of stored selections and selections to store, with what the
  * profile's decoder and encoder make of each: valid ones per profile, each
  * single fault, and inputs wrong in two ways. The outcomes are recorded in
  * `__fixtures__/provision-selection-reference.json` from main 759879c7, so
- * the profile's functions keep the classes and reasons they had before the
- * stored form could be read without a profile. This module uses only what
- * main already had, so it records there unchanged.
+ * the profile's functions keep the results they had before the stored form
+ * could be read without a profile: the decoded value or the encoded text,
+ * or the whole refusal (an unknown variant's version and kind, a malformed
+ * input's problem with its part or level). This module uses only what main
+ * already had, so it records there unchanged: in a checkout of 759879c7
+ * with this file copied in,
+ *
+ *   bun packages/legal-atlas/src/provision-selection-reference.test-support.ts <output.json>
+ *
+ * writes the recording to the path given.
+ *
+ * Two refusals the profile's functions have are not in the set, because no
+ * input reaches them through an admitted profile on main: `undeclared-sentence`
+ * needs a profile without sentence terms, and both admitted profiles (Czech,
+ * Slovak) declare them; `anchor-round-trip` needs a path every earlier check
+ * passes that its anchor does not read back, and for these profiles every
+ * such path is plain tokens under distinct kinds, which read back unchanged.
  */
+import { writeFileSync } from "node:fs";
+import * as v from "valibot";
+
 import {
   ADMITTED_PROVISION_PROFILES,
   type AdmittedProfile,
@@ -29,8 +47,10 @@ export type ReferenceCase = {
 
 export type ReferenceOutcome = {
   class: string;
-  reason: string | null;
+  /** The decoded selection or the encoded text, where it succeeded. */
   value: unknown;
+  /** The whole refusal, where it did not. */
+  error: unknown;
 };
 
 const PROFILES = {
@@ -177,36 +197,43 @@ const plain = (value: unknown): unknown =>
     ? value.value
     : value;
 
+/** Any input, typed as the selection the encoder takes: it is checked there. */
+const asSelection = v.custom<ProvisionSelectionData>(() => true);
+
 /** What the profile's decoder or encoder makes of one case, as plain data. */
-export const referenceOutcome = (
-  referenceCase: ReferenceCase,
-): ReferenceOutcome => {
+const referenceOutcome = (referenceCase: ReferenceCase): ReferenceOutcome => {
   const profile = PROFILES[referenceCase.jurisdiction];
   if (referenceCase.operation === "decode") {
     const decoded = decodeProvisionSelection(profile, referenceCase.input);
-    if (decoded.isOk()) {
-      return { class: "ok", reason: null, value: plain(decoded.value) };
-    }
-    return decoded.error.reason === "malformed"
-      ? {
-          class: "malformed",
-          reason: decoded.error.problem.reason,
-          value: null,
-        }
-      : { class: decoded.error.reason, reason: null, value: null };
+    return decoded.isOk()
+      ? { class: "ok", value: plain(decoded.value), error: null }
+      : { class: decoded.error.reason, value: null, error: decoded.error };
   }
   const encoded = encodeProvisionSelection(
     profile,
-    // SAFETY: the encoder checks its input whole at run time; the reference
-    // hands it malformed selections on purpose.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- malformed inputs are the point of the reference
-    referenceCase.input as ProvisionSelectionData,
+    // The encoder checks its input whole at run time; the reference hands it
+    // malformed selections on purpose, typed as the selection it takes.
+    v.parse(asSelection, referenceCase.input),
   );
   return encoded.isOk()
-    ? { class: "ok", reason: null, value: encoded.value }
-    : {
-        class: encoded.error.reason,
-        reason: encoded.error.problem.reason,
-        value: null,
-      };
+    ? { class: "ok", value: encoded.value, error: null }
+    : { class: encoded.error.reason, value: null, error: encoded.error };
 };
+
+/** Every case with its outcome, as the fixture records them. */
+export const referenceRecordings = () =>
+  REFERENCE_CASES.map((referenceCase) => ({
+    name: referenceCase.name,
+    ...referenceOutcome(referenceCase),
+  }));
+
+// Run directly with an output path, this records the set there.
+if (import.meta.main) {
+  const output = process.argv[2];
+  if (output === undefined || output === "") {
+    panic(
+      "Usage: bun provision-selection-reference.test-support.ts <output.json>",
+    );
+  }
+  writeFileSync(output, `${JSON.stringify(referenceRecordings(), null, 2)}\n`);
+}

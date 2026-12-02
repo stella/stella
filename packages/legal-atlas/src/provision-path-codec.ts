@@ -28,11 +28,13 @@ import type { ReadableProfile } from "./provision-citation-profile";
 import {
   checkProvisionPathWithProfile,
   nonCanonicalStoredPart,
-  type ProfileChecked,
-  profileChecked,
   type ProvisionPath,
   type ProvisionPathRefusal,
 } from "./provision-citation-resolve-core";
+import {
+  type ProfileChecked,
+  profileChecked,
+} from "./provision-profile-checked";
 
 /** The envelope version this reader writes and reads. */
 export const PROVISION_SELECTION_VERSION = 1;

@@ -18,11 +18,6 @@ export default {
     ],
     allowed: [
       {
-        path: "packages/legal-atlas/src/provision-checked-path.test.ts",
-        reason:
-          "Asserts that no package export reaches the marker that makes a profile-checked path.",
-      },
-      {
         path: "packages/legal-atlas/src/provision-citation-resolve.ts",
         reason: "The admitted entry re-exports the gated readers.",
       },
