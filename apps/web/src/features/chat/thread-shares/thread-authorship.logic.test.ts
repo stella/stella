@@ -35,12 +35,12 @@ describe("message authors", () => {
     expect(authorOf("message-2")).toEqual(FORMER_COLLEAGUE);
   });
 
-  test("a message the page does not name yet is the owner's", () => {
+  test("a message the page does not hold yet names no one", () => {
     const authorOf = messageAuthors({
       type: "shared",
       owner: OWNER,
       authors: [],
     });
-    expect(authorOf("streaming-answer")).toEqual(OWNER);
+    expect(authorOf("streaming-answer")).toBeNull();
   });
 });
