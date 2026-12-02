@@ -1,23 +1,22 @@
 import { Result } from "better-result";
 
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
+import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 import {
   type RegistryFailure,
   type RegistryTransport,
   registryUnavailable,
 } from "@stll/registry-protocols/transport";
 
-import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import { safeOutboundFetchStream } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { publicRegistryRequestControls } from "@/api/lib/business-registries/public-registry-budget";
 import { providerRetryDelayMs } from "@/api/lib/errors/provider-retry-delay";
 import { retryHintEvidence } from "@/api/lib/errors/provider-retry-evidence";
 
 const REGISTRY_REQUEST_TIMEOUT_MS = 10_000;
-const REGISTRY_METADATA_TRANSFER = {
-  type: "bounded-metadata",
-  totalTimeoutMs: REGISTRY_REQUEST_TIMEOUT_MS,
-} as const;
+// GLEIF can return 20 complete legal-entity records in one search page.
+const REGISTRY_RESPONSE_MAX_BYTES = 512 * 1024;
 
 const SOURCES = {
   gleif: {
@@ -34,9 +33,15 @@ export const authorizedRegistryTransport = (
   source: keyof typeof SOURCES,
   permit: ThirdPartyOutboundPermit,
   observer: RegistryRequestObservation,
+  {
+    fetchStream = safeOutboundFetchStream,
+    budget = publicRegistryRequestControls(source),
+  }: {
+    fetchStream?: typeof safeOutboundFetchStream;
+    budget?: ReturnType<typeof publicRegistryRequestControls>;
+  } = {},
 ): RegistryTransport => {
   const { origin, accept } = SOURCES[source];
-  const budget = publicRegistryRequestControls(source);
   return async (url) => {
     if (url.origin !== origin || url.username || url.password) {
       return Result.err(unavailable());
@@ -54,17 +59,24 @@ export const authorizedRegistryTransport = (
         Result.try(() => observer.onError(observed.error)).unwrapOr(undefined);
       }
     }
-    const fetched = await safeOutboundFetchBytes({
+    const signal = AbortSignal.timeout(REGISTRY_REQUEST_TIMEOUT_MS);
+    const fetched = await fetchStream({
       url,
       permit,
       headers: { accept },
-      transfer: REGISTRY_METADATA_TRANSFER,
+      maxBytes: REGISTRY_RESPONSE_MAX_BYTES,
+      timeout: { type: "headers", ms: REGISTRY_REQUEST_TIMEOUT_MS },
+      signal,
     });
     if (fetched.isErr()) {
       return Result.err(unavailable());
     }
     const { status, headers, body } = fetched.value;
-    if (status === 429) {
+    if (!fetched.value.ok) {
+      await Result.tryPromise(async () => await body.cancel());
+      if (status !== 429) {
+        return Result.ok({ status, body: null });
+      }
       const advice = providerRetryDelayMs(retryHintEvidence(headers));
       const cooldown = await budget.onRateLimit(advice ?? null);
       return cooldown.isErr()
@@ -75,12 +87,17 @@ export const authorizedRegistryTransport = (
             retryAfterMs: cooldown.value,
           });
     }
-    if (!fetched.value.ok) {
-      return Result.ok({ status, body: null });
-    }
-    const parsed = Result.try({
-      try: (): unknown =>
-        JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)),
+    const parsed = await Result.tryPromise({
+      try: async (): Promise<unknown> => {
+        const bytes = await readBodyWithIdleDeadline(new Response(body), {
+          maxBytes: REGISTRY_RESPONSE_MAX_BYTES,
+          idleMs: REGISTRY_REQUEST_TIMEOUT_MS,
+          signal,
+        });
+        return JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+        );
+      },
       catch: unavailable,
     });
     return parsed.map((value) => ({ status, body: value }));

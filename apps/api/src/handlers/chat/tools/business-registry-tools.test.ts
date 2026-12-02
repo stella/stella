@@ -8,7 +8,7 @@ import { businessRegistryCallScope } from "@/api/handlers/chat/tools/source-scop
 import { toSafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import type { RegistryHandler } from "@/api/lib/business-registries/dispatch";
-import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import { ChatToolError, HandlerError } from "@/api/lib/errors/tagged-errors";
 
 import {
   BUSINESS_REGISTRY_LOOKUP_TOOL_NAME,
@@ -72,6 +72,40 @@ describe("createBusinessRegistryTools", () => {
     ).toEqual({
       error: "Select a registry for jurisdiction 001.",
       hint: 'Pass registry: "gleif".',
+    });
+  });
+
+  test("passes registry retry advice through to chat callers", async () => {
+    const tool = createBusinessRegistryTools({
+      organizationId: toSafeId<"organization">("fixture-org"),
+      enabledHandlers: [
+        {
+          ...BUSINESS_REGISTRY_DISPATCH["us-fdic"],
+          lookup: () =>
+            Promise.resolve(
+              new HandlerError({
+                status: 502,
+                code: "upstream_unavailable",
+                message: "The public registry has reached its request limit.",
+                retryable: true,
+                retryAfterMs: 30_000,
+              }),
+            ),
+        },
+      ],
+    })[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME];
+    const execute =
+      tool?.execute ?? panic("Expected an executable registry tool");
+
+    expect(
+      await execute(
+        { jurisdiction: "US", registry: "us-fdic", query: "3511" },
+        { emitCustomEvent: () => undefined },
+      ),
+    ).toEqual({
+      error: "The public registry has reached its request limit.",
+      retryable: true,
+      retryAfterMs: 30_000,
     });
   });
 

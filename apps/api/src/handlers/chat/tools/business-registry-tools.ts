@@ -17,7 +17,10 @@ import {
   type RegistryHandler,
   type RegistryJurisdictionCode,
 } from "@/api/lib/business-registries/dispatch";
-import type { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import {
+  type ChatToolError,
+  HandlerError,
+} from "@/api/lib/errors/tagged-errors";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -239,13 +242,16 @@ export const createBusinessRegistryTools = ({
           ),
         ...(limit === undefined ? {} : { limit }),
       });
-      // executeRegistryLookup returns a HandlerError instance for
-      // validation / upstream failures; surface those to the model
-      // as structured strings rather than throwing — the model can
-      // explain the failure to the user instead of the call
-      // crashing the chat turn.
-      if (result instanceof Error) {
-        return { error: result.message };
+      if (HandlerError.is(result)) {
+        return {
+          error: result.message,
+          ...(result.retryable === undefined
+            ? {}
+            : { retryable: result.retryable }),
+          ...(result.retryAfterMs === undefined
+            ? {}
+            : { retryAfterMs: result.retryAfterMs }),
+        };
       }
       return result;
     }),
