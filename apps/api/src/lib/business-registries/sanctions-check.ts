@@ -1,6 +1,5 @@
 import { panic, Result } from "better-result";
 
-import { normalizeKrsNumber } from "@stll/business-registries/krs/number";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import type { CountryCode } from "@stll/country-codes";
 
@@ -199,12 +198,13 @@ const resolveCompanyName = async ({
   if (
     country === "PL" &&
     (response.hit.registry !== "krs" ||
-      response.hit.id !== normalizeKrsNumber(companyId) ||
       !response.hit.name.trim() ||
       response.hit.name.trim() === response.hit.id)
   ) {
     return Result.ok({ type: "unresolved", reason: "registry-unavailable" });
   }
+  // The KRS client binds the upstream extract to the requested and
+  // normalized number before dispatch returns the hit.
   const resolvedId = country === "PL" ? response.hit.id : companyId;
   const identifiers = [resolvedId];
   return Result.ok({
