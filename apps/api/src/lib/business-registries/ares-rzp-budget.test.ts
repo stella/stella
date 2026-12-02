@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { RZP_REQUEST_RESERVATION } from "@stll/business-registries/ares";
 
 import { InMemoryRateLimitContext } from "@/api/lib/rate-limit/rate-limit";
+import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 
 import { reserveAresRzpRequest } from "./ares-rzp-budget";
 
@@ -11,7 +12,7 @@ test("admits 100 concurrent reservations per window and resets after a minute", 
   const counter = new InMemoryRateLimitContext(() => now);
   try {
     const reservations = await Promise.all(
-      Array.from({ length: 101 }, () => reserveAresRzpRequest(counter)),
+      Array.from({ length: 101 }, async () => reserveAresRzpRequest(counter)),
     );
     expect(reservations.slice(0, 100)).toEqual(
       Array.from({ length: 100 }, () => RZP_REQUEST_RESERVATION.RESERVED),
@@ -34,8 +35,11 @@ test("admits 100 concurrent reservations per window and resets after a minute", 
 test("a counter failure prevents RŽP admission", async () => {
   expect(
     await reserveAresRzpRequest({
-      increment: () => {
-        throw new TypeError("Unavailable quota counter");
+      increment: async () => {
+        throw new LimiterStoreUnavailableError({
+          message: "Unavailable quota counter",
+          operation: "increment",
+        });
       },
     }),
   ).toBe(RZP_REQUEST_RESERVATION.BUDGET_UNAVAILABLE);

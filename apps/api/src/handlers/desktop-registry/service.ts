@@ -5,11 +5,13 @@ import {
   BUSINESS_REGISTRY_SEARCH_CAPABILITIES,
   type BusinessRegistrySlug,
 } from "@stll/api-contract";
-import type {
-  DesktopRegistryConfig,
-  DesktopRegistryDefaultFormat,
-  DesktopRegistrySearchResponse,
-  DesktopRegistrySearchResult,
+import {
+  DESKTOP_TRADE_LICENCE_PREVIEW_LIMIT,
+  DESKTOP_TRADE_LICENCE_SUBJECT_MAX_LENGTH,
+  type DesktopRegistryConfig,
+  type DesktopRegistryDefaultFormat,
+  type DesktopRegistrySearchResponse,
+  type DesktopRegistrySearchResult,
 } from "@stll/api-contract/desktop-registry";
 import { BUSINESS_REGISTRY_FORMAT_CAPABILITIES } from "@stll/business-registries/default-formats";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -264,7 +266,11 @@ export const searchDesktopRegistry = async (
     if (rzp?.status === "complete") {
       tradeRegister = {
         status: rzp.status,
-        activeLicences: activeAresLicenceSubjects(rzp.licences),
+        activeLicences: activeAresLicenceSubjects(rzp.licences)
+          .slice(0, DESKTOP_TRADE_LICENCE_PREVIEW_LIMIT)
+          .map((subject) =>
+            subject.slice(0, DESKTOP_TRADE_LICENCE_SUBJECT_MAX_LENGTH),
+          ),
       };
     } else if (rzp?.status === "not_found" || rzp?.status === "unavailable") {
       tradeRegister = { status: rzp.status };

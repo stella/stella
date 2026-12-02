@@ -133,6 +133,7 @@ const FAIL_CLOSED_OWNERS = [
   "handlers/dictation/limits.ts",
   "handlers/legal-resolve/routes.ts",
   "lib/auth/mcp-web-handoff-service.ts",
+  "lib/business-registries/ares-rzp-budget.ts",
   "lib/rate-limit/invoice-email-admission.ts",
   "lib/rate-limit/invoice-link-admission.ts",
   "lib/rate-limit/public-corpus-rate-limits.ts",

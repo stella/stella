@@ -54,10 +54,21 @@ export type DesktopRegistryConfig = {
   defaultRegistryId: BusinessRegistrySlug | null;
 };
 
+export const DESKTOP_TRADE_LICENCE_PREVIEW_LIMIT = 64;
+export const DESKTOP_TRADE_LICENCE_SUBJECT_MAX_LENGTH = 1024;
+
 export const desktopTradeRegisterPreviewSchema = v.variant("status", [
   v.object({
     status: v.literal("complete"),
-    activeLicences: v.array(v.string()),
+    activeLicences: v.pipe(
+      v.array(
+        v.pipe(
+          v.string(),
+          v.maxLength(DESKTOP_TRADE_LICENCE_SUBJECT_MAX_LENGTH),
+        ),
+      ),
+      v.maxLength(DESKTOP_TRADE_LICENCE_PREVIEW_LIMIT),
+    ),
   }),
   v.object({ status: v.literal("not_found") }),
   v.object({ status: v.literal("unavailable") }),

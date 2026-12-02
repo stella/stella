@@ -37,9 +37,11 @@ export const reserveAresRzpRequest = async (
   if (rateLimit === undefined && isLocalDevOpen() && isLocalTestRun()) {
     return "reserved";
   }
-  const reservation = await Result.tryPromise(async () =>
-    (rateLimit ?? getCounter()).increment(RZP_QUOTA_KEY, MINUTE_MS),
-  );
+  const reservation = await Result.tryPromise({
+    try: async () =>
+      (rateLimit ?? getCounter()).increment(RZP_QUOTA_KEY, MINUTE_MS),
+    catch: (error) => error,
+  });
   if (reservation.isErr()) {
     observeFailure(reservation.error, { sink: RZP_QUOTA_FAILURE });
     return "budget_unavailable";
