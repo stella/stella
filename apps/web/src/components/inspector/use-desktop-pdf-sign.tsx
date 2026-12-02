@@ -111,28 +111,37 @@ type WaitingCancelOptions = {
 };
 
 /**
+ * Asks to cancel; a request that fails while the session still waits puts
+ * Cancel back on the waiting toast.
+ */
+async function cancelOrReoffer(options: WaitingCancelOptions) {
+  const result = await Result.tryPromise({
+    try: options.cancel,
+    catch: (error) => error,
+  });
+  if (result.isOk()) {
+    return;
+  }
+  if (!options.isSettled()) {
+    stellaToast.update(options.toastId, {
+      action: waitingCancelAction(options),
+    });
+  }
+  notifyUserError(result.error, options.failureMessage);
+}
+
+/**
  * The waiting toast's Cancel. The session's outcome is written into the same
- * toast, so it stays open; a cancel request that fails while the session still
- * waits puts Cancel back.
+ * toast, so it stays open.
  */
 function waitingCancelAction(options: WaitingCancelOptions) {
   return {
     label: options.label,
     onClick: () => {
-      detachedUserAction(
-        options.cancel().catch((error: unknown) => {
-          if (!options.isSettled()) {
-            stellaToast.update(options.toastId, {
-              action: waitingCancelAction(options),
-            });
-          }
-          throw error;
-        }),
-        {
-          context: "use-desktop-pdf-sign.cancel",
-          failureMessage: options.failureMessage,
-        },
-      );
+      detachedUserAction(cancelOrReoffer(options), {
+        context: "use-desktop-pdf-sign.cancel",
+        failureMessage: options.failureMessage,
+      });
     },
     resultReportedInToast: true as const,
   };
