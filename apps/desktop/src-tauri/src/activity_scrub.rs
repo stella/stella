@@ -74,6 +74,7 @@ mod tests {
       app_name: "Outlook".into(),
       window_title: title,
       document: None,
+      browser_host: None,
       matter_id: matter.map(Into::into),
       call: false,
       start: at(start),

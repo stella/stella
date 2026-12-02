@@ -175,13 +175,13 @@ pub(crate) fn validate_rules(rules: &[MatterRule]) -> Result<(), String> {
   }
 }
 
-/// Whether scrubbing changes what `value` names in `field`. App names are
-/// never scrubbed.
+/// Whether scrubbing changes what `value` names in `field`. App names and
+/// site hosts are never scrubbed.
 fn names_a_hit(field: MatterRuleField, value: &str) -> bool {
   match field {
     MatterRuleField::Title => detail_scrub::title_has_hit(value),
     MatterRuleField::DocumentPath => detail_scrub::document_has_hit(value),
-    MatterRuleField::App => false,
+    MatterRuleField::App | MatterRuleField::BrowserHost => false,
   }
 }
 
