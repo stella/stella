@@ -41,7 +41,7 @@ test("caller warning budgets retain platform validation", () => {
   );
 });
 test("restore telemetry distinguishes cold, seeded, and uncached installs", () => {
-  for (const outcome of ["hit", "cold", "partial", "uncached"]) {
+  for (const outcome of ["hit", "cold", "partial", "uncached"] as const) {
     expect(parseInstallRestoreOutcome(outcome)).toBe(outcome);
   }
   expect(parseInstallRestoreOutcome(undefined)).toBe("cold");
@@ -121,7 +121,7 @@ test("a stalled attempt waits for backoff before retrying once", async () => {
 });
 
 // timeout: exercise Bun's real HTTP idle timer and allow the native retry.
-test("a registry response with an idle body recovers within one install attempt", async () => {
+test("a frozen install recovers from an idle tarball response within one attempt", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "ci-install-registry-"));
   roots.push(root);
   const pkgName = "colophon-catalog";
@@ -133,6 +133,11 @@ test("a registry response with an idle body recovers within one install attempt"
   );
   const tarball = await archive.blob();
   const firstByte = new Uint8Array(await tarball.slice(0, 1).arrayBuffer());
+  const integrity = `sha512-${new Bun.CryptoHasher("sha512")
+    .update(await tarball.arrayBuffer())
+    .digest("base64")}`;
+  const tarballPath = `/${pkgName}/-/${pkgName}-${version}.tgz`;
+  let phase: "prepare" | "install" = "prepare";
   let transfers = 0;
   const registry = Bun.serve({
     hostname: "127.0.0.1",
@@ -147,13 +152,16 @@ test("a registry response with an idle body recovers within one install attempt"
           versions: {
             [version]: {
               ...manifest,
-              dist: { tarball: new URL("/colophon.tgz", url).href },
+              dist: { tarball: new URL(tarballPath, url).href, integrity },
             },
           },
         });
       }
-      if (url.pathname !== "/colophon.tgz") {
+      if (url.pathname !== tarballPath) {
         return new Response(null, { status: 404 });
+      }
+      if (phase === "prepare") {
+        return new Response(tarball);
       }
       transfers += 1;
       if (transfers > 1) {
@@ -168,6 +176,34 @@ test("a registry response with an idle body recovers within one install attempt"
       });
     },
   });
+  const run = async (
+    args: string[],
+    cacheDirectory: string,
+    timeout: number,
+  ) => {
+    const child = Bun.spawn([process.execPath, ...args], {
+      cwd: root,
+      env: {
+        BUN_CONFIG_REGISTRY: registry.url.href,
+        BUN_INSTALL_CACHE_DIR: path.join(root, cacheDirectory),
+        BUN_INSTALL_GLOBAL_STORE: "0",
+        STELLA_CI_INSTALL_FLAGS: JSON.stringify([
+          "--frozen-lockfile",
+          "--ignore-scripts",
+        ]),
+        CI: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout,
+      killSignal: "SIGKILL",
+    });
+    const [exitCode, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
+  };
   const logFile = path.join(root, "install.log");
   try {
     await Bun.write(
@@ -177,32 +213,18 @@ test("a registry response with an idle body recovers within one install attempt"
         dependencies: { [pkgName]: version },
       }),
     );
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        path.join(import.meta.dir, "ci-install.ts"),
-        logFile,
-        "--ignore-scripts",
-      ],
-      {
-        cwd: root,
-        env: {
-          BUN_CONFIG_REGISTRY: registry.url.href,
-          BUN_INSTALL_CACHE_DIR: path.join(root, "cache"),
-          BUN_INSTALL_GLOBAL_STORE: "0",
-          CI: "1",
-        },
-        stdio: ["ignore", "pipe", "pipe"],
-        timeout: 25_000,
-        killSignal: "SIGKILL",
-      },
+    // Generate the lock with the same Bun, then install from an empty cache.
+    await run(
+      ["install", "--lockfile-only", "--ignore-scripts"],
+      "lockfile-cache",
+      8000,
     );
-    const [exitCode, stdout, stderr] = await Promise.all([
-      child.exited,
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
-    expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
+    phase = "install";
+    await run(
+      [path.join(import.meta.dir, "ci-install.ts"), logFile],
+      "cache",
+      25_000,
+    );
     expect(transfers).toBe(2);
     expect(
       (await Bun.file(logFile).text()).match(/Install started/gu),
@@ -215,7 +237,7 @@ test("a registry response with an idle body recovers within one install attempt"
   } finally {
     await registry.stop(true);
   }
-}, 30_000);
+}, 35_000);
 
 test("two stalled fake children produce a typed terminal stall", async () => {
   const attempts: number[] = [];
