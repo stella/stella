@@ -15,7 +15,13 @@ import { createUploadedDocumentRoute } from "../helpers/document";
 import { watchApiActivity } from "../helpers/network";
 import { findPhoneLayoutProblems } from "../helpers/phone-layout";
 import {
-  SMOKE_ROUTE_DEFS,
+  measureSidewaysOverflowAt,
+  PHONE_OVERFLOW_WIDTH_PX,
+  phoneOverflowFailure,
+  readPhoneOverflowBaseline,
+} from "../helpers/phone-overflow";
+import {
+  PHONE_ROUTE_DEFS,
   type SmokeRouteDef,
   type SmokeWorld,
 } from "../helpers/smoke-route-defs";
@@ -26,7 +32,8 @@ import { createTestWorkspace } from "../helpers/workspace";
 
 // Walks the route smoke table on the narrowest current iPhone (see
 // playwright.phone.config.ts) and holds every page to the phone layout rules.
-// Redirect aliases are skipped: each target is its own entry in the table.
+// Each page is then narrowed to a 360 px Android phone, where it must not
+// scroll sideways either, unless phone-overflow-baseline.json still lists it.
 
 const NETWORK_QUIET_MS = 500;
 const DEFAULT_SETTLE_MS = 1000;
@@ -34,9 +41,7 @@ const DEFAULT_SETTLE_MS = 1000;
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 const STORAGE_STATE = path.resolve(REPO_ROOT, ".playwright/storage-state.json");
 
-const PHONE_ROUTE_DEFS = SMOKE_ROUTE_DEFS.filter(
-  (def) => def.expectation?.kind !== "redirectsTo",
-);
+const OVERFLOW_BASELINE = new Set(readPhoneOverflowBaseline());
 
 test.describe("pages fit a phone", () => {
   let apiRequest: APIRequestContext;
@@ -137,10 +142,24 @@ test.describe("pages fit a phone", () => {
           page.getByRole("heading", { name: ROUTE_ERROR_HEADING }),
           `${def.template} rendered the route error page\n\n${browserErrors.entries().join("\n\n")}`,
         ).toHaveCount(0);
-        expect(
-          await findPhoneLayoutProblems(page),
-          `${def.template} breaks the phone layout rules`,
-        ).toEqual([]);
+        expect
+          .soft(
+            await findPhoneLayoutProblems(page),
+            `${def.template} breaks the phone layout rules`,
+          )
+          .toEqual([]);
+        // Measured even when a rule above failed, so a baselined route that
+        // fits now is reported in the same run.
+        const overflow = await measureSidewaysOverflowAt(
+          page,
+          PHONE_OVERFLOW_WIDTH_PX,
+        );
+        const overflowFailure = phoneOverflowFailure({
+          route: def.template,
+          overflow,
+          baselined: OVERFLOW_BASELINE.has(def.template),
+        });
+        expect(overflowFailure, overflowFailure ?? def.template).toBeNull();
       } finally {
         detachErrors();
         network.detach();

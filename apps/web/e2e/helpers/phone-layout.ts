@@ -578,12 +578,12 @@ const collectPhoneLayoutProblems = (): string[] => {
   ];
 };
 
-export const findPhoneLayoutProblems = async (
-  page: Page,
-): Promise<string[]> => {
-  // A sheet or panel still sliding in is not its final layout: measure once
-  // every finite animation has finished. Spinners and other endless loops
-  // never finish and are left to run.
+/**
+ * A sheet or panel still sliding in is not its final layout: resolves once
+ * every finite animation has finished. Spinners and other endless loops never
+ * finish and are left to run.
+ */
+export const waitForFiniteAnimations = async (page: Page) => {
   await page.waitForFunction(() =>
     document
       .getAnimations()
@@ -593,5 +593,11 @@ export const findPhoneLayoutProblems = async (
           animation.effect?.getComputedTiming().iterations === Infinity,
       ),
   );
+};
+
+export const findPhoneLayoutProblems = async (
+  page: Page,
+): Promise<string[]> => {
+  await waitForFiniteAnimations(page);
   return await page.evaluate(collectPhoneLayoutProblems);
 };
