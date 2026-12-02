@@ -817,8 +817,15 @@ test("a decided country refusal advances past A, B and C without revisiting the 
           ...row.metadata,
           countryDisagreement: expect.objectContaining({
             type: "country-disagreement",
-            requestedCountry: "CZE",
-            publisherIdentity: b.expression.publisherId,
+            entries: expect.objectContaining({
+              [JSON.stringify(b.expression.publisherId)]:
+                expect.objectContaining({
+                  requestedCountry: "CZE",
+                  publisherIdentity: b.expression.publisherId,
+                }),
+            }),
+            overflow: false,
+            overflowObservationCount: 0,
           }),
         },
       })),

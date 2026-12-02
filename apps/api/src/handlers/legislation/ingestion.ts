@@ -568,12 +568,22 @@ class LegislationCountryChangeRefused extends TaggedError(
   requestedCountry: string;
 }> {}
 
-type CountryDisagreement = {
-  type: "country-disagreement";
+const COUNTRY_DISAGREEMENT_IDENTITY_CAP = 8;
+
+type CountryDisagreementEntry = {
   requestedCountry: string;
   publisherIdentity: string | null;
   firstObservedAt: string;
   lastObservedAt: string;
+};
+
+type CountryDisagreement = {
+  type: "country-disagreement";
+  /** Identity keys are JSON encodings, including null for a missing identity. */
+  entries: Record<string, CountryDisagreementEntry>;
+  overflow: boolean;
+  /** Every observation beyond the cap, repeats included; NOT distinct identities. */
+  overflowObservationCount: number;
 };
 
 type CountryRefreshRefused = {
@@ -603,9 +613,53 @@ const canSkipStoredVersion = (
 ): boolean =>
   row.country.trim() !== "" && hasStoredClassification(row, classification);
 
-const hasCountryDisagreement = (row: StoredVersion): boolean => {
-  const signal = row.metadata?.countryDisagreement;
-  return isRecord(signal) && signal.type === "country-disagreement";
+const readCountryDisagreement = (
+  row: StoredVersion,
+): CountryDisagreement | undefined => {
+  const value = row.metadata?.["countryDisagreement"];
+  if (!isRecord(value) || value["type"] !== "country-disagreement") {
+    return undefined;
+  }
+  if (
+    !isRecord(value["entries"]) ||
+    typeof value["overflow"] !== "boolean" ||
+    typeof value["overflowObservationCount"] !== "number" ||
+    !Number.isSafeInteger(value["overflowObservationCount"]) ||
+    value["overflowObservationCount"] < 0 ||
+    Object.keys(value["entries"]).length > COUNTRY_DISAGREEMENT_IDENTITY_CAP
+  ) {
+    return panic("Stored country observation note has an invalid shape");
+  }
+  const entries = Object.fromEntries(
+    Object.entries(value["entries"]).map(([key, entry]) => {
+      if (
+        !isRecord(entry) ||
+        typeof entry["requestedCountry"] !== "string" ||
+        (entry["publisherIdentity"] !== null &&
+          typeof entry["publisherIdentity"] !== "string") ||
+        typeof entry["firstObservedAt"] !== "string" ||
+        typeof entry["lastObservedAt"] !== "string" ||
+        key !== JSON.stringify(entry["publisherIdentity"])
+      ) {
+        return panic("Stored country observation entry has an invalid shape");
+      }
+      return [
+        key,
+        {
+          requestedCountry: entry["requestedCountry"],
+          publisherIdentity: entry["publisherIdentity"],
+          firstObservedAt: entry["firstObservedAt"],
+          lastObservedAt: entry["lastObservedAt"],
+        },
+      ] as const;
+    }),
+  );
+  return {
+    type: "country-disagreement",
+    entries,
+    overflow: value["overflow"],
+    overflowObservationCount: value["overflowObservationCount"],
+  };
 };
 
 const countryDiffers = (
@@ -615,22 +669,45 @@ const countryDiffers = (
   row.country.trim() !== "" &&
   row.country.trim().toUpperCase() !== input.country.trim().toUpperCase();
 
-/** The one existing row-update owner; metadata-only outcomes preserve updated_at. */
-const updateStoredVersionTx = async (
+type VersionRowWrite =
+  | {
+      type: "insert";
+      values: typeof legislationDocuments.$inferInsert;
+      publisherId: string | undefined;
+    }
+  | {
+      type: "update";
+      id: SafeId<"legislationDocument">;
+      values: Omit<
+        Partial<typeof legislationDocuments.$inferInsert>,
+        "updatedAt"
+      > & { updatedAt?: Date | SQL };
+    };
+
+/** Single row owner for complete revisions and historical observation metadata. */
+const writeVersionRowTx = async (
   tx: Transaction,
-  id: SafeId<"legislationDocument">,
-  values: Omit<
-    Partial<typeof legislationDocuments.$inferInsert>,
-    "updatedAt"
-  > & {
-    updatedAt?: Date | SQL;
-  },
-): Promise<void> => {
-  // audit: skip — background legislation ingestion, public publisher observation
+  write: VersionRowWrite,
+): Promise<SafeId<"legislationDocument">> => {
+  // audit: skip — background legislation ingestion; public data, not user actions
+  if (write.type === "insert") {
+    const [insertedRow] = await tx
+      .insert(legislationDocuments)
+      .values({
+        ...write.values,
+        publisherExpressionId: write.publisherId ?? null,
+      })
+      .returning({ id: legislationDocuments.id });
+    if (!insertedRow) {
+      return panic("Failed to insert legislation document");
+    }
+    return insertedRow.id;
+  }
   await tx
     .update(legislationDocuments)
-    .set(values)
-    .where(eq(legislationDocuments.id, id));
+    .set(write.values)
+    .where(eq(legislationDocuments.id, write.id));
+  return write.id;
 };
 
 /** Called only with the row locked, before any publisher attachment or derived write. */
@@ -643,28 +720,45 @@ const observeStoredCountryTx = async (
     return undefined;
   }
   if (countryDiffers(row, input)) {
-    const previous = row.metadata?.countryDisagreement;
+    const previous = readCountryDisagreement(row);
     const requestedCountry = input.country.trim().toUpperCase();
     const publisherIdentity = input.expression?.publisherId ?? null;
+    const key = JSON.stringify(publisherIdentity);
     const now = Temporal.Now.instant().toString();
-    const firstObservedAt =
-      isRecord(previous) &&
-      previous.type === "country-disagreement" &&
-      previous.requestedCountry === requestedCountry &&
-      previous.publisherIdentity === publisherIdentity &&
-      typeof previous.firstObservedAt === "string"
-        ? previous.firstObservedAt
-        : now;
+    const entries = new Map(
+      previous === undefined ? [] : Object.entries(previous.entries),
+    );
+    const existing = entries.get(key);
+    let overflow = previous?.overflow ?? false;
+    let overflowObservationCount = previous?.overflowObservationCount ?? 0;
+    if (
+      existing !== undefined ||
+      entries.size < COUNTRY_DISAGREEMENT_IDENTITY_CAP
+    ) {
+      entries.set(key, {
+        requestedCountry,
+        publisherIdentity,
+        firstObservedAt: existing?.firstObservedAt ?? now,
+        lastObservedAt: now,
+      });
+    } else {
+      // Keep the oldest entries; count EVERY overflow observation, repeats included.
+      overflow = true;
+      overflowObservationCount += 1;
+    }
     const signal: CountryDisagreement = {
       type: "country-disagreement",
-      requestedCountry,
-      publisherIdentity,
-      firstObservedAt,
-      lastObservedAt: now,
+      entries: Object.fromEntries(entries),
+      overflow,
+      overflowObservationCount,
     };
-    await updateStoredVersionTx(tx, row.id, {
-      metadata: { ...row.metadata, countryDisagreement: signal },
-      updatedAt: sql`${legislationDocuments.updatedAt}`,
+    await writeVersionRowTx(tx, {
+      type: "update",
+      id: row.id,
+      values: {
+        metadata: { ...row.metadata, countryDisagreement: signal },
+        updatedAt: sql`${legislationDocuments.updatedAt}`,
+      },
     });
     return {
       type: "country-refresh-refused",
@@ -677,15 +771,6 @@ const observeStoredCountryTx = async (
         requestedCountry,
       }),
     };
-  }
-  if (hasCountryDisagreement(row)) {
-    const metadata = { ...row.metadata };
-    delete metadata.countryDisagreement;
-    await updateStoredVersionTx(tx, row.id, {
-      metadata,
-      updatedAt: sql`${legislationDocuments.updatedAt}`,
-    });
-    row.metadata = metadata;
   }
   return undefined;
 };
@@ -729,20 +814,16 @@ const writeDecidedVersionTx = async (
   values: typeof legislationDocuments.$inferInsert,
   publisherId: string | undefined,
 ) => {
-  let id = row?.id;
-  // audit: skip — background legislation ingestion; public data, not user actions
-  if (id === undefined) {
-    const [insertedRow] = await tx
-      .insert(legislationDocuments)
-      .values({ ...values, publisherExpressionId: publisherId ?? null })
-      .returning({ id: legislationDocuments.id });
-    if (!insertedRow) {
-      panic("Failed to insert legislation document");
-    }
-    id = insertedRow.id;
-  } else {
-    await updateStoredVersionTx(tx, id, { ...values, updatedAt: new Date() });
-  }
+  const id = await writeVersionRowTx(
+    tx,
+    row === undefined
+      ? { type: "insert", values, publisherId }
+      : {
+          type: "update",
+          id: row.id,
+          values: { ...values, updatedAt: new Date() },
+        },
+  );
   await syncLegislationWorkNamesTx(tx, [
     {
       id,
@@ -831,8 +912,14 @@ const commitLegislationVersion = async ({
       row.contentHash !== revision.contentHash;
     const revisionValues = revision.values(sourceRaw);
     const metadata = { ...revisionValues.metadata };
-    // This key is writer-owned; a matching observation retires it.
-    delete metadata.countryDisagreement;
+    // Historical disagreement evidence survives all ordinary refreshes.
+    delete metadata["countryDisagreement"];
+    if (row !== undefined) {
+      const countryObservations = readCountryDisagreement(row);
+      if (countryObservations !== undefined) {
+        metadata["countryDisagreement"] = countryObservations;
+      }
+    }
     const country =
       row !== undefined && row.country.trim() !== ""
         ? row.country
@@ -895,10 +982,7 @@ const selectStoredVersion = async (
 ): Promise<StoredVersionObservation> =>
   await scopedDb(async (tx) => {
     let row = (await storedVersionQuery(tx, where)).at(0);
-    if (
-      row !== undefined &&
-      (countryDiffers(row, input) || hasCountryDisagreement(row))
-    ) {
+    if (row !== undefined && countryDiffers(row, input)) {
       await declareWriterContract(tx);
       await withAggregateLock({
         aggregate: "legislationAmendmentWork",
@@ -1003,7 +1087,7 @@ const claimLegacyVersion = async ({
   const legacy = alias(legislationDocuments, "legacy");
   const identity = legacyIdentityMatch(input, publisherId, window, legacy);
   if (identity === null) {
-    return;
+    return undefined;
   }
   return await scopedDb(async (tx) => {
     await declareWriterContract(tx);
@@ -1036,7 +1120,7 @@ const claimLegacyVersion = async ({
       ),
     );
     if (unclaimed === undefined) {
-      return;
+      return undefined;
     }
     const refusal = await observeStoredCountryTx(tx, unclaimed, input);
     if (refusal !== undefined) {
@@ -1056,6 +1140,7 @@ const claimLegacyVersion = async ({
           isNull(legislationDocuments.publisherExpressionId),
         ),
       );
+    return undefined;
   });
 };
 

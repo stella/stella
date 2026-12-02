@@ -116,6 +116,35 @@ const store = async (
   return result;
 };
 
+const countryNoteContaining = (
+  publisherIdentity: string | null,
+  requestedCountry: string,
+) =>
+  expect.objectContaining({
+    type: "country-disagreement",
+    entries: expect.objectContaining({
+      [JSON.stringify(publisherIdentity)]: expect.objectContaining({
+        requestedCountry,
+        publisherIdentity,
+        firstObservedAt: expect.any(String),
+        lastObservedAt: expect.any(String),
+      }),
+    }),
+    overflow: false,
+    overflowObservationCount: 0,
+  });
+
+const countryEntryOf = (value: unknown, publisherIdentity: string | null) => {
+  if (!isRecord(value) || !isRecord(value["entries"])) {
+    panic("country observation fixture map missing");
+  }
+  const entry = value["entries"][JSON.stringify(publisherIdentity)];
+  if (!isRecord(entry)) {
+    panic("country observation fixture identity missing");
+  }
+  return entry;
+};
+
 const rowsOf = async (act: string) =>
   await db
     .select({
@@ -616,13 +645,10 @@ describe("legislation writer identity", () => {
           ...row,
           metadata: {
             ...row.metadata,
-            countryDisagreement: expect.objectContaining({
-              type: "country-disagreement",
-              requestedCountry: "SVK",
-              publisherIdentity: `${NAMESPACE}:${iriOf(act, "2024-01-01")}`,
-              firstObservedAt: expect.any(String),
-              lastObservedAt: expect.any(String),
-            }),
+            countryDisagreement: countryNoteContaining(
+              `${NAMESPACE}:${iriOf(act, "2024-01-01")}`,
+              "SVK",
+            ),
           },
         })),
       );
@@ -695,12 +721,10 @@ describe("legislation writer identity", () => {
           ...row,
           metadata: {
             ...row.metadata,
-            countryDisagreement: expect.objectContaining({
-              type: "country-disagreement",
-              requestedCountry: "CZE",
-              firstObservedAt: expect.any(String),
-              lastObservedAt: expect.any(String),
-            }),
+            countryDisagreement: countryNoteContaining(
+              `${NAMESPACE}:${iriOf(identity === "publisher" ? "2040/7003" : "2040/7006", "2024-01-01")}`,
+              "CZE",
+            ),
           },
         })),
       );
@@ -774,7 +798,7 @@ describe("legislation writer identity", () => {
     },
   );
 
-  test("two refused publisher identities retain independent idempotent notes and a matching observation retires its note", async () => {
+  test("publisher-keyed historical country observations survive matching refreshes", async () => {
     const first = version({ act: "2040/7010", validFrom: "2024-01-01" });
     const second = version({ act: "2040/7011", validFrom: "2024-01-01" });
     const firstRow = await store(first);
@@ -819,16 +843,12 @@ describe("legislation writer identity", () => {
       ).at(0);
     const firstNoted = await read(firstRow.id);
     const secondNoted = await read(secondRow.id);
-    expect(firstNoted?.metadata?.countryDisagreement).toMatchObject({
-      type: "country-disagreement",
-      requestedCountry: "SVK",
-      publisherIdentity: first.expression?.publisherId,
-    });
-    expect(secondNoted?.metadata?.countryDisagreement).toMatchObject({
-      type: "country-disagreement",
-      requestedCountry: "SVK",
-      publisherIdentity: second.expression?.publisherId,
-    });
+    expect(firstNoted?.metadata?.["countryDisagreement"]).toEqual(
+      countryNoteContaining(first.expression?.publisherId ?? null, "SVK"),
+    );
+    expect(secondNoted?.metadata?.["countryDisagreement"]).toEqual(
+      countryNoteContaining(second.expression?.publisherId ?? null, "SVK"),
+    );
     const repeated = await processLegislationDocument(
       { ...first, country: "SVK" },
       scopedDb,
@@ -836,34 +856,124 @@ describe("legislation writer identity", () => {
     );
     expect(repeated.type).toBe("country-refresh-refused");
     const again = await read(firstRow.id);
-    const originalSignal = firstNoted?.metadata?.countryDisagreement;
-    const repeatedSignal = again?.metadata?.countryDisagreement;
-    expect(isRecord(originalSignal)).toBe(true);
-    expect(isRecord(repeatedSignal)).toBe(true);
-    if (!isRecord(originalSignal) || !isRecord(repeatedSignal)) {
-      return panic("durable country fixture note missing");
-    }
-    expect(repeatedSignal.firstObservedAt).toBe(originalSignal.firstObservedAt);
-    expect(Object.keys(repeatedSignal).toSorted()).toEqual(
-      Object.keys(originalSignal).toSorted(),
+    const originalEntry = countryEntryOf(
+      firstNoted?.metadata?.["countryDisagreement"],
+      first.expression?.publisherId ?? null,
     );
-    expect(again).toEqual({
-      ...firstNoted,
-      metadata: {
-        ...firstNoted?.metadata,
-        countryDisagreement: {
-          ...originalSignal,
-          lastObservedAt: expect.any(String),
-        },
-      },
+    const repeatedEntry = countryEntryOf(
+      again?.metadata?.["countryDisagreement"],
+      first.expression?.publisherId ?? null,
+    );
+    expect(repeatedEntry["firstObservedAt"]).toBe(
+      originalEntry["firstObservedAt"],
+    );
+    expect(repeatedEntry).toEqual({
+      ...originalEntry,
+      lastObservedAt: expect.any(String),
     });
-    await store(first);
-    const retired = await read(firstRow.id);
-    expect(retired?.metadata?.countryDisagreement).toBeUndefined();
-    expect(retired?.country).toBe(firstNoted?.country);
-    expect(retired?.slug).toBe(firstNoted?.slug);
-    expect((await read(secondRow.id))?.metadata?.countryDisagreement).toEqual(
-      secondNoted?.metadata?.countryDisagreement,
+    await store({
+      ...first,
+      title: "Refreshed history",
+      rawHash: "refresh-with-history",
+    });
+    const refreshed = await read(firstRow.id);
+    expect(refreshed?.metadata?.["countryDisagreement"]).toEqual(
+      again?.metadata?.["countryDisagreement"],
+    );
+    expect(refreshed?.country).toBe(firstNoted?.country);
+    expect(refreshed?.slug).toBe(firstNoted?.slug);
+    expect(
+      (await read(secondRow.id))?.metadata?.["countryDisagreement"],
+    ).toEqual(secondNoted?.metadata?.["countryDisagreement"]);
+  });
+
+  test("one unclaimed legacy row keeps B and D history and bounds overflow observations", async () => {
+    const input = {
+      ...version({ act: "2040/7012", validFrom: "2024-01-01", withId: false }),
+      metadata: {},
+    };
+    const original = await store(input);
+    const observe = async (index: number) =>
+      await processLegislationDocument(
+        {
+          ...input,
+          country: "SVK",
+          expression: { publisherId: `${NAMESPACE}:country-cap-${index}` },
+        },
+        scopedDb,
+        { corpus },
+      );
+    const read = async () =>
+      (
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, original.id))
+      ).at(0);
+    expect((await observe(0)).type).toBe("country-refresh-refused");
+    const first = countryEntryOf(
+      (await read())?.metadata?.["countryDisagreement"],
+      `${NAMESPACE}:country-cap-0`,
+    );
+    expect((await observe(1)).type).toBe("country-refresh-refused");
+    expect((await observe(2)).type).toBe("country-refresh-refused");
+    expect((await observe(3)).type).toBe("country-refresh-refused");
+    expect((await observe(4)).type).toBe("country-refresh-refused");
+    expect((await observe(5)).type).toBe("country-refresh-refused");
+    expect((await observe(6)).type).toBe("country-refresh-refused");
+    expect((await observe(7)).type).toBe("country-refresh-refused");
+    const full = (await read())?.metadata?.["countryDisagreement"];
+    if (!isRecord(full) || !isRecord(full["entries"])) {
+      panic("bounded fixture map missing");
+    }
+    expect(Object.keys(full["entries"])).toHaveLength(8);
+    expect(full).toMatchObject({
+      overflow: false,
+      overflowObservationCount: 0,
+    });
+    expect(
+      countryEntryOf(full, `${NAMESPACE}:country-cap-0`)["firstObservedAt"],
+    ).toBe(first["firstObservedAt"]);
+    expect(
+      countryEntryOf(full, `${NAMESPACE}:country-cap-1`)["publisherIdentity"],
+    ).toBe(`${NAMESPACE}:country-cap-1`);
+    await observe(8);
+    const overflow = (await read())?.metadata?.["countryDisagreement"];
+    if (!isRecord(overflow) || !isRecord(overflow["entries"])) {
+      panic("overflow fixture map missing");
+    }
+    expect(Object.keys(overflow["entries"])).toEqual(
+      Object.keys(full["entries"]),
+    );
+    expect(overflow).toMatchObject({
+      overflow: true,
+      overflowObservationCount: 1,
+    });
+    await observe(0);
+    const repeated = (await read())?.metadata?.["countryDisagreement"];
+    expect(repeated).toMatchObject({
+      overflow: true,
+      overflowObservationCount: 1,
+    });
+    expect(
+      countryEntryOf(repeated, `${NAMESPACE}:country-cap-0`)["firstObservedAt"],
+    ).toBe(first["firstObservedAt"]);
+    await observe(8);
+    expect((await read())?.metadata?.["countryDisagreement"]).toMatchObject({
+      overflow: true,
+      overflowObservationCount: 2,
+    });
+    const beforeAgreement = (await read())?.metadata?.["countryDisagreement"];
+    await store({
+      ...input,
+      expression: { publisherId: `${NAMESPACE}:country-cap-1` },
+      rawHash: "agreeing-legacy",
+    });
+    expect((await read())?.metadata?.["countryDisagreement"]).toEqual(
+      beforeAgreement,
+    );
+    expect((await read())?.publisherExpressionId).toBe(
+      `${NAMESPACE}:country-cap-1`,
     );
   });
 
