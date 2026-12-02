@@ -775,78 +775,79 @@ const ComposerNote = ({
   };
 
   return (
-    <Form
-      className={cn("gap-0", position.className)}
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-      style={position.style}
-    >
-      <div
-        className="flex flex-col gap-1.5 border-s-[3px] py-1 ps-2.5 pe-2"
-        style={{ borderInlineStartColor: "var(--option-sky)" }}
+    <div className={position.className} style={position.style}>
+      <Form
+        layout="sections"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
       >
-        <Textarea
-          aria-label={t("folio.comment")}
-          autoFocus
-          className="min-h-14 text-xs"
-          onChange={(event) => setBody(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) {
-              return;
-            }
-            if (event.key === "Escape") {
-              event.preventDefault();
-              item.onCancel();
-              return;
-            }
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              submit();
-            }
-          }}
-          placeholder={t("legalReader.annotations.commentPlaceholder")}
-          value={body}
-        />
-        <div className="flex items-center justify-between gap-1">
-          <AnnotationVisibilityToggle
-            targetType={item.targetType}
-            visibility={visibility}
-            onToggle={() =>
-              setVisibility(visibility === "private" ? "shared" : "private")
-            }
+        <div
+          className="flex flex-col gap-1.5 border-s-[3px] py-1 ps-2.5 pe-2"
+          style={{ borderInlineStartColor: "var(--option-sky)" }}
+        >
+          <Textarea
+            aria-label={t("folio.comment")}
+            autoFocus
+            className="min-h-14 text-xs"
+            onChange={(event) => setBody(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) {
+                return;
+              }
+              if (event.key === "Escape") {
+                event.preventDefault();
+                item.onCancel();
+                return;
+              }
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+            placeholder={t("legalReader.annotations.commentPlaceholder")}
+            value={body}
           />
-          <div className="flex items-center gap-1">
-            <Button
-              className="text-2xs h-6 px-2"
-              onClick={item.onCancel}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t("common.cancel")}
-            </Button>
-            {/* An edit emptied of text deletes the comment; otherwise it saves. */}
-            <Button
-              className="text-2xs h-6 px-2"
-              size="sm"
-              {...(draft.type === "edit" && empty
-                ? ({
-                    onClick: draft.onDelete,
-                    type: "button",
-                    variant: "destructive-ghost",
-                  } as const)
-                : ({ disabled: empty, type: "submit" } as const))}
-            >
-              {draft.type === "edit" && empty
-                ? t("common.delete")
-                : t("common.save")}
-            </Button>
+          <div className="flex items-center justify-between gap-1">
+            <AnnotationVisibilityToggle
+              targetType={item.targetType}
+              visibility={visibility}
+              onToggle={() =>
+                setVisibility(visibility === "private" ? "shared" : "private")
+              }
+            />
+            <div className="flex items-center gap-1">
+              <Button
+                className="text-2xs h-6 px-2"
+                onClick={item.onCancel}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                {t("common.cancel")}
+              </Button>
+              {/* An edit emptied of text deletes the comment; otherwise it saves. */}
+              <Button
+                className="text-2xs h-6 px-2"
+                size="sm"
+                {...(draft.type === "edit" && empty
+                  ? ({
+                      onClick: draft.onDelete,
+                      type: "button",
+                      variant: "destructive-ghost",
+                    } as const)
+                  : ({ disabled: empty, type: "submit" } as const))}
+              >
+                {draft.type === "edit" && empty
+                  ? t("common.delete")
+                  : t("common.save")}
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
-    </Form>
+      </Form>
+    </div>
   );
 };
 
