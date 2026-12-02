@@ -11,6 +11,7 @@ import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-s
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
@@ -18,6 +19,9 @@ import {
   resourceMutation,
   resourceQueryOptions,
 } from "@/lib/workspace-realtime";
+
+// Only the owner's own clicks share a chat, and only the reader's own click
+// leaves one, so these writes have no automation capability.
 
 /** The only role a share holds in this version: the colleague reads. */
 const CHAT_THREAD_SHARE_ROLE = "view" satisfies ChatThreadParticipantRole;
@@ -83,31 +87,43 @@ export const useChangeChatThreadShares = ({
       const threadId = toSafeId<"chatThread">(threadRef.threadId);
       switch (change.type) {
         case "addMember":
-          unwrapApiResponse(
-            await api.chat.threads({ threadId }).shares.post({
-              userId: toSafeId<"user">(change.userId),
-              role: CHAT_THREAD_SHARE_ROLE,
-            }),
+          await invokeAppOnlyWrite("chat.threads.shares.create", async () =>
+            unwrapApiResponse(
+              await api.chat.threads({ threadId }).shares.post({
+                userId: toSafeId<"user">(change.userId),
+                role: CHAT_THREAD_SHARE_ROLE,
+              }),
+            ),
           );
           return;
         case "removeMember":
-          unwrapApiResponse(
-            await api.chat
-              .threads({ threadId })
-              .shares.members({ userId: toSafeId<"user">(change.userId) })
-              .delete(),
+          await invokeAppOnlyWrite(
+            "chat.threads.shares.members.delete",
+            async () =>
+              unwrapApiResponse(
+                await api.chat
+                  .threads({ threadId })
+                  .shares.members({ userId: toSafeId<"user">(change.userId) })
+                  .delete(),
+              ),
           );
           return;
         case "shareWithMatter":
-          unwrapApiResponse(
-            await api.chat
-              .threads({ threadId })
-              .shares.matter.put({ role: CHAT_THREAD_SHARE_ROLE }),
+          await invokeAppOnlyWrite("chat.threads.shares.matter.set", async () =>
+            unwrapApiResponse(
+              await api.chat
+                .threads({ threadId })
+                .shares.matter.put({ role: CHAT_THREAD_SHARE_ROLE }),
+            ),
           );
           return;
         case "stopSharingWithMatter":
-          unwrapApiResponse(
-            await api.chat.threads({ threadId }).shares.matter.delete(),
+          await invokeAppOnlyWrite(
+            "chat.threads.shares.matter.delete",
+            async () =>
+              unwrapApiResponse(
+                await api.chat.threads({ threadId }).shares.matter.delete(),
+              ),
           );
           return;
         default:
@@ -140,10 +156,12 @@ export const useLeaveChatThread = () => {
     queryClient,
     scope: { type: "organization" },
     mutationFn: async (threadRef: ChatThreadRef) => {
-      unwrapApiResponse(
-        await api.chat
-          .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
-          .shares.me.delete(),
+      await invokeAppOnlyWrite("chat.threads.shares.leave", async () =>
+        unwrapApiResponse(
+          await api.chat
+            .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
+            .shares.me.delete(),
+        ),
       );
     },
   });
