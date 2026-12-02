@@ -237,7 +237,7 @@ const renderDialog = (threadRef: ThreadRef) => {
   return { queryClient, ui };
 };
 
-const dialogText = () => document.body.textContent ?? "";
+const dialogText = () => document.body.textContent;
 
 const pickColleague = async (name: string) => {
   const input = await testing.screen.findByRole("combobox", {
