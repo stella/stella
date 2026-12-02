@@ -507,9 +507,10 @@ const screenCompany = async ({
       return row?.type === "arrears"
         ? found(row, null, sourceDataAsOf)
         : absent;
+    default:
+      list satisfies never;
+      return panic("Unhandled Slovak tax export");
   }
-  list satisfies never;
-  return panic("Unhandled Slovak tax export");
 };
 
 export const runSkTaxCheck = async ({
