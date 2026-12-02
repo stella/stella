@@ -81,6 +81,12 @@ export type RestorationObservation = {
   provisionState: Record<string, unknown> | null;
 };
 
+export type RestorationObservationConflict = {
+  repeatedPageId: string;
+  firstManifestDecisionId: string;
+  conflictingManifestDecisionId: string;
+};
+
 type RestorationSchemaRevision = {
   type: "applied-migration-ledger";
   database: string;
@@ -105,6 +111,7 @@ export type RestorationPlanReader = {
 export class RestorationPlanError extends TaggedError("RestorationPlanError")<{
   message: string;
   reason?: "inconsistent-page-observations" | "unsafe-output-parent";
+  conflict?: RestorationObservationConflict;
 }> {
   static {
     declareFingerprintFields(this, ["reason"]);

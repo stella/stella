@@ -55,7 +55,7 @@ const sharedHolderReader = (
   });
 };
 
-test("different repeated page observations refuse before writing any receipt", async () => {
+test("different repeated pages write only an ids-only refusal receipt", async () => {
   const changes: readonly ((
     row: RestorationObservation,
   ) => RestorationObservation)[] = [
@@ -83,8 +83,39 @@ test("different repeated page observations refuse before writing any receipt", a
       ).toMatchObject({
         _tag: "RestorationPlanError",
         reason: "inconsistent-page-observations",
+        conflict: {
+          repeatedPageId: holderId,
+          firstManifestDecisionId: rootId,
+          conflictingManifestDecisionId: secondId,
+        },
       });
-      expect(await readdir(outputDirectory)).toEqual([]);
+      expect(await readdir(outputDirectory)).toEqual(["refusal.json"]);
+      const refusal = v.parse(
+        v.strictObject({
+          schemaVersion: v.literal(1),
+          mode: v.literal("plan"),
+          outcome: v.literal("inconsistent-page-observations"),
+          manifestSha256: v.string(),
+          codeProvenance: v.strictObject({
+            type: v.literal("source-files"),
+            digests: v.record(v.string(), v.string()),
+          }),
+          conflict: v.strictObject({
+            repeatedPageId: v.string(),
+            firstManifestDecisionId: v.string(),
+            conflictingManifestDecisionId: v.string(),
+          }),
+          receiptSha256: v.string(),
+        }),
+        JSON.parse(
+          await readFile(path.join(outputDirectory, "refusal.json"), "utf-8"),
+        ),
+      );
+      expect(refusal.conflict).toEqual({
+        repeatedPageId: holderId,
+        firstManifestDecisionId: rootId,
+        conflictingManifestDecisionId: secondId,
+      });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

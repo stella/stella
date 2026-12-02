@@ -13,6 +13,7 @@ import {
   type RestorationManifestEntry,
   restorationManifestSchema,
   type RestorationObservation,
+  type RestorationObservationConflict,
   RestorationPlanError,
   type RestorationPlanReader,
 } from "@/api/scripts/decision-body-restoration-plan";
@@ -30,20 +31,114 @@ const readVersionedSchema = async (reader: RestorationPlanReader) => {
   return snapshot;
 };
 
+type ManifestPageObservation = {
+  manifestDecisionId: string;
+  observation: RestorationObservation;
+};
+
 const rememberConsistentPage = (
-  pages: Map<string, RestorationObservation>,
+  pages: Map<string, ManifestPageObservation>,
   observation: RestorationObservation,
-): void => {
+  manifestDecisionId: string,
+): RestorationObservationConflict | null => {
   const previous = pages.get(observation.id);
-  if (previous !== undefined && !isDeepStrictEqual(previous, observation)) {
-    throw new RestorationPlanError({
-      message: "A repeated page changed between independent observations",
-      reason: "inconsistent-page-observations",
-    });
+  if (
+    previous !== undefined &&
+    !isDeepStrictEqual(previous.observation, observation)
+  ) {
+    return {
+      repeatedPageId: observation.id,
+      firstManifestDecisionId: previous.manifestDecisionId,
+      conflictingManifestDecisionId: manifestDecisionId,
+    };
   }
   if (previous === undefined) {
-    pages.set(observation.id, observation);
+    pages.set(observation.id, { manifestDecisionId, observation });
   }
+  return null;
+};
+
+const refuseConflictingPage = async ({
+  conflict,
+  outputDirectory,
+  manifestSha256,
+  codeProvenance,
+}: {
+  conflict: RestorationObservationConflict;
+  outputDirectory: string;
+  manifestSha256: string;
+  codeProvenance: RestorationCodeProvenance;
+}): Promise<never> => {
+  const receipt = {
+    schemaVersion: 1,
+    mode: "plan",
+    outcome: "inconsistent-page-observations",
+    manifestSha256,
+    codeProvenance,
+    conflict,
+  };
+  await writeFile(
+    path.join(outputDirectory, "refusal.json"),
+    JSON.stringify(
+      {
+        ...receipt,
+        receiptSha256: restorationDigest(JSON.stringify(receipt)),
+      },
+      null,
+      2,
+    ),
+    { flag: "wx", mode: 0o600 },
+  );
+  throw new RestorationPlanError({
+    message: "A repeated page changed between independent observations",
+    reason: "inconsistent-page-observations",
+    conflict,
+  });
+};
+
+const collectRestorationPlans = async ({
+  entries,
+  reader,
+  outputDirectory,
+  manifestSha256,
+  codeProvenance,
+}: {
+  entries: readonly RestorationManifestEntry[];
+  reader: RestorationPlanReader;
+  outputDirectory: string;
+  manifestSha256: string;
+  codeProvenance: RestorationCodeProvenance;
+}) => {
+  const collected: {
+    entry: RestorationManifestEntry;
+    draft: Awaited<ReturnType<typeof planDecisionBodyRestoration>>;
+  }[] = [];
+  const observedPages = new Map<string, ManifestPageObservation>();
+  for (const entry of entries) {
+    const draft = await planDecisionBodyRestoration(entry, reader);
+    if ("pages" in draft) {
+      for (const { observation } of draft.pages) {
+        const conflict = rememberConsistentPage(
+          observedPages,
+          observation,
+          entry.decisionId,
+        );
+        if (conflict !== null) {
+          await refuseConflictingPage({
+            conflict,
+            outputDirectory,
+            manifestSha256,
+            codeProvenance,
+          });
+        }
+      }
+    }
+    collected.push({
+      entry,
+      draft,
+    });
+  }
+  return collected;
 };
 
 /** The CLI's actual validation, receipt loop and summary; no production writer. */
@@ -89,23 +184,13 @@ export const runRestorationPlan = async ({
     }
   >();
   let publisherRequests = 0;
-  const collected: {
-    entry: RestorationManifestEntry;
-    draft: Awaited<ReturnType<typeof planDecisionBodyRestoration>>;
-  }[] = [];
-  const observedPages = new Map<string, RestorationObservation>();
-  for (const entry of entries) {
-    const draft = await planDecisionBodyRestoration(entry, reader);
-    if ("pages" in draft) {
-      for (const { observation } of draft.pages) {
-        rememberConsistentPage(observedPages, observation);
-      }
-    }
-    collected.push({
-      entry,
-      draft,
-    });
-  }
+  const collected = await collectRestorationPlans({
+    entries,
+    reader,
+    outputDirectory,
+    manifestSha256,
+    codeProvenance,
+  });
   const schemaRevisionEnd = await readVersionedSchema(reader);
   const unchanged =
     JSON.stringify(schemaRevisionStart) === JSON.stringify(schemaRevisionEnd);
