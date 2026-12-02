@@ -567,7 +567,11 @@ const assertStoredCountryTx = (
   row: Pick<StoredVersion, "id" | "country"> | undefined,
   input: LegislationDocumentInput,
 ): void => {
-  if (row !== undefined && row.country !== input.country) {
+  if (
+    row !== undefined &&
+    row.country.trim() !== "" &&
+    row.country.trim().toUpperCase() !== input.country.trim().toUpperCase()
+  ) {
     abortTransaction(
       new LegislationCountryChangeRefused({
         message:
@@ -720,11 +724,16 @@ const commitLegislationVersion = async ({
       row !== undefined &&
       row.contentHash !== revision.contentHash;
     const revisionValues = revision.values(sourceRaw);
+    const country =
+      row !== undefined && row.country.trim() !== ""
+        ? row.country
+        : input.country;
     const [address] = await resolveLegislationAddressesTx(tx, [
       {
         ...input,
+        country,
         existingAddress:
-          row !== undefined && row.slug !== null
+          row !== undefined && row.country.trim() !== "" && row.slug !== null
             ? { country: row.country, slug: row.slug }
             : null,
       },
@@ -734,6 +743,7 @@ const commitLegislationVersion = async ({
     }
     const decidedValues = {
       ...revisionValues,
+      country,
       // Preserve published expression addresses while new expressions inherit
       // an existing Work address across title revisions.
       slug: address.slug,
@@ -872,6 +882,12 @@ const claimLegacyVersion = async ({
   }
   await scopedDb(async (tx) => {
     await declareWriterContract(tx);
+    // Use the same Work-before-expression order as commits and batched addresses.
+    await withAggregateLock({
+      aggregate: "legislationAmendmentWork",
+      id: input,
+      tx,
+    });
     await lockExpressionIdentity(tx, input, publisherId);
     const candidate = tx
       .select({ id: legacy.id })
@@ -1007,7 +1023,10 @@ export const processLegislationDocument = async (
   }: ProcessLegislationDocumentOptions = {},
 ): Promise<ProcessLegislationResult> => {
   await validateSourceIdentity(input, scopedDb);
-  const revision = new LegislationRevision(input);
+  const revision = new LegislationRevision({
+    ...input,
+    country: input.country.trim().toUpperCase(),
+  });
   const revisionInput = revision.input;
   const amendmentObservation = revision.amendmentObservation;
   if (amendmentObservation.type === "rejected") {
@@ -1058,6 +1077,7 @@ export const processLegislationDocument = async (
   if (
     existing?.sourceHash === sourceHash &&
     corpusAlreadySettled &&
+    existing.country.trim() !== "" &&
     hasStoredClassification(existing, classification)
   ) {
     await scopedDb(async (tx) => {
@@ -1224,6 +1244,8 @@ export type RunLegislationIngestionResult = {
    * off-policy.
    */
   urlsRefused: number;
+  /** Decided country mismatches reported and skipped without holding the page. */
+  countryRefreshRefused: number;
   /**
    * What the source said each fully persisted slice holds. Returned rather
    * than persisted: legislation has no coverage ledger yet (it arrives with
@@ -1252,6 +1274,7 @@ export const runLegislationIngestion = async ({
   let inserted = 0;
   let skipped = 0;
   let urlsRefused = 0;
+  let countryRefreshRefused = 0;
   const coverage: SliceCoverage[] = [];
 
   const pageLimit = maxPages ?? adapter.maxSyncPages ?? MAX_SYNC_PAGES;
@@ -1304,6 +1327,7 @@ export const runLegislationIngestion = async ({
     const { documents, nextCursor, coverage: pageCoverage } = pageResult.value;
     let corpusWriteFailures = 0;
     let sourceRawWriteFailures = 0;
+    const refusalsBeforePage = countryRefreshRefused;
     for (const document of documents) {
       const checked = restrictLegislationDocumentUrls({
         // The runner holds the source row, so it stamps the identity rather
@@ -1330,11 +1354,33 @@ export const runLegislationIngestion = async ({
         });
       }
       // db-await-in-loop: per-document store-and-upsert pipeline; the page cursor is held on write failure
-      const result = await processLegislationDocument(
-        checked.document,
-        scopedDb,
-        { writeSourceRaw },
-      );
+      const processed = await Result.tryPromise({
+        try: async () =>
+          await processLegislationDocument(checked.document, scopedDb, {
+            writeSourceRaw,
+          }),
+        catch: (cause) => cause,
+      });
+      if (processed.isErr()) {
+        const error = processed.error;
+        if (!LegislationCountryChangeRefused.is(error)) {
+          throw error;
+        }
+        countryRefreshRefused += 1;
+        captureError(
+          error,
+          handlerErrorContext("legislation.runLegislationIngestion.country", {
+            sourceId: source.id,
+            documentId: error.documentId,
+            publisherIdentity: checked.document.expression?.publisherId ?? "",
+            storedCountry: error.storedCountry,
+            requestedCountry: error.requestedCountry,
+            step: "runLegislationIngestion.countryRefresh",
+          }),
+        );
+        continue;
+      }
+      const result = processed.value;
       if (result.type === "source-raw-write-failed") {
         sourceRawWriteFailures += 1;
         continue;
@@ -1355,9 +1401,12 @@ export const runLegislationIngestion = async ({
       // changes again.
       break;
     }
-    // Only now: `collected` counts durably held records, so a page whose
-    // writes failed must not report coverage for what it did not store.
-    if (pageCoverage !== undefined) {
+    // `collected` counts durably held records. A decided refusal advances
+    // the cursor but cannot claim the page's full collected coverage.
+    if (
+      pageCoverage !== undefined &&
+      countryRefreshRefused === refusalsBeforePage
+    ) {
       coverage.push(pageCoverage);
     }
     cursor = nextCursor;
@@ -1382,5 +1431,12 @@ export const runLegislationIngestion = async ({
   }
   cursor = checkpoint.cursor;
 
-  return { inserted, skipped, urlsRefused, coverage, nextCursor: cursor };
+  return {
+    inserted,
+    skipped,
+    urlsRefused,
+    countryRefreshRefused,
+    coverage,
+    nextCursor: cursor,
+  };
 };

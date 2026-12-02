@@ -621,57 +621,131 @@ describe("legislation writer identity", () => {
     },
   );
 
-  test("a country change between observation and the locked write is refused", async () => {
-    const input = version({
-      act: "2040/7003",
-      validFrom: "2024-01-01",
-      title: "Established",
-    });
-    const original = await store(input);
-    let repaired: (typeof legislationDocuments.$inferSelect)[] = [];
-    expect(
-      await rejectionOf(
-        processLegislationDocument(
-          {
-            ...input,
-            title: "Changed title",
-            rawHash: "country-race",
-            sourceRaw: "retained test payload",
-          },
-          scopedDb,
-          {
-            corpus,
-            writeSourceRaw: async () => {
-              // A separate deliberate correction commits after the initial read.
-              await db
-                .update(legislationDocuments)
-                .set({ country: "SVK" })
-                .where(eq(legislationDocuments.id, original.id));
-              repaired = await db
-                .select()
-                .from(legislationDocuments)
-                .where(eq(legislationDocuments.id, original.id));
-              return "legislation/raw/country-race-fixture";
+  test.each(["publisher", "legacy"] as const)(
+    "a country change between %s observation and the locked write is refused",
+    async (identity) => {
+      const input = version({
+        act: identity === "publisher" ? "2040/7003" : "2040/7006",
+        validFrom: "2024-01-01",
+        withId: identity === "publisher",
+        title: "Established",
+      });
+      const original = await store(input);
+      let repaired: (typeof legislationDocuments.$inferSelect)[] = [];
+      expect(
+        await rejectionOf(
+          processLegislationDocument(
+            {
+              ...input,
+              expression: {
+                publisherId: `${NAMESPACE}:${iriOf(identity === "publisher" ? "2040/7003" : "2040/7006", "2024-01-01")}`,
+              },
+              title: "Changed title",
+              rawHash: "country-race",
+              sourceRaw: "retained test payload",
             },
-          },
+            scopedDb,
+            {
+              corpus,
+              writeSourceRaw: async () => {
+                // A separate deliberate correction commits after the initial read.
+                await db
+                  .update(legislationDocuments)
+                  .set({ country: "SVK" })
+                  .where(eq(legislationDocuments.id, original.id));
+                repaired = await db
+                  .select()
+                  .from(legislationDocuments)
+                  .where(eq(legislationDocuments.id, original.id));
+                expect(repaired.at(0)?.publisherExpressionId).toBe(
+                  `${NAMESPACE}:${iriOf(identity === "publisher" ? "2040/7003" : "2040/7006", "2024-01-01")}`,
+                );
+                return "legislation/raw/country-race-fixture";
+              },
+            },
+          ),
         ),
-      ),
-    ).toMatchObject({
-      _tag: "LegislationCountryChangeRefused",
-      documentId: original.id,
-      storedCountry: "SVK",
+      ).toMatchObject({
+        _tag: "LegislationCountryChangeRefused",
+        documentId: original.id,
+        storedCountry: "SVK",
+        requestedCountry: "CZE",
+      });
+      expect(
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, original.id)),
+      ).toEqual(repaired);
+      expect(
+        await readAddress({
+          country: "SVK",
+          slug: `${identity === "publisher" ? "7003" : "7006"}-2040-sb-established`,
+        }),
+      ).toMatchObject({ id: original.id });
+    },
+  );
+
+  test.each([
+    {
+      act: "2040/7007",
+      storedCountry: "CZE",
+      requestedCountry: "cze",
+      expectedCountry: "CZE",
+    },
+    {
+      act: "2040/7008",
+      storedCountry: "cze",
       requestedCountry: "CZE",
-    });
-    expect(
+      expectedCountry: "cze",
+    },
+    {
+      act: "2040/7009",
+      storedCountry: "",
+      requestedCountry: "cze",
+      expectedCountry: "CZE",
+    },
+  ])(
+    "country normalization retains an established pair or fills an empty country: $act",
+    async ({ act, storedCountry, requestedCountry, expectedCountry }) => {
+      const input = version({
+        act,
+        validFrom: "2024-01-01",
+        title: "Established",
+      });
+      const original = await store(input);
       await db
-        .select()
-        .from(legislationDocuments)
-        .where(eq(legislationDocuments.id, original.id)),
-    ).toEqual(repaired);
-    expect(
-      await readAddress({ country: "SVK", slug: "7003-2040-sb-established" }),
-    ).toMatchObject({ id: original.id });
-  });
+        .update(legislationDocuments)
+        .set({ country: storedCountry })
+        .where(eq(legislationDocuments.id, original.id));
+      const before = (
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, original.id))
+      ).at(0);
+      const refreshed = await store({
+        ...input,
+        country: requestedCountry,
+        title: storedCountry === "" ? input.title : "Refreshed",
+        rawHash: storedCountry === "" ? input.rawHash : `normalized-${act}`,
+      });
+      const after = (
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, original.id))
+      ).at(0);
+      expect(refreshed.id).toBe(original.id);
+      expect(after?.country).toBe(expectedCountry);
+      if (storedCountry !== "") {
+        expect(after?.slug).toBe(before?.slug);
+      }
+      expect(after?.title).toBe(
+        storedCountry === "" ? input.title : "Refreshed",
+      );
+    },
+  );
 
   test("inheritance selects the requested country's address even when another country has a newer expression", async () => {
     const input = version({
