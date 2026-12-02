@@ -46,6 +46,7 @@ import {
   SANCTIONS_COMPANY_ID_COUNTRIES,
   SANCTIONS_COMPANY_REGISTRIES,
 } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import { SK_TAX_CHECK_KINDS } from "@/api/lib/business-registries/sk-tax-check";
 import type { CITATION_TREATMENTS } from "@/api/lib/case-law/citation-vocabulary";
 import {
   CENSUS_VERDICTS,
@@ -2497,8 +2498,31 @@ const czVatPayerRecordProjection = v.strictObject({
   ),
 });
 
+const skVatRecordProjection = v.strictObject({
+  type: v.literal("vat"),
+  registrationType: v.string(),
+  registeredOn: v.nullable(v.string()),
+  payerSince: v.nullable(v.string()),
+});
+const skTaxReliabilityProjection = v.strictObject({
+  type: v.literal("reliability"),
+  grade: v.string(),
+});
+const skVatCancellationProjection = v.strictObject({
+  type: v.literal("vat-cancellation"),
+  publishedOn: v.nullable(v.string()),
+  groundsYear: v.nullable(v.string()),
+});
+const skTaxArrearsProjection = v.strictObject({
+  type: v.literal("arrears"),
+  amountEur: v.string(),
+});
+const skTaxRecordProjection = v.optional(
+  v.nullable(v.union([skVatRecordProjection, skTaxReliabilityProjection])),
+);
+
 const entityCheckOutcomeEntries = {
-  kind: v.picklist(ENTITY_CHECK_KINDS),
+  kind: v.picklist([...ENTITY_CHECK_KINDS, ...SK_TAX_CHECK_KINDS]),
   source: entityCheckSourceProjection,
   subject: entityCheckSubjectProjection,
 };
@@ -2626,6 +2650,7 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
       record: v.nullable(czVatPayerRecordProjection),
+      skTaxRecord: skTaxRecordProjection,
     }),
   ),
   projectionBranch(
@@ -2635,10 +2660,17 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
       findings: v.array(
-        v.union([czInsolvencyFindingProjection, czVatFindingProjection]),
+        v.union([
+          czInsolvencyFindingProjection,
+          czVatFindingProjection,
+          skTaxReliabilityProjection,
+          skVatCancellationProjection,
+          skTaxArrearsProjection,
+        ]),
       ),
       totalMatches: v.number(),
       record: v.nullable(czVatPayerRecordProjection),
+      skTaxRecord: skTaxRecordProjection,
     }),
   ),
   projectionBranch(

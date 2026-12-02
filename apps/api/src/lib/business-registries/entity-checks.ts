@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { contactBirthDateSchema } from "@stll/api-contract/contact-date";
 import {
   ENTITY_CHECK_KINDS,
+  observeRegistryRequest,
   runEntityCheck,
 } from "@stll/business-registries/entity-checks";
 import type {
@@ -23,6 +24,12 @@ import type {
   SanctionsCheckResult,
 } from "@/api/lib/business-registries/sanctions-check";
 import type { SanctionsCompanyIdCountry } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import {
+  isSkTaxCheck,
+  runSkTaxCheck,
+  SK_TAX_CHECK_KINDS,
+  type SkTaxCheckResult,
+} from "@/api/lib/business-registries/sk-tax-check";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 // Shared by the HTTP route, the check_counterparty MCP tool and the
@@ -31,6 +38,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 /** The register checks, plus screening against every sanctions list. */
 export const COUNTERPARTY_CHECK_KINDS = [
   ...ENTITY_CHECK_KINDS,
+  ...SK_TAX_CHECK_KINDS,
   "sanctions",
 ] as const;
 
@@ -64,7 +72,8 @@ export type CounterpartyCheckSubject =
       companyId: string | null;
     };
 
-export type CounterpartyCheckResult = EntityCheckResult | SanctionsCheckResult;
+export type CounterpartyCheckResult =
+  EntityCheckResult | SkTaxCheckResult | SanctionsCheckResult;
 
 export type RunEntityCheckSharedProps = {
   observer: RegistryRequestObservation;
@@ -341,6 +350,16 @@ export const runEntityCheckShared = async ({
 }: RunEntityCheckSharedProps): Promise<
   Result<CounterpartyCheckResult, HandlerError>
 > => {
+  if (isSkTaxCheck(check)) {
+    return await runSkTaxCheck({
+      check,
+      observer,
+      observeSnapshotRequest: () => observeRegistryRequest(observer),
+      permit,
+      subject,
+      signal,
+    });
+  }
   if (check !== "sanctions") {
     return await runRegisterCheck({
       check,

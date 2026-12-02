@@ -123,6 +123,7 @@ import {
   entityUrl as rpoEntityUrl,
   isIcoShape as isRpoIcoShape,
   lookupByIco as lookupRpoByIco,
+  normalizeIco as normalizeRpoIco,
   type RpoAddress,
   RpoAPIError,
   type RpoEntity,
@@ -155,6 +156,11 @@ import type { WebSearchProvider } from "@/api/lib/web-search/types";
 
 export { BUSINESS_REGISTRY_SLUGS } from "@stll/api-contract";
 export type { BusinessRegistrySlug } from "@stll/api-contract";
+
+/** Reuse the classified RPO adapter for exact company identity checks. */
+export { lookupRpoByIco };
+export const parseRpoIco = (input: string): string | null =>
+  isRpoIcoShape(input) ? normalizeRpoIco(input) : null;
 
 // ---------------------------------------------------------------------------
 // Jurisdiction codes
