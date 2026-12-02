@@ -19,6 +19,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import {
   DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
   DOCUMENT_OCR_PROCESSOR_VERSION,
+  DOCUMENT_PROCESSING_WORKER_KINDS,
 } from "@/api/lib/document-processing-contract";
 import {
   createDocumentProcessingReconciliationPhases,
@@ -30,6 +31,7 @@ import {
   documentProcessingRetryDelayMs,
   failDocumentProcessingAttempt,
 } from "@/api/lib/document-processing-retry";
+import { processDocumentDescriptionRun } from "@/api/lib/document-understanding/description-processing";
 import type { executeDescriptionRun } from "@/api/lib/document-understanding/description-run";
 import {
   composeDocumentStructure,
@@ -312,6 +314,7 @@ if (!databaseUrl || !runPostgresTests) {
             const claimed = await database.transaction(
               async (tx) =>
                 await claimDocumentProcessingAttempt({
+                  kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
                   database: tx,
                   runId,
                   claimToken,
@@ -323,6 +326,7 @@ if (!databaseUrl || !runPostgresTests) {
               await database.transaction(
                 async (tx) =>
                   await claimDocumentProcessingAttempt({
+                    kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
                     database: tx,
                     runId,
                     claimToken: "duplicate",
@@ -397,6 +401,7 @@ if (!databaseUrl || !runPostgresTests) {
               await database.transaction(
                 async (tx) =>
                   await claimDocumentProcessingAttempt({
+                    kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
                     database: tx,
                     runId,
                     claimToken: "early",
@@ -418,6 +423,7 @@ if (!databaseUrl || !runPostgresTests) {
             await database.transaction(
               async (tx) =>
                 await claimDocumentProcessingAttempt({
+                  kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
                   database: tx,
                   runId,
                   claimToken: "after-exhaustion",
@@ -620,12 +626,11 @@ if (!databaseUrl || !runPostgresTests) {
           database,
           run ?? panic("The description run was inserted"),
         );
-        await processDocumentProcessingRun(
+        await processDocumentDescriptionRun({
           database,
           runId,
-          new AbortController().signal,
-          { executeDescriptionRun: async () => await Promise.resolve(outcome) },
-        );
+          executeDescription: async () => await Promise.resolve(outcome),
+        });
         return (
           await db
             .select()
@@ -636,6 +641,36 @@ if (!databaseUrl || !runPostgresTests) {
         await deleteOrganizationsForTest(db, [fixture.organizationId]);
       }
     });
+
+  test("the processing worker never claims a description run", async () => {
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const { db } = openClient();
+      const fixture = await seedFixture(db);
+      try {
+        const runId = await fixture.insertRun({
+          kind: "description",
+          processorVersion: DOCUMENT_DESCRIPTION_VERSION,
+          requestSource: "manual",
+        });
+        await processDocumentProcessingRun(
+          asTestRaw<typeof rootDb>(db),
+          runId,
+          new AbortController().signal,
+        );
+        const [stored] = await db
+          .select()
+          .from(documentProcessingRuns)
+          .where(eq(documentProcessingRuns.id, runId));
+        expect(stored).toMatchObject({
+          status: "queued",
+          attemptCount: 0,
+          claimedBy: null,
+        });
+      } finally {
+        await deleteOrganizationsForTest(db, [fixture.organizationId]);
+      }
+    });
+  });
 
   test("a description run completes without a deadline scan", async () => {
     const stored = await processDescriptionRun(

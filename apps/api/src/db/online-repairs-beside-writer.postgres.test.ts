@@ -1375,14 +1375,9 @@ const SEEDS = {
     `INSERT INTO bilingual_translation_runs (id, organization_id, workspace_id, entity_id, file_field_id, entity_version_id, source_lang, target_lang, glossary) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ENTITY_ID}', '${ID_2}', '${ID_3}', 'en', 'cs', '[]')`,
     { parents: withFixtureEntity },
   ),
-  document_processing_runs_kind_values_check: noRowSeed(
+  document_processing_runs_kind_check: noRowSeed(
     "document_processing_runs",
-    "document_processing_runs_kind_values_check",
-    `INSERT INTO document_processing_runs (id, organization_id, workspace_id, entity_id, entity_version_id, field_id, source_file_id, source_sha256_hex, kind, request_source, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ENTITY_ID}', '${ID_2}', '${ID_3}', '${ID}', repeat('a', 64), 'structure', 'repair', 'open')`,
-  ),
-  "document_processing_runs_kind_values_check:description-kind": noRowSeed(
-    "document_processing_runs",
-    "document_processing_runs_kind_values_check",
+    "document_processing_runs_kind_check",
     `INSERT INTO document_processing_runs (id, organization_id, workspace_id, entity_id, entity_version_id, field_id, source_file_id, source_sha256_hex, kind, request_source, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ENTITY_ID}', '${ID_2}', '${ID_3}', '${ID}', repeat('a', 64), 'description', 'manual', 'open')`,
   ),
   document_review_runs_entity_workspace_fk: noRowSeed(

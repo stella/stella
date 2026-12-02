@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 
@@ -32,6 +32,8 @@ type ClaimDocumentProcessingAttemptOptions = {
   runId: SafeId<"documentProcessingRun">;
   claimToken: string;
   now: Date;
+  /** The kinds the claiming worker takes; a run of any other kind stays queued. */
+  kinds: readonly (typeof documentProcessingRuns.$inferSelect)["kind"][];
 };
 
 export const DOCUMENT_PROCESSING_RETRY_TRANSITIONS = defineTransitions(
@@ -122,6 +124,7 @@ export const claimDocumentProcessingAttempt = async ({
   runId,
   claimToken,
   now,
+  kinds,
 }: ClaimDocumentProcessingAttemptOptions) => {
   const tx = database;
   const contexts = await tx
@@ -142,6 +145,7 @@ export const claimDocumentProcessingAttempt = async ({
     where:
       and(
         eq(documentProcessingRuns.status, "queued"),
+        inArray(documentProcessingRuns.kind, kinds),
         lt(
           documentProcessingRuns.attemptCount,
           DOCUMENT_PROCESSING_MAX_ATTEMPTS,

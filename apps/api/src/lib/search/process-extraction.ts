@@ -20,7 +20,10 @@ import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { requestAutomaticDocumentOcr } from "@/api/lib/document-processing-automatic-request";
 import { DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
-import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
+import {
+  enqueueDocumentDescriptionRun,
+  enqueueDocumentProcessingRun,
+} from "@/api/lib/document-processing-enqueue";
 import { readDocxDeclaredSourceLanguage } from "@/api/lib/document-translation/docx-language";
 import { recordEntityVersionDetectedLanguage } from "@/api/lib/document-translation/version-language";
 import {
@@ -978,7 +981,7 @@ export const requestDocumentDescriptionRunsAsOwner = async (
   requests: readonly DescriptionRunRequest[],
   enqueueRun: (
     runId: SafeId<"documentProcessingRun">,
-  ) => Promise<void> = enqueueDocumentProcessingRun,
+  ) => Promise<void> = enqueueDocumentDescriptionRun,
 ): Promise<SafeId<"documentProcessingRun">[]> => {
   const requested = await withAggregateTransaction(
     extractionOwnerDb,

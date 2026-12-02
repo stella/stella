@@ -9,6 +9,7 @@ import { createBullMqWorkerHost } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerHostMode } from "@/api/lib/bullmq-queue";
 import { assertDatabaseLoginPosture } from "@/api/lib/db/assert-database-login-posture";
 import { initDocumentDeadlineScoutWorker } from "@/api/lib/document-deadline-scout-worker";
+import { initDocumentDescriptionWorker } from "@/api/lib/document-description-worker";
 import { initDocumentReviewRunWorker } from "@/api/lib/document-review/run-queue";
 import { initDocumentTranslationRunWorker } from "@/api/lib/document-translation/run-queue";
 import { initUploadedMailCorrespondenceWorker } from "@/api/lib/email/inbound/upload-queue";
@@ -38,6 +39,7 @@ export const initApiBackgroundWorkers = async (mode: BullMqWorkerHostMode) => {
     initBilingualRunWorker,
     initDataExportWorker,
     initDocumentDeadlineScoutWorker,
+    initDocumentDescriptionWorker,
     initDocumentNamingWorker,
     initDocumentReviewRunWorker,
     initDocumentTranslationRunWorker,

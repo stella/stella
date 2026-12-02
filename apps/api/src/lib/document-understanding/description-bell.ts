@@ -3,7 +3,7 @@
  * waiting for that description reads the record again at once instead of at
  * the end of its bounded wait.
  */
-import { keyedBell } from "@/api/lib/keyed-bell";
+import { keyedBell } from "@/api/lib/queue/keyed-bell";
 
 const DESCRIPTION_RUN_CHANNEL = "document-description-runs";
 

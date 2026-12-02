@@ -38,7 +38,11 @@ type Waiter = { rang: boolean; wake: (() => void) | null };
 const createWaiters = () => {
   const waiters = new Map<string, Set<Waiter>>();
   const deliver = (key: string) => {
-    for (const waiter of waiters.get(key) ?? []) {
+    const forKey = waiters.get(key);
+    if (forKey === undefined) {
+      return;
+    }
+    for (const waiter of forKey) {
       waiter.rang = true;
       waiter.wake?.();
     }
@@ -138,7 +142,7 @@ type RedisBellClient = Pick<
  * subscription opens with the first reader and stays for the process; while
  * it is down readers fall back to their bounded wait.
  */
-export const createRedisKeyedBell = ({
+const createRedisKeyedBell = ({
   channel,
   createClient,
 }: {

@@ -19,9 +19,14 @@ import {
   customerCompletionDeps,
   generateCustomerObject,
 } from "@/api/lib/ai-execution/customer-completion";
+import {
+  generateArtefact,
+  readUnsourcedArtefact,
+} from "@/api/lib/ai-generation/provenance";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import { hasCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { loadStructureSourceProjection } from "@/api/lib/document-content-provenance";
 import type { CurrentDocumentSource } from "@/api/lib/document-processing-queue-policy";
 import {
@@ -31,6 +36,7 @@ import {
   type DocumentDescription,
   documentDescriptionOf,
   documentDescriptionOutputSchema,
+  type DocumentTypeChoice,
 } from "@/api/lib/document-understanding/description-layer";
 import { readDocumentUnderstandingRecords } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
@@ -42,6 +48,7 @@ import {
   createRootSafeDb,
   createRootScopedDb,
 } from "@/api/lib/root-scoped-db";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
 type DescriptionRun = Pick<
@@ -93,17 +100,25 @@ const DEFAULT_DEPENDENCIES: DescriptionRunDependencies = {
   recordDescription: recordDocumentDescription,
 };
 
-/** The organization's document types, the only list a match may name. */
+/**
+ * The organization's document types, the only list a match may name. An
+ * organization with more types than a prompt lists is described without a
+ * match rather than against an arbitrary part of its list.
+ */
 const readDocumentTypes = async (
   database: Pick<RootDatabase, "select">,
   organizationId: SafeId<"organization">,
-) =>
-  await database
-    .select({ key: documentTypes.key, label: documentTypes.label })
-    .from(documentTypes)
-    .where(eq(documentTypes.organizationId, organizationId))
-    .orderBy(asc(documentTypes.sortOrder), asc(documentTypes.key))
-    .limit(DOCUMENT_DESCRIPTION_LIMITS.documentTypes);
+): Promise<DocumentTypeChoice[]> => {
+  const read = await readBounded(
+    database
+      .select({ key: documentTypes.key, label: documentTypes.label })
+      .from(documentTypes)
+      .where(eq(documentTypes.organizationId, organizationId))
+      .orderBy(asc(documentTypes.sortOrder), asc(documentTypes.key)),
+    DOCUMENT_DESCRIPTION_LIMITS.documentTypes,
+  );
+  return read.type === "complete" ? read.rows : [];
+};
 
 /** A file with no stored text: described as unread, with no model call. */
 const unreadDescription = (textChars: number): DocumentDescription => ({
@@ -142,10 +157,10 @@ export const executeDescriptionRun = async ({
   if (record?.description.state === "ready") {
     return Result.ok({ type: "current" });
   }
-  const userId = run.requestedBy;
-  if (userId === null) {
+  if (run.requestedBy === null) {
     return Result.ok({ type: "no_actor" });
   }
+  const userId = brandPersistedUserId(run.requestedBy);
   const member = { organizationId: run.organizationId, userId };
   const pinned = { ...member, workspaceIds: [run.workspaceId] };
   const inputDb = createRootMembershipScopedDb(
@@ -208,56 +223,66 @@ export const executeDescriptionRun = async ({
     userId,
     organizationStateDb: writeDb,
     actionKind: "documents.describe",
-  })(
-    async ({ admission }) =>
-      await dependencies.generateObject(
-        {
-          userId: admission.userId,
-          dataClass: "customer",
-          task: "chat",
-          organizationId: run.organizationId,
-          admission,
-          tenantWorkspaceIds: [run.workspaceId],
-          orgAIConfig,
-          managedAIResidency,
-          analytics: createTanStackAIAnalyticsCallbacks({
-            dataClass: "customer",
-            feature: "documents.describe",
-            modelTask: "chat",
-            orgAIConfig,
-            modelTier: admission.modelTier,
-            properties: {
-              organization_id: run.organizationId,
-              workspace_id: run.workspaceId,
-            },
-            traceId: Bun.randomUUIDv7(),
-            usageMetering: {
-              actionType: "background",
-              organizationId: run.organizationId,
-              safeDb: writeSafeDb,
-              serviceTier: "flex",
-              userId,
-              workspaceId: run.workspaceId,
-            },
-          }),
-          system: DOCUMENT_DESCRIPTION_SYSTEM_PROMPT,
-          prompt,
-          maxOutputTokens: DESCRIPTION_MAX_OUTPUT_TOKENS,
-          caching: resolveCaching({
-            promptCachingEnabled: false,
-            task: "chat",
-            scopeKey: run.organizationId,
-          }),
-          serviceTier: "flex",
-          deadlineMs: DESCRIPTION_GENERATION_TIMEOUT_MS,
-          outputSchema: documentDescriptionOutputSchema,
-        },
-        {
-          ...dependencies.completionDeps(writeSafeDb),
-          generateObject: async (cloud) =>
-            await generateTanStackObjectForTask(cloud),
-        },
-      ),
+  })(async ({ admission }) =>
+    readUnsourcedArtefact(
+      (
+        await generateArtefact({
+          generator:
+            "apps/api/src/lib/document-understanding/description-run.ts",
+          // A description reads the file's own text; it cites no decisions.
+          sources: { decisionIds: [], inputs: [] },
+          generate: async () =>
+            await dependencies.generateObject(
+              {
+                userId: admission.userId,
+                dataClass: "customer",
+                task: "chat",
+                organizationId: run.organizationId,
+                admission,
+                tenantWorkspaceIds: [run.workspaceId],
+                orgAIConfig,
+                managedAIResidency,
+                analytics: createTanStackAIAnalyticsCallbacks({
+                  dataClass: "customer",
+                  feature: "documents.describe",
+                  modelTask: "chat",
+                  orgAIConfig,
+                  modelTier: admission.modelTier,
+                  properties: {
+                    organization_id: run.organizationId,
+                    workspace_id: run.workspaceId,
+                  },
+                  traceId: Bun.randomUUIDv7(),
+                  usageMetering: {
+                    actionType: "background",
+                    organizationId: run.organizationId,
+                    safeDb: writeSafeDb,
+                    serviceTier: "flex",
+                    userId,
+                    workspaceId: run.workspaceId,
+                  },
+                }),
+                system: DOCUMENT_DESCRIPTION_SYSTEM_PROMPT,
+                prompt,
+                maxOutputTokens: DESCRIPTION_MAX_OUTPUT_TOKENS,
+                caching: resolveCaching({
+                  promptCachingEnabled: false,
+                  task: "chat",
+                  scopeKey: run.organizationId,
+                }),
+                serviceTier: "flex",
+                deadlineMs: DESCRIPTION_GENERATION_TIMEOUT_MS,
+                outputSchema: documentDescriptionOutputSchema,
+              },
+              {
+                ...dependencies.completionDeps(writeSafeDb),
+                generateObject: async (cloud) =>
+                  await generateTanStackObjectForTask(cloud),
+              },
+            ),
+        })
+      ).unwrap("A description cites no decisions, so its sources always fit"),
+    ),
   );
   if (Result.isError(admitted)) {
     const { error } = admitted;

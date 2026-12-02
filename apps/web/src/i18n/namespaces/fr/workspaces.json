@@ -855,7 +855,7 @@
       "instructionsEmpty": "Aucune instruction personnalisée",
       "instructionsPlaceholder": "ex. Utiliser des noms de dossiers en français, regrouper par contrepartie, préfixer les dates par l’année.",
       "instructionsTitle": "Instructions IA",
-      "nameOnly": "{count, plural, one {# fichier évalué d’après son nom seulement, encore en cours de lecture} other {# fichiers évalués d’après leur nom seulement, encore en cours de lecture}}",
+      "nameOnly": "{count, plural, one {# fichier évalué d’après son nom seulement, encore en cours de lecture} other {# fichiers évalués d’après leur nom seulement, encore en cours de lecture} many {# fichiers évalués d’après leur nom seulement, encore en cours de lecture}}",
       "newClientHint": "Un nouveau contact est créé lors de l’application.",
       "newMatterFromDocuments": "Nouveau dossier à partir de documents",
       "noChangesToApply": "Il n’y a aucun fichier ni dossier à organiser.",

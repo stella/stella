@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/document-understanding/ensure.ts",
+  "delta": 2,
+  "reason": "The bounded wait for requested descriptions reads the records again only when a run rings the description bell or the bound ends: one wait and one read per ring, never a poll."
+}

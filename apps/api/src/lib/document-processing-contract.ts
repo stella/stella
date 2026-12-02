@@ -48,3 +48,17 @@ export type DocumentOcrPayload = {
 export const serializeDocumentOcrPayload = (
   payload: DocumentOcrPayload,
 ): string => JSON.stringify(payload);
+
+/**
+ * The kinds the document processing worker claims: it extracts, reads and
+ * records files. A `description` run calls a model as a member, which only
+ * the API's background workers can, so the processing worker never takes one.
+ */
+export const DOCUMENT_PROCESSING_WORKER_KINDS = [
+  "native-extraction",
+  "ocr",
+  "structure",
+] as const;
+
+/** The kinds the document description worker claims. */
+export const DOCUMENT_DESCRIPTION_WORKER_KINDS = ["description"] as const;

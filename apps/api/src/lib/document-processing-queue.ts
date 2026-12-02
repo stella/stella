@@ -20,7 +20,6 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
-import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import { SCOUT_KEY } from "@stll/api-contract/signals";
 import {
   WORKSPACE_STATUS,
@@ -77,12 +76,14 @@ import {
 import type { DocumentOcrPayload } from "@/api/lib/document-processing-contract";
 import {
   DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+  DOCUMENT_PROCESSING_WORKER_KINDS,
   serializeDocumentOcrPayload,
 } from "@/api/lib/document-processing-contract";
 import {
   DOCUMENT_PROCESSING_QUEUE_NAME,
   type DocumentProcessingJobData,
   enqueueDocumentDeadlineScout,
+  enqueueDocumentDescriptionRun,
   enqueueDocumentProcessingRun,
 } from "@/api/lib/document-processing-enqueue";
 import { documentProcessingFailureFields } from "@/api/lib/document-processing-failure-fields";
@@ -116,14 +117,11 @@ import { startDocumentOcrWorkerReadiness } from "@/api/lib/document-processing-r
 import { createReconciliationProgress } from "@/api/lib/document-processing-reconciliation-progress";
 import {
   claimDocumentProcessingAttempt,
-  deferDocumentProcessingAttempt,
   DOCUMENT_PROCESSING_MAX_ATTEMPTS,
   documentProcessingSleepMs,
   failDocumentProcessingAttempt,
   failExhaustedQueuedRun,
 } from "@/api/lib/document-processing-retry";
-import { descriptionRunBell } from "@/api/lib/document-understanding/description-bell";
-import { executeDescriptionRun } from "@/api/lib/document-understanding/description-run";
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
 import { DocumentStructureMissingError } from "@/api/lib/document-understanding/record-structure";
@@ -493,7 +491,7 @@ const writeOcrSearchablePdfDerivative = async ({
   return published;
 };
 
-const markRunCancelled = async (
+export const markRunCancelled = async (
   database: typeof rootDb,
   runId: SafeId<"documentProcessingRun">,
   claimToken: string,
@@ -631,7 +629,7 @@ const startDocumentProcessingLeaseHeartbeat = ({
   };
 };
 
-const readCurrentDocumentSource = async ({
+export const readCurrentDocumentSource = async ({
   database,
   entityId,
   fieldId,
@@ -1012,7 +1010,7 @@ const refuseCompletionWithoutStructure = async ({
   }
 };
 
-const completeDocumentProcessingRun = async ({
+export const completeDocumentProcessingRun = async ({
   claimToken,
   database,
   run,
@@ -1251,57 +1249,6 @@ const runNativeExtractionAttempt = async ({
   return;
 };
 
-/**
- * One description attempt: describe the file for the member who asked and
- * complete the run, or settle it without a description. Every settled run
- * rings the description bell, so a request waiting for it reads at once.
- */
-const runDescriptionAttempt = async ({
-  attemptSignal,
-  claimToken,
-  database,
-  executeDescription,
-  run,
-  source,
-}: {
-  attemptSignal: AbortSignal;
-  claimToken: string;
-  database: typeof rootDb;
-  executeDescription: typeof executeDescriptionRun;
-  run: typeof documentProcessingRuns.$inferSelect;
-  source: Awaited<ReturnType<typeof readCurrentDocumentSource>>;
-}): Promise<void> => {
-  const outcome = (await executeDescription({ database, run, source })).unwrap(
-    "A description run fails its attempt when its generation fails",
-  );
-  switch (outcome.type) {
-    case "current":
-    case "described":
-      attemptSignal.throwIfAborted();
-      await completeDocumentProcessingRun({ claimToken, database, run });
-      break;
-    case "source_superseded":
-    case "no_actor":
-    case "ai_unavailable":
-      await markRunCancelled(database, run.id, claimToken, outcome.type);
-      break;
-    case "period_exhausted":
-      await deferDocumentProcessingAttempt({
-        database,
-        runId: run.id,
-        claimToken,
-        errorCode: ACTION_ADMISSION_CODES.periodExhausted,
-        now: new Date(),
-        until: outcome.until,
-      });
-      break;
-    default:
-      outcome satisfies never;
-      panic("Unhandled description run outcome");
-  }
-  descriptionRunBell().ring(run.id);
-};
-
 export const processDocumentProcessingRun = async (
   database: typeof rootDb,
   runId: SafeId<"documentProcessingRun">,
@@ -1309,7 +1256,6 @@ export const processDocumentProcessingRun = async (
   dependencies: {
     executeNativeExtraction?: typeof executeNativeExtraction;
     executeStructureRun?: typeof executeStructureRun;
-    executeDescriptionRun?: typeof executeDescriptionRun;
   } = {},
 ): Promise<void> => {
   lifecycleSignal.throwIfAborted();
@@ -1464,6 +1410,7 @@ export const processDocumentProcessingRun = async (
       runId,
       claimToken,
       now: new Date(),
+      kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
     });
   });
   if (!run) {
@@ -1530,16 +1477,8 @@ export const processDocumentProcessingRun = async (
           return;
         }
         case "description":
-          await runDescriptionAttempt({
-            attemptSignal,
-            claimToken,
-            database,
-            executeDescription:
-              dependencies.executeDescriptionRun ?? executeDescriptionRun,
-            run,
-            source,
-          });
-          return;
+          // The claim takes only DOCUMENT_PROCESSING_WORKER_KINDS.
+          return panic("The processing worker never claims a description run");
         case "ocr":
           break;
         default:
@@ -2628,11 +2567,14 @@ type DocumentProcessingDispatchSelection = {
 export const dispatchQueuedDocumentProcessingRuns = async ({
   database,
   enqueue = enqueueDocumentProcessingRun,
+  enqueueDescription = enqueueDocumentDescriptionRun,
   limit = RECONCILE_BATCH_SIZE,
   selection,
 }: {
   database: typeof rootDb;
   enqueue?: typeof enqueueDocumentProcessingRun;
+  /** Description runs go to the description worker's own queue. */
+  enqueueDescription?: typeof enqueueDocumentDescriptionRun;
   limit?: number;
   selection: DocumentProcessingDispatchSelection;
 }): Promise<{
@@ -2679,7 +2621,10 @@ export const dispatchQueuedDocumentProcessingRuns = async ({
 
   const attempts = await Promise.all(
     runs.map(async ({ id, kind }) => ({
-      ...(await tryEnqueueDocumentProcessingRun({ enqueue, runId: id })),
+      ...(await tryEnqueueDocumentProcessingRun({
+        enqueue: kind === "description" ? enqueueDescription : enqueue,
+        runId: id,
+      })),
       kind,
     })),
   );

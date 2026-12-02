@@ -141,6 +141,12 @@ export const QUEUE_AUTHORITY = {
     worker: "apps/api/src/lib/document-deadline-scout-worker.ts",
     reason: "Scheduled scan the organization runs over its own documents.",
   },
+  "document-descriptions": {
+    authority: "org-automation",
+    worker: "apps/api/src/lib/document-description-worker.ts",
+    reason:
+      "Describes a processed file for the organization's document record; the run is admitted and metered as the member who asked and settles without a description when that member can no longer read the file.",
+  },
   "document-naming": {
     authority: "org-automation",
     worker: "apps/api/src/lib/uploads/document-naming/worker.ts",

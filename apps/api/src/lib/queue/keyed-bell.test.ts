@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { createLocalKeyedBell } from "@/api/lib/keyed-bell";
+import { createLocalKeyedBell } from "@/api/lib/queue/keyed-bell";
 
 const LONG_MS = 60_000;
 
@@ -36,6 +36,7 @@ describe("a keyed bell", () => {
     let woken = false;
     const waiting = (async () => {
       await listener.wait({
+        // timeout under test
         timeoutMs: 20,
         signal: new AbortController().signal,
       });
