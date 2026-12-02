@@ -212,6 +212,7 @@ describe("EU quarantine resume journal", () => {
       apply: () => Promise<number>;
       resultsPath: string;
     }) => Promise<void>,
+    headerKind = "quarantine-apply-scope",
   ) => {
     const directory = await mkdtemp(path.join(tmpdir(), "eu-replay-resume-"));
     const priorPath = path.join(directory, "prior.jsonl");
@@ -235,7 +236,7 @@ describe("EU quarantine resume journal", () => {
       ]);
       await write(priorPath, [
         {
-          type: "quarantine-apply-scope",
+          type: headerKind,
           ...scope,
           owner: { ...journalOwner(), pid: 2_147_483_647 },
         },
@@ -289,6 +290,41 @@ describe("EU quarantine resume journal", () => {
       evidence: { offset, length: segment.length, sha256: sha256Hex(segment) },
     };
   };
+
+  test.each(["damaged", "unrecognized"] as const)(
+    "refuses a %s recovery header with a nonzero exit and no append",
+    async (header) => {
+      await withJournals(
+        async ({ priorPath, priorText }) => {
+          if (header === "damaged") {
+            await Bun.write(
+              priorPath,
+              priorText.replace(
+                "quarantine-apply-scope",
+                "invalid-apply-scope",
+              ),
+            );
+          }
+          const beforeRecovery = await Bun.file(priorPath).bytes();
+          expect(
+            await runEuEcjMaintenance([
+              "journal-recover",
+              "--journal",
+              priorPath,
+              "--max-variants",
+              "1",
+              "--max-requests",
+              "0",
+              "--deadline-seconds",
+              "30",
+            ]),
+          ).toBe(1);
+          expect(await Bun.file(priorPath).bytes()).toEqual(beforeRecovery);
+        },
+        header === "damaged" ? "quarantine-apply-scope" : "unrecognized-scope",
+      );
+    },
+  );
 
   test.each([
     ["missing file", () => undefined, "resume-journal-unreadable"],
