@@ -142,7 +142,7 @@
   {
     "access": "write",
     "command": ["document", "compare"],
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. Use output_mode version to save a derived version, or preview for just the summary. This tool is deprecated. Use compare_documents_download and call save_document to file its result.",
+    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Download mode returns a temporary DOCX that supports text pages through read_file_delivery_text. Version mode saves a derived version with its existing viewer and download links. Preview returns just the summary. This tool is deprecated. Use compare_documents_download and call save_document to file its result.",
     "name": "compare_documents",
     "title": "Compare document versions"
   },
