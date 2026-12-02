@@ -820,12 +820,15 @@ export const pollActiveSourceTotals = async <T>(
   keys: readonly string[],
   poll: (key: string) => Promise<T>,
   activation = readIngestionAdapterActivation(),
-) =>
-  await Promise.all(
-    keys
-      .filter((key) => !isOptInAdapterInactive(key, activation))
-      .map(async (key) => await poll(key)),
-  );
+) => {
+  const active = keys.filter((key) => !isOptInAdapterInactive(key, activation));
+  const pending: Promise<T>[] = [];
+  // Invoke directly so a synchronous callback failure stops dispatch.
+  for (const key of active) {
+    pending.push(poll(key));
+  }
+  return await Promise.all(pending);
+};
 
 export type SourceTotalProbeLease = Pick<
   CaseLawSourceIngestionLease,

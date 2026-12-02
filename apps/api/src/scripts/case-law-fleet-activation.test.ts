@@ -6,6 +6,7 @@ import { plTkAdapter } from "@stll/case-law-adapters/pl-tk";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { readAdapterActivation } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
 import { checkAllAdapters } from "@/api/handlers/case-law/ingestion/adapters/health-check";
@@ -80,6 +81,23 @@ test("the fleet totals executable polls legacy publishers disabled for the runne
   expect(
     await pollActiveSourceTotals([legacy, key], poll, legacyDisabled),
   ).toEqual([legacy]);
+  expect(poll.mock.calls).toEqual([[legacy]]);
+});
+
+test("the fleet totals sweep stops dispatching at a synchronous poll failure", async () => {
+  const failure = new AdapterFetchError({
+    message: "Publisher poll could not start",
+    adapterKey: legacy,
+    cursor: null,
+  });
+  const poll = mock((_adapterKey: string): never => {
+    throw failure;
+  });
+  expect(
+    await rejectionOf(
+      pollActiveSourceTotals([legacy, ADAPTER_KEYS.CZ_NS], poll, activation),
+    ),
+  ).toBe(failure);
   expect(poll.mock.calls).toEqual([[legacy]]);
 });
 
