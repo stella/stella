@@ -1042,7 +1042,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       contentHash: decision.contentHash,
       pgAstPresent: decision.pgAstPresent,
       resolvedFulltext: fulltext,
-      readTextColumnWritten: () =>
+      readTextColumnWritten: async () =>
         (textColumnWritten ??= readDecisionTextColumnWritten(tx, decisionId)),
     });
 

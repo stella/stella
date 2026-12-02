@@ -350,8 +350,9 @@ test.each(cases)(
       .items[0];
     expect(item).toHaveProperty("decision");
     if (scenario.reason !== null) {
-      expect(JSON.stringify(item)).toContain(
-        `"bodyUnavailableReason":"${scenario.reason}"`,
+      expect(item).toHaveProperty(
+        "decision.bodyUnavailableReason",
+        scenario.reason,
       );
       expect(JSON.stringify(item)).toContain("textUnavailableReason");
     } else {

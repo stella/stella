@@ -34,7 +34,8 @@ export const resolveDecisionBodyPayload = async ({
   if (projection.content.type === "ast") {
     return { ast, projection, fulltext: null, unavailable };
   }
-  const hostDiagnostic = decisionSupplementDiagnostic(ast?.blocks ?? [], []);
+  const hostDiagnostic =
+    ast === null ? null : decisionSupplementDiagnostic(ast.blocks, []);
   if (hostDiagnostic !== null) {
     return {
       ast,
