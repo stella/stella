@@ -112,11 +112,19 @@ fn read(
   thread::spawn(move || {
     let start = Instant::now();
     let result = capture_activity_window(i64::from(pid), titles_allowed, false);
-    let _ = send.send((result, start.elapsed()));
+    let _delivery = send.send((result, start.elapsed()));
   });
-  let (result, elapsed) = receive
-    .recv_timeout(READ_BUDGET)
-    .map_err(|_| "Activity capture exceeded its two-second read budget")?;
+  let (result, elapsed) =
+    receive
+      .recv_timeout(READ_BUDGET)
+      .map_err(|error| match error {
+        mpsc::RecvTimeoutError::Timeout => {
+          "Activity capture exceeded its two-second read budget"
+        }
+        mpsc::RecvTimeoutError::Disconnected => {
+          "Activity capture worker exited without a result"
+        }
+      })?;
   println!(
     "Activity capture took {:.1} ms",
     elapsed.as_secs_f64() * 1_000.0
@@ -154,7 +162,7 @@ impl Scratch {
 
 impl Drop for Scratch {
   fn drop(&mut self) {
-    let _ = fs::remove_dir_all(&self.0);
+    let _cleanup = fs::remove_dir_all(&self.0);
   }
 }
 

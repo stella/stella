@@ -73,8 +73,8 @@ pub fn is_foreground(target: Target) -> bool {
 }
 
 pub fn stop(child: &mut Child, _directory: &Path) {
-  let _ = child.kill();
-  let _ = child.wait();
+  let _kill = child.kill();
+  let _exit = child.wait();
 }
 
 pub fn fixture(directory: &Path, caption: &OsStr) -> Result<(), String> {

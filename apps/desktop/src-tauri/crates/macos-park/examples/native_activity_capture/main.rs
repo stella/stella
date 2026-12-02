@@ -1,3 +1,8 @@
+#![allow(
+  clippy::disallowed_methods,
+  reason = "the fixture executable stores only synthetic commands and results in its temporary directory"
+)]
+
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod smoke;
 

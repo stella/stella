@@ -78,9 +78,9 @@ pub fn is_foreground(target: Target) -> bool {
 pub fn stop(child: &mut Child, directory: &Path) {
   // Removing the owned directory tells the fixture's main loop to exit even
   // if it still has a pending request. The child here is only `open -W`.
-  let _ = fs::remove_dir_all(directory);
-  let _ = child.kill();
-  let _ = child.wait();
+  let _cleanup = fs::remove_dir_all(directory);
+  let _kill = child.kill();
+  let _exit = child.wait();
 }
 
 fn prepare_bundle(app: &Path, identifier: &str) -> Result<PathBuf, String> {
@@ -122,8 +122,8 @@ pub fn verify_denial(root: &Path) -> Result<(), String> {
   let Some(status) =
     super::wait_for(Duration::from_secs(40), || child.try_wait().transpose())
   else {
-    let _ = child.kill();
-    let _ = child.wait();
+    let _kill = child.kill();
+    let _exit = child.wait();
     return Err("macOS prerequisite missing: the untrusted Activity test binary did not finish in time".into());
   };
   let status = status.map_err(|error| error.to_string())?;
@@ -134,7 +134,7 @@ pub fn verify_denial(root: &Path) -> Result<(), String> {
     );
   }
   let result = fs::read_to_string(result).map_err(
-    |_| "macOS prerequisite missing: untrusted Activity test binary produced no result",
+    |error| format!("macOS prerequisite missing: untrusted Activity test binary produced no result ({error})"),
   )?;
   if !result.is_empty() {
     return Err(result);
