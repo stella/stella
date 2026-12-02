@@ -141,10 +141,21 @@ const NO_ACTIVE_MATCH = -1;
 const NO_SEARCH_RANGES: Record<string, ReaderSearchMatchRange[]> = {};
 
 const DECISION_REFERENCE_ID = "decision-reference";
+const HUDOC_ADAPTER_KEY = "coe-echr";
 
-/** The host a reader recognises, rather than a permalink nobody reads. */
-const attributionLabel = (href: string): string =>
-  URL.canParse(href) ? new URL(href).host.replace(/^www\./u, "") : href;
+/** A publisher's credit line, or the host a reader recognises. */
+const attributionLabel = (
+  href: string,
+  adapterKey: string | undefined,
+): string => {
+  if (adapterKey === HUDOC_ADAPTER_KEY) {
+    return "© ECHR-CEDH";
+  }
+  if (!URL.canParse(href)) {
+    return href;
+  }
+  return new URL(href).host.replace(/^www\./u, "");
+};
 
 /**
  * Where the decision's data is freely available, as the reader's last line.
@@ -173,7 +184,7 @@ const DecisionSourceAttribution = ({
         return null;
       }
       attribution = messages.sourceAttribution(
-        attributionLabel(href),
+        attributionLabel(href, decision.source?.adapterKey),
         (chunks) => (
           <a
             className="hover:text-foreground underline underline-offset-2"

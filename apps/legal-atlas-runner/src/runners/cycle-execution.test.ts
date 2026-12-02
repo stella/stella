@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import {
   CYCLE_HALT_REASON,
@@ -11,9 +11,11 @@ import {
 
 import { executeIngestionCycle } from "./cycle-execution";
 import {
+  cycleMadeProgress,
   INITIAL_STALL_ALERT,
   type StallAlertState,
   stepAdapterCycleHealth,
+  stepCadence,
 } from "./cycle-progress";
 import { ingestionHealthRecord } from "./ingestion-health";
 
@@ -32,6 +34,57 @@ const pipelineStop = (
 });
 
 describe("runner cycle and loop wiring", () => {
+  test("a publisher hold carries its deadline without reporting cycle progress", async () => {
+    const heldUntilMs = Date.parse("2100-01-01T00:00:00Z");
+    const recordPages = mock(() => undefined);
+    const describeFailure = mock(() => ({
+      stopKind: INGESTION_STOP_KIND.INTERNAL_ERROR,
+      message: "Unexpected cycle failure",
+    }));
+    const execution = await executeIngestionCycle({
+      cursorBefore: "cursor-1",
+      recordPages,
+      describeFailure,
+      runPipeline: async () => ({
+        outcome: "held",
+        heldUntilMs,
+        haltReason: null,
+        inserted: 0,
+        skipped: 0,
+        searchVectorFailures: 0,
+        s3UploadFailures: 0,
+        pagesProcessed: 0,
+        nextCursor: "cursor-1",
+      }),
+    });
+    expect(execution.cycle).toMatchObject({ outcome: "held", heldUntilMs });
+    expect(cycleMadeProgress(execution.cycle)).toBe(false);
+    expect(recordPages).not.toHaveBeenCalled();
+    expect(describeFailure).not.toHaveBeenCalled();
+    const stallAlert = { noProgressStreak: 2, captured: true };
+    const stalledAdapters = new Map<string, IngestionStopKind>([
+      ["coe-echr", INGESTION_STOP_KIND.PUBLISHER_REFUSAL],
+    ]);
+    expect(
+      stepAdapterCycleHealth({
+        adapterKey: "coe-echr",
+        cycle: execution.cycle,
+        stallAlert,
+        stalledAdapters,
+        threshold: 5,
+      }).stall,
+    ).toEqual({ state: stallAlert, sustained: null, capture: false });
+    expect(stalledAdapters.get("coe-echr")).toBe(
+      INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    );
+    const cadenceStreaks = { quietCycles: 2, unproductiveCycles: 0 };
+    expect(stepCadence(cadenceStreaks, execution.cycle)).toMatchObject({
+      streaks: cadenceStreaks,
+      cadence: "fast",
+      unproductiveRescan: null,
+    });
+  });
+
   test("pipeline stop kinds reach the live loop's latest stalled-source bucket", async () => {
     const stalledAdapters = new Map<string, IngestionStopKind>();
     let stallAlert: StallAlertState = INITIAL_STALL_ALERT;

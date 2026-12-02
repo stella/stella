@@ -40,6 +40,7 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type {
   HeldRowRules,
   IngestionResult,
@@ -56,6 +57,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sanitizeQueryErrorText } from "@stll/errors";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -82,6 +84,10 @@ import {
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
+import {
+  extendPublisherRefusalHold,
+  isPublisherRefusalHeld,
+} from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import type {
   FailedSliceCandidate,
   LedgerSlice,
@@ -98,6 +104,7 @@ import {
   tipWindowSlices,
 } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import {
+  type ListedSlice,
   listReconciliationSlice,
   MAX_SLICE_PAGES,
   SLICE_LISTING_PASSES,
@@ -123,9 +130,12 @@ import {
   storedObservationHasDetail,
   storedObservationIsListingOnly,
 } from "@/api/lib/legal-search/partial-observation-sql";
+import { fingerprintReconciliationPayload } from "@/api/lib/legal-search/reconciliation-payload";
 import {
   countTerminalReconciliationItemsBySlice,
+  deferParkedSliceRetries,
   parkReconciliationItem,
+  type ParkReconciliationItemResult,
   pruneUnlistedReconciliationItems,
   refreshTrackedReconciliationItems,
   resolveReconciliationItem,
@@ -1262,13 +1272,71 @@ const writeListedDecision = async ({
   );
 };
 
+const reportItemFailure = ({
+  adapterKey,
+  slice,
+  identityKey,
+  error,
+}: Pick<IngestItemOptions, "adapterKey" | "slice"> & {
+  identityKey: string;
+  error: unknown;
+}) => {
+  logger.warn("case_law.reconciliation.item_failed", {
+    adapterKey,
+    slice,
+    identityKey,
+    // The park below keeps only the tag, which cannot separate a publisher
+    // refusing one document from the corpus refusing to store it. These
+    // carry that distinction as fixed vocabulary (driver and system codes,
+    // the SQLSTATE, the schema identifiers Postgres names) rather than as
+    // message text, which quotes the statement and can quote the row that
+    // failed; the logger's sanitizer is a key denylist, so text this sink
+    // emitted would reach telemetry verbatim.
+    //
+    // `errorFingerprint` is first so the two below keep the last word on
+    // every key they state. It adds what the vocabulary above cannot
+    // supply for a throw that carries no code at all — a bare `TypeError`
+    // from a helper reports its tag and nothing else, which names the
+    // class of defect but not the site. `error.frame` is the top stack
+    // frame as `file:line:col`: code identity, not row data, and so inside
+    // the same policy as the codes.
+    ...errorFingerprint(error),
+    ...errorSystemFields(error),
+    ...pgErrorFields(error),
+  });
+};
+
+const countParkedItem = (
+  summary: ReconciliationUnitSummary,
+  parked: ParkReconciliationItemResult,
+) => {
+  if (parked.outcome === "superseded") {
+    summary.deferred += 1;
+    return;
+  }
+  if (parked.status === RECONCILIATION_ITEM_STATUS.TERMINAL) {
+    summary.terminal += 1;
+  } else {
+    summary.parked += 1;
+  }
+};
+
+const resolutionOf = ({
+  sourceId,
+  lease,
+  item,
+}: Pick<IngestItemOptions, "sourceId" | "lease" | "item">) => ({
+  sourceId,
+  leaseToken: lease.leaseToken,
+  payload: item.payload,
+  identityKey: item.identityKey,
+});
+
 /**
  * Build and store one listed item, and dispose of it either way.
  *
- * The try/catch is the boundary around a publisher fetch and a pipeline
- * write: neither may take the loop down, and a throw is one more failed
- * attempt against this item rather than a lost one, so it is parked with the
- * same schedule an unavailable document gets.
+ * Item-level failures use the same retry schedule as an unavailable document.
+ * Sources declaring a publisher hold stop the unit without changing its retry entry.
  */
 const ingestListedItem = async ({
   adapterKey,
@@ -1302,44 +1370,23 @@ const ingestListedItem = async ({
       errorTag: tag,
       now,
     });
-    if (parked.outcome === "superseded") {
-      summary.deferred += 1;
-      return;
-    }
-    if (parked.status === RECONCILIATION_ITEM_STATUS.TERMINAL) {
-      summary.terminal += 1;
-    } else {
-      summary.parked += 1;
-    }
+    countParkedItem(summary, parked);
   };
 
   const failed = async (error: unknown) => {
-    if (signal?.aborted === true) {
+    if (
+      signal?.aborted === true ||
+      (reconciliation.publisherRefusalHoldMs !== undefined &&
+        ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL)
+    ) {
       throw error;
     }
     summary.failed += 1;
-    logger.warn("case_law.reconciliation.item_failed", {
+    reportItemFailure({
       adapterKey,
       slice,
       identityKey: item.identityKey,
-      // The park below keeps only the tag, which cannot separate a publisher
-      // refusing one document from the corpus refusing to store it. These
-      // carry that distinction as fixed vocabulary (driver and system codes,
-      // the SQLSTATE, the schema identifiers Postgres names) rather than as
-      // message text, which quotes the statement and can quote the row that
-      // failed; the logger's sanitizer is a key denylist, so text this sink
-      // emitted would reach telemetry verbatim.
-      //
-      // `errorFingerprint` is first so the two below keep the last word on
-      // every key they state. It adds what the vocabulary above cannot
-      // supply for a throw that carries no code at all — a bare `TypeError`
-      // from a helper reports its tag and nothing else, which names the
-      // class of defect but not the site. `error.frame` is the top stack
-      // frame as `file:line:col`: code identity, not row data, and so inside
-      // the same policy as the codes.
-      ...errorFingerprint(error),
-      ...errorSystemFields(error),
-      ...pgErrorFields(error),
+      error,
     });
     if (failureDisposition === "hold") {
       return;
@@ -1416,14 +1463,25 @@ const ingestListedItem = async ({
           await park(`retryable:${processed.value.reason}`);
           return;
         }
+        if (
+          built.decision.isListingOnly === true &&
+          failureDisposition === "park" &&
+          reconciliation.storedListingRevisionKey !== undefined &&
+          (await listingRevisionStillOwed(scopedDb, {
+            item,
+            sourceId,
+            reconciliation,
+          }))
+        ) {
+          await park("listing-revision-not-applied");
+          return;
+        }
         summary.written += 1;
         await lease.beforeDatabaseMark();
-        await resolveReconciliationItem(scopedDb, {
-          sourceId,
-          leaseToken: lease.leaseToken,
-          payload: item.payload,
-          identityKey: item.identityKey,
-        });
+        await resolveReconciliationItem(
+          scopedDb,
+          resolutionOf({ sourceId, lease, item }),
+        );
         return;
       }
       case "built-supplement": {
@@ -1462,28 +1520,24 @@ const ingestListedItem = async ({
         }
         // A judgment can be unreadable and return COMPLETE without writing
         // the standalone row. Keep such an item on the retry schedule.
-        const heldAfter = await selectHeldIdentityKeys(scopedDb, {
-          sourceId,
-          identities: [item.identity],
-          requireDetail: reconciliation.heldRequiresDetail === true,
-          heldWithoutDetail: reconciliation.heldWithoutDetail,
-          rowRules: {
-            withoutDocument: reconciliation.heldWithoutDocument,
-            recheck: reconciliation.recheckHeld,
-          },
-        });
+        const heldAfter = await selectHeldIdentityKeys(
+          scopedDb,
+          heldListingIdentityOptions({
+            items: [item],
+            sourceId,
+            reconciliation,
+          }),
+        );
         if (!heldAfter.has(item.identityKey)) {
           await park("supplement-still-unheld");
           return;
         }
         summary.written += 1;
         await lease.beforeDatabaseMark();
-        await resolveReconciliationItem(scopedDb, {
-          sourceId,
-          leaseToken: lease.leaseToken,
-          payload: item.payload,
-          identityKey: item.identityKey,
-        });
+        await resolveReconciliationItem(
+          scopedDb,
+          resolutionOf({ sourceId, lease, item }),
+        );
         return;
       }
       default: {
@@ -1502,6 +1556,7 @@ type WalkSliceOptions = {
   publisherScope: ReturnType<typeof censusScope>;
   adapterKey: string;
   fetchDelayMs: number;
+  holdOnRefusal: HoldOnRefusal | undefined;
   ingestBudget: number;
   lease: CaseLawSourceIngestionLease;
   now: () => Date;
@@ -1528,6 +1583,7 @@ const walkSlice = async ({
   publisherScope,
   adapterKey,
   fetchDelayMs,
+  holdOnRefusal,
   ingestBudget,
   lease,
   now,
@@ -1544,13 +1600,20 @@ const walkSlice = async ({
   const summary = emptySummary("slice");
   summary.reason = reason;
   summary.slice = slice;
+  const revisionAware = reconciliation.storedListingRevisionKey !== undefined;
 
   // A listing that throws leaves the slice's previous ledger row standing, and
   // the failure surfaces in the loop's tally.
   const listing = await listReconciliationSlice({
     adapterKey,
     proof: SLICE_LISTING_PROOF.IDENTITIES,
-    listSlicePage: reconciliation.listSlicePage,
+    useVerifiedPayload: revisionAware,
+    listSlicePage: revisionAware
+      ? async (page) =>
+          await lease.beforeRemoteEffect(
+            async () => await reconciliation.listSlicePage(page),
+          )
+      : reconciliation.listSlicePage,
     pageDelayMs: LIST_DELAY_MS,
     pageTimeoutMs: LIST_TIMEOUT_MS,
     slice,
@@ -1588,16 +1651,19 @@ const walkSlice = async ({
     return summary;
   }
   const tracked = refresh.trackedIdentityKeys;
-  const held = await selectHeldIdentityKeys(scopedDb, {
-    sourceId,
-    identities: items.map(({ identity }) => identity),
-    requireDetail: reconciliation.heldRequiresDetail === true,
-    heldWithoutDetail: reconciliation.heldWithoutDetail,
-    rowRules: {
-      withoutDocument: reconciliation.heldWithoutDocument,
-      recheck: reconciliation.recheckHeld,
-    },
-  });
+  const held =
+    reconciliation.storedListingRevisionKey === undefined
+      ? await selectHeldIdentityKeys(
+          scopedDb,
+          heldListingIdentityOptions({ items, sourceId, reconciliation }),
+        )
+      : (
+          await selectHeldListingItems(scopedDb, {
+            items,
+            sourceId,
+            reconciliation,
+          })
+        ).held;
   const missing = items.filter(({ identityKey }) => !held.has(identityKey));
   summary.heldBefore = items.length - missing.length;
 
@@ -1628,7 +1694,7 @@ const walkSlice = async ({
       break;
     }
     // db-await-in-loop: paced publisher fetch per item, under a lease and a wall-clock budget
-    await ingestListedItem({
+    const ingestion = ingestListedItem({
       adapterKey,
       item,
       lease,
@@ -1643,6 +1709,12 @@ const walkSlice = async ({
       summary,
       signal,
     });
+    if (holdOnRefusal === undefined) {
+      await ingestion;
+    } else if (await ingestion.catch(holdOnRefusal)) {
+      summary.deferred += fillable.length - index;
+      break;
+    }
   }
 
   // Only a completed listing is authoritative about withdrawals. Remove
@@ -1700,9 +1772,109 @@ const TEXTLESS_RECHECK_RAW_FAILURE_SINK = failureSink({
   expected: [],
 });
 
+type HeldListingItemsOptions = {
+  items: readonly KeyedListingItem[];
+  sourceId: SafeId<"caseLawSource">;
+  reconciliation: SourceReconciliation;
+};
+
+const heldListingIdentityOptions = ({
+  items,
+  sourceId,
+  reconciliation,
+}: HeldListingItemsOptions): HeldIdentityKeysOptions => ({
+  sourceId,
+  identities: items.map(({ identity }) => identity),
+  requireDetail: reconciliation.heldRequiresDetail === true,
+  heldWithoutDetail: reconciliation.heldWithoutDetail,
+  rowRules: {
+    withoutDocument: reconciliation.heldWithoutDocument,
+    recheck: reconciliation.recheckHeld,
+  },
+});
+
+const selectHeldListingItems = async (
+  scopedDb: ScopedDb,
+  { items, sourceId, reconciliation }: HeldListingItemsOptions,
+) => {
+  const held = await selectHeldIdentityKeys(
+    scopedDb,
+    heldListingIdentityOptions({ items, sourceId, reconciliation }),
+  );
+  const revised = new Set<string>();
+  const revisionKey = reconciliation.storedListingRevisionKey;
+  if (revisionKey === undefined) {
+    return { held, revised };
+  }
+  const byDocumentId = new Map(
+    items.flatMap((item) =>
+      item.identity.type === "document" && held.has(item.identityKey)
+        ? [[item.identity.sourceDocumentId, item] as const]
+        : [],
+    ),
+  );
+  await forEachChunk([...byDocumentId.keys()], async (ids) => {
+    const stored = await scopedDb(
+      async (tx) =>
+        await tx
+          .select({
+            sourceDocumentId: caseLawDecisions.sourceDocumentId,
+            revision: sql<unknown>`jsonb_extract_path(${caseLawDecisions.metadata}, ${revisionKey})`,
+          })
+          .from(caseLawDecisions)
+          .where(
+            and(
+              eq(caseLawDecisions.sourceId, sourceId),
+              inArray(caseLawDecisions.sourceDocumentId, ids),
+              isNull(caseLawDecisions.redactedAt),
+              sql`${decisionAbsorptionSql(caseLawDecisions.metadata)} is null`,
+            ),
+          )
+          .limit(ids.length),
+    );
+    for (const { sourceDocumentId, revision } of stored) {
+      const item =
+        sourceDocumentId === null
+          ? undefined
+          : byDocumentId.get(sourceDocumentId);
+      if (item === undefined) {
+        panic("Held listing revision does not match its document batch");
+      }
+      if (
+        fingerprintReconciliationPayload(revision) !==
+        fingerprintReconciliationPayload(
+          reconciliation.revisionOf(item.payload),
+        )
+      ) {
+        held.delete(item.identityKey);
+        revised.add(item.identityKey);
+      }
+    }
+  });
+  return { held, revised };
+};
+
+const listingRevisionStillOwed = async (
+  scopedDb: ScopedDb,
+  {
+    item,
+    sourceId,
+    reconciliation,
+  }: Omit<HeldListingItemsOptions, "items"> & { item: KeyedListingItem },
+) =>
+  reconciliation.storedListingRevisionKey !== undefined &&
+  (
+    await selectHeldListingItems(scopedDb, {
+      items: [item],
+      sourceId,
+      reconciliation,
+    })
+  ).revised.has(item.identityKey);
+
 type RecheckTextlessHeldOptions = {
   adapterKey: string;
   fetchDelayMs: number;
+  holdOnRefusal: HoldOnRefusal | undefined;
   lease: CaseLawSourceIngestionLease;
   now: () => Date;
   readStoredRaw: StoredRawResultReader;
@@ -1718,6 +1890,7 @@ type RecheckTextlessHeldOptions = {
 const recheckTextlessHeldRows = async ({
   adapterKey,
   fetchDelayMs,
+  holdOnRefusal,
   lease,
   now,
   readStoredRaw,
@@ -1831,7 +2004,7 @@ const recheckTextlessHeldRows = async ({
       metadata: row.metadata ?? {},
     };
     // db-await-in-loop: ingest after each paced publisher fetch; bounded to 200 rows under the source lease
-    await ingestListedItem({
+    const ingestion = ingestListedItem({
       adapterKey,
       item,
       lease,
@@ -1848,6 +2021,12 @@ const recheckTextlessHeldRows = async ({
       failureDisposition: "hold",
       signal,
     });
+    if (holdOnRefusal === undefined) {
+      await ingestion;
+    } else if (await ingestion.catch(holdOnRefusal)) {
+      summary.deferred += rows.length - index;
+      break;
+    }
   }
   return summary;
 };
@@ -1855,6 +2034,7 @@ const recheckTextlessHeldRows = async ({
 type RetryParkedOptions = {
   adapterKey: string;
   fetchDelayMs: number;
+  holdOnRefusal: HoldOnRefusal | undefined;
   lease: CaseLawSourceIngestionLease;
   now: () => Date;
   reconciliation: SourceReconciliation;
@@ -1866,15 +2046,87 @@ type RetryParkedOptions = {
   signal?: AbortSignal | undefined;
 };
 
+type VerifyParkedSliceOptions = Pick<
+  RetryParkedOptions,
+  | "adapterKey"
+  | "holdOnRefusal"
+  | "lease"
+  | "now"
+  | "scopedDb"
+  | "signal"
+  | "sleep"
+  | "sourceId"
+> & {
+  listSlicePage: SourceReconciliation["listSlicePage"];
+  slice: string;
+};
+
+const verifyParkedSlice = async ({
+  adapterKey,
+  holdOnRefusal,
+  lease,
+  listSlicePage,
+  now,
+  scopedDb,
+  signal,
+  sleep,
+  sourceId,
+  slice,
+}: VerifyParkedSliceOptions): Promise<ListedSlice["keyed"] | true> => {
+  const listed = (
+    await Result.tryPromise({
+      try: async () =>
+        await listReconciliationSlice({
+          adapterKey,
+          proof: SLICE_LISTING_PROOF.IDENTITIES,
+          useVerifiedPayload: true,
+          listSlicePage: async (page) =>
+            await lease.beforeRemoteEffect(
+              async () => await listSlicePage(page),
+            ),
+          pageDelayMs: LIST_DELAY_MS,
+          pageTimeoutMs: LIST_TIMEOUT_MS,
+          slice,
+          sleep,
+          signal,
+        }),
+      catch: (error) => error,
+    })
+  ).andThen((result) => result);
+  if (listed.isOk()) {
+    return listed.value.keyed;
+  }
+  const { error } = listed;
+  if (signal?.aborted === true) {
+    throw error;
+  }
+  if (
+    holdOnRefusal !== undefined &&
+    ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+  ) {
+    return await holdOnRefusal(error);
+  }
+  const retryAt = new Date(now().getTime() + RECONCILIATION_SLICE_RETRY_MS);
+  await lease.beforeDatabaseMark();
+  await deferParkedSliceRetries(scopedDb, {
+    sourceId,
+    leaseToken: lease.leaseToken,
+    slice,
+    retryAt,
+  });
+  throw error;
+};
+
 /**
  * Re-attempt the parked items that have come due.
  *
- * A complete held identity resolves the queue without a publisher fetch;
- * remaining retries consume the latest recorded listing payload.
+ * Revision-aware sources verify the current listing before resolving a held
+ * identity or rebuilding a decision. Other sources use the queued payload.
  */
 const retryParkedItems = async ({
   adapterKey,
   fetchDelayMs,
+  holdOnRefusal,
   lease,
   now,
   reconciliation,
@@ -1892,8 +2144,17 @@ const retryParkedItems = async ({
     limit: PARKED_RETRY_BATCH,
   });
   summary.keyable = due.length;
+  const revisionAware = reconciliation.storedListingRevisionKey !== undefined;
+  // The runner deadline reserves one whole listing. Pick the oldest due
+  // slice and leave other slices on their existing retry schedule.
+  const retrySlice = revisionAware ? due.at(0)?.slice : undefined;
+  const eligible =
+    retrySlice === undefined
+      ? due
+      : due.filter(({ slice }) => slice === retrySlice);
+  summary.deferred = due.length - eligible.length;
 
-  const candidates: KeyedListingItem[] = due.map(
+  const candidates: KeyedListingItem[] = eligible.map(
     ({ identityKey, payload, slice }) => ({
       identity: parseListingIdentityKey(identityKey) ?? {
         type: "unidentifiable",
@@ -1904,16 +2165,16 @@ const retryParkedItems = async ({
     }),
   );
 
-  const held = await selectHeldIdentityKeys(scopedDb, {
-    sourceId,
-    identities: candidates.map(({ identity }) => identity),
-    requireDetail: reconciliation.heldRequiresDetail === true,
-    heldWithoutDetail: reconciliation.heldWithoutDetail,
-    rowRules: {
-      withoutDocument: reconciliation.heldWithoutDocument,
-      recheck: reconciliation.recheckHeld,
-    },
-  });
+  const held = revisionAware
+    ? new Set<string>()
+    : await selectHeldIdentityKeys(
+        scopedDb,
+        heldListingIdentityOptions({
+          items: candidates,
+          sourceId,
+          reconciliation,
+        }),
+      );
   const heldItems = due.filter(({ identityKey }) => held.has(identityKey));
   summary.heldBefore = heldItems.length;
   if (heldItems.length > 0) {
@@ -1931,23 +2192,101 @@ const retryParkedItems = async ({
   const outstanding = candidates.filter(
     ({ identityKey }) => !held.has(identityKey),
   );
-  const ingestEndsAtMs = now().getTime() + RECONCILIATION_INGEST_BUDGET_MS;
+  let ingestEndsAtMs = revisionAware
+    ? undefined
+    : now().getTime() + RECONCILIATION_INGEST_BUDGET_MS;
   const sliceBuilders = new Map<
     string,
     SourceReconciliation["buildDecision"]
   >();
-  let fetched = 0;
-  for (const [index, item] of outstanding.entries()) {
+  let fresh: ListedSlice["keyed"] | undefined;
+  let shouldPaceLegacyBuild = false;
+  for (const [index, cached] of outstanding.entries()) {
     signal?.throwIfAborted();
-    if (fetched > 0) {
+    if (shouldPaceLegacyBuild) {
       await abortableSleep(sleep, fetchDelayMs, signal);
     }
     // After the pause, for the reason given in `walkSlice`. Their backoff
     // already decides when each is asked again, so the ones this unit did not
     // reach simply stay due for the next.
-    if (now().getTime() >= ingestEndsAtMs) {
+    if (ingestEndsAtMs !== undefined && now().getTime() >= ingestEndsAtMs) {
       summary.deferred += outstanding.length - index;
       break;
+    }
+    let item = cached;
+    if (revisionAware) {
+      if (fresh === undefined) {
+        // db-await-in-loop: one verification for the selected slice
+        const listing = await verifyParkedSlice({
+          adapterKey,
+          holdOnRefusal,
+          lease,
+          listSlicePage: reconciliation.listSlicePage,
+          now,
+          scopedDb,
+          slice: cached.slice,
+          sleep,
+          sourceId,
+          signal,
+        });
+        if (listing === true) {
+          summary.deferred += outstanding.length - index;
+          break;
+        }
+        fresh = listing;
+      }
+      // Start the item budget once there is a verified listing to act on.
+      ingestEndsAtMs ??= now().getTime() + RECONCILIATION_INGEST_BUDGET_MS;
+      const current = fresh.get(cached.identityKey);
+      const currentItem =
+        current === undefined
+          ? undefined
+          : {
+              ...cached,
+              identity: current.identity,
+              payload: current.payload,
+            };
+      const currentHeld =
+        currentItem !== undefined &&
+        (
+          await selectHeldListingItems(scopedDb, {
+            items: [currentItem],
+            sourceId,
+            reconciliation,
+          })
+        ).held.has(cached.identityKey);
+      await lease.beforeDatabaseMark();
+      if (currentItem === undefined || currentHeld) {
+        const resolved = await resolveReconciliationItem(scopedDb, {
+          sourceId,
+          leaseToken: lease.leaseToken,
+          identityKey: cached.identityKey,
+          payload: cached.payload,
+        });
+        if (resolved.outcome === "superseded") {
+          summary.deferred += 1;
+        } else if (currentHeld) {
+          summary.heldBefore += 1;
+        }
+        continue;
+      }
+      item = currentItem;
+      const refreshed = await refreshTrackedReconciliationItems(scopedDb, {
+        revisionOf: reconciliation.revisionOf,
+        sourceId,
+        leaseToken: lease.leaseToken,
+        items: [item],
+        now: now(),
+      });
+      if (refreshed.outcome === "superseded") {
+        summary.deferred += 1;
+        continue;
+      }
+      await abortableSleep(sleep, fetchDelayMs, signal);
+      if (now().getTime() >= ingestEndsAtMs) {
+        summary.deferred += outstanding.length - index;
+        break;
+      }
     }
     let buildDecision = sliceBuilders.get(item.slice);
     if (buildDecision === undefined) {
@@ -1956,9 +2295,9 @@ const retryParkedItems = async ({
         reconciliation.buildDecision;
       sliceBuilders.set(item.slice, buildDecision);
     }
-    fetched += 1;
+    shouldPaceLegacyBuild = !revisionAware;
     // db-await-in-loop: paced publisher fetch per due item, under a lease and a clock budget
-    await ingestListedItem({
+    const ingestion = ingestListedItem({
       adapterKey,
       item,
       lease,
@@ -1973,9 +2312,17 @@ const retryParkedItems = async ({
       summary,
       signal,
     });
+    if (holdOnRefusal === undefined) {
+      await ingestion;
+    } else if (await ingestion.catch(holdOnRefusal)) {
+      summary.deferred += outstanding.length - index;
+      break;
+    }
   }
   return summary;
 };
+
+type HoldOnRefusal = (error: unknown) => Promise<true>;
 
 type ExecuteReconciliationUnitOptions = Pick<
   ReconciliationWorkUnitOptions,
@@ -2018,7 +2365,43 @@ const executeReconciliationUnit = async ({
   const outcome = await withCaseLawSourceIngestionLease(
     { scopedDb, sourceId },
     async (lease): Promise<ReconciliationUnitOutcome> => {
+      const minimumHoldMs = reconciliation.publisherRefusalHoldMs;
+      if (
+        minimumHoldMs !== undefined &&
+        isPublisherRefusalHeld(
+          lease.source.config,
+          now().getTime(),
+          minimumHoldMs,
+        )
+      ) {
+        return { type: "idle" };
+      }
       const resolveSourceContract = createSourceContractResolver(scopedDb);
+      const holdOnRefusal: HoldOnRefusal | undefined =
+        minimumHoldMs === undefined
+          ? undefined
+          : async (error) => {
+              if (
+                signal?.aborted === true ||
+                ingestionStopKindOf(error) !==
+                  INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+              ) {
+                throw error;
+              }
+              await extendPublisherRefusalHold({
+                error,
+                lease,
+                minimumHoldMs,
+                nowMs: now().getTime(),
+                scopedDb,
+              });
+              logger.warn("case_law.reconciliation.publisher_refused", {
+                adapterKey,
+                ...errorFingerprint(error),
+                ...errorSystemFields(error),
+              });
+              return true;
+            };
       switch (unit.type) {
         case "parked-retries":
           return {
@@ -2026,6 +2409,7 @@ const executeReconciliationUnit = async ({
             summary: await retryParkedItems({
               adapterKey,
               fetchDelayMs,
+              holdOnRefusal,
               lease,
               now,
               reconciliation,
@@ -2043,6 +2427,7 @@ const executeReconciliationUnit = async ({
             summary: await recheckTextlessHeldRows({
               adapterKey,
               fetchDelayMs,
+              holdOnRefusal,
               lease,
               now,
               readStoredRaw,
@@ -2055,26 +2440,35 @@ const executeReconciliationUnit = async ({
               signal,
             }),
           };
-        case "slice":
+        case "slice": {
+          const walk = walkSlice({
+            publisherScope,
+            adapterKey,
+            fetchDelayMs,
+            holdOnRefusal,
+            ingestBudget: sliceIngestBudget,
+            lease,
+            now,
+            reason: unit.reason,
+            reconciliation,
+            reparseStoredRaw,
+            scopedDb,
+            resolveSourceContract,
+            slice: unit.slice,
+            sleep,
+            sourceId,
+            signal,
+          });
+          const observedWalk =
+            holdOnRefusal === undefined
+              ? walk
+              : walk.catch(async (error: unknown) => {
+                  await holdOnRefusal(error);
+                  throw error;
+                });
           return {
             type: "worked",
-            summary: await walkSlice({
-              publisherScope,
-              adapterKey,
-              fetchDelayMs,
-              ingestBudget: sliceIngestBudget,
-              lease,
-              now,
-              reason: unit.reason,
-              reconciliation,
-              reparseStoredRaw,
-              scopedDb,
-              resolveSourceContract,
-              slice: unit.slice,
-              sleep,
-              sourceId,
-              signal,
-            }).catch(async (error: unknown) => {
+            summary: await observedWalk.catch(async (error: unknown) => {
               if (signal?.aborted === true) {
                 throw error;
               }
@@ -2114,6 +2508,7 @@ const executeReconciliationUnit = async ({
               throw error;
             }),
           };
+        }
         default: {
           unit satisfies never;
           return panic(

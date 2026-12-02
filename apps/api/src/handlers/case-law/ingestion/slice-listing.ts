@@ -73,6 +73,8 @@ type SliceListingProof =
 type ListReconciliationSliceOptions = {
   adapterKey: string;
   proof: SliceListingProof;
+  /** Use the more recent payload once both passes have proved the same identities. */
+  useVerifiedPayload?: boolean | undefined;
   listSlicePage: SourceReconciliation["listSlicePage"];
   slice: string;
   /** Pause before every page after the first. */
@@ -227,13 +229,14 @@ export const listReconciliationSlice = async (
   if (Result.isError(verification)) {
     return verification;
   }
-  return sameIdentities(first.value, verification.value)
-    ? first
-    : Result.err(
-        new AdapterFetchError({
-          message: `Slice ${slice} changed while it was listed: ${String(first.value.keyed.size)} identities, then ${String(verification.value.keyed.size)}`,
-          adapterKey,
-          cursor: slice,
-        }),
-      );
+  if (sameIdentities(first.value, verification.value)) {
+    return options.useVerifiedPayload === true ? verification : first;
+  }
+  return Result.err(
+    new AdapterFetchError({
+      message: `Slice ${slice} changed while it was listed: ${String(first.value.keyed.size)} identities, then ${String(verification.value.keyed.size)}`,
+      adapterKey,
+      cursor: slice,
+    }),
+  );
 };

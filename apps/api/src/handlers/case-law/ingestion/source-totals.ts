@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
+import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { HealthConfig, Signal } from "@stll/db-load-gate/health";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Bytes } from "@stll/sha256/bun";
@@ -21,6 +22,7 @@ import {
   setSharedStatementTimeout,
 } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
+import { readIngestionAdapterActivation } from "@/api/env-ingestion";
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -805,6 +807,18 @@ export const readSourceReportedTotals = async (
         .from(caseLawSources)
         .orderBy(caseLawSources.adapterKey)
         .limit(SOURCE_READ_LIMIT),
+  );
+
+/** Run an operator's count sweep, subject to opt-in for publishers that require it. */
+export const pollActiveSourceTotals = <T>(
+  keys: readonly string[],
+  poll: (key: string) => Promise<T>,
+  activation = readIngestionAdapterActivation(),
+) =>
+  Promise.all(
+    keys
+      .filter((key) => !isOptInAdapterInactive(key, activation))
+      .map((key) => poll(key)),
   );
 
 const sourceStoredTotalHeartbeatFailure = failureSink({

@@ -11,6 +11,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   defineSourceAdapter,
@@ -19,10 +20,13 @@ import {
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
+import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 
 import {
+  probeSourceTotalUnderPublisherHold,
   type RecordSourceTotalOptions,
   runSourceTotalPoll,
+  type SourceTotalPollOptions,
   type SourceTotalPollSummary,
   type SourceTotalPollTiming,
 } from "./source-total-poll";
@@ -36,12 +40,14 @@ const TIMING = {
 } as const satisfies SourceTotalPollTiming;
 
 const NOW = Date.UTC(2026, 7, 11, 12, 0, 0);
+const MINIMUM_HOLD_MS = 7 * DAY_IN_MS;
 
 const adapter = (
   key: SourceAdapter["key"],
   getTotalCount: SourceAdapter["getTotalCount"] = async () => ({
     type: "no-count-endpoint",
   }),
+  publisherRefusalHoldMs?: number,
 ) =>
   defineSourceAdapter({
     key,
@@ -59,6 +65,9 @@ const adapter = (
     },
     getTotalCount,
     reconciliation: {
+      ...(publisherRefusalHoldMs === undefined
+        ? {}
+        : { publisherRefusalHoldMs }),
       revisionOf: (payload) => payload,
       firstSlice: "1970-01-01",
       sliceOf: () => "1970-01-01",
@@ -93,6 +102,7 @@ const measuredAt = (
 
 type HarnessOptions = {
   adapters: readonly SourceAdapter[];
+  probeHeldTotal?: SourceTotalPollOptions["probeHeldTotal"];
   readTotals?: () => Promise<readonly SourceReportedTotal[]>;
   recordTotal?: (options: RecordSourceTotalOptions) => Promise<boolean>;
   /** Sweeps to run before the harness drains. */
@@ -114,6 +124,9 @@ type HarnessResult = {
  */
 const runHarness = async ({
   adapters,
+  probeHeldTotal = async () => {
+    throw new Error("No held probe expected");
+  },
   readTotals,
   recordTotal,
   sweeps,
@@ -129,6 +142,7 @@ const runHarness = async ({
     adapters,
     isDraining: () => clock >= drainAt,
     now: () => clock,
+    probeHeldTotal,
     readTotals: readTotals ?? (async () => totals),
     recordTotal:
       recordTotal ??
@@ -150,6 +164,148 @@ const runHarness = async ({
 };
 
 describe("runSourceTotalPoll", () => {
+  test("a lease failure before a publisher request stays due and does not count as a failed poll", async () => {
+    let leaseAttempts = 0;
+    let requests = 0;
+    const key = ADAPTER_KEYS.COE_ECHR;
+    const { reports, written } = await runHarness({
+      adapters: [
+        adapter(
+          key,
+          async () => {
+            requests += 1;
+            throw new AdapterFetchError({
+              message: "Publisher count failed",
+              adapterKey: key,
+              cursor: null,
+            });
+          },
+          MINIMUM_HOLD_MS,
+        ),
+      ],
+      probeHeldTotal: async (_adapterKey, _minimumHoldMs, probe) => {
+        leaseAttempts += 1;
+        if (leaseAttempts === 1) {
+          throw new ConcurrentModificationError({
+            message: "Source lease claim failed",
+          });
+        }
+        return await probe();
+      },
+      sweeps: 3,
+    });
+
+    expect(
+      reports.map(({ polled, failed, lastErrorTag }) => [
+        polled,
+        failed,
+        lastErrorTag,
+      ]),
+    ).toEqual([
+      [0, 0, "ConcurrentModificationError"],
+      [1, 1, "AdapterFetchError"],
+    ]);
+    expect(leaseAttempts).toBe(2);
+    expect(requests).toBe(1);
+    expect(written).toEqual([]);
+  });
+
+  test("a held publisher is first asked on the wake after the hold expires", async () => {
+    let probes = 0;
+    let wakes = 0;
+    let nowMs = NOW;
+    const deadline = NOW + TIMING.wakeIntervalMs;
+    const { reports, written } = await runHarness({
+      adapters: [
+        adapter(
+          ADAPTER_KEYS.COE_ECHR,
+          async () => {
+            probes += 1;
+            return { type: "count", total: 40 };
+          },
+          MINIMUM_HOLD_MS,
+        ),
+      ],
+      probeHeldTotal: async (_adapterKey, _minimumHoldMs, probe) =>
+        await probeSourceTotalUnderPublisherHold({
+          now: () => nowMs,
+          probe,
+          withLease: async (work) =>
+            await work({
+              config: { reconciliationPublisherRefusedUntil: deadline },
+              beforeRemoteEffect: async (effect) => await effect(),
+              extendHold: async () => {},
+            }),
+        }),
+      readTotals: async () => {
+        nowMs = NOW + wakes * TIMING.wakeIntervalMs;
+        wakes += 1;
+        return [];
+      },
+      sweeps: 2,
+    });
+
+    expect(probes).toBe(1);
+    expect(written).toEqual([
+      {
+        adapterKey: ADAPTER_KEYS.COE_ECHR,
+        asOf: new Date(deadline),
+        total: 40,
+      },
+    ]);
+    expect(reports).toHaveLength(1);
+  });
+
+  test("a typed count refusal extends the source hold before releasing the lease", async () => {
+    const refusal = new AdapterFetchError({
+      adapterKey: ADAPTER_KEYS.COE_ECHR,
+      cursor: null,
+      httpStatus: 429,
+      message: "Publisher request refused",
+      retryAfter: "864000",
+    });
+    const events: string[] = [];
+    const { reports, written } = await runHarness({
+      adapters: [
+        adapter(
+          ADAPTER_KEYS.COE_ECHR,
+          async () => {
+            events.push("ask");
+            throw refusal;
+          },
+          MINIMUM_HOLD_MS,
+        ),
+      ],
+      probeHeldTotal: async (_adapterKey, _minimumHoldMs, probe) =>
+        await probeSourceTotalUnderPublisherHold({
+          now: () => NOW,
+          probe,
+          withLease: async (work) => {
+            events.push("leased");
+            try {
+              return await work({
+                config: null,
+                beforeRemoteEffect: async (effect) => await effect(),
+                extendHold: async (error, nowMs) => {
+                  expect(error).toBe(refusal);
+                  expect(nowMs).toBe(NOW);
+                  events.push("held");
+                },
+              });
+            } finally {
+              events.push("released");
+            }
+          },
+        }),
+      sweeps: 2,
+    });
+
+    expect(events).toEqual(["leased", "ask", "held", "released"]);
+    expect(written).toEqual([]);
+    expect(reports).toHaveLength(1);
+    expect(reports.at(0)).toMatchObject({ polled: 1, failed: 1 });
+  });
+
   test("records what a publisher states, once, and stays quiet while it is fresh", async () => {
     const sweeps = 3;
     const { reports, slept, written } = await runHarness({
@@ -356,6 +512,7 @@ describe("runSourceTotalPoll", () => {
       ],
       isDraining: () => true,
       now: () => NOW,
+      probeHeldTotal: async () => null,
       readTotals: async () => {
         reads += 1;
         return [];

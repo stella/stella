@@ -5,6 +5,7 @@
 // parser-output-unchanged: the ÚOHS adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: Known-gap declarations serve coverage reads only; manifest parser policies and parsed decision output are unchanged.
 // parser-output-unchanged: known gaps now come from the coverage slice ledger; removing the static declarations changes coverage reads only.
+// parser-output-unchanged: The HUDOC manifest and COE grammar disposition leave all existing source manifests unchanged.
 // parser-output-unchanged: the common courts' thesis placeholders are read only by the pl-courts and pl-ncourt text fields, whose versions are bumped; other adapters read their own patterns.
 import { panic } from "better-result";
 
@@ -17,10 +18,12 @@ import {
   DECISION_DOCKET_GRAMMARS,
   type DecisionDocketGrammar,
 } from "@stll/api-contract/decision-docket-grammar";
+import { ownEntry } from "@stll/api-contract/own-key";
 import type { DocumentStage } from "@stll/legal-atlas/document-fetch-diagnostics";
 
 import {
   CZ_ECLI_COURTS,
+  ECHR_ECLI_COURTS,
   EU_ECLI_COURTS,
   SK_ECLI_COURTS,
 } from "./ecli-court-codes";
@@ -98,6 +101,8 @@ export type StatedEcliIdentity =
 
 type AdapterManifest<TKey extends string> = {
   readonly key: TKey;
+  /** Automatic runner scheduling requires explicit deployment activation. */
+  readonly runnerActivation?: "opt-in";
   readonly documentStage: DocumentStage;
   /** The feed's English label, for operators and logs. */
   readonly name: string;
@@ -870,6 +875,24 @@ export const ADAPTER_MANIFESTS = {
       through: OPEN_RANGE,
     },
   },
+  [ADAPTER_KEYS.COE_ECHR]: {
+    key: ADAPTER_KEYS.COE_ECHR,
+    runnerActivation: "opt-in",
+    documentStage: "inline",
+    name: "European Court of Human Rights (HUDOC)",
+    publisher: "European Court of Human Rights",
+    publicHomeUrl: "https://hudoc.echr.coe.int",
+    ...ADAPTER_JURISDICTIONS.COE,
+    ecliCourtCodes: ECHR_ECLI_COURTS,
+    statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
+    edition: LIVE_EDITION,
+    dateRange: {
+      type: "decision-date",
+      fromInclusive: "1959-01-01",
+      through: OPEN_RANGE,
+    },
+  },
 } as const satisfies AdapterManifestMap;
 
 /** Imported snapshots carry their own completeness bounds; they have no crawl date range. */
@@ -955,6 +978,7 @@ export const SOURCE_APP_READER_TEXT = {
   [ADAPTER_KEYS.AT_BKS]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.AT_FINDOK]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.EU_ECJ]: APP_READER_TEXT.FULL,
+  [ADAPTER_KEYS.COE_ECHR]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.HU_BHGY]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.UK_FCL]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_KIS]: APP_READER_TEXT.FULL,
@@ -982,6 +1006,51 @@ export type DeferredDocumentAdapterKey = {
 
 type AdapterManifestEntry =
   (typeof ADAPTER_MANIFESTS)[keyof typeof ADAPTER_MANIFESTS];
+
+type AdapterActivation = {
+  disabledAdapters: ReadonlySet<string>;
+  optInAdapters: ReadonlySet<string>;
+};
+
+const configuredAdapterKeys = (keys: string | undefined) =>
+  new Set(
+    (keys ?? "")
+      .split(",")
+      .map((key) => key.trim())
+      .filter(Boolean),
+  );
+
+export const readAdapterActivation = (
+  env: Record<string, string | undefined>,
+): AdapterActivation => ({
+  disabledAdapters: configuredAdapterKeys(env["DISABLED_ADAPTERS"]),
+  optInAdapters: configuredAdapterKeys(env["OPT_IN_ADAPTERS"]),
+});
+
+export const isAdapterActive = (
+  key: string,
+  activation: AdapterActivation,
+): boolean => {
+  const manifest = ownEntry(ADAPTER_MANIFESTS, key);
+  return (
+    manifest !== undefined &&
+    !activation.disabledAdapters.has(key) &&
+    (!("runnerActivation" in manifest) || activation.optInAdapters.has(key))
+  );
+};
+
+/** Whether a registered source requires explicit activation and lacks it. */
+export const isOptInAdapterInactive = (
+  key: string,
+  activation: AdapterActivation,
+): boolean => {
+  const manifest = ownEntry(ADAPTER_MANIFESTS, key);
+  return (
+    manifest !== undefined &&
+    "runnerActivation" in manifest &&
+    !isAdapterActive(key, activation)
+  );
+};
 
 const deferredDocumentKeys = (
   manifest: AdapterManifestEntry,

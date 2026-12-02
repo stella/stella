@@ -23,13 +23,17 @@
 
 import { panic } from "better-result";
 
+import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type {
   SourceAdapter,
   SourceTotalCount,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
+import { publisherRefusalHoldUntil } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
 import { errorTag } from "@/api/lib/errors/error-tag";
+import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 
 import { DRAIN_CHECK_SLICE_MS } from "./sk-document-drain";
 import {
@@ -75,11 +79,58 @@ export type RecordSourceTotalOptions = {
   total: number;
 };
 
+type Probe = () => Promise<SourceTotalCount>;
+
+type TotalProbeLease = Pick<
+  CaseLawSourceIngestionLease,
+  "beforeRemoteEffect"
+> & {
+  config: CaseLawSourceIngestionLease["source"]["config"];
+  extendHold: (error: unknown, nowMs: number) => Promise<void>;
+};
+
+type HeldProbeOptions = {
+  now: () => number;
+  probe: Probe;
+  withLease: (
+    work: (lease: TotalProbeLease) => Promise<SourceTotalCount | null>,
+  ) => Promise<SourceTotalCount | null>;
+};
+
+export const probeSourceTotalUnderPublisherHold = async ({
+  now,
+  probe,
+  withLease,
+}: HeldProbeOptions): Promise<SourceTotalCount | null> =>
+  await withLease(async ({ beforeRemoteEffect, config, extendHold }) => {
+    if (publisherRefusalHoldUntil(config, now()) !== undefined) {
+      return null;
+    }
+    return await beforeRemoteEffect(async () => {
+      try {
+        return await probe();
+      } catch (error) {
+        if (
+          ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+        ) {
+          await extendHold(error, now());
+        }
+        throw error;
+      }
+    });
+  });
+
 export type SourceTotalPollOptions = {
   adapters: readonly SourceAdapter[];
   /** Stops the sweep without abandoning the probe already in flight. */
   isDraining: () => boolean;
   now: () => number;
+  /** Null defers the probe without recording an ask. */
+  probeHeldTotal: (
+    adapterKey: SourceAdapter["key"],
+    minimumHoldMs: number,
+    probe: Probe,
+  ) => Promise<SourceTotalCount | null>;
   readTotals: () => Promise<readonly SourceReportedTotal[]>;
   /** Records one total; false when no source carries the adapter key. */
   recordTotal: (options: RecordSourceTotalOptions) => Promise<boolean>;
@@ -90,40 +141,61 @@ export type SourceTotalPollOptions = {
 };
 
 type ProbedSourceTotal = {
+  type: "probed";
   adapter: SourceAdapter;
   count: SourceTotalCount;
 };
 
 type SettledSourceTotal = {
-  outcome: SourceTotalPollOutcome;
+  outcome: SourceTotalPollOutcome | null;
   errorTag: string | undefined;
 };
 
 type ProbeSourceTotalOptions = {
   adapter: SourceAdapter;
+  probeHeldTotal: SourceTotalPollOptions["probeHeldTotal"];
+  markAsked: () => void;
   timeoutMs: number;
 };
+
+type SourceTotalProbeResult =
+  ProbedSourceTotal | { type: "admission-failed"; errorTag: string } | null;
 
 /**
  * One probe against one publisher.
  *
  * The adapter classifies its own answer, so a publisher that states no total
- * and a request that broke arrive here already apart; a throw is this probe's
- * own failure and joins the second.
+ * and a request that broke arrive here already apart. Admission can fail
+ * before the publisher is asked, and leaves its probe due.
  */
 const probeSourceTotal = async ({
   adapter,
+  markAsked,
+  probeHeldTotal,
   timeoutMs,
-}: ProbeSourceTotalOptions): Promise<ProbedSourceTotal> => {
+}: ProbeSourceTotalOptions): Promise<SourceTotalProbeResult> => {
+  let asked = false;
+  const probe = () => {
+    asked = true;
+    markAsked();
+    return adapter.getTotalCount(AbortSignal.timeout(timeoutMs));
+  };
+  const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
   try {
-    return {
-      adapter,
-      count: await adapter.getTotalCount(AbortSignal.timeout(timeoutMs)),
-    };
+    const count =
+      minimumHoldMs === undefined
+        ? await probe()
+        : await probeHeldTotal(adapter.key, minimumHoldMs, probe);
+    return count === null ? null : { type: "probed", adapter, count };
   } catch (error) {
+    const tag = errorTag(error);
+    if (!asked) {
+      return { type: "admission-failed", errorTag: tag };
+    }
     return {
+      type: "probed",
       adapter,
-      count: { type: "probe-failed", errorTag: errorTag(error) },
+      count: { type: "probe-failed", errorTag: tag },
     };
   }
 };
@@ -203,6 +275,7 @@ const sweepSourceTotals = async ({
   askedAt,
   isDraining,
   now,
+  probeHeldTotal,
   readTotals,
   recordTotal,
   timing,
@@ -231,44 +304,52 @@ const sweepSourceTotals = async ({
     return null;
   }
 
-  // Recorded before the probes, not after: a source that answers nothing has
-  // still been asked, and that is what the next gate must see.
-  for (const { key } of due) {
-    askedAt.set(key, askedAtSweepStart);
-  }
-
   // One request per publisher, each a different host, so the sweep runs them
   // together rather than serializing behind the slowest count.
-  const probed = await Promise.all(
-    due.map(
-      async (adapter) =>
-        await probeSourceTotal({ adapter, timeoutMs: timing.probeTimeoutMs }),
-    ),
-  );
+  const probed = (
+    await Promise.all(
+      due.map(
+        async (adapter) =>
+          await probeSourceTotal({
+            adapter,
+            markAsked: () => {
+              askedAt.set(adapter.key, askedAtSweepStart);
+            },
+            probeHeldTotal,
+            timeoutMs: timing.probeTimeoutMs,
+          }),
+      ),
+    )
+  ).filter((probe) => probe !== null);
 
   // A drain stops the sweep before it writes rather than part-way through
   // it: a run that was cut short states nothing about the totals it read.
-  if (isDraining()) {
+  if (probed.length === 0 || isDraining()) {
     return null;
   }
 
   const asOf = new Date(now());
   const settled = await Promise.all(
-    probed.map(
-      async (probe) =>
-        await recordProbedTotal({ asOf, probed: probe, recordTotal }),
+    probed.map(async (probe) =>
+      probe.type === "admission-failed"
+        ? { outcome: null, errorTag: probe.errorTag }
+        : await recordProbedTotal({ asOf, probed: probe, recordTotal }),
     ),
   );
 
   let lastErrorTag: string | undefined;
-  for (const settledTotal of settled) {
-    if (settledTotal.errorTag !== undefined) {
-      lastErrorTag = settledTotal.errorTag;
+  const outcomes: SourceTotalPollOutcome[] = [];
+  for (const { outcome, errorTag: tag } of settled) {
+    if (outcome !== null) {
+      outcomes.push(outcome);
+    }
+    if (tag !== undefined) {
+      lastErrorTag = tag;
     }
   }
 
   return {
-    ...tallySourceTotalPollOutcomes(settled.map(({ outcome }) => outcome)),
+    ...tallySourceTotalPollOutcomes(outcomes),
     lastErrorTag,
   };
 };
@@ -285,6 +366,7 @@ export const runSourceTotalPoll = async ({
   adapters,
   isDraining,
   now,
+  probeHeldTotal,
   readTotals,
   recordTotal,
   report,
@@ -301,6 +383,7 @@ export const runSourceTotalPoll = async ({
       askedAt,
       isDraining,
       now,
+      probeHeldTotal,
       readTotals,
       recordTotal,
       timing,

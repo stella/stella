@@ -39,18 +39,24 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
+import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources, SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { readIngestionAdapterActivation } from "@/api/env-ingestion";
 import { floorSliceWalk } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import {
   listReconciliationSlice,
   SLICE_LISTING_PROOF,
 } from "@/api/handlers/case-law/ingestion/slice-listing";
 import { setSourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
+import {
+  runStandalonePublisherProbe,
+  StandalonePublisherProbeDeferred,
+} from "@/api/handlers/case-law/ingestion/standalone-publisher-probe";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   replayWrite,
@@ -359,8 +365,11 @@ export type ListingCensusOutcome =
   | { type: "superseded"; slicesThisRun: number };
 
 export type RunListingCensusOptions = InspectListingCensusOptions & {
+  activation?: ReturnType<typeof readIngestionAdapterActivation>;
   /** Slices this call may list, at most `MAX_LISTING_CENSUS_SLICES_PER_RUN`. */
   maxSlices: number;
+  /** The ingestion role protects publisher requests with the source lease. */
+  publisherProbeDb?: ScopedDb;
   sleep: (ms: number) => Promise<void>;
 };
 
@@ -439,21 +448,38 @@ export const recordSlice = async ({
 
 type CountSliceOptions = {
   adapter: ListingCensusAdapter;
+  publisherProbeDb: ScopedDb | undefined;
   slice: string;
   sleep: (ms: number) => Promise<void>;
+  sourceId: SafeId<"caseLawSource">;
 };
 
 const countSlice = async ({
   adapter,
+  publisherProbeDb,
   slice: target,
   sleep,
+  sourceId,
 }: CountSliceOptions): Promise<Result<number, AdapterFetchError>> => {
+  const { listSlicePage, publisherRefusalHoldMs } = adapter.reconciliation;
   const listing = await Result.tryPromise({
     try: async () =>
       await listReconciliationSlice({
         adapterKey: adapter.key,
         proof: SLICE_LISTING_PROOF.COUNT,
-        listSlicePage: adapter.reconciliation.listSlicePage,
+        // A census can span many pages or slices. Each request gets a fresh
+        // lease and rechecks the hold before contacting the publisher.
+        listSlicePage:
+          publisherRefusalHoldMs === undefined
+            ? listSlicePage
+            : async (page) =>
+                await runStandalonePublisherProbe({
+                  adapterKey: adapter.key,
+                  minimumHoldMs: publisherRefusalHoldMs,
+                  probe: async () => await listSlicePage(page),
+                  scopedDb: publisherProbeDb,
+                  sourceId,
+                }),
         pageDelayMs: adapter.minRequestIntervalMs,
         pageTimeoutMs: adapter.pageTimeoutMs ?? ADAPTER_TIMEOUT.PAGE,
         slice: target,
@@ -463,7 +489,9 @@ const countSlice = async ({
       AdapterFetchError.is(cause)
         ? cause
         : new AdapterFetchError({
-            message: `Listing census could not list slice ${target}`,
+            message: StandalonePublisherProbeDeferred.is(cause)
+              ? cause.message
+              : `Listing census could not list slice ${target}`,
             adapterKey: adapter.key,
             cursor: target,
             cause,
@@ -544,7 +572,17 @@ export const runListingCensus = async (
 ): Promise<
   Result<ListingCensusOutcome, ConfigurationError | AdapterFetchError>
 > => {
-  const { adapter, maxSlices, scopedDb, sleep } = options;
+  const {
+    activation = readIngestionAdapterActivation(),
+    adapter,
+    maxSlices,
+    publisherProbeDb,
+    scopedDb,
+    sleep,
+  } = options;
+  if (isOptInAdapterInactive(adapter.key, activation)) {
+    return refuse(adapter.key, "adapter is inactive");
+  }
   if (
     !Number.isSafeInteger(maxSlices) ||
     maxSlices < 1 ||
@@ -574,7 +612,13 @@ export const runListingCensus = async (
       await sleep(adapter.minRequestIntervalMs);
     }
     const target = checkpoint.nextSlice;
-    const counted = await countSlice({ adapter, slice: target, sleep });
+    const counted = await countSlice({
+      adapter,
+      publisherProbeDb,
+      slice: target,
+      sleep,
+      sourceId: plan.sourceId,
+    });
     if (Result.isError(counted)) {
       return counted;
     }

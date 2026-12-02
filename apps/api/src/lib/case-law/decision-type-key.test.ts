@@ -66,8 +66,27 @@ test("an abbreviation and a casing of one stated type fold into its canonical ki
 });
 
 test("a stated type no kind claims, or none at all, is the catch-all kind", () => {
-  for (const stated of ["jiné", "zzz", "", null, undefined]) {
+  for (const stated of [
+    "jiné",
+    "zzz",
+    "arrêt",
+    "décision",
+    "",
+    null,
+    undefined,
+  ]) {
     expect(decisionTypeKind(stated)).toBe(DECISION_TYPE_KIND_OTHER);
+  }
+});
+
+test("French wording classifies only for the Council of Europe jurisdiction", () => {
+  for (const [stated, kind] of Object.entries({
+    arrêt: "judgment",
+    décision: "decision",
+  })) {
+    expect(classifiedDecisionTypeKind(stated, "CZE")).toBeNull();
+    expect(classifiedDecisionTypeKind(stated, "COE")).toBe(kind);
+    expect(decisionTypeFilter(stated)).toEqual({ type: "stated", stated });
   }
 });
 

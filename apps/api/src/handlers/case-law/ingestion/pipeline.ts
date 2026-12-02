@@ -16,7 +16,9 @@ import {
   type IngestionCycleTermination,
   type IngestionPipelineResult,
   type IngestionStopKind,
+  PUBLISHER_HELD_OUTCOME,
 } from "@stll/legal-atlas/ingestion-cycle";
+import { Temporal } from "@stll/time";
 
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import type { caseLawSources } from "@/api/db/schema";
@@ -57,6 +59,10 @@ import {
   sameStreaks,
   writeUnavailableStreaks,
 } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
+import {
+  extendPublisherRefusalHold,
+  publisherRefusalHoldUntil,
+} from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { refreshNextSourceStoredTotal } from "@/api/handlers/case-law/ingestion/source-totals";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -324,6 +330,17 @@ const PAGE_SLOT = {
 
 type PageSlot = (typeof PAGE_SLOT)[keyof typeof PAGE_SLOT];
 
+const crawlPublisherHoldUntil = (
+  source: PipelineInput["source"],
+  minimumHoldMs: number | undefined,
+): number | undefined =>
+  minimumHoldMs === undefined
+    ? undefined
+    : publisherRefusalHoldUntil(
+        source.config,
+        Temporal.Now.instant().epochMilliseconds,
+      );
+
 const runScopedIngestionPipeline = async ({
   source,
   sourceLease,
@@ -344,6 +361,21 @@ const runScopedIngestionPipeline = async ({
 
   if (!adapter) {
     panic(`Unknown adapter: ${source.adapterKey}`);
+  }
+  const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
+  const heldUntilMs = crawlPublisherHoldUntil(source, minimumHoldMs);
+  if (heldUntilMs !== undefined) {
+    return {
+      outcome: PUBLISHER_HELD_OUTCOME,
+      heldUntilMs,
+      haltReason: null,
+      inserted: 0,
+      skipped: 0,
+      searchVectorFailures: 0,
+      s3UploadFailures: 0,
+      pagesProcessed: 0,
+      nextCursor: source.syncCursor,
+    };
   }
 
   // Started here rather than passed in, so the budget the loop measures a page
@@ -505,6 +537,18 @@ const runScopedIngestionPipeline = async ({
       // publisher failure, while the page waited on the database, does not
       // turn that failure into our deadline.
       const pageStopKind = observedPageResult.value.stopKind;
+      if (
+        minimumHoldMs !== undefined &&
+        pageStopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+      ) {
+        await extendPublisherRefusalHold({
+          error: observedPageResult.value.error,
+          lease: sourceLease,
+          minimumHoldMs,
+          nowMs: Temporal.Now.instant().epochMilliseconds,
+          scopedDb,
+        });
+      }
       STOP_LOGGER[pageStopKind](
         "case_law.ingestion.adapter_halted",
         sanitizeErrorAttributesForOutput({

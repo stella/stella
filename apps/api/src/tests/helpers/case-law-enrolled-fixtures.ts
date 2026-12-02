@@ -97,6 +97,11 @@ import {
   buildBrTstDecision,
   encodeBrTstCursor,
 } from "@/api/handlers/case-law/ingestion/adapters/br-tst";
+import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
+import {
+  HUDOC_DOCX_MEDIA_TYPE,
+  HUDOC_SELECT,
+} from "@/api/handlers/case-law/ingestion/adapters/coe-echr-record";
 import { courtListenerConformanceFixture } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/conformance-fixture";
 import { COURTLISTENER_IMPORT_KEY } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/map";
 import { buildCzNsDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
@@ -3796,6 +3801,69 @@ export const brTstCrawlFixture = (): EnrolledAdapterFixture => ({
   },
 });
 
+const hudocFixture = (
+  rendition: "docx" | "placeholder",
+): EnrolledAdapterFixture => {
+  const root = new URL(
+    "../../handlers/case-law/ingestion/adapters/__fixtures__/coe-echr/",
+    import.meta.url,
+  );
+  const listing: unknown = JSON.parse(
+    readFileSync(new URL("widefields.json", root), "utf-8"),
+  );
+  const rows = isRecord(listing) ? listing["results"] : undefined;
+  const itemId = rendition === "docx" ? "001-229896" : "001-230321";
+  const listed = isUnknownArray(rows)
+    ? rows.find(
+        (row) =>
+          isRecord(row) &&
+          isRecord(row["columns"]) &&
+          row["columns"]["itemid"] === itemId,
+      )
+    : undefined;
+  const columns = isRecord(listed) ? listed["columns"] : undefined;
+  if (!isRecord(columns)) {
+    return panic(
+      "The HUDOC listing did not include the recorded Suty decision",
+    );
+  }
+  const select = new Set([...HUDOC_SELECT.split(","), "rank"]);
+  const rawFieldValues = Object.fromEntries(
+    Object.entries(columns).filter(([field]) => select.has(field)),
+  );
+  return {
+    rawFieldValues,
+    buildDecision: async () => {
+      const docx =
+        rendition === "docx"
+          ? await Bun.file(new URL("french-only.docx", root)).arrayBuffer()
+          : null;
+      const built = await withTestFetch(
+        asFetchMock(async () => {
+          if (docx === null) {
+            return panic("HUDOC placeholder attempted a document request");
+          }
+          return await Promise.resolve(
+            new Response(docx, {
+              headers: { "Content-Type": HUDOC_DOCX_MEDIA_TYPE },
+            }),
+          );
+        }),
+        async () =>
+          await coeEchrAdapter.reconciliation.buildDecision({
+            columns: rawFieldValues,
+          }),
+      );
+      return built.type === "built"
+        ? built.decision
+        : panic(`HUDOC fixture did not build: ${built.type}`);
+    },
+  };
+};
+
+export const coeEchrFixture = () => hudocFixture("docx");
+export const coeEchrPlaceholderFixture = () => hudocFixture("placeholder");
+
 /** Total fixture coverage shared by field inventory and publication invariants. */
 export const CASE_LAW_CONFORMANCE_FIXTURES = {
   [COURTLISTENER_IMPORT_KEY]: courtListenerConformanceFixture,
@@ -3828,6 +3896,7 @@ export const CASE_LAW_CONFORMANCE_FIXTURES = {
   [ADAPTER_KEYS.AT_BKS]: () => atRisFixture(ADAPTER_KEYS.AT_BKS),
   [ADAPTER_KEYS.AT_FINDOK]: atFindokFixture,
   [ADAPTER_KEYS.EU_ECJ]: euEcjFixture,
+  [ADAPTER_KEYS.COE_ECHR]: coeEchrFixture,
   [ADAPTER_KEYS.HU_BHGY]: huBhgyFixture,
   [ADAPTER_KEYS.UK_FCL]: ukFclFixture,
   [ADAPTER_KEYS.PL_KIS]: plKisFixture,

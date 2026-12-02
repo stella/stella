@@ -30,6 +30,7 @@ export type ReaderDecision = {
     portrait: { url: string; attribution: string } | null;
   }[];
   language: string;
+  source?: { adapterKey: string };
   sourceAttributionUrl: string | null;
   /** Older API tasks and cached host responses omit provenance during rollout. */
   bodySource?: DecisionBodySource;

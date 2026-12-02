@@ -42,6 +42,17 @@ const excluded = (reason: string): MetadataTextDisposition => ({
 });
 
 export const METADATA_TEXT_DISPOSITIONS = {
+  applicationNumbers: INSPECTED,
+  articles: INSPECTED,
+  citedCases: INSPECTED,
+  conclusion: INSPECTED,
+  hudoc: INSPECTED,
+  hudocTextRoute: INSPECTED,
+  hudocTextState: INSPECTED,
+  importance: INSPECTED,
+  originatingBody: INSPECTED,
+  respondentStates: INSPECTED,
+  separateOpinion: INSPECTED,
   detailFieldEvidence: INSPECTED,
   identifiers: INSPECTED,
   publisherFields: INSPECTED,

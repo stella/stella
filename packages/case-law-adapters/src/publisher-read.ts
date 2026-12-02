@@ -15,7 +15,8 @@
  *
  * Bodies are read through {@link readPublisherText} or
  * {@link readPublisherBytes}, which stop at a byte ceiling; a caller that
- * inspects the headers first hands the outcome to {@link readBodyText}.
+ * inspects the headers first hands the outcome to {@link readBodyText} or
+ * {@link readBodyBytes}.
  * `no-unbounded-response-body` reports a whole-body read of the `Response`
  * that {@link readPublisher} returns.
  *
@@ -181,7 +182,8 @@ const readGatedResponse = async ({
  * is `thrown`. All three are failures to read, never a document. Any other
  * outcome passes through unread.
  */
-const readBodyBytes = async (
+// parser-output-unchanged: Export the existing byte decoder for callers that inspect response headers. Existing reads and parser output are unchanged.
+export const readBodyBytes = async (
   outcome: ReadOutcome<Response>,
   signal: AbortSignal | undefined,
 ): Promise<ReadOutcome<Uint8Array>> => {

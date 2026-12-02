@@ -28,6 +28,7 @@ export const PARSER_FIXTURE_OWNERS = {
   "at-bks": ["parseRisDecisionXml"],
   "at-findok": ["parseFindokDecisionXml"],
   "eu-ecj": ["parseEcjDecisionHtml"],
+  "coe-echr": ["parseEchrDecisionDocx"],
   "hu-bhgy": ["parseHuBhgyDecision", "parseHuBhgyDecisionV34"],
   "uk-fcl": ["parseUkFclDecision"],
   "br-tjdft": ["parseBrTjdftDocument"],

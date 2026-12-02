@@ -37,6 +37,8 @@ import {
   DECISION_TYPE_KIND_KEY_BUDGET,
   decisionTypeKeysOf,
   decisionTypeKind,
+  HUDOC_DECISION_TYPE_JURISDICTION,
+  HUDOC_STATED_DECISION_TYPE_KINDS,
   readDecisionType,
   STATED_DECISION_TYPE_KINDS,
 } from "@/api/lib/case-law/decision-type-kind";
@@ -69,21 +71,42 @@ const census = ({
   adapterVocabulary,
   registered,
 }: CensusInput): CensusReport => {
-  const values = [
-    ...new Set(
-      [...Object.values(stored), ...Object.values(adapterVocabulary)].flat(),
-    ),
-  ].toSorted();
+  const entries = [
+    ...Object.entries(stored),
+    ...Object.entries(adapterVocabulary),
+  ];
   const byReading = (type: string) =>
-    values.filter((value) => readDecisionType(value).type === type);
-  const keys = new Set(values.map((value) => decisionTypeKey(value)));
+    [
+      ...new Set(
+        entries.flatMap(([country, values]) =>
+          values.filter(
+            (value) => readDecisionType(value, country).type === type,
+          ),
+        ),
+      ),
+    ].toSorted();
+  const keys = new Set(
+    entries.flatMap(([, values]) => values.map(decisionTypeKey)),
+  );
+  const hudocKeys = new Set(
+    entries.flatMap(([country, values]) =>
+      country === HUDOC_DECISION_TYPE_JURISDICTION
+        ? values.map(decisionTypeKey)
+        : [],
+    ),
+  );
   return {
     unmapped: byReading("unmapped"),
     docketNumbers: byReading("docket"),
     joined: byReading("joined"),
-    unaccounted: Object.keys(STATED_DECISION_TYPE_KINDS).filter(
-      (key) => !keys.has(key),
-    ),
+    unaccounted: [
+      ...Object.keys(STATED_DECISION_TYPE_KINDS).filter(
+        (key) => !keys.has(key),
+      ),
+      ...Object.keys(HUDOC_STATED_DECISION_TYPE_KINDS).filter(
+        (key) => !hudocKeys.has(key),
+      ),
+    ],
     uncounted: registered.filter(
       (country) =>
         stored[country] === undefined &&
@@ -229,10 +252,16 @@ test("every title the competition authority prints is a stated type with a kind"
 });
 
 test("every kind holds no more keys than the listing opens ranges for", () => {
-  const overBudget = DECISION_TYPE_KINDS.filter(
-    (kind) =>
-      kind !== DECISION_TYPE_KIND_OTHER &&
-      decisionTypeKeysOf(kind).length > DECISION_TYPE_KIND_KEY_BUDGET,
-  ).map((kind) => `${kind}: ${String(decisionTypeKeysOf(kind).length)} keys`);
-  expect(overBudget).toEqual([]);
+  for (const country of [undefined, HUDOC_DECISION_TYPE_JURISDICTION]) {
+    const overBudget = DECISION_TYPE_KINDS.filter(
+      (kind) =>
+        kind !== DECISION_TYPE_KIND_OTHER &&
+        decisionTypeKeysOf(kind, country).length >
+          DECISION_TYPE_KIND_KEY_BUDGET,
+    ).map(
+      (kind) =>
+        `${kind}: ${String(decisionTypeKeysOf(kind, country).length)} keys`,
+    );
+    expect(overBudget).toEqual([]);
+  }
 });

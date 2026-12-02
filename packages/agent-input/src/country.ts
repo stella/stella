@@ -251,10 +251,20 @@ export type CountryOptions = {
 const COUNTRY_EXPECTED = "a country";
 
 /** The code a caller keeping `spelling` stores. */
-export const countryCodeIn = (
+export function countryCodeIn(
+  value: CountryValue,
+  spelling?: "alpha-3",
+): string;
+export function countryCodeIn(
+  value: CountryValue,
+  spelling: CountrySpelling | undefined,
+): string | null;
+export function countryCodeIn(
   value: CountryValue,
   spelling: CountrySpelling = "alpha-3",
-): string | null => (spelling === "alpha-2" ? value.alpha2 : value.alpha3);
+): string | null {
+  return spelling === "alpha-2" ? value.alpha2 : value.alpha3;
+}
 
 /**
  * How the canonical value is quoted in a coercion note.

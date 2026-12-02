@@ -10,9 +10,10 @@ import { panic } from "better-result";
  * only an explicit unkeyable outcome may retire it and close the difference.
  *
  * Every read is bounded and scoped to one source. Nothing here contacts a
- * publisher; the payload is stored verbatim so a retry needs no listing walk.
+ * publisher. The verbatim payload is available to retries that can use it
+ * directly and is retained when a retry needs a fresh listing.
  */
-import { and, count, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, lt, lte, sql } from "drizzle-orm";
 
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { ReconciliationBuildOutcome } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -465,6 +466,39 @@ export const resolveReconciliationItems = async (
     }
   }
   return { outcome: "recorded" };
+};
+
+type DeferParkedSliceRetriesInput = ReconciliationLease & {
+  slice: string;
+  retryAt: Date;
+};
+
+/** One failed listing affects every queued retry for that slice, across batches. */
+export const deferParkedSliceRetries = async (
+  scopedDb: ScopedDb,
+  { sourceId, leaseToken, slice, retryAt }: DeferParkedSliceRetriesInput,
+): Promise<void> => {
+  await scopedDb(async (tx) => {
+    if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
+      return;
+    }
+    // audit: skip — ingestion bookkeeping for public source data
+    await tx
+      .update(caseLawReconciliationItems)
+      .set({ nextAttemptAt: retryAt })
+      .where(
+        and(
+          eq(caseLawReconciliationItems.sourceId, sourceId),
+          eq(caseLawReconciliationItems.slice, slice),
+          eq(
+            caseLawReconciliationItems.status,
+            RECONCILIATION_ITEM_STATUS.PARKED,
+          ),
+          // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- retry deadlines are stored from millisecond-precision Dates
+          lt(caseLawReconciliationItems.nextAttemptAt, retryAt),
+        ),
+      );
+  });
 };
 
 export type SelectDueReconciliationItemsInput = {

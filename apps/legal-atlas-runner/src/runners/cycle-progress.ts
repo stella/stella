@@ -13,6 +13,8 @@ import {
   INGESTION_STOP_KIND,
   type IngestionCycleTermination,
   type IngestionStopKind,
+  PUBLISHER_HELD_OUTCOME,
+  type PublisherHeldCycle,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -33,7 +35,9 @@ type CycleCounts = {
   cursorAdvanced: boolean;
 };
 
-export type CycleResult = CycleCounts & IngestionCycleTermination;
+export type RecordableCycleResult = CycleCounts & IngestionCycleTermination;
+export type CycleResult =
+  RecordableCycleResult | (CycleCounts & PublisherHeldCycle);
 
 /**
  * Forward progress is durable movement through the source, not how the cycle
@@ -63,7 +67,8 @@ export const cycleMadeProgress = ({
   outcome,
   pagesProcessed,
 }: CycleResult): boolean =>
-  outcome === CYCLE_OUTCOME.COMPLETED || pagesProcessed > 0;
+  outcome !== PUBLISHER_HELD_OUTCOME &&
+  (outcome === CYCLE_OUTCOME.COMPLETED || pagesProcessed > 0);
 
 /**
  * What a cycle says about the source's productivity, independent of how the
@@ -264,6 +269,14 @@ export const stepCadence = (
   streaks: CadenceStreaks,
   cycle: CycleResult,
 ): CadenceStep => {
+  if (cycle.outcome === PUBLISHER_HELD_OUTCOME) {
+    return {
+      productivity: CYCLE_PRODUCTIVITY.INCONCLUSIVE,
+      streaks,
+      cadence: cadenceForStreaks(streaks),
+      unproductiveRescan: null,
+    };
+  }
   const productivity = classifyCycleProductivity(cycle);
   const next = advanceStreaks(streaks, productivity);
   return {
@@ -359,7 +372,10 @@ const updateStalledAdapter = (
 };
 
 export const cycleStopKind = (
-  cycle: Exclude<CycleResult, { outcome: typeof CYCLE_OUTCOME.PAUSED }>,
+  cycle: Exclude<
+    CycleResult,
+    { outcome: typeof CYCLE_OUTCOME.PAUSED | typeof PUBLISHER_HELD_OUTCOME }
+  >,
 ): IngestionStopKind => {
   switch (cycle.outcome) {
     case CYCLE_OUTCOME.COMPLETED:
@@ -390,6 +406,13 @@ export const stepAdapterCycleHealth = ({
   threshold,
 }: StepAdapterCycleHealthOptions) => {
   const madeProgress = cycleMadeProgress(cycle);
+  if (cycle.outcome === PUBLISHER_HELD_OUTCOME) {
+    return {
+      madeProgress,
+      stopKind: null,
+      stall: { state: stallAlert, sustained: null, capture: false },
+    };
+  }
   if (cycle.outcome === CYCLE_OUTCOME.PAUSED) {
     stalledAdapters.delete(adapterKey);
     return {

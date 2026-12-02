@@ -32,7 +32,10 @@ import {
   type DocumentStageObservation,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { observeDocumentStageSafely } from "@stll/legal-atlas/document-stage-observer";
-import { CYCLE_OUTCOME } from "@stll/legal-atlas/ingestion-cycle";
+import {
+  CYCLE_OUTCOME,
+  PUBLISHER_HELD_OUTCOME,
+} from "@stll/legal-atlas/ingestion-cycle";
 import { Temporal } from "@stll/time";
 
 import { caseLawIngestionEvents, SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
@@ -53,6 +56,7 @@ import {
   startDocumentFetchBudget,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
+import { extendPublisherRefusalHold } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   RECONCILIATION_INGEST_BUDGET_MS,
@@ -100,6 +104,7 @@ import {
   type ReconciliationSource,
   runCaseLawReconciliationLoop,
 } from "./case-law-reconciliation";
+import { selectCaseLawRunnerSources } from "./case-law-runner-sources";
 import {
   CITATION_RESOLUTION_DRAIN_TIMING,
   CITATION_RESOLUTION_STEP,
@@ -114,8 +119,8 @@ import {
   CYCLE_CADENCE_DELAY_MS,
   type CycleCadence,
   cycleMadeProgress,
-  type CycleResult,
   INITIAL_CADENCE_STREAKS,
+  type RecordableCycleResult,
   stepCadence,
 } from "./cycle-progress";
 import {
@@ -135,6 +140,7 @@ import {
   runDeferredDocumentDrain,
 } from "./sk-document-drain";
 import {
+  probeSourceTotalUnderPublisherHold,
   runSourceTotalPoll,
   SOURCE_TOTAL_POLL_TIMING,
 } from "./source-total-poll";
@@ -610,20 +616,12 @@ const runWithHardDeadline = async <T>(
 
 // Adapters to skip. Set DISABLED_ADAPTERS env var to a
 // comma-separated list of adapter keys (e.g. "sk-courts,pl-courts").
-const DISABLED_ADAPTER_KEYS = new Set(
-  LEGAL_ATLAS_RUNNER_ENV.disabledAdapters.split(",").flatMap((k) => {
-    const trimmed = k.trim();
-    return trimmed ? [trimmed] : [];
-  }),
-);
-
-const ALL_SOURCES: SourceDef[] = listAdapters().map(
-  ({ key: adapterKey, name }) => ({ adapterKey, name }),
-);
-
-const SOURCES = ALL_SOURCES.filter(
-  (s) => !DISABLED_ADAPTER_KEYS.has(s.adapterKey),
-);
+const activation = LEGAL_ATLAS_RUNNER_ENV.adapterActivation;
+const DISABLED_ADAPTER_KEYS = activation.disabledAdapters;
+const SOURCES = selectCaseLawRunnerSources({
+  adapters: listAdapters(),
+  ...activation,
+});
 
 if (DISABLED_ADAPTER_KEYS.size > 0) {
   logInfo(`Disabled adapters: ${[...DISABLED_ADAPTER_KEYS].join(", ")}`);
@@ -669,7 +667,8 @@ type CycleBounds = {
 type CycleAttempt =
   | { type: "drained" }
   | { type: "lease_busy" }
-  | { cycle: CycleResult; type: "ran" };
+  | { type: typeof PUBLISHER_HELD_OUTCOME; heldUntilMs: number }
+  | { cycle: RecordableCycleResult; type: "ran" };
 
 const runOneCycle = async (
   adapterKey: AdapterKey,
@@ -737,6 +736,9 @@ const runOneCycle = async (
   }
 
   const { result, cycle, errorMessage } = execution;
+  if (cycle.outcome === PUBLISHER_HELD_OUTCOME) {
+    return { type: cycle.outcome, heldUntilMs: cycle.heldUntilMs };
+  }
   const { outcome } = cycle;
   const durationMs = Math.round(performance.now() - t0);
   const cursorAfter = result !== null ? result.nextCursor : cursorBefore;
@@ -805,8 +807,9 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
         return;
       }
       let leaseBusy = false;
-      /** Null when the cycle never ran (lease busy), so it folds no evidence. */
-      let finishedCycle: CycleResult | null = null;
+      let heldUntilMs: number | undefined;
+      /** Null when no cycle ran, so the turn folds no evidence. */
+      let finishedCycle: RecordableCycleResult | null = null;
       try {
         // Bound concurrent cycles: the fetch/enrich/parse phase runs outside
         // the DB-write slot, so without this every source crawls its backlog
@@ -846,6 +849,8 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
           leaseBusy = true;
         } else if (attempt.type === "drained") {
           return;
+        } else if (attempt.type === PUBLISHER_HELD_OUTCOME) {
+          heldUntilMs = attempt.heldUntilMs;
         } else {
           const { cycle } = attempt;
           const { outcome } = cycle;
@@ -936,7 +941,15 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
       // Failure backoff wins when active (5s, 10s, 20s, 40s, cap 60s).
       // Otherwise the cadence the last returned cycle earned.
       let delayMs = CYCLE_CADENCE_DELAY_MS[cadence];
-      if (leaseBusy) {
+      if (heldUntilMs !== undefined) {
+        delayMs = Math.min(
+          CYCLE_CADENCE_DELAY_MS[CYCLE_CADENCE.CAUGHT_UP],
+          Math.max(
+            CYCLE_DELAY_MS,
+            heldUntilMs - Temporal.Now.instant().epochMilliseconds,
+          ),
+        );
+      } else if (leaseBusy) {
         delayMs = CYCLE_DELAY_MS;
       } else if (backoffFailures > 0) {
         delayMs = backoffDelay(backoffFailures, {
@@ -1026,7 +1039,7 @@ export const runCaseLawIngest = async (
       maxPages,
       maxDecisions,
     });
-    if (attempt.type === "lease_busy" || attempt.type === "drained") {
+    if (attempt.type !== "ran") {
       return 0;
     }
     return attempt.cycle.outcome === CYCLE_OUTCOME.COMPLETED ||
@@ -1638,6 +1651,7 @@ export const runCaseLawIngest = async (
   // interval, so a deployment neither loses a cycle nor re-asks every
   // publisher on boot.
   const sourceTotalLoop = (async () => {
+    const now = () => Temporal.Now.instant().epochMilliseconds;
     // The enabled set, not the registry: a poll is an external request like
     // any other, so it must not reach a publisher an operator disabled.
     const pollableAdapters = SOURCES.flatMap(({ adapterKey }) => {
@@ -1654,7 +1668,36 @@ export const runCaseLawIngest = async (
     await runSourceTotalPoll({
       adapters: pollableAdapters,
       isDraining,
-      now: () => Temporal.Now.instant().epochMilliseconds,
+      now,
+      probeHeldTotal: async (adapterKey, minimumHoldMs, probe) => {
+        const source = await findCaseLawSource(adapterKey);
+        if (source === undefined || !source.enabled) {
+          return null;
+        }
+        return await probeSourceTotalUnderPublisherHold({
+          now,
+          probe,
+          withLease: async (work) =>
+            await withCaseLawSourceIngestionLease(
+              { scopedDb: ingestionDb, sourceId: source.id },
+              async (lease) =>
+                lease.source.enabled && !isDraining()
+                  ? await work({
+                      config: lease.source.config,
+                      beforeRemoteEffect: lease.beforeRemoteEffect,
+                      extendHold: async (error, nowMs) =>
+                        await extendPublisherRefusalHold({
+                          error,
+                          lease,
+                          minimumHoldMs,
+                          nowMs,
+                          scopedDb: ingestionDb,
+                        }),
+                    })
+                  : null,
+            ),
+        });
+      },
       readTotals: async () => await readSourceReportedTotals(ingestionDb),
       recordTotal: async ({ adapterKey, asOf, total }) =>
         await setSourceReportedTotal({
