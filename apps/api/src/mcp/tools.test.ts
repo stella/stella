@@ -14217,6 +14217,7 @@ describe("undeclared-argument backstop", () => {
 const OUTPUT_CHECK_PENDING: readonly string[] = [
   "add_matter_member",
   "compare_documents",
+  "compare_documents_download",
   "configure_template_fields",
   "create_organization",
   "create_reader_annotation",
@@ -14256,6 +14257,7 @@ const OUTPUT_CHECK_PENDING: readonly string[] = [
   "read_contact",
   "read_guidance",
   "reformat_into_template",
+  "reformat_into_template_download",
   "remove_matter_member",
   "resolve_case_law_decision",
   "resolve_law_citation",
