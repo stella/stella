@@ -534,6 +534,33 @@ const prepareAttemptObservation = (
   };
 };
 
+const prepareAttemptRawOptions = (
+  {
+    signal,
+    s3Policy,
+    sourceId,
+    inputProvenance,
+    scopedDb,
+  }: Pick<
+    ProcessDecisionAttemptOptions,
+    "signal" | "s3Policy" | "sourceId" | "inputProvenance" | "scopedDb"
+  >,
+  prepared: ReturnType<typeof prepareAttemptObservation>,
+  { existing, decisionId }: DecisionIdentity,
+  rawWrites: RawWriteState,
+) => ({
+  ...(signal === undefined ? {} : { signal }),
+  ...(s3Policy === undefined ? {} : { s3Policy }),
+  result: prepared.result,
+  existing,
+  sourceId,
+  decisionId,
+  rawWrites,
+  preservesExistingDetail: prepared.shape.preservesExistingDetail,
+  inputProvenance,
+  scopedDb,
+});
+
 /**
  * One pass over a decision: resolve its identity, settle what an existing
  * row makes of it, store its raw payload, plan and write its row, then queue
@@ -597,18 +624,12 @@ const runDecisionAttempt = async (
     return Result.ok(RECONCILE_CONTENTION);
   }
 
-  const rawOptions = {
-    ...(signal === undefined ? {} : { signal }),
-    ...(s3Policy === undefined ? {} : { s3Policy }),
-    result: prepared.result,
-    existing,
-    sourceId,
-    decisionId,
+  const rawOptions = prepareAttemptRawOptions(
+    { signal, s3Policy, sourceId, inputProvenance, scopedDb },
+    prepared,
+    identity,
     rawWrites,
-    preservesExistingDetail: prepared.shape.preservesExistingDetail,
-    inputProvenance,
-    scopedDb,
-  };
+  );
   const abandonRawWrite = async () => await recordAbandonedRawWrite(rawOptions);
   const archiveOutcome = await archivePreservedObservationRaw(rawOptions);
   if (archiveOutcome !== null) {
