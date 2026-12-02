@@ -6,18 +6,42 @@ import {
   formatInstrumentProvisionReference,
   inspectInstrumentProvisionCitations,
   inspectInstrumentReferences,
+  instrumentProvisionCitationDetails,
   instrumentProvisionReferenceSchema,
   instrumentProvisionSource,
   instrumentReferenceFromLegacy,
   instrumentReferenceToLegacy,
   locateEuProvisionCitations,
-  locateInstrumentProvisionCitations,
+  locateInstrumentProvisionCitations as locateInstrumentResults,
   readInstrumentProvisionPaths,
 } from "./eu-provision-citations";
+import { assertInstrumentAdditivity } from "./instrument-provision-additivity.test-support";
+import { instrumentSpanIndex } from "./instrument-span-index";
+
+const locateInstrumentProvisionCitations = (text: string) => {
+  assertInstrumentAdditivity(text);
+  return locateInstrumentResults(text).map(instrumentProvisionCitationDetails);
+};
 
 const CONVENTION =
   "Convention for the Protection of Human Rights and Fundamental Freedoms";
 const SLOVAK = "Dohovoru o ochrane ľudských práv a základných slobôd";
+
+test.each([
+  "See Chapter 2. Article 6 GDPR.",
+  "Chapter III, Article 6 of Regulation (EU) 2016/679",
+])(
+  "legacy article lookup retains its baseline across rich qualifiers: %s",
+  (text) => {
+    expect(locateEuProvisionCitations(text)).toHaveLength(1);
+  },
+);
+
+test("an already refused section qualifier stays refused in both outputs", () => {
+  const text = "Section 2, Article 6 of Regulation (EU) 2016/679";
+  expect(locateEuProvisionCitations(text)).toEqual([]);
+  expect(locateInstrumentResults(text)).toEqual([]);
+});
 
 describe("instrument provision paths", () => {
   test.each([
@@ -174,16 +198,44 @@ describe("instrument provision paths", () => {
   });
 });
 
+test("indexed mention scans stay bounded on a repeated direct sentence", () => {
+  const count = 2000;
+  const text = `Article 6 of ${CONVENTION}; `.repeat(count);
+  const mentions = inspectInstrumentReferences(text);
+  const index = instrumentSpanIndex(mentions);
+  for (const mention of mentions) {
+    index.precedingEnd(mention.start);
+    index.nextStart(mention.end, text.length);
+    expect(index.overlapping(mention)).toHaveLength(1);
+  }
+  expect(index.steps).toBeLessThan(count * 50);
+  expect(locateInstrumentResults(text)).toHaveLength(count);
+});
+
 describe("direct instrument identity and path evidence", () => {
   test.each([
     "part A of Article 6 GDPR",
     "chapter II of Article 6 GDPR",
     "part [opaque-designator] Article 6 GDPR",
     "part * Article 6 GDPR",
-  ])("a container cannot turn into a bare legacy article: %s", (text) => {
-    expect(locateInstrumentProvisionCitations(text)).toEqual([]);
-    expect(locateEuProvisionCitations(text)).toEqual([]);
-  });
+  ])(
+    "containers cannot add a truncated path while legacy rows stay intact: %s",
+    (text) => {
+      const baseline = locateEuProvisionCitations(text);
+      expect(locateInstrumentResults(text).slice(0, baseline.length)).toEqual(
+        baseline,
+      );
+      expect(
+        locateInstrumentResults(text).filter((row) => "provenance" in row),
+      ).toEqual([]);
+      expect(
+        locateInstrumentResults(
+          text.replace("GDPR", () => `of the ${CONVENTION}`),
+        ),
+      ).toEqual([]);
+      expect(baseline).toHaveLength(1);
+    },
+  );
   test.each([
     `čl. 6 ods. 1 ${SLOVAK}`,
     "čl. 6 odst. 1 Úmluvy o ochraně lidských práv a základních svobod",
@@ -314,16 +366,22 @@ describe("direct instrument identity and path evidence", () => {
     "Directive (EU) 2019/1937 amending Regulation (EU) 2016/679 Article 6",
     `Act implementing the ${CONVENTION} Article 6`,
   ])(
-    "an enclosing title cannot donate an article to its embedded parent: %s",
+    "ownership refusals affect only additions and preserve baseline rows: %s",
     (text) => {
-      expect(locateInstrumentProvisionCitations(text)).toEqual([]);
+      const legacy = locateEuProvisionCitations(text);
+      expect(locateInstrumentResults(text).slice(0, legacy.length)).toEqual(
+        legacy,
+      );
+      expect(
+        locateInstrumentResults(text).filter((row) => "provenance" in row),
+      ).toEqual([]);
       expect(
         inspectInstrumentProvisionCitations(text).some(
           (item) =>
             item.status === "unbound" &&
             item.reason === "unsupported-instrument",
         ),
-      ).toBe(true);
+      ).toBe(legacy.length === 0);
     },
   );
 
@@ -336,6 +394,191 @@ describe("direct instrument identity and path evidence", () => {
     "a complete instrument-first citing frame retains its own identity: %s",
     (text) => {
       expect(locateInstrumentProvisionCitations(text)).toHaveLength(1);
+    },
+  );
+
+  test.each([
+    ["6", "concerning the abolition of the death penalty", "ets-114"],
+    [
+      "13",
+      "concerning the abolition of the death penalty in all circumstances",
+      "ets-187",
+    ],
+  ])(
+    "protocol %s has one identity in both full-title orders",
+    (number, title, work) => {
+      for (const space of [" ", "  ", "\u00a0", "\t"]) {
+        const subject = title.replaceAll(" ", () => space);
+        const forms = [
+          `Article 1 of Protocol No. ${number} to the ${CONVENTION}`,
+          `Article 1 of Protocol to the ${CONVENTION} ${subject} (Protocol${space}No.${space}${number})`,
+          `Article 1 of Protocol to the ${CONVENTION}, ${subject} (Protocol${space}No.${space}${number})`,
+        ];
+        for (const text of forms) {
+          expect(
+            locateInstrumentProvisionCitations(text).at(0)?.identity,
+          ).toMatchObject({ namespace: "international", work });
+        }
+      }
+    },
+  );
+
+  test.each([
+    [`Article 6 of the ${CONVENTION} No. 117`, "contradicted-number"],
+    [`Article 6 of the ${CONVENTION} (ETS No. 117)`, "contradicted-number"],
+    [
+      `Article 1 of Protocol to the ${CONVENTION} concerning the abolition of the death penalty (Protocol No. 117)`,
+      "contradicted-number",
+    ],
+    [
+      `Article 1 of Protocol No. 99 to the ${CONVENTION} concerning the abolition of the death penalty (Protocol No. 6)`,
+      "contradicted-number",
+    ],
+    [
+      `Article 1 of First Protocol No. 7 to the ${CONVENTION} (Protocol No. 7)`,
+      "contradicted-number",
+    ],
+    [
+      `Article 1 of Protocol No. 1 to the ${CONVENTION} concerning the abolition of the death penalty (Protocol No. 6)`,
+      "contradicted-number",
+    ],
+    [
+      `Article 1 of Protocol No. 6 to the ${CONVENTION} concerning the abolition of the death penalty in all circumstances (Protocol No. 13)`,
+      "contradicted-number",
+    ],
+    [
+      `Article 1 of Protocol to the ${CONVENTION} concerning another instrument`,
+      "instrument-continuation",
+    ],
+    [
+      "Protocol No. 2 to the Treaty establishing the European Community",
+      "instrument-continuation",
+    ],
+    [
+      "Protocol No. 2 to\nthe Treaty establishing the European Community",
+      "instrument-continuation",
+    ],
+  ])(
+    "an instrument phrase cannot be truncated at its parent title: %s",
+    (text, reason) => {
+      expect(
+        locateInstrumentResults(text).filter((row) => "provenance" in row),
+      ).toEqual([]);
+      expect(
+        inspectInstrumentReferences(text).some(
+          (row) => row.status === "unbound" && row.reason === reason,
+        ),
+      ).toBe(true);
+    },
+  );
+
+  test("a consistent printed treaty-series number stays with its full title", () => {
+    const text = `Article 6 of the ${CONVENTION} (ETS No. 005)`;
+    expect(
+      locateInstrumentProvisionCitations(text).at(0)?.identity,
+    ).toMatchObject({ namespace: "international", work: "ets-005" });
+  });
+
+  test.each([
+    [", resp. č.l. 10 odst. 2 Listiny základních práv a svobod", 1],
+    [", resp. čl. 10 odst. 2 Listiny základních práv a svobod", 1],
+    [", publikované pod č. 209/1992 Sb., dále jen Úmluva", 1],
+    [", vyhlášené pod č. 209/1992 Sb.", 1],
+    [" (č. 209/1992 Sb.)", 1],
+    [", jakož i práv vyplývajících z čl. 39 Listiny", 1],
+  ])(
+    "a completed title retains its publication or clause boundary: %s",
+    (tail, count) => {
+      const title = "Úmluvy o ochraně lidských práv a základních svobod";
+      const rows = locateInstrumentProvisionCitations(`čl. 8 ${title}${tail}`);
+      expect(rows).toHaveLength(count);
+      expect(rows.at(0)?.identity).toMatchObject({ work: "ets-005" });
+      expect(rows.at(0)?.instrumentSpan).toEqual({
+        start: 6,
+        end: 6 + title.length,
+      });
+      expect(rows.at(0)?.appliedVersion).toEqual({ type: "not_stated" });
+    },
+  );
+
+  test.each([
+    ["a princíp právnej istoty a z neho vyplývajúca možnosť", 2],
+    [
+      "a práva pokojne užívať svoj majetok podľa čl. 1 Dodatkového protokolu k Dohovoru",
+      2,
+    ],
+  ])(
+    "a completed title retains a coordinated rights clause: %s",
+    (tail, count) => {
+      const rows = locateInstrumentProvisionCitations(
+        `čl. 6 ods. 1 a 3 ${SLOVAK} ${tail}`,
+      );
+      expect(rows).toHaveLength(count);
+      expect(
+        rows.map(({ reference }) => reference.parts.at(0)?.designator),
+      ).toEqual(["1", "3"]);
+      expect(
+        rows.every(
+          ({ identity }) =>
+            identity.namespace === "international" &&
+            identity.work === "ets-005",
+        ),
+      ).toBe(true);
+    },
+  );
+
+  test.each([
+    `Article 6 of the ${CONVENTION} Declaration`,
+    `Article 1 of Protocol to the ${CONVENTION} relating to another protocol`,
+    "Article 87 of Treaty establishing the European Community Declaration",
+  ])("an unknown lexical title continuation stays unbound: %s", (text) => {
+    expect(
+      locateInstrumentResults(text).filter((row) => "provenance" in row),
+    ).toEqual([]);
+    expect(
+      inspectInstrumentReferences(text).some(
+        (row) =>
+          row.status === "unbound" && row.reason === "instrument-continuation",
+      ),
+    ).toBe(true);
+  });
+
+  test.each([
+    `Article 6 of the ${CONVENTION} paragraph 1`,
+    "Article 87 of Treaty establishing the European Community paragraph 1",
+  ])(
+    "a subunit across an instrument name cannot become a bare article: %s",
+    (text) => {
+      expect(locateInstrumentResults(text)).toEqual([]);
+      expect(
+        inspectInstrumentProvisionCitations(text).some(
+          (row) =>
+            row.status === "unbound" && row.reason === "path-unsupported",
+        ),
+      ).toBe(true);
+    },
+  );
+
+  test("a trailing new refusal cannot veto its preserved legacy owner", () => {
+    const text = "Article 6 GDPR paragraph 1";
+    const baseline = locateEuProvisionCitations(text);
+    expect(baseline).toHaveLength(1);
+    expect(locateInstrumentResults(text)).toEqual(baseline);
+    assertInstrumentAdditivity(text);
+  });
+
+  test.each(["Protokół", "Protokołu"])(
+    "Polish protocol name %s owns the full parent mention",
+    (head) => {
+      const text = `${head} nr 7 do Konwencji o ochronie praw człowieka i podstawowych wolności art. 1`;
+      const row = locateInstrumentProvisionCitations(text).at(0);
+      expect(row?.identity).toMatchObject({
+        namespace: "international",
+        work: "ets-117",
+      });
+      expect(
+        text.slice(row?.instrumentSpan.start, row?.instrumentSpan.end),
+      ).toStartWith(head);
     },
   );
 

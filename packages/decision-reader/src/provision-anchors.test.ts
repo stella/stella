@@ -50,6 +50,147 @@ describe("rich instrument provision placement", () => {
     expect(text.slice(span?.start, span?.end)).toBe("čl. 6 ods. 1 a 3");
   });
 
+  test("a complete marked list expands the baseline only at placement", () => {
+    const listText = "art. 6 ust. 1 i art. 7 ust. 1 dyrektywy Rady 93/13/EWG";
+    const rows = locateInstrumentProvisionCitations(listText);
+    const listSources = rows.map((citation, index) => ({
+      id: `eu-${String(index)}`,
+      citation,
+      occurrence: {
+        pieceId: "eu-list",
+        start: citation.provisionSpan.start,
+        end: citation.provisionSpan.end,
+        text: listText.slice(
+          citation.provisionSpan.start,
+          citation.provisionSpan.end,
+        ),
+      },
+    }));
+    expect(rows).toHaveLength(3);
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("eu-list", listText)],
+      provisions: listSources,
+    });
+    expect(placed.failures).toEqual([]);
+    expect(
+      placed.anchorsByPieceId["eu-list"]
+        ?.at(0)
+        ?.targets.map(({ label }) => label),
+    ).toEqual(["Article 6, paragraph 1", "Article 7, paragraph 1"]);
+    for (const incomplete of [
+      listSources.slice(0, 2),
+      listSources.toReversed(),
+    ]) {
+      const refused = locateInstrumentProvisionAnchors({
+        blocks: [paragraph("eu-list", listText)],
+        provisions: incomplete,
+      });
+      expect(refused.anchorsByPieceId).toEqual({});
+      expect(refused.failures.length).toBeGreaterThan(0);
+    }
+  });
+
+  const markedListFixture = () => {
+    const listText = "art. 6 ust. 1 i art. 7 ust. 1 dyrektywy Rady 93/13/EWG";
+    const rows = locateInstrumentProvisionCitations(listText);
+    expect(rows).toHaveLength(3);
+    const listSources = rows.map((citation, index) => ({
+      id: `marked-${String(index)}`,
+      citation,
+      occurrence: {
+        pieceId: "marked-list",
+        start: citation.provisionSpan.start,
+        end: citation.provisionSpan.end,
+        text: listText.slice(
+          citation.provisionSpan.start,
+          citation.provisionSpan.end,
+        ),
+      },
+    }));
+    return { listText, listSources };
+  };
+
+  test("a marked expansion requires the intact indexed baseline prefix", () => {
+    const { listText, listSources } = markedListFixture();
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [paragraph("marked-list", listText)],
+      provisions: listSources.slice(1),
+    });
+    expect(placed.anchorsByPieceId).toEqual({});
+    expect(placed.failures).toHaveLength(2);
+  });
+
+  test.each([
+    { indices: [] },
+    { indices: [0, 0] },
+    { indices: [-1] },
+    { indices: [3] },
+  ])(
+    "each member retains the same indexed baseline proof: %j",
+    ({ indices }) => {
+      const { listText, listSources } = markedListFixture();
+      const changed = listSources.map((source, index) =>
+        index === 1 && "provenance" in source.citation
+          ? {
+              ...source,
+              citation: {
+                ...source.citation,
+                provenance: {
+                  type: "expanded-list" as const,
+                  legacyIndices: [...indices],
+                },
+              },
+            }
+          : source,
+      );
+      const placed = locateInstrumentProvisionAnchors({
+        blocks: [paragraph("marked-list", listText)],
+        provisions: changed,
+      });
+      expect(placed.anchorsByPieceId).toEqual({});
+      expect(placed.failures.length).toBeGreaterThan(0);
+    },
+  );
+
+  test("distinct Unicode piece identities never interleave the overlap sweep", () => {
+    const full = "Article 6 and Article 7";
+    const convention =
+      "Convention for the Protection of Human Rights and Fundamental Freedoms";
+    const complete = locateInstrumentProvisionCitations(
+      `${full} of the ${convention}`,
+    ).map((citation, index) => ({
+      id: `complete-${String(index)}`,
+      citation,
+      occurrence: { pieceId: "é", start: 0, end: full.length, text: full },
+    }));
+    const conflicting = locateInstrumentProvisionCitations(
+      `Article 7 of the ${convention}`,
+    ).map((citation) => ({
+      id: "conflicting",
+      citation,
+      occurrence: { pieceId: "é", start: 14, end: 23, text: "Article 7" },
+    }));
+    const separate = locateInstrumentProvisionCitations(
+      `Article 8 of the ${convention}`,
+    ).map((citation) => ({
+      id: "separate",
+      citation,
+      occurrence: { pieceId: "e\u0301", start: 10, end: 19, text: "Article 8" },
+    }));
+    const placed = locateInstrumentProvisionAnchors({
+      blocks: [
+        paragraph("é", full),
+        paragraph("e\u0301", "See page: Article 8"),
+      ],
+      provisions: [...complete, ...conflicting, ...separate],
+    });
+    expect(placed.anchorsByPieceId["é"]).toBeUndefined();
+    expect(
+      placed.anchorsByPieceId["e\u0301"]?.at(0)?.targets.at(0)?.label,
+    ).toBe("Article 8");
+    expect(placed.failures).toHaveLength(3);
+  });
+
   test("a missing list member cannot turn the list into its first target", () => {
     const placed = locateInstrumentProvisionAnchors({
       blocks: [paragraph("international-piece", text)],

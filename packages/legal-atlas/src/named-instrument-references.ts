@@ -1,10 +1,16 @@
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
 
+import {
+  instrumentPathStarts,
+  startsInstrumentProvisionPath,
+} from "./instrument-provision-path";
 import {
   ECHR_PROTOCOL_WORKS,
   type EuOrInternationalInstrumentIdentity,
   primaryInstrumentEditionCelex,
 } from "./instrument-provision-reference";
+import { instrumentSpanIndex } from "./instrument-span-index";
 import { readCanonicalRoman } from "./roman-numeral";
 
 type Span = { start: number; end: number };
@@ -21,7 +27,9 @@ export type NamedInstrumentReference = Span &
         reason:
           | "unsupported-instrument"
           | "definition-binding-unsupported"
-          | "unsupported-edition";
+          | "unsupported-edition"
+          | "instrument-continuation"
+          | "contradicted-number";
       }
   );
 
@@ -63,8 +71,7 @@ const PROTOCOL_PREFIX = new RegExp(
   Protocole (?:additionnel |n[°o]\.? (?<fr>\d{1,2}(?:bis)?|[IVX]{1,5}) )?(?:à la |à l’)|
   (?:Zusatzprotokoll|Protokoll Nr\.? (?<de>\d{1,2}(?:bis)?|[IVX]{1,5})) (?:zur |zu der )|
   Protocollo (?:addizionale |n\.? (?<it>\d{1,2}(?:bis)?|[IVX]{1,5}) )?(?:alla |all’)|
-  Protoko(?:ł|łu) (?:nr (?<pl>\d{1,2}(?:bis)?|[IVX]{1,5}) )?do
-))$`
+  Protok(?:ó|o)(?:ł|łu) (?:nr (?<pl>\d{1,2}(?:bis)?|[IVX]{1,5}) )?do ))$`
     .replaceAll(/\n\s*/gu, "")
     .replaceAll(" ", () => GAP)
     .replaceAll("’", "[’']"),
@@ -72,7 +79,7 @@ const PROTOCOL_PREFIX = new RegExp(
 );
 
 const PROTOCOL_WORD =
-  /(?<!\p{L})(?:protokol\p{L}{0,6}|protocol(?:lo)?|protocole|Zusatzprotokoll|jegyzőkönyv\p{L}{0,12})(?!\p{L})/giu;
+  /(?<!\p{L})(?:protokol\p{L}{0,6}|protok(?:ó|o)ł\p{L}{0,6}|protocol(?:lo)?|protocole|Zusatzprotokoll|jegyzőkönyv\p{L}{0,12})(?!\p{L})/giu;
 const SHORT_NAME =
   /(?<!\p{L})(?:Dohovor(?:u|om)?|Úmluv(?:a|y|ě|u|ou)|Convention|Konwencj(?:a|i|ę|ą)|Egyezmény(?:ének|ben|t)?|Konvention|Convenzione|ECHR|EKPC|EMRK|EJEE)(?!\p{L})/giu;
 
@@ -138,16 +145,155 @@ const PRIMARY_TITLES: readonly {
   },
 ];
 
-const overlap = (left: Span, right: Span): boolean =>
-  left.start < right.end && right.start < left.end;
+type ConventionQualifier = {
+  length: number;
+  protocol?: string;
+  series?: string;
+  reason?: "instrument-continuation" | "contradicted-number";
+};
+const NAMED_INSTRUMENT_CLAUSE_END = new RegExp(
+  String.raw`^(?:postupom|uznesením|boli|napadnut(?:ým|ou)${GAP}uznesen\p{L}{0,6}|since(?=[\t\p{Zs}]{0,16},)|a${GAP}výhrady${GAP}s${GAP}ním${GAP}spojené${GAP}(?:jsou|sú))(?![\p{L}\p{N}])`,
+  "iu",
+);
+// These forms close the name without selecting another instrument or edition.
+const SAME_INSTRUMENT_PUBLICATION = new RegExp(
+  String.raw`^(?:(?:publikované|vyhlášené)${GAP}pod${GAP}č\.?${GAP}\d{1,4}/\d{2,4}${GAP}(?:Sb|Zb)\.(?!\p{L})|\(č\.?${GAP}\d{1,4}/\d{2,4}${GAP}(?:Sb|Zb)\.\))`,
+  "iu",
+);
+const NAMED_INSTRUMENT_COORDINATED_CLAUSE = new RegExp(
+  String.raw`^(?:resp\.${GAP}č\.?l\.${GAP}\d|jakož${GAP}i(?!\p{L})|a${GAP}(?:princíp|práva)(?!\p{L}))`,
+  "iu",
+);
+const NAMED_INSTRUMENT_CLAUSE_LINK = new RegExp(
+  String.raw`^(?:and|or|a|nebo|alebo|či|lub|i|et|ou|und|oder|e|o|és|vagy)${GAP}`,
+  "iu",
+);
+
+/** A name ends at a delimiter, a next citation, or a read procedural clause. */
+const namedInstrumentTitleEnds = (tail: string): boolean => {
+  let rest = tail.trimStart();
+  if (rest.startsWith(",")) {
+    rest = rest.slice(1).trimStart();
+  }
+  if (
+    /^\([\t\p{Zs}]{0,16}(?:Protocol|Protocole|Protokol|Zusatzprotokoll|ETS|CETS|No(?=\.|\d|\b)|Nr\.?)/iu.test(
+      rest,
+    )
+  ) {
+    return false;
+  }
+  if (
+    rest === "" ||
+    /^[.;:!?()[\]”’"']/u.test(rest) ||
+    instrumentPathStarts(rest).includes(0) ||
+    NAMED_INSTRUMENT_CLAUSE_END.test(rest) ||
+    SAME_INSTRUMENT_PUBLICATION.test(rest) ||
+    NAMED_INSTRUMENT_COORDINATED_CLAUSE.test(rest)
+  ) {
+    return true;
+  }
+  const link = NAMED_INSTRUMENT_CLAUSE_LINK.exec(rest);
+  return (
+    link !== null && startsInstrumentProvisionPath(rest.slice(link[0].length))
+  );
+};
+
+const PROTOCOL_SUBJECT_TITLE = new RegExp(
+  String.raw`^(?:${GAP}|[\t\p{Zs}]{0,16},[\t\p{Zs}]{0,16})${words("concerning the abolition of the death penalty(?<all> in all circumstances)?")}(?!\p{L})`,
+  "iu",
+);
+const conventionQualifier = (tail: string): ConventionQualifier => {
+  if (SAME_INSTRUMENT_PUBLICATION.test(tail.trimStart())) {
+    return { length: 0 };
+  }
+  const title = PROTOCOL_SUBJECT_TITLE.exec(tail);
+  let length = title?.[0].length ?? 0;
+  const numbered =
+    /^[\t\p{Zs}]{0,16}(?:,[\t\p{Zs}]{0,16})?\(Protocol[\t\p{Zs}]{1,16}(?:No\.?|number)[\t\p{Zs}]{1,16}(?<number>\d{1,4})\)/iu.exec(
+      tail.slice(length),
+    );
+  length += numbered?.[0].length ?? 0;
+  let titleNumber: string | undefined;
+  if (title !== null) {
+    titleNumber = title.groups?.["all"] ? "13" : "6";
+  }
+  const printedNumber = numbered?.groups?.["number"];
+  if (
+    titleNumber !== undefined &&
+    printedNumber !== undefined &&
+    titleNumber !== printedNumber
+  ) {
+    return { length, reason: "contradicted-number" };
+  }
+  const series =
+    /^[\t\p{Zs}]{1,16}\(?(?:(?:ETS|CETS)[\t\p{Zs}]{1,16})?(?:No\.?|Nr\.?|č\.?)[\t\p{Zs}]{1,16}(?<series>\d{1,3})\)?(?!\d)/iu.exec(
+      tail.slice(length),
+    );
+  length += series?.[0].length ?? 0;
+  if (
+    (title !== null || numbered !== null) &&
+    !namedInstrumentTitleEnds(tail.slice(length))
+  ) {
+    return {
+      length: Math.min(tail.length, 512),
+      reason: "instrument-continuation",
+    };
+  }
+  const result: ConventionQualifier = { length };
+  const protocol = printedNumber ?? titleNumber;
+  const seriesNumber = series?.groups?.["series"];
+  if (protocol !== undefined) {
+    result.protocol = protocol;
+  }
+  if (seriesNumber !== undefined) {
+    result.series = seriesNumber;
+  }
+  return result;
+};
+
+const treatySeriesMatches = (printed: string, work: string): boolean => {
+  const number = parseIntegerToken(printed, {
+    sign: "unsigned",
+    min: 1,
+    max: 999,
+  });
+  const registered = parseIntegerToken(work.replace(/^(?:ets|cets)-/u, ""), {
+    sign: "unsigned",
+    min: 1,
+    max: 999,
+  });
+  return (
+    number.isOk() && registered.isOk() && number.value === registered.value
+  );
+};
+
+const protocolNumberConflicts = (
+  printed: string | undefined,
+  qualified: string,
+): boolean => printed !== undefined && printed !== qualified;
 
 /** No definitions or document context are consulted: direct names only. */
+const unparsedProtocolStart = (leading: string): number | null => {
+  const last = [...leading.matchAll(PROTOCOL_WORD)].at(-1);
+  if (
+    last === undefined ||
+    /[.;!?]/u.test(
+      leading
+        .slice(last.index + last[0].length)
+        .replace(/(?<!\p{L})(?:No|Nr|č|n)\./giu, ""),
+    )
+  ) {
+    return null;
+  }
+  return last.index;
+};
+
 const conventionReference = (
   text: string,
   match: RegExpExecArray,
 ): NamedInstrumentReference => {
   let start = match.index;
-  const end = start + match[0].length;
+  let end = start + match[0].length;
   const leadingStart = Math.max(0, start - 160);
   const leading = text.slice(leadingStart, start);
   const protocol = PROTOCOL_PREFIX.exec(leading);
@@ -155,11 +301,15 @@ const conventionReference = (
     text.slice(end, end + 128),
   );
   let protocolTitle = false;
+  let printedProtocolNumber: string | undefined;
+  let parsedProtocolTitle = false;
+  let contradictoryPrefix = false;
   let protocolWork:
     (typeof ECHR_PROTOCOL_WORKS)[keyof typeof ECHR_PROTOCOL_WORKS] | undefined;
   if (protocol !== null) {
     start = leadingStart + protocol.index;
     protocolTitle = true;
+    parsedProtocolTitle = true;
     const groups: Readonly<Record<string, string | undefined>> =
       protocol.groups ?? {};
     const number = Object.entries(groups).find(
@@ -170,6 +320,8 @@ const conventionReference = (
       number !== undefined && /^[IVX]+$/u.test(number)
         ? readCanonicalRoman(number)
         : null;
+    printedProtocolNumber =
+      protocolNumber === null ? number : String(protocolNumber);
     protocolWork =
       number === undefined
         ? undefined
@@ -190,22 +342,54 @@ const conventionReference = (
       protocolWork !== ECHR_PROTOCOL_WORKS["1"]
     ) {
       supported = false;
+      contradictoryPrefix = true;
     }
   } else {
-    const lastProtocol = [...leading.matchAll(PROTOCOL_WORD)].at(-1);
-    if (
-      lastProtocol !== undefined &&
-      !/[.;!?\r\n]/u.test(
-        leading
-          .slice(lastProtocol.index + lastProtocol[0].length)
-          .replace(/(?:No|Nr|č|n)\./giu, ""),
-      )
-    ) {
-      // An unparsed protocol qualification must not fall through to its parent.
-      start = leadingStart + lastProtocol.index;
+    const lastProtocol = unparsedProtocolStart(leading);
+    if (lastProtocol !== null) {
+      start = leadingStart + lastProtocol;
       protocolTitle = true;
       supported = false;
     }
+  }
+
+  const tail = text.slice(end, end + 512);
+  const qualifier = conventionQualifier(tail);
+  end += qualifier.length;
+  let reason = qualifier.reason;
+  if (contradictoryPrefix) {
+    reason = "contradicted-number";
+  }
+  if (
+    !namedInstrumentTitleEnds(text.slice(end, end + 512)) ||
+    hasInstrumentActTitleContinuation(text.slice(end, end + 128))
+  ) {
+    reason = "instrument-continuation";
+  }
+  if (qualifier.protocol !== undefined) {
+    const qualifiedWork = PROTOCOL_WORKS.get(qualifier.protocol);
+    if (qualifiedWork === undefined) {
+      reason = "instrument-continuation";
+    } else if (
+      protocolNumberConflicts(printedProtocolNumber, qualifier.protocol)
+    ) {
+      reason = "contradicted-number";
+    } else if (!parsedProtocolTitle) {
+      reason = "instrument-continuation";
+    } else {
+      protocolWork = qualifiedWork;
+      supported = true;
+    }
+  }
+  const work = protocolWork ?? "ets-005";
+  if (
+    qualifier.series !== undefined &&
+    !treatySeriesMatches(qualifier.series, work)
+  ) {
+    reason = "contradicted-number";
+  }
+  if (reason !== undefined) {
+    return { start, end, status: "unbound", reason };
   }
   const span = { start, end };
   return supported && (!protocolTitle || protocolWork !== undefined)
@@ -228,6 +412,18 @@ const primaryReference = (
   match: RegExpExecArray,
   work: PrimaryWork,
 ): NamedInstrumentReference => {
+  const leadingStart = Math.max(0, match.index - 160);
+  const leading = text.slice(leadingStart, match.index);
+  const protocol = PROTOCOL_PREFIX.exec(leading);
+  const protocolStart = protocol?.index ?? unparsedProtocolStart(leading);
+  if (protocolStart !== null) {
+    return {
+      start: leadingStart + protocolStart,
+      end: match.index + match[0].length,
+      status: "unbound",
+      reason: "instrument-continuation",
+    };
+  }
   const titleSpan = {
     start: match.index,
     end: match.index + match[0].length,
@@ -235,6 +431,17 @@ const primaryReference = (
   const suffix = /^[\t\p{Zs}]{1,16}\((?<year>\d{4})\)/u.exec(
     text.slice(titleSpan.end, titleSpan.end + 32),
   );
+  const continuation = conventionQualifier(
+    text.slice(titleSpan.end + (suffix?.[0].length ?? 0), titleSpan.end + 512),
+  );
+  if (continuation.length > 0 || continuation.reason !== undefined) {
+    return {
+      ...titleSpan,
+      end: titleSpan.end + (suffix?.[0].length ?? 0) + continuation.length,
+      status: "unbound",
+      reason: continuation.reason ?? "instrument-continuation",
+    };
+  }
   const edition = suffix?.groups?.["year"] ?? null;
   const identity = {
     namespace: "eu",
@@ -250,8 +457,9 @@ const primaryReference = (
   if (edition !== null && celex === null) {
     return { ...span, status: "unbound", reason: "unsupported-edition" };
   }
-  return hasInstrumentActTitleContinuation(text.slice(span.end, span.end + 128))
-    ? { ...span, status: "unbound", reason: "unsupported-instrument" }
+  return !namedInstrumentTitleEnds(text.slice(span.end, span.end + 512)) ||
+    hasInstrumentActTitleContinuation(text.slice(span.end, span.end + 128))
+    ? { ...span, status: "unbound", reason: "instrument-continuation" }
     : {
         ...span,
         status: "resolved",
@@ -288,10 +496,11 @@ export const inspectNamedInstrumentReferences = (
       }
     }
   }
-  // Only an unsupported short-name occurrence is exposed; never an inferred identity.
+  // Explicit titles are indexed before scanning short names; no growing-prefix scan.
+  const titles = instrumentSpanIndex(found);
   for (const match of text.matchAll(SHORT_NAME)) {
     const span = { start: match.index, end: match.index + match[0].length };
-    if (!found.some((item) => overlap(item, span))) {
+    if (titles.overlapping(span).length === 0) {
       found.push({
         ...span,
         status: "unbound",
@@ -300,8 +509,13 @@ export const inspectNamedInstrumentReferences = (
     }
   }
   const ordered = found.toSorted((a, b) => a.start - b.start || b.end - a.end);
-  return ordered.filter(
-    (item, index) =>
-      !ordered.slice(0, index).some((prior) => overlap(prior, item)),
-  );
+  const kept: NamedInstrumentReference[] = [];
+  let coveredEnd = -1;
+  for (const item of ordered) {
+    if (item.start >= coveredEnd) {
+      kept.push(item);
+    }
+    coveredEnd = Math.max(coveredEnd, item.end);
+  }
+  return kept;
 };

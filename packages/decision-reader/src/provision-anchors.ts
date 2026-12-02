@@ -10,9 +10,10 @@ import {
   EU_PROVISION_PARAGRAPH_LABELS,
   EU_PROVISION_POINT_LABELS,
   formatInstrumentProvisionReference,
+  instrumentProvisionCitationDetails,
+  type InstrumentProvisionCitationResult,
   type InstrumentProvisionSource,
   instrumentProvisionSource,
-  type LocatedInstrumentProvisionCitation,
   readInstrumentProvisionPaths,
 } from "@stll/legal-atlas/eu-provision-citations";
 import { escapeRegExp } from "@stll/text-normalize";
@@ -302,7 +303,7 @@ export const locateProvisionAnchors = <T>({
 
 export type InstrumentProvisionAnchorSource = {
   id: string;
-  citation: LocatedInstrumentProvisionCitation;
+  citation: InstrumentProvisionCitationResult;
   /** One contiguous published projection piece; never a joined-field offset. */
   occurrence: { pieceId: string; start: number; end: number; text: string };
 };
@@ -315,6 +316,178 @@ export type InstrumentProvisionAnchorSpan = {
   end: number;
   /** All atomic targets on these words; a renderer must not select the first. */
   targets: InstrumentProvisionAnchorTarget[];
+};
+
+type InstrumentPlacementGroup = {
+  pieceId: string;
+  span: InstrumentProvisionAnchorSpan;
+  expected: string[];
+};
+
+const completeInstrumentGroup = (group: InstrumentPlacementGroup): boolean => {
+  const labels = group.span.targets.map(({ label }) => label);
+  return (
+    group.expected.length === labels.length &&
+    group.expected.every(
+      (label) => labels.filter((value) => value === label).length === 1,
+    ) &&
+    new Set(
+      group.span.targets.map(({ citation }) =>
+        JSON.stringify(instrumentProvisionCitationDetails(citation).identity),
+      ),
+    ).size === 1
+  );
+};
+
+const instrumentExpansionIndices = (
+  group: InstrumentPlacementGroup,
+):
+  | { type: "none" }
+  | { type: "invalid" }
+  | { type: "expanded"; indices: number[] } => {
+  if (
+    !group.span.targets.some(
+      ({ citation }) =>
+        "provenance" in citation &&
+        citation.provenance.type === "expanded-list",
+    )
+  ) {
+    return { type: "none" };
+  }
+  let shared: number[] | undefined;
+  let key: string | undefined;
+  for (const { citation } of group.span.targets) {
+    if (
+      !("provenance" in citation) ||
+      citation.provenance.type !== "expanded-list"
+    ) {
+      return { type: "invalid" };
+    }
+    const indices = citation.provenance.legacyIndices;
+    if (
+      indices.length === 0 ||
+      indices.length > 32 ||
+      new Set(indices).size !== indices.length
+    ) {
+      return { type: "invalid" };
+    }
+    const current = JSON.stringify(indices);
+    if (key !== undefined && key !== current) {
+      return { type: "invalid" };
+    }
+    key = current;
+    shared = indices;
+  }
+  return shared === undefined
+    ? { type: "invalid" }
+    : { type: "expanded", indices: shared };
+};
+
+/** A complete, marked expansion may replace its indexed baseline only for placement. */
+const expandedInstrumentSources = (
+  groups: readonly InstrumentPlacementGroup[],
+  sources: readonly InstrumentProvisionAnchorSource[],
+): { covered: Set<string>; refused: Set<InstrumentPlacementGroup> } => {
+  const covered = new Set<string>();
+  const refused = new Set<InstrumentPlacementGroup>();
+  for (const group of groups) {
+    if (!completeInstrumentGroup(group)) {
+      continue;
+    }
+    const expansion = instrumentExpansionIndices(group);
+    if (expansion.type === "none") {
+      continue;
+    }
+    if (expansion.type === "invalid") {
+      refused.add(group);
+      continue;
+    }
+    const indices = expansion.indices;
+    let marked = true;
+    const owned: string[] = [];
+    const first = group.span.targets.at(0);
+    if (first === undefined) {
+      panic("A complete instrument group lost its first target");
+    }
+    const identity = JSON.stringify(
+      instrumentProvisionCitationDetails(first.citation).identity,
+    );
+    for (const index of indices) {
+      const source = sources.at(index);
+      if (
+        !Number.isSafeInteger(index) ||
+        index < 0 ||
+        source === undefined ||
+        "identity" in source.citation ||
+        source.occurrence.pieceId !== group.pieceId ||
+        source.occurrence.start < group.span.start ||
+        source.occurrence.end > group.span.end
+      ) {
+        marked = false;
+        break;
+      }
+      if (
+        source.citation.instrumentSpan.start !==
+          first.citation.instrumentSpan.start ||
+        source.citation.instrumentSpan.end !== first.citation.instrumentSpan.end
+      ) {
+        marked = false;
+        break;
+      }
+      const details = instrumentProvisionCitationDetails(source.citation);
+      if (
+        JSON.stringify(details.identity) !== identity ||
+        !group.expected.includes(
+          formatInstrumentProvisionReference(details.reference),
+        )
+      ) {
+        marked = false;
+        break;
+      }
+      owned.push(source.id);
+    }
+    if (marked) {
+      for (const id of owned) {
+        covered.add(id);
+      }
+    } else {
+      refused.add(group);
+    }
+  }
+  return { covered, refused };
+};
+
+const overlappingInstrumentGroups = (
+  groups: readonly InstrumentPlacementGroup[],
+): Set<InstrumentPlacementGroup> => {
+  const overlaps = new Set<InstrumentPlacementGroup>();
+  const byPiece = new Map<string, InstrumentPlacementGroup[]>();
+  for (const group of groups) {
+    const bucket = byPiece.get(group.pieceId);
+    if (bucket === undefined) {
+      byPiece.set(group.pieceId, [group]);
+    } else {
+      bucket.push(group);
+    }
+  }
+  for (const bucket of byPiece.values()) {
+    const ordered = bucket.toSorted(
+      (a, b) => a.span.start - b.span.start || b.span.end - a.span.end,
+    );
+    let first: InstrumentPlacementGroup | undefined;
+    let end = 0;
+    for (const group of ordered) {
+      if (first === undefined || group.span.start >= end) {
+        first = group;
+        end = group.span.end;
+      } else {
+        overlaps.add(first);
+        overlaps.add(group);
+        end = Math.max(end, group.span.end);
+      }
+    }
+  }
+  return overlaps;
 };
 
 /**
@@ -339,10 +512,7 @@ export const locateInstrumentProvisionAnchors = ({
     ]),
   );
   const failures: ProvisionPlacementFailure[] = [];
-  const groups = new Map<
-    string,
-    { pieceId: string; span: InstrumentProvisionAnchorSpan; expected: string[] }
-  >();
+  const groups = new Map<string, InstrumentPlacementGroup>();
   for (const source of provisions) {
     const { pieceId, start, end, text } = source.occurrence;
     const piece = pieces.get(pieceId);
@@ -358,7 +528,8 @@ export const locateInstrumentProvisionAnchors = ({
       continue;
     }
     const reading = readInstrumentProvisionPaths(text);
-    const label = formatInstrumentProvisionReference(source.citation.reference);
+    const citation = instrumentProvisionCitationDetails(source.citation);
+    const label = formatInstrumentProvisionReference(citation.reference);
     if (
       piece.slice(start, end) !== text ||
       reading.status !== "resolved" ||
@@ -372,10 +543,7 @@ export const locateInstrumentProvisionAnchors = ({
     const target = {
       ...source,
       label,
-      ...instrumentProvisionSource(
-        source.citation.identity,
-        source.citation.reference,
-      ),
+      ...instrumentProvisionSource(citation.identity, citation.reference),
     };
     const key = JSON.stringify([pieceId, start, end]);
     const group = groups.get(key);
@@ -389,28 +557,17 @@ export const locateInstrumentProvisionAnchors = ({
       group.span.targets.push(target);
     }
   }
-  const candidates = [...groups.values()];
+  const allGroups = [...groups.values()];
+  const { covered, refused } = expandedInstrumentSources(allGroups, provisions);
+  const candidates = allGroups.filter(
+    (group) => !group.span.targets.every((target) => covered.has(target.id)),
+  );
+  const overlaps = overlappingInstrumentGroups(candidates);
   const placements = new Map<string, InstrumentProvisionAnchorSpan[]>();
   for (const group of candidates) {
-    const labels = group.span.targets.map(({ label }) => label);
-    const complete =
-      group.expected.length === labels.length &&
-      group.expected.every(
-        (label) => labels.filter((value) => value === label).length === 1,
-      );
-    const overlap = candidates.some(
-      (other) =>
-        other !== group &&
-        other.pieceId === group.pieceId &&
-        other.span.start < group.span.end &&
-        group.span.start < other.span.end,
-    );
-    const identities = new Set(
-      group.span.targets.map(({ citation }) =>
-        JSON.stringify(citation.identity),
-      ),
-    );
-    if (!complete || overlap || identities.size !== 1) {
+    const complete = completeInstrumentGroup(group) && !refused.has(group);
+    const overlap = overlaps.has(group);
+    if (!complete || overlap) {
       for (const target of group.span.targets) {
         failures.push({
           id: target.id,

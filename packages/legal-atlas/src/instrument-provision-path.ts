@@ -472,13 +472,30 @@ export const readInstrumentProvisionPaths = (
   return finishPathGroups(groups);
 };
 
+export const startsInstrumentProvisionPath = (text: string): boolean => {
+  const term = readTerm(text);
+  return term !== null && isRoot(term.term.unit);
+};
+
 /** An adjacent unit/value, including an opaque value, cannot vanish before an article. */
 export const hasInstrumentPathQualifier = (leading: string): boolean => {
-  const last = [...leading.matchAll(UNIT_START)].at(-1);
+  const labels = [...leading.matchAll(UNIT_START)];
+  const labelEnds = new Set(
+    labels.map((label) => label.index + label[0].length),
+  );
+  let boundary = 0;
+  for (const mark of leading.matchAll(/[;!?\r\n]|\.(?=\s|$)/gu)) {
+    const end = mark.index + mark[0].length;
+    if (mark[0] !== "." || !labelEnds.has(end)) {
+      boundary = end;
+    }
+  }
+  const scoped = leading.slice(boundary);
+  const last = [...scoped.matchAll(UNIT_START)].at(-1);
   if (last === undefined || readUnit(last[0])?.unit === "article") {
     return false;
   }
-  const text = leading.slice(last.index);
+  const text = scoped.slice(last.index);
   const term = readTerm(text);
   if (term !== null) {
     const tail = gap(term.rest);
@@ -488,7 +505,7 @@ export const hasInstrumentPathQualifier = (leading: string): boolean => {
     const relation = RELATION.exec(tail);
     return relation !== null && tail.slice(relation[0].length) === "";
   }
-  const value = leading.slice(last.index + last[0].length);
+  const value = scoped.slice(last.index + last[0].length);
   return /^[\t\p{Zs}]{0,16}(?:\[[^\]\r\n]{1,48}\]|\([^)\r\n]{1,48}\)|[a-z]?[\p{P}\p{S}]{1,16})[\t\p{Zs}]{0,16}$/iu.test(
     value,
   );
