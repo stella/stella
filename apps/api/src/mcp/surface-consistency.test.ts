@@ -37,7 +37,9 @@ import { toMcpTools } from "@/api/mcp/gateway/list-tools";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import {
+  capabilityInputProperties,
   echoedSubtreeGaps,
+  misnamedCapabilityInputs,
   misnamedOutputIds,
   SCHEMA_BRANCH_KEYWORDS,
   type SchemaProperty,
@@ -53,6 +55,7 @@ import {
   surfaceVocabularyGrowth,
 } from "@/api/mcp/surface-vocabulary";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
+import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 
 /**
  * The wire, as a client lists it: the advanced audience carries every default
@@ -773,6 +776,17 @@ describe("MCP surface consistency", () => {
       ),
       "An ECHOED_INPUT_SUBTREES entry names an output that no longer exists. Remove it.",
     ).toEqual([]);
+  });
+
+  test("a capability input uses the name the capabilities settled on", () => {
+    expect(
+      misnamedCapabilityInputs(
+        capabilityInputProperties(repositoryCapabilityCatalog),
+      ),
+      "An input of a capability carries a name the capabilities replaced, or a snake_case one. describe_capability hands these schemas to the same caller the tools teach: take `query`, `dateFrom` / `dateTo`, `country`, `language`, `limit` and `cursor`, in camelCase. capabilityInputNameExceptions only shrinks.",
+    ).toEqual(
+      Object.keys(SURFACE_VOCABULARY.capabilityInputNameExceptions).toSorted(),
+    );
   });
 
   test("an echoed subtree is what the call it names takes", () => {

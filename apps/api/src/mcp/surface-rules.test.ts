@@ -7,7 +7,9 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  capabilityInputProperties,
   echoedSubtreeGaps,
+  misnamedCapabilityInputs,
   misnamedOutputIds,
   supersededInputs,
   surfaceProperties,
@@ -150,6 +152,51 @@ describe("output id names", () => {
     };
     expect(misnamed(tool)).toEqual([]);
     expect(misnamed(tool, ["read_law"])).toEqual(["read_law.documentId"]);
+  });
+});
+
+describe("capability inputs", () => {
+  const catalog = [
+    {
+      id: "things.list",
+      inputSchema: {
+        params: object({ thingId: text }),
+        query: object({ q: text, cursor: text, limit: { type: "integer" } }),
+        body: object({
+          filter: object({ startDate: text, dateTo: text, owner_id: text }),
+          sort: { $ref: "#/$defs/Sort" },
+        }),
+        $defs: { Sort: object({ pageSize: { type: "integer" } }) },
+      },
+    },
+    { id: "things.export", inputSchema: {} },
+    { id: "things.count" },
+  ];
+
+  test("every part of an entry is read, shared definitions included", () => {
+    expect(capabilityInputProperties(catalog).map(({ path }) => path)).toEqual([
+      "things.list.params.thingId",
+      "things.list.query.q",
+      "things.list.query.cursor",
+      "things.list.query.limit",
+      "things.list.body.filter",
+      "things.list.body.filter.startDate",
+      "things.list.body.filter.dateTo",
+      "things.list.body.filter.owner_id",
+      "things.list.body.sort",
+      "things.list.$defs.Sort.pageSize",
+    ]);
+  });
+
+  test("a replaced or snake_case name is found in every part", () => {
+    expect(
+      misnamedCapabilityInputs(capabilityInputProperties(catalog)),
+    ).toEqual([
+      "things.list.$defs.Sort.pageSize",
+      "things.list.body.filter.owner_id",
+      "things.list.body.filter.startDate",
+      "things.list.query.q",
+    ]);
   });
 });
 

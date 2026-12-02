@@ -61,6 +61,11 @@ const surfaceVocabularySchema = v.strictObject({
    */
   idInputNames: named,
   /**
+   * Capability inputs that keep a name the capabilities replaced, or a
+   * snake_case one, or that mean something else by it.
+   */
+  capabilityInputNameExceptions: reasoned,
+  /**
    * Date inputs that are not a plain ISO calendar date. Everything else named
    * like a date declares `format: "date"`.
    */

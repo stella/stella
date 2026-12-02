@@ -280,6 +280,83 @@ export const misnamedOutputIds = ({
       .map(({ path }) => path),
   );
 
+// --- capability inputs ---------------------------------------------------
+
+/**
+ * Every input the capability catalogue describes: what `describe_capability`
+ * hands a caller and `read_capability` / `write_capability` take as `input`.
+ * A path is `capability.id.part.outer.inner`, the part being `params`,
+ * `query` or `body`; a shared definition is read under `$defs.<name>`.
+ */
+export const capabilityInputProperties = (
+  catalog: readonly unknown[],
+): SchemaProperty[] => {
+  const found: SchemaProperty[] = [];
+  for (const entry of catalog) {
+    if (!isRecord(entry) || !isRecord(entry["inputSchema"])) {
+      continue;
+    }
+    const id = String(entry["id"]);
+    for (const [part, schema] of Object.entries(entry["inputSchema"])) {
+      if (part === "$defs" && isRecord(schema)) {
+        for (const [name, definition] of Object.entries(schema)) {
+          collectProperties(definition, `${id}.$defs.${name}`, 0, found);
+        }
+      } else {
+        collectProperties(schema, `${id}.${part}`, 0, found);
+      }
+    }
+  }
+  return found;
+};
+
+/**
+ * Names a capability input may not carry, with the name to use. Capability
+ * inputs are camelCase, and a caller that learned `query`, `dateFrom` and
+ * `cursor` on one capability sends them to the next.
+ */
+export const SUPERSEDED_CAPABILITY_INPUT_NAMES: ReadonlyMap<string, string> =
+  new Map([
+    ["q", "query"],
+    ["search", "query"],
+    ["searchTerm", "query"],
+    ["term", "query"],
+    ["keyword", "query"],
+    ["from", "dateFrom"],
+    ["since", "dateFrom"],
+    ["startDate", "dateFrom"],
+    ["to", "dateTo"],
+    ["until", "dateTo"],
+    ["endDate", "dateTo"],
+    ["countryCode", "country"],
+    ["nation", "country"],
+    ["lang", "language"],
+    ["localeCode", "language"],
+    ["pageSize", "limit"],
+    ["perPage", "limit"],
+    ["maxResults", "limit"],
+    ["offset", "cursor"],
+    ["page", "cursor"],
+    ["pageToken", "cursor"],
+    ["nextCursor", "cursor"],
+  ]);
+
+/**
+ * Capability inputs that carry a replaced name or a snake_case one, at any
+ * depth, as bare paths: the gaps are compared with a stated list.
+ */
+export const misnamedCapabilityInputs = (
+  inputs: readonly SchemaProperty[],
+): string[] =>
+  uniqueSorted(
+    inputs
+      .filter(
+        ({ name }) =>
+          SUPERSEDED_CAPABILITY_INPUT_NAMES.has(name) || name.includes("_"),
+      )
+      .map(({ path }) => path),
+  );
+
 // --- echoed inputs -------------------------------------------------------
 
 /** An output subtree that is another call's input, and where it goes. */
