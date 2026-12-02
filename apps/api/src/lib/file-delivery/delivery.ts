@@ -24,7 +24,7 @@ export const fileDeliverySchema = v.strictObject({
   sha256: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u)),
   downloadUrl: v.pipe(v.string(), v.url()),
   expiresAt: v.pipe(v.string(), v.isoTimestamp()),
-  sourceUrl: v.optional(v.pipe(v.string(), v.url())),
+  source_url: v.optional(v.pipe(v.string(), v.url())),
   text: v.optional(fileDeliveryTextSchema),
 });
 
@@ -81,7 +81,7 @@ export const describeFileDelivery = ({
   sha256,
   downloadUrl,
   expiresAt,
-  sourceUrl,
+  source_url: sourceUrl,
   text,
   owner,
 }: FileDelivery & { owner?: DeliveryOwner }): FileDelivery => ({
@@ -97,7 +97,7 @@ export const describeFileDelivery = ({
         ? undefined
         : { ...owner, fileName, contentType, sizeBytes, sha256 },
   }),
-  ...(sourceUrl === undefined ? {} : { sourceUrl }),
+  ...(sourceUrl === undefined ? {} : { source_url: sourceUrl }),
   ...(text === undefined ? {} : { text }),
 });
 

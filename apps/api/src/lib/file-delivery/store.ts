@@ -197,7 +197,7 @@ export const storeFileDelivery = async (
       contentType,
       downloadUrl: downloadUrl.value,
       expiresAt: expiresAt.toISOString(),
-      ...(sourceUrl === undefined ? {} : { sourceUrl }),
+      ...(sourceUrl === undefined ? {} : { source_url: sourceUrl }),
       includeText,
       textCursor,
       owner: {
