@@ -1,15 +1,18 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import * as v from "valibot";
 
 import { validateRestorationPlanLocations } from "@/api/scripts/decision-body-restoration-paths";
 import {
   planDecisionBodyRestoration,
+  RESTORATION_COUNT_BASIS,
   RESTORATION_PLAN_HOLDER_CAP,
   RESTORATION_PLAN_READ_BUDGETS,
   restorationDigest,
   type RestorationManifestEntry,
   restorationManifestSchema,
+  type RestorationObservation,
   RestorationPlanError,
   type RestorationPlanReader,
 } from "@/api/scripts/decision-body-restoration-plan";
@@ -25,6 +28,22 @@ const readVersionedSchema = async (reader: RestorationPlanReader) => {
     });
   }
   return snapshot;
+};
+
+const rememberConsistentPage = (
+  pages: Map<string, RestorationObservation>,
+  observation: RestorationObservation,
+): void => {
+  const previous = pages.get(observation.id);
+  if (previous !== undefined && !isDeepStrictEqual(previous, observation)) {
+    throw new RestorationPlanError({
+      message: "A repeated page changed between independent observations",
+      reason: "inconsistent-page-observations",
+    });
+  }
+  if (previous === undefined) {
+    pages.set(observation.id, observation);
+  }
 };
 
 /** The CLI's actual validation, receipt loop and summary; no production writer. */
@@ -74,10 +93,17 @@ export const runRestorationPlan = async ({
     entry: RestorationManifestEntry;
     draft: Awaited<ReturnType<typeof planDecisionBodyRestoration>>;
   }[] = [];
+  const observedPages = new Map<string, RestorationObservation>();
   for (const entry of entries) {
+    const draft = await planDecisionBodyRestoration(entry, reader);
+    if ("pages" in draft) {
+      for (const { observation } of draft.pages) {
+        rememberConsistentPage(observedPages, observation);
+      }
+    }
     collected.push({
       entry,
-      draft: await planDecisionBodyRestoration(entry, reader),
+      draft,
     });
   }
   const schemaRevisionEnd = await readVersionedSchema(reader);
@@ -86,6 +112,7 @@ export const runRestorationPlan = async ({
   const readConsistency = {
     type: "schema-lane-per-transaction" as const,
     migrationConsistentAcrossPlan: false as const,
+    countBasis: RESTORATION_COUNT_BASIS,
     admission: {
       type: "nonblocking-try-with-retries" as const,
       retryBudgetMs: RESTORATION_PLAN_READ_BUDGETS.laneWaitMs,
@@ -144,6 +171,10 @@ export const runRestorationPlan = async ({
     if ("pages" in plan) {
       publisherRequests += plan.cost.publisherRequestsFirstAttempt;
       for (const { observation: row } of plan.pages) {
+        // All repeated observations were compared before any receipt write.
+        if (plannedPages.has(row.id)) {
+          continue;
+        }
         plannedPages.set(row.id, {
           pointers: row.pointers,
           uploads: row.uploadPointers,
@@ -184,6 +215,7 @@ export const runRestorationPlan = async ({
     ).length,
     distinctRowsNeedingCleanup: plannedPages.size,
     derivedRowsByKind,
+    derivedRowCountBasis: RESTORATION_COUNT_BASIS,
     standaloneObjectDeleteUpperBound: [...pointers].filter(
       (key) => reader.pointerKind(key) === "object",
     ).length,

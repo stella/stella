@@ -1,6 +1,7 @@
 import { TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { declareFingerprintFields } from "@stll/errors";
 import { sha256Hex } from "@stll/sha256/bun";
 
 /** Operational limits, pending a measured holder-size distribution. */
@@ -13,7 +14,14 @@ export const RESTORATION_PLAN_READ_BUDGETS = {
   lockTimeoutMs: 1000,
 } as const;
 
-const uuid = v.pipe(v.string(), v.uuid());
+export const RESTORATION_COUNT_BASIS = {
+  type: "independent-page-transactions",
+  perPage: "one-short-read-transaction",
+  pointInTimeAcrossPages: false,
+  repeatedPagePolicy: "identical-frozen-observations-required",
+} as const;
+
+const uuid = v.pipe(v.string(), v.uuid(), v.toLowerCase());
 const digest = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u));
 const stated = v.pipe(v.string(), v.minLength(1), v.maxLength(2048));
 export const restorationIdentitySchema = v.strictObject({
@@ -96,7 +104,12 @@ export type RestorationPlanReader = {
 
 export class RestorationPlanError extends TaggedError("RestorationPlanError")<{
   message: string;
-}> {}
+  reason?: "inconsistent-page-observations" | "unsafe-output-parent";
+}> {
+  static {
+    declareFingerprintFields(this, ["reason"]);
+  }
+}
 
 export const restorationDigest = (text: string): string => sha256Hex(text);
 
@@ -176,7 +189,7 @@ const admitPlanObservation = (
   };
 };
 
-/** A point-in-time proposal; apply must independently recheck every frozen revision. */
+/** Independent page observations; apply must recheck every frozen revision. */
 export const planDecisionBodyRestoration = async (
   input: RestorationManifestEntry,
   reader: RestorationPlanReader,
@@ -314,6 +327,7 @@ export const planDecisionBodyRestoration = async (
     ),
   ];
   const cost = {
+    countBasis: RESTORATION_COUNT_BASIS,
     standaloneObjectDeleteUpperBound: pointers.filter(
       (key) => reader.pointerKind(key) === "object",
     ).length,

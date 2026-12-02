@@ -15,6 +15,33 @@ import {
 } from "@/api/tests/fixtures/decision-body-restoration";
 
 describe("bounded body restoration plan", () => {
+  test("canonical UUID casing precedes manifest uniqueness and publisher identity", () => {
+    const mixed = {
+      ...entry,
+      decisionId: "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF",
+      publisher: {
+        ...entry.publisher,
+        sourceId: "FEDCBAFE-DCBA-4FED-8CBA-FEDCBAFEDCBA",
+      },
+    };
+    const canonical = {
+      ...mixed,
+      decisionId: mixed.decisionId.toLowerCase(),
+      publisher: {
+        ...mixed.publisher,
+        sourceId: mixed.publisher.sourceId.toLowerCase(),
+      },
+    };
+    expect(v.parse(restorationManifestSchema, [mixed])).toEqual([canonical]);
+    expect(
+      v.safeParse(restorationManifestSchema, [mixed, canonical]).success,
+    ).toBe(false);
+    expect(
+      v.safeParse(restorationManifestSchema, [
+        { ...mixed, decisionId: "not-a-uuid" },
+      ]).success,
+    ).toBe(false);
+  });
   test("rejects duplicate ids, unconfirmed classifications and extra apply inputs", () => {
     expect(v.safeParse(restorationManifestSchema, [entry, entry]).success).toBe(
       false,
@@ -139,6 +166,7 @@ describe("bounded body restoration plan", () => {
       reader({ holders: async () => holders }),
     );
     expect(atLimit.outcome).toBe("requires-companion-body-review");
+    expect("pages" in atLimit).toBe(true);
     if ("pages" in atLimit) {
       expect(atLimit.pages).toHaveLength(33);
     }
@@ -161,6 +189,7 @@ describe("bounded body restoration plan", () => {
       reader({ holders: async () => [holderId, holderId] }),
     );
     expect(result.outcome).toBe("requires-companion-body-review");
+    expect("pages" in result).toBe(true);
     if (!("pages" in result)) {
       return;
     }

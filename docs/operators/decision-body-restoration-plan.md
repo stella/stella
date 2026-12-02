@@ -13,11 +13,11 @@ bun run apps/api/src/scripts/plan-decision-body-restoration.ts \
 
 Use the normal API runtime environment and a read-only database role. The output
 directory must not exist; it is created with mode0700, and receipt files use
-mode0600 and exclusive creation. Input manifests and output destinations are checked by resolved real paths and repository ancestry (including worktree Git files, bare repositories and parent symlinks); paths inside a repository are refused before any artifact or database reader is created. Keep all inputs and outputs private. A failure
+mode0600 and exclusive creation. Its parent must already exist, be owned by the running user, and have no group or other write permission; otherwise admission refuses with `unsafe-output-parent` before creating a reader or output. Use a trusted, non-shared location whose ancestry the operator controls. Descriptor-anchored writes are not provided; a hostile local process running as the same user is outside this contract. Input manifests and output destinations are checked by resolved real paths and repository ancestry (including worktree Git files, bare repositories and parent symlinks); paths inside a repository are refused before any artifact or database reader is created. Keep all inputs and outputs private. A failure
 leaves partial receipts without a completed summary; it does not authorize an
 apply. Use a new directory when repeating a plan.
 
-The JSON input is an array of at most1000 unique entries (at most4MiB). Each entry
+The JSON input is an array of at most1000 unique entries (at most4MiB). UUID decision and source ids are canonicalized to lower case inside the input schema, before uniqueness and publisher-identity comparison. Case variants of one decision are duplicates. Each entry
 has `decisionId`, REQUIRED `expectedContentHash` and `publisher` fields freezing
 `sourceId`, `sourceDocumentId`, `sourceRawS3Key`, `documentUrl`, `courtId`,
 `caseNumber`, and `language`. Missing values are refused; current values are
@@ -57,10 +57,10 @@ published target/holder rows with nonempty stored text evidence, paired with
 `readerVisiblePageCountStatus: "potential-upper-bound-reader-projection-unverified"`.
 The command does not read ASTs or prove which payload the current reader selects;
 its internal payload-address presence is not a hasDocument/rendering predicate. The summary deduplicates shared pages and
-object keys. Deletion figures are upper bounds: live-pointer reuse and shared
+object keys. A repeated page must have identical frozen observations across entries; differing observations refuse the run with `inconsistent-page-observations` before any receipt is written. Deletion figures are upper bounds over the recorded observations: live-pointer reuse and shared
 packed storage must be handled by the later withdrawal owner. No pack file is
 scheduled for deletion. Derived-row counts are listed by kind; receipt/analysis
-invalidation is distinct from deleting reference rows.
+invalidation is distinct from deleting reference rows. Each page's counts come from its own short read transaction. Counts across pages are independent observations, not the contents of one point-in-time database snapshot; their sum need not have existed simultaneously. This basis is typed in each proposal's `cost.countBasis`, every receipt's `readConsistency.countBasis`, and the summary's `derivedRowCountBasis` (`independent-page-transactions`, `pointInTimeAcrossPages: false`). These are planning estimates over frozen observed pages, not an authoritative current global total; apply must independently recheck every frozen revision.
 
 Own-document refill costs one first-attempt PDF request per eligible target,
 shared at the existing `justice-sk`500ms request interval. Retries, missing

@@ -65,6 +65,29 @@ const resolveDestination = async (destination: string): Promise<string> => {
   return path.join(await realpath(parent), ...missing);
 };
 
+/** Local output admission; same-user hostile processes are outside this contract. */
+export const assertRestorationOutputParent = (
+  parent: { ownerUid: number; mode: number; directory: boolean },
+  runningUid: number | undefined,
+): void => {
+  // POSIX group and other write permissions are the 0o020 and 0o002 places.
+  const groupWritable = Math.floor(parent.mode / 0o020) % 2 === 1;
+  const otherWritable = Math.floor(parent.mode / 0o002) % 2 === 1;
+  if (
+    runningUid === undefined ||
+    parent.ownerUid !== runningUid ||
+    !parent.directory ||
+    groupWritable ||
+    otherWritable
+  ) {
+    throw new RestorationPlanError({
+      message:
+        "Output parent must be owned by the running user and not writable by group or others",
+      reason: "unsafe-output-parent",
+    });
+  }
+};
+
 /** Check logical and real paths before creating any directory or receipt. */
 export const validateRestorationPlanLocations = async (
   manifest: string,
@@ -82,5 +105,21 @@ export const validateRestorationPlanLocations = async (
   ]) {
     await refuseRepositoryPath(candidate);
   }
+  const parent = path.dirname(outputDirectory);
+  if ((await inspectPath(parent)).type === "absent") {
+    throw new RestorationPlanError({
+      message: "Output parent must already exist",
+      reason: "unsafe-output-parent",
+    });
+  }
+  const parentStat = await lstat(parent);
+  assertRestorationOutputParent(
+    {
+      ownerUid: parentStat.uid,
+      mode: parentStat.mode,
+      directory: parentStat.isDirectory(),
+    },
+    process.getuid?.(),
+  );
   return { manifestPath, outputDirectory };
 };
