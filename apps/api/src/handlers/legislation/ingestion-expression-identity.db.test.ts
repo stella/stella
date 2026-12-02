@@ -886,7 +886,7 @@ describe("legislation writer identity", () => {
           version: null,
         }),
       );
-      expect(canonical).toBe(href); // The shared web canonical planner has no redirect to the incumbent's slug.
+      expect(href).toBe(canonical); // The shared web canonical planner has no redirect to the incumbent's slug.
       const canonicalRoute = parseStatutePath(canonical);
       if (canonicalRoute === null) {
         panic("Canonical id address must parse");

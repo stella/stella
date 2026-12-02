@@ -6315,35 +6315,47 @@ describe("OpenAI-compatible MCP tools", () => {
           ({ amendingHref: _uiHref, ...item }) => item,
         ),
       };
-      const result = await handleMcpToolCall({
-        args: { as_of: "2020-06-01", eli: STATUTE_ELI },
-        context: createContext(),
-        toolName: "read_statute",
-      });
-      expect(result.isError).toBeUndefined();
-      expect(JSON.stringify(parseToolPayload(result))).not.toContain(
-        "amendingHref",
-      );
-      expect(parseToolPayload(result)).toHaveProperty(
-        "statute.pendingChanges",
-        expectedChanges,
-      );
-      expect(parseToolPayload(result)).toHaveProperty(
-        "statute.versions.0.amendedBy",
-        expectedChanges,
-      );
-      expect(parseToolPayload(result)).toMatchObject({
-        statute: {
-          pendingChanges: expectedChanges,
-          versions: [{ amendedBy: expectedChanges }, { amendedBy: null }],
-        },
-      });
-      expect(result.structuredContent).toMatchObject({
-        statute: { pendingChanges: expectedChanges },
-      });
-      expect(
-        deriveRefMediationEntry(READ_STATUTE_PROJECTION).passthroughIdPaths,
-      ).toContain("statute.documentId");
+      const logs = installRecordingLogger();
+      try {
+        const result = await handleMcpToolCall({
+          args: { as_of: "2020-06-01", eli: STATUTE_ELI },
+          context: createContext(),
+          toolName: "read_statute",
+        });
+        expect(
+          logs
+            .at("ERROR")
+            .filter(
+              ({ message }) => message === "tool_output.contract_degraded",
+            ),
+        ).toEqual([]);
+        expect(result.isError).toBeUndefined();
+        expect(JSON.stringify(parseToolPayload(result))).not.toContain(
+          "amendingHref",
+        );
+        expect(parseToolPayload(result)).toHaveProperty(
+          "statute.pendingChanges",
+          expectedChanges,
+        );
+        expect(parseToolPayload(result)).toHaveProperty(
+          "statute.versions.0.amendedBy",
+          expectedChanges,
+        );
+        expect(parseToolPayload(result)).toMatchObject({
+          statute: {
+            pendingChanges: expectedChanges,
+            versions: [{ amendedBy: expectedChanges }, { amendedBy: null }],
+          },
+        });
+        expect(result.structuredContent).toMatchObject({
+          statute: { pendingChanges: expectedChanges },
+        });
+        expect(
+          deriveRefMediationEntry(READ_STATUTE_PROJECTION).passthroughIdPaths,
+        ).toContain("statute.documentId");
+      } finally {
+        logs.restore();
+      }
     },
   );
 
