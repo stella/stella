@@ -167,6 +167,14 @@ const levelValueSource = (
     : `${value}(?<closer>${closers.map((closer) => RegExp.escape(closer)).join("|")})?`;
 };
 
+/**
+ * A printed value as the reader stores it: lower case, no leading zeros
+ * (`01` is `1`, `A` is `a`). A stored path holds only this form, so one
+ * provision has one spelling.
+ */
+const plainValue = (value: string): string =>
+  value.toLowerCase().replace(/^0+(?=\d)/u, "");
+
 const normalize = (text: string) =>
   normalizeUnicode(text, "NFC").replace(SPACES, " ").trim();
 
@@ -733,7 +741,60 @@ export type ProvisionPathRefusal =
   | { reason: "suffix-case" }
   | { reason: "undeclared-paragraph" }
   | { reason: "value-shape"; level: AnchoredSubdivisionLevel }
+  | { reason: "not-canonical"; part: ProvisionPathPart }
   | { reason: "anchor-round-trip" };
+
+/** The parts of a path a refusal can name. */
+export type ProvisionPathPart =
+  | "section"
+  | "sectionSuffix"
+  | "book"
+  | "sectionSuperscript"
+  | AnchoredSubdivisionLevel;
+
+/** The largest section number a citation can print (`\d{1,5}`). */
+export const MAX_SECTION_NUMBER = 99_999;
+
+/** A book or a superscript as the reader stores it: no leading zeros. */
+const CANONICAL_SMALL_NUMBER = /^(?:0|[1-9]\d?)$/u;
+
+/**
+ * The first part of a path not in the form the reader stores it, or null:
+ * a section number it can print, a one-letter suffix (lower case, or a
+ * capital after a slash), and every other value in `plainValue` form.
+ */
+const nonCanonicalPart = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): ProvisionPathPart | null => {
+  if (
+    !Number.isSafeInteger(path.section) ||
+    path.section < 1 ||
+    path.section > MAX_SECTION_NUMBER
+  ) {
+    return "section";
+  }
+  const capital = new Set(profile.sectionNumberShapes).has("slash-capital");
+  if (
+    path.sectionSuffix !== null &&
+    !(capital ? /^[A-Z]$/u : /^[a-z]$/u).test(path.sectionSuffix)
+  ) {
+    return "sectionSuffix";
+  }
+  for (const part of ["book", "sectionSuperscript"] as const) {
+    const value = path[part];
+    if (value !== undefined && !CANONICAL_SMALL_NUMBER.test(value)) {
+      return part;
+    }
+  }
+  for (const level of ANCHORED_SUBDIVISION_LEVELS) {
+    const value = valueAt(path, level);
+    if (value !== null && value !== plainValue(value)) {
+      return level;
+    }
+  }
+  return null;
+};
 
 /** The path's designator parts the profile would not read, as a refusal. */
 const designatorRefusal = (
@@ -786,8 +847,9 @@ const samePath = (left: ProvisionPath, right: ProvisionPath): boolean =>
 
 /**
  * The path, where the profile can spell it, or why not: every part it
- * names must be one the profile states, every value must have its level's
- * stored shape, and the path must come back unchanged from its anchor.
+ * names must be one the profile states, in the one form the reader stores
+ * (`1`, never `01`), every value must have its level's stored shape, and the
+ * path must come back unchanged from its anchor.
  */
 export const checkProvisionPathWithProfile = (
   profile: ReadableProfile,
@@ -797,6 +859,10 @@ export const checkProvisionPathWithProfile = (
   const designator = designatorRefusal(profile, path);
   if (designator !== null) {
     return Result.err(designator);
+  }
+  const nonCanonical = nonCanonicalPart(profile, path);
+  if (nonCanonical !== null) {
+    return Result.err({ reason: "not-canonical", part: nonCanonical });
   }
   if (
     path.paragraph !== undefined &&
@@ -961,7 +1027,7 @@ const valueReading = (
   level: SubdivisionLevel,
 ): string | null => {
   const spec = levelValueOf(profile, level);
-  const plain = value.toLowerCase().replace(/^0+(?=\d)/u, "");
+  const plain = plainValue(value);
   const roman = readCanonicalRoman(value);
   if (spec.roman !== true || roman === null) {
     return plain;
@@ -1001,7 +1067,7 @@ const readSubdivisionPath = (
   if (slash !== null && slashValue !== undefined) {
     path = {
       ...path,
-      subsection: slashValue.toLowerCase().replace(/^0+(?=\d)/u, ""),
+      subsection: plainValue(slashValue),
     };
     cursor += slash[0].length;
   }
@@ -1099,8 +1165,13 @@ const footnoteLike = (
 const designatorParts = (
   groups: Readonly<Record<string, string | undefined>>,
 ) => {
-  const book = groups["book"];
-  const superscript = superscriptOf(groups);
+  const printedBook = groups["book"];
+  const book = printedBook === undefined ? undefined : plainValue(printedBook);
+  const printedSuperscript = superscriptOf(groups);
+  const superscript =
+    printedSuperscript === undefined
+      ? undefined
+      : plainValue(printedSuperscript);
   return {
     sectionSuffix:
       groups["capital"]?.toUpperCase() ??

@@ -27,6 +27,7 @@ import {
 export {
   anchorProvisionCitation,
   type ProvisionPath,
+  type ProvisionPathPart,
   type ProvisionPathRefusal,
   type ProvisionCitationResolution,
   type ResolvedProvisionCitation,
