@@ -36,8 +36,7 @@ describe("a keyed bell", () => {
     let woken = false;
     const waiting = (async () => {
       await listener.wait({
-        // timeout under test
-        timeoutMs: 20,
+        timeoutMs: 20, // timeout under test
         signal: new AbortController().signal,
       });
       woken = true;

@@ -17,7 +17,6 @@ import {
 } from "@/api/db/schema";
 import type { RlsDatabase } from "@/api/db/scoped";
 import type { RootDatabase, Transaction } from "@/api/db/types";
-import type { generateCustomerObject } from "@/api/lib/ai-execution/customer-completion";
 import { createSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { DOCUMENT_DESCRIPTION_LIMITS } from "@/api/lib/document-understanding/description-layer";
@@ -157,12 +156,12 @@ const sourceOf = (run: ReturnType<typeof runOf>, fileName: string) => ({
   versionDeletedAt: null,
 });
 
-type GenerateOptions = Parameters<typeof generateCustomerObject>[0];
+type DescribeOptions = Parameters<DescriptionRunDependencies["describe"]>[0];
 
 /** The owner's answer from the member's computer, recording what it was asked. */
 const desktopAnswer = () => {
-  const asked: GenerateOptions[] = [];
-  const generateObject = (async (options: GenerateOptions) => {
+  const asked: DescribeOptions[] = [];
+  const answer: DescriptionRunDependencies["describe"] = async (options) => {
     asked.push(options);
     return await Promise.resolve({
       object: {
@@ -174,16 +173,16 @@ const desktopAnswer = () => {
         documentTypeKey: "lease",
       },
       execution: {
-        target: "desktop" as const,
-        actionKind: "documents.describe" as const,
-        harness: "claude-code" as const,
+        target: "desktop",
+        actionKind: "documents.describe",
+        harness: "claude-code",
         model: "sonnet",
         desktopId: "desk-1",
         runId: RUNNER_NONCE,
       },
     });
-  }) as unknown as typeof generateCustomerObject;
-  return { asked, generateObject };
+  };
+  return { asked, describe: answer };
 };
 
 const admittedAs =
@@ -209,9 +208,7 @@ const dependenciesWith = (
   overrides: Partial<DescriptionRunDependencies>,
 ): DescriptionRunDependencies => ({
   createAdmitter: admittedAs(ids.orgA, ids.userA1),
-  generateObject: desktopAnswer().generateObject,
-  completionDeps: () =>
-    ({}) as ReturnType<DescriptionRunDependencies["completionDeps"]>,
+  describe: desktopAnswer().describe,
   recordDescription: recordDocumentDescription,
   rlsDatabase: asTestRaw<RlsDatabase<Transaction>>(testDb),
   ...overrides,
@@ -290,9 +287,9 @@ afterAll(releaseTestDb);
 describe("a description run", () => {
   test("describes the file as the member and stores where it ran", async () => {
     const answer = desktopAnswer();
-    expect(
-      await describeAs("A", { generateObject: answer.generateObject }),
-    ).toEqual({ type: "described" });
+    expect(await describeAs("A", { describe: answer.describe })).toEqual({
+      type: "described",
+    });
 
     // Asked once, as the member who asked, with the text and the outline.
     expect(answer.asked).toHaveLength(1);
@@ -327,9 +324,9 @@ describe("a description run", () => {
   test("does not ask again once the record holds the current description", async () => {
     await describeAs("A");
     const again = desktopAnswer();
-    expect(
-      await describeAs("A", { generateObject: again.generateObject }),
-    ).toEqual({ type: "current" });
+    expect(await describeAs("A", { describe: again.describe })).toEqual({
+      type: "current",
+    });
     expect(again.asked).toHaveLength(0);
   });
 
@@ -341,7 +338,7 @@ describe("a description run", () => {
       text: long,
     });
     const answer = desktopAnswer();
-    await describeAs("A", { generateObject: answer.generateObject });
+    await describeAs("A", { describe: answer.describe });
     expect((await storedDescription("A"))?.state).toBe("ready");
     const description = await storedDescription("A");
     expect(
@@ -358,7 +355,7 @@ describe("a description run", () => {
     const resetAtMs = Date.UTC(2099, 0, 1);
     const answer = desktopAnswer();
     const outcome = await describeAs("A", {
-      generateObject: answer.generateObject,
+      describe: answer.describe,
       createAdmitter: () => async () =>
         await Promise.resolve(
           Result.err(
@@ -386,7 +383,7 @@ describe("a description run", () => {
         await executeDescriptionRun({
           database: rootDb(),
           dependencies: dependenciesWith({
-            generateObject: answer.generateObject,
+            describe: answer.describe,
           }),
           run,
           source: sourceOf(runOf("A"), "lease.pdf"),
@@ -399,7 +396,7 @@ describe("a description run", () => {
         await executeDescriptionRun({
           database: rootDb(),
           dependencies: dependenciesWith({
-            generateObject: answer.generateObject,
+            describe: answer.describe,
           }),
           run: { ...runOf("A"), requestedBy: ids.userB1 },
           source: sourceOf(runOf("A"), "lease.pdf"),
@@ -425,7 +422,7 @@ describe("a description run", () => {
     const answer = desktopAnswer();
     expect(
       await describeAs("B", {
-        generateObject: answer.generateObject,
+        describe: answer.describe,
         createAdmitter: admittedAs(ids.orgB, ids.userB1),
       }),
     ).toEqual({ type: "described" });

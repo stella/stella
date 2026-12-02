@@ -24,20 +24,28 @@ import {
   desktopRunnerCommands,
   desktopRunnerRuns,
   desktopRunners,
+  documentUnderstandingRecords,
+  extractedContent,
   featureEnrolments,
+  fields,
   organizationSettings,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import type { RlsDatabase } from "@/api/db/scoped";
+import type { RootDatabase, Transaction } from "@/api/db/types";
 import { registerMockAI } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
 import {
   customerCompletionDeps,
+  type CustomerObjectDeps,
   type CustomerTextDeps,
+  generateCustomerObject,
 } from "@/api/lib/ai-execution/customer-completion";
 import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
 import { OWNED_COMPLETION_KINDS } from "@/api/lib/ai-execution/owned-kinds";
 import type { SafeId } from "@/api/lib/branded-types";
+import { encryptContent } from "@/api/lib/content-encryption";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
 import {
@@ -46,6 +54,14 @@ import {
   persistRunMessage,
   recordRunAccepted,
 } from "@/api/lib/desktop-runner/store";
+import { executeDescriptionRun } from "@/api/lib/document-understanding/description-run";
+import {
+  composeDocumentStructure,
+  fileReading,
+} from "@/api/lib/document-understanding/layers";
+import { readDocumentUnderstandingRecords } from "@/api/lib/document-understanding/read-record";
+import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
+import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
 import { ACTION_DESKTOP_PATHS } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
@@ -100,6 +116,8 @@ testState.beforeAll(async () => {
       featureId: TIME_BILLING,
     })
     .onConflictDoNothing();
+  // The file the description is asked of, as processing left it.
+  await seedProcessedFile();
 }, 60_000);
 
 afterAll(releaseTestDb);
@@ -293,6 +311,81 @@ const serveComputer = (
   };
 };
 
+const DESCRIBED_TEXT =
+  "# Lease agreement\n\nThe landlord lets the office floor to the tenant.";
+
+/** The fixture's file field, as the description run reads its source. */
+let describedSource: Parameters<typeof executeDescriptionRun>[0]["source"] =
+  null;
+let describedSha = "";
+let describedFileId = "";
+
+/** The text and structure of `entityA1`'s file, as processing stores them. */
+const seedProcessedFile = async () => {
+  const [field] = await testDb
+    .select({ content: fields.content })
+    .from(fields)
+    .where(eq(fields.id, ids.fileFieldA1));
+  const content = field?.content;
+  if (content?.type !== "file") {
+    throw new Error("the fixture's file field holds no file");
+  }
+  describedSha = content.sha256Hex;
+  describedFileId = content.id;
+  describedSource = {
+    content,
+    currentVersionId: ids.entityVersionA1,
+    entityReadOnly: false,
+    fieldEntityVersionId: ids.entityVersionA1,
+    versionDeletedAt: null,
+  };
+  await testDb
+    .delete(extractedContent)
+    .where(eq(extractedContent.entityId, ids.entityA1));
+  const sealed = await encryptContent(ids.orgA, DESCRIBED_TEXT);
+  await testDb.insert(extractedContent).values({
+    charCount: DESCRIBED_TEXT.length,
+    ciphertext: sealed.ciphertext,
+    entityId: ids.entityA1,
+    iv: sealed.iv,
+    language: "en",
+    organizationId: ids.orgA,
+    sourceEntityVersionId: ids.entityVersionA1,
+    sourceFieldId: ids.fileFieldA1,
+    sourceFileId: content.id,
+    sourceSha256Hex: content.sha256Hex,
+    workspaceId: ids.wsA1,
+  });
+  await recordDocumentStructure(asTestRaw<RootDatabase>(testDb), {
+    source: "native",
+    structure: composeDocumentStructure({
+      format: content.mimeType,
+      maxChars: 10_000,
+      reading: fileReading("text"),
+      text: DESCRIBED_TEXT,
+      textIsMarkdown: true,
+    }),
+    target: {
+      entityId: ids.entityA1,
+      entityVersionId: ids.entityVersionA1,
+      fieldId: ids.fileFieldA1,
+      organizationId: ids.orgA,
+      sourceFileId: content.id,
+      sourceSha256Hex: content.sha256Hex,
+      workspaceId: ids.wsA1,
+    },
+  });
+};
+
+/** What the cloud answers a description with. */
+const CLOUD_DESCRIPTION = {
+  summary: "Cloud description.",
+  sections: [],
+  documentTypeKey: null,
+};
+
+type ProofDeps = CustomerTextDeps & CustomerObjectDeps;
+
 /** The completion collaborators of the proof: the cloud counts and answers. */
 const proofDeps = (
   runBell: ReturnType<typeof createLocalRunBell>,
@@ -308,7 +401,7 @@ const proofDeps = (
         await Promise.resolve(async () => await Promise.resolve()),
     },
   });
-  const deps = (safeDb: SafeDb): CustomerTextDeps => ({
+  const deps = (safeDb: SafeDb): ProofDeps => ({
     ...customerCompletionDeps(safeDb),
     control,
     runBell,
@@ -317,6 +410,12 @@ const proofDeps = (
     generateText: async () => {
       cloud.dispatches += 1;
       return await Promise.resolve("Cloud narrative.");
+    },
+    generateObject: async (options) => {
+      cloud.dispatches += 1;
+      return await Promise.resolve(
+        v.parse(options.outputSchema, CLOUD_DESCRIPTION),
+      );
     },
     answerMs: 10_000,
     pollMs: 50,
@@ -331,6 +430,73 @@ const OWNED_KIND_DRIVERS: Record<
   (typeof OWNED_COMPLETION_KINDS)[number],
   (deps: ReturnType<typeof proofDeps>["deps"]) => Promise<KindRun>
 > = {
+  "documents.describe": async (deps) => {
+    // The record keeps no description, so the run asks for one.
+    await testDb
+      .update(documentUnderstandingRecords)
+      .set({
+        descriptionBuiltAt: null,
+        descriptionCiphertext: null,
+        descriptionIv: null,
+        descriptionVersion: null,
+      })
+      .where(eq(documentUnderstandingRecords.fieldId, ids.fileFieldA1));
+    const outcome = (
+      await executeDescriptionRun({
+        database: asTestRaw<RootDatabase>(testDb),
+        dependencies: {
+          createAdmitter: () => async (work) =>
+            Result.ok(
+              await work({
+                signal: new AbortController().signal,
+                admission: admitFixtureModelDispatch({
+                  userId: ids.userA1,
+                  organizationId: ids.orgA,
+                  actionKind: "documents.describe",
+                  modelTier: MANAGED_MODEL_TIER.standard,
+                }),
+              }),
+            ),
+          describe: async (options, safeDb) =>
+            await generateCustomerObject(options, deps(safeDb)),
+          recordDescription: recordDocumentDescription,
+          rlsDatabase: asTestRaw<RlsDatabase<Transaction>>(testDb),
+        },
+        run: {
+          entityId: ids.entityA1,
+          entityVersionId: ids.entityVersionA1,
+          fieldId: ids.fileFieldA1,
+          organizationId: ids.orgA,
+          requestedBy: ids.userA1,
+          sourceFileId: describedFileId,
+          sourceSha256Hex: describedSha,
+          workspaceId: ids.wsA1,
+        },
+        source: describedSource,
+      })
+    ).unwrap("The description run settles");
+    expect(outcome).toEqual({ type: "described" });
+    const [record] = await readDocumentUnderstandingRecords({
+      entityVersionId: ids.entityVersionA1,
+      tx: asTestRaw<RootDatabase>(testDb),
+      workspaceId: ids.wsA1,
+    });
+    const description = record?.description;
+    if (description?.state !== "ready") {
+      return { text: "", ranOn: null };
+    }
+    const { execution, summary } = description.content;
+    if (execution === null) {
+      return { text: summary, ranOn: null };
+    }
+    return {
+      text: summary,
+      ranOn:
+        execution.target === "desktop"
+          ? { target: "desktop", harness: execution.harness }
+          : { target: "cloud" },
+    };
+  },
   "time-entries.polish-narrative": async (deps) => {
     const handler = createPolishTimeEntryNarrative(deps);
     const workspaceId = ids.wsA1;
@@ -382,6 +548,19 @@ const OWNED_KIND_DRIVERS: Record<
       ranOn: asTestRaw<AIRanOn | null>(parsed.ranOn ?? null),
     };
   },
+};
+
+/**
+ * What the computer answers each owned kind with, carrying the nonce: the
+ * text itself, or the structured answer the kind's schema asks for.
+ */
+const OWNED_KIND_ANSWERS: Record<
+  (typeof OWNED_COMPLETION_KINDS)[number],
+  (nonce: string) => string
+> = {
+  "documents.describe": (nonce) =>
+    JSON.stringify({ summary: nonce, sections: [], documentTypeKey: null }),
+  "time-entries.polish-narrative": (nonce) => nonce,
 };
 
 /** The member the proof acts as. */
@@ -445,7 +624,7 @@ describe("every owned completion kind runs on the member's computer", () => {
       const bell = createComputerBell();
       const computer = serveComputer(
         binding,
-        { type: "answer", text: nonce },
+        { type: "answer", text: OWNED_KIND_ANSWERS[kind](nonce) },
         runBell,
         bell,
       );
@@ -556,7 +735,7 @@ describe("every owned completion kind runs on the member's computer", () => {
       }
       // The owner read its count before another task filled the last slot:
       // the store's own check refuses the start, and the owner falls back.
-      const racing = (safeDb: SafeDb): CustomerTextDeps => {
+      const racing = (safeDb: SafeDb): ProofDeps => {
         const base = deps(safeDb);
         return {
           ...base,

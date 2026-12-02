@@ -9,6 +9,7 @@ import { asc, eq } from "drizzle-orm";
 
 import type { PermissionInput } from "@stll/permissions";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import type { documentProcessingRuns } from "@/api/db/schema";
 import { documentTypes } from "@/api/db/schema";
 import type { RlsDatabase } from "@/api/db/scoped";
@@ -84,10 +85,27 @@ const DESCRIPTION_PERMISSIONS = {
 const DESCRIPTION_MAX_OUTPUT_TOKENS = 4096;
 const DESCRIPTION_GENERATION_TIMEOUT_MS = 60_000;
 
+/** One description request, as the AI action owner takes it. */
+type DescriptionGeneration = Parameters<
+  typeof generateCustomerObject<typeof documentDescriptionOutputSchema>
+>[0];
+
+/**
+ * Ask the AI action owner for one description: on the member's computer
+ * when it can take the action, with the cloud generation it falls back to.
+ */
+const describeThroughOwner = async (
+  options: DescriptionGeneration,
+  safeDb: SafeDb,
+) =>
+  await generateCustomerObject(options, {
+    ...customerCompletionDeps(safeDb),
+    generateObject: async (cloud) => await generateTanStackObjectForTask(cloud),
+  });
+
 export type DescriptionRunDependencies = {
   createAdmitter: typeof createModelActionAdmitter;
-  generateObject: typeof generateCustomerObject;
-  completionDeps: typeof customerCompletionDeps;
+  describe: typeof describeThroughOwner;
   recordDescription: typeof recordDocumentDescription;
   /** The row-security database the member's handles run on; the API's own by default. */
   rlsDatabase?: RlsDatabase<Transaction> | undefined;
@@ -95,8 +113,7 @@ export type DescriptionRunDependencies = {
 
 const DEFAULT_DEPENDENCIES: DescriptionRunDependencies = {
   createAdmitter: createModelActionAdmitter,
-  generateObject: generateCustomerObject,
-  completionDeps: customerCompletionDeps,
+  describe: describeThroughOwner,
   recordDescription: recordDocumentDescription,
 };
 
@@ -232,7 +249,7 @@ export const executeDescriptionRun = async ({
           // A description reads the file's own text; it cites no decisions.
           sources: { decisionIds: [], inputs: [] },
           generate: async () =>
-            await dependencies.generateObject(
+            await dependencies.describe(
               {
                 userId: admission.userId,
                 dataClass: "customer",
@@ -274,11 +291,7 @@ export const executeDescriptionRun = async ({
                 deadlineMs: DESCRIPTION_GENERATION_TIMEOUT_MS,
                 outputSchema: documentDescriptionOutputSchema,
               },
-              {
-                ...dependencies.completionDeps(writeSafeDb),
-                generateObject: async (cloud) =>
-                  await generateTanStackObjectForTask(cloud),
-              },
+              writeSafeDb,
             ),
         })
       ).unwrap("A description cites no decisions, so its sources always fit"),
