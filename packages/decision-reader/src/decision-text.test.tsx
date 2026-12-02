@@ -34,6 +34,7 @@ import {
   ReaderPresentationProvider,
 } from "./reader-adapters";
 import type { DecisionReaderAdapters } from "./reader-adapters";
+import { escapedPublisherIdentity } from "./reader-text-pieces.logic";
 import type {
   CitedProvisionTarget,
   DecisionProvisionAnchor,
@@ -1511,4 +1512,42 @@ test("a legal sentence the publisher numbered and joined into one text shows one
   } finally {
     await GlobalRegistrator.unregister();
   }
+});
+
+test("a local identity refusal reports read failure even beside stale availability flags", () => {
+  const documentAst: DocumentAst = {
+    ...ast,
+    blocks: ["fulltext:0", escapedPublisherIdentity("fulltext:0")].map(
+      (id) => ({
+        id,
+        anchorId: id,
+        type: "paragraph",
+        role: "headnotes",
+        plainText: "Unsafe publisher note.",
+        inlines: [{ type: "text", text: "Unsafe publisher note." }],
+      }),
+    ),
+  };
+  const markup = renderReaderFixture(
+    <DecisionText
+      decision={{
+        ...decision,
+        documentAst,
+        fulltext: "Judgment.",
+        bodyUnavailableReason: null,
+        documentReadFailed: false,
+        documentPending: false,
+        documentUnavailable: false,
+      }}
+      decisionId={decision.id}
+      isHydrated
+      placements={{
+        anchorsByPieceId: {},
+        provisionsByAnchorId: new Map(),
+        failures: [],
+      }}
+    />,
+  );
+  expect(markup).toContain("<p>readFailed</p>");
+  expect(markup).not.toContain("Unsafe publisher note.");
 });

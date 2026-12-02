@@ -4,7 +4,10 @@ import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
+import {
+  decisionReaderTextPieces,
+  escapedPublisherIdentity,
+} from "@stll/decision-reader/reader-text-pieces.logic";
 import {
   type DocumentAst,
   parseDocumentAst,
@@ -490,4 +493,71 @@ test("hydration never replaces an already selected nonempty document's publisher
     }),
   );
   expect(hydrated.fulltext).toBeNull();
+});
+
+test("stored and hydrated identity refusals preserve legacy flags through real client projections", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  const raw = ast(false);
+  raw.blocks = raw.blocks.flatMap((block) => [
+    { ...block, id: "fulltext:0", anchorId: "fulltext:0" },
+    {
+      ...block,
+      id: escapedPublisherIdentity("fulltext:0"),
+      anchorId: escapedPublisherIdentity("fulltext:0"),
+    },
+  ]);
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber: "1 Cdo 1/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language: "cs",
+    documentAst: raw,
+    fulltext: judgment,
+  });
+  const stored = await read(id);
+  const hydrated = await hydrateDecisionPayload(stored, {
+    documentAst: raw,
+    fulltext: judgment,
+  });
+  for (const response of [stored, hydrated]) {
+    expect(response.bodyUnavailableReason).toBe("readFailed");
+    expect(response.hasDocument).toBe(true);
+    expect(response.documentPending).toBe(false);
+    expect(response.documentReadFailed).toBe(false);
+    expect(response.documentUnavailable).toBe(false);
+    expect(response.projectionDigest).toBeNull();
+    expect(
+      parseDocumentAst(response.documentAst)?.readerIdentityProjection,
+    ).toEqual({ type: "refused", reason: "identityCollision" });
+    expect(response.fulltext).toBeNull();
+    expect(decisionReaderTextPieces(response)).toEqual([]);
+    const projected = projectDecisionReader(response);
+    expect(
+      v.safeParse(readDecisionSuccessResponseSchema, projected).success,
+    ).toBe(true);
+    const mobile = await mobilePageOf(projected);
+    expect(mobile.page.bodyUnavailable).toBe(true);
+    expect(mobile.owners).toEqual([]);
+    const mcp = await STELLA_TOOL_SET.handlers.read_case_law_decision({
+      args: { decision_ids: [id], include: [], full: true },
+      context: asTestRaw<AuthorizedMcpRequestContext>({
+        testDependencies: {
+          readGatedDecisionWithDocument: async () =>
+            await Promise.resolve(response),
+          readsSharedPublicLawCorpus: () => false,
+        },
+      }),
+    });
+    if (!("status" in mcp) || mcp.status !== "success") {
+      panic("Expected the real MCP refusal projection");
+    }
+    const item = v.parse(READ_CASE_LAW_DECISION_PROJECTION, mcp.data).items[0];
+    if (item === undefined || !("decision" in item)) {
+      panic("Expected the retained metadata decision");
+    }
+    expect(item.decision.bodyUnavailableReason).toBe("readFailed");
+    expect(item.decision.text).toBeUndefined();
+  }
 });

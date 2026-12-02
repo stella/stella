@@ -109,6 +109,16 @@ export const transientDecisionAstProjection = async ({
   resolvedAst,
   plainText,
 }: TransientDecisionAstProjectionOptions) => {
+  if (resolvedAst.readerIdentityProjection?.type === "refused") {
+    const refused = { ...resolvedAst, blocks: [] };
+    return {
+      sections: null,
+      documentAst:
+        plainText === "include" ? refused : omitDerivablePlainText(refused),
+      projectionDigest: null,
+      documentAstSource: null,
+    };
+  }
   const normalized = parseCachedDecisionAst(resolvedAst);
   if (normalized === null) {
     return {
@@ -122,7 +132,10 @@ export const transientDecisionAstProjection = async ({
     sections: null,
     documentAst:
       plainText === "include" ? normalized : omitDerivablePlainText(normalized),
-    projectionDigest: await projectionDigest(normalized),
+    projectionDigest:
+      normalized.readerIdentityProjection?.type === "refused"
+        ? null
+        : await projectionDigest(normalized),
     documentAstSource: null,
   };
 };
