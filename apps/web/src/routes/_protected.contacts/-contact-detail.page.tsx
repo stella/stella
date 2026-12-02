@@ -5,7 +5,7 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { normalizeCountry } from "@stll/agent-input";
+import { normalizeCountry } from "@stll/agent-input/country";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
