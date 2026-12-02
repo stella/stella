@@ -179,6 +179,8 @@ describe("every profile-taking reader of the public entry refuses an unregistere
       facade.renderSubdivisionCitation(profile, subdivision),
     nominativeTitle: (profile: AdmittedProfile) =>
       facade.nominativeTitle("zákona o obcích", profile),
+    checkProvisionPath: (profile: AdmittedProfile) =>
+      facade.checkProvisionPath(profile, path),
   } as const;
   /** Takes a jurisdiction code and reads the admitted lookup itself. */
   const TAKES_NO_PROFILE = ["anchorProvisionCitation"];

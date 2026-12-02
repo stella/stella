@@ -75,6 +75,10 @@
       "types": "./src/runners/registry.ts",
       "import": "./src/runners/registry.ts"
     },
+    "./provision-path-schema": {
+      "types": "./src/provision-path-schema.ts",
+      "import": "./src/provision-path-schema.ts"
+    },
     "./sk-provision-citation-profile": {
       "types": "./src/sk-provision-citation-profile.ts",
       "import": "./src/sk-provision-citation-profile.ts"

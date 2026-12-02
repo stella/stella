@@ -25,6 +25,11 @@ export default {
         path: "packages/legal-atlas/src/provision-citation-resolve-tools.ts",
         reason: "The tools entry re-exports the reader over any profile.",
       },
+      {
+        path: "packages/legal-atlas/src/provision-path-codec.ts",
+        reason:
+          "The stored form of a provision path checks it with the reader's path check; it is confined to its own two entries.",
+      },
     ],
   },
 } as const satisfies OwnershipEntry;

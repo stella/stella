@@ -7,6 +7,7 @@
  * own profiles.
  */
 export {
+  checkProvisionPathWithProfile,
   nominativeTitle,
   readAnchorCitation,
   readSectionSubdivisions,
@@ -15,3 +16,7 @@ export {
   resolveActCitation,
   resolveProvisionCitationWithProfile,
 } from "./provision-citation-resolve-core";
+export {
+  decodeProvisionSelectionWithProfile,
+  encodeProvisionSelectionWithProfile,
+} from "./provision-path-codec";

@@ -13,6 +13,7 @@ import {
   assertAdmittedProfile,
 } from "./provision-citation-profiles";
 import {
+  checkProvisionPathWithProfile,
   nominativeTitle as nominativeTitleWithProfile,
   type ProvisionPath,
   readSectionSubdivisions as readSectionSubdivisionsWithProfile,
@@ -25,6 +26,9 @@ import {
 
 export {
   anchorProvisionCitation,
+  type ProvisionPath,
+  type ProvisionPathPart,
+  type ProvisionPathRefusal,
   type ProvisionCitationResolution,
   type ResolvedProvisionCitation,
   type SubdivisionPath,
@@ -84,3 +88,9 @@ export const nominativeTitle = (
   name: string,
   profile: AdmittedProfile,
 ): string | null => nominativeTitleWithProfile(name, admitted(profile));
+
+/** The path, where an admitted profile can spell it, or why not. */
+export const checkProvisionPath = (
+  profile: AdmittedProfile,
+  path: ProvisionPath,
+) => checkProvisionPathWithProfile(admitted(profile), path);
