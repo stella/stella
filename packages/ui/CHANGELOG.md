@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.103.0
+
+### Minor Changes
+
+- [#10091](https://github.com/stella/stella/pull/10091) [`a6083d7`](https://github.com/stella/stella/commit/a6083d7eae73d29131c943d587c467d11eedc8cf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Tabs take `size="sm"` for compact rows, and the compact search field now matches the height of the row it sits in. List lines align with their neighbours in right-to-left layouts.
+
 ## 0.102.0
 
 ### Minor Changes
