@@ -1,6 +1,10 @@
 import { panic } from "better-result";
 
-import { listOrgSsoProvidersForMember, readUserSsoSignIn } from "@/api/db/root";
+import {
+  listOrgSsoProvidersForMember,
+  listRecentSecurityEmailsForUser,
+  readUserSsoSignIn,
+} from "@/api/db/root";
 import { readMemberOrganizationSsoProviders } from "@/api/handlers/auth/routes";
 import { readBillingDraftSettings } from "@/api/handlers/desktop-time-entries/billing-draft-settings";
 import resolveDesktopMatters from "@/api/handlers/desktop-time-entries/resolve";
@@ -18,7 +22,6 @@ import readOrganizationSsoHandler from "@/api/handlers/organization-settings/sso
 import readMatterNumbering from "@/api/handlers/workspaces/matter-numbering/get";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
-import { listRecentSecurityEmailsForUser } from "@/api/lib/auth";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

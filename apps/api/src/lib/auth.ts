@@ -64,6 +64,7 @@ import {
   bindOwnerSyntheticSessionAuthorizer,
   isPartnerOAuthClient,
   provisionOrgSsoMemberByProviderRecord,
+  recordSecurityEmailDispatch,
   rlsDb,
   rootDb,
 } from "@/api/db/root";
@@ -378,7 +379,6 @@ import {
 } from "@/api/lib/email/email";
 import {
   securityEmailKindForAlert,
-  securityEmailLogStore,
   securityEmailOutcomeFromSend,
 } from "@/api/lib/email/security-email-log";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
@@ -796,9 +796,6 @@ const ACCOUNT_SECURITY_ALERT_FAILED = failureSink({
   expected: [],
 });
 
-export const listRecentSecurityEmailsForUser = async (userId: SafeId<"user">) =>
-  await securityEmailLogStore().listRecent(userId);
-
 const sendAccountSecurityAlertNow = async ({
   userId,
   email,
@@ -826,7 +823,7 @@ const sendAccountSecurityAlertNow = async ({
   const kind = securityEmailKindForAlert(event);
   if (Result.isError(delivered)) {
     observeFailure(delivered.error, { sink: ACCOUNT_SECURITY_ALERT_FAILED });
-    await securityEmailLogStore().record({
+    await recordSecurityEmailDispatch({
       userId,
       kind,
       outcome: "failed",
@@ -836,7 +833,7 @@ const sendAccountSecurityAlertNow = async ({
   const { outcome, providerMessageId } = securityEmailOutcomeFromSend(
     delivered.value,
   );
-  await securityEmailLogStore().record({
+  await recordSecurityEmailDispatch({
     userId,
     kind,
     outcome,
@@ -3413,7 +3410,7 @@ export const createAuth = (
                     catch: (error) => error,
                   });
                   if (Result.isError(delivered)) {
-                    await securityEmailLogStore().record({
+                    await recordSecurityEmailDispatch({
                       userId,
                       kind: "new_device_sign_in",
                       outcome: "failed",
@@ -3428,7 +3425,7 @@ export const createAuth = (
                   }
                   const { outcome, providerMessageId } =
                     securityEmailOutcomeFromSend(delivered.value);
-                  await securityEmailLogStore().record({
+                  await recordSecurityEmailDispatch({
                     userId,
                     kind: "new_device_sign_in",
                     outcome,

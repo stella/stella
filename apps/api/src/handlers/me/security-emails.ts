@@ -2,12 +2,12 @@ import { Result } from "better-result";
 
 import { SECURITY_EMAIL_LOG_RETENTION_DAYS } from "@stll/api-contract/security-email-log";
 
+import { listRecentSecurityEmailsForUser } from "@/api/db/root";
 import {
   ACCOUNT_ACCESS,
   createSafeSessionHandler,
 } from "@/api/lib/api-handlers";
 import type { SessionHandlerConfig } from "@/api/lib/api-handlers";
-import { listRecentSecurityEmailsForUser } from "@/api/lib/auth";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 
 const config = {

@@ -10,7 +10,6 @@ import {
 } from "@stll/api-contract/security-email-log";
 import type { SecurityAlertEvent } from "@stll/transactional/emails/account-security-alert";
 
-import { rootDb } from "@/api/db/root";
 import { securityEmailLog } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -72,14 +71,16 @@ type SecurityEmailLogDatabase = {
   transaction: <T>(run: (tx: Transaction) => Promise<T>) => Promise<T>;
 };
 
-type RecordSecurityEmailDispatchOptions = {
+export type RecordSecurityEmailDispatchOptions = {
   userId: SafeId<"user">;
   kind: SecurityEmailKind;
   outcome: SecurityEmailOutcome;
   providerMessageId?: string | null;
 };
 
-const createSecurityEmailLogStore = (database: SecurityEmailLogDatabase) => ({
+export const createSecurityEmailLogStore = (
+  database: SecurityEmailLogDatabase,
+) => ({
   /**
    * Records a metadata-only dispatch entry for the user. Retention expiry runs
    * on the scheduled `auth.sweepRegistrations` job. Logging failures are
@@ -150,5 +151,3 @@ const createSecurityEmailLogStore = (database: SecurityEmailLogDatabase) => ({
     }));
   },
 });
-
-export const securityEmailLogStore = () => createSecurityEmailLogStore(rootDb);
