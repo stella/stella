@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -37,11 +37,22 @@ const settingsSchema = v.object({ matterNumberingEnabled: v.boolean() });
 const createdSchema = v.object({ id: v.string() });
 
 /** A matter with a client, whose flat card names that client in a link. */
-type ClientCard = { matterId: string; contactId: string; clientName: string };
+type ClientCard = {
+  matterId: string;
+  matterName: string;
+  contactId: string;
+  clientName: string;
+};
 
-// A matter opens on its overview, which is ready once its activity shows; a
-// contact's page is ready once its name is its heading.
-const MATTER_PAGE_HEADING = "Matter activity";
+/**
+ * What only a loaded page shows, never its loading view: the matter's
+ * overview lists the activity that created it; the client's page links the
+ * matters it is the client of.
+ */
+const matterPageLoaded = (page: Page, card: ClientCard) =>
+  page.getByRole("button", { name: card.matterName }).first();
+const clientPageLoaded = (page: Page, card: ClientCard) =>
+  page.getByRole("link", { name: card.matterName }).first();
 
 /**
  * The client link on a flat card: its box against its text, and the target a
@@ -137,8 +148,8 @@ const expectTapOpens = async (
   tap: {
     point: "name" | "overName" | "beside" | "activity";
     opens: RegExp;
-    /** The destination is ready once this heading is shown. */
-    heading: string;
+    /** What the destination shows once it has loaded. */
+    loaded: (page: Page, card: ClientCard) => Locator;
     what: string;
   },
 ) => {
@@ -147,8 +158,8 @@ const expectTapOpens = async (
   await page.touchscreen.tap(points[tap.point].x, points[tap.point].y);
   await expect(page, tap.what).toHaveURL(tap.opens);
   await expect(
-    page.getByRole("heading", { name: tap.heading, exact: true }).first(),
-    `${tap.what}: the page opened`,
+    tap.loaded(page, card),
+    `${tap.what}: the page loaded`,
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
   await expect(
     page.getByRole("heading", { name: ROUTE_ERROR_HEADING }),
@@ -187,26 +198,26 @@ const expectClientLineTargets = async (page: Page, card: ClientCard) => {
   await expectTapOpens(page, card, {
     point: "beside",
     opens: opensMatter,
-    heading: MATTER_PAGE_HEADING,
+    loaded: matterPageLoaded,
     what: "a tap beside the client name opens the matter",
   });
   await expectTapOpens(page, card, {
     point: "activity",
     opens: opensMatter,
-    heading: MATTER_PAGE_HEADING,
+    loaded: matterPageLoaded,
     what: "a tap on the last activity opens the matter",
   });
   const opensClient = new RegExp(`/contacts/${card.contactId}(?:[/?#]|$)`, "u");
   await expectTapOpens(page, card, {
     point: "name",
     opens: opensClient,
-    heading: card.clientName,
+    loaded: clientPageLoaded,
     what: "a tap on the client name opens the client",
   });
   await expectTapOpens(page, card, {
     point: "overName",
     opens: opensClient,
-    heading: card.clientName,
+    loaded: clientPageLoaded,
     what: "a tap just above the client name opens the client",
   });
 };
@@ -370,9 +381,10 @@ test.describe("the matters never scroll sideways on a phone", () => {
       id: contactId,
     });
     const matterId = randomUUID();
+    const matterName = `Feldbrook licence review ${matterId.slice(0, 8)}`;
     await apiPut(apiRequest, "/workspaces", {
       id: matterId,
-      name: `Feldbrook licence review ${matterId.slice(0, 8)}`,
+      name: matterName,
       filePropertyName: "Documents",
       clientId: contactId,
     });
@@ -380,7 +392,7 @@ test.describe("the matters never scroll sideways on a phone", () => {
       type: E2E_CLEANUP_TARGET_TYPE.WORKSPACE,
       id: matterId,
     });
-    clientCard = { matterId, contactId, clientName };
+    clientCard = { matterId, matterName, contactId, clientName };
   });
 
   test.afterAll(async () => {
