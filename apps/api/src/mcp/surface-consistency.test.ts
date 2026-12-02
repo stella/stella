@@ -43,6 +43,7 @@ import {
   type SchemaProperty,
   supersededInputs,
   surfaceProperties,
+  toolNameGaps,
   uniqueSorted,
 } from "@/api/mcp/surface-rules";
 import {
@@ -558,6 +559,21 @@ describe("MCP surface consistency", () => {
     expect(
       Object.keys(ID_INPUT_NAMES).filter((name) => !used.has(name)),
       "An id name no tool takes any more stays in ID_INPUT_NAMES. Remove it, so the list is the surface's vocabulary and not its history.",
+    ).toEqual([]);
+  });
+
+  test("a tool is named by a listed verb and what it acts on, never by its source", () => {
+    const exceptions = SURFACE_VOCABULARY.toolNameExceptions;
+    const names = uniqueSorted(wireTools.map((tool) => tool.name));
+    expect(
+      toolNameGaps(names.filter((name) => !Object.hasOwn(exceptions, name))),
+      "A tool name is not verb_noun with a verb of TOOL_NAME_VERBS, or it carries the name of a register, gazette or publisher. Take the verb the surface already uses for the act, and name the tool for what it returns: a second source is then an input, not a second tool.",
+    ).toEqual([]);
+    expect(
+      Object.keys(exceptions).filter(
+        (name) => !names.includes(name) || toolNameGaps([name]).length === 0,
+      ),
+      "A toolNameExceptions entry names a tool that is gone or that now meets the rule. Remove it.",
     ).toEqual([]);
   });
 

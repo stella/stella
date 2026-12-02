@@ -12,6 +12,7 @@ import {
   supersededInputs,
   surfaceProperties,
   type SurfaceTool,
+  toolNameGaps,
 } from "@/api/mcp/surface-rules";
 
 const object = (properties: Record<string, unknown>) => ({
@@ -24,6 +25,34 @@ const inputsOf = (...tools: SurfaceTool[]) =>
   surfaceProperties(tools, "inputSchema");
 const outputsOf = (...tools: SurfaceTool[]) =>
   surfaceProperties(tools, "outputSchema");
+
+describe("tool names", () => {
+  test("a listed verb and what it acts on passes", () => {
+    expect(
+      toolNameGaps(["list_things", "read_case_law_decision", "save_thing"]),
+    ).toEqual([]);
+  });
+
+  test("a name that carries its source is found", () => {
+    expect(
+      toolNameGaps(["search_boe_legislation", "lookup_ares_company"]),
+    ).toEqual([
+      "lookup_ares_company (ares names a source, not what the tool returns)",
+      "search_boe_legislation (boe names a source, not what the tool returns)",
+    ]);
+  });
+
+  test("a verb outside the list, a bare verb and a noun-first name are found", () => {
+    expect(
+      toolNameGaps(["browse_things", "search", "thing_coverage", "listThings"]),
+    ).toEqual([
+      "browse_things (browse is not a verb this surface uses)",
+      "listThings (a name is a verb and what it acts on: verb_noun)",
+      "search (a name is a verb and what it acts on: verb_noun)",
+      "thing_coverage (thing is not a verb this surface uses)",
+    ]);
+  });
+});
 
 describe("filter and paging names", () => {
   test("a replaced name is found inside a nested object and an array item", () => {

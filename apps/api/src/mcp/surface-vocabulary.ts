@@ -81,6 +81,8 @@ const surfaceVocabularySchema = v.strictObject({
   echoedInputSubtrees: v.record(v.string(), echoedSubtree),
   /** Snake_case output keys still to be renamed. */
   snakeCaseOutputDebt: reasoned,
+  /** Tools whose name is not a listed verb and what it acts on. */
+  toolNameExceptions: reasoned,
 });
 
 export type SurfaceVocabulary = v.InferOutput<typeof surfaceVocabularySchema>;

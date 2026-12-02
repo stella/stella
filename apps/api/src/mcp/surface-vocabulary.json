@@ -155,5 +155,11 @@
     "search_boe_legislation.data.url_eli": "the publisher's own field name, renamed when this tool folds into search_legislation",
     "search_boe_legislation.data.url_html_consolidada": "the publisher's own field name, renamed when this tool folds into search_legislation",
     "search_boe_legislation.data.vigencia_agotada": "the publisher's own field name, renamed when this tool folds into search_legislation"
+  },
+  "toolNameExceptions": {
+    "case_law_coverage": "named before the verb list closed, renamed with the tool's next change",
+    "fetch": "the name the search-and-fetch connector shape fixes for its read tool",
+    "search": "the name the search-and-fetch connector shape fixes for its search tool",
+    "search_boe_legislation": "named for the gazette it reads, kept until this tool folds into search_legislation"
   }
 }

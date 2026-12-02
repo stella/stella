@@ -71,6 +71,84 @@ export const surfaceProperties = (
 export const uniqueSorted = (values: readonly string[]): string[] =>
   [...new Set(values)].toSorted();
 
+// --- tool names ----------------------------------------------------------
+
+/**
+ * What a tool may do, as the first word of its name. The list is closed: a
+ * caller picks a tool by its verb, so a new tool takes the verb the surface
+ * already uses for that act instead of a synonym (`list`, not `browse`;
+ * `delete`, not `drop`).
+ */
+export const TOOL_NAME_VERBS: ReadonlySet<string> = new Set([
+  "add",
+  "check",
+  "compare",
+  "configure",
+  "create",
+  "delete",
+  "describe",
+  "fetch",
+  "fill",
+  "get",
+  "link",
+  "list",
+  "lookup",
+  "mint",
+  "open",
+  "prepare",
+  "preview",
+  "read",
+  "reformat",
+  "remove",
+  "resolve",
+  "run",
+  "save",
+  "search",
+  "set",
+  "submit",
+  "update",
+  "upload",
+  "verify",
+  "write",
+]);
+
+/**
+ * Words that name where data comes from rather than what it is: a register,
+ * a gazette, a publisher. A tool is named for the thing it returns, so the
+ * same tool can read a second source without a second name.
+ */
+export const SOURCE_NAME_WORDS: ReadonlySet<string> = new Set([
+  "ares",
+  "boe",
+  "borme",
+  "eurlex",
+  "infosoud",
+  "isir",
+  "spis",
+]);
+
+const TOOL_NAME = /^[a-z]+(?:_[a-z]+)+$/u;
+
+/**
+ * Tool names that are not a verb of the closed list followed by what it acts
+ * on, or that carry a source's name, each with what is wrong.
+ */
+export const toolNameGaps = (names: readonly string[]): string[] =>
+  uniqueSorted(names).flatMap((name) => {
+    const words = name.split("_");
+    const [verb = ""] = words;
+    if (!TOOL_NAME.test(name)) {
+      return [`${name} (a name is a verb and what it acts on: verb_noun)`];
+    }
+    if (!TOOL_NAME_VERBS.has(verb)) {
+      return [`${name} (${verb} is not a verb this surface uses)`];
+    }
+    const source = words.find((word) => SOURCE_NAME_WORDS.has(word));
+    return source === undefined
+      ? []
+      : [`${name} (${source} names a source, not what the tool returns)`];
+  });
+
 // --- filters and paging --------------------------------------------------
 
 /**
