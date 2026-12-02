@@ -139,6 +139,8 @@ const TOOLS_WITHOUT_ENUMERABLE_ENDPOINT: Record<string, string> = {
     "no dedicated endpoint: compat alias, MCP handler reads extractedContent directly (apps/api/src/mcp/compat-tools.ts)",
   prepare_file_comparison:
     "no dedicated endpoint: MCP-only tool reserving short-lived comparison staging outside matter storage (apps/api/src/mcp/file-comparison-prepare-tool.ts)",
+  compare_documents_download:
+    "no dedicated endpoint: read-only projection of the document comparison shared with the released compare_documents tool (apps/api/src/mcp/document-compare-tool.ts)",
   read_file_delivery_text:
     "no dedicated endpoint: MCP-only pagination over the caller's existing delivery using the shared file text reader (apps/api/src/mcp/file-delivery-text-tool.ts)",
   prepare_file_comparison_from_links:
