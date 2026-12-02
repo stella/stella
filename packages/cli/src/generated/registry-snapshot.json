@@ -9972,7 +9972,7 @@
       }
     },
     "name": "check_counterparty",
-    "description": "Screen a company or person; `check` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date. Slovak tax checks cover VAT registration and cancellation grounds, the tax reliability index, and published arrears. Read Slovak status details from skTaxRecord and findings. A found tax reliability grade may be unassessed. An absent arrears match is limited to the exact registered name and seat in the published edition.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat.",
     "inputSchema": {
       "type": "object",
       "required": ["check", "subject"],

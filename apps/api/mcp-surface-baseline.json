@@ -18,8 +18,8 @@
       "law": {"title": 22, "description": 295, "inputSchema": 457, "outputSchema": 1339, "annotations": 100, "payloadUtf8Bytes": 2360}
     },
     "check_counterparty": {
-      "advanced": {"title": 18, "description": 763, "inputSchema": 3868, "outputSchema": 4142, "annotations": 95, "payloadUtf8Bytes": 9038},
-      "default": {"title": 18, "description": 763, "inputSchema": 3868, "outputSchema": 4142, "annotations": 95, "payloadUtf8Bytes": 9038}
+      "advanced": {"title": 18, "description": 254, "inputSchema": 3868, "outputSchema": 4142, "annotations": 95, "payloadUtf8Bytes": 8529},
+      "default": {"title": 18, "description": 254, "inputSchema": 3868, "outputSchema": 4142, "annotations": 95, "payloadUtf8Bytes": 8529}
     },
     "compare_documents": {
       "advanced": {"title": 25, "description": 506, "inputSchema": 3326, "outputSchema": 1300, "annotations": 126, "payloadUtf8Bytes": 5430},

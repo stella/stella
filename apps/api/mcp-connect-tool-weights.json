@@ -24,10 +24,10 @@
     {
       "name": "check_counterparty",
       "nameChars": 18,
-      "descriptionChars": 763,
+      "descriptionChars": 254,
       "inputSchemaChars": 3868,
-      "totalChars": 4649,
-      "estimatedTokens": 1872
+      "totalChars": 4140,
+      "estimatedTokens": 1703
     },
     {
       "name": "compare_documents",
@@ -687,7 +687,7 @@
     }
   ],
   "totals": {
-    "characters": 147656,
-    "estimatedTokens": 58612
+    "characters": 147147,
+    "estimatedTokens": 58443
   }
 }
