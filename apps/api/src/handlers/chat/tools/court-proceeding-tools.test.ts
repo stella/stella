@@ -4,6 +4,8 @@ import { expect, test } from "bun:test";
 import { InfoSoudAPIError } from "@stll/infosoud";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { isStandardSchemaInput } from "@/api/lib/tanstack-ai-schema";
+
 import { createCourtProceedingTools } from "./court-proceeding-tools";
 
 test.each([
@@ -15,15 +17,17 @@ test.each([
     const { lookup_court_proceeding } = createCourtProceedingTools(
       "unobserved",
       {
-        infoSoudClient: {
-          buildCourtMap: async () => ({ NS: "Nejvyšší soud" }),
-          searchCaseWithHearings: async () => {
-            throw new InfoSoudAPIError({
-              message: "Failed to fetch the proceeding",
-              path: "/rizeni/vyhledej",
-              responseBody: null,
-              status,
-            });
+        dependencies: {
+          infoSoudClient: {
+            buildCourtMap: async () => ({ NS: "Nejvyšší soud" }),
+            searchCaseWithHearings: async () => {
+              throw new InfoSoudAPIError({
+                message: "Failed to fetch the proceeding",
+                path: "/rizeni/vyhledej",
+                responseBody: null,
+                status,
+              });
+            },
           },
         },
       },
@@ -50,3 +54,41 @@ test.each([
     });
   },
 );
+
+test("an explicit case-law source refuses ISIR before lookup", async () => {
+  const { lookup_court_proceeding } = createCourtProceedingTools("unobserved", {
+    sourceScope: "case-law",
+  });
+  const execute =
+    lookup_court_proceeding.execute ?? panic("Expected an executable tool");
+  const failure = await rejectionOf(
+    execute(
+      {
+        source: { type: "cz-isir", file_number: "invalid" },
+      },
+      { emitCustomEvent: () => undefined },
+    ),
+  );
+  expect(failure).toMatchObject({
+    _tag: "ChatToolError",
+    kind: "unavailable",
+    message: expect.stringContaining(
+      "Clear the source selection to use cz-isir.",
+    ),
+  });
+});
+
+test("chat schema accepts a prefixed ISIR file number with an omitted or null court", async () => {
+  const { inputSchema } =
+    createCourtProceedingTools("unobserved").lookup_court_proceeding;
+  if (!isStandardSchemaInput(inputSchema)) {
+    return panic("Expected a chat tool input validator");
+  }
+  const source = { type: "cz-isir", file_number: "KSPH 38 INS 1234/2024" };
+  const omitted = await inputSchema["~standard"].validate({ source });
+  const supplied = await inputSchema["~standard"].validate({
+    source: { ...source, court: null },
+  });
+  expect(omitted.issues).toBeUndefined();
+  expect(supplied.issues).toBeUndefined();
+});

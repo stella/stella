@@ -1,5 +1,6 @@
 import { toolDefinition } from "@tanstack/ai";
 
+import { withModelPlaceholdersOmitted } from "@stll/agent-input";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 
 import { toRegistryChatToolError } from "@/api/handlers/chat/tools/registry-adapter/registry-tool-error";
@@ -12,15 +13,44 @@ import {
   lookupCourtProceeding,
 } from "@/api/lib/court-proceedings/lookup";
 
+const standard = toTanStackToolSchema(courtProceedingInput)["~standard"];
+const declaredInput = standard.jsonSchema.input({ target: "draft-07" });
+const chatInputSchema = {
+  "~standard": {
+    ...standard,
+    validate: (input: unknown) =>
+      standard.validate(withModelPlaceholdersOmitted(declaredInput, input)),
+  },
+};
+
+type CourtProceedingToolOptions = {
+  sourceScope?: "unscoped" | "case-law";
+  dependencies?: Parameters<typeof lookupCourtProceeding>[1];
+};
+
 export const createCourtProceedingTools = (
   observer: RegistryRequestObservation,
-  dependencies?: Parameters<typeof lookupCourtProceeding>[1],
+  { sourceScope = "unscoped", dependencies }: CourtProceedingToolOptions = {},
 ) => ({
   [COURT_PROCEEDING_TOOL]: toolDefinition({
     name: COURT_PROCEEDING_TOOL,
-    description: COURT_PROCEEDING_DESCRIPTION,
-    inputSchema: toTanStackToolSchema(courtProceedingInput),
+    description:
+      sourceScope === "case-law"
+        ? `${COURT_PROCEEDING_DESCRIPTION} The selected case-law source allows cz-infosoud only.`
+        : COURT_PROCEEDING_DESCRIPTION,
+    inputSchema: chatInputSchema,
   }).server(async ({ source }) => {
+    if (sourceScope === "case-law" && source.type === "cz-isir") {
+      return raiseChatToolError(
+        toRegistryChatToolError({
+          type: "structured",
+          code: "permission_denied",
+          message:
+            "The selected case-law source does not include the insolvency register",
+          hint: "Clear the source selection to use cz-isir.",
+        }),
+      );
+    }
     const result = await lookupCourtProceeding(
       { source, observer },
       dependencies,

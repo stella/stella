@@ -988,8 +988,10 @@ const resolveMemoryEnabled = (props: GetChatToolsProps) => {
 const nativeSourceTools = ({
   disabledNativeToolSlugs,
   organizationId,
+  sourceScopes,
   thirdPartyBoundary,
 }: Pick<GetChatToolsProps, "disabledNativeToolSlugs" | "organizationId"> & {
+  sourceScopes: readonly ChatSourceScope[];
   thirdPartyBoundary: ChatThirdPartyBoundary;
 }) => ({
   boeTools: disabledNativeToolSlugs?.includes("boe") ? {} : createBoeTools(),
@@ -1001,6 +1003,7 @@ const nativeSourceTools = ({
             organizationId,
             ACTION_COST_CALL_KIND.registryRequest,
           ),
+          { sourceScope: sourceScopes.length === 0 ? "unscoped" : "case-law" },
         )
       : {},
 });
@@ -1281,6 +1284,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const { boeTools, courtProceedingTools } = nativeSourceTools({
     disabledNativeToolSlugs,
     organizationId,
+    sourceScopes,
     thirdPartyBoundary,
   });
   const { browserControlTools, browserSiteNotesTools } = browserToolsForTurn({
