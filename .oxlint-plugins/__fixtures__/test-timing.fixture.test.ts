@@ -1,7 +1,7 @@
 // expect-error-fixture
 export const fixture = String.raw`
 // expect-error: test-timing/no-ci-fixture-delay
-setTimeout(() => {}, 1);
+check("watched", { run: ["echo ready", "sleep 1"].join("\n") });
 
 // expect-error: test-timing/no-ci-fixture-delay
 Bun.spawn(["sh", "-ec", "echo ready; sleep 1"]);
