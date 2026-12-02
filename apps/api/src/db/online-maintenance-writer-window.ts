@@ -3,6 +3,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { tryHoldCorpusProjectionWritersForMaintenance } from "../lib/db/aggregate-lock";
 import { abortTransaction } from "../lib/db/transaction-abort";
+import { identityFields } from "../lib/observability/failure";
+import { readEvidence } from "../lib/observability/failure-evidence";
+import { logger } from "../lib/observability/logger";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import {
@@ -15,6 +18,15 @@ import type { OnlineMigrationConnection } from "./online-migration-connection";
 // The observer requests termination before the server transaction deadline.
 export const MAX_MAINTENANCE_WRITER_WAIT_MS = 1500;
 const TERMINATION_WAIT_MS = 500;
+
+const reportWindowFailure = (
+  event:
+    | "online.maintenance_observer_termination_failed"
+    | "online.maintenance_rollback_failed",
+  cause: unknown,
+): void => {
+  logger.warn(event, { ...identityFields(readEvidence(cause)) });
+};
 
 type WriterWindowOutcome<T> =
   | { type: "read"; value: T }
@@ -53,15 +65,22 @@ export const createMaintenanceWriterWindow =
       if (delay.isErr() || finished.signal.aborted) {
         return "finished" as const;
       }
-      // The server transaction timeout independently ends the window if
-      // the observer cannot reach the backend.
-      await Result.tryPromise(
-        async () =>
+      // PostgreSQL enforces the transaction timeout on the fenced backend.
+      // It ends that transaction and releases the fence if the observer fails.
+      const termination = await Result.tryPromise({
+        try: async () =>
           await observer.query("SELECT pg_terminate_backend($1, $2)", [
             pid,
             TERMINATION_WAIT_MS,
           ]),
-      );
+        catch: (cause: unknown) => cause,
+      });
+      if (termination.isErr()) {
+        reportWindowFailure(
+          "online.maintenance_observer_termination_failed",
+          termination.error,
+        );
+      }
       return "expired" as const;
     });
     const result = await Result.tryPromise(async () => {
@@ -80,10 +99,17 @@ export const createMaintenanceWriterWindow =
         return { type: "read", value: await work() } as const;
       });
       if (attempted.isErr()) {
-        // Preserve the original server error if the session has already ended.
-        await Result.tryPromise(
-          async () => await connection.execute("ROLLBACK"),
-        );
+        // A failed rollback must preserve the original error.
+        const rollback = await Result.tryPromise({
+          try: async () => await connection.execute("ROLLBACK"),
+          catch: (cause: unknown) => cause,
+        });
+        if (rollback.isErr()) {
+          reportWindowFailure(
+            "online.maintenance_rollback_failed",
+            rollback.error,
+          );
+        }
         return abortTransaction(attempted.error);
       }
       await connection.execute("COMMIT");
