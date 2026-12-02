@@ -22,6 +22,7 @@ import {
 
 export { provisionDesignatorSchema } from "@stll/legal-ast/provision-reference";
 export {
+  MAX_STORED_SELECTION_BYTES,
   PROVISION_SELECTION_VERSION,
   type ProvisionPathData,
   provisionPathSchema,

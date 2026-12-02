@@ -102,6 +102,8 @@ export type ProvisionSelectionDecodeError =
       reason: "malformed";
       problem:
         | ProvisionSelectionProblem
+        /** Past `MAX_STORED_SELECTION_BYTES`: refused before it is parsed. */
+        | { reason: "too-large" }
         | { reason: "not-json" }
         /** Not exactly `version`, `kind`, `selection`, once each, in order. */
         | { reason: "envelope" }
@@ -199,6 +201,21 @@ export const encodeProvisionSelectionWithProfile = (
     .map(serialize)
     .mapError((problem) => ({ reason: "unencodable" as const, problem }));
 
+/**
+ * The most UTF-8 bytes a stored selection may have, checked before it is
+ * parsed. The largest selection the schema admits stays under three
+ * kilobytes (eight values of at most 64 four-byte characters, a safe
+ * integer, the keys and the envelope); the margin leaves room for a newer
+ * variant's payload, and anything past it is refused unread, whatever its
+ * version or kind.
+ */
+export const MAX_STORED_SELECTION_BYTES = 8192;
+
+/** UTF-8 bytes of the stored text: never fewer than its UTF-16 units. */
+const tooLarge = (raw: string): boolean =>
+  raw.length > MAX_STORED_SELECTION_BYTES ||
+  new TextEncoder().encode(raw).length > MAX_STORED_SELECTION_BYTES;
+
 /** The envelope's keys, the same for every version and kind. */
 const ENVELOPE_KEYS = ["version", "kind", "selection"] as const;
 
@@ -262,6 +279,9 @@ export const decodeProvisionSelectionWithProfile = (
   profile: ReadableProfile,
   raw: string,
 ): Result<ProvisionSelectionData, ProvisionSelectionDecodeError> => {
+  if (tooLarge(raw)) {
+    return malformed({ reason: "too-large" });
+  }
   const json = Result.try((): unknown => JSON.parse(raw));
   if (json.isErr()) {
     return malformed({ reason: "not-json" });

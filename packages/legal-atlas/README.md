@@ -82,15 +82,19 @@ provision selection as `{"version":1,"kind":"section-path","selection":{…}}`.
 The envelope holds exactly those three keys, once each, in that order. A
 reader checks it before the payload:
 
+- Stored text past `MAX_STORED_SELECTION_BYTES` (8192 UTF-8 bytes) is
+  `malformed` and is not parsed.
 - A well-formed envelope of a version or kind the reader does not know
   decodes to `unknown-variant`. A consumer degrades that one target.
 - Anything else that is not the canonical encoding of a selection the
   profile can spell decodes to `malformed`.
 
-Encode and decode share one check. A selection is stored when one of the
-profile's readers emits it: the provision resolver, or its jurisdiction's
-extraction grammar, each by its own patterns. Values are stored in the
-readers' normalised form: lower case, with no leading zeros.
+Encode and decode share one check. Within the stated abuse bounds (values
+of at most 64 characters, safe integers, the byte limit above), a
+selection is stored when one of the profile's readers emits it: the
+provision resolver, or its jurisdiction's extraction grammar, each by its
+own patterns. Values are stored in the readers' normalised form: lower
+case, with no leading zeros.
 
 Version 1 `section-path` holds:
 

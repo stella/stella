@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import * as v from "valibot";
 
 import {
   MAGYAR_KOZLONY_ANCHORS,
@@ -28,7 +29,9 @@ import * as entry from "./provision-path-schema";
 import {
   decodeProvisionSelection,
   encodeProvisionSelection,
+  MAX_STORED_SELECTION_BYTES,
   type ProvisionSelectionData,
+  provisionSelectionSchema,
   readCanonicalRoman,
 } from "./provision-path-schema";
 
@@ -436,6 +439,79 @@ const GENERATED: readonly Generated[] = [
 const emitted = ({ readers }: Generated, text: string) =>
   readers.flatMap((read) => read(text));
 
+const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
+
+describe("the size limit", () => {
+  test.each([
+    [
+      "a known variant",
+      stored({ ...BASE, subsection: "1".repeat(MAX_STORED_SELECTION_BYTES) }),
+    ],
+    [
+      "an unknown variant",
+      stored(
+        { blob: "x".repeat(MAX_STORED_SELECTION_BYTES) },
+        { version: 2, kind: "annex" },
+      ),
+    ],
+    // Not JSON at all: refused for its size, so it was never parsed.
+    ["text that is not JSON", `{${"x".repeat(MAX_STORED_SELECTION_BYTES)}`],
+    // Fewer UTF-16 units than the limit, more UTF-8 bytes.
+    [
+      "two-byte letters past the limit in bytes",
+      stored({
+        ...BASE,
+        subsection: "ř".repeat(MAX_STORED_SELECTION_BYTES / 2),
+      }),
+    ],
+  ])("%s past the limit is malformed before it is parsed", (_name, raw) => {
+    expect(utf8Bytes(raw)).toBeGreaterThan(MAX_STORED_SELECTION_BYTES);
+    const decoded = decodeProvisionSelection(CZECH, raw);
+    expect(
+      decoded.isErr() && decoded.error.reason === "malformed"
+        ? decoded.error.problem.reason
+        : "accepted",
+    ).toBe("too-large");
+  });
+
+  test("the largest selection the schema admits fits under it", () => {
+    // Every value at the 64-character bound, in four-byte characters.
+    const widest = "𝟗".repeat(64);
+    const largest = {
+      unit: "article",
+      section: Number.MAX_SAFE_INTEGER,
+      sectionSuffix: widest,
+      book: widest,
+      sectionSuperscript: widest,
+      paragraph: widest,
+      subsection: widest,
+      letter: widest,
+      point: widest,
+      sentence: widest,
+      openEnded: true,
+    };
+    expect(v.safeParse(provisionSelectionSchema, largest).success).toBe(true);
+    expect(utf8Bytes(stored(largest))).toBeLessThan(MAX_STORED_SELECTION_BYTES);
+  });
+
+  test("a value at the 64-character bound is stored; one past it is refused", () => {
+    const atBound = { ...BASE, subsection: "1".repeat(64) };
+    const encoded = encodeProvisionSelectionWithProfile(CZECH, atBound);
+    expect(outcome(encoded)).toBe("ok");
+    if (encoded.isOk()) {
+      const decoded = decodeProvisionSelectionWithProfile(CZECH, encoded.value);
+      expect(decoded.isOk() ? decoded.value : decoded.error).toEqual(atBound);
+    }
+    const pastBound = { ...BASE, subsection: "1".repeat(65) };
+    expect(outcome(encodeProvisionSelectionWithProfile(CZECH, pastBound))).toBe(
+      "schema",
+    );
+    expect(
+      outcome(decodeProvisionSelectionWithProfile(CZECH, stored(pastBound))),
+    ).toBe("schema");
+  });
+});
+
 describe("the stored form", () => {
   test("of a Czech selection is one canonical string in a versioned envelope", () => {
     const read = selectionOf("§ 52 odst. 01 písm. G) zákoníku práce");
@@ -687,6 +763,12 @@ const SHAPES = [
     "§ 5 odst. 12345 s. ř. s.",
     "a subsection past four digits",
     (selection) => selection.subsection === "12345",
+  ],
+  [
+    "Czech",
+    "§ 5 odst. 123456789 s. ř. s.",
+    "a nine-digit subsection",
+    (selection) => selection.subsection === "123456789",
   ],
   [
     "Slovak",
