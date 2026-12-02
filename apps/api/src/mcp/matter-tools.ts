@@ -1146,6 +1146,22 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
         "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)",
       ),
     ),
+    legal_jurisdiction: v.optional(
+      v.pipe(
+        businessRegistryQuerySchema,
+        v.description(
+          "GLEIF name search only. ISO country or subdivision code, such as US or US-CA.",
+        ),
+      ),
+    ),
+    location: v.optional(
+      v.pipe(
+        businessRegistryQuerySchema,
+        v.description(
+          "FDIC name search only. Headquarters state code, city, or city and state, such as Sioux Falls, SD.",
+        ),
+      ),
+    ),
     detail: v.optional(
       v.pipe(
         v.picklist(BUSINESS_REGISTRY_LOOKUP_DETAILS),
@@ -1179,6 +1195,13 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     registry: parsed.output.registry,
     q: parsed.output.query,
     detail: parsed.output.detail,
+    ...((parsed.output.legal_jurisdiction !== undefined ||
+      parsed.output.location !== undefined) && {
+      searchFilters: {
+        legalJurisdiction: parsed.output.legal_jurisdiction,
+        location: parsed.output.location,
+      },
+    }),
     executeLookup: context.testDependencies?.executeRegistryLookup,
     loadWebSearch: async () => {
       const webSearch = await context.loadWebSearchProvider?.();
@@ -2801,6 +2824,9 @@ const MATTER_TOOL_DEFINITIONS = [
       "Look up a company in a public business register. Pass a canonical " +
       "identifier (company/registration number, VAT number) for an exact " +
       "match, or a company name to search where supported; KRS matches are verified. " +
+      "Use gleif for a Legal Entity Identifier (LEI) or legal name and optional legal_jurisdiction. " +
+      "Use us-fdic for a bank certificate number or name and optional headquarters location. " +
+      "On exact lookup, full detail includes GLEIF accounting parents or FDIC history and regulator. " +
       "Result IDs belong to the external registry, not stella's contact " +
       "directory. Create a contact with save_contact before using " +
       "read_contact.",

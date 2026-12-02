@@ -91,12 +91,16 @@ export const REGISTRY_RETURN_FIELDS: Record<LookupRegistry, readonly string[]> =
       "registered on",
     ],
     edgar: [...REGISTRY_BASE_RETURN_FIELDS, "EIN", EIN_DASHED_TOKEN],
+    gleif: REGISTRY_BASE_RETURN_FIELDS,
     gcis: [
       ...REGISTRY_BASE_RETURN_FIELDS,
       "registering authority",
       "registered on",
     ],
     rpo: [...REGISTRY_BASE_RETURN_FIELDS, "registered on"],
+    "us-fdic": REGISTRY_BASE_RETURN_FIELDS.filter(
+      (fieldName) => fieldName !== "legal form",
+    ),
     vies: [...REGISTRY_BASE_RETURN_FIELDS, "VAT number"],
   };
 
@@ -109,6 +113,7 @@ export const REGISTRY_DEFAULT_FORMAT = {
   denue: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.denue.defaultFormat,
   edgar: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.edgar.defaultFormat,
   gcis: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.gcis.defaultFormat,
+  gleif: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.gleif.defaultFormat,
   krs: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.krs.defaultFormat,
   orsr: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.orsr.defaultFormat,
   prh: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.prh.defaultFormat,
@@ -116,6 +121,7 @@ export const REGISTRY_DEFAULT_FORMAT = {
     BUSINESS_REGISTRY_FORMAT_CAPABILITIES["recherche-entreprises"]
       .defaultFormat,
   rpo: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.rpo.defaultFormat,
+  "us-fdic": BUSINESS_REGISTRY_FORMAT_CAPABILITIES["us-fdic"].defaultFormat,
   vies: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.vies.defaultFormat,
 } satisfies Record<LookupRegistry, string>;
 

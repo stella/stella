@@ -23,6 +23,7 @@ import {
   EdgarRequestError,
 } from "@stll/business-registries/edgar";
 import { GcisAPIError, GcisRequestError } from "@stll/business-registries/gcis";
+import { GleifUnavailableError } from "@stll/business-registries/gleif";
 import { KrsAPIError, KrsRequestError } from "@stll/business-registries/krs";
 import { OrsrAPIError, OrsrRequestError } from "@stll/business-registries/orsr";
 import { PrhAPIError, PrhRequestError } from "@stll/business-registries/prh";
@@ -31,6 +32,7 @@ import {
   RechercheEntreprisesRequestError,
 } from "@stll/business-registries/recherche-entreprises";
 import { RpoAPIError, RpoRequestError } from "@stll/business-registries/rpo";
+import { FdicUnavailableError } from "@stll/business-registries/us-fdic";
 import { ViesAPIError, ViesRequestError } from "@stll/business-registries/vies";
 import { readFailureBrand } from "@stll/errors";
 import { createTestState } from "@stll/test-state";
@@ -883,6 +885,14 @@ const UPSTREAM_FAILURES = {
       "https://gcis.example.invalid",
       "request failed",
     ),
+  },
+  gleif: {
+    api: new GleifUnavailableError(503),
+    request: new GleifUnavailableError(),
+  },
+  "us-fdic": {
+    api: new FdicUnavailableError("FDIC BankFind returned HTTP 503"),
+    request: new FdicUnavailableError("FDIC BankFind request failed"),
   },
   krs: {
     api: new KrsAPIError({ message: "KRS 503", httpStatus: 503 }),

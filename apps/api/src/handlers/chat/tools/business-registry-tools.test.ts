@@ -57,6 +57,24 @@ describe("createBusinessRegistryTools", () => {
     expect(tools[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME]).toBeDefined();
   });
 
+  test("an omitted GLEIF selection returns the explicit registry to use", async () => {
+    const tool = createBusinessRegistryTools({
+      organizationId: toSafeId<"organization">("fixture-org"),
+      enabledHandlers: [BUSINESS_REGISTRY_DISPATCH.gleif],
+    })[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME];
+    const execute =
+      tool?.execute ?? panic("Expected an executable registry tool");
+    expect(
+      await execute(
+        { jurisdiction: "001", query: "HWUPKR0MPOU8FGXBT394" },
+        { emitCustomEvent: () => undefined },
+      ),
+    ).toEqual({
+      error: "Select a registry for jurisdiction 001.",
+      hint: 'Pass registry: "gleif".',
+    });
+  });
+
   test("accepts the EU pseudo-jurisdiction (VIES)", () => {
     const tools = createBusinessRegistryTools({
       organizationId: toSafeId<"organization">("fixture-org"),

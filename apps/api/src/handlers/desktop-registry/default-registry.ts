@@ -30,7 +30,10 @@ export const getDefaultDesktopRegistry = ({
     );
   const candidates = registries.filter(({ id }) => {
     const { country, jurisdictionRole } = BUSINESS_REGISTRY_DISPATCH[id];
-    return jurisdictionRole.type === "primary" || !hasEnabledPrimary(country);
+    return (
+      jurisdictionRole.type === "primary" ||
+      (jurisdictionRole.type === "supplementary" && !hasEnabledPrimary(country))
+    );
   });
   const domesticRegistries = candidates.filter(({ id }) =>
     practiceJurisdictions.some(

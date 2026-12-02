@@ -2341,11 +2341,13 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                           "denue",
                           "edgar",
                           "gcis",
+                          "gleif",
                           "krs",
                           "orsr",
                           "prh",
                           "recherche-entreprises",
                           "rpo",
+                          "us-fdic",
                           "vies"
                         ],
                         "type": "string"
@@ -4678,7 +4680,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Use gleif for a Legal Entity Identifier (LEI) or legal name and optional legal_jurisdiction. Use us-fdic for a bank certificate number or name and optional headquarters location. On exact lookup, full detail includes GLEIF accounting parents or FDIC history and regulator. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -4701,11 +4703,13 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "denue",
             "edgar",
             "gcis",
+            "gleif",
             "krs",
             "orsr",
             "prh",
             "recherche-entreprises",
             "rpo",
+            "us-fdic",
             "vies"
           ],
           "type": "string",
@@ -4717,13 +4721,25 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "maxLength": 256,
           "description": "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)"
         },
+        "legal_jurisdiction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "GLEIF name search only. ISO country or subdivision code, such as US or US-CA."
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "FDIC name search only. Headquarters state code, city, or city and state, such as Sioux Falls, SD."
+        },
         "detail": {
           "enum": [
             "standard",
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Default: standard."
+          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO), GLEIF accounting parents, or FDIC institution history and regulator. Default: standard."
         }
       }
     }
@@ -10291,11 +10307,13 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                           "denue",
                           "edgar",
                           "gcis",
+                          "gleif",
                           "krs",
                           "orsr",
                           "prh",
                           "recherche-entreprises",
                           "rpo",
+                          "us-fdic",
                           "vies"
                         ],
                         "type": "string"
@@ -12628,7 +12646,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Use gleif for a Legal Entity Identifier (LEI) or legal name and optional legal_jurisdiction. Use us-fdic for a bank certificate number or name and optional headquarters location. On exact lookup, full detail includes GLEIF accounting parents or FDIC history and regulator. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -12651,11 +12669,13 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "denue",
             "edgar",
             "gcis",
+            "gleif",
             "krs",
             "orsr",
             "prh",
             "recherche-entreprises",
             "rpo",
+            "us-fdic",
             "vies"
           ],
           "type": "string",
@@ -12667,13 +12687,25 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "maxLength": 256,
           "description": "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)"
         },
+        "legal_jurisdiction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "GLEIF name search only. ISO country or subdivision code, such as US or US-CA."
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "FDIC name search only. Headquarters state code, city, or city and state, such as Sioux Falls, SD."
+        },
         "detail": {
           "enum": [
             "standard",
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Default: standard."
+          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO), GLEIF accounting parents, or FDIC institution history and regulator. Default: standard."
         }
       }
     }
@@ -18480,7 +18512,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory.",
+    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Use gleif for a Legal Entity Identifier (LEI) or legal name and optional legal_jurisdiction. Use us-fdic for a bank certificate number or name and optional headquarters location. On exact lookup, full detail includes GLEIF accounting parents or FDIC history and regulator. Result IDs belong to the external registry, not stella's contact directory.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -18503,11 +18535,13 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "denue",
             "edgar",
             "gcis",
+            "gleif",
             "krs",
             "orsr",
             "prh",
             "recherche-entreprises",
             "rpo",
+            "us-fdic",
             "vies"
           ],
           "type": "string",
@@ -18519,13 +18553,25 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "maxLength": 256,
           "description": "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)"
         },
+        "legal_jurisdiction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "GLEIF name search only. ISO country or subdivision code, such as US or US-CA."
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "FDIC name search only. Headquarters state code, city, or city and state, such as Sioux Falls, SD."
+        },
         "detail": {
           "enum": [
             "standard",
             "full"
           ],
           "type": "string",
-          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO). Default: standard."
+          "description": "full adds history, filings, and linked persons where the register keeps them (ORSR, RPO), GLEIF accounting parents, or FDIC institution history and regulator. Default: standard."
         }
       }
     }
