@@ -42,8 +42,12 @@ const expectPageTapsDisjoint = async (page: Page, label: string) => {
       await page.evaluate(async (direction) => {
         document.documentElement.dir = direction;
         // Two frames: the new direction is laid out before taps are sampled.
-        await new Promise((resolve) => {
-          requestAnimationFrame(() => requestAnimationFrame(resolve));
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve();
+            });
+          });
         });
       }, dir);
       await expectDisjointTapTargets(

@@ -63,8 +63,7 @@ export const findTapCollisions = async (
       const name = (
         control.getAttribute("aria-label") ??
         control.getAttribute("title") ??
-        control.textContent ??
-        ""
+        control.textContent
       )
         .trim()
         .replace(/\s+/gu, " ")
