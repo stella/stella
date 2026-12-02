@@ -208,6 +208,32 @@ describe("HUDOC decision structure", () => {
     ]);
   });
 
+  test("Word numbering accepts a leading plus and XML whitespace in integer attributes", async () => {
+    const props = (id: number) =>
+      `<w:pStyle w:val="JuPara"/><w:numPr><w:numId w:val="${id}"/></w:numPr>`;
+    const docx = await wordPackage(
+      paragraph("First", props(1)) +
+        paragraph("Second", props(1)) +
+        paragraph("Override", props(2)) +
+        paragraph("Continued override", props(2)),
+      {
+        numbering: `<w:numbering ${WORD_NAMESPACE}><w:abstractNum w:abstractNumId="0">
+          <w:lvl w:ilvl="0"><w:start w:val="+5"/><w:lvlText w:val="%1."/></w:lvl>
+        </w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
+        <w:num w:numId="2"><w:abstractNumId w:val="0"/>
+          <w:lvlOverride w:ilvl="&#x9; 0 &#xA;"><w:startOverride w:val="&#x9; +12 &#xD;&#xA;"/></w:lvlOverride>
+        </w:num></w:numbering>`,
+      },
+    );
+    const { documentAst } = (await parse(docx, "001-181821")).unwrap();
+    expect(documentAst.blocks).toMatchObject([
+      { type: "paragraph", number: 5, plainText: "First" },
+      { type: "paragraph", number: 6, plainText: "Second" },
+      { type: "paragraph", number: 12, plainText: "Override" },
+      { type: "paragraph", number: 13, plainText: "Continued override" },
+    ]);
+  });
+
   test("the abstract level's paragraph style binding takes precedence over inherited depth", async () => {
     const docx = await wordPackage(
       paragraph("Binding", '<w:pStyle w:val="JuPara"/>'),

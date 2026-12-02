@@ -132,8 +132,12 @@ export const enabled = (properties: Element | undefined, name: string) => {
   return node !== undefined && val !== "0" && val !== "false" && val !== "off";
 };
 
+const WORD_INTEGER = /^[\t\n\r ]*\+?(?<digits>[0-9]+)[\t\n\r ]*(?![\s\S])/u;
+
 export const integer = (raw: string | undefined) =>
-  parseIntegerToken(raw, { sign: "unsigned" }).unwrapOr(undefined);
+  parseIntegerToken(raw?.match(WORD_INTEGER)?.groups?.["digits"], {
+    sign: "unsigned",
+  }).unwrapOr(undefined);
 
 const ROMAN = [
   [1000, "M"],
