@@ -2,6 +2,7 @@
 set -euo pipefail
 
 services=()
+images=()
 for selection in \
   "postgres:${POSTGRES_IMAGE:-}" \
   "postgres-clean:${POSTGRES_CLEAN_IMAGE:-}" \
@@ -11,6 +12,7 @@ for selection in \
   "dev_seed_rustfs:${DEV_SEED_RUSTFS_IMAGE:-}"; do
   if [[ -n "${selection#*:}" ]]; then
     services+=("${selection%%:*}")
+    images+=("${selection#*:}")
   fi
 done
 if (( ${#services[@]} == 0 )); then
@@ -20,7 +22,7 @@ fi
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 compose_file="$script_dir/test-services.yml"
-bun "$script_dir/../ci-service-images.ts" --pull-compose -f "$compose_file" -- "${services[@]}"
+bun "$script_dir/../ci-service-images.ts" --pull-images "${images[@]}"
 docker compose -f "$compose_file" up --pull never --wait --wait-timeout 60 "${services[@]}"
 for service in "${services[@]}"; do
   id=$(docker compose -f "$compose_file" ps --quiet --no-trunc "$service")

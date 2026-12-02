@@ -827,11 +827,17 @@ export const validateInventory = (images: readonly MirrorImage[]) =>
     images,
   );
 
-export const composeImageOverrides = async (
-  text: string,
-  resolve: (reference: string) => Promise<string>,
-  root: string,
-) => {
+export const planComposeImages = async ({
+  text,
+  resolve,
+  root,
+  selected,
+}: {
+  text: string;
+  resolve: (reference: string) => Promise<string>;
+  root: string;
+  selected?: readonly string[];
+}) => {
   const document: unknown = Bun.YAML.parse(text);
   assert.ok(
     typeof document === "object" &&
@@ -845,9 +851,30 @@ export const composeImageOverrides = async (
     string,
     { image?: string; build?: { additional_contexts: Record<string, string> } }
   >();
-  for (const [name, service] of Object.entries(document.services)) {
-    if (typeof service !== "object" || service === null) {
-      continue;
+  const inputServices = new Map(Object.entries(document.services));
+  const pending = new Set(selected ?? inputServices.keys());
+  const images = new Set<string>();
+  for (const name of pending) {
+    const service = inputServices.get(name);
+    assert.ok(
+      typeof service === "object" && service !== null,
+      `Unknown Compose service: ${name}`,
+    );
+    if (
+      "depends_on" in service &&
+      typeof service.depends_on === "object" &&
+      service.depends_on !== null
+    ) {
+      const dependencies = Array.isArray(service.depends_on)
+        ? service.depends_on
+        : Object.keys(service.depends_on);
+      for (const dependency of dependencies) {
+        assert.ok(
+          typeof dependency === "string",
+          "Expected a Compose service dependency",
+        );
+        pending.add(dependency);
+      }
     }
     const override: {
       image?: string;
@@ -855,6 +882,7 @@ export const composeImageOverrides = async (
     } = {};
     if ("image" in service && typeof service.image === "string") {
       const image = await resolve(service.image);
+      images.add(image);
       if (image !== service.image) {
         override.image = image;
       }
@@ -870,14 +898,15 @@ export const composeImageOverrides = async (
         "context" in service.build && typeof service.build.context === "string"
           ? service.build.context
           : ".";
-      const images = dockerfileImages(
+      const buildImages = dockerfileImages(
         await Bun.file(
           path.resolve(root, context, service.build.dockerfile),
         ).text(),
       );
       const additional_contexts = new Map<string, string>();
-      for (const image of images) {
+      for (const image of buildImages) {
         const resolved = await resolve(image);
+        images.add(resolved);
         if (resolved !== image) {
           additional_contexts.set(image, `docker-image://${resolved}`);
         }
@@ -892,7 +921,7 @@ export const composeImageOverrides = async (
       services.set(name, override);
     }
   }
-  return { services: Object.fromEntries(services) };
+  return { overrides: { services: Object.fromEntries(services) }, images };
 };
 
 if (import.meta.main) {
@@ -971,52 +1000,31 @@ if (import.meta.main) {
     const reference = args.at(1);
     assert.ok(reference, "An image reference is required");
     process.stdout.write(`${await resolve(reference)}\n`);
-  } else if (mode === "--compose") {
+  } else if (mode === "--compose" || mode === "--pull-compose") {
     const file = args.at(1);
     assert.ok(file, "A Compose file is required");
-    process.stdout.write(
-      `${JSON.stringify(await composeImageOverrides(await Bun.file(file).text(), resolve, path.dirname(path.resolve(file))))}\n`,
-    );
-  } else if (mode === "--pull-compose") {
-    // Let Compose evaluate profiles, dependencies, and image overrides first.
-    const separator = args.indexOf("--");
-    assert.ok(separator !== -1, "Compose services must follow --");
-    const config = await dockerCommand(
-      [
-        "compose",
-        ...args.slice(1, separator),
-        "config",
-        "--format",
-        "json",
-        ...args.slice(separator + 1),
-      ],
-      5000,
-    );
-    assert.ok(config.ok, "Cannot read resolved Compose service images");
-    const document: unknown = JSON.parse(config.output);
-    assert.ok(
-      typeof document === "object" &&
-        document !== null &&
-        "services" in document,
-    );
-    assert.ok(
-      typeof document.services === "object" && document.services !== null,
-    );
-    const images = new Set<string>();
-    for (const service of Object.values(document.services)) {
-      if (
-        typeof service === "object" &&
-        service !== null &&
-        "image" in service &&
-        typeof service.image === "string"
-      ) {
-        images.add(service.image);
+    const selected = mode === "--pull-compose" ? args.slice(2) : undefined;
+    if (selected !== undefined) {
+      assert.ok(
+        selected.length > 0,
+        "At least one Compose service is required",
+      );
+    }
+    const { overrides, images } = await planComposeImages({
+      text: await Bun.file(file).text(),
+      resolve,
+      root: path.dirname(path.resolve(file)),
+      selected,
+    });
+    if (selected !== undefined) {
+      const results = await Promise.all(
+        [...images].map((image) => pullImage(image)),
+      );
+      if (!results.every(Boolean)) {
+        process.exit(1);
       }
     }
-    const results = await Promise.all(
-      [...images].map((image) => pullImage(image)),
-    );
-    process.exit(results.every(Boolean) ? 0 : 1);
+    process.stdout.write(`${JSON.stringify(overrides)}\n`);
   } else if (mode === "--resolve") {
     const lines = await Promise.all(
       mirrorImages.map(

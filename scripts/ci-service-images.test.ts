@@ -26,13 +26,13 @@ import {
   compareCiMirrorReferences,
   compareMirrorImages,
   compareProductMirrorReferences,
-  composeImageOverrides,
   dockerfileImages,
   fallbackWarning,
   inspectMirror,
   lookupLine,
   MIRROR_LOOKUP_DEADLINE_MS,
   mirrorImageReference,
+  planComposeImages,
   pullPinnedImage,
   redactDiagnostic,
   repositoryIdentity,
@@ -1597,11 +1597,12 @@ describe("CI build and compose mapping", () => {
     });
     const text = `services:\n  postgres:\n    build:\n      context: .\n      dockerfile: docker/postgres/Dockerfile\n  database:\n    image: ${image.source}\n`;
     const mirror = mirrorImageReference(image);
-    const overrides = await composeImageOverrides(
+    const { overrides, images } = await planComposeImages({
       text,
-      async () => mirror,
+      resolve: async () => mirror,
       root,
-    );
+    });
+    expect([...images]).toEqual([mirror]);
     expect(overrides).toEqual({
       services: {
         postgres: {
@@ -1613,11 +1614,66 @@ describe("CI build and compose mapping", () => {
       },
     });
     expect(
-      await composeImageOverrides(text, async (reference) => reference, root),
+      (
+        await planComposeImages({
+          text,
+          resolve: async (reference) => reference,
+          root,
+        })
+      ).overrides,
     ).toEqual({ services: {} });
     expect(
       readFileSync(path.join(root, "docker/postgres/Dockerfile"), "utf-8"),
     ).toBe(`FROM ${image.source}`);
+  });
+
+  test("selects named Compose services, resolves their transitive dependencies, and pulls their build bases", async () => {
+    const postgres = mirrorImages.find(({ name }) => name === "postgres");
+    const redis = mirrorImages.find(({ name }) => name === "redis");
+    const valkey = mirrorImages.find(({ name }) => name === "valkey");
+    if (postgres === undefined || redis === undefined || valkey === undefined) {
+      throw new TypeError("Expected service pins");
+    }
+    const root = fixture({ Dockerfile: `FROM ${postgres.source}\n` });
+    const text = `services:
+  initializer:
+    image: ${redis.source}
+    depends_on:
+      database:
+        condition: service_healthy
+  database:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on: [cache]
+  cache:
+    image: ${redis.source}
+  unrelated:
+    image: ${valkey.source}
+`;
+    const resolve = async (reference: string) =>
+      reference === postgres.source
+        ? mirrorImageReference(postgres)
+        : reference;
+    const plan = await planComposeImages({
+      text,
+      root,
+      resolve,
+      selected: ["initializer"],
+    });
+    expect([...plan.images]).toEqual([
+      redis.source,
+      mirrorImageReference(postgres),
+    ]);
+    expect(plan.overrides.services).toEqual({
+      database: {
+        build: {
+          additional_contexts: {
+            [postgres.source]: `docker-image://${mirrorImageReference(postgres)}`,
+          },
+        },
+      },
+    });
   });
 
   test.each([true, false])(
@@ -1965,10 +2021,6 @@ case "$1" in
     [[ "$2" == -f && "$3" == */scripts/ci/test-services.yml ]]
     shift 3
     case "$1" in
-      config)
-        [[ "$*" == "config --format json postgres postgres-clean redis" ]]
-        printf '%s\\n' '{"services":{"postgres":{"image":"${postgres}"},"postgres-clean":{"image":"${postgres}"},"redis":{"image":"${redis}"}}}'
-        ;;
       up)
         [[ "$*" == "up --pull never --wait --wait-timeout 60 postgres postgres-clean redis" ]]
         printf 'start\\n' >> "$SERVICE_FIXTURE/events"
