@@ -1228,7 +1228,7 @@ const checkCounterpartySubjectSchema = v.variant("type", [
     ),
     country: v.optional(
       countryInputSchema(
-        "Use CZ (default), SK for Slovak tax checks, or GB for CRN sanctions."
+        "Use CZ (default), SK for Slovak tax checks, or GB for CRN sanctions.",
       ),
     ),
   }),
