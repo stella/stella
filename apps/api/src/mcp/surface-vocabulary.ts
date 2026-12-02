@@ -51,12 +51,14 @@ const named = v.record(
  * `at` the input it is passed as; without `at` the subtree is that tool's
  * whole arguments. Every value the subtree may hold has to be one that input
  * takes; `looserThanInput` names the places inside it whose output schema
- * does not say so yet.
+ * does not say so yet, each with the one keyword of the input excused there.
  */
 const echoedSubtree = v.strictObject({
   tool: v.string(),
   at: v.optional(v.string()),
-  looserThanInput: v.optional(v.array(v.string())),
+  looserThanInput: v.optional(
+    v.array(v.strictObject({ at: v.string(), keyword: v.string() })),
+  ),
   reason,
 });
 
@@ -232,6 +234,19 @@ const listOf = (value: unknown): readonly unknown[] =>
   Array.isArray(value) ? value : [];
 
 /**
+ * What makes a list member the same member in both revisions: a string as
+ * it is, a structured member by its fields in one order, so writing them in
+ * another is not a new member.
+ */
+const memberKey = (item: unknown): string =>
+  typeof item === "string"
+    ? item
+    : [...tablesOf(item)]
+        .toSorted(([left], [right]) => (left < right ? -1 : 1))
+        .map(([field, value]) => `${field}=${JSON.stringify(value)}`)
+        .join(",");
+
+/**
  * How an entry both revisions hold has widened. A reason is prose and may be
  * reworded; a ceiling may fall. Every other part of an entry says what it
  * excuses, so it is compared field by field: a list may lose members and
@@ -263,10 +278,10 @@ const entryGrowth = (at: string, value: unknown, before: unknown): string[] => {
     const now = fields.get(name);
     const then = priorFields.get(name);
     if (Array.isArray(now) || Array.isArray(then)) {
-      const known = new Set(listOf(then).map((item) => JSON.stringify(item)));
+      const known = new Set(listOf(then).map(memberKey));
       return listOf(now)
-        .filter((item) => !known.has(JSON.stringify(item)))
-        .map((item) => `${at}.${name}.${String(item)}`);
+        .filter((item) => !known.has(memberKey(item)))
+        .map((item) => `${at}.${name}.${memberKey(item)}`);
     }
     return JSON.stringify(now) === JSON.stringify(then)
       ? []

@@ -720,7 +720,10 @@ describe("echoed inputs", () => {
     {
       defs = {},
       looserThanInput,
-    }: { defs?: Record<string, unknown>; looserThanInput?: string[] } = {},
+    }: {
+      defs?: Record<string, unknown>;
+      looserThanInput?: { at: string; keyword: string }[];
+    } = {},
   ) =>
     echoedSubtreeGaps({
       senders: [
@@ -766,7 +769,14 @@ describe("echoed inputs", () => {
       ).toEqual([]);
       expect(
         sent(text, { $ref: "#/$defs/value", minLength: 1 }, { defs }),
-      ).toEqual(["make_thing.value (cannot compare minLength on the input)"]);
+      ).toEqual([
+        "make_thing.value (the input takes minLength 1; the echo is not held to it)",
+      ]);
+      expect(
+        sent(text, { $ref: "#/$defs/value", minProperties: 1 }, { defs }),
+      ).toEqual([
+        "make_thing.value (cannot compare minProperties on the input)",
+      ]);
     });
 
     test("a tuple on the input is not taken to fit", () => {
@@ -785,26 +795,84 @@ describe("echoed inputs", () => {
       ).toEqual(["make_thing.value (cannot compare prefixItems on the echo)"]);
     });
 
-    test("a bound, a pattern or a format on either side is not taken to fit", () => {
-      for (const [keyword, value] of [
-        ["minLength", 1],
-        ["maxLength", 5],
-        ["pattern", "^a"],
-        ["format", "date"],
+    test("a bound is kept to by an echo that states it or a tighter one", () => {
+      const integer = { type: "integer" };
+      for (const [base, keyword, loose, same, tight] of [
+        [number, "minimum", 0, 1, 2],
+        [number, "exclusiveMinimum", 0, 1, 2],
+        [number, "maximum", 9, 5, 4],
+        [number, "exclusiveMaximum", 9, 5, 4],
+        [number, "multipleOf", 3, 2, 4],
+        [text, "minLength", 0, 1, 2],
+        [text, "maxLength", 9, 5, 4],
+        [list(text), "minItems", 0, 1, 2],
+        [list(text), "maxItems", 9, 5, 4],
       ] as const) {
-        const bounded = withKeyword(text, keyword, value);
-        expect(sent(text, bounded)).toEqual([
-          `make_thing.value (cannot compare ${keyword} on the input)`,
-        ]);
-        // Stated alike on both sides, it is still not decided.
-        expect(sent(bounded, bounded)).toEqual([
-          `make_thing.value (cannot compare ${keyword} on the echo)`,
+        const taking = withKeyword(base, keyword, same);
+        const refused = [
+          `make_thing.value (the input takes ${keyword} ${String(same)}; the echo is not held to it)`,
+        ];
+        expect(sent(taking, taking), keyword).toEqual([]);
+        expect(
+          sent(withKeyword(base, keyword, tight), taking),
+          keyword,
+        ).toEqual([]);
+        // Looser, or not stated at all, is a value the input refuses.
+        expect(
+          sent(withKeyword(base, keyword, loose), taking),
+          keyword,
+        ).toEqual(refused);
+        expect(sent(base, taking), keyword).toEqual(refused);
+        // A bound only the echo states narrows it and nothing else.
+        expect(sent(taking, base), keyword).toEqual([]);
+        // A bound that is not a number is not one to compare with.
+        expect(sent(taking, withKeyword(base, keyword, "1")), keyword).toEqual([
           `make_thing.value (cannot compare ${keyword} on the input)`,
         ]);
       }
-      expect(sent(number, { type: "number", minimum: 0 })).toEqual([
-        "make_thing.value (cannot compare minimum on the input)",
+      // Either spelling of a limit keeps to the other where it is as tight.
+      expect(
+        sent({ ...number, exclusiveMinimum: 1 }, { ...number, minimum: 1 }),
+      ).toEqual([]);
+      expect(
+        sent({ ...number, minimum: 1 }, { ...number, exclusiveMinimum: 1 }),
+      ).toEqual([
+        "make_thing.value (the input takes exclusiveMinimum 1; the echo is not held to it)",
       ]);
+      expect(sent(integer, { ...number, multipleOf: 1 })).toEqual([]);
+      // A bound says nothing about a value of another type.
+      expect(
+        sent(number, { minLength: 1, type: ["string", "number"] }),
+      ).toEqual([]);
+    });
+
+    test("a named value is held to the bound itself", () => {
+      expect(sent({ const: "ab" }, { ...text, minLength: 2 })).toEqual([]);
+      expect(sent({ enum: ["ab", "a"] }, { ...text, minLength: 2 })).toEqual([
+        'make_thing.value (the input takes minLength 2; the echo names "a")',
+      ]);
+      expect(sent({ const: 7 }, { ...number, maximum: 5 })).toEqual([
+        "make_thing.value (the input takes maximum 5; the echo names 7)",
+      ]);
+    });
+
+    test("a format or a pattern holds only where the echo states the same one", () => {
+      for (const [keyword, value, other] of [
+        ["pattern", "^a", "^a$"],
+        ["format", "date", "date-time"],
+      ] as const) {
+        const taking = withKeyword(text, keyword, value);
+        const undecided = [
+          `make_thing.value (cannot compare ${keyword} on the input)`,
+        ];
+        expect(sent(taking, taking), keyword).toEqual([]);
+        expect(sent(taking, text), keyword).toEqual([]);
+        expect(sent(text, taking), keyword).toEqual(undecided);
+        expect(sent(withKeyword(text, keyword, other), taking)).toEqual(
+          undecided,
+        );
+        expect(sent({ const: "a" }, taking), keyword).toEqual(undecided);
+      }
       // Inside an alternative, the answer keeps its own place.
       expect(
         sent(closed({ id: text }, ["id"]), {
@@ -813,11 +881,23 @@ describe("echoed inputs", () => {
       ).toEqual(["make_thing.value.id (cannot compare format on the input)"]);
     });
 
-    test("an undecided place passes only where it is listed", () => {
-      const bounded = { type: "string", minLength: 1 };
-      expect(sent(text, bounded, { looserThanInput: ["."] })).toEqual([]);
-      expect(sent(text, text, { looserThanInput: ["."] })).toEqual([
-        "make_thing.value (listed as looser than the input without need)",
+    test("a listed entry excuses one keyword at one place", () => {
+      const taking = { type: "string", minLength: 1, format: "date" };
+      const length = { at: ".", keyword: "minLength" };
+      const format = { at: ".", keyword: "format" };
+      expect(sent(text, taking, { looserThanInput: [length, format] })).toEqual(
+        [],
+      );
+      // The other keyword at the same place is still found.
+      expect(sent(text, taking, { looserThanInput: [format] })).toEqual([
+        "make_thing.value (the input takes minLength 1; the echo is not held to it)",
+      ]);
+      expect(sent(number, taking, { looserThanInput: [format] })).toEqual([
+        "make_thing.value (echoed as number; the input takes string)",
+        "make_thing.value (listed as looser than the input for format without need)",
+      ]);
+      expect(sent(text, text, { looserThanInput: [length] })).toEqual([
+        "make_thing.value (listed as looser than the input for minLength without need)",
       ]);
     });
 
@@ -926,12 +1006,37 @@ describe("echoed inputs", () => {
       required: () =>
         sent(closed({ key: text }), closed({ key: text }, ["key"])),
       type: () => sent(number, text),
+      minimum: () => sent(number, { ...number, minimum: 1 }),
+      exclusiveMinimum: () => sent(number, { ...number, exclusiveMinimum: 1 }),
+      maximum: () => sent(number, { ...number, maximum: 1 }),
+      exclusiveMaximum: () => sent(number, { ...number, exclusiveMaximum: 1 }),
+      multipleOf: () => sent(number, { ...number, multipleOf: 2 }),
+      minLength: () => sent(text, { ...text, minLength: 1 }),
+      maxLength: () => sent(text, { ...text, maxLength: 1 }),
+      minItems: () => sent(list(text), { ...list(text), minItems: 1 }),
+      maxItems: () => sent(list(text), { ...list(text), maxItems: 1 }),
+    };
+
+    /**
+     * Decided only where both sides state the same text: the pair that is
+     * not taken to fit, and the one that is.
+     */
+    const SAME_TEXT_ONLY: Record<string, string> = {
+      format: "date",
+      pattern: "^a",
     };
 
     test("every keyword is decided, says nothing, or is answered with cannot compare", () => {
-      expect(Object.keys(REFUSED_BY).toSorted()).toEqual([
-        ...ECHO_COMPARED_KEYWORDS,
-      ]);
+      expect(
+        [...Object.keys(REFUSED_BY), ...Object.keys(SAME_TEXT_ONLY)].toSorted(),
+      ).toEqual(ECHO_COMPARED_KEYWORDS.toSorted());
+      for (const [keyword, value] of Object.entries(SAME_TEXT_ONLY)) {
+        const taking = withKeyword(text, keyword, value);
+        expect(sent(taking, taking), keyword).toEqual([]);
+        expect(sent(text, taking), keyword).toEqual([
+          `make_thing.value (${CANNOT_COMPARE} ${keyword} on the input)`,
+        ]);
+      }
       const sorted = (keywords: readonly string[]) =>
         keywords.filter((keyword) => DRAFT_2020_12_KEYWORDS.includes(keyword));
       expect(sorted(ECHO_COMPARED_KEYWORDS)).toEqual([
@@ -944,7 +1049,9 @@ describe("echoed inputs", () => {
       // One that is not a keyword at all is answered like any other.
       for (const keyword of [...DRAFT_2020_12_KEYWORDS, "x-anything"]) {
         const stated = withKeyword(text, keyword, true);
-        if (ECHO_COMPARED_KEYWORDS.includes(keyword)) {
+        if (Object.hasOwn(SAME_TEXT_ONLY, keyword)) {
+          // Held to its two pairs above.
+        } else if (ECHO_COMPARED_KEYWORDS.includes(keyword)) {
           const found = REFUSED_BY[keyword]?.() ?? [];
           expect(found, keyword).not.toEqual([]);
           expect(
@@ -1063,6 +1170,7 @@ describe("echoed inputs", () => {
   });
 
   test("a place listed as looser excuses that place and nothing else", () => {
+    const kind = { at: "kind", keyword: "enum" };
     const output = {
       next: closed({ thing_id: text, kind: text, thingName: text }, [
         "thing_id",
@@ -1070,18 +1178,18 @@ describe("echoed inputs", () => {
     };
     expect(
       gaps(output, {
-        "make_thing.next": { tool: "save_thing", looserThanInput: ["kind"] },
+        "make_thing.next": { tool: "save_thing", looserThanInput: [kind] },
       }),
     ).toEqual(["make_thing.next.thingName (the input takes no thingName)"]);
     expect(
       gaps(
         { next: closed({ thing_id: text }, ["thing_id"]) },
         {
-          "make_thing.next": { tool: "save_thing", looserThanInput: ["kind"] },
+          "make_thing.next": { tool: "save_thing", looserThanInput: [kind] },
         },
       ),
     ).toEqual([
-      "make_thing.next.kind (listed as looser than the input without need)",
+      "make_thing.next.kind (listed as looser than the input for enum without need)",
     ]);
   });
 

@@ -747,12 +747,26 @@ export type EchoedSubtree = {
   /**
    * Places inside the echo, relative to it, that the output states more
    * loosely than the input takes them: any string where the input names its
-   * values, or a place the comparison cannot answer for. The value served
+   * values, or a keyword the comparison cannot answer for. The value served
    * there is still one the input takes; the schema does not say so yet.
-   * `.` is the echo itself.
+   * Each names the place, `.` for the echo itself, and the one keyword of
+   * the input excused there; anything else the input refuses at the place
+   * is still found.
    */
-  looserThanInput?: readonly string[] | undefined;
+  looserThanInput?: readonly { at: string; keyword: string }[] | undefined;
 };
+
+/** One thing the input refuses: where, by which of its keywords, and why. */
+type Gap = { at: string; keyword: string; why: string };
+
+const gap = (at: string, keyword: string, why: string): Gap[] => [
+  { at, keyword, why },
+];
+
+/** A gap as it is reported. */
+const shown = ({ at, why }: Gap): string => `${at} (${why})`;
+
+const OTHER_KEYS = "additionalProperties";
 
 /** How `looserThanInput` names the echoed subtree itself. */
 const ECHO_ITSELF = ".";
@@ -783,8 +797,19 @@ export const ECHO_COMPARED_KEYWORDS: readonly string[] = [
   "anyOf",
   "const",
   "enum",
+  "exclusiveMaximum",
+  "exclusiveMinimum",
+  "format",
   "items",
+  "maxItems",
+  "maxLength",
+  "maximum",
+  "minItems",
+  "minLength",
+  "minimum",
+  "multipleOf",
   "oneOf",
+  "pattern",
   "properties",
   "required",
   "type",
@@ -1021,15 +1046,15 @@ const refusals = (
   inputSchema: unknown,
   place: { at: string; mayOmit: boolean },
   assignment: Assignment,
-): string[] => {
+): Gap[] => {
   const { at } = place;
   const echo = followed(echoSchema, assignment.echoDocuments);
   const input = followed(inputSchema, assignment.inputDocuments);
   if (input === undefined) {
-    return [`${at} (the input has no schema here)`];
+    return gap(at, "$ref", "the input has no schema here");
   }
   if (echo === undefined) {
-    return [`${at} (the echo has no schema here)`];
+    return gap(at, "$ref", "the echo has no schema here");
   }
   const compared = assignment.open.get(echo) ?? new Set<unknown>();
   if (compared.has(input)) {
@@ -1040,11 +1065,11 @@ const refusals = (
   // cannot end a recursion through one; a bound does.
   assignment.steps.left -= 1;
   if (assignment.steps.left < 0) {
-    return [`${at} (too deep to compare)`];
+    return gap(at, "$ref", "too deep to compare");
   }
-  const unanswered = (side: string, schema: SchemaNode): string[] =>
-    undecidedKeywords(schema).map(
-      (keyword) => `${at} (${CANNOT_COMPARE} ${keyword} on the ${side})`,
+  const unanswered = (side: string, schema: SchemaNode): Gap[] =>
+    undecidedKeywords(schema).flatMap((keyword) =>
+      gap(at, keyword, `${CANNOT_COMPARE} ${keyword} on the ${side}`),
     );
   // An input that states nothing decided takes whatever the echo holds,
   // unless it states something this cannot answer for.
@@ -1064,7 +1089,7 @@ const decidedRefusals = (
   input: SchemaNode,
   place: { at: string; mayOmit: boolean },
   assignment: Assignment,
-): string[] => {
+): Gap[] => {
   const { at, mayOmit } = place;
   // Everything the echo may be has to be taken. What stands beside its
   // alternatives, and every member of its `allOf`, holds for each of them.
@@ -1106,31 +1131,37 @@ const decidedRefusals = (
         [...assignment.open].map(([key, seen]) => [key, new Set(seen)]),
       ),
     });
-    const against = (alternative: unknown): string[] =>
+    const against = (alternative: unknown): Gap[] =>
       refusals(echo, alternative, place, afresh());
     const own = withoutCombinators(input);
-    const none = (perAlternative: readonly string[][]): string[] => {
+    const none = (keyword: string, perAlternative: readonly Gap[][]): Gap[] => {
       const [closest = []] = perAlternative.toSorted(
         (left, right) => left.length - right.length,
       );
       // Where the closest alternative refuses nothing and only cannot be
-      // compared, each answer keeps its own place: listing one as looser
-      // than the input then excuses that place and not the whole union.
-      return closest.every((gap) => gap.includes(` (${CANNOT_COMPARE} `))
+      // compared, each answer keeps its own place and keyword: listing one
+      // as looser than the input then excuses it and not the whole union.
+      return closest.every(({ why }) => why.startsWith(CANNOT_COMPARE))
         ? closest
-        : [
-            `${at} (no alternative of the input takes it; the closest refuses ${closest.join(", ")})`,
-          ];
+        : gap(
+            at,
+            keyword,
+            `no alternative of the input takes it; the closest refuses ${closest.map(shown).join(", ")}`,
+          );
     };
     const perAny = anyOf.map(against);
     const perOne = oneOf.map(against);
     const fitting = oneOf.filter((_, index) => perOne[index]?.length === 0);
-    const exactlyOne = (): string[] => {
+    const exactlyOne = (): Gap[] => {
       if (fitting.length === 0) {
-        return none(perOne);
+        return none("oneOf", perOne);
       }
       if (fitting.length > 1) {
-        return [`${at} (more than one alternative of the input takes it)`];
+        return gap(
+          at,
+          "oneOf",
+          "more than one alternative of the input takes it",
+        );
       }
       // A value the one alternative takes may meet another as well, which
       // refuses it; only alternatives that cannot share a value rule it out.
@@ -1140,58 +1171,91 @@ const decidedRefusals = (
           apart(echo, followed(alternative, assignment.inputDocuments)),
       )
         ? []
-        : [
-            `${at} (${CANNOT_COMPARE} which one alternative of the input takes it)`,
-          ];
+        : gap(
+            at,
+            "oneOf",
+            `${CANNOT_COMPARE} which one alternative of the input takes it`,
+          );
     };
     return [
       ...(saysNothing(own) ? [] : against(own)),
       ...inputMembers.flatMap(against),
       ...(anyOf.length === 0 || perAny.some((found) => found.length === 0)
         ? []
-        : none(perAny)),
+        : none("anyOf", perAny)),
       ...(oneOf.length === 0 ? [] : exactlyOne()),
     ];
   }
 
   // From here neither side has a combinator or a reference, and the echo
-  // is of one type: what is left is `type`, `const` and `enum`, and by that
-  // type `items`, or `properties`, `required` and `additionalProperties`.
+  // is of one type: what is left is `type`, `const` and `enum`, the bounds
+  // of that type, and by it `items`, or `properties`, `required` and
+  // `additionalProperties`.
   const inputTypes = admittedTypes(input);
   const taken =
     inputTypes.length === 0 ? "what it states" : inputTypes.join(" or ");
   if (echoType === undefined) {
-    return [`${at} (echoed as any value; the input takes ${taken})`];
+    return gap(at, "type", `echoed as any value; the input takes ${taken}`);
   }
   if (inputTypes.length > 0 && !takesType(inputTypes, echoType)) {
-    return [`${at} (echoed as ${echoType}; the input takes ${taken})`];
+    return gap(at, "type", `echoed as ${echoType}; the input takes ${taken}`);
   }
+  return [
+    ...boundRefusals(echo, input, { at, echoType }),
+    ...shapeRefusals(echo, input, { at, echoType }, assignment),
+  ];
+};
+
+/** One of `const` and `enum`: the keyword a schema names its values by. */
+const namingKeyword = (schema: SchemaNode): string =>
+  "const" in schema ? "const" : "enum";
+
+/** What the values a side names, and the shape of an array or object, refuse. */
+const shapeRefusals = (
+  echo: SchemaNode,
+  input: SchemaNode,
+  { at, echoType }: { at: string; echoType: string },
+  assignment: Assignment,
+): Gap[] => {
   const allowed = namedValues(input);
   const sent = namedValues(echo);
   const structured = echoType === "array" || echoType === "object";
   if (allowed !== undefined) {
+    const keyword = namingKeyword(input);
     if (sent === undefined) {
-      return [`${at} (echoed as any ${echoType}; the input names its values)`];
+      return gap(
+        at,
+        keyword,
+        `echoed as any ${echoType}; the input names its values`,
+      );
     }
     const known = new Set(allowed.map((value) => JSON.stringify(value)));
     const unnamed = sent
       .filter((value) => !known.has(JSON.stringify(value)))
-      .map(
-        (value) => `${at} (the input does not take ${JSON.stringify(value)})`,
+      .flatMap((value) =>
+        gap(at, keyword, `the input does not take ${JSON.stringify(value)}`),
       );
     // A named array or object is also held to the input's other keywords,
     // which would mean checking the value itself against them.
-    const further = STRUCTURE_KEYWORDS.filter((keyword) => keyword in input);
+    const further = STRUCTURE_KEYWORDS.filter((name) => name in input);
     return structured && further.length > 0
       ? [
           ...unnamed,
-          `${at} (${CANNOT_COMPARE} named values with ${further.join(", ")} on the input)`,
+          ...gap(
+            at,
+            keyword,
+            `${CANNOT_COMPARE} named values with ${further.join(", ")} on the input`,
+          ),
         ]
       : unnamed;
   }
   if (sent !== undefined && structured) {
-    return STRUCTURE_KEYWORDS.some((keyword) => keyword in input)
-      ? [`${at} (${CANNOT_COMPARE} named values on the echo)`]
+    return STRUCTURE_KEYWORDS.some((name) => name in input)
+      ? gap(
+          at,
+          namingKeyword(echo),
+          `${CANNOT_COMPARE} named values on the echo`,
+        )
       : [];
   }
   if (echoType === "array") {
@@ -1202,6 +1266,174 @@ const decidedRefusals = (
   }
   // A string, number, boolean or null: no other decided keyword applies.
   return [];
+};
+
+const numberAt = (schema: SchemaNode, keyword: string): number | undefined => {
+  const value: unknown = schema[keyword];
+  return typeof value === "number" ? value : undefined;
+};
+
+/** Whether `value` is a whole number of `step`s, within float error. */
+const isMultipleOf = (value: number, step: number): boolean => {
+  const ratio = value / step;
+  return step > 0 && Math.abs(ratio - Math.round(ratio)) < 1e-9;
+};
+
+/** Whether `left` is stated and stands in `holds` to the bound. */
+const stands = (
+  left: number | undefined,
+  holds: (left: number) => boolean,
+): boolean => left !== undefined && holds(left);
+
+type Bound = {
+  /** The JSON types the keyword says anything about. */
+  types: readonly string[];
+  /** Whether one value keeps to the bound; nothing where that cannot be told. */
+  meets: (value: unknown, bound: number) => boolean | undefined;
+  /** Whether everything the echo admits keeps to the bound. */
+  implied: (echo: SchemaNode, bound: number) => boolean;
+};
+
+const NUMBERS = ["integer", "number"] as const;
+
+const sized =
+  (measure: (value: unknown) => number | undefined) =>
+  (holds: (size: number, bound: number) => boolean) =>
+  (value: unknown, bound: number): boolean | undefined => {
+    const size = measure(value);
+    return size === undefined ? undefined : holds(size, bound);
+  };
+
+const ofNumber = sized((value) =>
+  typeof value === "number" ? value : undefined,
+);
+const ofText = sized((value) =>
+  // A length is counted in code points, as the schema counts it.
+  typeof value === "string" ? Array.from(value).length : undefined,
+);
+const ofList = sized((value) =>
+  Array.isArray(value) ? value.length : undefined,
+);
+
+/**
+ * The bounds decided by implication: an echo that states the same bound or
+ * a tighter one keeps to the input's, and one that states a looser bound or
+ * none does not.
+ */
+const BOUNDS: Readonly<Record<string, Bound>> = {
+  minimum: {
+    types: NUMBERS,
+    meets: ofNumber((value, bound) => value >= bound),
+    implied: (echo, bound) =>
+      stands(numberAt(echo, "minimum"), (own) => own >= bound) ||
+      stands(numberAt(echo, "exclusiveMinimum"), (own) => own >= bound),
+  },
+  exclusiveMinimum: {
+    types: NUMBERS,
+    meets: ofNumber((value, bound) => value > bound),
+    implied: (echo, bound) =>
+      stands(numberAt(echo, "exclusiveMinimum"), (own) => own >= bound) ||
+      stands(numberAt(echo, "minimum"), (own) => own > bound),
+  },
+  maximum: {
+    types: NUMBERS,
+    meets: ofNumber((value, bound) => value <= bound),
+    implied: (echo, bound) =>
+      stands(numberAt(echo, "maximum"), (own) => own <= bound) ||
+      stands(numberAt(echo, "exclusiveMaximum"), (own) => own <= bound),
+  },
+  exclusiveMaximum: {
+    types: NUMBERS,
+    meets: ofNumber((value, bound) => value < bound),
+    implied: (echo, bound) =>
+      stands(numberAt(echo, "exclusiveMaximum"), (own) => own <= bound) ||
+      stands(numberAt(echo, "maximum"), (own) => own < bound),
+  },
+  multipleOf: {
+    types: NUMBERS,
+    meets: ofNumber(isMultipleOf),
+    implied: (echo, bound) =>
+      stands(numberAt(echo, "multipleOf"), (own) => isMultipleOf(own, bound)) ||
+      (echo["type"] === "integer" && isMultipleOf(1, bound)),
+  },
+  minLength: {
+    types: ["string"],
+    meets: ofText((size, bound) => size >= bound),
+    implied: (echo, bound) =>
+      bound <= 0 || stands(numberAt(echo, "minLength"), (own) => own >= bound),
+  },
+  maxLength: {
+    types: ["string"],
+    meets: ofText((size, bound) => size <= bound),
+    implied: (echo, bound) =>
+      stands(numberAt(echo, "maxLength"), (own) => own <= bound),
+  },
+  minItems: {
+    types: ["array"],
+    meets: ofList((size, bound) => size >= bound),
+    implied: (echo, bound) =>
+      bound <= 0 || stands(numberAt(echo, "minItems"), (own) => own >= bound),
+  },
+  maxItems: {
+    types: ["array"],
+    meets: ofList((size, bound) => size <= bound),
+    implied: (echo, bound) =>
+      stands(numberAt(echo, "maxItems"), (own) => own <= bound),
+  },
+};
+
+/** Decided only where both sides state the very same text. */
+const SAME_TEXT_KEYWORDS = ["format", "pattern"] as const;
+
+/**
+ * What the input's bounds refuse. A bound the echo does not keep to is a
+ * value the input refuses; a `format` or a `pattern` is only known to hold
+ * where the echo states the same one, and is not compared otherwise.
+ */
+const boundRefusals = (
+  echo: SchemaNode,
+  input: SchemaNode,
+  { at, echoType }: { at: string; echoType: string },
+): Gap[] => {
+  const sent = namedValues(echo);
+  const undecided = (keyword: string): Gap[] =>
+    gap(at, keyword, `${CANNOT_COMPARE} ${keyword} on the input`);
+  const sameText = SAME_TEXT_KEYWORDS.flatMap((keyword) =>
+    echoType !== "string" ||
+    !(keyword in input) ||
+    (typeof input[keyword] === "string" && echo[keyword] === input[keyword])
+      ? []
+      : undecided(keyword),
+  );
+  const bounded = Object.entries(BOUNDS).flatMap(([keyword, bound]) => {
+    if (!(keyword in input) || !bound.types.includes(echoType)) {
+      return [];
+    }
+    const limit = numberAt(input, keyword);
+    if (limit === undefined) {
+      return undecided(keyword);
+    }
+    const stated = `the input takes ${keyword} ${String(limit)}`;
+    if (sent === undefined) {
+      return bound.implied(echo, limit)
+        ? []
+        : gap(at, keyword, `${stated}; the echo is not held to it`);
+    }
+    return sent.flatMap((value) => {
+      const met = bound.meets(value, limit);
+      if (met === undefined) {
+        return undecided(keyword);
+      }
+      return met
+        ? []
+        : gap(
+            at,
+            keyword,
+            `${stated}; the echo names ${JSON.stringify(value)}`,
+          );
+    });
+  });
+  return [...sameText, ...bounded];
 };
 
 /** The decided keywords that hold an array or an object to a shape. */
@@ -1218,21 +1450,21 @@ const itemRefusals = (
   input: SchemaNode,
   at: string,
   assignment: Assignment,
-): string[] => {
+): Gap[] => {
   const taken: unknown = input["items"];
   const sent: unknown = echo["items"];
   if (taken === undefined || taken === true || sent === false) {
     return [];
   }
   if (taken === false) {
-    return [`${at} (the input takes no items)`];
+    return gap(at, "items", "the input takes no items");
   }
   if (!isRecord(taken)) {
-    return [`${at} (${CANNOT_COMPARE} items on the input)`];
+    return gap(at, "items", `${CANNOT_COMPARE} items on the input`);
   }
   return isRecord(sent)
     ? refusals(sent, taken, { at, mayOmit: false }, assignment)
-    : [`${at} (echoed as an array of anything)`];
+    : gap(at, "items", "echoed as an array of anything");
 };
 
 const objectRefusals = (
@@ -1240,7 +1472,7 @@ const objectRefusals = (
   input: SchemaNode,
   at: string,
   assignment: Assignment,
-): string[] => {
+): Gap[] => {
   const echoed = isRecord(echo["properties"]) ? echo["properties"] : {};
   const taken = isRecord(input["properties"]) ? input["properties"] : {};
   const always = new Set(requiredOf(echo));
@@ -1248,9 +1480,12 @@ const objectRefusals = (
   const rest: unknown = input["additionalProperties"];
   const missing = [...required]
     .filter((key) => !always.has(key) || !Object.hasOwn(echoed, String(key)))
-    .map(
-      (key) =>
-        `${at}.${String(key)} (the input requires it; the echo may leave it out)`,
+    .flatMap((key) =>
+      gap(
+        `${at}.${String(key)}`,
+        "required",
+        "the input requires it; the echo may leave it out",
+      ),
     );
   const perKey = Object.entries(echoed).flatMap(([key, schema]) => {
     const inside = `${at}.${key}`;
@@ -1265,24 +1500,30 @@ const objectRefusals = (
     if (isRecord(rest)) {
       return refusals(schema, rest, { at: inside, mayOmit: true }, assignment);
     }
-    return rest === false ? [`${inside} (the input takes no ${key})`] : [];
+    return rest === false
+      ? gap(inside, OTHER_KEYS, `the input takes no ${key}`)
+      : [];
   });
   // Keys the echo does not name: it holds any unless it refuses them, and
   // the input then has to take any as well.
   const unnamed: unknown = echo["additionalProperties"];
-  const others = (): string[] => {
+  const others = (): Gap[] => {
     if (unnamed === false || rest === undefined || rest === true) {
       return [];
     }
     if (rest === false) {
-      return [`${at} (the echo may hold keys the input refuses)`];
+      return gap(at, OTHER_KEYS, "the echo may hold keys the input refuses");
     }
     if (!isRecord(rest)) {
-      return [`${at} (${CANNOT_COMPARE} additionalProperties on the input)`];
+      return gap(
+        at,
+        OTHER_KEYS,
+        `${CANNOT_COMPARE} ${OTHER_KEYS} on the input`,
+      );
     }
     return isRecord(unnamed)
       ? refusals(unnamed, rest, { at: `${at}[*]`, mayOmit: true }, assignment)
-      : [`${at} (the echo may hold keys of any value)`];
+      : gap(at, OTHER_KEYS, "the echo may hold keys of any value");
   };
   return [...missing, ...perKey, ...others()];
 };
@@ -1373,33 +1614,41 @@ export const echoedSubtreeGaps = ({
             ),
           }
         : whole;
-    const found = uniqueSorted(
-      echoed.flatMap((schema) =>
-        refusals(
-          schema,
-          taker,
-          { at: subtree, mayOmit: false },
-          {
-            echoDocuments: [output],
-            inputDocuments: [input],
-            open: new Map(),
-            steps: { left: COMPARISON_STEPS },
-          },
-        ),
+    const found = echoed.flatMap((schema) =>
+      refusals(
+        schema,
+        taker,
+        { at: subtree, mayOmit: false },
+        {
+          echoDocuments: [output],
+          inputDocuments: [input],
+          open: new Map(),
+          steps: { left: COMPARISON_STEPS },
+        },
       ),
     );
-    const placeOf = (gap: string): string => gap.slice(0, gap.indexOf(" ("));
-    const looser = (echo.looserThanInput ?? []).map((place) =>
-      place === ECHO_ITSELF ? subtree : `${subtree}.${place}`,
-    );
-    const places = new Set(found.map(placeOf));
+    // An entry excuses one keyword at one place: whatever else the input
+    // refuses there is still found.
+    const looser = (echo.looserThanInput ?? []).map(({ at, keyword }) => ({
+      at: at === ECHO_ITSELF ? subtree : `${subtree}.${at}`,
+      keyword,
+    }));
+    const excuses = (
+      entry: { at: string; keyword: string },
+      { at, keyword }: Gap,
+    ): boolean => entry.at === at && entry.keyword === keyword;
     return [
-      ...found.filter((gap) => !looser.includes(placeOf(gap))),
-      // A place the schema now states as the input does is not loose any more.
+      ...uniqueSorted(
+        found
+          .filter((one) => !looser.some((entry) => excuses(entry, one)))
+          .map(shown),
+      ),
+      // What the schema now states as the input does is not loose any more.
       ...looser
-        .filter((place) => !places.has(place))
+        .filter((entry) => !found.some((one) => excuses(entry, one)))
         .map(
-          (place) => `${place} (listed as looser than the input without need)`,
+          ({ at, keyword }) =>
+            `${at} (listed as looser than the input for ${keyword} without need)`,
         ),
     ];
   });

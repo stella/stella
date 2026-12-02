@@ -672,10 +672,12 @@ describe("MCP surface vocabulary", () => {
     const echo = (entry: Record<string, unknown>) => ({
       exceptions: { echoedInputSubtrees: { "make_thing.fields": entry } },
     });
+    const label = { at: "label", keyword: "enum" };
+    const hint = { at: "hint", keyword: "enum" };
     const base = echo({
       tool: "save_thing",
       at: "fields",
-      looserThanInput: ["label", "hint"],
+      looserThanInput: [label, hint],
       reason: "each field as save_thing takes it back",
     });
     // Rewording the reason and dropping a looser place are not growth.
@@ -684,7 +686,8 @@ describe("MCP surface vocabulary", () => {
         echo({
           tool: "save_thing",
           at: "fields",
-          looserThanInput: ["hint"],
+          // Written in another order, it is the same entry.
+          looserThanInput: [{ keyword: "enum", at: "hint" }],
           reason: "the fields save_thing takes",
         }),
         base,
@@ -696,13 +699,20 @@ describe("MCP surface vocabulary", () => {
         echo({
           tool: "save_thing",
           at: "fields",
-          looserThanInput: ["label", "hint", "visibleWhen"],
+          looserThanInput: [
+            label,
+            hint,
+            { at: "visibleWhen", keyword: "enum" },
+            // Another keyword at a place already listed is a new excuse.
+            { at: "hint", keyword: "maxLength" },
+          ],
           reason: "each field as save_thing takes it back",
         }),
         base,
       ),
     ).toEqual([
-      "echoedInputSubtrees.make_thing.fields.looserThanInput.visibleWhen",
+      'echoedInputSubtrees.make_thing.fields.looserThanInput.at="visibleWhen",keyword="enum"',
+      'echoedInputSubtrees.make_thing.fields.looserThanInput.at="hint",keyword="maxLength"',
     ]);
     // The same key pointed at another tool, another input, or the whole call.
     expect(
@@ -710,7 +720,7 @@ describe("MCP surface vocabulary", () => {
         echo({
           tool: "keep_thing",
           at: "values",
-          looserThanInput: ["label", "hint"],
+          looserThanInput: [label, hint],
           reason: "each field as save_thing takes it back",
         }),
         base,
@@ -723,7 +733,7 @@ describe("MCP surface vocabulary", () => {
       surfaceExceptionGrowth(
         echo({
           tool: "save_thing",
-          looserThanInput: ["label", "hint"],
+          looserThanInput: [label, hint],
           reason: "each field as save_thing takes it back",
         }),
         base,
@@ -736,12 +746,14 @@ describe("MCP surface vocabulary", () => {
       surfaceExceptionGrowth(
         echo({
           tool: "save_thing",
-          looserThanInput: ["label"],
+          looserThanInput: [label],
           reason: "kept",
         }),
         echo({ tool: "save_thing", reason: "kept" }),
       ),
-    ).toEqual(["echoedInputSubtrees.make_thing.fields.looserThanInput.label"]);
+    ).toEqual([
+      'echoedInputSubtrees.make_thing.fields.looserThanInput.at="label",keyword="enum"',
+    ]);
   });
 
   test("a ceiling moves down, never up", () => {
@@ -1095,7 +1107,7 @@ describe("MCP surface consistency", () => {
         receivers: wireTools,
         echoes: ECHOED_INPUT_SUBTREES,
       }),
-      "An output subtree listed in echoedInputSubtrees may hold a value the call it is copied into refuses. The caller sends the echo back as written, so the echo is typed as that input is: the same keys, every required one always present, no value the input does not name.",
+      "An output subtree listed in echoedInputSubtrees may hold a value the call it is copied into refuses. The caller sends the echo back as written, so the echo is typed as that input is: the same keys, every required one always present, no value the input does not name, every bound of the input kept to. A looserThanInput entry excuses one keyword of the input at one place: the bound or the undecided keyword the answer names, or else type, enum or const, required, additionalProperties, items, anyOf or oneOf.",
     ).toEqual([]);
   });
 
