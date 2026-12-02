@@ -122,6 +122,12 @@ const LOCALES = Object.keys(CATALOGS).filter(
   (locale): locale is keyof typeof CATALOGS => Object.hasOwn(CATALOGS, locale),
 );
 
+/** What shares the heading's row, the heading itself left out. */
+const logoRowOf = (heading: HTMLElement) =>
+  [...(heading.parentElement?.children ?? [])].filter(
+    (element) => element !== heading,
+  );
+
 const linkSource = {
   by: "providerId",
   providerId: "sso_firm_1a2b3c4d",
@@ -136,10 +142,14 @@ test("a company link names the organization, shows its uploaded logo and offers 
   const heading = await ui.findByRole("heading", {
     name: "Harbrook & Partners",
   });
-  expect(heading).toBeTruthy();
-  expect(ui.getByText(messages.auth.sso.company.eyebrow)).toBeTruthy();
+  const eyebrow = ui.getByText(messages.auth.sso.company.eyebrow);
   const logo = ui.getByRole("img", { name: "Harbrook & Partners logo" });
   expect(logo.getAttribute("src")).toBe(LOGO);
+  // The eyebrow comes first; the logo then sits on one row with the name.
+  expect(eyebrow.compareDocumentPosition(logo)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(logoRowOf(heading)).toEqual([logo.closest('[data-slot="avatar"]')]);
   expect(
     ui.getByText(
       "You enter your password only with Microsoft. stella has no access to it.",
@@ -171,8 +181,28 @@ test.each([
     [provider({ organizationLogo: logo })],
   );
 
-  await ui.findByRole("heading", { name: "Harbrook & Partners" });
+  const heading = await ui.findByRole("heading", {
+    name: "Harbrook & Partners",
+  });
   expect(ui.queryByRole("img")).toBeNull();
+  // No empty frame holds the logo's place: the row is just the name.
+  expect(logoRowOf(heading)).toEqual([]);
+});
+
+test("a long organization name stays the heading beside its logo", async () => {
+  const name =
+    "Harbrook, Ellison, Vanterpool & Partners Rechtsanwaltsgesellschaft mbH";
+  const { ui } = await mount(
+    <OrganizationSignIn redirectTo="/" source={linkSource} />,
+    [provider({ organizationName: name, organizationLogo: LOGO })],
+  );
+
+  const heading = await ui.findByRole("heading", { name });
+  const logo = ui.getByRole("img", { name: `${name} logo` });
+  // The logo is the name's sibling, never inside it, so wrapped lines of the
+  // name stay in the heading's own column.
+  expect(heading.contains(logo)).toBe(false);
+  expect(logoRowOf(heading)).toEqual([logo.closest('[data-slot="avatar"]')]);
 });
 
 test("a generic provider is named in words, without a mark", async () => {
