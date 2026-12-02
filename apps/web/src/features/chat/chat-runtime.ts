@@ -262,6 +262,9 @@ export type ChatSteerOutcome =
   | { type: "refused"; reason: ChatLocalRunSteerRefusal }
   | { type: "unsettled" };
 
+/** The steer route's answer to words it reads as nothing a turn can take. */
+const STEER_TEXT_REFUSED_STATUS = 422;
+
 const STEER_UNSETTLED = {
   type: "unsettled",
 } as const satisfies ChatSteerOutcome;
@@ -1881,6 +1884,13 @@ export const createChatRuntime = ({
         return;
       }
       if (Result.isError(sent.value)) {
+        // A 422 is the API refusing the words before anything was handed
+        // over: no stream will ever settle it, so it is settled here and the
+        // message keeps its place in the queue.
+        if (sent.value.error.status === STEER_TEXT_REFUSED_STATUS) {
+          settleSteer(inputId, STEER_UNSETTLED);
+          return;
+        }
         captureRuntimeError(sent.value.error);
         return;
       }

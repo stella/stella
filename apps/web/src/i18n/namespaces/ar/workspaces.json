@@ -263,7 +263,6 @@
     "filter": {
       "mine": "المُسندة إليّ"
     },
-    "openMatter": "فتح الملف",
     "origin": {
       "manual": "زميل",
       "model": "ذكاء اصطناعي",
@@ -1310,7 +1309,8 @@
         "locked": "مقفلة",
         "unlock": "إلغاء قفل الخلية"
       },
-      "portraitDescription": "تحتاج الجداول إلى مساحة أوسع على الهاتف. أدر جهازك أفقيًا للمتابعة.",
+      "portraitDescription": "أدر جهازك أفقيًا لعرض الجدول كاملًا، أو اعرضه هنا على أي حال.",
+      "portraitReveal": "اعرض على أي حال",
       "portraitTitle": "أدر الجهاز إلى الوضع الأفقي",
       "tightContent": "مضغوط",
       "wrapContent": "التفاف المحتوى"
@@ -1322,6 +1322,7 @@
     "uploadDocuments": "رفع المستندات",
     "views": {
       "addAdvancedFilter": "إضافة عامل تصفية متقدم",
+      "addView": "إضافة عرض",
       "advancedFilterCount": "{count, plural, =0 {أي} zero {لا قواعد} one {قاعدة واحدة} two {قاعدتان} few {# قواعد} many {# قاعدة} other {# قاعدة}}",
       "aiGenerated": "مُنشأ بالذكاء الاصطناعي",
       "calendar": {
@@ -1423,7 +1424,10 @@
         "week": "الأسبوع"
       },
       "useTemplate": "استخدام الإعداد المسبق…",
-      "viewSettings": "إعدادات العرض"
+      "viewSettings": "إعدادات العرض",
+      "viewSettingsFiltersActive": "إعدادات العرض، عوامل التصفية نشطة",
+      "viewSettingsFiltersAndSortActive": "إعدادات العرض، عوامل التصفية والفرز نشطة",
+      "viewSettingsSortActive": "إعدادات العرض، الفرز نشط"
     },
     "visibility": {
       "adminsAndAssigned": "المسؤولون والمُسنَدون",

@@ -24,7 +24,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { DateRangeFilter } from "@/components/date-range-filter";
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import type { MemberOption } from "@/components/member-combobox";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -104,7 +104,7 @@ function AuditPersonFilter({
   });
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-2">
       <Label className="text-xs" htmlFor="audit-person-filter">
         {t("common.anonymizationLabels.person")}
       </Label>
@@ -160,7 +160,7 @@ function AuditPerformerSelect({
   ];
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-2">
       <Label className="text-xs" htmlFor="performer-select">
         {t("settings.organization.auditLogsPerformer")}
       </Label>
@@ -384,7 +384,7 @@ export function AuditLogsPage() {
             value={filterPerformer}
           />
 
-          <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-2">
             <Label className="text-xs" htmlFor="action-select">
               {t("common.action")}
             </Label>
@@ -427,7 +427,7 @@ export function AuditLogsPage() {
             </Select>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-2">
             <Label className="text-xs" htmlFor="resourceType-input">
               {t("settings.organization.auditLogsResourceType")}
             </Label>
@@ -625,7 +625,9 @@ function AuditLogRow({
       ),
     },
     resource: {
-      className: "text-xs leading-(--text-xs--line-height)",
+      // Capped like the actor: a matter's name is laid out on one line and
+      // truncates here instead of widening the column past a phone's screen.
+      className: "max-w-48 text-xs leading-(--text-xs--line-height)",
       content: (
         <AuditResourceLabel action={log.action} resource={log.resource} />
       ),
@@ -724,22 +726,22 @@ export function AuditResourceLabel({
   const t = useTranslations();
   const label = useAuditResourceLabel(action, resource);
   const content =
-    resource.available && resource.kind === "workspace" ? (
-      <MatterRefLink
-        className="hover:underline focus-visible:underline"
-        workspaceId={resource.id}
-      >
-        <bdi>{label}</bdi>
-      </MatterRefLink>
+    resource.available &&
+    resource.kind === "workspace" &&
+    resource.name !== null ? (
+      <MatterRef
+        className="font-medium hover:underline focus-visible:underline"
+        matter={{ id: resource.id, color: resource.color, name: resource.name }}
+      />
     ) : (
-      <bdi>{label}</bdi>
+      <TruncatedText className="font-medium" render={<bdi />}>
+        {label}
+      </TruncatedText>
     );
 
   return (
     <div className="min-w-0">
-      <TruncatedText className="font-medium" render={<div />}>
-        {content}
-      </TruncatedText>
+      {content}
       <div className="text-muted-foreground font-mono">
         {resource.kind === "unknown" ? <bdi>{resource.rawKind} · </bdi> : null}
         <span className="sr-only">

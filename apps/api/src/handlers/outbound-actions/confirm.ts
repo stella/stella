@@ -32,6 +32,7 @@ const EXECUTION_FAILED_SINK = failureSink({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { integration: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

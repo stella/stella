@@ -15,6 +15,7 @@ import {
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Register the phone the stella mobile app runs on for its Lock Screen " +

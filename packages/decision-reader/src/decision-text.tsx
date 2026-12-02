@@ -67,8 +67,16 @@ import { enumeratedItems } from "./enumerated-text.logic";
 import { locateExternalCjeuCitations } from "./fallback-legal-anchors";
 import { HeadnoteBlock } from "./headnote-block";
 import type { HeadnoteOrigin } from "./headnote-block";
-import type { ProvisionAnchorSpan } from "./provision-anchors";
-import { locateProvisionAnchors } from "./provision-anchors";
+import type {
+  InstrumentProvisionAnchorSource,
+  InstrumentProvisionAnchorSpan,
+  InstrumentProvisionAnchorTarget,
+  ProvisionAnchorSpan,
+} from "./provision-anchors";
+import {
+  locateInstrumentProvisionAnchors,
+  locateProvisionAnchors,
+} from "./provision-anchors";
 import { provisionCardsOf } from "./provision-card.logic";
 import type { ProvisionCardCitations } from "./provision-card.logic";
 import type { DecisionReaderAdapters } from "./reader-adapters";
@@ -669,6 +677,68 @@ const annotationsDrawnByBlock = (
   return { annotationsByBlock, blockTextById };
 };
 
+type PreparedInstrumentProvisions = {
+  spans: Record<string, InstrumentProvisionAnchorSpan[]>;
+  render: InstrumentProvisionRenderer;
+};
+
+const appendInstrumentTextAnchors = ({
+  anchors,
+  groups: instrumentGroups,
+  provisions: instrumentProvisions,
+  blockId,
+  annotations: blockAnnotations,
+}: {
+  anchors: TextAnchor[];
+  groups: Map<string, InstrumentProvisionAnchorSpan>;
+  provisions: PreparedInstrumentProvisions | undefined;
+  blockId: string;
+  annotations: readonly AnnotationAnchorSource[] | undefined;
+}): void => {
+  if (instrumentProvisions !== undefined) {
+    const render = instrumentProvisions.render;
+    for (const span of instrumentProvisions.spans[blockId] ?? []) {
+      const key = `instrument-provision:${JSON.stringify([span.start, span.end, span.targets.map(({ id }) => id)])}`;
+      instrumentGroups.set(key, span);
+      anchors.push({
+        start: span.start,
+        end: span.end,
+        key,
+        render: (children): ReactElement =>
+          render(
+            span.targets,
+            renderLinkAnnotations({
+              annotations: annotationsOverlappingTextSpan(
+                blockAnnotations ?? [],
+                span,
+              ),
+              children,
+            }),
+          ),
+      });
+    }
+  }
+};
+
+const instrumentOverlapFailures = (
+  groups: ReadonlyMap<string, InstrumentProvisionAnchorSpan>,
+  links: readonly TextAnchor[],
+): ProvisionPlacementFailure[] => {
+  if (groups.size === 0) {
+    return [];
+  }
+  const retained = new Set(links.map(({ key }) => key));
+  const failures: ProvisionPlacementFailure[] = [];
+  for (const [key, span] of groups) {
+    if (!retained.has(key)) {
+      for (const target of span.targets) {
+        failures.push({ id: target.id, reason: "span-overlap" });
+      }
+    }
+  }
+  return failures;
+};
+
 const buildAnchorsByPieceId = ({
   adapters,
   annotations,
@@ -677,6 +747,7 @@ const buildAnchorsByPieceId = ({
   unresolvedCitations,
   provisionSpans,
   externalProvisionSpans,
+  instrumentProvisions,
   statutes,
 }: {
   adapters: Pick<
@@ -692,6 +763,12 @@ const buildAnchorsByPieceId = ({
     string,
     ProvisionAnchorSpan<{ href: string }>[]
   >;
+  instrumentProvisions?:
+    | {
+        spans: Record<string, InstrumentProvisionAnchorSpan[]>;
+        render: InstrumentProvisionRenderer;
+      }
+    | undefined;
   statutes: readonly DecisionStatuteCitationAnchor[];
 }): DecisionTextAnchorPlacements => {
   const failures: ProvisionPlacementFailure[] = [];
@@ -731,6 +808,7 @@ const buildAnchorsByPieceId = ({
     ...Object.keys(unresolvedCitationSpans),
     ...Object.keys(provisionSpans),
     ...Object.keys(externalProvisionSpans),
+    ...Object.keys(instrumentProvisions?.spans ?? {}),
     ...statuteSpans.keys(),
     ...externalCjeuSpansByBlock.keys(),
     ...annotationsByBlock.keys(),
@@ -829,6 +907,14 @@ const buildAnchorsByPieceId = ({
         ),
       });
     }
+    const instrumentGroups = new Map<string, InstrumentProvisionAnchorSpan>();
+    appendInstrumentTextAnchors({
+      anchors,
+      groups: instrumentGroups,
+      provisions: instrumentProvisions,
+      blockId,
+      annotations: blockAnnotations,
+    });
     for (const span of statuteSpans.get(blockId) ?? []) {
       const linkAnnotations = annotationsOverlappingTextSpan(
         blockAnnotations ?? [],
@@ -886,6 +972,7 @@ const buildAnchorsByPieceId = ({
     );
     const { links } = disposition;
     failures.push(...disposition.failures);
+    failures.push(...instrumentOverlapFailures(instrumentGroups, links));
     const marks = anchors
       .filter((anchor) => anchor.key.startsWith("annotation:"))
       .flatMap((mark) => splitAroundLinks(mark, links));
@@ -927,6 +1014,12 @@ const buildAnchorsByPieceId = ({
   return { anchorsByPieceId, provisionsByAnchorId, failures };
 };
 
+/** Host navigation for the complete target set, including work-level/unavailable links. */
+export type InstrumentProvisionRenderer = (
+  targets: readonly InstrumentProvisionAnchorTarget[],
+  children: ReactNode,
+) => ReactElement;
+
 export type PrepareDecisionTextPlacementsOptions = {
   adapters: Pick<
     DecisionReaderAdapters,
@@ -940,6 +1033,12 @@ export type PrepareDecisionTextPlacementsOptions = {
   provisionAnchors: readonly DecisionProvisionAnchor[];
   externalProvisionAnchors?:
     readonly ExternalDecisionProvisionAnchor[] | undefined;
+  instrumentProvisions?:
+    | {
+        sources: readonly InstrumentProvisionAnchorSource[];
+        render: InstrumentProvisionRenderer;
+      }
+    | undefined;
   statuteCitationAnchors: readonly DecisionStatuteCitationAnchor[];
 };
 
@@ -998,6 +1097,7 @@ export const prepareDecisionTextPlacements = ({
   unresolvedCitationAnchors,
   provisionAnchors,
   externalProvisionAnchors = [],
+  instrumentProvisions,
   statuteCitationAnchors,
 }: PrepareDecisionTextPlacementsOptions): DecisionTextAnchorPlacements => {
   const provisionPlacement = locateProvisionAnchors({
@@ -1008,6 +1108,13 @@ export const prepareDecisionTextPlacements = ({
     blocks,
     provisions: externalProvisionAnchors,
   });
+  const instrumentPlacement =
+    instrumentProvisions === undefined
+      ? { anchorsByPieceId: {}, failures: [] }
+      : locateInstrumentProvisionAnchors({
+          blocks,
+          provisions: instrumentProvisions.sources,
+        });
   const placements = buildAnchorsByPieceId({
     adapters,
     annotations: annotationAnchors,
@@ -1016,6 +1123,13 @@ export const prepareDecisionTextPlacements = ({
     unresolvedCitations: unresolvedCitationAnchors,
     provisionSpans: provisionPlacement.anchorsByPieceId,
     externalProvisionSpans: externalPlacement.anchorsByPieceId,
+    instrumentProvisions:
+      instrumentProvisions === undefined
+        ? undefined
+        : {
+            spans: instrumentPlacement.anchorsByPieceId,
+            render: instrumentProvisions.render,
+          },
     statutes: statuteCitationAnchors,
   });
   return {
@@ -1024,6 +1138,7 @@ export const prepareDecisionTextPlacements = ({
     failures: [
       ...provisionPlacement.failures,
       ...externalPlacement.failures,
+      ...instrumentPlacement.failures,
       ...placements.failures,
     ],
   };

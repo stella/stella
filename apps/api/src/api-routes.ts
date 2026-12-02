@@ -157,6 +157,7 @@ const localDevRoutes = isLocalDevOpen()
 /** Better Auth owns its endpoints, their bodies and their cookies. */
 const betterAuthHandler = defineEndpoint.public(
   {
+    effect: "write",
     bodyMode: "none",
     aggregateMutation: {
       type: "independent",

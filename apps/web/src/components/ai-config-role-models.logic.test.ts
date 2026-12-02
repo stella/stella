@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { DECISION_MODEL_PROVIDERS } from "@stll/ai-catalog";
 
 import {
+  AZURE_MAX_DEPLOYMENTS,
+  azureDeploymentNameIssue,
   createDecisionModelState,
   createProviderCredentialDraft,
   DECISION_PROVIDER_KEYS,
@@ -21,22 +23,30 @@ import {
   isKnownModelSelection,
   isKnownModelSelectionForRole,
   isProviderRoleSupported,
+  missingRequiredRolePicks,
   projectDefaultRoleModels,
   projectProviderDefaultRoleModels,
   PROVIDER_KEYS,
   providerDraftsFromStoredProviders,
+  retainRoleOverridesForProviders,
   ROLE_KEYS,
   roleModelsFromOverrideModels,
   roleOverridesFromStoredModels,
+  rolesRequiringPick,
   serializeDecisionModel,
   serializeOverrideModels,
   serializeProviderDrafts,
   serializeRoleOverrides,
 } from "@/components/ai-config-role-models.logic";
 import type {
+  AzureFoundryProviderDraft,
+  CatalogProviderValue,
   RoleModelSelections,
   StoredDecisionModel,
 } from "@/components/ai-config-role-models.logic";
+
+const sources = (...providers: CatalogProviderValue[]) =>
+  providers.map((provider) => ({ provider }));
 
 const GOOGLE_DEFAULTS = {
   chat: { provider: "google", modelId: "gemini-3.8-flash" },
@@ -94,7 +104,6 @@ describe("BYOK provider and model configuration", () => {
         provider: "google",
         apiKey: "",
         apiKeyMasked: "AIza****",
-        endpoint: "",
         region: "eu",
         replacingKey: false,
       },
@@ -102,21 +111,19 @@ describe("BYOK provider and model configuration", () => {
         provider: "openai",
         apiKey: "",
         apiKeyMasked: "sk-proj****",
-        endpoint: "",
         region: "eu",
         replacingKey: false,
       },
     ]);
   });
 
-  test("ignores stored providers that are not supported by TanStack AI", () => {
+  test("ignores stored providers the settings do not offer", () => {
     expect(
       providerDraftsFromStoredProviders([
         {
-          provider: "azure_foundry",
-          apiKeyMasked: "abcd****",
-          endpoint: "https://example.openai.azure.com/openai",
-          apiVersion: "2024-06-01",
+          provider: "huggingface",
+          apiKeyMasked: "hf_****",
+          endpoint: "https://example.invalid/v1",
         },
       ]),
     ).toEqual([createProviderCredentialDraft()]);
@@ -124,21 +131,21 @@ describe("BYOK provider and model configuration", () => {
 
   test("builds model options from the union of configured providers", () => {
     expect(
-      getAvailableModelOptions(["anthropic", "openai", "openrouter"]),
+      getAvailableModelOptions(sources("anthropic", "openai", "openrouter")),
     ).toContainEqual({
       provider: "anthropic",
       modelId: "claude-sonnet-5",
       value: "anthropic::claude-sonnet-5",
     });
     expect(
-      getAvailableModelOptions(["anthropic", "openai", "openrouter"]),
+      getAvailableModelOptions(sources("anthropic", "openai", "openrouter")),
     ).toContainEqual({
       provider: "openai",
       modelId: "gpt-5.6",
       value: "openai::gpt-5.6",
     });
     expect(
-      getAvailableModelOptions(["anthropic", "openai", "openrouter"]),
+      getAvailableModelOptions(sources("anthropic", "openai", "openrouter")),
     ).toContainEqual({
       provider: "openrouter",
       modelId: "google/gemini-3.6-flash",
@@ -147,11 +154,9 @@ describe("BYOK provider and model configuration", () => {
   });
 
   test("limits suggestions to current model families", () => {
-    const modelOptions = getAvailableModelOptions([
-      "anthropic",
-      "google",
-      "openai",
-    ]);
+    const modelOptions = getAvailableModelOptions(
+      sources("anthropic", "google", "openai"),
+    );
 
     expect(modelOptions).toContainEqual({
       provider: "anthropic",
@@ -193,7 +198,7 @@ describe("BYOK provider and model configuration", () => {
 
     expect(
       serializeOverrideModels({
-        providers: ["anthropic", "openai"],
+        providers: sources("anthropic", "openai"),
         roleModels,
       }),
     ).toEqual({
@@ -214,17 +219,18 @@ describe("BYOK provider and model configuration", () => {
     expect(isProviderRoleSupported("mistral", "chat")).toBe(true);
     expect(isProviderRoleSupported("mistral", "pdf")).toBe(false);
     expect(
-      getModelOptionsForRole({ provider: "mistral", role: "pdf" }),
+      getModelOptionsForRole({ source: { provider: "mistral" }, role: "pdf" }),
     ).toEqual([]);
     expect(
       isKnownModelSelectionForRole({
         role: "pdf",
         selection: { provider: "mistral", modelId: "mistral-large-latest" },
+        providers: sources("mistral"),
       }),
     ).toBe(false);
     expect(
       serializeOverrideModels({
-        providers: ["mistral"],
+        providers: sources("mistral"),
         roleModels,
       }),
     ).toBeNull();
@@ -233,7 +239,7 @@ describe("BYOK provider and model configuration", () => {
   test("blocks serialization when a role is missing a model", () => {
     expect(
       serializeOverrideModels({
-        providers: ["openai"],
+        providers: sources("openai"),
         roleModels: {
           ...OPENAI_DEFAULTS,
           pdf: null,
@@ -245,7 +251,7 @@ describe("BYOK provider and model configuration", () => {
   test("allows configured providers that are not assigned to a role", () => {
     expect(
       serializeOverrideModels({
-        providers: ["openai", "anthropic"],
+        providers: sources("openai", "anthropic"),
         roleModels: OPENAI_DEFAULTS,
       }),
     ).toEqual({
@@ -260,7 +266,7 @@ describe("BYOK provider and model configuration", () => {
   test("uses server defaults independently of provider order and preserves explicit selections", () => {
     expect(
       roleModelsFromOverrideModels({
-        providers: ["anthropic", "google"],
+        providers: sources("anthropic", "google"),
         defaultModels: GOOGLE_DEFAULTS,
         overrideModels: {
           fast: { provider: "anthropic", modelId: "claude-opus-5-5" },
@@ -305,7 +311,7 @@ describe("BYOK provider and model configuration", () => {
     });
     expect(
       roleModelsFromOverrideModels({
-        providers: ["anthropic", "openai"],
+        providers: sources("anthropic", "openai"),
         defaultModels: ANTHROPIC_DEFAULTS,
         overrideModels: {
           chat: { provider: "anthropic", modelId: "claude-opus-4-5" },
@@ -324,7 +330,7 @@ describe("BYOK provider and model configuration", () => {
   test("keeps a browsing model the admin picked", () => {
     expect(
       roleModelsFromOverrideModels({
-        providers: ["anthropic", "openai"],
+        providers: sources("anthropic", "openai"),
         defaultModels: ANTHROPIC_DEFAULTS,
         overrideModels: {
           fast: { provider: "openai", modelId: "gpt-5.4-nano" },
@@ -499,7 +505,7 @@ describe("BYOK provider and model configuration", () => {
     ).toBe(false);
     expect(
       serializeOverrideModels({
-        providers: ["openrouter"],
+        providers: sources("openrouter"),
         roleModels: {
           ...OPENROUTER_DEFAULTS,
           chat: { provider: "openrouter", modelId: "x-ai/grok-4" },
@@ -512,12 +518,14 @@ describe("BYOK provider and model configuration", () => {
     const providers = [createProviderCredentialDraft("google")];
 
     expect(getProviderValues(providers)).toEqual(["google"]);
-    expect(getNextAvailableProvider(providers)).toBe("anthropic");
+    expect(
+      getNextAvailableProvider({ offered: PROVIDER_KEYS, providers }),
+    ).toBe("anthropic");
   });
 
   test("builds stable rows for the role/model picker", () => {
     const rows = getRolePickerRows({
-      providers: ["anthropic", "openai"],
+      providers: sources("anthropic", "openai"),
       roleModels: {
         ...ANTHROPIC_DEFAULTS,
         fast: { provider: "openai", modelId: "gpt-5.4-nano" },
@@ -550,7 +558,7 @@ describe("BYOK provider and model configuration", () => {
 
   test("builds role-specific picker rows", () => {
     const rows = getRolePickerRows({
-      providers: ["mistral", "openai"],
+      providers: sources("mistral", "openai"),
       roleModels: { ...MISTRAL_DEFAULTS, pdf: OPENAI_DEFAULTS.pdf },
     });
 
@@ -818,20 +826,23 @@ test("only explicit role overrides are serialized, even when equal to a default"
   const defaults = GOOGLE_DEFAULTS;
   const chat = defaults.chat;
   expect(
-    serializeRoleOverrides({ providers: ["google"], overrides: {} }),
+    serializeRoleOverrides({ providers: sources("google"), overrides: {} }),
   ).toEqual({ kind: "valid", overrides: null });
   expect(
-    serializeRoleOverrides({ providers: ["google"], overrides: { chat } }),
+    serializeRoleOverrides({
+      providers: sources("google"),
+      overrides: { chat },
+    }),
   ).toEqual({ kind: "valid", overrides: { chat } });
   expect(
     roleOverridesFromStoredModels({
-      providers: ["google"],
+      providers: sources("google"),
       overrideModels: { chat },
     }),
   ).toEqual({ chat });
   expect(
     serializeRoleOverrides({
-      providers: ["google"],
+      providers: sources("google"),
       overrides: { chat: null },
     }),
   ).toEqual({ kind: "invalid" });
@@ -884,4 +895,286 @@ test("role comparison ignores insertion order while preserving default and expli
   expect(
     haveSameRoleModelSelections({ current: {}, baseline: { chat: null } }),
   ).toBe(false);
+});
+
+describe("Azure AI Foundry deployments", () => {
+  const ENDPOINT = "https://fixture.openai.azure.com/openai";
+  const GPT = { name: "contracts-gpt", family: "openai" } as const;
+  const MINI = { name: "contracts-mini", family: "openai" } as const;
+  const CLAUDE = {
+    name: "contracts-claude",
+    family: "anthropic",
+    catalogModelId: "claude-opus-5-5",
+  } as const;
+  const azure = (
+    overrides: Partial<Omit<AzureFoundryProviderDraft, "provider">> = {},
+  ): AzureFoundryProviderDraft => ({
+    provider: "azure_foundry",
+    apiKey: "",
+    apiKeyMasked: "abcd****wxyz",
+    endpoint: ENDPOINT,
+    deployments: [GPT, MINI],
+    savedDeployments: "validated",
+    region: "global",
+    replacingKey: false,
+    ...overrides,
+  });
+
+  test("projects a stored resource with its validated deployments", () => {
+    expect(
+      providerDraftsFromStoredProviders([
+        {
+          provider: "azure_foundry",
+          apiKeyMasked: "abcd****wxyz",
+          endpoint: ENDPOINT,
+          deployments: {
+            status: "validated",
+            deployments: [GPT, MINI],
+          },
+          region: "global",
+        },
+      ]),
+    ).toEqual([
+      azure({
+        deployments: [
+          { ...GPT, catalogModelId: undefined },
+          { ...MINI, catalogModelId: undefined },
+        ],
+      }),
+    ]);
+  });
+
+  test("a resource saved before validation loads with no deployments and says so", () => {
+    expect(
+      providerDraftsFromStoredProviders([
+        {
+          provider: "azure_foundry",
+          apiKeyMasked: "abcd****wxyz",
+          endpoint: ENDPOINT,
+          deployments: { status: "needs-validation" },
+          region: "global",
+        },
+      ]),
+    ).toEqual([
+      azure({ deployments: [], savedDeployments: "needs-validation" }),
+    ]);
+  });
+
+  test("serializes only Azure's own fields, trimmed, keeping the saved key", () => {
+    expect(
+      serializeProviderDrafts([
+        azure({
+          endpoint: `  ${ENDPOINT}/v1  `,
+          deployments: [GPT, CLAUDE],
+        }),
+      ]),
+    ).toEqual([
+      {
+        provider: "azure_foundry",
+        endpoint: `${ENDPOINT}/v1`,
+        // The recorded model is the API's to set, never the form's.
+        deployments: [GPT, { name: CLAUDE.name, family: CLAUDE.family }],
+        region: "global",
+      },
+    ]);
+    // No deployments are sent rather than an empty list the API rejects.
+    expect(
+      serializeProviderDrafts([azure({ deployments: [] })]).at(0),
+    ).not.toHaveProperty("deployments");
+  });
+
+  test("a new Azure row needs a key, an endpoint and a deployment before save", () => {
+    const draft = createProviderCredentialDraft("azure_foundry");
+    expect(draft).toEqual({
+      provider: "azure_foundry",
+      apiKey: "",
+      endpoint: "",
+      deployments: [],
+      savedDeployments: "unsaved",
+      region: "global",
+      replacingKey: true,
+    });
+    const typed = { ...draft, apiKey: "a".repeat(32) };
+    expect(hasUsableProviderDrafts([typed])).toBe(false);
+    expect(hasUsableProviderDrafts([{ ...typed, endpoint: ENDPOINT }])).toBe(
+      false,
+    );
+    expect(
+      hasUsableProviderDrafts([
+        { ...typed, endpoint: ENDPOINT, deployments: [GPT] },
+      ]),
+    ).toBe(true);
+    expect(hasUsableProviderDrafts([azure()])).toBe(true);
+  });
+
+  test("checks a typed deployment name before it is listed", () => {
+    const deployments = [GPT];
+    expect(
+      azureDeploymentNameIssue({ name: "gpt-5.mini_eu", deployments }),
+    ).toBeNull();
+    expect(azureDeploymentNameIssue({ name: "-leading", deployments })).toBe(
+      "invalid",
+    );
+    expect(
+      azureDeploymentNameIssue({ name: "a".repeat(65), deployments }),
+    ).toBe("invalid");
+    expect(
+      azureDeploymentNameIssue({ name: "contracts-gpt", deployments }),
+    ).toBe("duplicate");
+    expect(
+      azureDeploymentNameIssue({
+        name: "one-more",
+        deployments: Array.from(
+          { length: AZURE_MAX_DEPLOYMENTS },
+          (_, index) =>
+            ({
+              name: `deployment-${String(index)}`,
+              family: "openai",
+            }) as const,
+        ),
+      }),
+    ).toBe("limit");
+  });
+
+  test("offers the row's deployments for every mode, and only Claude ones for PDF", () => {
+    const source = azure();
+    expect(isProviderRoleSupported("azure_foundry", "chat")).toBe(true);
+    expect(isProviderRoleSupported("azure_foundry", "pdf")).toBe(true);
+    expect(getModelOptionsForRole({ source, role: "reasoning" })).toEqual([
+      "contracts-gpt",
+      "contracts-mini",
+    ]);
+    expect(getModelOptionsForRole({ source, role: "pdf" })).toEqual([]);
+    expect(
+      getModelOptionsForRole({
+        source: azure({ deployments: [GPT, CLAUDE] }),
+        role: "pdf",
+      }),
+    ).toEqual(["contracts-claude"]);
+    expect(
+      getRolePickerRows({
+        providers: [source],
+        roleModels: {
+          chat: { provider: "azure_foundry", modelId: "contracts-gpt" },
+          fast: null,
+          reasoning: null,
+          pdf: null,
+          browse: null,
+        },
+      }).find(({ role }) => role === "chat")?.modelOptions,
+    ).toEqual([
+      {
+        provider: "azure_foundry",
+        modelId: "contracts-gpt",
+        value: "azure_foundry::contracts-gpt",
+      },
+      {
+        provider: "azure_foundry",
+        modelId: "contracts-mini",
+        value: "azure_foundry::contracts-mini",
+      },
+    ]);
+    // A deployment is not a catalog model.
+    expect(
+      isKnownModelSelection({ provider: "azure_foundry", modelId: "gpt-5.6" }),
+    ).toBe(false);
+  });
+
+  test("an organization on Azure alone picks a deployment for each mode that owns its task", () => {
+    const providers = [azure()];
+    const picks = {
+      chat: { provider: "azure_foundry", modelId: "contracts-gpt" },
+      fast: { provider: "azure_foundry", modelId: "contracts-mini" },
+      reasoning: { provider: "azure_foundry", modelId: "contracts-gpt" },
+    } as const;
+    expect(rolesRequiringPick(providers)).toEqual([
+      "chat",
+      "fast",
+      "reasoning",
+    ]);
+    expect(serializeRoleOverrides({ providers, overrides: {} }).kind).toBe(
+      "invalid",
+    );
+    expect(
+      missingRequiredRolePicks({ providers, overrides: { chat: picks.chat } }),
+    ).toEqual(["fast", "reasoning"]);
+    expect(serializeRoleOverrides({ providers, overrides: picks })).toEqual({
+      kind: "valid",
+      overrides: picks,
+    });
+    // A deployment that is not listed on the row is not a valid pick.
+    expect(
+      serializeRoleOverrides({
+        providers,
+        overrides: {
+          ...picks,
+          chat: { provider: "azure_foundry", modelId: "unlisted" },
+        },
+      }).kind,
+    ).toBe("invalid");
+    // A catalog provider beside it supplies the defaults.
+    expect(rolesRequiringPick([...sources("google"), azure()])).toEqual([]);
+    expect(
+      serializeRoleOverrides({
+        providers: [...sources("google"), azure()],
+        overrides: {},
+      }).kind,
+    ).toBe("valid");
+  });
+
+  test("removing a deployment drops the modes that ran on it", () => {
+    const overrides = {
+      chat: { provider: "azure_foundry", modelId: "contracts-gpt" },
+      fast: { provider: "azure_foundry", modelId: "contracts-mini" },
+    } as const;
+    expect(
+      retainRoleOverridesForProviders({
+        providers: [azure({ deployments: [GPT] })],
+        overrides,
+      }),
+    ).toEqual({ chat: overrides.chat });
+    expect(
+      roleOverridesFromStoredModels({
+        providers: [
+          azure({ deployments: [], savedDeployments: "needs-validation" }),
+        ],
+        overrideModels: overrides,
+      }),
+    ).toEqual({});
+  });
+
+  test("endpoint, API version and deployment edits are unsaved changes", () => {
+    const stored = azure();
+    expect(hasProviderCredentialChanges({ draft: azure(), stored })).toBe(
+      false,
+    );
+    expect(
+      hasProviderCredentialChanges({
+        draft: azure({ endpoint: `${ENDPOINT} ` }),
+        stored,
+      }),
+    ).toBe(false);
+    expect(
+      hasProviderCredentialChanges({
+        draft: azure({ deployments: [GPT] }),
+        stored,
+      }),
+    ).toBe(true);
+    // A deployment moved to the other family is validated again.
+    expect(
+      hasProviderCredentialChanges({
+        draft: azure({ deployments: [GPT, { ...MINI, family: "anthropic" }] }),
+        stored,
+      }),
+    ).toBe(true);
+    expect(
+      hasProviderCredentialChanges({
+        draft: azure({ endpoint: `${ENDPOINT}/v1` }),
+        stored,
+      }),
+    ).toBe(true);
+    expect(
+      hasProviderCredentialChanges({ draft: azure(), stored: undefined }),
+    ).toBe(true);
+  });
 });

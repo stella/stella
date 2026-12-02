@@ -1,7 +1,8 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -16,7 +17,19 @@ import type {
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { BellIcon } from "@stll/ui/icons";
+import {
+  AtSignIcon,
+  BellIcon,
+  CheckCheckIcon,
+  CircleAlertIcon,
+  FileCheckIcon,
+  LaptopIcon,
+  MegaphoneIcon,
+  SquareCheckIcon,
+  TriangleAlertIcon,
+  WorkflowIcon,
+} from "@stll/ui/icons";
+import type { LucideIcon } from "@stll/ui/icons";
 import {
   Popover,
   PopoverClose,
@@ -24,11 +37,12 @@ import {
   PopoverTrigger,
 } from "@stll/ui/popover";
 import { Separator } from "@stll/ui/separator";
+import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 import { cn } from "@stll/ui/utils";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { MatterRefLink } from "@/components/matter-ref-link";
-import { useRelativeTime } from "@/i18n/formatting-context";
+import { UserIdentityAvatar } from "@/components/user-avatar";
+import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -159,58 +173,141 @@ export const NotificationBell = () => {
           />
         )}
       </PopoverTrigger>
-      <PopoverPopup align="end" className="w-88" padding="none" side="bottom">
-        <div className="flex items-center justify-between px-3 py-2">
-          <span className="text-sm font-medium">
-            {t("notifications.title")}
-          </span>
-          {unreadCount > 0 && (
-            <Button
-              onClick={() => {
-                detached(markAllRead(), "notification-bell.mark-all-read");
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              {t("notifications.markAllRead")}
-            </Button>
-          )}
-        </div>
-        <Separator />
-        <div className="max-h-96 overflow-y-auto">
-          <NotificationPanelBody
-            items={items}
-            listError={listError}
-            onRead={(notification) => {
-              detached(markRead(notification), "notification-bell.mark-read");
-            }}
-            onRetry={() => {
-              detached(refetch(), "notification-bell.retry");
-            }}
-          />
-          {hasNextPage && (
-            <div className="px-3 py-2">
-              <Button
-                className="w-full"
-                disabled={isFetchingNextPage}
-                disabledReason={t("caseLaw.loadingMore")}
-                onClick={() => {
-                  detached(fetchNextPage(), "notification-bell.next-page");
-                }}
-                size="sm"
-                variant="ghost"
-              >
-                {t("notifications.loadOlder")}
-              </Button>
-            </div>
-          )}
-        </div>
-      </PopoverPopup>
+      <NotificationPanel
+        isFetchingOlder={isFetchingNextPage}
+        hasOlder={hasNextPage}
+        items={items}
+        listError={listError}
+        onLoadOlder={() => {
+          detached(fetchNextPage(), "notification-bell.next-page");
+        }}
+        onMarkAllRead={() => {
+          detached(markAllRead(), "notification-bell.mark-all-read");
+        }}
+        onRead={(notification) => {
+          detached(markRead(notification), "notification-bell.mark-read");
+        }}
+        onRetry={() => {
+          detached(refetch(), "notification-bell.retry");
+        }}
+        unreadCount={unreadCount}
+      />
     </Popover>
   );
 };
 
+type NotificationFilter = "all" | "unread";
+
+type NotificationPanelProps = {
+  hasOlder: boolean;
+  isFetchingOlder: boolean;
+  items: Notification[];
+  listError: Error | null;
+  onLoadOlder: () => void;
+  onMarkAllRead: () => void;
+  onRead: (notification: Notification) => void;
+  onRetry: () => void;
+  unreadCount: number;
+};
+
+/**
+ * The bell's popup: a header with the mark-all action, All / Unread, and the
+ * history. It holds no data of its own, so the `/dev` visual registry renders
+ * it from fixture rows inside an open popover.
+ */
+export const NotificationPanel = ({
+  hasOlder,
+  isFetchingOlder,
+  items,
+  listError,
+  onLoadOlder,
+  onMarkAllRead,
+  onRead,
+  onRetry,
+  unreadCount,
+}: NotificationPanelProps) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const [filter, setFilter] = useState<NotificationFilter>("all");
+  // Unread filters the history this client holds; "Load older" stays below it,
+  // so an unread row on a page not yet loaded is one click away rather than
+  // hidden behind an empty state.
+  const visibleItems =
+    filter === "unread"
+      ? items.filter((notification) => notification.readAt === null)
+      : items;
+
+  return (
+    <PopoverPopup align="end" className="w-96" padding="none" side="bottom">
+      <div className="flex flex-col gap-3 px-4 pt-3.5 pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-base font-semibold">
+            {t("notifications.title")}
+          </span>
+          {unreadCount > 0 && (
+            <Button
+              aria-label={t("notifications.markAllRead")}
+              className="-me-1.5"
+              onClick={onMarkAllRead}
+              size="icon-sm"
+              title={t("notifications.markAllRead")}
+              variant="ghost"
+            >
+              <CheckCheckIcon className="size-4" />
+            </Button>
+          )}
+        </div>
+        <Tabs
+          onValueChange={(value: NotificationFilter) => {
+            setFilter(value);
+          }}
+          value={filter}
+        >
+          <TabsList>
+            <TabsTab value="all">{t("common.all")}</TabsTab>
+            <TabsTab value="unread">
+              {t("common.unread")}
+              {unreadCount > 0 && (
+                <span className="text-muted-foreground tabular-nums">
+                  {format.number(unreadCount)}
+                </span>
+              )}
+            </TabsTab>
+          </TabsList>
+        </Tabs>
+      </div>
+      <Separator />
+      <div className="max-h-[min(32rem,70dvh)] overflow-y-auto py-1.5">
+        <NotificationPanelBody
+          filter={filter}
+          hasOlder={hasOlder}
+          items={visibleItems}
+          listError={listError}
+          onRead={onRead}
+          onRetry={onRetry}
+        />
+        {hasOlder && (
+          <div className="px-3 py-1.5">
+            <Button
+              className="w-full"
+              disabled={isFetchingOlder}
+              disabledReason={t("caseLaw.loadingMore")}
+              onClick={onLoadOlder}
+              size="sm"
+              variant="ghost"
+            >
+              {t("notifications.loadOlder")}
+            </Button>
+          </div>
+        )}
+      </div>
+    </PopoverPopup>
+  );
+};
+
 type NotificationPanelBodyProps = {
+  filter: NotificationFilter;
+  hasOlder: boolean;
   items: Notification[];
   listError: Error | null;
   onRead: (notification: Notification) => void;
@@ -224,6 +321,8 @@ type NotificationPanelBodyProps = {
  * that nobody could look.
  */
 const NotificationPanelBody = ({
+  filter,
+  hasOlder,
   items,
   listError,
   onRead,
@@ -243,15 +342,22 @@ const NotificationPanelBody = ({
   }
 
   if (items.length === 0) {
+    // With older pages still unloaded, "Load older" below is the next step and
+    // an empty-state line would claim more than this client knows.
+    if (hasOlder) {
+      return null;
+    }
     return (
-      <p className="text-muted-foreground px-3 py-6 text-center text-sm">
-        {t("notifications.empty")}
+      <p className="text-muted-foreground px-4 py-8 text-center text-sm">
+        {filter === "unread"
+          ? t("notifications.emptyUnread")
+          : t("notifications.empty")}
       </p>
     );
   }
 
   return (
-    <ul>
+    <ul className="flex flex-col">
       {items.map((notification) => (
         <NotificationRow
           key={notification.id}
@@ -271,38 +377,44 @@ type NotificationRowProps = {
 };
 
 const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
+  const t = useTranslations();
   const relativeTime = useRelativeTime();
   const unread = notification.readAt === null;
-  const rowClassName = cn(
-    "hover:bg-muted flex w-full items-start gap-2 px-3 py-2 text-start text-sm",
-    unread && "font-medium",
-  );
+  const rowClassName =
+    "hover:bg-muted focus-visible:ring-ring mx-1.5 flex items-start gap-3 rounded-lg px-2.5 py-2.5 text-start text-sm outline-none focus-visible:ring-2";
   const body = (
     <>
+      <NotificationAvatar notification={notification} />
       <span
-        aria-hidden
         className={cn(
-          "mt-1.5 size-1.5 shrink-0 rounded-full",
-          unread ? "bg-primary" : "bg-transparent",
+          "min-w-0 flex-1 leading-snug",
+          unread ? "text-foreground" : "text-muted-foreground",
         )}
-      />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span>
-          <NotificationMessage notification={notification} />
-        </span>
+      >
+        <NotificationMessage notification={notification} />
+      </span>
+      <span className="flex shrink-0 items-center gap-2 pt-px">
         <time
-          className="text-muted-foreground text-xs font-normal"
+          className="text-muted-foreground text-xs tabular-nums"
           dateTime={notification.createdAt}
         >
           {relativeTime(notification.createdAt)}
         </time>
+        <span
+          aria-label={unread ? t("common.unread") : undefined}
+          className={cn(
+            "size-2 rounded-full",
+            unread ? "bg-primary" : "bg-transparent",
+          )}
+          role={unread ? "img" : undefined}
+        />
       </span>
     </>
   );
   const target = notificationTarget(notification);
 
   return (
-    <li>
+    <li className="flex flex-col">
       {target === null ? (
         <Button className="block w-full" onClick={onRead} variant="plain">
           <span className={rowClassName}>{body}</span>
@@ -317,6 +429,77 @@ const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
         </NotificationLink>
       )}
     </li>
+  );
+};
+
+/**
+ * Each kind's mark. A person's own action shows the person (their initials)
+ * with the kind as a small badge on the avatar; what the system reports shows
+ * the kind alone. Total over `NotificationKind`, so a new kind picks a mark.
+ */
+const NOTIFICATION_MARK = {
+  [NOTIFICATION_KIND.MENTION]: { icon: AtSignIcon, tone: null },
+  [NOTIFICATION_KIND.TASK_ASSIGNED]: { icon: SquareCheckIcon, tone: null },
+  [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: {
+    icon: FileCheckIcon,
+    tone: null,
+  },
+  [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: {
+    icon: TriangleAlertIcon,
+    tone: "text-destructive",
+  },
+  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: { icon: WorkflowIcon, tone: null },
+  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: {
+    icon: TriangleAlertIcon,
+    tone: "text-destructive",
+  },
+  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: {
+    icon: CircleAlertIcon,
+    tone: "text-warning-foreground",
+  },
+  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: { icon: LaptopIcon, tone: null },
+  [NOTIFICATION_KIND.ANNOUNCEMENT]: { icon: MegaphoneIcon, tone: null },
+} as const satisfies Record<
+  NotificationKind,
+  { icon: LucideIcon; tone: string | null }
+>;
+
+/** The person behind a notification, for the kinds a person caused. */
+const notificationActor = ({ kind, metadata }: Notification): string | null => {
+  if (
+    kind !== NOTIFICATION_KIND.MENTION &&
+    kind !== NOTIFICATION_KIND.TASK_ASSIGNED
+  ) {
+    return null;
+  }
+  const actorName = parameter(metadata, "actorName").trim();
+  return actorName === "" ? null : actorName;
+};
+
+const NotificationAvatar = ({
+  notification,
+}: {
+  notification: Notification;
+}) => {
+  const { icon: Icon, tone } = NOTIFICATION_MARK[notification.kind];
+  const actorName = notificationActor(notification);
+  if (actorName === null) {
+    return (
+      <span
+        aria-hidden
+        className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-full"
+      >
+        <Icon className={cn("size-4", tone ?? "text-muted-foreground")} />
+      </span>
+    );
+  }
+  return (
+    <span aria-hidden className="relative shrink-0">
+      <UserIdentityAvatar className="text-2xs size-8" name={actorName} />
+      <span className="bg-popover ring-popover absolute -end-1 -bottom-1 flex size-4 items-center justify-center rounded-full ring-2">
+        <Icon className={cn("size-3", tone ?? "text-muted-foreground")} />
+      </span>
+    </span>
   );
 };
 
@@ -381,6 +564,7 @@ const NotificationLink = ({
 }: NotificationLinkProps) => {
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
   const openTask = useInspectorTabsStore((state) => state.openTask);
+  const navigate = useNavigate();
   if (target.entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
     return (
       <PopoverClose
@@ -436,25 +620,24 @@ const NotificationLink = ({
           {children}
         </PopoverClose>
       );
-    // A task has no route of its own: the link opens its matter, and the task
-    // opens in the inspector over it, the way the matter's own agenda opens one.
+    // A task opens in the inspector over its matter, as it does from the agenda.
     case NOTIFICATION_ENTITY_TYPE.TASK:
       return (
         <PopoverClose
-          render={
-            <MatterRefLink
-              className={className}
-              onClick={() => {
-                onRead();
-                openTask({ taskId: entityId, workspaceId });
-              }}
-              workspaceId={workspaceId}
-            >
-              {children}
-            </MatterRefLink>
-          }
+          className="block w-full"
+          onClick={() => {
+            onRead();
+            openTask({ taskId: entityId, workspaceId });
+            detached(
+              navigate({
+                to: "/workspaces/$workspaceId",
+                params: { workspaceId },
+              }),
+              "notifications.open-task",
+            );
+          }}
         >
-          {children}
+          <span className={className}>{children}</span>
         </PopoverClose>
       );
     case NOTIFICATION_ENTITY_TYPE.FLOW_RUN:
@@ -542,7 +725,10 @@ const NotificationMessage = ({
   // sentence whose direction comes from the UI locale. Without the isolate,
   // a Latin name inside an Arabic sentence drags neighbouring punctuation
   // across it. `bdi` is the tag the message declares; `BidiText` renders it.
-  const bdi = (chunks: ReactNode) => <BidiText>{chunks}</BidiText>;
+  // Names carry the row's weight; the verbs around them stay regular.
+  const bdi = (chunks: ReactNode) => (
+    <BidiText className="font-medium">{chunks}</BidiText>
+  );
   switch (kind) {
     case NOTIFICATION_KIND.MENTION:
       return t.rich("notifications.kind.mention", {

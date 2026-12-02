@@ -88,6 +88,7 @@ const listFoldersHandler = async function* ({
 };
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "List the folders of a matter, oldest first with cursor pagination, each " +

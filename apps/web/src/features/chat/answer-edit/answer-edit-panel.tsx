@@ -193,7 +193,7 @@ export const AnswerEditPanel = ({
           case "instruction":
             return (
               <Form
-                className="gap-2"
+                density="compact"
                 onSubmit={(event) => {
                   event.preventDefault();
                   detached(form.handleSubmit(), "answer-edit.submit");

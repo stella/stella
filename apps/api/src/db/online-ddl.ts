@@ -543,6 +543,7 @@ type GatedTableTarget = {
 type GatedTableWorkRequest = {
   target: GatedTableTarget;
   kind: "index_build" | "index_repair";
+  boundedMaintenance?: boolean | undefined;
   work: (session: GatedTableSession) => Promise<void>;
 };
 
@@ -689,6 +690,7 @@ export const runGatedTableWork = async ({
   kind,
   work,
   lockRetry,
+  boundedMaintenance,
 }: GatedTableWorkOptions): Promise<OnlineMigrationOutcome> => {
   const observer = await reserveObserver();
   let statementRetries = 0;
@@ -703,6 +705,7 @@ export const runGatedTableWork = async ({
       tableName: target.tableName,
       name: target.name,
       kind,
+      boundedMaintenance,
     });
     try {
       const backend = (
@@ -724,18 +727,24 @@ export const runGatedTableWork = async ({
         work: async () => {
           const attempt = await Result.tryPromise({
             try: async () =>
-              await runtime.attempt(
-                async (guardedConnection) =>
-                  await work(
-                    sessionOn({
-                      connection: guardedConnection,
-                      target,
-                      lockRetry,
-                      holdBudgetMs: runtime.writerHoldBudgetMs,
-                      onRetry,
-                    }),
-                  ),
-              ),
+              await runtime.attempt(async (guardedConnection) => {
+                if (boundedMaintenance) {
+                  await setDedicatedTimeout(
+                    guardedConnection,
+                    "lock_timeout",
+                    250,
+                  );
+                }
+                await work(
+                  sessionOn({
+                    connection: guardedConnection,
+                    target,
+                    lockRetry,
+                    holdBudgetMs: runtime.writerHoldBudgetMs,
+                    onRetry,
+                  }),
+                );
+              }),
             catch: (cause) => cause,
           });
           if (attempt.isOk()) {

@@ -4,9 +4,9 @@ import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 
 /**
  * A screen heading that starts on the sign-in frame's anchor line like every
- * other sign-in step's. What precedes it (the organization's logo and the
- * eyebrow) hangs above that line from `lg`, in the space the frame keeps
- * there, so the heading does not move between steps.
+ * other sign-in step's. The eyebrow hangs above that line from `lg`, in the
+ * space the frame keeps there, so the heading does not move between steps;
+ * the organization's logo sits beside the heading, on the line.
  */
 export const SsoScreenHeading = ({
   above,

@@ -20,6 +20,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 const LOCAL_STOP_SETTLE_WAIT_MS = 10_000;
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Stop a turn of one of your chat threads. Idempotent: the answer is the " +
@@ -61,7 +62,7 @@ const STOP_ACCEPTED_STATUS = 202;
 
 const cancelChatTurn = createSafeRootHandler(
   config,
-  async function* ({ params: { threadId, turnId }, safeDb, set }) {
+  async function* ({ params: { threadId, turnId }, safeDb, set, user }) {
     const stop = yield* Result.await(
       withChatRunPings(
         async (pings) =>
@@ -87,7 +88,7 @@ const cancelChatTurn = createSafeRootHandler(
           localRun === null
             ? stop.turn
             : yield* Result.await(
-                readChatTurnView({ safeDb, threadId, turnId }),
+                readChatTurnView({ safeDb, threadId, turnId, userId: user.id }),
               );
         if (turn === null) {
           return Result.err(turnNotFound());

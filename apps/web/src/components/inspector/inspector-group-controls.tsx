@@ -153,7 +153,7 @@ export const InspectorGroupIcon = ({
   group.type === "matter" ? (
     <MatterIcon
       className="size-4 shrink-0"
-      matter={{ id: group.workspaceId, color: group.color }}
+      matter={{ id: group.workspaceId, color: group.color, name: group.name }}
     />
   ) : (
     <span style={{ color: resolveMatterColor(group.id, group.color) }}>
@@ -210,7 +210,7 @@ export const InspectorGroupEditor = ({
         {/* `contents`: the form adds no box of its own, so the dialog's
           header, panel and footer keep the popup's own layout. */}
         <Form
-          className="contents"
+          layout="sections"
           dirty={
             name !== (target.type === "edit" ? target.name : "") ||
             color !==

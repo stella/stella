@@ -2,6 +2,7 @@ import { useDeferredValue, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -113,10 +114,7 @@ const MatterPickerTriggerContent = (props: MatterPickerTriggerContentProps) => {
         icon = (
           <MatterIcon
             className="size-3 shrink-0"
-            matter={{
-              color: props.selectedMatter.color,
-              id: props.selectedMatter.id,
-            }}
+            matter={props.selectedMatter}
           />
         );
       } else {
@@ -212,10 +210,7 @@ const MatterCheckboxItem = ({
       onClick={onToggle}
     >
       <span className="flex min-w-0 items-center gap-2">
-        <MatterIcon
-          className="size-3.5 shrink-0"
-          matter={{ id: matter.id, color: matter.color }}
-        />
+        <MatterIcon className="size-3.5 shrink-0" matter={matter} />
         <TruncatedText className="flex-1 text-sm" dir="auto">
           {matter.name}
         </TruncatedText>
@@ -232,10 +227,11 @@ const MatterCheckboxItem = ({
             e.stopPropagation();
           }}
           render={
-            <a
-              href={`/workspaces/${matter.id}`}
+            <Link
+              params={{ workspaceId: matter.id }}
               rel="noreferrer"
               target="_blank"
+              to="/workspaces/$workspaceId"
             />
           }
           size="icon-xs"

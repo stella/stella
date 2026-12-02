@@ -85,6 +85,7 @@ const resolveDocumentFileName = (
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

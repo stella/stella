@@ -9,6 +9,7 @@ import {
 
 import { chatThreads } from "./chat";
 import {
+  chatThreadReaderStatePolicies,
   chatThreadSharePolicies,
   organization,
   p,
@@ -110,5 +111,46 @@ export const chatThreadShares = p.pgTable(
       sql`${table.userId} IS DISTINCT FROM ${table.invitedByUserId}`,
     ),
     ...chatThreadSharePolicies(),
+  ],
+);
+
+/**
+ * A reader's own state of a thread shared with them: when they last read it
+ * and whether they pinned it. The owner's states stay on `chat_threads`; a
+ * reader without a row has never marked the thread and has not pinned it.
+ * Only the reader reads or writes their row.
+ */
+export const chatThreadReaderStates = p.pgTable(
+  "chat_thread_reader_states",
+  {
+    /** The shared thread; deleting it deletes every reader's state of it. */
+    threadId: safeUuid<"chatThread">("thread_id")
+      .notNull()
+      .references(() => chatThreads.id, { onDelete: "cascade" }),
+    /** Organization of the thread, so tenant filters need no join. */
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** The reader whose state this is. */
+    userId: p
+      .text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** When the reader last marked the thread read; null reads as unread. */
+    lastReadAt: timestamptz("last_read_at"),
+    /** When the reader pinned the thread; null is unpinned. */
+    pinnedAt: timestamptz("pinned_at"),
+  },
+  (table) => [
+    p.primaryKey({
+      name: "chat_thread_reader_states_pkey",
+      columns: [table.threadId, table.userId],
+    }),
+    // A reader's own rows in an organization.
+    p
+      .index("chat_thread_reader_states_org_user_idx")
+      .on(table.organizationId, table.userId),
+    p.index("chat_thread_reader_states_user_idx").on(table.userId),
+    ...chatThreadReaderStatePolicies(),
   ],
 );

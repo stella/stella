@@ -96,7 +96,7 @@ export const EmptyScreen = ({
     );
   } else {
     body = (
-      <div className="mx-auto grid w-full max-w-5xl items-center gap-8 lg:grid-cols-[minmax(0,1.08fr)_minmax(320px,0.92fr)]">
+      <div className="mx-auto grid w-full max-w-5xl grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,1.08fr)_minmax(320px,0.92fr)]">
         <EmptyScreenMedia preview={preview} />
         <EmptyScreenContent
           description={description}

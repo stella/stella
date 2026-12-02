@@ -92,6 +92,7 @@ const buildPrompt = (documentText: string): string =>
   `Document (procuração):\n---\n${documentText}\n---`;
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: {
     type: "handler",

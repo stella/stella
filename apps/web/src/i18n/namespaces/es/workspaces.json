@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Asignadas a mí"
     },
-    "openMatter": "Abrir asunto",
     "origin": {
       "manual": "Colega",
       "model": "IA",
@@ -1310,7 +1309,8 @@
         "locked": "Bloqueada",
         "unlock": "Desbloquear celda"
       },
-      "portraitDescription": "Las tablas necesitan más ancho en móvil. Gira el dispositivo para continuar.",
+      "portraitDescription": "Gira el dispositivo para ver la tabla completa o muéstrala aquí de todos modos.",
+      "portraitReveal": "Mostrar de todos modos",
       "portraitTitle": "Gira a horizontal",
       "tightContent": "Compacto",
       "wrapContent": "Ajustar texto"
@@ -1322,6 +1322,7 @@
     "uploadDocuments": "Subir documentos",
     "views": {
       "addAdvancedFilter": "Añadir filtro avanzado",
+      "addView": "Añadir vista",
       "advancedFilterCount": "{count, plural, =0 {Cualquiera} one {# regla} other {# reglas} many {# reglas}}",
       "aiGenerated": "Generado por IA",
       "calendar": {
@@ -1423,7 +1424,10 @@
         "week": "Semana"
       },
       "useTemplate": "Usar preajuste…",
-      "viewSettings": "Configuración de vista"
+      "viewSettings": "Configuración de vista",
+      "viewSettingsFiltersActive": "Configuración de vista, filtros activos",
+      "viewSettingsFiltersAndSortActive": "Configuración de vista, filtros y ordenación activos",
+      "viewSettingsSortActive": "Configuración de vista, ordenación activa"
     },
     "visibility": {
       "adminsAndAssigned": "Administradores y asignados",

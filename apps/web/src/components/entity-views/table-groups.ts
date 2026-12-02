@@ -17,7 +17,7 @@ export const useEntityTableGroups = (
   groupBy: string | undefined,
 ) => {
   const t = useTranslations();
-  const schema = useEntityViewGroupingSchema(rows);
+  const { schema, matters } = useEntityViewGroupingSchema(rows);
   return (() => {
     const grouping = resolveKanbanGrouping({ groupBy: groupBy ?? "", schema });
     if (grouping.type === "none") {
@@ -31,6 +31,10 @@ export const useEntityTableGroups = (
       return {
         key: JSON.stringify([groupBy, group.value]),
         group,
+        matter:
+          groupBy === ENTITY_VIEW_GROUP.MATTER && group.value !== null
+            ? matters.get(group.value)
+            : undefined,
         rows: groupRows,
       };
     });

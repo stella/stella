@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Nekem kiosztva"
     },
-    "openMatter": "Ügy megnyitása",
     "origin": {
       "manual": "Kolléga",
       "model": "AI",
@@ -1310,7 +1309,8 @@
         "locked": "Zárolva",
         "unlock": "Cella feloldása"
       },
-      "portraitDescription": "A táblázatok mobilon szélesebb nézetet igényelnek. Fordítsa oldalra az eszközt a folytatáshoz.",
+      "portraitDescription": "Fordítsa oldalra az eszközt a teljes táblázathoz, vagy jelenítse meg itt így is.",
+      "portraitReveal": "Megjelenítés így is",
       "portraitTitle": "Fordítsa fekvő módba",
       "tightContent": "Kompakt",
       "wrapContent": "Szöveg tördelése"
@@ -1322,6 +1322,7 @@
     "uploadDocuments": "Dokumentumok feltöltése",
     "views": {
       "addAdvancedFilter": "Speciális szűrő hozzáadása",
+      "addView": "Nézet hozzáadása",
       "advancedFilterCount": "{count, plural, =0 {bármelyik} one {# szabály} other {# szabály}}",
       "aiGenerated": "AI által generált",
       "calendar": {
@@ -1423,7 +1424,10 @@
         "week": "Hét"
       },
       "useTemplate": "Előbeállítás használata…",
-      "viewSettings": "Nézetbeállítások"
+      "viewSettings": "Nézetbeállítások",
+      "viewSettingsFiltersActive": "Nézetbeállítások, a szűrők aktívak",
+      "viewSettingsFiltersAndSortActive": "Nézetbeállítások, a szűrők és a rendezés aktívak",
+      "viewSettingsSortActive": "Nézetbeállítások, a rendezés aktív"
     },
     "visibility": {
       "adminsAndAssigned": "Adminisztrátorok és hozzárendeltek",

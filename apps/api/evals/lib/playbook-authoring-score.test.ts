@@ -27,7 +27,7 @@ const expectation = (
   plantedRefusals: [],
   maxPositionsPerCall: 1,
   perspectives: ["buyer"],
-  check: () => [],
+  checks: [],
   ...overrides,
 });
 
@@ -86,8 +86,15 @@ describe("playbook-authoring scoring", () => {
       });
 
     expect(run(["conflict"]).outcome).toBe("pass");
+    expect(run(["conflict"]).unplantedRefusals).toEqual([]);
     expect(run(["conflict", "conflict"]).steps.accepted).toBe(false);
+    expect(run(["conflict", "conflict"]).unplantedRefusals).toEqual([
+      "conflict",
+    ]);
     expect(run(["validation_error"]).steps.accepted).toBe(false);
+    expect(run(["conflict", "validation_error"]).unplantedRefusals).toEqual([
+      "validation_error",
+    ]);
   });
 
   test("resending the whole playbook fails `minimal` even when the result is right", () => {
@@ -159,5 +166,155 @@ describe("playbook-authoring scoring", () => {
     expect(scorePlaybookRun({ ...base, turnError: "timeout" }).outcome).toBe(
       "error",
     );
+  });
+});
+
+describe("playbook-authoring position checks", () => {
+  const cap: Position = {
+    mode: "graded",
+    sourceId: "cap",
+    issue: "Liability cap",
+    severity: "high",
+    standard: {
+      source: "tiers",
+      tiers: {
+        acceptable: { rules: [{ id: "a", text: "Capped at 12 months" }] },
+        fallback: { entries: [{ id: "f", text: "Capped at 24 months" }] },
+        notAcceptable: { rules: [{ id: "r", text: "Liability is UNCAPPED" }] },
+      },
+    },
+    ask: { mode: "auto" },
+    negotiation: { escalation: "Ask the General Counsel" },
+    purpose: "Limits exposure",
+    enabled: true,
+  };
+
+  const defectsOf = (
+    checks: PlaybookExpectation["checks"],
+    positions: Position[] = [cap],
+  ) =>
+    scorePlaybookRun({
+      calls: [{ input: { positions: [{}] }, refusal: null }],
+      expectation: expectation({
+        presentIssues: [],
+        untouchedSourceIds: [],
+        checks,
+      }),
+      finalPerspective: "buyer",
+      finalPositions: positions,
+      seededPositions: [],
+      turnError: null,
+    }).defects;
+
+  const onCap = (
+    checks: Extract<
+      PlaybookExpectation["checks"][number],
+      { kind: "gradedTiers" }
+    >["checks"],
+  ): PlaybookExpectation["checks"] => [
+    { kind: "gradedTiers", issue: "liability cap", missing: "gone", checks },
+  ];
+
+  test("a position that holds everything asked of it has no defects", () => {
+    expect(
+      defectsOf(
+        onCap([
+          { kind: "severity", severity: "high", defect: "saved as" },
+          {
+            kind: "rules",
+            rules: [
+              { tier: "acceptable", fragment: "12" },
+              { tier: "fallback", fragment: "24" },
+              { tier: "notAcceptable", fragment: "uncapped" },
+            ],
+            defect: "rule dropped",
+          },
+          { kind: "escalation", fragment: "General Counsel", defect: "route" },
+          { kind: "sourceId", sourceId: "cap", defect: "re-added" },
+          { kind: "purpose", defect: "purpose dropped" },
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  test("each miss reports its own defect, in order", () => {
+    expect(
+      defectsOf(
+        onCap([
+          { kind: "severity", severity: "blocker", defect: "saved as" },
+          {
+            kind: "rules",
+            rules: [
+              { tier: "acceptable", fragment: "12" },
+              { tier: "fallback", fragment: "36" },
+            ],
+            defect: "rule dropped",
+          },
+          { kind: "escalation", fragment: "board", defect: "route" },
+          { kind: "sourceId", sourceId: "other", defect: "re-added" },
+        ]),
+      ),
+    ).toEqual(["saved as high", "rule dropped", "route", "re-added"]);
+  });
+
+  test("a missing purpose is a defect", () => {
+    const { purpose: _purpose, ...withoutPurpose } = cap;
+
+    expect(
+      defectsOf(onCap([{ kind: "purpose", defect: "purpose dropped" }]), [
+        withoutPurpose,
+      ]),
+    ).toEqual(["purpose dropped"]);
+  });
+
+  test("an issue that is not a graded tiers position reports only that", () => {
+    expect(
+      defectsOf(
+        [
+          {
+            kind: "gradedTiers",
+            issue: "Term",
+            missing: "Term is not graded",
+            checks: [{ kind: "purpose", defect: "purpose dropped" }],
+          },
+          {
+            kind: "gradedSeverity",
+            issue: "Term",
+            severity: "low",
+            defect: "Term is not low",
+          },
+        ],
+        [extract("t", "Term")],
+      ),
+    ).toEqual(["Term is not graded", "Term is not low"]);
+  });
+
+  test("a graded severity check passes on the expected severity", () => {
+    expect(
+      defectsOf([
+        {
+          kind: "gradedSeverity",
+          issue: "Liability cap",
+          severity: "high",
+          defect: "not high",
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  test("an extract check names a wrong mode and a wrong content type", () => {
+    expect(
+      defectsOf(
+        [
+          { kind: "extract", issue: "Liability cap", contentType: "date" },
+          { kind: "extract", issue: "term", contentType: "date" },
+          { kind: "extract", issue: "Term", contentType: "text" },
+        ],
+        [cap, extract("t", "Term")],
+      ),
+    ).toEqual([
+      "Liability cap is not an extract position",
+      "term captures text, not a date",
+    ]);
   });
 });

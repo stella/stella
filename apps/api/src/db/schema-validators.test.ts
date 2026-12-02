@@ -39,7 +39,7 @@ const server = serveForTest(
     routes: routes({
       "/value": {
         POST: defineEndpoint.public(
-          { body: v.object({ value: fieldContentSchema }) },
+          { effect: "write", body: v.object({ value: fieldContentSchema }) },
           ({ body: { value } }) => {
             received = value;
             return "ok";

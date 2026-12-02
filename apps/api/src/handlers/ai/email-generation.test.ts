@@ -27,6 +27,7 @@ import summarizeEmail from "@/api/handlers/ai/summarize";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -253,6 +254,7 @@ const generate = async (
     }),
     abortSignal: new AbortController().signal,
     resolveTextModel: model.resolveTextModel,
+    completion: cloudOnlyCompletionDeps(),
   });
 };
 
@@ -262,7 +264,7 @@ describe("email helper generation", () => {
 
     const result = await generate(summaryRequest("Renewal due 5 May."), model);
 
-    expect(result.isOk() && result.value).toBe("- Renewal due 5 May");
+    expect(result.isOk() && result.value.text).toBe("- Renewal due 5 May");
     expect(model.requests).toHaveLength(1);
     const sent = JSON.stringify(model.requests.at(0)?.messages);
     expect(sent).toContain(UNTRUSTED_CONTENT_OPEN);

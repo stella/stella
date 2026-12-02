@@ -553,12 +553,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const recentMatterAction = (ws: MatterIdentity): ContextAction => ({
     id: ws.id,
     label: ws.name,
-    icon: (
-      <MatterIcon
-        className="size-4 shrink-0"
-        matter={{ id: ws.id, color: ws.color }}
-      />
-    ),
+    icon: <MatterIcon className="size-4 shrink-0" matter={ws} />,
     onClick: () => {
       detached(
         navigate(resolveMatterNavigationTarget(ws)),
@@ -1399,10 +1394,7 @@ export const MatterItem = ({
     return (
       <SidebarMenuItem>
         <div className="flex h-8 w-full items-center gap-2 rounded-md px-2">
-          <MatterIcon
-            className="size-4 shrink-0"
-            matter={{ id: ws.id, color: ws.color }}
-          />
+          <MatterIcon className="size-4 shrink-0" matter={ws} />
           <InlineRenameInput
             className="text-sm"
             maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
@@ -1472,16 +1464,13 @@ export const MatterItem = ({
             label={t("common.changeColor")}
             matter={ws}
           >
-            <MatterIcon
-              className="size-4 shrink-0"
-              matter={{ id: ws.id, color: ws.color }}
-            />
+            <MatterIcon className="size-4 shrink-0" matter={ws} />
           </MatterColorContextPicker>
         )}
         <SidebarMenuButton
           asChild
           className={cn(
-            "relative py-0 ps-8 group-data-[collapsible=icon]:ps-2",
+            "relative py-0 ps-8 group-data-[collapsible=icon]:justify-center",
             hasExpandableContent ? "pe-20" : "pe-12",
           )}
           tooltip={[
@@ -1509,17 +1498,14 @@ export const MatterItem = ({
                 click opens the colour picker. */}
             {isCollapsed && (
               <MatterColorContextPicker
-                className="relative size-4"
+                className="relative size-5"
                 matter={ws}
                 trigger="contextmenu"
               >
-                <MatterIcon
-                  className="size-4 shrink-0"
-                  matter={{ id: ws.id, color: ws.color }}
-                />
+                <MatterIcon className="size-5 shrink-0" matter={ws} />
               </MatterColorContextPicker>
             )}
-            <span className="relative flex min-w-0 flex-col">
+            <span className="relative flex min-w-0 flex-col group-data-[collapsible=icon]:sr-only">
               <IdentityText className="whitespace-pre">{ws.name}</IdentityText>
               <span className="flex min-w-0 items-center gap-1.5">
                 <Tooltip

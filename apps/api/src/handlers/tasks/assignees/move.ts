@@ -175,6 +175,7 @@ export const moveAssigneeHandler = async function* ({
 
 const moveAssignee = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Reassign a task from one member to another in one atomic step: " +

@@ -3,7 +3,10 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
-import type { TanStackAIProvider } from "@stll/ai-catalog";
+import type {
+  OrganizationAIProvider,
+  TanStackAIProvider,
+} from "@stll/ai-catalog";
 import { PROPERTIES_PER_WORKSPACE_MAX } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
 
@@ -113,7 +116,7 @@ const FILENAMES: JustificationFilenames = [
 ];
 
 const wireSchemaFor = (
-  provider: TanStackAIProvider,
+  provider: OrganizationAIProvider,
   properties: readonly AIBatchProperty[],
 ): unknown =>
   structuredOutputWireJsonSchema({
@@ -131,9 +134,9 @@ type BudgetTarget = StructuredOutputTarget & {
   compiler: TanStackAIProvider;
 };
 
-// Every provider once, plus the two OpenRouter ids that proxy to a provider
-// with its own budget: the id, not the addressed provider, decides which
-// grammar compiler sees the schema.
+// Every catalog provider once, the two OpenRouter ids that proxy to a
+// provider with its own budget, and a deployment of each family: the id, not
+// the addressed provider, decides which grammar compiler sees the schema.
 const TARGETS: readonly BudgetTarget[] = [
   ...TANSTACK_AI_PROVIDERS.map((provider) => ({
     provider,
@@ -150,6 +153,20 @@ const TARGETS: readonly BudgetTarget[] = [
     modelId: "openai/gpt-5.6-luna",
     compiler: "openai",
   },
+  // A deployment is named by the organization, so a name that reads like
+  // another upstream's id still compiles on its family's API.
+  {
+    provider: "azure_foundry",
+    modelId: "anthropic.claude-prod",
+    deployment: { family: "openai", catalogModelId: undefined },
+    compiler: "openai",
+  },
+  {
+    provider: "azure_foundry",
+    modelId: "openai/gpt-prod",
+    deployment: { family: "anthropic", catalogModelId: undefined },
+    compiler: "anthropic",
+  },
 ];
 
 describe("splitting a workflow batch for the provider's schema budget", () => {
@@ -159,10 +176,10 @@ describe("splitting a workflow batch for the provider's schema budget", () => {
       fc.property(
         fc.constantFrom(...TARGETS),
         propertiesArbitrary,
-        ({ provider, modelId, compiler }, properties) => {
+        ({ compiler, ...target }, properties) => {
+          const { provider } = target;
           const split = splitPropertiesForBudget({
-            provider,
-            modelId,
+            ...target,
             properties,
             buildSchema: (chunk) => wireSchemaFor(provider, chunk),
           });
@@ -178,8 +195,7 @@ describe("splitting a workflow batch for the provider's schema budget", () => {
             expect(
               Result.isError(
                 checkStructuredOutputBudget({
-                  provider,
-                  modelId,
+                  ...target,
                   schema: wireSchemaFor(provider, chunk),
                 }),
               ),

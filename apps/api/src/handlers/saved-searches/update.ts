@@ -21,6 +21,7 @@ import { toSavedSearchResponse } from "./response";
 import { savedSearchParamsSchema, updateSavedSearchBodySchema } from "./schema";
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "updatedAt",

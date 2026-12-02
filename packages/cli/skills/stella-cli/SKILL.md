@@ -232,7 +232,8 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --clause-id, --title, --category-id, --language, --description, --usage-notes, --snapshot-version
   - via `--input` only: body, expected_body, metadata
 - `stella contact check-counterparty`
-  - `--check` — cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized. (enum: cz-insolvency, cz-vat-reliability, sanctions)
+  - `--check` — cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: supported EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized. (enum: cz-insolvency, cz-vat-reliability, pl-vat-status, sk-vat-status, sk-tax-reliability, sk-tax-arrears, sanctions)
+  - optional: --as-of
   - via `--input` only: subject
   - subject: type="company-id": company_id:string; type="tax-id": tax_id:string; type="person": first_name:string, last_name:string, date_of_birth?:{precision="year"|"month"|"day"}, nationality_codes?:string[]; type="organization": name:string. Example: `--input '{"subject":{"type":"company-id","company_id":"x"}}'`
 - `stella contact delete`

@@ -82,7 +82,7 @@ export const PublicLawSearch = ({
 
   return (
     <Form
-      className="mx-auto max-w-2xl flex-wrap justify-center"
+      className="mx-auto max-w-2xl"
       density="compact"
       layout="inline"
       onSubmit={(event) => {

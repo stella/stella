@@ -136,6 +136,25 @@ export const billingCodeInputSchema = v.pipe(
 
 // --- Knowledge (clauses & playbooks) domains -------------------------------
 
+/** The kinds of item an organization's Intelligence library groups by, in
+ *  the order the library shows them; a library tab names one. */
+export const KNOWLEDGE_LIBRARY_KINDS = [
+  "skills",
+  "templates",
+  "styles",
+  "clauses",
+  "playbooks",
+] as const;
+
+/** How the Intelligence library orders a group: by last change or by name. */
+export const KNOWLEDGE_LIBRARY_SORT_KEYS = ["updated", "name"] as const;
+
+/** A link that opens one clause or playbook by id, or starts a new one. */
+export const knowledgeItemLinkSchema = v.union([
+  v.literal("new"),
+  v.pipe(v.string(), v.uuid()),
+]);
+
 /** Clause title (1..256 chars). */
 export const clauseTitleSchema = v.pipe(
   v.string(),

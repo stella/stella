@@ -37,12 +37,7 @@ import {
   EntityActions,
 } from "@stll/ui/entity-actions";
 import { getFileSizeDisplay } from "@stll/ui/file-size";
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  EyeOffIcon,
-  FileIcon,
-} from "@stll/ui/icons";
+import { ArrowDownIcon, ArrowUpIcon, FileIcon, HideIcon } from "@stll/ui/icons";
 import { MiddleTruncate } from "@stll/ui/middle-truncate";
 import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -1051,7 +1046,7 @@ const ColumnHeaderCell = ({
           ? [
               {
                 label: t("workspaces.views.hideColumn"),
-                icon: <EyeOffIcon className="size-4" />,
+                icon: <HideIcon className="size-4" />,
                 onClick: onHide,
               },
             ]

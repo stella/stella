@@ -18,6 +18,7 @@ const paramsSchema = v.object({ styleSetId: resourceIdSchema("styleSet") });
 const bodySchema = v.object({ name: displayNameSchema() });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Rename one organization style set; its export file name follows the new " +

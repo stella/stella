@@ -25,9 +25,9 @@ import { EntityActions } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
   EllipsisVerticalIcon,
-  EyeOffIcon,
   FileUpIcon,
   GripVerticalIcon,
+  HideIcon,
   PaletteIcon,
   PlusIcon,
   SquareCheckIcon,
@@ -494,7 +494,7 @@ export const KanbanColumnActions = ({
           )}
           {onHideColumn && (
             <MenuItem onClick={onHideColumn}>
-              <EyeOffIcon />
+              <HideIcon />
               {t("workspaces.kanban.hideColumn")}
             </MenuItem>
           )}

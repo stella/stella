@@ -2,12 +2,14 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { panic } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
+import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
 import { readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { ASCII_FOLD_TABLE } from "@stll/text-normalize";
 
 import { WORKSPACE_ACCESS_VIEW_NAME } from "@/api/db/rls";
+import { chatMessages, chatThreads, fileChatThreads } from "@/api/db/schema";
 import { FLOW_TRANSITION_SPECS_V1 } from "@/api/lib/db/flow-run-transition-spec";
 import { transitionTriggerSql } from "@/api/lib/db/transition-sql";
 
@@ -502,6 +504,69 @@ export const installPgliteWorkspaceAccessObjects = async (
     .filter((statement) => executableSql(statement).startsWith("ALTER POLICY"));
   for (const statement of policyStatements) {
     await db.execute(sql.raw(statement));
+  }
+  await restoreSchemaPolicies(db, POLICIES_REWRITTEN_BY_AUTHORIZATION_REPLAY);
+};
+
+/**
+ * Tables whose every policy the replayed authorization migration recreates
+ * in its shape at that release. Their policies are restated from the schema
+ * afterwards, so a later change to them reaches the test database the way
+ * the push meant it to instead of being silently rolled back by the replay.
+ */
+const POLICIES_REWRITTEN_BY_AUTHORIZATION_REPLAY = [
+  chatThreads,
+  chatMessages,
+  fileChatThreads,
+] as const;
+
+const policyRoleName = (role: unknown): string => {
+  if (typeof role === "string") {
+    return role === "public" ? role : `"${role}"`;
+  }
+  if (typeof role === "object" && role !== null && "name" in role) {
+    return `"${String(role.name)}"`;
+  }
+  return panic("A schema policy names a role this restore cannot render");
+};
+
+/** Recreate each policy of `tables` exactly as the schema declares it. */
+const restoreSchemaPolicies = async (
+  db: PgliteSchemaDb,
+  tables: readonly PgTable[],
+): Promise<void> => {
+  const dialect = new PgDialect();
+  const render = (clause: SQL | undefined): string | null => {
+    if (clause === undefined) {
+      return null;
+    }
+    const query = dialect.sqlToQuery(clause);
+    return query.params.length === 0
+      ? query.sql
+      : panic("A schema policy carries bound parameters");
+  };
+  for (const table of tables) {
+    const { name: tableName, policies } = getTableConfig(table);
+    for (const policy of policies) {
+      const using = render(policy.using);
+      const withCheck = render(policy.withCheck);
+      const roles = [policy.to ?? "public"].flat().map(policyRoleName);
+      await db.execute(
+        sql.raw(`DROP POLICY IF EXISTS "${policy.name}" ON "${tableName}"`),
+      );
+      await db.execute(
+        sql.raw(
+          [
+            `CREATE POLICY "${policy.name}" ON "${tableName}"`,
+            `AS ${(policy.as ?? "permissive").toUpperCase()}`,
+            `FOR ${(policy.for ?? "all").toUpperCase()}`,
+            `TO ${roles.join(", ")}`,
+            using === null ? "" : `USING (${using})`,
+            withCheck === null ? "" : `WITH CHECK (${withCheck})`,
+          ].join(" "),
+        ),
+      );
+    }
   }
 };
 

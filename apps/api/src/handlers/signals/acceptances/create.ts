@@ -43,6 +43,7 @@ import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Accept an inbox signal by taking one of its suggestions. Task and " +

@@ -18,6 +18,7 @@ import {
 import { readOverviewActivityActorRows } from "./read-overview-activity-actors.query";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

@@ -57,7 +57,10 @@ export const frozenOutputs = ({ jurisdiction, kind, text }: FrozenInput) => {
       };
     }
     case "subdivisions": {
-      return { subdivisions: readSectionSubdivisions(text, profile) };
+      // The checked path's plain value: the same data the fixture records.
+      return {
+        subdivisions: readSectionSubdivisions(text, profile)?.value ?? null,
+      };
     }
     case "sentence": {
       const grammar = PROVISION_CITATION_GRAMMARS[jurisdiction];

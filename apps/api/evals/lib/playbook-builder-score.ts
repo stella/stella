@@ -1,5 +1,5 @@
 /**
- * Pure scoring for the playbook-authoring eval's behavior tier: how the
+ * Pure scoring for the playbook-builder eval: how the
  * questions a run asked read, and whether a save resent a position it did not
  * change. No model and no store; the eval gathers the evidence.
  */

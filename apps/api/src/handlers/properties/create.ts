@@ -21,6 +21,7 @@ import { lockWorkspacePropertyWrites } from "@/api/lib/properties/property-lock"
 import { CREATE_PROPERTY_TABLE_ANALYSIS_ACCESS } from "@/api/lib/properties/table-analysis-access";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Add one property (a column) to a matter: its name, value type, and " +

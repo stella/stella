@@ -182,6 +182,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 38493
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 38864
       }
     ],
     "bedrock/default": [
@@ -358,6 +362,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 38757
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 39128
       }
     ],
     "google/default": [
@@ -612,6 +620,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 39634
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 40005
       }
     ],
     "mistral/extended": [
@@ -698,6 +710,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 40160
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 40531
       }
     ],
     "openai/default": [
@@ -784,6 +800,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 39204
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 39576
       }
     ],
     "openai/extended": [
@@ -870,6 +890,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 39720
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 40091
       }
     ],
     "openrouter-anthropic/default": [
@@ -956,6 +980,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 39563
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 39939
       }
     ],
     "openrouter-anthropic/extended": [
@@ -1042,6 +1070,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 40075
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 40450
       }
     ],
     "openrouter/default": [
@@ -1128,6 +1160,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 39563
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 39939
       }
     ],
     "openrouter/extended": [
@@ -1214,6 +1250,10 @@
       {
         "reason": "Finished-work rule and create-document source check",
         "tokens": 40075
+      },
+      {
+        "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
+        "tokens": 40450
       }
     ]
   },

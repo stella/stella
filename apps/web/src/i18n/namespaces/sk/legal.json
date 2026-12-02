@@ -804,6 +804,55 @@
       "accountLine": "S bezplatným účtom si uchováte vlastné vzory, ustanovenia a playbooky svojej organizácie.",
       "withAccount": "S bezplatným účtom"
     },
+    "library": {
+      "draft": "Koncept",
+      "integrations": {
+        "description": "{count, plural, =0 {Zatiaľ nie je nič pripojené, správa v sekcii Nástroje} one {# pripojená, správa v sekcii Nástroje} few {# pripojené, správa v sekcii Nástroje} many {# pripojenej, správa v sekcii Nástroje} other {# pripojených, správa v sekcii Nástroje}}",
+        "title": "Integrácie"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Schválené formulácie na opätovné použitie v návrhoch",
+          "empty": "Uložte schválenú formuláciu ako prvé ustanovenie",
+          "item": "Ustanovenie",
+          "loadFailed": "Ustanovenia sa nenačítali."
+        },
+        "playbooks": {
+          "description": "Pozície, podľa ktorých sa zmluvy kontrolujú pri revízii",
+          "empty": "Spíšte svoje pozície k jednému typu zmluvy a vytvorte playbook",
+          "emptyAction": "Nový playbook",
+          "item": "Playbook",
+          "loadFailed": "Playbooky sa nenačítali."
+        },
+        "skills": {
+          "description": "Postup, ktorým sa asistent riadi pri opakovanej úlohe",
+          "empty": "Opíšte úlohu raz a vytvorte prvú zručnosť",
+          "emptyAction": "Nová zručnosť",
+          "item": "Zručnosť",
+          "loadFailed": "Zručnosti sa nenačítali."
+        },
+        "styles": {
+          "description": "Formátovanie návrhov a exportovaných dokumentov",
+          "empty": "Importujte súbor .docx a prevezmite jeho formátovanie do sady štýlov",
+          "item": "Sada štýlov",
+          "loadFailed": "Sady štýlov sa nenačítali.",
+          "title": "Sady štýlov"
+        },
+        "templates": {
+          "description": "Dokumenty, ktoré vyplníte zo spisu",
+          "empty": "Nahrajte súbor .docx a vytvorte prvý vzor",
+          "emptyAction": "Nahrať",
+          "item": "Vzor",
+          "loadFailed": "Vzory sa nenačítali."
+        }
+      },
+      "new": "Vytvoriť",
+      "newLabel": "Vytvoriť položku",
+      "noMatches": "V knižnici nič nezodpovedá „{query}“",
+      "searchPlaceholder": "Hľadať v knižnici",
+      "templateDetail": "{fields, plural, one {# pole} few {# polia} many {# poľa} other {# polí}} · {uses, plural, =0 {zatiaľ nepoužitý} one {použitý raz} few {použitý #-krát} many {použitý #-krát} other {použitý #-krát}}",
+      "viewAll": "Zobraziť všetko ({count})"
+    },
     "mcp": {
       "addAndConnect": "Pridať a pripojiť",
       "addServer": "Pridať server",

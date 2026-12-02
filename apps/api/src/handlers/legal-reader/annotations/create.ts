@@ -6,6 +6,7 @@ import { createAnnotationBodySchema } from "@/api/lib/legal-search/reader-annota
 import { PUBLIC_LAW_ANNOTATION_PLACEMENT } from "@/api/lib/legal-search/reader-annotations/target";
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   permissions: { legalReaderAnnotation: ["create"] },

@@ -17,6 +17,7 @@ const paramsSchema = v.object({
   senderId: resourceIdSchema("correspondenceAllowedSender"),
 });
 const config = {
+  effect: "write",
   contract: "patch",
   description: "Remove one matter from a shared mailbox sender's filing scope.",
   permissions: { organizationSettings: ["update"] },

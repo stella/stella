@@ -118,6 +118,16 @@ const ScrollAreaFixture = () => {
           <Lines count={3} />
         </ScrollArea>
       </Case>
+      {/* A vertical area holding a row that refuses to wrap: the reader's
+          column never scrolls sideways. */}
+      <Case frame="open" name="vertical-wide-content">
+        <ScrollArea axis="vertical" className="h-40">
+          <div className="w-[600px] p-3 text-sm whitespace-nowrap">
+            A row far wider than its column
+          </div>
+          <Lines count={40} />
+        </ScrollArea>
+      </Case>
       {/* An app shell's scrolling content area, holding a positioned pane
           that a scroll area fills: anything positioned against the pane that
           lies past its bottom would scroll the shell. */}

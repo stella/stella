@@ -17,6 +17,7 @@ import { scheduleTimerActivityUpdates } from "@/api/lib/push/timer-activity-queu
 
 const discardTimer = createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Discard your timer and its unconfirmed time. This creates no time entry.",

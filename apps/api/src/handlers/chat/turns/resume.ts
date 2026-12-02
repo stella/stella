@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   chatMessages,
   chatRunLogs,
@@ -17,11 +18,15 @@ import {
   resolveChatScope,
 } from "@/api/handlers/chat/chat-scope";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
+import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
+import { readerRunReplay } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type {
   HandlerConfig,
   SafeHandlerGenerator,
 } from "@/api/lib/api-handlers";
+import { createAuthDatabases } from "@/api/lib/auth";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   ChatRunLogOffsetBeyondTailError,
   createChatRunLogReplay,
@@ -29,9 +34,14 @@ import {
 import { CHAT_TURN_LOG_IS_LIVE } from "@/api/lib/chat/turn-status";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { memberSessionStreamBinding, withSseHeartbeat } from "@/api/lib/sse";
+import {
+  memberSessionStreamBinding,
+  type SseStreamGrant,
+  withSseHeartbeat,
+} from "@/api/lib/sse";
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: {
     type: "none",
@@ -39,7 +49,7 @@ const config = {
       "Replays chat events and native approval state, not stored-file grants.",
   },
   description:
-    "Rejoin a running turn in your chat thread, or load its stored transcript when the turn or its delivery log has ended.",
+    "Rejoin a running turn in a chat thread you own or that is shared with you, or load its stored transcript when the turn or its delivery log has ended. A reader the thread is shared with follows the answer as it forms, without the owner's approval prompts or session state, and their stream ends once they can no longer read the thread.",
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -65,7 +75,59 @@ type ResumeHandler = Parameters<
   typeof createSafeRootHandler<typeof config, Response | ChatTurnResumeProbe>
 >[1];
 
-const createResumeHandler = (delivery: "probe" | "stream") => {
+type ChatThreadReader = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
+type ResumeDependencies = {
+  /**
+   * A database scoped to the reader's live access alone, for the checks that
+   * keep a reader's stream open. The request's own handle keeps the matters
+   * it validated authorized, so it would still pass once they are gone.
+   */
+  liveReaderDb: (reader: ChatThreadReader) => SafeDb;
+};
+
+const DEFAULT_RESUME_DEPENDENCIES: ResumeDependencies = {
+  liveReaderDb: (reader) =>
+    createAuthDatabases({ ...reader, serverValidatedWorkspaceIds: [] }).safeDb,
+};
+
+/**
+ * Whether the reader may still read the thread, under their live access: a
+ * share removed, a contributing matter lost or the thread deleted answers
+ * false. A failed read is an error, so the stream waits for the next check.
+ */
+const readerStillReads =
+  (
+    db: SafeDb,
+    reader: ChatThreadReader,
+    threadId: SafeId<"chatThread">,
+  ): SseStreamGrant["holds"] =>
+  async () => {
+    const read = await db(
+      async (tx) =>
+        await tx
+          .select({ id: chatThreads.id })
+          .from(chatThreads)
+          .where(
+            and(
+              eq(chatThreads.id, threadId),
+              readableChatThreadPredicate(reader),
+            ),
+          )
+          .limit(1),
+    );
+    return Result.isError(read)
+      ? Result.err(read.error)
+      : Result.ok(read.value.length === 1);
+  };
+
+const createResumeHandler = (
+  delivery: "probe" | "stream",
+  { liveReaderDb }: ResumeDependencies,
+) => {
   const handler: ResumeHandler = async function* ({
     getWorkspaceAccess,
     params: { threadId, turnId },
@@ -81,10 +143,15 @@ const createResumeHandler = (delivery: "probe" | "stream") => {
       getWorkspaceAccess,
       workspaceId,
     });
+    const reader = {
+      organizationId: session.activeOrganizationId,
+      userId: user.id,
+    };
     const record = yield* Result.await(
       safeDb(async (tx) => {
         const [storedTurn] = await tx
           .select({
+            ownerUserId: chatThreads.userId,
             workspaceId: chatThreads.workspaceId,
             runId: chatTurns.runId,
             status: chatTurns.status,
@@ -98,8 +165,8 @@ const createResumeHandler = (delivery: "probe" | "stream") => {
             chatThreads,
             and(
               eq(chatThreads.id, chatTurns.threadId),
-              eq(chatThreads.organizationId, session.activeOrganizationId),
-              eq(chatThreads.userId, user.id),
+              // The thread's owner, or a reader one of its shares covers.
+              readableChatThreadPredicate(reader),
             ),
           )
           .leftJoin(
@@ -136,6 +203,9 @@ const createResumeHandler = (delivery: "probe" | "stream") => {
       persistedWorkspaceId: record.workspaceId,
       scope,
     });
+    // A reader follows the answer; what the owner's session resumes or
+    // answers (pending approvals, owner-only events) stays the owner's.
+    const readerView = record.ownerUserId !== user.id;
     if (
       record.status === "accepted" ||
       (record.status === "running" && record.runId === null)
@@ -146,6 +216,7 @@ const createResumeHandler = (delivery: "probe" | "stream") => {
       } as const satisfies ChatTurnResumeProbe);
     }
     const resumeSnapshot =
+      !readerView &&
       record.status === "awaiting-user" &&
       record.messageId !== null &&
       record.messageContent !== null &&
@@ -216,21 +287,37 @@ const createResumeHandler = (delivery: "probe" | "stream") => {
     return Result.ok(
       withSseHeartbeat(
         toServerSentEventsResponse(source, {
-          durability: { adapter: replay },
+          durability: {
+            adapter: readerView ? readerRunReplay(replay) : replay,
+          },
           abortController: new AbortController(),
         }),
         memberSessionStreamBinding({ session, user }),
+        readerView
+          ? {
+              holds: readerStillReads(liveReaderDb(reader), reader, threadId),
+            }
+          : null,
       ),
     );
   };
   return handler;
 };
 
-export const probeChatTurn = createSafeRootHandler(
-  config,
-  createResumeHandler("probe"),
-);
-export const joinChatTurn = createSafeRootHandler(
-  config,
-  createResumeHandler("stream"),
-);
+/** The rejoin probe and stream, with their dependencies (tests pass their own). */
+const createChatTurnResume = (
+  dependencies: ResumeDependencies = DEFAULT_RESUME_DEPENDENCIES,
+) => ({
+  probe: createSafeRootHandler(
+    config,
+    createResumeHandler("probe", dependencies),
+  ),
+  join: createSafeRootHandler(
+    config,
+    createResumeHandler("stream", dependencies),
+  ),
+});
+
+const resume = createChatTurnResume();
+export const probeChatTurn = resume.probe;
+export const joinChatTurn = resume.join;

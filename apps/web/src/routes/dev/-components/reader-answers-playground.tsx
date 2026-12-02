@@ -75,7 +75,7 @@ export const ReaderAnswersPlayground = () => {
   );
   const [openRevision, setOpenRevision] = useState(0);
   return (
-    <div className="grid max-w-4xl gap-8 p-6 lg:grid-cols-[1fr_13.75rem]">
+    <div className="grid max-w-4xl grid-cols-1 gap-8 p-6 lg:grid-cols-[1fr_13.75rem]">
       <article className="reader-body space-y-4 leading-relaxed">
         <p data-anchor="p-12">
           <span className="underline decoration-dotted underline-offset-4">

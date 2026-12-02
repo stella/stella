@@ -57,7 +57,11 @@
     "preview": "Kasutage seda koodi oma identiteedi kinnitamiseks",
     "signIn": "Kasutage seda koodi oma stella kontole sisselogimiseks.",
     "subject": "Teie stella kinnituskood",
-    "twoFactorManage": "Kasutage seda koodi oma kahefaktorilise autentimise seadete muudatuste kinnitamiseks."
+    "twoFactorDisable": "Kasutage seda koodi kaheastmelise autentimise keelamiseks oma stella kontol.",
+    "twoFactorEnable": "Kasutage seda koodi kaheastmelise autentimise lubamiseks oma stella kontol.",
+    "twoFactorGenerateBackupCodes": "Kasutage seda koodi oma stella kontole uute varukoodide loomiseks.",
+    "twoFactorGetTotpUri": "Kasutage seda koodi oma autentimisrakenduse seadistusvõtme vaatamiseks.",
+    "unlinkAccount": "Kasutage seda koodi sisselogimisviisi eemaldamiseks oma stella kontolt."
   },
   "pushAlert": {
     "announcement": "Teie organisatsioon avaldas teadaande",
@@ -79,5 +83,40 @@
     "failedPreview": "Teie aruande eksporti ei saanud lõpule viia",
     "failedSubject": "Teie aruande eksporti ei saanud lõpule viia",
     "privacy": "See e-kiri ei sisalda aruande sisu ega failinimesid."
+  },
+  "securityAlert": {
+    "action": "Vaata turvaseadeid",
+    "actionNote": "Nupp avab Seaded › Turvalisus.",
+    "guidance": "Kui tegite selle muudatuse ise, ei pea te midagi tegema. Kui mitte, avage stella ja vaadake kohe oma turvaseaded üle.",
+    "organizationRoleElevated": {
+      "body": "Teie roll organisatsioonis {organizationName} muudeti rolliks {role, select, owner {omanik} other {administraator}}.",
+      "heading": "Organisatsiooni roll uuendatud",
+      "preview": "Teie roll organisatsioonis {organizationName} on nüüd {role, select, owner {omanik} other {administraator}}",
+      "subject": "Teie roll organisatsioonis {organizationName} uuendati"
+    },
+    "signInMethodUnlinked": {
+      "body": "Teie stella kontolt eemaldati sisselogimisviis.",
+      "heading": "Sisselogimisviis eemaldatud",
+      "preview": "Teie stella kontolt eemaldati sisselogimisviis",
+      "subject": "Sisselogimisviis eemaldatud teie stella kontolt"
+    },
+    "twoFactorBackupCodesRegenerated": {
+      "body": "Teie stella kontole loodi uued varukoodid. Kõik varasemad kasutamata varukoodid ei kehti enam.",
+      "heading": "Uued varukoodid loodud",
+      "preview": "Teie stella kontole loodi uued varukoodid",
+      "subject": "Uued varukoodid loodud teie stella kontole"
+    },
+    "twoFactorDisabled": {
+      "body": "Teie stella kontol keelati kaheastmeline autentimine.",
+      "heading": "Kaheastmeline autentimine keelatud",
+      "preview": "Kaheastmeline autentimine keelati teie stella kontol",
+      "subject": "Kaheastmeline autentimine keelatud teie stella kontol"
+    },
+    "twoFactorEnabled": {
+      "body": "Teie stella kontol seadistati või uuendati kaheastmelist autentimist.",
+      "heading": "Kaheastmeline autentimine lubatud",
+      "preview": "Kaheastmeline autentimine lubati teie stella kontol",
+      "subject": "Kaheastmeline autentimine lubatud teie stella kontol"
+    }
   }
 }

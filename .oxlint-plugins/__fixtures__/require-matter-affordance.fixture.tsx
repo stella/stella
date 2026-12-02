@@ -7,8 +7,8 @@
 
 import { Link, Navigate } from "@tanstack/react-router";
 
-import { MatterContextMenu } from "@/routes/_protected.workspaces/-components/matter-context-menu";
-import { MatterRefLink } from "@/routes/_protected.workspaces/-components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
+import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 
 const target = {
   id: "workspace_1",
@@ -40,13 +40,13 @@ export const FlagCustomMatterLink = () => (
 
 export const ListingWrappedWithMenu = () => (
   <MatterContextMenu target={target}>
-    <Link params={{ workspaceId: target.id }} to="/workspaces/$workspaceId" />
+    <MatterRef matter={target} />
   </MatterContextMenu>
 );
 
 // expect-clean: require-matter-affordance/require-matter-affordance
 export const InlineReference = () => (
-  <MatterRefLink workspaceId={target.id}>Matter</MatterRefLink>
+  <MatterRef matter={target} />
 );
 
 export const Redirect = () => (

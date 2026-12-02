@@ -125,6 +125,7 @@ const buildDesktopEditHandoffDeepLink = ({
 };
 
 const createConfig = {
+  effect: "write",
   contract: "patch",
   body: createDesktopEditHandoffBodySchema,
   permissions: { entity: ["update"] },
@@ -194,6 +195,7 @@ export const createDesktopEditHandoff = createSafeHandler(
 );
 
 const statusConfig = {
+  effect: "unverified",
   contract: "patch",
   params: desktopEditHandoffStatusParamsSchema,
   permissions: { entity: ["update"] },

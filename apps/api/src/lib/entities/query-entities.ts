@@ -157,6 +157,7 @@ export type QueryEntityResult = AgendaItemWireFields & {
   entityId: string;
   workspaceId: string;
   workspaceName: string;
+  workspaceColor: string | null;
   kind: EntityKind;
   name: string | null;
   parentId: string | null;
@@ -1123,6 +1124,7 @@ const queryEntitiesGenerator = async function* ({
             id: entities.id,
             workspaceId: entities.workspaceId,
             workspaceName: workspaces.name,
+            workspaceColor: workspaces.color,
             kind: entities.kind,
             name: entities.name,
             parentId: entityContextId(entities.parentId),
@@ -1446,6 +1448,7 @@ const queryEntitiesGenerator = async function* ({
       entityId: entity.id,
       workspaceId: entity.workspaceId,
       workspaceName: entity.workspaceName,
+      workspaceColor: entity.workspaceColor,
       kind: entity.kind,
       name: entity.name,
       parentId: entity.parentId,

@@ -1,12 +1,14 @@
 // The data export format contract. This Valibot schema is the source of
-// truth; `docs/data-export/stella-data-export.v1.schema.json` is generated
-// from it (`bun apps/api/scripts/generate-data-export-schema.ts`) and a test
-// fails when the two drift. An importer reads the JSON Schema; stella's own
+// truth; `apps/landing/public/schemas/stella-data-export.v1.schema.json`
+// (served at its `$id`) is generated from it
+// (`bun apps/api/scripts/generate-data-export-schema.ts`) and a test fails
+// when the two drift. An importer reads the JSON Schema; stella's own
 // worker validates every generated manifest through this schema.
 
 import * as v from "valibot";
 
 import { API_STORABLE_INSTANT_CHECK } from "@stll/api-contract/api-date";
+import { publicSiteUrl } from "@stll/api-contract/public-site";
 
 import {
   dataExportArchivePathSchema as archivePathSchema,
@@ -18,8 +20,7 @@ import { DATA_EXPORT_VERSION_SCOPE_VALUES } from "@/api/lib/data-export/version-
 
 export const DATA_EXPORT_FORMAT = "stella-data-export";
 export const DATA_EXPORT_FORMAT_VERSION = 1;
-export const DATA_EXPORT_SCHEMA_ID =
-  "https://stll.app/schemas/stella-data-export.v1.schema.json";
+export const DATA_EXPORT_SCHEMA_ID = publicSiteUrl("dataExportSchema");
 
 export type DataExportVersionScope =
   (typeof DATA_EXPORT_VERSION_SCOPE_VALUES)[number];

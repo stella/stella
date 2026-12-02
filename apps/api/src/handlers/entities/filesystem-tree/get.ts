@@ -14,6 +14,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedEntityId } from "@/api/lib/safe-id-boundaries";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Read a cursor page of a matter's folders and documents, using " +

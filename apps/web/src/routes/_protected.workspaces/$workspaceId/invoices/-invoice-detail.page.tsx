@@ -503,7 +503,11 @@ const InvoiceMatterLines = ({
             <div className="flex items-center gap-2 border-b px-4 py-3">
               <MatterIcon
                 className="size-5"
-                matter={{ id: matterId, color: matter?.color ?? null }}
+                matter={{
+                  id: matterId,
+                  color: matter?.color ?? null,
+                  name: matter?.name ?? "",
+                }}
               />
               <h3 className="text-sm font-medium" dir="auto">
                 {matter?.name ?? t("common.matter")}
@@ -1107,7 +1111,6 @@ const EditInvoiceForm = ({
     <Form
       dirty={dirty}
       onDiscard={() => form.reset()}
-      className="flex flex-col gap-4"
       errors={formErrors}
       onSubmit={(e) => {
         e.preventDefault();

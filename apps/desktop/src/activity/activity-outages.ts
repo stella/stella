@@ -14,6 +14,7 @@ export const STOP_REASON_KEYS = {
   storeKeyUnavailable: "stopReason.storeKeyUnavailable",
   keychainNotAnswering: "stopReason.keychainNotAnswering",
   storeUnreadable: "stopReason.storeUnreadable",
+  samplerStalled: "stopReason.samplerStalled",
 } as const satisfies Record<ActivityStopReason, string>;
 
 export type OutageRange = {

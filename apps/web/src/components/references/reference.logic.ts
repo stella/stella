@@ -246,7 +246,7 @@ export type ReferenceLiveFacts = {
 
 export type ReferenceGlyph =
   | { type: "entity"; source: EntityIconSource }
-  | { type: "matter" }
+  | { type: "matter"; id: string; name: string }
   | { type: "decision" }
   | { type: "skill" }
   | { type: "corpus"; corpus: ChatCorpusScope["corpus"] }
@@ -332,7 +332,11 @@ export const resolveReferenceVisual = (
     case "matter":
       return {
         type: "chip",
-        glyph: { type: "matter" },
+        glyph: {
+          type: "matter",
+          id: reference.matterId,
+          name: reference.label,
+        },
         matter: matterColor(reference.matterId, facts),
         label: reference.label,
       };

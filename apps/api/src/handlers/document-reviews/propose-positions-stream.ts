@@ -33,6 +33,7 @@ import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admissio
 import { memberSessionStreamBinding, sseResponse } from "@/api/lib/sse";
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

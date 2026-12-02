@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Priskirta man"
     },
-    "openMatter": "Atidaryti bylą",
     "origin": {
       "manual": "Kolega",
       "model": "DI",
@@ -1310,7 +1309,8 @@
         "locked": "Užrakinta",
         "unlock": "Atrakinti langelį"
       },
-      "portraitDescription": "Lentelėms telefone reikia platesnio vaizdo. Pasukite įrenginį šonu, kad tęstumėte.",
+      "portraitDescription": "Pasukite įrenginį šonu, kad matytumėte visą lentelę, arba vis tiek rodykite ją čia.",
+      "portraitReveal": "Vis tiek rodyti",
       "portraitTitle": "Pasukite į gulsčią režimą",
       "tightContent": "Kompaktiškai",
       "wrapContent": "Laužyti tekstą"
@@ -1322,6 +1322,7 @@
     "uploadDocuments": "Įkelti dokumentus",
     "views": {
       "addAdvancedFilter": "Pridėti išplėstinį filtrą",
+      "addView": "Pridėti rodinį",
       "advancedFilterCount": "{count, plural, =0 {bet kuris} one {# taisyklė} few {# taisyklės} other {# taisyklių} many {# taisyklių}}",
       "aiGenerated": "Sugeneruota DI",
       "calendar": {
@@ -1423,7 +1424,10 @@
         "week": "Savaitė"
       },
       "useTemplate": "Naudoti išankstinį nustatymą…",
-      "viewSettings": "Rodinio nustatymai"
+      "viewSettings": "Rodinio nustatymai",
+      "viewSettingsFiltersActive": "Rodinio nustatymai, filtrai aktyvūs",
+      "viewSettingsFiltersAndSortActive": "Rodinio nustatymai, filtrai ir rikiavimas aktyvūs",
+      "viewSettingsSortActive": "Rodinio nustatymai, rikiavimas aktyvus"
     },
     "visibility": {
       "adminsAndAssigned": "Administratoriai ir priskirtieji",

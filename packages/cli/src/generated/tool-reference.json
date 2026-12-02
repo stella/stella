@@ -198,14 +198,14 @@
   {
     "access": "read",
     "command": ["contact", "lookup-registry"],
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. For KRS, full detail includes representation, filing mentions and recent history. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
     "name": "lookup_business_registry",
     "title": "Look up business registry"
   },
   {
     "access": "read",
     "command": ["contact", "check-counterparty"],
-    "description": "Screen a company or person; `check` selects the source. Register outcomes are clear, found, not-registered (not a clearance), unavailable (not cleared), or not-covered. Sanctions returns each list's firm applicability and outcome: clear, possible-match requiring human review, incomplete (not cleared), or unavailable (not cleared). Only fully screened clear lists produce top-level clear. Verify person matches against name and birth date.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
     "name": "check_counterparty",
     "title": "Check counterparty"
   },
@@ -695,14 +695,14 @@
   {
     "access": "write",
     "command": ["capability", "chat", "fork-create"],
-    "description": "Fork one of your own chat threads into a new thread that keeps the history up to a chosen answer, so another direction or model can be explored without touching the original. The boundary must be an assistant message: a fork branches off an answer, not off an ask. The new thread id is minted by the caller, which makes a retried fork return the existing copy instead of duplicating it. Attachments are duplicated, never shared: deleting either thread leaves the other's files intact. The fork records where it came from and starts with no compaction state of its own.",
+    "description": "Fork a chat thread you own, or continue one shared with you in your own private copy: a new thread of yours that keeps the history up to a chosen answer, so another direction or model can be explored without touching the original. The boundary must be an assistant message: a fork branches off an answer, not off an ask; omit upToMessageId to keep every answer so far. A copy of a shared thread carries none of its owner's own state and stays yours when the original is unshared or deleted. The new thread id is minted by the caller, which makes a retried fork return the existing copy instead of duplicating it. Attachments are duplicated, never shared: deleting either thread leaves the other's files intact. The fork records where it came from and starts with no compaction state of its own.",
     "name": "capability:chat.fork.create",
     "title": "chat.fork.create"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "messages-list"],
-    "description": "Read the most recent page of a chat thread you own or that is shared with you, together with how you reach it (access: owner, or a share and its role), the thread's context matters, model and reasoning-effort settings, anonymization flag, whether web search is available and enabled, and an estimate of the model context the next send would carry. Pass matterId for a matter-scoped thread and omit it for a global one; a scope that contradicts the stored thread is rejected. With allowMissingThread, a thread that does not exist yet returns an empty draft instead of a 404. Page further back with chat.older-messages.list.",
+    "description": "Read the most recent page of a chat thread you own or that is shared with you, together with how you reach it (access: owner, or a share and its role), who wrote each message of a shared thread (authorship), the thread's context matters, model and reasoning-effort settings, anonymization flag, whether web search is available and enabled, and an estimate of the model context the next send would carry. Pass matterId for a matter-scoped thread and omit it for a global one; a scope that contradicts the stored thread is rejected. With allowMissingThread, a thread that does not exist yet returns an empty draft instead of a 404. Page further back with chat.older-messages.list.",
     "name": "capability:chat.messages.list",
     "title": "chat.messages.list"
   },
@@ -716,7 +716,7 @@
   {
     "access": "read",
     "command": ["capability", "chat", "older-messages-list"],
-    "description": "Page backwards through a chat thread you own or that is shared with you, using the olderCursor a previous read returned. Returns only the message page and the next cursor, without the thread settings and context estimate that chat.messages.list carries. The matterId scope must match the one the thread was created in.",
+    "description": "Page backwards through a chat thread you own or that is shared with you, using the olderCursor a previous read returned. Returns only the message page, who wrote each message of a shared thread (authorship), and the next cursor, without the thread settings and context estimate that chat.messages.list carries. The matterId scope must match the one the thread was created in.",
     "name": "capability:chat.older-messages.list",
     "title": "chat.older-messages.list"
   },
@@ -730,21 +730,21 @@
   {
     "access": "read",
     "command": ["capability", "chat", "threads-list"],
-    "description": "List your own chat threads and the threads shared with you, most recently active first, split into global threads and groups per matter. Each thread says how you reach it (access: owner, or a share and its role); a thread shared with you is never pinned and reads as read. Threads with no messages, and threads belonging to a matter that is being deleted, are left out. Each thread carries a bounded preview of its context: the matters and files it drew on, with their total counts, and the case-law decision the chat is about, if any. Each thread also says whether you have read its latest answer (readState) and whether you pinned it (pinState). The pinState filter keeps only your pinned or only your unpinned threads, so a list can show the pinned ones first. search matches the thread title, the matter it lives in, or a matter pinned to it; matterId keeps only the threads that live in that matter (not global threads that merely pinned it) and is not found when you cannot open the matter; paginate with limit and cursor.",
+    "description": "List your own chat threads and the threads shared with you, most recently active first, split into global threads and groups per matter. Each thread says how you reach it (access: owner, or a share and its role); a thread shared with you carries your own pin and read state, never its owner's. Threads with no messages, and threads belonging to a matter that is being deleted, are left out. Each thread carries a bounded preview of its context: the matters and files it drew on, with their total counts, and the case-law decision the chat is about, if any. Each thread also says whether you have read its latest answer (readState) and whether you pinned it (pinState). The pinState filter keeps only your pinned or only your unpinned threads, so a list can show the pinned ones first. search matches the thread title, the matter it lives in, or a matter pinned to it; matterId keeps only the threads that live in that matter (not global threads that merely pinned it) and is not found when you cannot open the matter; paginate with limit and cursor.",
     "name": "capability:chat.threads.list",
     "title": "chat.threads.list"
   },
   {
     "access": "write",
     "command": ["capability", "chat", "threads-pin-state-update"],
-    "description": "Pin one of your own chat threads to the top of your chat list, or unpin it. Idempotent: pinning a pinned thread, or unpinning an unpinned one, changes nothing, keeps its place among your pinned chats and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
+    "description": "Pin one of your own chat threads, or one shared with you, to the top of your chat list, or unpin it; a shared thread keeps your own pin, never its owner's. Idempotent: pinning a pinned thread, or unpinning an unpinned one, changes nothing, keeps its place among your pinned chats and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
     "name": "capability:chat.threads.pin-state.update",
     "title": "chat.threads.pin-state.update"
   },
   {
     "access": "write",
     "command": ["capability", "chat", "threads-read-state-update"],
-    "description": "Mark one of your own chat threads read or unread. read records that you have seen its latest answer, so it reads unread again only once a newer answer finishes; unread keeps it unread until it is marked read. Idempotent: marking a thread the way it already reads changes nothing and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
+    "description": "Mark one of your own chat threads, or one shared with you, read or unread; a shared thread keeps your own marker, never its owner's. read records that you have seen its latest answer, so it reads unread again only once a newer answer finishes; unread keeps it unread until it is marked read. Idempotent: marking a thread the way it already reads changes nothing and notifies none of your devices. A thread that does not exist in the requested scope is a 404: this never creates one.",
     "name": "capability:chat.threads.read-state.update",
     "title": "chat.threads.read-state.update"
   },
@@ -954,7 +954,7 @@
   {
     "access": "read",
     "command": ["capability", "contacts", "business-registries-check"],
-    "description": "Screen a company or person against an official source, such as the Czech insolvency or VAT register, or against every sanctions list. A register check returns one outcome: clear (the source answered and holds nothing adverse), found (with the adverse records), not-registered (the source holds no record of the subject), unavailable (the source could not answer; never read this as clear), or not-covered (the source cannot answer for this subject type). The sanctions check returns one outcome per list (clear, possible-match, incomplete or unavailable) with the edition screened, and is clear only when every list was fully screened and clear. Incomplete means only a bounded subset of the list was screened and nothing matched; it is not a clearance.",
+    "description": "Screen a company or person against an official source, such as the Czech insolvency or VAT register, Slovak tax lists, Polish VAT register, or supported sanctions lists. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown. A register check returns one outcome: clear (the source answered and holds nothing adverse), found (with matching records, which can include an unassessed Slovak tax reliability grade), not-registered (the source holds no record of the subject), unavailable (the source could not answer; never read this as clear), or not-covered (the source cannot answer for this subject type). The sanctions check returns one outcome per list (clear, possible-match, incomplete or unavailable) with the edition screened, and is clear only when every applicable supported list was fully screened and clear. Incomplete means only a bounded subset of the list was screened and nothing matched; it is not a clearance.",
     "name": "capability:contacts.business-registries.check",
     "title": "contacts.business-registries.check"
   },
@@ -2149,6 +2149,13 @@
     "description": "Re-run the AI extraction for one cell, meaning one document's value for one AI column, in a matter. Refused when the property is not AI-extracted, when the document is read-only, when the cell is locked, and while another workflow is already running in the matter.",
     "name": "capability:matters.cells.retry",
     "title": "matters.cells.retry"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "matters", "cells-translate"],
+    "description": "Translate the text answers of a matter's AI columns into another language, without re-running the extraction. Narrow it to rows with entityIds and to columns with propertyIds. One call translates a bounded batch of answers: while nextCursor is not null, call again with it as cursor and the same other inputs. Each translated cell keeps the original answer and its citations as a restorable override. Consumes AI usage.",
+    "name": "capability:matters.cells.translate",
+    "title": "matters.cells.translate"
   },
   {
     "access": "write",

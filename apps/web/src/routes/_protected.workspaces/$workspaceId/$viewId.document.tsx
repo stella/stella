@@ -12,15 +12,15 @@ import { detached } from "@/lib/detached";
 import { documentPropertiesOptions, fileOptions } from "@/lib/files/queries";
 import { PDF_COLOR_MODES } from "@/lib/pdf/pdf-color-mode";
 import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
-import {
-  optionalFlagSearchSchema,
-  optionalIntegerSearchSchema,
-} from "@/lib/schema";
 import { docxSuggestionsOptions } from "@/lib/workspaces/queries/docx-suggestions";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 import { entityVersionsOptions } from "@/lib/workspaces/queries/entity-versions";
 import { justificationsOptions } from "@/lib/workspaces/queries/workspace";
-import { routeSearchSchema } from "@/route-search-params";
+import {
+  optionalFlagSearchSchema,
+  optionalIntegerSearchSchema,
+  routeSearchSchema,
+} from "@/route-search-params";
 import { routePresentation } from "@/routes/-route-presentation";
 
 import { DocumentPage } from "./-$viewId.document.page";

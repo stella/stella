@@ -166,6 +166,8 @@ export const LOCAL_ONLY_FEATURES = [
 
 /** Native modules every local-only feature is built on. */
 export const LOCAL_ONLY_SHARED_MODULES = [
+  "browser_host.rs",
+  "detail_scrub.rs",
   "feature_gate.rs",
   "foreground_app.rs",
   "foreground_app_visual.rs",

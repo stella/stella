@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { hasSecureDatabaseTransport, resolveDatabaseUrl } from "@/api/db-url";
+import {
+  hasSecureDatabaseTransport,
+  resolveDatabaseUrl,
+  resolveMaintenanceDatabase,
+} from "@/api/db-url";
 
 const components = {
   DB_HOST: "db.example",
@@ -9,6 +13,36 @@ const components = {
   DB_PASSWORD: "pw",
   DB_NAME: "appdb",
 };
+
+describe("resolveMaintenanceDatabase", () => {
+  const deployed = {
+    ...components,
+    DB_HOST: "fixture-db.abcdefgh1234.eu-west-1.rds.amazonaws.com",
+    DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: "fixture-db",
+    AWS_REGION: "eu-west-1",
+  };
+
+  test("uses the deployed endpoint for the database and the metric target", () => {
+    expect(resolveMaintenanceDatabase(deployed)).toEqual({
+      url: "postgres://appuser:pw@fixture-db.abcdefgh1234.eu-west-1.rds.amazonaws.com:5432/appdb?sslmode=require",
+      ebs: { type: "enabled", instanceIdentifier: "fixture-db" },
+    });
+  });
+
+  test.each([
+    ["URL override", { DATABASE_URL: "postgres://other/db" }],
+    ["empty URL override", { DATABASE_URL: "" }],
+    ["disabled signal", { DB_LOAD_GATE_EBS_SIGNAL: "disabled" }],
+    ["missing identifier", { DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: undefined }],
+    ["different identifier", { DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: "other" }],
+    ["different region", { AWS_REGION: "eu-west-2" }],
+    ["non-instance endpoint", { DB_HOST: "fixture-db.example" }],
+  ] as const)("refuses %s", (_label, settings) => {
+    expect(() =>
+      resolveMaintenanceDatabase({ ...deployed, ...settings }),
+    ).toThrow("Selected maintenance requires");
+  });
+});
 
 describe("resolveDatabaseUrl", () => {
   test.each([["postgres://x/y"], ["postgresql://x/y"]])(

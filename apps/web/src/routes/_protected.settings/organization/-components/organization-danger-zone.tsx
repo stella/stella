@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
+import { stellaToast } from "@stll/ui/toast";
 
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -119,7 +120,7 @@ export const OrganizationDangerZone = ({
   const [outcome, setOutcome] = useState<
     | { status: "active" }
     | { status: "refused"; code: string | undefined }
-    | { status: "completed"; action: "leave" | "delete" }
+    | { status: "completed" }
   >({ status: "active" });
   const mutation = useMutation({
     mutationFn: resourceMutation({
@@ -147,9 +148,16 @@ export const OrganizationDangerZone = ({
           }
           return "refused" as const;
         }
-        setOutcome({ status: "completed", action });
+        setOutcome({ status: "completed" });
         setLeaveOpen(false);
         setDeleteOpen(false);
+        // Raised before the app leaves the organization's pages: the toaster
+        // outlives them, and the outcome stands if that navigation fails.
+        stellaToast.success(
+          action === "leave"
+            ? t("admin.organizationLeft")
+            : t("admin.organizationDeleted"),
+        );
         await onSuccess();
         return "completed" as const;
       },
@@ -237,13 +245,6 @@ export const OrganizationDangerZone = ({
             }
             description="admin.deleteDescription"
           />
-        )}
-        {outcome.status === "completed" && (
-          <p role="status">
-            {outcome.action === "leave"
-              ? t("admin.organizationLeft")
-              : t("admin.organizationDeleted")}
-          </p>
         )}
         {outcome.status === "refused" && (
           <div role="alert" className="flex flex-col gap-2 text-sm">

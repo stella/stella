@@ -97,7 +97,7 @@ import {
   Rows2Icon,
   Rows3Icon,
   SearchIcon,
-  ShieldIcon,
+  SecurityIcon,
   Trash2Icon,
   UserIcon,
   WrapTextIcon,
@@ -605,7 +605,7 @@ export function UiPlayground() {
                 description="Checkbox, select, combobox, OTP, date, and color controls."
                 title="Inputs"
               >
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="flex items-center gap-2 text-sm">
                     <Checkbox
                       id="playground-checkbox-checked"
@@ -1007,7 +1007,7 @@ export function UiPlayground() {
                 description="Chevrons and arrows in default and RTL layouts."
                 title="Directional Icon"
               >
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="flex flex-col gap-3 rounded-md border p-3">
                     <span className="text-muted-foreground text-xs font-medium">
                       Default direction
@@ -1233,8 +1233,12 @@ export function UiPlayground() {
                     </FrameDescription>
                   </FrameHeader>
                   <FramePanel>
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <Metric icon={<ShieldIcon />} label="Access" value="24" />
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <Metric
+                        icon={<SecurityIcon />}
+                        label="Access"
+                        value="24"
+                      />
                       <Metric icon={<ClockIcon />} label="Due" value="7" />
                       <Metric icon={<MailIcon />} label="Unread" value="12" />
                     </div>
@@ -1314,7 +1318,7 @@ export function UiPlayground() {
                 description="dir isolation for mixed LTR/RTL user text. Compare an unwrapped string with BidiText so punctuation and neighboring runs stay in place."
                 title="BidiText"
               >
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="flex flex-col gap-1">
                     <span className="text-muted-foreground text-xs">
                       Unwrapped
@@ -1586,7 +1590,9 @@ function ScrollToTopPlayground() {
 }
 
 function PlaygroundGrid({ children }: { children: React.ReactNode }) {
-  return <div className="grid gap-5 py-5 lg:grid-cols-2">{children}</div>;
+  return (
+    <div className="grid grid-cols-1 gap-5 py-5 lg:grid-cols-2">{children}</div>
+  );
 }
 
 function PlaygroundSection({

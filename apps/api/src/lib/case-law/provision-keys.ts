@@ -22,7 +22,7 @@
  */
 
 import { statuteAnchorKindPrefix } from "@stll/legal-ast/statute-anchor-scheme";
-import type { StatuteAnchorLevel } from "@stll/legal-ast/statute-anchor-scheme";
+import type { RequiredStatuteAnchorLevel } from "@stll/legal-ast/statute-anchor-scheme";
 import { CZ_PROFILE } from "@stll/legal-atlas/cz-provision-citation-profile";
 import type { SectionUnit } from "@stll/legal-atlas/provision-citation-profile";
 
@@ -184,7 +184,7 @@ const canonicalDesignator = (value: string): string =>
  * article unit renders with `cl_` where a section renders with `par_`.
  */
 export const provisionFilterKey = (filter: ProvisionKeyFilter): string => {
-  const segment = (level: StatuteAnchorLevel, value: string) =>
+  const segment = (level: RequiredStatuteAnchorLevel, value: string) =>
     `${statuteAnchorKindPrefix(CZ_PROFILE.anchor, level)}${canonicalDesignator(value)}`;
   const segments = [
     segment(

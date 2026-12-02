@@ -4,7 +4,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { EyeOffIcon } from "@stll/ui/icons";
+import { HideIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { Separator } from "@stll/ui/separator";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -63,7 +63,7 @@ export const MetadataPopover = <TRow extends TableRowData = TableTreeNode>({
             onClick={() => column.toggleVisibility(false)}
             variant="ghost"
           >
-            <EyeOffIcon />
+            <HideIcon />
             {t("workspaces.kanban.hideColumn")}
           </Button>
         </div>

@@ -82,6 +82,7 @@ export const readWorkspaceHandler = async ({
 /** `GET /v1/workspaces/:workspaceId`: one matter, archived ones included. */
 const readWorkspace = createSafeHandler(
   {
+    effect: "unverified",
     contract: "patch",
     description:
       "Read one matter, active or archived: its name, reference, status, " +

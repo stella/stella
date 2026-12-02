@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { routePresentation } from "@/routes/-route-presentation";
+import {
+  routePresentation,
+  routePresentationWithSearchView,
+} from "@/routes/-route-presentation";
 
 import {
   declaredBreadcrumbs,
@@ -120,4 +123,35 @@ test("the header stands for the matter on its own pages, not under a document", 
   expect(trailEndsAtMatter([matterMatch, matterIndex])).toBe(true);
   expect(trailEndsAtMatter([matterMatch, document])).toBe(false);
   expect(trailEndsAtMatter([])).toBe(false);
+});
+
+test("a view the route's search opens is the last crumb only while it is open", () => {
+  const ssoMatch = (search: unknown) => ({
+    routeId: "/settings/organization/sso",
+    search,
+    staticData: {
+      presentation: routePresentationWithSearchView(
+        {
+          type: "label",
+          labelKey: "settings.organization.sso.title",
+          to: "/settings/organization/sso",
+        },
+        { view: "sso-setup", param: "setup" },
+      ),
+    },
+  });
+
+  expect(
+    declaredBreadcrumbs([ssoMatch({ setup: "entra" })]).map(
+      ({ decision }) => decision.type,
+    ),
+  ).toEqual(["label", "search-view"]);
+  expect(
+    declaredBreadcrumbs([ssoMatch({ setup: undefined })]).map(
+      ({ decision }) => decision.type,
+    ),
+  ).toEqual(["label"]);
+  expect(
+    declaredBreadcrumbs([ssoMatch({})]).map(({ decision }) => decision.type),
+  ).toEqual(["label"]);
 });

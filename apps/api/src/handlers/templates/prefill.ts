@@ -173,6 +173,7 @@ const extractFieldValues = async ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

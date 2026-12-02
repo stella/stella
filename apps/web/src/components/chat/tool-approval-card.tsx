@@ -1370,10 +1370,7 @@ const RegistryWriteSummaryRow = ({
   <DetailsItem label={matter ? stripIdSuffix(label) : label}>
     {matter ? (
       <span className="inline-flex min-w-0 items-center gap-1.5">
-        <MatterIcon
-          className="size-3.5 shrink-0"
-          matter={{ color: matter.color, id: matter.id }}
-        />
+        <MatterIcon className="size-3.5 shrink-0" matter={matter} />
         <TruncatedText>{matter.name}</TruncatedText>
       </span>
     ) : (

@@ -18,8 +18,8 @@ describe("buildWorkspaceMentionOptions", () => {
       buildWorkspaceMentionOptions({
         firstViewIdsByWorkspaceId: undefined,
         workspaces: [
-          { id: "ws_alpha", name: "Alpha Matter" },
-          { id: "ws_beta", name: "Beta Matter" },
+          { id: "ws_alpha", name: "Alpha Matter", color: "--option-amber" },
+          { id: "ws_beta", name: "Beta Matter", color: null },
         ],
       }),
     ).toEqual([
@@ -29,6 +29,7 @@ describe("buildWorkspaceMentionOptions", () => {
           id: toSafeId<"workspace">("ws_alpha"),
         }),
         label: "Alpha Matter",
+        color: "--option-amber",
         category: "workspace",
         kind: "workspace",
         mimeType: null,
@@ -39,6 +40,7 @@ describe("buildWorkspaceMentionOptions", () => {
           id: toSafeId<"workspace">("ws_beta"),
         }),
         label: "Beta Matter",
+        color: null,
         category: "workspace",
         kind: "workspace",
         mimeType: null,
@@ -54,8 +56,8 @@ describe("buildWorkspaceMentionOptions", () => {
           ws_beta: null,
         },
         workspaces: [
-          { id: "ws_alpha", name: "Alpha Matter" },
-          { id: "ws_beta", name: "Beta Matter" },
+          { id: "ws_alpha", name: "Alpha Matter", color: "--option-amber" },
+          { id: "ws_beta", name: "Beta Matter", color: null },
         ],
       }),
     ).toEqual([
@@ -65,6 +67,7 @@ describe("buildWorkspaceMentionOptions", () => {
           id: toSafeId<"workspace">("ws_alpha"),
         }),
         label: "Alpha Matter",
+        color: "--option-amber",
         category: "workspace",
         kind: "workspace",
         mimeType: null,

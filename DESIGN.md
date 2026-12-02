@@ -296,6 +296,7 @@ When a screen needs a look the components lack, add it once here and in
 | Long reference that wraps with running text                        | `ButtonTextRun`                                                                                                                                                                                               |
 | Current choice in a set                                            | `Button selected`, or a `ToggleGroup` for exclusive options                                                                                                                                                   |
 | Filter tabs, view modes, density                                   | `ToggleGroup` + `ToggleGroupItem` (a segmented tray)                                                                                                                                                          |
+| Filter, sort and select chips in view toolbars                     | `ViewToolbarChip` with `ViewToolbarChipButton` for split actions, `ViewFilterChip` for filters, `ViewToolbarSelectTrigger` for selects and `ViewToolbarChipFace` while loading                                |
 | Full-width inspector action row                                    | `Button size="inspector-row" variant="ghost"`                                                                                                                                                                 |
 | Quiet caption that opens a menu or popover                         | `MenuTrigger` / `PopoverTrigger` `appearance="caption"`                                                                                                                                                       |
 | A button that stays pressed                                        | `Toggle`                                                                                                                                                                                                      |
@@ -312,10 +313,14 @@ When a screen needs a look the components lack, add it once here and in
 | Colour dot in a kanban column header                               | `KanbanColumnColorSwatch` (`color`)                                                                                                                                                                           |
 | Small muted caption in a filter bar or dense form                  | `Label variant="muted"`                                                                                                                                                                                       |
 | One-line or compact form                                           | `Form layout="inline"`, `density="snug" \| "compact"`                                                                                                                                                         |
+| Form around a dialog's or sheet's header, panel and footer         | `Form layout="sections"` (its `className` only places it)                                                                                                                                                     |
+| Checkbox or switch beside its caption in a form                    | `Field layout="inline"`                                                                                                                                                                                       |
+| A form's column in a pending view                                  | `FormFace` with the live form's `layout` and `density`                                                                                                                                                        |
 | Borderless field in a line of text                                 | `Input inline`, `Textarea inline` (one class: `INLINE_FIELD_CLASS_NAME`)                                                                                                                                      |
 | Fixed-height text area in a row or cell                            | `Textarea fieldSizing="fixed"`                                                                                                                                                                                |
 | Number with a unit; stepping number                                | `NumberInput suffix`; it reads as a spin button with its bounds                                                                                                                                               |
 | Screen a finished flow ends on (connected, signed in, declined)    | `OutcomeScreen` (`tone`, `counterpart`, `details`), with `OutcomeScreenFace` while loading                                                                                                                    |
+| Wide content (a table) on a phone held upright                     | `OrientationGate` (`fit`, `onReveal`), with `OrientationGateFace` while loading                                                                                                                               |
 | Effect, latest value, mount state, state reset on a key            | `@stll/ui/effects`: `useMountEffect`, `useExternalSyncEffect`, `useLayoutSyncEffect`, `useKeyedState`; DOM-observed state: `@stll/ui/effects-dom` (`useLayoutMeasurement`, `useIntersecting`, `useObjectUrl`) |
 | Several refs on one element                                        | `@stll/ui/effects-refs`: `useComposedRefs` (stable while its refs are; never `composeRefs` during render)                                                                                                     |
 | A small control renders small type itself; do not add `text-xs` to |
@@ -380,10 +385,11 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DropdownMenuRadioItem`, `MenuRadioItem` `appearance`: `row`, `segment`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `indicator`: `check`, `none`
 - `DropdownMenuTrigger`, `MenuTrigger`, `PopoverTrigger` `appearance`: `caption`, `default`
-- `FieldFace` `density`: `default`, `snug`
-- `FieldFace` `layout`: `inline`, `stack`
-- `Form` `density`: `compact`, `default`, `snug`
-- `Form` `layout`: `inline`, `stack`
+- `Field`, `FieldFace` `density`: `default`, `snug`
+- `Field`, `FieldFace` `layout`: `inline`, `stack`
+- `Form`, `FormFace` `density`: `compact`, `default`, `snug`
+- `Form`, `FormFace` `layout`: `inline`, `sections`, `stack`
+- `FormFace` `role`: `search`
 - `FrameTitle`, `ListGroupTitle`, `SettingsSection` `tone`: `default`, `destructive`
 - `HighlightedTextarea` `dir`: `ltr`, `rtl`
 - `InlineDropIndicator` `position`: `after`, `before`
@@ -410,6 +416,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `Loader` `size`: `lg`, `md`, `sm`
 - `Loader` `variant`: `decorative`, `status`
 - `MatterIcon` `variant`: `all`, `none`
+- `OrientationGate`, `OrientationGateFace` `fit`: `container`, `free-space`
 - `OutcomeScreen` `surface`: `embedded`, `page`
 - `OutcomeScreen` `tone`: `error`, `success`
 - `OutlineRail` `presentation`: `panel`, `popover`, `rail`
@@ -429,6 +436,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `RunStateMark` `size`: `badge`, `row`
 - `RunStateMark` `state`: `needs-you`, `working`
 - `ScrollArea` `axis`: `both`, `vertical`
+- `SearchFieldFace`, `TabsFace`, `TabsList` `size`: `default`, `sm`
 - `SelectTrigger` `align`: `center`, `start`
 - `SettingsPanel` `inset`: `flush`, `padded`
 - `SettingsRow` `depth`: `nested`, `top`

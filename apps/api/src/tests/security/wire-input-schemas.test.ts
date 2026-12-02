@@ -291,6 +291,7 @@ describe("wire input schemas", () => {
       definition: {
         access: "public",
         config: {
+          effect: "read",
           query: v.object({ cursor: v.optional(paginationCursorSchema()) }),
           params: v.object({ itemId: v.string() }),
         },

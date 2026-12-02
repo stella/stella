@@ -28,6 +28,7 @@ const bodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description: "Approve a shared mailbox address for filing correspondence.",
   permissions: { organizationSettings: ["update"] },

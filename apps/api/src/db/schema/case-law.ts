@@ -109,6 +109,7 @@ import {
   DECISION_IDENTIFIER_CLAIMS,
   type DecisionIdentifierClaim,
 } from "@/api/lib/case-law/decision-identifier-claims";
+import { CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX } from "@/api/lib/case-law/decision-type-index";
 import { DOCTRINAL_TREATMENTS } from "@/api/lib/case-law/doctrine";
 import { fallbackDecisionIdentityIndexes } from "@/api/lib/case-law/fallback-decision-identity-index";
 import { INGESTION_FAILURE_IDENTITY_KINDS } from "@/api/lib/case-law/ingestion-failure-identity";
@@ -793,8 +794,25 @@ const publishedLanguageDateIndex = (
  * hold a withheld source's decisions, which a walk reads and drops one by
  * one, so its reads grow with them; these hold none.
  */
+/**
+ * The decisions the mirror holds withheld, by source: the redistribution
+ * invariant counts a settled source's disagreeing decisions on it.
+ */
+const sourceWithheldIndex = (t: {
+  id: PgColumn;
+  sourceId: PgColumn;
+  sourceRedistribution: PgColumn;
+}) =>
+  p
+    .index("case_law_decisions_source_withheld_idx")
+    .on(t.sourceId, t.id)
+    .where(
+      sql`${t.sourceRedistribution} = ${sql.raw(`'${DECISION_SOURCE_REDISTRIBUTION.withheld}'`)}`,
+    );
+
 const listedDateIndexes = (
   t: PublishedCourtDateColumns & {
+    decisionType: PgColumn;
     language: PgColumn;
     sourceRedistribution: PgColumn;
   },
@@ -822,6 +840,23 @@ const listedDateIndexes = (
     )
     .where(listedCaseLawDecisionFor(t)),
 ];
+
+/** The listing's walk for a decision type: one ordered range per folded type. */
+const listedDecisionTypeDateIndex = (
+  t: PublishedCourtDateColumns & {
+    decisionType: PgColumn;
+    sourceRedistribution: PgColumn;
+  },
+) =>
+  p
+    .index(CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX)
+    .on(
+      t.country,
+      sql`lower(${t.decisionType})`,
+      sql`coalesce(${t.decisionDate}, '-infinity'::date)`,
+      t.id,
+    )
+    .where(listedCaseLawDecisionFor(t));
 
 /**
  * The resolver's candidate lookup, answered entirely from the index. The key
@@ -1296,6 +1331,7 @@ export const caseLawDecisions = p.pgTable(
       .index("case_law_decisions_source_generation_cursor_idx")
       .on(t.sourceId, t.createdAt, t.id),
     p.index("case_law_decisions_source_id_page_idx").on(t.sourceId, t.id),
+    sourceWithheldIndex(t),
     sourceContentChangedIndex(t),
     p
       .index("case_law_decisions_textless_detail_recheck_idx")
@@ -1473,6 +1509,7 @@ export const caseLawDecisions = p.pgTable(
     ...caseLawAnalysisWriterPolicies(),
     ...caseLawAnalysisReaderDecisionPolicies(),
     ...corpusSampleReaderDecisionPolicies(),
+    listedDecisionTypeDateIndex(t),
   ],
 );
 

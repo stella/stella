@@ -10,7 +10,8 @@ invoices, expenses, and the organisation's contacts, clauses, templates and time
 entries without a matter. Not included: personal matters (matters without
 a client, which belong to one member), deleted document versions, `link`
 entities, and custom property values. This page describes the format; the machine-readable
-contract is [`stella-data-export.v1.schema.json`](./stella-data-export.v1.schema.json),
+contract is [`stella-data-export.v1.schema.json`](../../apps/landing/public/schemas/stella-data-export.v1.schema.json),
+published at <https://stll.app/schemas/stella-data-export.v1.schema.json>,
 generated from `apps/api/src/handlers/data-exports/manifest-schema.ts`
 (`bun apps/api/scripts/generate-data-export-schema.ts`).
 

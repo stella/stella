@@ -18,6 +18,7 @@ import {
   AccordionPanel,
   AccordionTrigger,
 } from "@stll/ui/accordion";
+import { Avatar } from "@stll/ui/avatar";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useMountEffect } from "@stll/ui/effects";
@@ -108,16 +109,14 @@ const SsoScreenLayout = ({
   <div className="flex w-full max-w-md flex-col gap-7">
     <div className="flex flex-col gap-2.5">
       <SsoScreenHeading
-        above={
-          <>
-            {logo}
-            <p className="text-muted-foreground text-sm">{eyebrow}</p>
-          </>
-        }
+        above={<p className="text-muted-foreground text-sm">{eyebrow}</p>}
       >
-        <h2 className="text-foreground text-3xl leading-tight font-light tracking-tight text-balance">
-          {title}
-        </h2>
+        <div className="flex items-center gap-3">
+          {logo}
+          <h2 className="text-foreground min-w-0 flex-1 text-3xl leading-tight font-light tracking-tight text-balance wrap-break-word">
+            {title}
+          </h2>
+        </div>
       </SsoScreenHeading>
       {alert}
       {description !== undefined && (
@@ -146,12 +145,17 @@ const OrganizationLogo = ({
   if (src === null || organization === null) {
     return null;
   }
+  // Uploads are drawn onto a square canvas (`toOrganizationLogo`), so the
+  // avatar's round frame fits every stored logo; the frame keeps its size
+  // while the image decodes.
   return (
-    <img
-      alt={t("auth.sso.company.logoAlt", { organization })}
-      className="mb-2 size-16 rounded-xl object-contain outline-1 outline-black/5"
-      src={src}
-    />
+    <Avatar className="size-10">
+      <img
+        alt={t("auth.sso.company.logoAlt", { organization })}
+        className="size-full object-contain"
+        src={src}
+      />
+    </Avatar>
   );
 };
 

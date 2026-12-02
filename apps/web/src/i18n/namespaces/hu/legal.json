@@ -804,6 +804,55 @@
       "accountLine": "Ingyenes fiókkal szervezete saját sablonjait, záradékait és playbookjait is kezelheti.",
       "withAccount": "Ingyenes fiókkal"
     },
+    "library": {
+      "draft": "Piszkozat",
+      "integrations": {
+        "description": "{count, plural, =0 {Még semmi sincs csatlakoztatva, az Eszközök alatt kezelhető} one {# csatlakoztatva, az Eszközök alatt kezelhető} other {# csatlakoztatva, az Eszközök alatt kezelhető}}",
+        "title": "Integrációk"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Jóváhagyott megfogalmazások tervezetekben való újrafelhasználásra",
+          "empty": "Mentsen el egy jóváhagyott megfogalmazást első záradékként",
+          "item": "Záradék",
+          "loadFailed": "Nem sikerült betölteni a záradékokat."
+        },
+        "playbooks": {
+          "description": "Álláspontok, amelyekhez a szerződések felülvizsgálata igazodik",
+          "empty": "Rögzítse álláspontjait egy szerződéstípusra, és hozzon létre egy playbookot",
+          "emptyAction": "Új playbook",
+          "item": "Playbook",
+          "loadFailed": "Nem sikerült betölteni a playbookokat."
+        },
+        "skills": {
+          "description": "Lépések, amelyeket az asszisztens egy ismétlődő feladatnál követ",
+          "empty": "Írjon le egyszer egy feladatot az első készség létrehozásához",
+          "emptyAction": "Új készség",
+          "item": "Készség",
+          "loadFailed": "Nem sikerült betölteni a készségeket."
+        },
+        "styles": {
+          "description": "A tervezetek és exportok formázása",
+          "empty": "Importáljon egy .docx fájlt, hogy a formázását stíluskészletbe másolja",
+          "item": "Stíluskészlet",
+          "loadFailed": "Nem sikerült betölteni a stíluskészleteket.",
+          "title": "Stíluskészletek"
+        },
+        "templates": {
+          "description": "Dokumentumok, amelyeket egy ügy adataiból tölt ki",
+          "empty": "Töltsön fel egy .docx fájlt az első sablon létrehozásához",
+          "emptyAction": "Feltöltés",
+          "item": "Sablon",
+          "loadFailed": "Nem sikerült betölteni a sablonokat."
+        }
+      },
+      "new": "Új",
+      "newLabel": "Új elem",
+      "noMatches": "A könyvtárban semmi sem felel meg ennek: „{query}”",
+      "searchPlaceholder": "Keresés a könyvtárban",
+      "templateDetail": "{fields, plural, one {# mező} other {# mező}} · {uses, plural, =0 {még nem használták} one {egyszer használták} other {# alkalommal használták}}",
+      "viewAll": "Összes megtekintése ({count})"
+    },
     "mcp": {
       "addAndConnect": "Hozzáadás és csatlakozás",
       "addServer": "Szerver hozzáadása",

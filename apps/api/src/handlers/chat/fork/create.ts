@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/chat-local-run-step-content";
 import { chatLocalRunOfCall } from "@stll/api-contract/chat-local-run-step-output";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
+import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -37,6 +38,7 @@ import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import { settleOpenToolCallsForOutcome } from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatMessagePrefixRow } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePrefixOnTx } from "@/api/handlers/chat/history-window";
+import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import type {
   ChatPart,
   PersistableChatMessage,
@@ -90,6 +92,7 @@ import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { parseUserFileId, toUserFileUrl } from "@/api/lib/user-files/types";
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",
@@ -97,11 +100,14 @@ const config = {
       "Copies thread attachments and returns thread metadata rather than stored-file bytes.",
   },
   description:
-    "Fork one of your own chat threads into a new thread that keeps the " +
-    "history up to a chosen answer, so another direction or model can be " +
-    "explored without touching the original. The boundary must be an " +
-    "assistant message: a fork branches off an answer, not off an ask. " +
-    "The new thread id is minted by " +
+    "Fork a chat thread you own, or continue one shared with you in your own " +
+    "private copy: a new thread of yours that keeps the history up to a " +
+    "chosen answer, so another direction or model can be explored without " +
+    "touching the original. The boundary must be an assistant message: a " +
+    "fork branches off an answer, not off an ask; omit upToMessageId to " +
+    "keep every answer so far. A copy of a shared thread carries none of " +
+    "its owner's own state and stays yours when the original is unshared " +
+    "or deleted. The new thread id is minted by " +
     "the caller, which makes a retried fork return the existing copy instead " +
     "of duplicating it. Attachments are duplicated, never shared: deleting " +
     "either thread leaves the other's files intact. The fork records where " +
@@ -118,7 +124,8 @@ const config = {
   query: v.object({ workspaceId: v.optional(resourceIdSchema("workspace")) }),
   body: v.object({
     newThreadId: resourceIdSchema("chatThread"),
-    upToMessageId: resourceIdSchema("chatMessage"),
+    /** The last answer the copy keeps; the thread's newest answer when omitted. */
+    upToMessageId: v.optional(resourceIdSchema("chatMessage")),
   }),
 } satisfies HandlerConfig;
 
@@ -781,13 +788,22 @@ export const createForkThread = ({
        * must be the thread this request names, so a request naming the wrong
        * source cannot adopt an unrelated fork as its own.
        */
+      // A request that names no boundary keeps whatever its first attempt
+      // resolved, so the source alone identifies its copy; a thread that is
+      // no fork at all is never one.
       const matchesForkIdentity = (fork: {
         forkedFromMessageId: SafeId<"chatMessage"> | null;
         parentThreadId: SafeId<"chatThread"> | null;
       }): boolean =>
-        fork.forkedFromMessageId === upToMessageId &&
+        (upToMessageId === undefined
+          ? fork.forkedFromMessageId !== null
+          : fork.forkedFromMessageId === upToMessageId) &&
         (fork.parentThreadId === null ||
           fork.parentThreadId === params.threadId);
+      const reader = {
+        organizationId: session.activeOrganizationId,
+        userId: user.id,
+      };
 
       /**
        * Copy what `steps` stored in the source thread to the fork. The fork
@@ -882,15 +898,19 @@ export const createForkThread = ({
           // The request's scope is part of the lookup, so a thread that exists
           // in another scope reads as absent rather than as a scope mismatch,
           // the same way rename, update and delete resolve their thread.
+          // A thread shared with the caller is copied like their own: what it
+          // shows is theirs to read, and the copy is a new thread of theirs.
           const source = (
             await tx
-              .select(FORKED_THREAD_COLUMNS)
+              .select({
+                ...FORKED_THREAD_COLUMNS,
+                ownerUserId: chatThreads.userId,
+              })
               .from(chatThreads)
               .where(
                 and(
                   eq(chatThreads.id, params.threadId),
-                  eq(chatThreads.organizationId, session.activeOrganizationId),
-                  eq(chatThreads.userId, user.id),
+                  readableChatThreadPredicate(reader),
                   scope.scope === "workspace"
                     ? eq(chatThreads.workspaceId, scope.workspaceId)
                     : isNull(chatThreads.workspaceId),
@@ -903,8 +923,27 @@ export const createForkThread = ({
             return { kind: "source-missing" as const };
           }
 
+          // No boundary named: every answer so far, up to the newest.
+          const boundaryId =
+            upToMessageId ??
+            (
+              await tx
+                .select({ id: chatMessages.id })
+                .from(chatMessages)
+                .where(
+                  and(
+                    eq(chatMessages.threadId, params.threadId),
+                    eq(chatMessages.role, "assistant"),
+                  ),
+                )
+                .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
+                .limit(1)
+            ).at(0)?.id;
+          if (boundaryId === undefined) {
+            return { kind: "boundary-not-assistant" as const };
+          }
           const prefixRows = await loadChatMessagePrefixOnTx({
-            targetMessageId: upToMessageId,
+            targetMessageId: boundaryId,
             threadId: params.threadId,
             tx,
           });
@@ -982,7 +1021,8 @@ export const createForkThread = ({
                   .where(
                     and(
                       eq(userFiles.threadId, params.threadId),
-                      eq(userFiles.userId, user.id),
+                      // Uploaded by the source's owner, the caller or not.
+                      eq(userFiles.userId, source.ownerUserId),
                       inArray(userFiles.id, sourceFileIds),
                     ),
                   )
@@ -993,6 +1033,7 @@ export const createForkThread = ({
           const resolvedFileIds = new Set(sourceFiles.map((file) => file.id));
           return {
             kind: "ok" as const,
+            boundaryId,
             prefix,
             source,
             sourceFiles,
@@ -1053,7 +1094,17 @@ export const createForkThread = ({
         });
       }
 
-      const { prefix, source, sourceFiles, steps, unresolvedFileIds } = reads;
+      const {
+        boundaryId,
+        prefix,
+        source,
+        sourceFiles,
+        steps,
+        unresolvedFileIds,
+      } = reads;
+      // A copy of a thread shared with the caller: its messages are another
+      // member's, so they never feed the caller's personal memory.
+      const copiesSharedThread = source.ownerUserId !== user.id;
       const projection = yield* Result.await(
         Result.tryPromise(async () =>
           readWithdrawnCopyProjection({ values: source }),
@@ -1150,7 +1201,7 @@ export const createForkThread = ({
           chatReasoningEffort: source.chatReasoningEffort,
           contextMatterIds: source.contextMatterIds,
           dataWorkspaceIds: source.dataWorkspaceIds,
-          forkedFromMessageId: upToMessageId,
+          forkedFromMessageId: boundaryId,
           id: newThreadId,
           organizationId: session.activeOrganizationId,
           parentThreadId: params.threadId,
@@ -1211,7 +1262,8 @@ export const createForkThread = ({
                   row.id,
                 ),
                 id: newMessageId,
-                memoryExtractionEligible: row.memoryExtractionEligible,
+                memoryExtractionEligible:
+                  !copiesSharedThread && row.memoryExtractionEligible,
                 role: row.role,
                 threadId: newThreadId,
                 userId: user.id,
@@ -1228,9 +1280,13 @@ export const createForkThread = ({
           resourceId: newThreadId,
           workspaceId: forkWorkspaceId,
           metadata: {
-            forkedFromMessageId: upToMessageId,
+            forkedFromMessageId: boundaryId,
             messageCount: prefix.length,
             parentThreadId: params.threadId,
+            // How the caller read the source: their own, or shared with them.
+            sourceAccess: copiesSharedThread
+              ? CHAT_THREAD_ACCESS_TYPE.participant
+              : CHAT_THREAD_ACCESS_TYPE.owner,
           },
         });
         abortCopyPublicationTransaction(

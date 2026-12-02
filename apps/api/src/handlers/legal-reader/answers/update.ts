@@ -18,6 +18,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AnnotationAuthorScope } from "@/api/lib/legal-search/reader-annotations/target";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { legalReaderAnnotation: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

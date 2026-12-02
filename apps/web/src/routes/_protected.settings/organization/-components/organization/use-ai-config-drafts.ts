@@ -1,9 +1,6 @@
 import { useState } from "react";
 
-import {
-  getProviderValues,
-  retainRoleOverridesForProviders,
-} from "@/components/ai-config-role-models.logic";
+import { retainRoleOverridesForProviders } from "@/components/ai-config-role-models.logic";
 import type {
   DecisionModelState,
   ModelSelection,
@@ -58,9 +55,7 @@ export const useAIConfigDrafts = ({
       setSavedRoles(initial.roles);
       setStoredDecision(initial.decision);
       setDecisionState({ kind: "untouched" });
-      if (feedback.status !== "saved") {
-        setFeedback({ status: "idle" });
-      }
+      setFeedback({ status: "idle" });
     }
   }
   const [prevIsReady, setPrevIsReady] = useState(isReady);
@@ -76,10 +71,7 @@ export const useAIConfigDrafts = ({
   const changeProviders = (next: ProviderCredentialDraft[]) => {
     setProviders(next);
     setRoleModels((current) =>
-      retainRoleOverridesForProviders({
-        providers: getProviderValues(next),
-        overrides: current,
-      }),
+      retainRoleOverridesForProviders({ providers: next, overrides: current }),
     );
     clearFeedback();
   };
@@ -89,10 +81,7 @@ export const useAIConfigDrafts = ({
     );
     setProviders(next);
     setRoleModels((current) =>
-      retainRoleOverridesForProviders({
-        providers: getProviderValues(next),
-        overrides: current,
-      }),
+      retainRoleOverridesForProviders({ providers: next, overrides: current }),
     );
     clearFeedback();
   };

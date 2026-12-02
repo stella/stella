@@ -50,6 +50,7 @@ const invoiceParamsSchema = workspaceParams({
 
 const listInvoicePayments = createSafeHandler(
   {
+    effect: "unverified",
     moneyResponse: invoicePaymentsMoneyResponse,
     contract: "patch",
     description:

@@ -183,7 +183,6 @@ for (const { entry, outcome } of [
   { entry: "action type patch", outcome: "persistent" },
   { entry: "clear description", outcome: "timed" },
   { entry: "clear action", outcome: "timed" },
-  { entry: "clear action props", outcome: "timed" },
   { entry: "explicit eight second description", outcome: "timed" },
   { entry: "explicit eight second title", outcome: "timed" },
   { entry: "explicit persistent type", outcome: "persistent" },

@@ -40,9 +40,20 @@ const TOAST_ICONS = {
 
 type ToastType = keyof typeof TOAST_ICONS;
 
+/**
+ * A toast's one action. Using it runs `onClick` once and closes the toast:
+ * a second click, or a click on a toast already on its way out, does nothing.
+ */
 type ToastAction = {
   label: React.ReactNode;
   onClick?: React.MouseEventHandler<HTMLButtonElement>;
+  /**
+   * The toast reports a running job, and the action's result (cancelled,
+   * retried, finished) is written back into this same toast, so it stays
+   * open after the action runs. The action still runs only once; the caller
+   * replaces or clears it when it updates the toast.
+   */
+  resultReportedInToast?: true;
 };
 
 type ToastActionProps = ToastManagerAddOptions<ToastData>["actionProps"];
@@ -52,7 +63,6 @@ type ToastOptions = Omit<
   "actionProps" | "title" | "type"
 > & {
   action?: ToastAction | undefined;
-  actionProps?: ToastActionProps;
 };
 
 type ToastUpdateFields = Partial<Omit<ToastOptions, "timeout">> & {
@@ -115,12 +125,7 @@ const stellaToast: ToastApi = Object.assign(
     addToast(title, undefined, options),
   {
     add: (options: ToastAddOptions) =>
-      toastManager.add(
-        normalizeToastAddOptions({
-          ...options,
-          id: options.id ?? toastDedupeId(options),
-        }),
-      ),
+      toastManager.add(normalizeToastAddOptions(options)),
     close: (id?: string) => {
       toastManager.close(id);
     },
@@ -300,6 +305,7 @@ const Toasts = ({ position }: { position: ToastPosition }) => {
                       "select-none",
                     )}
                     data-slot="toast-action"
+                    disabled={toastItem.transitionStatus === "ending"}
                   >
                     {toastItem.actionProps.children}
                   </Toast.Action>
@@ -435,6 +441,7 @@ const AnchoredToasts = () => {
                           "ms-auto shrink-0 select-none",
                         )}
                         data-slot="toast-action"
+                        disabled={toastItem.transitionStatus === "ending"}
                       >
                         {toastItem.actionProps.children}
                       </Toast.Action>
@@ -455,13 +462,28 @@ function addToast(
   type: ToastType | undefined,
   options?: ToastOptions,
 ) {
-  const addOptions = { ...options, title, type };
   return toastManager.add(
-    normalizeToastAddOptions({
-      ...addOptions,
-      id: addOptions.id ?? toastDedupeId(addOptions),
-    }),
+    normalizeToastAddOptions({ ...options, title, type }),
   );
+}
+
+let toastSerial = 0;
+
+/**
+ * Every toast gets its id here, before Base UI sees it, so an action's handler
+ * can close the very toast it belongs to.
+ */
+function resolveToastId(options: ToastAddOptions): string {
+  // Base UI replaces an empty id with its own, which the action could not close.
+  if (options.id !== undefined && options.id !== "") {
+    return options.id;
+  }
+  const dedupeId = toastDedupeId(options);
+  if (dedupeId !== undefined) {
+    return dedupeId;
+  }
+  toastSerial += 1;
+  return `stella-toast-${String(toastSerial)}`;
 }
 
 /**
@@ -472,13 +494,11 @@ function addToast(
  */
 function toastDedupeId({
   action,
-  actionProps,
   description,
   title,
   type,
 }: {
   action?: ToastAction | undefined;
-  actionProps?: ToastActionProps | undefined;
   description?: React.ReactNode | undefined;
   title: React.ReactNode;
   type?: ToastType | undefined;
@@ -486,7 +506,6 @@ function toastDedupeId({
   if (
     type === "loading" ||
     action !== undefined ||
-    actionProps !== undefined ||
     typeof title !== "string" ||
     (description !== undefined &&
       description !== null &&
@@ -527,11 +546,13 @@ const subscribeWindowFocus = (onChange: () => void) => {
 const readWindowFocus = () => document.hasFocus();
 const readServerWindowFocus = () => true;
 
-function normalizeToastAddOptions(options: ToastUpdateOptions) {
-  const { action, actionProps, data, timeout, type, ...addOptions } = options;
+function normalizeToastAddOptions(options: ToastAddOptions) {
+  const { action: _action, data, timeout, type, ...addOptions } = options;
+  const id = resolveToastId(options);
   return {
     ...addOptions,
-    ...normalizeToastActionProps({ action, actionProps }),
+    id,
+    ...toastActionUpdate(options, id),
     data: { ...data, timeoutPolicy: toastTimeoutPolicy(timeout) },
     timeout: normalizeToastTimeout(timeout ?? getDefaultToastTimeout(options)),
     type,
@@ -542,17 +563,10 @@ function normalizeToastUpdateOptions(
   options: ToastUpdateOptions,
   previous: ToastObject<ToastData>,
 ) {
-  const { action, actionProps, data, timeout, type, ...updateOptions } =
-    options;
+  const { action: _action, data, timeout, type, ...updateOptions } = options;
   const update = {
     ...updateOptions,
-    ...normalizeToastActionProps({
-      action,
-      actionProps,
-      includeEmptyActionProps:
-        Object.hasOwn(options, "action") ||
-        Object.hasOwn(options, "actionProps"),
-    }),
+    ...toastActionUpdate(options, previous.id),
     ...(type === undefined ? {} : { type }),
   };
   return {
@@ -588,16 +602,13 @@ function resolveToastUpdateTimeout(
     return {};
   }
 
-  const { action, actionProps, type, ...updateOptions } = options;
+  const { action, type, ...updateOptions } = options;
   const update = {
     ...updateOptions,
-    ...normalizeToastActionProps({
-      action,
-      actionProps,
-      includeEmptyActionProps:
-        Object.hasOwn(options, "action") ||
-        Object.hasOwn(options, "actionProps"),
-    }),
+    // Only whether an action remains matters to the timeout.
+    ...(Object.hasOwn(options, "action")
+      ? { actionProps: action === undefined ? undefined : {} }
+      : {}),
     ...(type === undefined ? {} : { type }),
   };
 
@@ -614,26 +625,51 @@ function toastTimeoutPolicy(
     : { type: "explicit", timeout: normalizeToastTimeout(timeout) };
 }
 
-function normalizeToastActionProps({
-  action,
-  actionProps,
-  includeEmptyActionProps = false,
-}: {
-  action: ToastAction | undefined;
-  actionProps: ToastActionProps | undefined;
-  includeEmptyActionProps?: boolean;
-}) {
-  if (action === undefined) {
-    return actionProps === undefined && !includeEmptyActionProps
-      ? {}
-      : { actionProps };
+/**
+ * An omitted action leaves the toast's action as it is; `action: undefined`
+ * clears it, also when `add` refreshes a toast already shown under that id.
+ */
+function toastActionUpdate(
+  options: Pick<ToastOptions, "action">,
+  toastId: string,
+): { actionProps?: ToastActionProps } {
+  if (!Object.hasOwn(options, "action")) {
+    return {};
   }
-
   return {
-    actionProps: {
-      ...actionProps,
-      children: action.label,
-      onClick: action.onClick,
+    actionProps:
+      options.action === undefined
+        ? undefined
+        : toastActionProps(options.action, toastId),
+  };
+}
+
+/**
+ * The action runs at most once per toast it was given to, and not at all once
+ * the toast is closing (the button is disabled while it leaves). Unless its
+ * result is reported in the same toast, using it then closes the toast through
+ * the same store call as the close button, so focus moves on exactly as it does
+ * on dismiss, unless the action already moved it (a dialog, a navigation).
+ */
+function toastActionProps(
+  action: ToastAction,
+  toastId: string,
+): NonNullable<ToastActionProps> {
+  let used = false;
+  return {
+    children: action.label,
+    onClick: (event) => {
+      if (used) {
+        return;
+      }
+      used = true;
+      try {
+        action.onClick?.(event);
+      } finally {
+        if (action.resultReportedInToast !== true) {
+          toastManager.close(toastId);
+        }
+      }
     },
   };
 }
@@ -702,17 +738,14 @@ function getPromiseToastUpdateOptions<Value>(
   const resolved = typeof option === "function" ? option(value) : option;
 
   if (isToastUpdateOptions(resolved)) {
-    const hasReplacementAction =
-      resolved.action !== undefined || Object.hasOwn(resolved, "actionProps");
-
     return {
+      ...(Object.hasOwn(resolved, "action") ? {} : { action: undefined }),
       ...resolved,
-      ...(hasReplacementAction ? {} : { actionProps: undefined }),
       type,
     };
   }
 
-  return { actionProps: undefined, title: resolved, type };
+  return { action: undefined, title: resolved, type };
 }
 
 function isToastUpdateOptions(

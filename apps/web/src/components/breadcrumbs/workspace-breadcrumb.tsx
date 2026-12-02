@@ -61,7 +61,9 @@ export const WorkspaceBreadcrumb = ({
   const showMatterNumber = useMatterNumberingEnabled();
   const referenceConflictMessage = useReferenceConflictMessage();
   const [referenceConfirmation, setReferenceConfirmation] =
-    useState<ReferenceConfirmation>({ status: "closed" });
+    useState<ReferenceConfirmation>({
+      status: "closed",
+    });
 
   const nameRename = useInlineRename({
     initial: cachedWorkspace?.name ?? "",
@@ -191,16 +193,10 @@ export const WorkspaceBreadcrumb = ({
       label={changeColorLabel}
       matter={workspace}
     >
-      <MatterIcon
-        className="size-3.5 shrink-0"
-        matter={{ id: workspaceId, color: workspace.color }}
-      />
+      <MatterIcon className="size-3.5 shrink-0" matter={workspace} />
     </MatterColorPicker>
   ) : (
-    <MatterIcon
-      className="size-3.5 shrink-0"
-      matter={{ id: workspaceId, color: workspace.color }}
-    />
+    <MatterIcon className="size-3.5 shrink-0" matter={workspace} />
   );
 
   const { client } = workspace;
@@ -311,10 +307,7 @@ export const WorkspaceBreadcrumb = ({
                     label={changeColorLabel}
                     matter={workspace}
                   >
-                    <MatterIcon
-                      className="size-3.5"
-                      matter={{ id: workspaceId, color: workspace.color }}
-                    />
+                    <MatterIcon className="size-3.5" matter={workspace} />
                   </MatterColorContextPicker>
                   <InlineRenameInput
                     className="text-sm font-semibold"
@@ -340,10 +333,7 @@ export const WorkspaceBreadcrumb = ({
                   label={changeColorLabel}
                   matter={workspace}
                 >
-                  <MatterIcon
-                    className="size-3.5"
-                    matter={{ id: workspaceId, color: workspace.color }}
-                  />
+                  <MatterIcon className="size-3.5" matter={workspace} />
                 </MatterColorContextPicker>
                 <ContextMenuSurface
                   onOpenContextMenu={() => startEditingName()}

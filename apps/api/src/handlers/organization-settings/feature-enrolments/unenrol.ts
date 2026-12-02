@@ -16,6 +16,7 @@ import { selfServeDependants } from "@/api/lib/feature-access/self-serve";
 import { publishMcpToolProjectionChange } from "@/api/mcp/tool-freshness";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Disable a self-serve feature for yourself in the active organization, along with the features that require it.",

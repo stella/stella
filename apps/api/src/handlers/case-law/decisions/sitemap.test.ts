@@ -301,6 +301,7 @@ test("a shard read refused by the schema lane answers 503 with Retry-After", asy
   // The route's composition: the handler under the bounded public factory.
   const shard = createSafeBoundedPublicHandler(
     {
+      effect: "read",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "public_indexing" },

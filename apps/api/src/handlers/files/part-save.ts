@@ -49,6 +49,7 @@ const copyRecordedOnCreation: AuditRecorder = async () => {
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

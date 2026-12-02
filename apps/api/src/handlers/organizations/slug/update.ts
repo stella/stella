@@ -16,6 +16,7 @@ import { consumeOrganizationSlugRateLimit } from "@/api/lib/rate-limit/organizat
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   realtime: organizationResourceSetUpdates(RESOURCE_TYPE.ORGANIZATION),
   description:

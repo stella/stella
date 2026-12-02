@@ -11,12 +11,14 @@ import {
   blankSpellingProblems,
   type JurisdictionProfile,
   provisionProfileProblems,
+  type ReadableProfile,
   readableProfile,
   SUBDIVISION_LEVELS,
   type SubdivisionLevel,
 } from "./provision-citation-profile";
 import { PROFILED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import {
+  checkProvisionPathWithProfile,
   renderProvisionAnchor,
   renderSubdivisionCitation,
   resolveProvisionCitationWithProfile,
@@ -49,7 +51,7 @@ const POLISH_STYLE: JurisdictionProfile = {
     { text: "lit.", level: "letter" },
     { text: "zd.", level: "sentence" },
   ],
-  subdivisionOrder: ["subsection", "point", "letter", "sentence"],
+  subdivisionOrder: ["paragraph", "subsection", "point", "letter", "sentence"],
   enumerationConnectors: ["i", "oraz"],
   rangeConnectors: [],
   aliases: [
@@ -104,16 +106,29 @@ describe("subdivision order", () => {
       letter: "b",
       point: "2",
     } as const;
-    expect(renderProvisionAnchor(readableProfile(CZ_PROFILE), path)).toBe(
+    // A renderer takes a path the same profile's check passed.
+    const anchorFor = (profile: ReadableProfile) =>
+      renderProvisionAnchor(
+        profile,
+        checkProvisionPathWithProfile(profile, path).unwrap(
+          "the profile spells this path",
+        ),
+      ).unwrap("the profile checked this path");
+    expect(anchorFor(readableProfile(CZ_PROFILE))).toBe(
       "par_5a-odst_1-pism_b-bod_2",
     );
     expect(
-      renderProvisionAnchor(
+      anchorFor(
         readableProfile({
           ...CZ_PROFILE,
-          subdivisionOrder: ["subsection", "point", "letter", "sentence"],
+          subdivisionOrder: [
+            "paragraph",
+            "subsection",
+            "point",
+            "letter",
+            "sentence",
+          ],
         }),
-        path,
       ),
     ).toBe("par_5a-odst_1-bod_2-pism_b");
   });
@@ -132,11 +147,14 @@ describe("a profile a reader may be built from", () => {
     [
       "an empty order",
       { ...CZ_PROFILE, subdivisionOrder: [] },
-      "subdivisionOrder: missing subsection, letter, point, sentence",
+      "subdivisionOrder: missing paragraph, subsection, letter, point, sentence",
     ],
     [
       "an order without the point",
-      { ...CZ_PROFILE, subdivisionOrder: ["subsection", "letter", "sentence"] },
+      {
+        ...CZ_PROFILE,
+        subdivisionOrder: ["paragraph", "subsection", "letter", "sentence"],
+      },
       "subdivisionOrder: missing point",
     ],
     [
@@ -288,14 +306,14 @@ describe("the registered profiles", () => {
   );
 
   test("a renderer takes only a checked profile", () => {
-    const path = {
+    const path = checkProvisionPathWithProfile(readableProfile(CZ_PROFILE), {
       unit: "section",
       section: 5,
       sectionSuffix: null,
       subsection: "1",
       letter: null,
       point: null,
-    } as const;
+    }).unwrap("the Czech profile spells this path");
     // @ts-expect-error an unchecked profile is not a readable one
     expect(() => renderProvisionAnchor(CZ_PROFILE, path)).toThrow(
       "must pass readableProfile",
@@ -314,6 +332,7 @@ describe("the registered profiles", () => {
 
   test("a checked profile is a copy nothing the caller holds can change", () => {
     const order = [
+      "paragraph",
       "subsection",
       "letter",
       "point",
@@ -324,6 +343,7 @@ describe("the registered profiles", () => {
     expect(checked).not.toBe(source);
     order.length = 0;
     expect(checked.subdivisionOrder).toEqual([
+      "paragraph",
       "subsection",
       "letter",
       "point",
@@ -395,6 +415,15 @@ const NOT_MATCHED = [
   /\.cited(?:From|Until)$/u,
   /^titleHeads\.\d+\.nominative$/u,
   /^ordinalWords\.[^.]+$/u,
+  /^subdivisionTerms\.\d+\.after\.\d+$/u,
+  /^subdivisionOrder\.\d+$/u,
+  /^sectionNumberShapes\.\d+$/u,
+  /^levelValues\.[^.]+\.shape$/u,
+  // A term's position is a value, never matched against text.
+  /^(?:section|subdivision)Terms\.\d+\.position$/u,
+  // An opening mark may be empty: a closer the value must carry. Its blank
+  // form is legal; spaces alone are a load problem of their own.
+  /^levelValues\.[^.]+\.wrappers\.\d+\.0$/u,
 ];
 
 /**
@@ -403,6 +432,14 @@ const NOT_MATCHED = [
  * the blank check; a new record fails this test until it is.
  */
 const FIELD_NAMES = new Set([
+  "shape",
+  "position",
+  "wrappers",
+  "sectionNumberShapes",
+  "paragraph",
+  "levelValues",
+  "closers",
+  "after",
   "actLeadIns",
   "aliases",
   "amendedActStems",
@@ -453,6 +490,33 @@ const FIELD_NAMES = new Set([
   "versionYearLeadIns",
   "year",
 ]);
+
+/** A profile that states every optional field, so the walk reaches them all. */
+const EVERY_FIELD: JurisdictionProfile = {
+  ...POLISH_STYLE,
+  citationTerms: { ...POLISH_STYLE.citationTerms, paragraph: "§" },
+  sectionTerms: [
+    ...POLISH_STYLE.sectionTerms,
+    { text: "§-a", unit: "section", position: "after-value" },
+  ],
+  subdivisionTerms: [
+    { text: "§", level: "paragraph", after: ["article"] },
+    { text: "bekezdés", level: "subsection", position: "after-value" },
+    ...POLISH_STYLE.subdivisionTerms,
+  ],
+  levelValues: {
+    subsection: { shape: "digits-suffix" },
+    letter: { shape: "letters", closers: [")"] },
+    point: {
+      shape: "digits",
+      wrappers: [
+        ["(", ")"],
+        ["", "."],
+      ],
+    },
+  },
+  sectionNumberShapes: ["superscript"],
+};
 
 type StringSite = { path: string; key: boolean };
 
@@ -520,6 +584,7 @@ describe("the blank check", () => {
   test.each([
     ["Czech", CZ_PROFILE],
     ["Slovak", SK_PROFILE],
+    ["every-field", EVERY_FIELD],
   ] as const)(
     "covers every string the %s profile matches text against",
     (_name, profile) => {

@@ -10,7 +10,6 @@ export const LIBRARY_PACKAGE_ORDER = [
   "html",
   "chat",
   "country-codes",
-  "business-registries",
   "conditions",
   "template-conditions",
   "docx-utils",
@@ -23,8 +22,9 @@ export const LIBRARY_PACKAGE_ORDER = [
   "workspace-ui",
   "stable-stringify",
   "agent-input",
-  "mcp-kit",
   "fetch",
+  "business-registries",
+  "mcp-kit",
   "scan-engine",
 ] as const;
 

@@ -9,7 +9,7 @@ import { PROPERTY_SORT_KINDS } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import {
   CheckCircle2Icon,
-  EyeOffIcon,
+  HideIcon,
   LockIcon,
   PencilLineIcon,
   PlayIcon,
@@ -460,7 +460,7 @@ export const PropertyPopover = ({
                 size="sm"
                 variant="ghost"
               >
-                <EyeOffIcon />
+                <HideIcon />
                 {t("workspaces.kanban.hideColumn")}
               </Button>
             </div>

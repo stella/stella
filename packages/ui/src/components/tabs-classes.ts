@@ -11,9 +11,21 @@ export const TABS_LIST_BASE_CLASS =
 export const TABS_LIST_DEFAULT_CLASS =
   "bg-muted text-foreground-label rounded-lg p-0.5";
 
-/** One tab's box, type and states. */
+/** One tab's box, type and states, at every size. */
 export const TABS_TAB_CLASS =
-  "hover:text-foreground focus-visible:ring-ring data-active:text-foreground relative flex h-9 shrink-0 grow cursor-pointer items-center justify-center gap-1.5 rounded-md border border-transparent px-[calc(--spacing(2.5)-1px)] text-base font-medium whitespace-nowrap outline-none select-none focus-visible:ring-2 focus-visible:ring-inset data-disabled:pointer-events-none data-disabled:opacity-64 data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start sm:h-8 sm:text-sm [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4";
+  "hover:text-foreground focus-visible:ring-ring data-active:text-foreground relative flex shrink-0 grow cursor-pointer items-center justify-center gap-1.5 rounded-md border border-transparent font-medium whitespace-nowrap outline-none select-none focus-visible:ring-2 focus-visible:ring-inset data-disabled:pointer-events-none data-disabled:opacity-64 data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4";
+
+export type TabsSize = "default" | "sm";
+
+/**
+ * A tab's height, padding and type per size. `sm` sits in a toolbar row
+ * beside the `xs` buttons and the `sm` search field: its strip, the well
+ * around the tabs included, is as tall as the field.
+ */
+export const TABS_TAB_SIZE_CLASS = {
+  default: "h-9 px-[calc(--spacing(2.5)-1px)] text-base sm:h-8 sm:text-sm",
+  sm: "h-7 px-[calc(--spacing(2)-1px)] text-sm sm:h-6 sm:text-xs",
+} as const satisfies Record<TabsSize, string>;
 
 /** The `default` strip's raised chip under the active tab. */
 export const TABS_INDICATOR_DEFAULT_CLASS =

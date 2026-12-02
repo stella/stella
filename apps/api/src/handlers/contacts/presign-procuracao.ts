@@ -30,6 +30,7 @@ const bodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { contact: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

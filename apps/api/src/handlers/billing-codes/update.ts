@@ -124,6 +124,7 @@ export const updateBillingCodeInTx = async ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Change one billing code's code string, label, sort order, or active " +

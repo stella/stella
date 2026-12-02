@@ -201,7 +201,8 @@ const HourlyArrangementForm = ({
   }));
   return (
     <Form
-      className="mt-3 flex flex-col gap-3"
+      className="mt-3"
+      density="snug"
       dirty={dirty}
       onDiscard={() => form.reset()}
       errors={errors}

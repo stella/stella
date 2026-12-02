@@ -58,6 +58,7 @@ import {
   type ChatRunForRequest,
   type ChatRunSession,
   type ChatTurnRunOptions,
+  countOpenCompletionRuns,
   type DesktopRunnerDb,
   type DesktopRunnerRunView,
   type HandedOverChatRun,
@@ -86,6 +87,7 @@ import {
   type StoredRunEvent,
 } from "@/api/lib/desktop-runner/store";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import type { ChatMessageMarkdown } from "@/api/lib/markdown/chat-message";
 import { logger } from "@/api/lib/observability/logger";
 
 type ReadyHarnessReport = Extract<
@@ -219,12 +221,14 @@ type StartCompletionRunInput = {
   outputSchema?: CompletionRunStart["outputSchema"];
 };
 
-type StartCompletionRunOutcome = Exclude<
-  StartLocalRunOutcome,
-  {
-    type: "approvals_unavailable" | "folder_busy" | "folder_unavailable";
-  }
->;
+type StartCompletionRunOutcome =
+  | Exclude<
+      StartLocalRunOutcome,
+      {
+        type: "approvals_unavailable" | "folder_busy" | "folder_unavailable";
+      }
+    >
+  | { type: "completion_busy" };
 
 export type QueueCommandOutcome =
   | { type: "queued" }
@@ -512,6 +516,9 @@ const startRun = async (
     deps.doorbell.ring(outcome.holder);
     return Result.ok({ type: "assigned", runId });
   }
+  if (outcome.type === "completion_busy") {
+    return panic("A chat run does not take a completion slot");
+  }
   return Result.ok(outcome);
 };
 
@@ -593,6 +600,7 @@ const startCompletionRun = async (
     case "assigned":
       deps.doorbell.ring(outcome.holder);
       return Result.ok({ type: "assigned", runId });
+    case "completion_busy":
     case "no_computer":
     case "harness_unavailable":
     case "model_unavailable":
@@ -874,7 +882,8 @@ type SteerChatTurnOptions = {
   owner: RunOwner;
   chat: ChatRunBinding;
   inputId: string;
-  text: string;
+  /** The member's words as a sent message keeps them, never composer HTML. */
+  text: ChatMessageMarkdown;
 };
 
 const steerChatTurn = async (
@@ -1165,6 +1174,16 @@ export const createDesktopRunnerControl = ({
     pairAppCall: async (options: Parameters<typeof pairAppCall>[1]) =>
       await Result.tryPromise({
         try: async () => await pairAppCall(db, options),
+        catch: toDatabaseError,
+      }),
+    /** How many completion runs of the member are still open. */
+    countOpenCompletionRuns: async ({
+      owner,
+    }: {
+      owner: RunOwner;
+    }): Promise<Result<number, DatabaseError>> =>
+      await Result.tryPromise({
+        try: async () => await countOpenCompletionRuns(db, owner),
         catch: toDatabaseError,
       }),
     /** The run's stored messages after `afterSeq`, in sequence order. */

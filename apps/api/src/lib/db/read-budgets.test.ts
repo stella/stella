@@ -1,5 +1,7 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
+import * as v from "valibot";
 
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
@@ -19,11 +21,9 @@ import {
   SCHEDULED_JOB_MEASUREMENTS,
   scheduledJobMeasurementViolations,
 } from "@/api/tests/query-perf/registry";
+import { mcpScalingScenarios } from "@/api/tests/read-scaling/mcp-scenarios";
 
-import {
-  parseReasonedLedger,
-  runLedgerMembershipGuard,
-} from "../../../../../scripts/ledger-membership.ts";
+import { runLedgerMembershipGuard } from "../../../../../scripts/ledger-membership.ts";
 import unmeasuredLedger from "./read-budgets-unmeasured.json";
 
 const repoRoot = path.resolve(import.meta.dir, "../../../../..");
@@ -33,9 +33,46 @@ const GOVERNED_BACKFILL_IDS = [
   ...Object.values(SCHEDULER_BACKFILL_IDS),
   ...Object.values(SCHEDULER_REPAIR_BACKFILL_IDS),
 ];
-const unmeasured = new Set(
-  parseReasonedLedger(JSON.stringify(unmeasuredLedger), LEDGER),
+/**
+ * Why a job or tool has no read budget yet, as a claim this file checks:
+ *
+ * - `tenant-read-scaling`: reads organization data, and a read-scaling
+ *   scenario measures the tool's growth.
+ * - `tenant-unmeasured`: reads organization data, and nothing measures it.
+ * - `corpus-unmeasured`: reads the public corpus, and no corpus measurement
+ *   covers it yet.
+ * - `scheduler-state`: reads scheduler and backfill state only.
+ * - `writes-outside-harness`: its reads come with writes no read harness
+ *   can replay; `note` says which.
+ */
+const UnmeasuredLedgerSchema = v.array(
+  v.strictObject({
+    id: v.pipe(v.string(), v.minLength(1)),
+    reason: v.variant("type", [
+      v.strictObject({ type: v.literal("tenant-read-scaling") }),
+      v.strictObject({ type: v.literal("tenant-unmeasured") }),
+      v.strictObject({ type: v.literal("corpus-unmeasured") }),
+      v.strictObject({ type: v.literal("scheduler-state") }),
+      v.strictObject({
+        type: v.literal("writes-outside-harness"),
+        note: v.pipe(v.string(), v.trim(), v.minLength(12)),
+      }),
+    ]),
+  }),
 );
+const typedLedger = v.parse(UnmeasuredLedgerSchema, unmeasuredLedger);
+const unmeasured = new Set(typedLedger.map(({ id }) => id));
+
+/** Membership needs ids only, so a base written before typed reasons parses. */
+const parseLedgerIds = (text: string, label: string): string[] => {
+  const parsed = v.safeParse(
+    v.array(v.object({ id: v.string() })),
+    JSON.parse(text),
+  );
+  return parsed.success
+    ? parsed.output.map(({ id }) => id)
+    : panic(`${label} must list ledger entries by id`);
+};
 
 /**
  * A scheduled job or MCP tool that reads without a declared budget is how an
@@ -157,12 +194,37 @@ describe("read budget declarations", () => {
     expect([...unmeasured].filter((id) => !known.has(id))).toEqual([]);
   });
 
+  test("every reason in the unmeasured ledger still holds", () => {
+    const scaled = new Set<string>(mcpScalingScenarios.map(({ name }) => name));
+    const stale = typedLedger.flatMap(({ id, reason }) => {
+      const tool = id.startsWith("mcp:") ? id.slice("mcp:".length) : undefined;
+      switch (reason.type) {
+        case "tenant-read-scaling":
+          return tool !== undefined && scaled.has(tool)
+            ? []
+            : [`${id}: no read-scaling scenario measures it`];
+        case "tenant-unmeasured":
+          return tool !== undefined && scaled.has(tool)
+            ? [`${id}: a read-scaling scenario measures it now`]
+            : [];
+        case "corpus-unmeasured":
+        case "scheduler-state":
+        case "writes-outside-harness":
+          return [];
+        default:
+          reason satisfies never;
+          return panic("Unknown unmeasured reason", reason);
+      }
+    });
+    expect(stale).toEqual([]);
+  });
+
   test("the unmeasured ledger only shrinks", () => {
     expect(
       runLedgerMembershipGuard({
         ledgerRel: LEDGER,
         repoRoot,
-        parseLedger: parseReasonedLedger,
+        parseLedger: parseLedgerIds,
         label: "read-budgets-unmeasured",
         remediation: "declare a read budget and measure it instead",
         args: ["--base", treeBaseRevision({ repoRoot })],

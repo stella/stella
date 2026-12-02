@@ -1218,10 +1218,12 @@ impl SessionManager {
   /// Resolve an exact local edit path. The activity matcher accepts its opaque
   /// matter ID only when it belongs to the current caller's candidate set.
   pub(crate) fn activity_matter_for_document(&self, document: &str) -> Option<String> {
-    let session = self
-      .sessions
-      .values()
-      .find(|session| session.file_path == document)?;
+    let session = self.sessions.values().find(|session| {
+      // Recorded documents are kept scrubbed.
+      session.file_path == document
+        || crate::activity_scrub::kept_document(&session.file_path).as_deref()
+          == Some(document)
+    })?;
     self.linked_account.as_ref()?;
     Some(session.workspace_id.clone())
   }

@@ -123,7 +123,7 @@ export const ContactDetailShell = ({
 }) => (
   <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
     {header}
-    <div className="grid gap-6 md:grid-cols-2">{children}</div>
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">{children}</div>
   </div>
 );
 

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -27,6 +27,8 @@ import type {
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type { WriteRawSourcePayload } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
+import * as failureObservation from "@/api/lib/observability/observe-failure";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // Validates the legislation ingestion entry: store + upsert + source-hash
@@ -42,6 +44,7 @@ const sourceId = createSafeId<"legislationSource">();
 const runnerSourceId = createSafeId<"legislationSource">();
 const heldCursorSourceId = createSafeId<"legislationSource">();
 const coverageSourceId = createSafeId<"legislationSource">();
+const countryRefusalSourceId = createSafeId<"legislationSource">();
 
 beforeAll(
   async () => {
@@ -66,16 +69,21 @@ beforeAll(
         syncCursor: "page-1",
       },
       {
+        id: countryRefusalSourceId,
+        expressionNamespace: "test-runner",
+        adapterKey: "test-runner-country-refusal",
+        name: "Country refusal runner",
+        syncCursor: "country-page-1",
+      },
+      {
         id: coverageSourceId,
         adapterKey: "test-runner-coverage",
         name: "Test legislation coverage source",
       },
     ]);
 
-    // Test shim: run each scopedDb callback directly against the pglite db.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test-only ScopedDb shim
-    scopedDb = ((fn: (tx: unknown) => unknown) =>
-      fn(db)) as unknown as ScopedDb;
+    scopedDb = async (fn) =>
+      await db.transaction(async (tx) => await fn(asTestRaw(tx)));
   },
   { timeout: 30_000 },
 );
@@ -695,4 +703,200 @@ test("coverage is reported only for a page that fully persisted", async () => {
     writeSourceRaw: raw.write,
   });
   expect(settled.coverage).toEqual([coverage]);
+});
+
+test("a decided country refusal advances past A, B and C without revisiting the page on later runs", async () => {
+  const b = {
+    ...runnerDocument("SVK/country/B", `${PUBLISHER_ORIGIN}/country/B`),
+    sourceId: countryRefusalSourceId,
+    expression: { publisherId: "test-runner:work:SVK/country/B" },
+  };
+  const existingB = await processLegislationDocument(b, scopedDb);
+  expect(existingB.type).toBe("stored");
+  const before = await db
+    .select()
+    .from(legislationDocuments)
+    .where(eq(legislationDocuments.eli, b.eli));
+  const reported = spyOn(
+    failureObservation,
+    "observeFailure",
+  ).mockImplementation(() => undefined);
+  try {
+    let rawWrites = 0;
+    const visited: (string | null)[] = [];
+    const adapter: LegislationSourceAdapter = {
+      ...runnerAdapter({ documents: [], nextCursor: null }),
+      fetchPage: async (cursor) => {
+        visited.push(cursor);
+        return Result.ok(
+          cursor === "country-page-1"
+            ? {
+                documents: [
+                  runnerDocument(
+                    "SVK/country/A",
+                    `${PUBLISHER_ORIGIN}/country/A`,
+                  ),
+                  { ...b, country: "CZE", sourceRaw: "refused payload" },
+                  runnerDocument(
+                    "SVK/country/C",
+                    `${PUBLISHER_ORIGIN}/country/C`,
+                  ),
+                ],
+                nextCursor: "country-page-2",
+                coverage: {
+                  slice: "country-page-1",
+                  reported: 3,
+                  collected: 3,
+                },
+              }
+            : { documents: [], nextCursor: cursor },
+        );
+      },
+    };
+    const run = async () => {
+      const source = (
+        await db
+          .select({
+            id: legislationSources.id,
+            syncCursor: legislationSources.syncCursor,
+          })
+          .from(legislationSources)
+          .where(eq(legislationSources.id, countryRefusalSourceId))
+      ).at(0);
+      if (source === undefined) {
+        return panic("fixture source missing");
+      }
+      return await runLegislationIngestion({
+        adapter,
+        source,
+        scopedDb,
+        signal: new AbortController().signal,
+        maxPages: 1,
+        writeSourceRaw: async () => {
+          rawWrites += 1;
+          return "legislation/raw/country-page";
+        },
+      });
+    };
+    const first = await run();
+    const second = await run();
+    const third = await run();
+    expect(first).toMatchObject({
+      inserted: 2,
+      nextCursor: "country-page-2",
+      countryRefreshRefused: 1,
+      coverage: [{ slice: "country-page-1", reported: 3, collected: 3 }],
+    });
+    expect(second).toMatchObject({ inserted: 0, countryRefreshRefused: 0 });
+    expect(third).toMatchObject({ inserted: 0, countryRefreshRefused: 0 });
+    expect(visited).toEqual([
+      "country-page-1",
+      "country-page-2",
+      "country-page-2",
+    ]);
+    expect(rawWrites).toBe(0);
+    expect(reported).toHaveBeenCalledTimes(1);
+    expect(reported).toHaveBeenCalledWith(
+      expect.objectContaining({ _tag: "LegislationCountryChangeRefused" }),
+      expect.objectContaining({
+        ctx: expect.objectContaining({
+          source: countryRefusalSourceId,
+          stage: "country-refresh",
+        }),
+      }),
+    );
+    expect(
+      await db
+        .select()
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.eli, b.eli)),
+    ).toEqual(
+      before.map((row) => ({
+        ...row,
+        metadata: {
+          ...row.metadata,
+          countryDisagreement: expect.objectContaining({
+            type: "country-disagreement",
+            entries: expect.objectContaining({
+              [JSON.stringify(b.expression.publisherId)]:
+                expect.objectContaining({
+                  requestedCountry: "CZE",
+                  publisherIdentity: b.expression.publisherId,
+                }),
+            }),
+            overflow: false,
+            overflowObservationCount: 0,
+          }),
+        },
+      })),
+    );
+    expect(
+      (
+        await db
+          .select({ eli: legislationDocuments.eli })
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.sourceId, countryRefusalSourceId))
+          .orderBy(legislationDocuments.eli)
+      ).map((row) => row.eli),
+    ).toEqual(["SVK/country/A", "SVK/country/B", "SVK/country/C"]);
+  } finally {
+    reported.mockRestore();
+  }
+});
+
+test("a real raw-object failure on B still visits C and holds its page for retry", async () => {
+  const sourceIdForFailure = createSafeId<"legislationSource">();
+  await db.insert(legislationSources).values({
+    id: sourceIdForFailure,
+    adapterKey: "test-country-object-failure",
+    name: "Object failure control",
+    syncCursor: "object-page-1",
+  });
+  const refusedInput = {
+    ...runnerDocument("SVK/object/D", `${PUBLISHER_ORIGIN}/object/D`),
+    sourceId: sourceIdForFailure,
+  };
+  await processLegislationDocument(refusedInput, scopedDb);
+  const result = await runLegislationIngestion({
+    adapter: runnerAdapter({
+      documents: [
+        runnerDocument("SVK/object/A", `${PUBLISHER_ORIGIN}/object/A`),
+        {
+          ...runnerDocument("SVK/object/B", `${PUBLISHER_ORIGIN}/object/B`),
+          sourceRaw: "unstorable",
+        },
+        runnerDocument("SVK/object/C", `${PUBLISHER_ORIGIN}/object/C`),
+        { ...refusedInput, country: "CZE" },
+      ],
+      nextCursor: "object-page-2",
+    }),
+    source: { id: sourceIdForFailure, syncCursor: "object-page-1" },
+    scopedDb,
+    signal: new AbortController().signal,
+    maxPages: 1,
+    writeSourceRaw: async () =>
+      await Promise.reject(new Error("object storage unavailable")),
+  });
+  expect(result).toMatchObject({
+    inserted: 2,
+    nextCursor: "object-page-1",
+    countryRefreshRefused: 1,
+  });
+  expect(
+    (
+      await db
+        .select({ eli: legislationDocuments.eli })
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.sourceId, sourceIdForFailure))
+        .orderBy(legislationDocuments.eli)
+    ).map((row) => row.eli),
+  ).toEqual(["SVK/object/A", "SVK/object/C", "SVK/object/D"]);
+  expect(
+    (
+      await db
+        .select({ cursor: legislationSources.syncCursor })
+        .from(legislationSources)
+        .where(eq(legislationSources.id, sourceIdForFailure))
+    ).at(0)?.cursor,
+  ).toBe("object-page-1");
 });

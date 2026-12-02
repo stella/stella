@@ -43,6 +43,7 @@ const SPAN_EDIT_TIMEOUT_MS = 45_000;
 export const outputSchema = v.strictObject({ replacement: v.string() });
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "chat.span-edit" },
   permissions: CHAT_TURN_PERMISSIONS,

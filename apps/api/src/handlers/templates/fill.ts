@@ -276,6 +276,7 @@ export const fillHandler = async ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

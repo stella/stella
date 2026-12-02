@@ -97,6 +97,7 @@ const messages = {
     openStella: "Open stella",
     openedReplyDraft: "Opened a reply draft.",
     placingDraft: "Placing the reply text…",
+    ranOnYourComputer: "Ran on your computer · {harness}",
     refresh: "Refresh",
     saveErrorFallback: "Could not save email",
     savingEmail: "Saving the email…",

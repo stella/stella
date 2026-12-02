@@ -1,3 +1,4 @@
+export { observeRegistryRequest } from "../shared/request-observer.js";
 export { lookupByIco, searchByName } from "./client.js";
 export type { LookupOptions, RpoClientError, SearchOptions } from "./client.js";
 export {
@@ -16,4 +17,4 @@ export type {
   RpoSearchResult,
   RpoView,
 } from "./types.js";
-export { isIcoShape } from "./validation.js";
+export { isIcoShape, normalizeIco } from "./validation.js";

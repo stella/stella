@@ -19,6 +19,7 @@ const getTemplateParamsSchema = v.object({
 const PRESIGN_EXPIRES_IN = 900;
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: { type: "audited" },
   description:

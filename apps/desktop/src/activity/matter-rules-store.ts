@@ -15,10 +15,19 @@ const rulesReadSchema = v.variant("type", [
     type: v.literal("stored"),
     revision: v.number(),
     rules: v.array(ruleSchema),
+    reviewRuleIds: v.array(v.string()),
   }),
   unavailableSchema,
 ]);
-const RULES_BINDING: StoreBinding<MatterRule[]> = {
+
+/** The member's rules, and those naming a credential or account number,
+ * which recorded details no longer show. Only `rules` is ever saved. */
+export type MatterRules = {
+  rules: MatterRule[];
+  reviewRuleIds: readonly string[];
+};
+
+const RULES_BINDING: StoreBinding<MatterRules> = {
   window: DESKTOP_TELEMETRY_WINDOWS.main,
   read: async () => {
     const read = v.parse(
@@ -26,10 +35,14 @@ const RULES_BINDING: StoreBinding<MatterRule[]> = {
       await invoke("activity_get_matter_rules"),
     );
     return read.type === "stored"
-      ? { type: "ready", revision: read.revision, value: read.rules }
+      ? {
+          type: "ready",
+          revision: read.revision,
+          value: { rules: read.rules, reviewRuleIds: read.reviewRuleIds },
+        }
       : { type: "unavailable" };
   },
-  write: async (revision, rules) =>
+  write: async (revision, { rules }) =>
     await invoke("activity_save_matter_rules", { revision, rules }),
 };
 

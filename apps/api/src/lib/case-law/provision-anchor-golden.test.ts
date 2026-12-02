@@ -19,6 +19,8 @@ import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citatio
 import { ADMITTED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import {
   anchorProvisionCitation,
+  checkProvisionPath,
+  type ProvisionPath,
   renderProvisionAnchor,
   resolveProvisionCitation,
 } from "@stll/legal-atlas/provision-citation-resolve";
@@ -123,7 +125,7 @@ const RESOLVED = [
   [ADMITTED_PROVISION_PROFILES.SVK, "§ 5a zákona č. 311/2001 Z. z."],
 ] as const;
 
-type Path = Parameters<typeof renderProvisionAnchor>[1];
+type Path = ProvisionPath;
 
 const path = (overrides: Partial<Path>): Path => ({
   unit: "section",
@@ -245,8 +247,14 @@ const mint = (): Golden => {
     ADMITTED_PROVISION_PROFILES.SVK,
   ]) {
     for (const [label, provision] of RENDERED) {
+      // A renderer takes a path the profile's check passed.
       golden[`rendered ${profile.jurisdiction} ${label}`] =
-        renderProvisionAnchor(profile, provision);
+        renderProvisionAnchor(
+          profile,
+          checkProvisionPath(profile, provision).unwrap(
+            `${profile.jurisdiction} spells ${label}`,
+          ),
+        ).unwrap(`${profile.jurisdiction} checked ${label}`);
     }
   }
   for (const [jurisdiction, anchor] of STORED) {

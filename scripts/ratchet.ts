@@ -1440,6 +1440,41 @@ export const countPublicCorpusMembership: FileCounter = (content, { file }) => {
   return 0;
 };
 
+/**
+ * Entries of `AI_PROVIDERS_WITHOUT_RUNTIME`, the providers stella lists but
+ * runs nothing on. The list is the only place a provider may sit without a
+ * runtime (`AI_PROVIDER_RUNTIME` binds it), so its length only shrinks.
+ */
+export const countAIProvidersWithoutRuntime: FileCounter = (
+  content,
+  { file },
+) => {
+  const { program } = parseSyntax({ fileName: file, text: content });
+  for (const topLevel of program.body) {
+    const statement =
+      topLevel.type === "ExportNamedDeclaration"
+        ? topLevel.declaration
+        : topLevel;
+    if (statement?.type !== "VariableDeclaration") {
+      continue;
+    }
+    for (const declaration of statement.declarations) {
+      if (!isIdentifierNamed(declaration.id, "AI_PROVIDERS_WITHOUT_RUNTIME")) {
+        continue;
+      }
+      const initializer =
+        declaration.init?.type === "TSAsExpression"
+          ? declaration.init.expression
+          : declaration.init;
+      if (initializer?.type !== "ArrayExpression") {
+        panic("AI_PROVIDERS_WITHOUT_RUNTIME must be an explicit array literal");
+      }
+      return initializer.elements.length;
+    }
+  }
+  return 0;
+};
+
 const countAuditSkipDirectives: FileCounter = (content, { file }) =>
   countMatches(content, AUDIT_SKIP_DIRECTIVE) -
   countCodeMatches({
@@ -2682,6 +2717,53 @@ const PER_RULE_SUPPRESSION_METRICS: readonly RatchetMetric[] =
     count: countTrackedRuleSuppressions(rule),
   }));
 
+const SEARCH_SCORE_BASELINE_REL =
+  "apps/api/src/tests/query-perf/search-score.baseline.json";
+
+/**
+ * Every work and quality count of the scorecard baseline, keyed
+ * `shape#stage`. The scorecard fails a measurement above its baseline and one
+ * more than five percent below it; this keeps the baseline itself from rising
+ * unfunded, one key at a time, so a trade between shapes or stages is never
+ * netted out.
+ */
+const searchScoreBaselineCounts = (content: string): Record<string, number> => {
+  const parsed: unknown = JSON.parse(content);
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("shapes" in parsed) ||
+    typeof parsed.shapes !== "object" ||
+    parsed.shapes === null
+  ) {
+    return panic("search-score baseline must hold shapes");
+  }
+  const counts = new Map<string, number>();
+  for (const [shape, measurement] of Object.entries(parsed.shapes)) {
+    if (typeof measurement !== "object" || measurement === null) {
+      return panic(`search-score baseline shape ${shape} is not a measurement`);
+    }
+    for (const group of ["work", "quality"] as const) {
+      const stages: unknown = group in measurement ? measurement[group] : null;
+      if (typeof stages !== "object" || stages === null) {
+        return panic(`search-score baseline ${shape} lacks ${group}`);
+      }
+      for (const [stage, value] of Object.entries(stages)) {
+        if (typeof value !== "number" || !Number.isInteger(value)) {
+          return panic(
+            `search-score baseline ${shape}#${stage} is not a count`,
+          );
+        }
+        // A zero is an absent key: the gate reads a missing key as zero.
+        if (value > 0) {
+          counts.set(`${shape}#${stage}`, value);
+        }
+      }
+    }
+  }
+  return Object.fromEntries(counts);
+};
+
 // The count scripts/check-instruction-enforcement.ts holds equal to the
 // `[review]` tags in the instruction sources; this metric keeps it falling.
 const countReviewOnlyInstructionRules: FileCounter = (content) => {
@@ -3389,6 +3471,27 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
   },
   {
     scope: "repo",
+    id: "search-score-baseline",
+    description:
+      "the case-law search scorecard's committed baseline, one count per shape and stage (apps/api/src/tests/query-perf/search-score.baseline.json); a count may fall freely, and a rise is a declared trade-off: an allowance naming the `shape#stage` key, its exact delta and the reason",
+    perFile: true,
+    count: (context) => {
+      const file = SEARCH_SCORE_BASELINE_REL;
+      if (
+        !existsSync(path.join(context.root, file)) ||
+        (context.trackedFiles !== undefined && !context.trackedFiles.has(file))
+      ) {
+        return { count: 0, files: {} };
+      }
+      const files = searchScoreBaselineCounts(readSource(context, file));
+      return {
+        count: Object.values(files).reduce((total, value) => total + value, 0),
+        files,
+      };
+    },
+  },
+  {
+    scope: "repo",
     id: "unmanaged-transition-specs",
     description:
       "reasoned unmanaged status-table entries, each table independently shrink-only; before specs exist, every inventoried status table is unmanaged",
@@ -3596,6 +3699,7 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
       [
         "apps/web/src/components/public-workspace-shell.tsx",
         "apps/web/src/routes/auth/-organization.page.tsx",
+        "apps/web/src/routes/auth/-components/sso-organization-screens.tsx",
         "apps/web/src/routes/dev/-components/ui-playground.tsx",
         "apps/web/src/components/ai-suggestions/review-panel.impl.tsx",
       ].includes(file),
@@ -3683,6 +3787,15 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     include: ["apps/api/src/lib/db/public-corpus-audit/membership.ts"],
     exclude: () => false,
     count: countPublicCorpusMembership,
+  },
+  {
+    scope: "file",
+    id: "ai-providers-without-runtime",
+    description:
+      "Providers in `AI_PROVIDERS_WITHOUT_RUNTIME`, listed in `AI_PROVIDERS` but with no runtime; a provider joins only with a reviewed allowance, and leaves by gaining a runtime or leaving `AI_PROVIDERS`",
+    include: ["packages/ai-catalog/src/index.ts"],
+    exclude: () => false,
+    count: countAIProvidersWithoutRuntime,
   },
   {
     scope: "file",

@@ -230,6 +230,7 @@ describe("permission authorization", () => {
   test("a permission-gated handler authenticates before checking permissions", async () => {
     const protectedRoute = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         accountAccess: ACCOUNT_ACCESS.sandbox,
         permissions: { workspace: ["read"] },

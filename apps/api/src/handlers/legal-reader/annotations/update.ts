@@ -8,6 +8,7 @@ import { DOCUMENT_ANNOTATION_REACH } from "@/api/lib/legal-search/reader-annotat
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

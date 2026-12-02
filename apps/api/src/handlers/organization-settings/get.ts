@@ -57,6 +57,7 @@ const readWebDeploymentFeatures = (): {
 });
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Read the organization's general settings: document processing mode, " +

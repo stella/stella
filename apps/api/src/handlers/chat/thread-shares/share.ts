@@ -30,6 +30,7 @@ import { broadcastToUser } from "@/api/lib/sse";
 import { memberReachableMatterIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { chat: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -134,7 +135,7 @@ const shareChatThread = createSafeRootHandler(
                 .limit(1)
             ).at(0) ?? panic("An organization member has no readable user row");
           const names = await tx
-            .select({ name: workspaces.name })
+            .select({ id: workspaces.id, name: workspaces.name })
             .from(workspaces)
             .where(inArray(workspaces.id, unreachable))
             .orderBy(workspaces.name)
@@ -144,6 +145,9 @@ const shareChatThread = createSafeRootHandler(
               status: 400,
               code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess,
               message: `${invitee.name} cannot open ${unreachable.length === 1 ? "a matter" : `${unreachable.length} matters`} this chat draws on (${names.map(({ name }) => name).join(", ")}). Give them access to ${unreachable.length === 1 ? "it" : "them"} first, then share the chat.`,
+              // The same matters as data, for a client to word the refusal;
+              // the owner reads them, since they pass the thread's scope.
+              matters: names,
             }),
           );
         }

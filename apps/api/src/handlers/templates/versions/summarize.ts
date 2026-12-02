@@ -21,6 +21,7 @@ const templateVersionSummarizeParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "versions.summarize" },
   contentDelivery: {

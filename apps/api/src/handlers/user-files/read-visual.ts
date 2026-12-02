@@ -10,6 +10,7 @@ import {
 
 import { chatThreads, userFiles } from "@/api/db/schema";
 import { TEXT_PLAIN_MIME_TYPE } from "@/api/handlers/chat/attachment-validation";
+import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { prepareGeneratedVisual } from "@/api/handlers/visual-sandbox/prepare";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -29,6 +30,7 @@ const STORED_VISUAL_BYTES = 4 * 1024 * 1024;
 export const createReadUserFileVisual = (readObject = readStoredFile) =>
   createSafeRootHandler(
     {
+      effect: "write",
       contract: "patch",
       contentDelivery: { type: "audited" },
       permissions: { chat: ["create"] },
@@ -65,9 +67,12 @@ export const createReadUserFileVisual = (readObject = readStoredFile) =>
               .where(
                 and(
                   eq(userFiles.id, fileId),
-                  eq(userFiles.userId, user.id),
-                  eq(chatThreads.userId, user.id),
-                  eq(chatThreads.organizationId, activeOrganizationId),
+                  // Read with its thread: by the thread's owner, who uploaded it, and
+                  // by whoever a share of the thread covers.
+                  readableChatThreadPredicate({
+                    organizationId: activeOrganizationId,
+                    userId: user.id,
+                  }),
                 ),
               )
               .limit(1)

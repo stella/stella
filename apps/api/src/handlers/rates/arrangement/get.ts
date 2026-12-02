@@ -51,6 +51,7 @@ true satisfies UnexpectedArrangementColumn extends never ? true : never;
 
 const readBillingArrangement = createSafeHandler(
   {
+    effect: "unverified",
     moneyResponse: arrangementMoneyResponse,
     contract: "patch",
     description:

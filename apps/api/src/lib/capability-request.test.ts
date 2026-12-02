@@ -17,7 +17,7 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 
 const answering = (answer: string): RouteDefinition => ({
   access: "public",
-  config: {},
+  config: { effect: "read" },
   run: async () => await Promise.resolve(answer),
 });
 

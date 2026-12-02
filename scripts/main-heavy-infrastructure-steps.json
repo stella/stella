@@ -281,6 +281,7 @@
       "Install pinned harness CLIs",
       "Prepare environment",
       "Repeat changed tests",
+      "Report route effect proofs",
       "Runner resources",
       "Setup Bun",
       "Test .claude/mcp",
@@ -290,6 +291,7 @@
       "Upload API test timings",
       "Upload failed API or rest test output",
       "Upload quarantined test outcomes",
+      "Upload route effect proofs",
       "Upload test diagnostics",
       "Verify planned API test durations"
     ],

@@ -487,7 +487,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    test("the owner's per-person chat state stays invisible to a participant", async () => {
+    test("the owner's per-person chat state stays invisible to a participant, who follows the thread's turns", async () => {
       await withFixture(async (fixture) => {
         const thread = await matterThread(fixture);
         await share(fixture, thread, "colleague", "view");
@@ -498,7 +498,8 @@ if (!databaseUrl || !runPostgresTests) {
         expect(owner.turns).toHaveLength(1);
         expect(owner.toolGrants).toHaveLength(1);
         expect(colleague.messages).toHaveLength(2);
-        expect(colleague.turns).toEqual([]);
+        // Which turn runs is what a reader follows the answer by.
+        expect(colleague.turns).toEqual(owner.turns);
         expect(colleague.toolGrants).toEqual([]);
       });
     });
@@ -524,15 +525,24 @@ if (!databaseUrl || !runPostgresTests) {
         expect(await listOf("colleague")).toEqual([
           expect.objectContaining({
             id: thread.threadId,
-            access: { type: "participant", role: "view" },
+            access: {
+              type: "participant",
+              role: "view",
+              owner: expect.objectContaining({
+                type: "member",
+                id: fixture.people.owner,
+              }),
+              via: "member",
+            },
             pinState: "unpinned",
-            readState: "read",
+            // The reader's own marker: they have not read its answer yet.
+            readState: "unread",
           }),
         ]);
         expect(await listOf("owner")).toEqual([
           expect.objectContaining({
             id: thread.threadId,
-            access: { type: "owner" },
+            access: { type: "owner", sharing: "shared" },
           }),
         ]);
         expect(await listOf("bystander")).toEqual([]);
@@ -621,6 +631,10 @@ if (!databaseUrl || !runPostgresTests) {
           response: {
             code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess,
             message: expect.stringContaining("Kupní smlouva Holešovice"),
+            // The same matter as data, for the client to word the refusal.
+            matters: [
+              { id: fixture.otherMatter, name: "Kupní smlouva Holešovice" },
+            ],
           },
         });
         expect(await sharesOf(fixture, thread)).toEqual([]);
@@ -731,7 +745,16 @@ if (!databaseUrl || !runPostgresTests) {
               ),
             ),
           ),
-        ).toMatchObject({ code: 404 });
+          // A reader's pin is their own; the owner's stays as it was.
+        ).toEqual({ pinState: "pinned" });
+        expect(
+          (
+            await fixture.db
+              .select({ pinnedAt: chatThreads.pinnedAt })
+              .from(chatThreads)
+              .where(eq(chatThreads.id, thread.threadId))
+          ).at(0),
+        ).toEqual({ pinnedAt: null });
         expect(
           await deleteThread.handler(
             asTestRaw<Parameters<typeof deleteThread.handler>[0]>(

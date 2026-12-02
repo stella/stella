@@ -21,6 +21,7 @@ const ACCOUNT_EXPORT_ENQUEUE_FAILED = failureSink({
 
 const requestPersonalDataExport = createSafeSessionHandler(
   {
+    effect: "write",
     accountScope: "stella:account_export_write",
     accountAccess: ACCOUNT_ACCESS.accountControl,
     contract: "patch",

@@ -124,6 +124,7 @@ export const createDesktopLinkRedeemHandler = (
 ) =>
   createSafeTokenHandler(
     {
+      effect: "write",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "provider_secret" },

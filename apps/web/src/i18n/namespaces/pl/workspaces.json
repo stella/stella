@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Przypisane mnie"
     },
-    "openMatter": "Otwórz sprawę",
     "origin": {
       "manual": "Współpracownik",
       "model": "AI",
@@ -1310,7 +1309,8 @@
         "locked": "Zablokowana",
         "unlock": "Odblokuj komórkę"
       },
-      "portraitDescription": "Tabele na telefonie wymagają szerszego widoku. Obróć urządzenie poziomo, aby kontynuować.",
+      "portraitDescription": "Obróć urządzenie poziomo, aby zobaczyć całą tabelę, lub pokaż ją tutaj mimo to.",
+      "portraitReveal": "Pokaż mimo to",
       "portraitTitle": "Obróć do poziomu",
       "tightContent": "Kompaktowo",
       "wrapContent": "Zawijaj tekst"
@@ -1322,6 +1322,7 @@
     "uploadDocuments": "Prześlij dokumenty",
     "views": {
       "addAdvancedFilter": "Dodaj filtr zaawansowany",
+      "addView": "Dodaj widok",
       "advancedFilterCount": "{count, plural, =0 {dowolna} one {# reguła} few {# reguły} many {# reguł} other {# reguły}}",
       "aiGenerated": "Wygenerowane przez AI",
       "calendar": {
@@ -1423,7 +1424,10 @@
         "week": "Tydzień"
       },
       "useTemplate": "Użyj ustawienia wstępnego…",
-      "viewSettings": "Ustawienia widoku"
+      "viewSettings": "Ustawienia widoku",
+      "viewSettingsFiltersActive": "Ustawienia widoku, filtry są aktywne",
+      "viewSettingsFiltersAndSortActive": "Ustawienia widoku, filtry i sortowanie są aktywne",
+      "viewSettingsSortActive": "Ustawienia widoku, sortowanie jest aktywne"
     },
     "visibility": {
       "adminsAndAssigned": "Administratorzy i przypisani",

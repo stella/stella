@@ -263,7 +263,6 @@
     "filter": {
       "mine": "Mulle määratud"
     },
-    "openMatter": "Ava toimik",
     "origin": {
       "manual": "Kolleeg",
       "model": "AI",
@@ -1310,7 +1309,8 @@
         "locked": "Lukus",
         "unlock": "Vabasta lahter"
       },
-      "portraitDescription": "Tabelid vajavad mobiilis laiemat vaadet. Jätkamiseks pööra seade külili.",
+      "portraitDescription": "Kogu tabeli nägemiseks pööra seade külili või näita seda siiski siin.",
+      "portraitReveal": "Näita siiski",
       "portraitTitle": "Pööra rõhtpaigutusse",
       "tightContent": "Kompaktne",
       "wrapContent": "Murra tekst"
@@ -1322,6 +1322,7 @@
     "uploadDocuments": "Laadi dokumendid üles",
     "views": {
       "addAdvancedFilter": "Lisa täpsem filter",
+      "addView": "Lisa vaade",
       "advancedFilterCount": "{count, plural, =0 {suvaline} one {# reegel} other {# reeglit}}",
       "aiGenerated": "Tehisintellektiga loodud",
       "calendar": {
@@ -1423,7 +1424,10 @@
         "week": "Nädal"
       },
       "useTemplate": "Kasuta eelseadet…",
-      "viewSettings": "Vaate seaded"
+      "viewSettings": "Vaate seaded",
+      "viewSettingsFiltersActive": "Vaate seaded, filtrid on aktiivsed",
+      "viewSettingsFiltersAndSortActive": "Vaate seaded, filtrid ja sortimine on aktiivsed",
+      "viewSettingsSortActive": "Vaate seaded, sortimine on aktiivne"
     },
     "visibility": {
       "adminsAndAssigned": "Administraatorid ja määratud",

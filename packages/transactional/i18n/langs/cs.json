@@ -57,7 +57,11 @@
     "preview": "Použijte tento kód k ověření vaší identity",
     "signIn": "Tímto kódem se přihlásíte ke svému účtu stella.",
     "subject": "Váš ověřovací kód stella",
-    "twoFactorManage": "Tímto kódem potvrdíte změny nastavení dvoufaktorového ověření."
+    "twoFactorDisable": "Tento kód použijte k vypnutí dvoufaktorového ověřování u účtu stella.",
+    "twoFactorEnable": "Tento kód použijte k zapnutí dvoufaktorového ověřování u účtu stella.",
+    "twoFactorGenerateBackupCodes": "Tento kód použijte k vygenerování nových záložních kódů pro účet stella.",
+    "twoFactorGetTotpUri": "Tento kód použijte k zobrazení klíče pro nastavení ověřovací aplikace.",
+    "unlinkAccount": "Tento kód použijte k odebrání způsobu přihlášení z účtu stella."
   },
   "pushAlert": {
     "announcement": "Vaše organizace zveřejnila oznámení",
@@ -79,5 +83,40 @@
     "failedPreview": "Export vašeho reportu se nepodařilo dokončit",
     "failedSubject": "Export vašeho reportu se nepodařilo dokončit",
     "privacy": "Tento e-mail neobsahuje obsah reportu ani názvy souborů."
+  },
+  "securityAlert": {
+    "action": "Zkontrolovat nastavení zabezpečení",
+    "actionNote": "Tlačítko otevře Nastavení › Zabezpečení.",
+    "guidance": "Pokud jste tuto změnu provedli vy, nemusíte nic dělat. Pokud ne, otevřete aplikaci stella a okamžitě zkontrolujte nastavení zabezpečení.",
+    "organizationRoleElevated": {
+      "body": "Vaše role v organizaci {organizationName} byla změněna na {role, select, owner {vlastník} other {správce}}.",
+      "heading": "Role v organizaci aktualizována",
+      "preview": "Vaše role v organizaci {organizationName} je nyní {role, select, owner {vlastník} other {správce}}",
+      "subject": "Vaše role v organizaci {organizationName} byla aktualizována"
+    },
+    "signInMethodUnlinked": {
+      "body": "Z vašeho účtu stella byl odebrán způsob přihlášení.",
+      "heading": "Způsob přihlášení odebrán",
+      "preview": "Z vašeho účtu stella byl odebrán způsob přihlášení",
+      "subject": "Způsob přihlášení byl odebrán z účtu stella"
+    },
+    "twoFactorBackupCodesRegenerated": {
+      "body": "Pro váš účet stella byly vygenerovány nové záložní kódy. Předchozí nepoužité záložní kódy již neplatí.",
+      "heading": "Vygenerovány nové záložní kódy",
+      "preview": "Pro váš účet stella byly vygenerovány nové záložní kódy",
+      "subject": "Nové záložní kódy pro účet stella"
+    },
+    "twoFactorDisabled": {
+      "body": "U vašeho účtu stella bylo vypnuto dvoufaktorové ověřování.",
+      "heading": "Dvoufaktorové ověřování vypnuto",
+      "preview": "U vašeho účtu stella bylo vypnuto dvoufaktorové ověřování",
+      "subject": "Dvoufaktorové ověřování u účtu stella bylo vypnuto"
+    },
+    "twoFactorEnabled": {
+      "body": "U vašeho účtu stella bylo nastaveno nebo aktualizováno dvoufaktorové ověřování.",
+      "heading": "Dvoufaktorové ověřování zapnuto",
+      "preview": "U vašeho účtu stella bylo zapnuto dvoufaktorové ověřování",
+      "subject": "Dvoufaktorové ověřování u účtu stella bylo zapnuto"
+    }
   }
 }

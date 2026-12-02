@@ -13,6 +13,7 @@ import {
   type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
+import { DEFAULT_DESKTOP_AI_ACTION_POLICY } from "@stll/api-contract/desktop-ai-actions";
 import {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
   DESKTOP_RUNNER_APPROVAL_MODES,
@@ -153,6 +154,8 @@ const resolve = async ({
   resumesPausedRun = false,
   readApprovalCeiling = async () =>
     await Promise.resolve(Result.ok(CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS)),
+  readDesktopAIActionPolicy = async () =>
+    await Promise.resolve(Result.ok(DEFAULT_DESKTOP_AI_ACTION_POLICY)),
   readBrowserSiteGrants = async () => await Promise.resolve(Result.ok([])),
 }: {
   /** The send's target; a local one unless the case says otherwise. */
@@ -163,6 +166,7 @@ const resolve = async ({
   agentSandboxRequested?: boolean;
   resumesPausedRun?: boolean;
   readApprovalCeiling?: ResolveChatLocalRunOptions["readApprovalCeiling"];
+  readDesktopAIActionPolicy?: ResolveChatLocalRunOptions["readDesktopAIActionPolicy"];
   readBrowserSiteGrants?: ResolveChatLocalRunOptions["readBrowserSiteGrants"];
 } = {}) => {
   const { control, picks, starts } = startingControl(picked, inserted);
@@ -176,6 +180,7 @@ const resolve = async ({
     chatThreadId: THREAD_ID,
     workspaceIds: [],
     readApprovalCeiling,
+    readDesktopAIActionPolicy,
     readBrowserSiteGrants,
     steeredQueue: unqueuedSteers,
     runtime: { control, runBell: createLocalRunBell() },
@@ -352,6 +357,36 @@ describe("a send for the member's computer, before anything is stored", () => {
     expect(picks).toEqual([]);
     expect(starts).toEqual([]);
     expect(ceilingReads).toBe(0);
+  });
+
+  test("an organization that keeps AI off members' computers refuses a new turn there before a computer is picked", async () => {
+    let policyReads = 0;
+    const readDesktopAIActionPolicy = async () => {
+      policyReads += 1;
+      return await Promise.resolve(Result.ok("off" as const));
+    };
+    const { resolved, picks, starts } = await resolve({
+      readDesktopAIActionPolicy,
+    });
+    expect(refusalCodeOf(resolved)).toBe(
+      CHAT_LOCAL_RUN_REFUSAL.organizationOff,
+    );
+    expect(
+      resolved.isErr() && HandlerError.is(resolved.error)
+        ? resolved.error.status
+        : null,
+    ).toBe(403);
+    expect(picks).toEqual([]);
+    expect(starts).toEqual([]);
+    // A turn on stella's models is not held to it.
+    const cloud = await resolve({
+      runTarget: chatCloudRunTarget("ask"),
+      readDesktopAIActionPolicy,
+    });
+    expect(cloud.resolved.isOk() ? cloud.resolved.value : "refused").toBe(
+      undefined,
+    );
+    expect(policyReads).toBe(1);
   });
 
   test("a turn on stella's models is held to the same ceiling", async () => {

@@ -1,17 +1,23 @@
 import { useSyncExternalStore } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import type { QueryClient } from "@tanstack/react-query";
 
+import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import {
-  ButtonFace,
-  FaceLabelPending,
-  SelectTriggerFace,
-} from "@stll/ui/control-face";
-import { EyeIcon, KanbanIcon, PlusIcon, TableIcon } from "@stll/ui/icons";
+  EllipsisIcon,
+  EyeIcon,
+  KanbanIcon,
+  PlusIcon,
+  TableIcon,
+} from "@stll/ui/icons";
 import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { cn } from "@stll/ui/utils";
-import { ViewChromeBar, ViewToolbarChrome } from "@stll/ui/view-toolbar-shell";
+import {
+  ViewChromeBar,
+  ViewToolbarChipFace,
+  ViewToolbarChrome,
+} from "@stll/ui/view-toolbar-shell";
 import { SortChipsFace } from "@stll/workspace-ui/sorts-face";
 import { WorkspaceViewSwitcherFace } from "@stll/workspace-ui/view-strip";
 
@@ -22,6 +28,7 @@ import {
   ENTITY_VIEW_EXTRA_GROUPS,
   entityViewLastLayout,
   entityViewsWithDefaults,
+  isDefaultEntityViewFilter,
   selectEntityView,
 } from "@/components/entity-views/defaults.logic";
 import { EntityViewBodyPending } from "@/components/entity-views/entity-view-body.pending";
@@ -48,6 +55,17 @@ import type { InboxLastView } from "@/stores/config-store";
  * (`useConfigStore`'s `inbox`), never from a guess: with neither, the body
  * stays empty and the strip shows bars.
  */
+
+export const ENTITY_VIEW_INLINE_CONTROLS_CLASS = "hidden md:contents";
+
+export const EntityViewToolbarChrome = (
+  props: Omit<ComponentProps<typeof ViewToolbarChrome>, "className">,
+) => (
+  <ViewToolbarChrome
+    {...props}
+    className="max-md:max-w-2/3 max-md:overflow-visible"
+  />
+);
 
 /** The inbox's one layout, drawn by both phases: the view chrome over the
  *  active view's body. */
@@ -130,25 +148,34 @@ const GroupByValueFace = ({ groupBy }: { groupBy: string | undefined }) => {
  * settings or the table's columns and grouping.
  */
 const EntityViewsToolbarFace = ({ view }: { view: WorkspaceView }) => (
-  <ViewToolbarChrome aria-hidden="true">
+  <EntityViewToolbarChrome aria-hidden="true">
     {/* "Showing: New", which waits on the app's messages as a whole. */}
-    <SelectTriggerFace size="sm">
+    <ViewToolbarChipFace showSelectIcon>
       <FaceLabelPending className="w-24" />
-    </SelectTriggerFace>
-    <FilterChipsFace filters={view.layout.filters} />
-    <SortChipsFace sorts={view.layout.sorts} />
-    {view.layout.type === "kanban" && <KanbanGroupingSettingsFace />}
-    {view.layout.type === "table" && (
-      <>
-        <ButtonFace size="icon-xs" variant="ghost">
-          <EyeIcon className="size-3.5" />
-        </ButtonFace>
-        <GroupByControlFace
-          value={<GroupByValueFace groupBy={view.layout.groupByPropertyId} />}
-        />
-      </>
-    )}
-  </ViewToolbarChrome>
+    </ViewToolbarChipFace>
+    <ButtonFace className="md:hidden" size="icon-xs" variant="ghost">
+      <EllipsisIcon />
+    </ButtonFace>
+    <div className={ENTITY_VIEW_INLINE_CONTROLS_CLASS}>
+      <FilterChipsFace
+        filters={view.layout.filters.filter(
+          (filter) => !isDefaultEntityViewFilter(filter),
+        )}
+      />
+      <SortChipsFace sorts={view.layout.sorts} />
+      {view.layout.type === "kanban" && <KanbanGroupingSettingsFace />}
+      {view.layout.type === "table" && (
+        <>
+          <ButtonFace size="icon-xs" variant="ghost">
+            <EyeIcon className="size-3.5" />
+          </ButtonFace>
+          <GroupByControlFace
+            value={<GroupByValueFace groupBy={view.layout.groupByPropertyId} />}
+          />
+        </>
+      )}
+    </div>
+  </EntityViewToolbarChrome>
 );
 
 /** Two tab names' worth of bars, for an inbox whose views are not cached. */

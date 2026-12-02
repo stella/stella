@@ -73,6 +73,7 @@ const RECORDED_FIELDS = {
     mapping: {
       app_identifier: "app",
       app_name: "app",
+      browser_host: "browserTitles",
       call: "calls",
       document: "details",
       end: "activeTime",
@@ -105,6 +106,7 @@ const DRAFT_ENTRY = {
 >;
 
 const DRAFT_EVIDENCE = {
+  browser_hosts: "browserHosts",
   document_names: "titles",
   window_titles: "titles",
 } as const satisfies Record<string, AiDraftSentInput>;
@@ -215,6 +217,7 @@ const segmentWith = (document: string): MatchedSegment => ({
   matterId: MATTER_ID,
   startMs: 0,
   windowTitle: null,
+  browserHost: null,
 });
 
 describe("the activity disclosure", () => {

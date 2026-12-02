@@ -10,6 +10,7 @@ import { updateLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Set the most a chat turn run on a member's computer may do without " +

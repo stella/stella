@@ -271,6 +271,7 @@ export const DOMAIN_ACTION_VERBS = [
   "sync",
   "transcribe",
   "transition",
+  "translate",
   "unarchive",
   "unlink",
   "upload",

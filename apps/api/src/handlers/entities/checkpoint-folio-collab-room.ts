@@ -151,6 +151,7 @@ export const writeFolioCollabCheckpointObject = async ({
       );
 
 const checkpointFolioCollabRoomConfig = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

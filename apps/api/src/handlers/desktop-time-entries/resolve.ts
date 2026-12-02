@@ -34,6 +34,7 @@ export const createDesktopMatterResolveEndpoint = (
 ) =>
   createSafeBoundedPublicHandler(
     {
+      effect: "unverified",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "auth_plumbing" },

@@ -13,6 +13,7 @@ const unlinkTemplateClauseParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Remove one clause link from a template, with its pinned version, " +

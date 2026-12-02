@@ -170,6 +170,7 @@ import {
 } from "@/api/lib/desktop-runner/store";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileKey } from "@/api/lib/file-key";
+import { normalizeChatMessageHtml } from "@/api/lib/markdown/chat-message";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { abortControllerFromSignal } from "@/api/lib/tanstack-ai-generate";
@@ -6090,7 +6091,11 @@ describe("chat turns on a computer", () => {
         : [],
     );
 
-  const STEER_TEXT = "Also check the annex.";
+  // A steer hands a turn a member's words as a sent message keeps them.
+  const STEER_TEXT = normalizeChatMessageHtml(
+    "<p>Also check the annex.</p>",
+    [],
+  ).text;
 
   test("a message a running turn takes is stored in its answer where the harness took it, with the text the API sent, as streamed", async () => {
     const { desktop } = await steerableComputer();
@@ -8695,5 +8700,22 @@ describe("completion runs", () => {
     expect(await runState(runId)).toBeNull();
     expect(await storedSeqs(runId)).toEqual([]);
     await desktop.close();
+  });
+
+  test("concurrent completion assignments cannot exceed the member's capacity", async () => {
+    const desktopId = Bun.randomUUIDv7();
+    await insertReadyRunner(desktopId, COMPLETING);
+    const outcomes = await Promise.all(
+      Array.from({ length: 4 }, async () =>
+        (await control.startCompletionRun(completionInput(desktopId))).unwrap(),
+      ),
+    );
+    expect(outcomes.map(({ type }) => type).toSorted()).toEqual([
+      "assigned",
+      "assigned",
+      "assigned",
+      "completion_busy",
+    ]);
+    await retireRunner(desktopId);
   });
 });

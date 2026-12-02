@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import * as v from "valibot";
 
 import { apiDateSchema } from "./api-date";
@@ -68,7 +69,30 @@ const durationSchema = v.pipe(
   v.maxValue(DESKTOP_BILLING_DRAFT_LIMITS.durationMinutes),
 );
 
+/** Canonicalize a hostname, including IDNs, IPs, and an optional DNS root dot. */
+export const normalizeBrowserHost = (value: string): string | null => {
+  const input = value.trim();
+  const host = input.endsWith(".") ? input.slice(0, -1) : input;
+  if (
+    host.endsWith(".") ||
+    !/^(?:[\p{L}\p{M}\p{N}._-]+|\[[\da-f:.]+\])$/iu.test(host)
+  ) {
+    return null;
+  }
+  const parsed = Result.try(() => new URL(`https://${host}/`).hostname);
+  return parsed.isOk() && parsed.value.length <= 253 ? parsed.value : null;
+};
+
+export const isBrowserHost = (value: string): boolean =>
+  normalizeBrowserHost(value) === value;
+
 export const desktopBillingDraftEvidenceSchema = v.strictObject({
+  browserHosts: v.optional(
+    v.pipe(
+      v.array(v.pipe(v.string(), v.check(isBrowserHost))),
+      v.maxLength(DESKTOP_BILLING_DRAFT_LIMITS.evidenceItems),
+    ),
+  ),
   documentNames: v.pipe(
     v.array(nameSchema),
     v.maxLength(DESKTOP_BILLING_DRAFT_LIMITS.evidenceItems),
