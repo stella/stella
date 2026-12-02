@@ -860,7 +860,28 @@ test("a co-worker sends as themselves and acts only on their own queued message"
   expect(notice?.textContent).toContain(
     messages.chat.share.sendsAs.replace("{name}", () => user.name),
   );
-  expect(notice?.textContent).toContain(messages.chat.share.personalContextOff);
+  expect(notice?.textContent).toContain(
+    messages.chat.share.personalContextOffShort,
+  );
+  // What that leaves out sits behind the notice's info button.
+  expect(
+    ui.getByRole("button", {
+      name: messages.chat.share.personalContextDetails,
+    }),
+  ).toBeDefined();
+  // The notice is laid out in the composer's tray, after the composer box,
+  // in flow: the tray's veil backs it and the transcript clears it, so the
+  // queued messages above can never run under it.
+  const tray = ui.container.querySelector("[data-composer-tray]");
+  const box = ui.getAllByRole("textbox").at(0);
+  if (tray === null || notice === null || box === undefined) {
+    throw new Error("Expected the composer tray, its box and the notice");
+  }
+  const inTrayOrder = [...tray.querySelectorAll("*")];
+  expect(inTrayOrder.indexOf(box)).toBeGreaterThan(-1);
+  expect(inTrayOrder.indexOf(box)).toBeLessThan(inTrayOrder.indexOf(notice));
+  const queued = ui.getByText(`Queued by ${OTHER_COWORKER_ID}`);
+  expect(tray.contains(queued)).toBe(false);
   // Its placeholder offers no "/" menu: the skills are the owner's.
   expect(ui.container.innerHTML).toContain(
     messages.chat.share.coworkPlaceholder,

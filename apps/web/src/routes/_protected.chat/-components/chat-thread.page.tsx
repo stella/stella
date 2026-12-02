@@ -1033,7 +1033,6 @@ export const ChatThreadPage = ({
               })}
               aboveComposer={writerOnly(
                 <>
-                  <ChatSharedContextNotice sendsAs={sendsAs} shared={shared} />
                   {env.VITE_FEATURE_USAGE && <UsageFallbackNotice />}
                   <McpReconnectNotice editor={controller.editor} />
                 </>,
@@ -1120,6 +1119,12 @@ export const ChatThreadPage = ({
                         turnAwaitsMember,
                         steering: turnSteering,
                       })}
+                    />,
+                  )}
+                  {writerOnly(
+                    <ChatSharedContextNotice
+                      sendsAs={sendsAs}
+                      shared={shared}
                     />,
                   )}
                 </>

@@ -19,11 +19,12 @@ import {
 import { Badge } from "@stll/ui/badge";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { LogOutIcon } from "@stll/ui/icons";
+import { InfoIcon, LogOutIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import Tooltip from "@/components/tooltip";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { ChatThreadPersonAvatar } from "@/features/chat/thread-shares/chat-thread-person";
 import { ContinueInOwnChatButton } from "@/features/chat/thread-shares/continue-in-own-chat-button";
@@ -241,9 +242,12 @@ export const LeaveChatThreadDialog = ({
 };
 
 /**
- * Above the composer of a shared chat, for everyone who sends into it: what
- * no answer here draws on. The API switches each of these off in a shared
- * chat, for its owner too (`thread-context-mode.ts`).
+ * Under the composer of a shared chat, for everyone who sends into it, one
+ * line: who the member sends as, and that answers here draw on no one's
+ * personal context, with what that leaves out behind the info button. The
+ * API switches each of these off in a shared chat, for its owner too
+ * (`thread-context-mode.ts`). It sits in the composer's tray, in flow, so
+ * the tray's veil backs it and the transcript's clearance counts it.
  */
 export const ChatSharedContextNotice = ({
   sendsAs,
@@ -259,14 +263,30 @@ export const ChatSharedContextNotice = ({
     return null;
   }
   return (
-    <p
-      className="text-muted-foreground px-3 pb-1 text-center text-xs text-pretty"
+    <div
+      className="text-muted-foreground flex min-w-0 items-center justify-center gap-1 px-3 pt-1 text-xs"
       data-chat-shared-context-notice=""
     >
-      {sendsAs === null ? null : (
-        <>{t("chat.share.sendsAs", { name: sendsAs })} </>
-      )}
-      {t("chat.share.personalContextOff")}
-    </p>
+      <TruncatedText>
+        {sendsAs === null
+          ? t("chat.share.personalContextOffShort")
+          : `${t("chat.share.sendsAs", { name: sendsAs })} ${t(
+              "chat.share.personalContextOffShort",
+            )}`}
+      </TruncatedText>
+      <Tooltip
+        content={t("chat.share.personalContextOff")}
+        render={
+          <Button
+            aria-label={t("chat.share.personalContextDetails")}
+            className="shrink-0"
+            size="icon-xs"
+            variant="ghost"
+          />
+        }
+      >
+        <InfoIcon className="size-3.5" />
+      </Tooltip>
+    </div>
   );
 };
