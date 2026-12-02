@@ -4678,7 +4678,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. For KRS, full detail includes representation, filing mentions and recent history. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -4723,7 +4723,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "full"
           ],
           "type": "string",
-          "description": "Full adds available history, filings, linked people, and NBS licences for RPO IČO. Default: standard."
+          "description": "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard."
         }
       }
     }
@@ -4737,7 +4737,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Check counterparty does not change state.",
       "openWorldHint": "Check counterparty can access public or external entities outside the private workspace."
     },
-    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
     "annotations": {
       "title": "Check counterparty",
       "destructiveHint": false,
@@ -4756,13 +4756,14 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "enum": [
             "cz-insolvency",
             "cz-vat-reliability",
+            "pl-vat-status",
             "sk-vat-status",
             "sk-tax-reliability",
             "sk-tax-arrears",
             "sanctions"
           ],
           "type": "string",
-          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
+          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: supported EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
           "x-stella-agent-input": {
             "kind": "enum"
           }
@@ -4789,7 +4790,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default) or SK. Pass SK for Slovak tax checks. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default), SK or PL. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -5001,6 +5002,15 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
               "additionalProperties": false
             }
           ]
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date",
+          "maxLength": 10,
+          "description": "Date (YYYY-MM-DD) for pl-vat-status only. Defaults to today in Poland. Use ISO YYYY-MM-DD; unambiguous localized calendar dates are normalized.",
+          "x-stella-agent-input": {
+            "kind": "date"
+          }
         }
       }
     }
@@ -12631,7 +12641,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. For KRS, full detail includes representation, filing mentions and recent history. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -12676,7 +12686,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "full"
           ],
           "type": "string",
-          "description": "Full adds available history, filings, linked people, and NBS licences for RPO IČO. Default: standard."
+          "description": "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard."
         }
       }
     }
@@ -12690,7 +12700,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Check counterparty does not change state.",
       "openWorldHint": "Check counterparty can access public or external entities outside the private workspace."
     },
-    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
     "annotations": {
       "title": "Check counterparty",
       "destructiveHint": false,
@@ -12709,13 +12719,14 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "enum": [
             "cz-insolvency",
             "cz-vat-reliability",
+            "pl-vat-status",
             "sk-vat-status",
             "sk-tax-reliability",
             "sk-tax-arrears",
             "sanctions"
           ],
           "type": "string",
-          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
+          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: supported EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
           "x-stella-agent-input": {
             "kind": "enum"
           }
@@ -12742,7 +12753,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default) or SK. Pass SK for Slovak tax checks. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default), SK or PL. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -12954,6 +12965,15 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
               "additionalProperties": false
             }
           ]
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date",
+          "maxLength": 10,
+          "description": "Date (YYYY-MM-DD) for pl-vat-status only. Defaults to today in Poland. Use ISO YYYY-MM-DD; unambiguous localized calendar dates are normalized.",
+          "x-stella-agent-input": {
+            "kind": "date"
+          }
         }
       }
     }
@@ -18486,7 +18506,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory.",
+    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. For KRS, full detail includes representation, filing mentions and recent history. Result IDs belong to the external registry, not stella's contact directory.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -18531,7 +18551,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "full"
           ],
           "type": "string",
-          "description": "Full adds available history, filings, linked people, and NBS licences for RPO IČO. Default: standard."
+          "description": "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard."
         }
       }
     }

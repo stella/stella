@@ -1310,10 +1310,7 @@
     "apps/web/src/routes/onboarding/-components/onboarding-wizard.tsx:OnboardingWizard/sessionView:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/routes/onboarding/-queries.ts:nativeToolDeployAvailabilityOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/routes/onboarding/route.tsx:Route/beforeLoad/authContext:loadAuthContext:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "apps/web/src/routes/onboarding/route.tsx:Route/loader:ensureRouteQueryData:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "packages/business-registries/src/entity-checks/run.ts:ENTITY_CHECK_RUNNERS/cz-insolvency:settle:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "packages/business-registries/src/entity-checks/run.ts:ENTITY_CHECK_RUNNERS/cz-vat-reliability:settle:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "packages/business-registries/src/entity-checks/run.ts:settle/answer:query:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata."
+    "apps/web/src/routes/onboarding/route.tsx:Route/loader:ensureRouteQueryData:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata."
   },
   "migratedMutationTargets": {
     "transitionInvoice": ["invoicesKeys.all", "timeEntriesKeys.all"],

@@ -2292,6 +2292,41 @@ describe("OpenAI-compatible MCP tools", () => {
       },
     );
 
+    test("threads a Polish VAT as-of date and returns Ministry evidence", async () => {
+      const outcome = {
+        status: "not-registered",
+        kind: "pl-vat-status",
+        source: {
+          name: "Wykaz podatników VAT (WL2)",
+          authority: "Ministerstwo Finansów",
+          url: "https://www.gov.pl/web/kas/api-wykazu-podatnikow-vat",
+        },
+        subject: { type: "tax-id", value: "7740001454", derivedFrom: null },
+        checkedAt: "2026-12-02T10:00:00Z",
+        sourceDataAsOf: null,
+        vatRegistration: {
+          vatStatus: "not-listed",
+          publisherRequestId: "test-wl2-receipt",
+          requestedDate: "2026-12-02",
+        },
+      } satisfies EntityCheckResult;
+      const runEntityCheck = mock<typeof runEntityCheckForTest>(async () =>
+        Result.ok(outcome),
+      );
+      const result = await callWith(runEntityCheck, {
+        check: "pl-vat-status",
+        subject: { type: "tax-id", tax_id: "7740001454" },
+        as_of: "2026-12-02",
+      });
+      expect(runEntityCheck.mock.calls.at(0)?.at(0)).toMatchObject({
+        kind: "pl-vat-status",
+        subject: { type: "tax-id", value: "7740001454" },
+        asOf: "2026-12-02",
+      });
+      expect(result.isError).toBeUndefined();
+      expect(parseToolPayload(result)).toEqual(outcome);
+    });
+
     test("reads a person subject and a localized birth date", async () => {
       const runEntityCheck = mock<typeof runEntityCheckForTest>(async () =>
         Result.ok(clearOutcome),
@@ -2427,6 +2462,30 @@ describe("OpenAI-compatible MCP tools", () => {
         );
         expect(result.isError).toBeUndefined();
         expect(parseToolPayload(result)).toEqual(sanctionsResult);
+      });
+
+      test("retains the Polish sanctions coverage note after name resolution", async () => {
+        const runSanctionsCheck = mock<typeof runSanctionsCheckForTest>(
+          async () =>
+            Result.ok({
+              ...sanctionsResult,
+              coverageNote:
+                "Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
+            }),
+        );
+        const result = await callSanctions(runSanctionsCheck, {
+          type: "company-id",
+          company_id: "0000028860",
+          country: "Poland",
+        });
+        expect(runSanctionsCheck.mock.calls.at(0)?.at(0)?.subject).toEqual({
+          type: "company-id",
+          value: "0000028860",
+          country: "PL",
+        });
+        expect(parseToolPayload(result)).toMatchObject({
+          coverageNote: expect.stringContaining("MSWiA and GIIF"),
+        });
       });
 
       test("reads country and nationality spellings and a partial birth date", async () => {
