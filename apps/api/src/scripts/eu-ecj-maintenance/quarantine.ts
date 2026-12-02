@@ -610,6 +610,8 @@ const applyQuarantine = async (
   if (held) {
     return { type: "held", reason: "load", ...counts } as const;
   }
+  // The final whole-document count is separate from the planned outcomes.
+  // It can include failed planned versions and versions outside the plan.
   const remaining = (await readFencedQuarantineScope(options, allIdentities))
     .length;
   if (remaining > 0) {

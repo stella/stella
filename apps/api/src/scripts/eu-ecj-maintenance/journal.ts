@@ -24,6 +24,7 @@ import {
   journalOwnerSchema,
   MaintenanceJournalError,
   openJournalForRecovery,
+  openJournalForResume,
   readJournalRecords,
 } from "@/api/scripts/eu-ecj-maintenance/journal-file";
 import {
@@ -308,46 +309,66 @@ const quarantineResumeScope = v.object({
   planDigest: v.string(),
   owner: journalOwnerSchema,
 });
+
+const readQuarantineResume = async (path: string) => {
+  try {
+    const file = await openJournalForResume(path);
+    try {
+      if ((await file.stat()).size > MAX_JOURNAL_BYTES) {
+        throw new MaintenanceJournalError({
+          message: "Expected a bounded maintenance results file",
+        });
+      }
+      return readJournalRecords(await file.readFile("utf-8"));
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    if (MaintenanceJournalError.is(error)) {
+      throw error;
+    }
+    throw new MaintenanceJournalError({
+      reason: "resume-journal-unreadable",
+      message: "Could not read the quarantine resume journal",
+      cause: error,
+    });
+  }
+};
+
 /** Validate continuity with an admitted run of this plan. */
 export const validateQuarantineResume = async (
   path: string,
   scope: { celex: string; planDigest: string },
 ): Promise<void> => {
-  const file = await openJournalForRecovery(path);
-  try {
-    if ((await file.stat()).size > MAX_JOURNAL_BYTES) {
-      throw new MaintenanceJournalError({
-        message: "Expected a bounded maintenance results file",
-      });
-    }
-    const { records } = readJournalRecords(await file.readFile("utf-8"));
-    // Use the contiguous prefix to check admission and the prior process.
-    const broken = records.findIndex(
-      ({ sequence, linked }, index) => !linked || sequence !== index + 1,
-    );
-    const prefix = broken === -1 ? records : records.slice(0, broken);
-    const header = v.safeParse(quarantineResumeScope, prefix[0]?.record);
-    if (
-      !header.success ||
-      header.output.celex !== scope.celex ||
-      header.output.planDigest !== scope.planDigest ||
-      !prefix.some(({ record }) => record.type === "quarantine-apply-admitted")
-    ) {
-      throw new MaintenanceJournalError({
-        message: "Expected an admitted apply journal for this quarantine plan",
-      });
-    }
-    if (
-      !prefix.some(({ record }) => record.type === "journal-stop") &&
-      journalOwnerMayBeAlive(header.output.owner)
-    ) {
-      throw new MaintenanceJournalError({
-        reason: "owner-may-be-alive",
-        message: "Cannot establish that the prior applying process has stopped",
-      });
-    }
-  } finally {
-    await file.close();
+  const { records, damage, tornTailLine } = await readQuarantineResume(path);
+  const invalid = damage.find(
+    ({ type, line }) => type !== "damaged-record" || line !== tornTailLine,
+  );
+  if (invalid !== undefined) {
+    throw new MaintenanceJournalError({
+      reason: "resume-journal-damaged",
+      message: `Quarantine resume journal has ${invalid.type} at line ${invalid.line}`,
+    });
+  }
+  const header = v.safeParse(quarantineResumeScope, records[0]?.record);
+  if (
+    !header.success ||
+    header.output.celex !== scope.celex ||
+    header.output.planDigest !== scope.planDigest ||
+    !records.some(({ record }) => record.type === "quarantine-apply-admitted")
+  ) {
+    throw new MaintenanceJournalError({
+      message: "Expected an admitted apply journal for this quarantine plan",
+    });
+  }
+  if (
+    !records.some(({ record }) => record.type === "journal-stop") &&
+    journalOwnerMayBeAlive(header.output.owner)
+  ) {
+    throw new MaintenanceJournalError({
+      reason: "owner-may-be-alive",
+      message: "Cannot establish that the prior applying process has stopped",
+    });
   }
 };
 

@@ -8,15 +8,28 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { reparseEcjQuarantine } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
-import { parseTipOptions } from "@/api/scripts/eu-ecj-maintenance";
-import { recoverJournal } from "@/api/scripts/eu-ecj-maintenance/journal";
+import {
+  parseTipOptions,
+  runEuEcjMaintenance,
+} from "@/api/scripts/eu-ecj-maintenance";
+import {
+  recoverJournal,
+  validateQuarantineResume,
+} from "@/api/scripts/eu-ecj-maintenance/journal";
 import {
   appendJournal,
   createJournal,
   journalOwner,
+  MaintenanceJournalError,
+  readJournalRecords,
 } from "@/api/scripts/eu-ecj-maintenance/journal-file";
+import {
+  type QuarantinePlan,
+  quarantinePlanDigest,
+} from "@/api/scripts/eu-ecj-maintenance/quarantine";
 
 import listing from "./__fixtures__/cellar-listing.json";
 
@@ -175,5 +188,143 @@ describe("EU quarantine replay", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe("EU quarantine resume journal", () => {
+  const celex = "62021CJ0128";
+  const plan: QuarantinePlan = {
+    celex,
+    version: 1,
+    maxVariants: 1,
+    candidates: [],
+  };
+  const scope = { celex, planDigest: quarantinePlanDigest(plan) };
+  const withJournals = async (
+    check: (files: {
+      priorPath: string;
+      priorText: string;
+      apply: () => Promise<number>;
+      resultsPath: string;
+    }) => Promise<void>,
+  ) => {
+    const directory = await mkdtemp(path.join(tmpdir(), "eu-replay-resume-"));
+    const priorPath = path.join(directory, "prior.jsonl");
+    const planPath = path.join(directory, "plan.jsonl");
+    const resultsPath = path.join(directory, "results.jsonl");
+    const write = async (target: string, records: unknown[]) => {
+      const file = await createJournal(target);
+      try {
+        const append = appendJournal(file);
+        for (const record of records) {
+          await append(record);
+        }
+      } finally {
+        await file.close();
+      }
+    };
+    try {
+      await write(planPath, [
+        { type: "quarantine-plan-scope", celex },
+        { type: "quarantine-planned", plan },
+      ]);
+      await write(priorPath, [
+        {
+          type: "quarantine-apply-scope",
+          ...scope,
+          owner: { ...journalOwner(), pid: 2_147_483_647 },
+        },
+        { type: "quarantine-apply-admitted" },
+        { type: "quarantine-candidate" },
+        { type: "journal-stop" },
+      ]);
+      const priorText = await Bun.file(priorPath).text();
+      await check({
+        priorPath,
+        priorText,
+        resultsPath,
+        apply: async () =>
+          await runEuEcjMaintenance([
+            "quarantine-replay",
+            "--celex",
+            celex,
+            "--plan",
+            planPath,
+            "--apply",
+            "--resume-journal",
+            priorPath,
+            "--results-out",
+            resultsPath,
+            "--max-variants",
+            "1",
+            "--max-requests",
+            "0",
+            "--deadline-seconds",
+            "30",
+          ]),
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  };
+
+  test.each([
+    ["missing file", () => undefined, "resume-journal-unreadable"],
+    [
+      "mid-file damage",
+      (text: string) =>
+        text.replace(/[^\n]*quarantine-candidate[^\n]*/u, '{"payload":"torn'),
+      "resume-journal-damaged",
+    ],
+    [
+      "chain break",
+      (text: string) => text.replace(/[^\n]*quarantine-candidate[^\n]*/u, ""),
+      "resume-journal-damaged",
+    ],
+    [
+      "bad final checksum without a newline",
+      (text: string) => text.trimEnd().replace("journal-stop", "journal-drop"),
+      "resume-journal-damaged",
+    ],
+    [
+      "malformed final record",
+      (text: string) => `${text}{"payload":"torn`,
+      "resume-journal-damaged",
+    ],
+  ] as const)(
+    "refuses %s before creating results",
+    async (_name, corrupt, reason) => {
+      await withJournals(
+        async ({ priorPath, priorText, apply, resultsPath }) => {
+          const changed = corrupt(priorText);
+          if (changed === undefined) {
+            await rm(priorPath);
+          } else {
+            await Bun.write(priorPath, changed);
+          }
+          const error = await rejectionOf(apply());
+          expect(MaintenanceJournalError.is(error)).toBe(true);
+          expect(error).toMatchObject({ reason });
+          expect(await Bun.file(resultsPath).exists()).toBe(false);
+        },
+      );
+    },
+  );
+
+  test("accepts a torn final frame after valid admission", async () => {
+    await withJournals(async ({ priorPath, priorText }) => {
+      const lines = priorText.trimEnd().split("\n");
+      const frame = lines.pop() ?? "";
+      const intact = `${lines.join("\n")}\n`;
+      for (let cut = 1; cut < frame.length; cut++) {
+        expect(
+          readJournalRecords(intact + frame.slice(0, cut)).tornTailLine,
+        ).toBe(lines.length + 1);
+      }
+      const torn = intact + frame.slice(0, -20);
+      await Bun.write(priorPath, torn);
+      await validateQuarantineResume(priorPath, scope);
+      expect(await Bun.file(priorPath).text()).toBe(torn);
+    });
   });
 });

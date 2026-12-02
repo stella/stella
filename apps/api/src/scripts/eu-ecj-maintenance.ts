@@ -85,6 +85,9 @@ Tip commands require --max-variants <1..500> --max-requests <2..3600>
     Use --resume-journal <prior apply results file> to resume the same plan.
     Already-at-target means readable with the same content hash. Only writes
     settled in this run count toward promotedThisRun.
+    promotedThisRun + alreadyAtTarget + planChanged + failed = planned.
+    remaining is a separate final count of all quarantined versions of the
+    document. It can include failed and unplanned versions.
   journal-recover --journal <inactive apply results file> --max-variants <1..500>
     --max-requests 0 --deadline-seconds <1..3600>
 Date windows are inclusive, within one UTC calendar month, and exclude today.
@@ -425,13 +428,6 @@ const runQuarantineWithHandles = async (
       maxVariants,
     } as const;
   }
-  const { resumeJournal } = command;
-  if (resumeJournal !== undefined) {
-    await validateQuarantineResume(resumeJournal, {
-      celex: command.celex,
-      planDigest: quarantinePlanDigest(command.plan),
-    });
-  }
   signal.throwIfAborted();
   const cleanup = await createCaseLawMaintenanceCleanupHandles({
     timeoutMs: 30_000,
@@ -452,7 +448,7 @@ const runQuarantineWithHandles = async (
         lease,
         cleanupDb: cleanup.ingestionDb,
         onSettlementFailure,
-        resume: resumeJournal !== undefined,
+        resume: command.resumeJournal !== undefined,
       });
     },
   );
@@ -885,6 +881,17 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
       return await runJournalRecovery(options, signal);
     }
     const command = await resolveRunCommand(options.command);
+    if (
+      command.mode === "apply" &&
+      "celex" in command &&
+      command.resumeJournal !== undefined
+    ) {
+      await validateQuarantineResume(command.resumeJournal, {
+        celex: command.celex,
+        planDigest: quarantinePlanDigest(command.plan),
+      });
+      signal.throwIfAborted();
+    }
     if (
       "window" in command &&
       !isClosedTipWindow(
