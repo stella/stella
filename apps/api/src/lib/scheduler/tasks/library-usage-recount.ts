@@ -26,7 +26,10 @@ export const recountLibraryUsage: SchedulerTask = async ({
   signal,
 }) => {
   signal.throwIfAborted();
-  const now = dueAt.toDate();
+  // Counts describe current state, so they are judged when the run was
+  // claimed, not at its slot: a slot left overdue across midnight would
+  // judge a window that ends before uses already recorded.
+  const now = dueAt.claimedAtDate();
   let recounted = 0;
   let recountBacklog = false;
   for (let batch = 0; batch < LIBRARY_USAGE_BATCHES_PER_RUN; batch += 1) {

@@ -99,7 +99,8 @@ const weeklyCounts = sql.join(
 /**
  * Derives the counts of `keys` from their uses inside each organization's
  * window ending on its today at `now`, and schedules the next recount for
- * when that window moves, or for no time at all when nothing is left in it.
+ * when that window moves; uses after the window keep the item due, and only
+ * an item with no use left in or after it has nothing due.
  * The result depends on the uses alone, so running it again writes the same
  * row. Callers hold the rows' locks: a use recorded meanwhile waits and then
  * marks the row due.
@@ -139,7 +140,15 @@ export const recountLibraryUsageItems = async (
     counted AS (
       SELECT target.organization_id, target.item_kind, target.item_id,
         target.end_on, target.window_end,
-        window_uses.uses, window_uses.people, window_uses.weekly
+        window_uses.uses, window_uses.people, window_uses.weekly,
+        (
+          SELECT min(later.occurred_at)
+          FROM ${libraryUsageEvents} AS later
+          WHERE later.organization_id = target.organization_id
+            AND later.item_kind = target.item_kind
+            AND later.item_id = target.item_id
+            AND later.occurred_at >= target.window_end
+        ) AS first_later_use
       FROM target
       CROSS JOIN LATERAL (
         SELECT count(*)::integer AS uses,
@@ -163,7 +172,14 @@ export const recountLibraryUsageItems = async (
       weekly_uses = counted.weekly,
       window_end_on = counted.end_on,
       refreshed_at = ${now.toISOString()}::timestamptz,
-      refresh_due_at = CASE WHEN counted.uses > 0 THEN counted.window_end END
+      -- Due again when the window moves, or at once for a use recorded after
+      -- the window this run judged (a run claimed late, a clock behind the
+      -- writer's): an item is never left without a recount while a use of
+      -- it is uncounted. Nothing is due only when no use is left at all.
+      refresh_due_at = CASE
+        WHEN counted.uses > 0 OR counted.first_later_use IS NOT NULL
+          THEN LEAST(counted.window_end, counted.first_later_use)
+      END
     FROM counted
     WHERE item.organization_id = counted.organization_id
       AND item.item_kind = counted.item_kind

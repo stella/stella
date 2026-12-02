@@ -561,6 +561,8 @@ export const ENUM_COLUMNS = {
   ],
   legislation_sources: ["identity_mode"],
   legislation_work_names: ["derivation"],
+  library_usage_events: ["item_kind"],
+  library_usage_items: ["item_kind"],
   mcp_connectors: ["auth_type"],
   mcp_user_connections: ["response_disposition"],
   mcp_web_handoff: ["kind"],

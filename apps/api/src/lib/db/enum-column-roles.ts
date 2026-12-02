@@ -597,6 +597,12 @@ export const ENUM_COLUMN_ROLES = {
   legislation_work_names: {
     derivation: ATTRIBUTE,
   },
+  library_usage_events: {
+    item_kind: ATTRIBUTE,
+  },
+  library_usage_items: {
+    item_kind: ATTRIBUTE,
+  },
   mcp_connectors: {
     auth_type: ATTRIBUTE,
   },

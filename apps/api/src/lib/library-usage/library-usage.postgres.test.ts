@@ -360,6 +360,36 @@ describe.skipIf(!enabled)("library usage", () => {
       expect(await purgeExpiredLibraryUses(schedulerDb(), NOW)).toBe(0);
     });
 
+    test("a recount judged at a stale time keeps a later use due and counts it on the next run", async () => {
+      // The NDA's only earlier use has aged out of the window ending on
+      // 29 October; a new use lands on 30 October, after that window.
+      await record(alice, orgA, [
+        templateUse(NDA, "aged-out"),
+        templateUse(NDA, "after-window"),
+      ]);
+      await backdate("entity:aged-out", at("2026-07-15T12:00:00Z"));
+      await backdate("entity:after-window", at("2026-10-30T09:00:00Z"));
+
+      // A run judged at 29 October finds nothing inside its window, yet the
+      // item stays due: the later use is not counted yet.
+      await recount(orgA, NDA, NOW);
+      expect(await countsOf(orgA, NDA)).toMatchObject({
+        uses: 0,
+        windowEndOn: "2026-10-29",
+        refreshDueAt: at("2026-10-30T00:00:00Z"),
+      });
+
+      // The next run takes it and counts the later use.
+      expect(
+        await recountDueLibraryUsage(schedulerDb(), at("2026-10-30T10:00:00Z")),
+      ).toBe(1);
+      expect(await countsOf(orgA, NDA)).toMatchObject({
+        uses: 1,
+        people: 1,
+        windowEndOn: "2026-10-30",
+      });
+    });
+
     test("a recount is a fixed point", async () => {
       await record(alice, orgA, [templateUse(NDA, "doc-1")]);
       await backdate("entity:doc-1", at("2026-10-28T12:00:00Z"));
