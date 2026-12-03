@@ -11,6 +11,7 @@
 import {
   Result,
   UnhandledException,
+  UnhandledException as WrappedRejection,
   panic,
   panic as invariantFailure,
 } from "better-result";
@@ -245,6 +246,11 @@ const _testsAliasedWrappedRejection = async (input: string) => {
   return aliased || error instanceof SomeTaggedError;
 };
 
+// The error read straight off the awaited call is the same wrapper.
+const _testsImmediateWrappedRejection = async (input: string) =>
+  // oxlint-disable-next-line result-boundary/no-wrapped-rejection-type-test -- fixture: a type test on the error of the call itself
+  (await Result.tryPromise(async () => await loadInput(input))).error instanceof SomeTaggedError;
+
 // --- no-wrapped-rejection-type-test: accepted ---
 
 // The wrapper itself, and a mapped try whose error is what the mapper returned.
@@ -271,11 +277,30 @@ const _testsOptionsMappedError = async (input: string) => {
   return Result.isError(mapped) && mapped.error instanceof SomeTaggedError;
 };
 
+// The wrapper under a local import name, an identity comparison, and a
+// mapper under a computed literal key.
+const _testsAliasedWrapperAndIdentity = async (input: string, expected: unknown) => {
+  const read = await Result.tryPromise(async () => await loadInput(input));
+  // expect-clean: result-boundary/no-wrapped-rejection-type-test
+  const wrapped = Result.isError(read) && read.error instanceof WrappedRejection;
+  // expect-clean: result-boundary/no-wrapped-rejection-type-test
+  const same = Result.isError(read) && Object.is(read.error, expected);
+  const mapped = await Result.tryPromise({
+    try: async () => await loadInput(input),
+    // oxlint-disable-next-line no-useless-computed-key -- fixture: the computed literal key is the shape under test
+    ["catch"]: (failure: unknown) => failure,
+  });
+  // expect-clean: result-boundary/no-wrapped-rejection-type-test
+  return wrapped || same || (Result.isError(mapped) && mapped.error instanceof SomeTaggedError);
+};
+
 export const __resultBoundaryFixture = {
   _testsWrappedRejection,
   _testsWrapperOrMappedError,
   _testsAliasedWrappedRejection,
+  _testsImmediateWrappedRejection,
   _testsOptionsMappedError,
+  _testsAliasedWrapperAndIdentity,
   _rejectsResultError,
   _rejectsMappedError,
   _throwsNewTaggedError,

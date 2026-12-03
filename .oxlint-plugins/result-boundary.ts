@@ -80,13 +80,15 @@
 //   if (Result.isError(read) && NotFoundError.is(read.error)) { ... }
 //   const failure = read.error; failure instanceof NotFoundError;
 //   const { error } = read; NotFoundError.is(error);
+//   (await Result.tryPromise(load)).error instanceof NotFoundError;
 //
 // Allowed:
 //   read.error instanceof UnhandledException ? read.error.cause : read.error;
-//   UnhandledException.is(read.error);
+//   UnhandledException.is(read.error); // under any local import name
+//   Object.is(read.error, expected); // identity, not a type test
 //   const mapped = await Result.tryPromise({ try: load, catch: toLoadError });
 //   mapped.error instanceof LoadError;
-//   const options = { try: load, catch: toLoadError };
+//   const options = { try: load, ["catch"]: toLoadError };
 //   (await Result.tryPromise(options)).error ... // options resolve to a mapper
 //
 // Not covered: a type test performed inside a helper the error is passed to,
@@ -94,7 +96,7 @@
 // that returns the wrapper itself, and a result or options binding written
 // more than once or reached through a parameter.
 
-import { eslintCompatPlugin, type Scope } from "@oxlint/plugins";
+import { type Context, eslintCompatPlugin, type Scope } from "@oxlint/plugins";
 
 import type { AstNode, ImportedFromOptions, ScopeContext } from "./utils.ts";
 import {
@@ -103,6 +105,8 @@ import {
   isIdentifier,
   isIdentifierReference,
   isImportedFrom,
+  isStringLiteral,
+  isUnshadowedGlobalIdentifier,
   memberPropertyName,
   resolveVariable,
   unwrapExpression,
@@ -171,7 +175,14 @@ const WRAPPING_TRY_METHODS: ReadonlySet<string> = new Set([
   "try",
   "tryPromise",
 ]);
-const WRAPPER_NAME = "UnhandledException";
+const WRAPPER_NAMES: ReadonlySet<string> = new Set(["UnhandledException"]);
+
+// `catch` and `"catch"`, plain or computed (`["catch"]`); a computed key whose
+// value is not a literal is not known to be the mapper.
+const isCatchKey = (property: AstNode): boolean =>
+  (property.computed === true
+    ? isStringLiteral(property.key) && property.key.value
+    : getPropertyName(property.key)) === "catch";
 
 const isCatchMapperObject = (node: unknown): boolean =>
   isAstNode(node) &&
@@ -181,8 +192,7 @@ const isCatchMapperObject = (node: unknown): boolean =>
     (property: unknown) =>
       isAstNode(property) &&
       property.type === "Property" &&
-      property.computed !== true &&
-      getPropertyName(property.key) === "catch",
+      isCatchKey(property),
   );
 
 // The single declarator that gives `identifier` its only value, or null when
@@ -268,16 +278,22 @@ const isUnmappedTryBinding = (
   );
 };
 
-// `read.error`, `read?.error`, `read["error"]` on an unmapped try binding.
+// `read.error`, `read?.error`, `read["error"]` on an unmapped try binding,
+// or `(await Result.tryPromise(load)).error` on the call itself.
 const isWrappedErrorMember = (
   context: ImportedFromOptions["context"] & ScopeContext,
   node: unknown,
 ): boolean => {
   const member = unwrapExpression(node);
+  if (
+    member?.type !== "MemberExpression" ||
+    memberPropertyName(member) !== "error"
+  ) {
+    return false;
+  }
+  const source = unwrapExpression(member.object);
   return (
-    member?.type === "MemberExpression" &&
-    memberPropertyName(member) === "error" &&
-    isUnmappedTryBinding(context, unwrapExpression(member.object))
+    isUnmappedTryCall(context, source) || isUnmappedTryBinding(context, source)
   );
 };
 
@@ -336,8 +352,22 @@ const isWrappedRejectionRead = (
   return isDestructuredWrappedError(context, declarator);
 };
 
-const isWrapperName = (node: unknown): boolean =>
-  isIdentifier(unwrapExpression(node), WRAPPER_NAME);
+// `UnhandledException` imported from better-result, under any local name.
+const isWrapperClass = (
+  context: ImportedFromOptions["context"],
+  node: unknown,
+): boolean =>
+  isImportedFrom({
+    context,
+    node: unwrapExpression(node),
+    modules: ["better-result"],
+    names: WRAPPER_NAMES,
+  });
+
+// `Object.is(a, b)` compares identity; it is not a type test.
+const isGlobalObjectIs = (context: Context, callee: AstNode): boolean =>
+  isIdentifier(unwrapExpression(callee.object), "Object") &&
+  isUnshadowedGlobalIdentifier(context, unwrapExpression(callee.object));
 
 export default eslintCompatPlugin({
   meta: { name: "result-boundary" },
@@ -416,7 +446,7 @@ export default eslintCompatPlugin({
             if (
               !isAstNode(node) ||
               node.operator !== "instanceof" ||
-              isWrapperName(node.right) ||
+              isWrapperClass(context, node.right) ||
               !isWrappedRejectionRead(context, node.left)
             ) {
               return;
@@ -431,7 +461,8 @@ export default eslintCompatPlugin({
             if (
               callee?.type !== "MemberExpression" ||
               memberPropertyName(callee) !== "is" ||
-              isWrapperName(callee.object) ||
+              isWrapperClass(context, callee.object) ||
+              isGlobalObjectIs(context, callee) ||
               !isWrappedRejectionRead(context, node.arguments.at(0))
             ) {
               return;

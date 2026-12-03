@@ -121,3 +121,61 @@ test("still rejects an options binding without a mapper", async () => {
     ),
   ).toEqual([4]);
 });
+
+test("rejects a type test on the error of an immediate try call", async () => {
+  expect(
+    await lint(
+      [
+        "const direct = (await Result.tryPromise(load)).error instanceof NotFoundError;",
+        "const tagged = NotFoundError.is(Result.try(() => parse(input)).error);",
+        "const mapped = (await Result.tryPromise({ try: load, catch: toLoadError })).error instanceof LoadError;",
+      ].join("\n"),
+    ),
+  ).toEqual([2, 3]);
+});
+
+test("exempts the wrapper class by its import, not its local name", async () => {
+  expect(
+    await lint(
+      [
+        'import { UnhandledException as Wrapped } from "better-result";',
+        "const read = await Result.tryPromise(load);",
+        "const wrapped = read.error instanceof Wrapped;",
+        "const tagged = Wrapped.is(read.error);",
+        "{",
+        "  class UnhandledException extends Error {}",
+        "  const local = read.error instanceof UnhandledException;",
+        "}",
+      ].join("\n"),
+    ),
+  ).toEqual([8]);
+});
+
+test("accepts a computed literal catch key and rejects an unknown one", async () => {
+  expect(
+    await lint(
+      [
+        'const mapped = await Result.tryPromise({ try: load, ["catch"]: toLoadError });',
+        "const loadFailed = mapped.error instanceof LoadError;",
+        "const key = pickKey();",
+        "const unknownKey = await Result.tryPromise({ try: load, [key]: toLoadError });",
+        "const unmapped = unknownKey.error instanceof LoadError;",
+      ].join("\n"),
+    ),
+  ).toEqual([6]);
+});
+
+test("does not treat the global Object.is as a type test", async () => {
+  expect(
+    await lint(
+      [
+        "const read = await Result.tryPromise(load);",
+        "const same = Object.is(read.error, expected);",
+        "{",
+        "  const Object = { is: isNotFound };",
+        "  const shadowed = Object.is(read.error);",
+        "}",
+      ].join("\n"),
+    ),
+  ).toEqual([6]);
+});
