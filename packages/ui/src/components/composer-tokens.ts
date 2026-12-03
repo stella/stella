@@ -40,8 +40,13 @@ export const DOC_FLOAT_SURFACE_CLASS =
  */
 export const COMPOSER_TEXT_REGION_MAX_HEIGHT_CLASS = "max-h-80";
 
-/** Text stature of the editor and every placeholder painted over it. */
-export const COMPOSER_TEXT_CLASS = "text-sm leading-5";
+/**
+ * Text stature of the editor and every placeholder painted over it. Phones
+ * get 16px, like every field (`text-base sm:text-sm`): iOS zooms the page
+ * into a focused field with smaller text. The line stays `leading-5`, which
+ * the bar's 44px row is built on.
+ */
+export const COMPOSER_TEXT_CLASS = "text-base leading-5 sm:text-sm";
 
 /**
  * One line of a phone composer's text, in points: the line of the native

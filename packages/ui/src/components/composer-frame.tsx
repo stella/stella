@@ -201,7 +201,14 @@ export const ComposerFrame = ({
               </span>
               {text}
               {placeholder !== undefined && (
-                <div className="text-foreground-placeholder pointer-events-none absolute inset-x-0 top-0 flex h-5 min-w-0 items-center gap-2">
+                <div
+                  className={cn(
+                    "text-foreground-placeholder pointer-events-none absolute inset-x-0 top-0 flex h-5 min-w-0 items-center gap-2",
+                    // Positioned against the padding box, so it takes the
+                    // text's own end inset to stop where typed text wraps.
+                    COMPOSER_TEXT_CONTENT_CLASS[layout],
+                  )}
+                >
                   {placeholder}
                 </div>
               )}
