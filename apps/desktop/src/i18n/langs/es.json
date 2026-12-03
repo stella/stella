@@ -552,6 +552,7 @@
     "registrySearchPlaceholder": "Nombre de la empresa o número de registro",
     "registrySearching": "Buscando…",
     "registrySelect": "Seleccionar registro",
+    "registryTradeLicence": "Licencia de actividad",
     "registryTradeRegisterUnavailable": "Los datos del registro de licencias de actividad no están disponibles temporalmente.",
     "registryUnavailable": "No hay registros habilitados para las jurisdicciones donde ejerces.",
     "registryUseAsDefaultFormat": "Usar siempre este formato",

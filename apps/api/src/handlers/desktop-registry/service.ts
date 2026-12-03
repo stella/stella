@@ -268,8 +268,10 @@ export const searchDesktopRegistry = async (
         status: rzp.status,
         activeLicences: activeAresLicenceSubjects(rzp.licences)
           .slice(0, DESKTOP_TRADE_LICENCE_PREVIEW_LIMIT)
-          .map((subject) =>
-            subject.slice(0, DESKTOP_TRADE_LICENCE_SUBJECT_MAX_LENGTH),
+          .map(
+            (subject) =>
+              subject?.slice(0, DESKTOP_TRADE_LICENCE_SUBJECT_MAX_LENGTH) ??
+              null,
           ),
       };
     } else if (rzp?.status === "not_found" || rzp?.status === "unavailable") {

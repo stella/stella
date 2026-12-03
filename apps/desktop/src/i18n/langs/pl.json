@@ -552,6 +552,7 @@
     "registrySearchPlaceholder": "Nazwa firmy lub numer rejestracyjny",
     "registrySearching": "Wyszukiwanie…",
     "registrySelect": "Wybierz rejestr",
+    "registryTradeLicence": "Uprawnienie do prowadzenia działalności",
     "registryTradeRegisterUnavailable": "Dane z rejestru uprawnień do prowadzenia działalności są tymczasowo niedostępne.",
     "registryUnavailable": "Brak włączonych rejestrów dla jurysdykcji, w których prowadzisz praktykę.",
     "registryUseAsDefaultFormat": "Zawsze używaj tego formatu",

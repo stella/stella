@@ -2,7 +2,7 @@ import { Result } from "better-result";
 
 import type { RecordValue } from "@stll/api-contract/record-schema";
 
-import { activeAresLicenceSubjects } from "@/api/lib/business-registries/ares-licences";
+import { activeAresLicencesText } from "@/api/lib/business-registries/ares-licences";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import type {
   DataSourceCallContext,
@@ -130,7 +130,7 @@ export const createCzAresLookupTool = ({
       tradeRegisterStatus: rzp?.status ?? null,
       activeTradeLicences:
         rzp?.status === "complete"
-          ? activeAresLicenceSubjects(rzp.licences).join("; ") || null
+          ? activeAresLicencesText(rzp.licences)
           : null,
       registryUrl: hit.registryUrl,
     };

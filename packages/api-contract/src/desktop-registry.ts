@@ -61,10 +61,13 @@ export const desktopTradeRegisterPreviewSchema = v.variant("status", [
   v.object({
     status: v.literal("complete"),
     activeLicences: v.pipe(
+      // `null`: an active licence without a stated subject.
       v.array(
-        v.pipe(
-          v.string(),
-          v.maxLength(DESKTOP_TRADE_LICENCE_SUBJECT_MAX_LENGTH),
+        v.nullable(
+          v.pipe(
+            v.string(),
+            v.maxLength(DESKTOP_TRADE_LICENCE_SUBJECT_MAX_LENGTH),
+          ),
         ),
       ),
       v.maxLength(DESKTOP_TRADE_LICENCE_PREVIEW_LIMIT),

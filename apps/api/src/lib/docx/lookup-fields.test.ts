@@ -425,7 +425,7 @@ describe("renderLookupOutput", () => {
       primarniZaznam: true,
     });
     const licence = (
-      subject: string,
+      subject: string | null,
       status: AresTradeLicence["status"],
     ): AresTradeLicence => ({
       subject,
@@ -481,6 +481,22 @@ describe("renderLookupOutput", () => {
         },
       }),
     ).toBe("Lomnická servisní, a. s.");
+    expect(
+      renderLookupTemplate(template, {
+        ...hit,
+        details: {
+          registry: "ares",
+          company: {
+            ...company,
+            rzp: {
+              status: "complete",
+              asOf: "2026-12-02",
+              licences: [licence(null, "active"), licence(null, "active")],
+            },
+          },
+        },
+      }),
+    ).toBe("Lomnická servisní, a. s. předmět podnikání neuveden");
   });
 
   test.each([

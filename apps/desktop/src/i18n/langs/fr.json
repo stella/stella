@@ -552,6 +552,7 @@
     "registrySearchPlaceholder": "Nom de l’entreprise ou numéro d’immatriculation",
     "registrySearching": "Recherche en cours…",
     "registrySelect": "Sélectionner un registre",
+    "registryTradeLicence": "Autorisation d’exercer",
     "registryTradeRegisterUnavailable": "Les données du registre des autorisations d’exercer sont temporairement indisponibles.",
     "registryUnavailable": "Aucun registre n’est activé pour vos juridictions d’exercice.",
     "registryUseAsDefaultFormat": "Toujours utiliser ce format",

@@ -1014,8 +1014,8 @@ const TradeRegisterPreview = ({
           {preview.activeLicences.length > 0 ? (
             <ul className="list-disc ps-4">
               {preview.activeLicences.map((subject) => (
-                <li key={subject}>
-                  <bdi>{subject}</bdi>
+                <li key={subject ?? ""}>
+                  <bdi>{subject ?? t("registryTradeLicence")}</bdi>
                 </li>
               ))}
             </ul>

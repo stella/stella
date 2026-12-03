@@ -106,7 +106,7 @@ import { assertNever, resolvePath } from "@stll/template-conditions";
 import { parseIsoDateLocal } from "@stll/time";
 
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import { activeAresLicenceSubjects } from "@/api/lib/business-registries/ares-licences";
+import { activeAresLicencesText } from "@/api/lib/business-registries/ares-licences";
 import type {
   BusinessRegistryHit,
   RegistryHandler,
@@ -434,7 +434,7 @@ const addAresCompanyTokens = (
   if (company.rzp.status === "complete") {
     tokens.set(
       ARES_ACTIVE_TRADE_LICENCES_TOKEN,
-      activeAresLicenceSubjects(company.rzp.licences).join("; ") || null,
+      activeAresLicencesText(company.rzp.licences),
     );
   }
   tokens.set("share capital", company.shareCapital);
