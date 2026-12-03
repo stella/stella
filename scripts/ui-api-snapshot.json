@@ -1669,7 +1669,8 @@
       "SIDE_RAIL_TAB_ICON_SIZE",
       "SIDE_RAIL_WIDTH",
       "TOOLBAR_ROW_HEIGHT",
-      "TOOLBAR_ROW_HEIGHT_PX"
+      "TOOLBAR_ROW_HEIGHT_PX",
+      "TOOLBAR_ROW_TEXT"
     ],
     "./lib/overlay-layer": [
       "BOARD_DRAG_OVERLAY_Z_INDEX",
