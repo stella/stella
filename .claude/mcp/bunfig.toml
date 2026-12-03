@@ -4,7 +4,6 @@
 # same value; scripts/check-standalone-lockfiles.ts fails when they differ.
 minimumReleaseAge = 432_000
 minimumReleaseAgeExcludes = [
-  "cross-spawn", # quarantine-expires: 2026-12-03T18:48:48.179Z
   # body-parser 2.4.0 is the first release outside GHSA-27r3-jxmh-p828.
 ]
 # Fail on a missing import instead of installing it at run time.
