@@ -4,7 +4,6 @@ import { useParams } from "@tanstack/react-router";
 
 import type { ContactType } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
-import { ContactMark } from "@stll/ui/contact-mark";
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { PlusIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -156,15 +155,6 @@ export const ContactDetailHeader = ({
   </div>
 );
 
-/** The contact's mark before the name. */
-export const ContactHeaderMark = ({
-  name,
-  type,
-}: {
-  name: string | null | undefined;
-  type: ContactType;
-}) => <ContactMark className="size-7" name={name} type={type} />;
-
 /** "New matter" in the header: its button and its content. */
 export const NEW_MATTER_BUTTON = { size: "sm", variant: "outline" } as const;
 export const NewMatterButtonContent = ({ label }: { label: ReactNode }) => (
@@ -279,10 +269,10 @@ const ContactDetailHeaderPending = ({
       )
     }
     icon={
-      summary === null ? (
-        <Skeleton className="size-7 rounded-full" />
+      summary?.type === "organization" ? (
+        <Skeleton className="size-7 rounded-md" />
       ) : (
-        <ContactHeaderMark name={summary.displayName} type={summary.type} />
+        <Skeleton className="size-7 rounded-full" />
       )
     }
     name={

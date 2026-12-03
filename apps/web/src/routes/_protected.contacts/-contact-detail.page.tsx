@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { ContactMark } from "@stll/ui/contact-mark";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -44,7 +45,6 @@ import {
   ContactDetailHeader,
   contactDetailSections,
   ContactDetailShell,
-  ContactHeaderMark,
   DELETE_CONTACT_BUTTON,
   NEW_MATTER_BUTTON,
   NewMatterButtonContent,
@@ -444,7 +444,8 @@ export function ContactDetailPage() {
             }
             badge={t(CONTACT_TYPE_LABEL_KEYS[contact.type])}
             icon={
-              <ContactHeaderMark
+              <ContactMark
+                className="size-7"
                 name={contact.displayName}
                 type={contact.type}
               />

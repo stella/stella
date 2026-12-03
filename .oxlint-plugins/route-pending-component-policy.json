@@ -9,7 +9,6 @@
     "@stll/ui/calendar-primitives",
     "@stll/ui/composer-frame",
     "@stll/ui/composer-tokens",
-    "@stll/ui/contact-mark",
     "@stll/ui/control-face",
     "@stll/ui/details-grid",
     "@stll/ui/details-list-face",
