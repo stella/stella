@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
+
+import { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } from "@stll/api-contract";
 
 import { agentSkillProposals, agentSkills } from "@/api/db/schema";
 import type { AgentSkillProposalStatus } from "@/api/db/schema";
@@ -60,10 +62,12 @@ const seedProposal = async (status: AgentSkillProposalStatus) => {
 };
 
 const review = async ({
+  allowStale,
   decision,
   proposalId,
   skillId,
 }: {
+  allowStale?: boolean;
   decision: "accepted" | "rejected";
   proposalId: SafeId<"agentSkillProposal">;
   skillId: SafeId<"agentSkill">;
@@ -73,7 +77,7 @@ const review = async ({
       testDb,
       organizationId: ids.orgA,
       userId: ids.userA1,
-      body: { decision },
+      body: allowStale === undefined ? { decision } : { decision, allowStale },
       params: { skillId, proposalId },
     }),
   );
@@ -103,12 +107,80 @@ describe("skill proposal review", () => {
 
       const result = await review({ decision, ...draft });
 
-      expect(handlerFailure(result)?.code).toBe(409);
+      expect(handlerFailure(result)).toMatchObject({
+        code: 409,
+        refusal: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.notSubmitted,
+      });
       expect(await readState(draft)).toEqual({
         body: "Original instructions.",
         status: "draft",
       });
     }
+  });
+
+  test("a proposal another reviewer decided cannot be decided again", async () => {
+    for (const first of ["accepted", "rejected"] as const) {
+      for (const second of ["accepted", "rejected"] as const) {
+        const proposed = await seedProposal("proposed");
+        expect(
+          handlerFailure(await review({ decision: first, ...proposed })),
+        ).toBeNull();
+        const decided = await readState(proposed);
+
+        const result = await review({ decision: second, ...proposed });
+
+        expect(handlerFailure(result)).toMatchObject({
+          code: 409,
+          refusal: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
+        });
+        expect(await readState(proposed)).toEqual(decided);
+        expect(decided.status).toBe(first);
+      }
+    }
+  });
+
+  test("a proposal whose skill moved on is accepted only when stale is allowed", async () => {
+    const proposed = await seedProposal("proposed");
+    const baseRevisionId = await latestTestSkillRevisionId(
+      testDb,
+      proposed.skillId,
+    );
+    await testDb.transaction(async (tx) => {
+      // Lands as its own revision, as a save by another member does.
+      await tx.execute(
+        sql`SET LOCAL app.agent_skill_revision_mode = 'isolated'`,
+      );
+      await tx
+        .update(agentSkills)
+        .set({ body: "Edited instructions." })
+        .where(eq(agentSkills.id, proposed.skillId));
+    });
+    expect(await latestTestSkillRevisionId(testDb, proposed.skillId)).not.toBe(
+      baseRevisionId,
+    );
+
+    const refused = await review({ decision: "accepted", ...proposed });
+
+    expect(handlerFailure(refused)).toMatchObject({
+      code: 409,
+      refusal: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+    });
+    expect(await readState(proposed)).toEqual({
+      body: "Edited instructions.",
+      status: "proposed",
+    });
+
+    const accepted = await review({
+      decision: "accepted",
+      allowStale: true,
+      ...proposed,
+    });
+
+    expect(handlerFailure(accepted)).toBeNull();
+    expect(await readState(proposed)).toEqual({
+      body: "Proposed instructions.",
+      status: "accepted",
+    });
   });
 
   test("accepting a proposed change writes its body to the skill", async () => {

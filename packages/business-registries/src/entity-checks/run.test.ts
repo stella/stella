@@ -23,7 +23,11 @@ const FIXTURE_DIR = new URL("__fixtures__/", import.meta.url);
 const fixture = async (name: string): Promise<string> =>
   await Bun.file(new URL(name, FIXTURE_DIR)).text();
 
-type Reply = { body: string; status?: number; contentType?: string };
+type Reply = {
+  body: string | ReadableStream<Uint8Array>;
+  status?: number;
+  contentType?: string;
+};
 type RecordedRequest = {
   url: string;
   body: string;
@@ -931,5 +935,148 @@ describe("Czech VAT reliability check never reports clear without an explicit an
         throw new Error(`truncated to ${length} characters read as clear`);
       }
     }
+  });
+});
+
+describe("Polish VAT status check", () => {
+  const subject = { type: "tax-id", value: "PL 774-000-14-54" } as const;
+  const asOf = "2026-12-02";
+  const requestId = "wl2-example";
+
+  test("reads a recorded WL2 reply for ORLEN and preserves the request evidence", async () => {
+    const body = await fixture("pl-vat-orlen.json");
+    const requests = stubFetch([{ body, contentType: "application/json" }]);
+    const result = await check({ kind: "pl-vat-status", subject, asOf });
+    expect(result).toMatchObject({
+      kind: "pl-vat-status",
+      status: "clear",
+      subject: { type: "tax-id", value: "7740001454", derivedFrom: null },
+      vatRegistration: {
+        vatStatus: "active",
+        publisherRequestId: expect.any(String),
+        requestedDate: asOf,
+      },
+    });
+    expect(requests.map(({ url }) => url)).toEqual([
+      "https://wykazpodatnikowvat.mf.gov.pl/api2/status/nip/7740001454?date=2026-12-02",
+    ]);
+  });
+
+  test.each([
+    { code: "B", status: "not-registered" },
+    { code: "N", status: "not-registered" },
+    { code: "Z", status: "clear" },
+    { code: "I", status: "unavailable" },
+    { code: "D", status: "unavailable" },
+    { code: "X", status: "unavailable" },
+    { code: "P", status: "unavailable" },
+  ])(
+    "returns $status for the publisher status $code",
+    async ({ code, status }) => {
+      stubFetch([
+        {
+          body: JSON.stringify({
+            result: {
+              subject: {
+                nip: "7740001454",
+                requestedDate: "02-12-2026",
+                requestId,
+                statusCode: code,
+              },
+            },
+          }),
+        },
+      ]);
+      const result = await check({ kind: "pl-vat-status", subject, asOf });
+      expect(result.status).toBe(status);
+      if (result.status === "not-registered") {
+        expect(result.vatRegistration).toEqual({
+          publisherRequestId: requestId,
+          requestedDate: asOf,
+          vatStatus: code === "B" ? "not-listed" : "not-registered",
+        });
+      }
+      if (result.status === "clear") {
+        expect(result.vatRegistration).toEqual({
+          publisherRequestId: requestId,
+          requestedDate: asOf,
+          vatStatus: "exempt",
+        });
+      }
+    },
+  );
+
+  test.each([
+    { nip: "1111111111" },
+    { requestedDate: "01-12-2026" },
+    { requestId: "" },
+  ])(
+    "refuses a positive status without matching evidence (%j)",
+    async (override) => {
+      stubFetch([
+        {
+          body: JSON.stringify({
+            result: {
+              subject: {
+                nip: "7740001454",
+                requestedDate: "02-12-2026",
+                requestId,
+                statusCode: "C",
+                ...override,
+              },
+            },
+          }),
+        },
+      ]);
+      expect(
+        await check({ kind: "pl-vat-status", subject, asOf }),
+      ).toMatchObject({
+        status: "unavailable",
+        reason: "malformed-response",
+      });
+    },
+  );
+
+  test("reports a stalled WL2 response body as a timeout", async () => {
+    stubFetch([{ body: new ReadableStream<Uint8Array>() }]);
+    expect(await check({ kind: "pl-vat-status", subject, asOf })).toMatchObject(
+      {
+        status: "unavailable",
+        reason: "timeout",
+      },
+    );
+  });
+
+  test("rejects a future or impossible date and an invalid NIP before fetching", async () => {
+    const requests = stubFetch([]);
+    for (const [taxId, date] of [
+      ["7740001454", "2099-12-02"],
+      ["7740001454", "2026-02-31"],
+      ["7740001455", asOf],
+    ] as const) {
+      const result = await runEntityCheck({
+        kind: "pl-vat-status",
+        subject: { type: "tax-id", value: taxId },
+        asOf: date,
+        observer: "unobserved",
+      });
+      expect(result.isErr()).toBe(true);
+    }
+    expect(requests).toEqual([]);
+  });
+
+  test("reports an unavailable publisher budget without sending a request", async () => {
+    const requests = stubFetch([]);
+    const result = await check({
+      kind: "pl-vat-status",
+      subject,
+      asOf,
+      reserveRequest: async () => false,
+    });
+    expect(result).toMatchObject({
+      status: "unavailable",
+      detail: "request-budget",
+    });
+    expect(requests).toEqual([]);
   });
 });

@@ -35,6 +35,7 @@ import {
   ENTITY_CHECK_NOT_COVERED_REASONS,
   ENTITY_CHECK_SUBJECT_TYPES,
   ENTITY_CHECK_UNAVAILABLE_REASONS,
+  PL_VAT_STATUSES,
 } from "@stll/business-registries/entity-checks";
 import { TEMPLATE_WARNING_CODES } from "@stll/docx-engine/template-warnings";
 import { DECISION_PARAGRAPH_NUMBERING } from "@stll/legal-ast/court-paragraph-number";
@@ -2520,6 +2521,11 @@ const skTaxArrearsProjection = v.strictObject({
 const skTaxRecordProjection = v.optional(
   v.nullable(v.union([skVatRecordProjection, skTaxReliabilityProjection])),
 );
+const plVatStatusRecordProjection = v.strictObject({
+  publisherRequestId: v.string(),
+  requestedDate: v.string(),
+  vatStatus: v.picklist(PL_VAT_STATUSES),
+});
 
 const entityCheckOutcomeEntries = {
   kind: v.picklist([...ENTITY_CHECK_KINDS, ...SK_TAX_CHECK_KINDS]),
@@ -2633,6 +2639,7 @@ const sanctionsCheckProjection = v.strictObject({
   checkedAt: v.string(),
   cutoff: v.number(),
   lists: v.array(sanctionsListOutcomeProjection),
+  coverageNote: v.optional(v.string()),
 });
 
 /**
@@ -2651,6 +2658,7 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       sourceDataAsOf: v.nullable(v.string()),
       record: v.nullable(czVatPayerRecordProjection),
       skTaxRecord: skTaxRecordProjection,
+      vatRegistration: v.optional(plVatStatusRecordProjection),
     }),
   ),
   projectionBranch(
@@ -2679,6 +2687,7 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       ...entityCheckOutcomeEntries,
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
+      vatRegistration: v.optional(plVatStatusRecordProjection),
     }),
   ),
   projectionBranch(

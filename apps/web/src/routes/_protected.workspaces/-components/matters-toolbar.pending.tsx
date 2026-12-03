@@ -1,25 +1,22 @@
 import type { ReactNode } from "react";
 
-import { ButtonFace, FaceLabelPending, InputFace } from "@stll/ui/control-face";
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  LayoutGridIcon,
-  ListIcon,
-  PlusIcon,
-  SearchIcon,
-  SlidersHorizontalIcon,
-} from "@stll/ui/icons";
-import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
-import { cn } from "@stll/ui/utils";
+  ButtonFace,
+  FaceLabelPending,
+  SearchFieldFace,
+} from "@stll/ui/control-face";
+import { LayoutGridIcon, ListIcon } from "@stll/ui/icons";
 
+import {
+  CollectionCreateContent,
+  CollectionMenuTriggerContent,
+  CollectionSortChipContent,
+  CollectionSortDirectionIcon,
+  CollectionToolbarShell,
+} from "@/components/collection-toolbar.pending";
 import { PendingText } from "@/components/pending-text";
 import type { MattersSortKey } from "@/lib/workspaces/types";
 import { MATTERS_SORT_LABEL_KEYS } from "@/routes/_protected.workspaces/-hooks/matters-labels.logic";
-
-/** The search field's share of the toolbar row. */
-export const MATTERS_SEARCH_FIELD_CLASS =
-  "min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none";
 
 type MattersToolbarShellProps = {
   search: ReactNode;
@@ -33,10 +30,9 @@ type MattersToolbarShellProps = {
 };
 
 /**
- * The matters toolbar's one layout, drawn by both phases: the search field,
- * the status choice, a rule, the sort menu and the layout toggle, and the
- * create button at the end. The loaded toolbar fills it with the live
- * controls; the loading view with their faces.
+ * The matters toolbar's one layout, drawn by both phases: the shared
+ * collection row with the status menu, the search field, a rule, the sort
+ * menu and the layout toggle, and the create button at the end.
  */
 export const MattersToolbarShell = ({
   create,
@@ -45,46 +41,19 @@ export const MattersToolbarShell = ({
   sort,
   status,
 }: MattersToolbarShellProps) => (
-  <div
-    className={cn("flex items-center gap-1 border-b px-2", TOOLBAR_ROW_HEIGHT)}
-    data-slot="matters-toolbar"
-  >
-    {search}
-    {status}
-    <span aria-hidden="true" className="bg-border mx-1 h-4 w-px shrink-0" />
-    {sort}
-    {layout}
-    <div className="ms-auto flex items-center gap-1">{create}</div>
-  </div>
+  <CollectionToolbarShell
+    create={create}
+    search={search}
+    slot="matters-toolbar"
+    view={
+      <>
+        {sort}
+        {layout}
+      </>
+    }
+    viewSwitch={status}
+  />
 );
-
-/**
- * The sort chip's content: the glyph, the sort's name (from `sm`) and its
- * direction. `label` and `direction` are a bar until the sort is read.
- */
-export const MattersSortChipContent = ({
-  direction,
-  label,
-}: {
-  label: ReactNode;
-  direction: ReactNode;
-}) => (
-  <>
-    <SlidersHorizontalIcon />
-    <span className="text-muted-foreground hidden text-xs sm:inline">
-      {label}
-    </span>
-    {direction}
-  </>
-);
-
-/** The arrow for the sort's direction. */
-export const MattersSortDirectionIcon = ({ desc }: { desc: boolean }) =>
-  desc ? (
-    <ArrowDownIcon className="size-3" />
-  ) : (
-    <ArrowUpIcon className="size-3" />
-  );
 
 /** The layout toggle's content: the layout it switches to, glyph and name. */
 export const MattersLayoutToggleContent = ({
@@ -96,14 +65,6 @@ export const MattersLayoutToggleContent = ({
 }) => (
   <>
     {icon}
-    <span className="hidden sm:inline">{label}</span>
-  </>
-);
-
-/** The create button's content: the glyph, and its name from `sm`. */
-export const MattersCreateContent = ({ label }: { label: ReactNode }) => (
-  <>
-    <PlusIcon />
     <span className="hidden sm:inline">{label}</span>
   </>
 );
@@ -140,7 +101,7 @@ export const MattersToolbarFace = ({
     create={
       canCreate ? (
         <ButtonFace size="xs" variant="default">
-          <MattersCreateContent
+          <CollectionCreateContent
             label={<PendingText barClassName="w-16" id="common.newMatter" />}
           />
         </ButtonFace>
@@ -173,23 +134,22 @@ export const MattersToolbarFace = ({
       </ButtonFace>
     }
     search={
-      <InputFace
-        className={cn("min-h-11 sm:min-h-0", MATTERS_SEARCH_FIELD_CLASS)}
-        fieldClassName="max-sm:h-11 max-sm:leading-11"
-        icon={<SearchIcon />}
+      <SearchFieldFace
+        // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
+        className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
         size="sm"
       >
         <PendingText barClassName="w-16" id="common.search" />
-      </InputFace>
+      </SearchFieldFace>
     }
     sort={
       <ButtonFace size="xs" variant="ghost">
-        <MattersSortChipContent
+        <CollectionSortChipContent
           direction={
             config === undefined ? (
               <FaceLabelPending className="w-3" />
             ) : (
-              <MattersSortDirectionIcon desc={config.sortDesc} />
+              <CollectionSortDirectionIcon desc={config.sortDesc} />
             )
           }
           label={
@@ -207,9 +167,13 @@ export const MattersToolbarFace = ({
     }
     status={
       <ButtonFace size="xs" variant="ghost">
-        <PendingText
-          barClassName="w-12"
-          id={archived ? "memory.views.archived" : "common.active"}
+        <CollectionMenuTriggerContent
+          label={
+            <PendingText
+              barClassName="w-12"
+              id={archived ? "memory.views.archived" : "common.active"}
+            />
+          }
         />
       </ButtonFace>
     }

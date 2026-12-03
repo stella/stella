@@ -27,22 +27,25 @@ const settle = async () => {
 };
 
 describe("subscribeDesktopEvent", () => {
-  test("reports a subscription that never comes up", async () => {
-    listenMock.mockRejectedValue(new Error("event.listen not allowed"));
-    const onError = mock(noop);
+  test("reports a subscription that never comes up, with its rejection", async () => {
+    const rejection = new Error("event.listen not allowed");
+    listenMock.mockRejectedValue(rejection);
+    const onError = mock((_rejection: unknown) => {});
 
     subscribeDesktopEvent({ event: EVENT, handler: noop, onError });
     await settle();
 
     expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(rejection);
   });
 
-  test("reports a teardown that fails", async () => {
+  test("reports a teardown that fails, with its rejection", async () => {
+    const rejection = new Error("window is gone");
     const unlisten = mock(async () => {
-      await Promise.reject(new Error("window is gone"));
+      await Promise.reject(rejection);
     });
     listenMock.mockResolvedValue(unlisten);
-    const onError = mock(noop);
+    const onError = mock((_rejection: unknown) => {});
 
     const stopListening = subscribeDesktopEvent({
       event: EVENT,
@@ -55,6 +58,7 @@ describe("subscribeDesktopEvent", () => {
 
     expect(unlisten).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(rejection);
   });
 
   test("runs onSubscribed once the subscription is live", async () => {

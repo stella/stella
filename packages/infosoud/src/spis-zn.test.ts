@@ -5,6 +5,7 @@ import {
   formatSpisZnCanonical,
   formatSpisZnCompact,
   parseSpisZn,
+  SPIS_ZN_WITHOUT_COURT_PATTERN,
   splitSpisZnAndCourtQuery,
 } from "./spis-zn.js";
 
@@ -29,6 +30,20 @@ describe("parseSpisZn", () => {
         rocnik: 2024,
       });
     }
+  });
+
+  test("the separate-court input rejects suffixes, invalid years and unsafe numbers", () => {
+    for (const value of [
+      "1 T 64/2024 OSPHA09",
+      "1 T 64/24",
+      "1 T 64/0000",
+      "1 T 9007199254740993/2024",
+      "1 T 64/2024-12",
+    ]) {
+      expect(SPIS_ZN_WITHOUT_COURT_PATTERN.test(value)).toBe(false);
+    }
+    expect(SPIS_ZN_WITHOUT_COURT_PATTERN.test("21 C 123/2024")).toBe(true);
+    expect(SPIS_ZN_WITHOUT_COURT_PATTERN.test("21C123_2024")).toBe(true);
   });
 
   test("preserves an explicit court code embedded in the input", () => {

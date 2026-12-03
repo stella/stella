@@ -923,7 +923,7 @@ export const processStoredDecision = async (
     resolveSourceContract,
   );
 
-/** Fresh publisher bytes, admitted only by the selected observation's atomic row fence. */
+/** A recovery observation admitted only by the selected row's atomic fence. */
 export const processRecoveredDecision = async (
   {
     fence,

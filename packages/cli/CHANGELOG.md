@@ -1,5 +1,19 @@
 # @stll/cli
 
+## 8.12.0
+
+### Minor Changes
+
+- [#10037](https://github.com/stella/stella/pull/10037) [`0ed78b8`](https://github.com/stella/stella/commit/0ed78b85e54911cc34f0f362937a3a6e9af76b93) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add domestic Polish VAT status checks by NIP and date, plus KRS full details and KRS-based counterparty screening. Polish sanctions screening covers the lists shown in the result and excludes the MSWiA and GIIF national lists.
+
+## 8.11.1
+
+### Patch Changes
+
+- [#10045](https://github.com/stella/stella/pull/10045) [`d02281b`](https://github.com/stella/stella/commit/d02281bb115478918d454de35155e6e1d1d4243d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe the Národná banka Slovenska financial licence section available in full Slovak IČO lookups through RPO.
+
+  Expose the shared request observer through the RPO entry point for callers that enrich an RPO result.
+
 ## 8.11.0
 
 ### Minor Changes

@@ -26,7 +26,10 @@ import {
   structuredOutputWireJsonSchema,
   withGenerationDeadline,
 } from "@/api/lib/tanstack-ai-generate";
-import { isMockTextAdapter } from "@/api/lib/tanstack-ai-models";
+import {
+  isMockTextAdapter,
+  modelRuntimeTarget,
+} from "@/api/lib/tanstack-ai-models";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { resolveDecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
@@ -559,8 +562,7 @@ const generateDecisions = async ({
   const failedQuestionIds: string[] = [];
   for (const entry of Object.entries(questions)) {
     const alone = checkStructuredOutputBudget({
-      provider: model.provider,
-      modelId: model.modelId,
+      ...modelRuntimeTarget(model),
       schema: buildSchema([entry]),
     });
     if (Result.isError(alone)) {
@@ -570,8 +572,7 @@ const generateDecisions = async ({
     fitting.push(entry);
   }
   const planned = splitPropertiesForBudget({
-    provider: model.provider,
-    modelId: model.modelId,
+    ...modelRuntimeTarget(model),
     properties: fitting,
     buildSchema,
   });

@@ -603,13 +603,6 @@
   },
   {
     "file": "apps/api/src/lib/ai-provider-probe.ts",
-    "function": "module/probeAzureFoundry",
-    "kind": "numeric-timeout",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/api/src/lib/ai-provider-probe.ts",
     "function": "module/probeHuggingFace",
     "kind": "numeric-timeout",
     "count": 1,

@@ -1,5 +1,5 @@
 import type { MultimodalContent } from "@tanstack/ai-client";
-import { Result } from "better-result";
+import { Panic, Result } from "better-result";
 
 import { createChatPastedTextPart } from "@stll/api-contract/chat";
 import type { ChatPastedTextPart } from "@stll/api-contract/chat";
@@ -10,11 +10,13 @@ import type {
   ChatAttachmentPart,
   ChatPart,
 } from "@/components/chat/chat-ui-tools-types";
+import { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
 import {
   chatDraftHasModelContent,
   type EmptyChatMessageError,
   emptyChatMessageError,
 } from "@/features/chat/lib/chat-message-model-content";
+import { getTranslator } from "@/i18n/translator";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
@@ -28,19 +30,40 @@ const IMAGE_MIME_PREFIX = "image/";
 const createChatMessageId = (): SafeId<"chatMessage"> =>
   toSafeId<"chatMessage">(createUuid());
 
-const toDataUrl = async (file: Blob) =>
-  await new Promise<string>((resolve, reject) => {
+/**
+ * The attachment as a data URL. A read the browser fails or aborts is
+ * refused with `ChatAttachmentReadError`: either way nothing was read and
+ * attaching the file again is the remedy. `readAsDataURL` loading anything but
+ * a string breaks the FileReader contract, so that rejects with a `Panic`.
+ */
+const toDataUrl = async (
+  file: Blob,
+): Promise<Result<string, ChatAttachmentReadError>> =>
+  await new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.addEventListener("error", () => {
-      reject(reader.error ?? new Error("Failed to read attachment"));
-    });
+    const refuse = () => {
+      resolve(
+        Result.err(
+          new ChatAttachmentReadError({
+            message: getTranslator()("chat.sendErrorAttachmentUnreadable"),
+            cause: reader.error,
+          }),
+        ),
+      );
+    };
+    reader.addEventListener("error", refuse);
+    reader.addEventListener("abort", refuse);
     reader.addEventListener("load", () => {
       if (typeof reader.result !== "string") {
-        reject(new Error("Attachment reader returned a non-string result"));
+        reject(
+          new Panic({
+            message: "FileReader.readAsDataURL loaded a non-string result",
+          }),
+        );
         return;
       }
 
-      resolve(reader.result);
+      resolve(Result.ok(reader.result));
     });
     reader.readAsDataURL(file);
   });
@@ -62,11 +85,14 @@ export const buildChatTextMessage = (
  * The one way a composer draft becomes a chat request message. A draft with
  * nothing for the model to read is refused with `EmptyChatMessageError`
  * before any attachment is read, so nothing is sent and the composer keeps
- * the draft.
+ * the draft. An attachment the browser cannot read refuses the send the same
+ * way, with `ChatAttachmentReadError`.
  */
 export const buildChatRequestMessage = async (
   draft: ChatInputDraft,
-): Promise<Result<ChatRequestMessage, EmptyChatMessageError>> => {
+): Promise<
+  Result<ChatRequestMessage, EmptyChatMessageError | ChatAttachmentReadError>
+> => {
   if (!chatDraftHasModelContent(draft)) {
     return Result.err(emptyChatMessageError());
   }
@@ -77,43 +103,54 @@ export const buildChatRequestMessage = async (
     return Result.ok({ id, content: html });
   }
 
-  const attachmentParts = await Promise.all(
+  const attachmentParts = await Result.allAsync(
     files.map(
-      async (file): Promise<ChatAttachmentPart | ChatPastedTextPart> => {
+      async (
+        file,
+      ): Promise<
+        Result<ChatAttachmentPart | ChatPastedTextPart, ChatAttachmentReadError>
+      > => {
         if (file.type === "pasted_text") {
-          return createChatPastedTextPart(file.text);
+          return Result.ok(createChatPastedTextPart(file.text));
         }
         // A stored file goes by reference; a file picked here, inline.
+        const value =
+          file.type === "stored_file"
+            ? Result.ok(file.url)
+            : await toDataUrl(
+                file.file.slice(0, file.file.size, file.mimeType),
+              );
+        if (value.isErr()) {
+          return Result.err(value.error);
+        }
         const source = {
           type: "url" as const,
-          value:
-            file.type === "stored_file"
-              ? file.url
-              : await toDataUrl(
-                  file.file.slice(0, file.file.size, file.mimeType),
-                ),
+          value: value.value,
           mimeType: file.mimeType,
         };
         const metadata = { filename: file.filename };
 
         if (file.mimeType.startsWith(IMAGE_MIME_PREFIX)) {
-          return { type: "image", source, metadata };
+          return Result.ok({ type: "image", source, metadata });
         }
 
-        return { type: "document", source, metadata };
+        return Result.ok({ type: "document", source, metadata });
       },
     ),
   );
+  if (attachmentParts.isErr()) {
+    return Result.err(attachmentParts.error);
+  }
 
   if (!html) {
-    return Result.ok({ id, content: attachmentParts });
+    return Result.ok({ id, content: attachmentParts.value });
   }
 
   return Result.ok({
     id,
     content: [
       { type: "text", content: html } satisfies ChatPart,
-      ...attachmentParts,
+      ...attachmentParts.value,
     ],
   });
 };

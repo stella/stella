@@ -175,6 +175,8 @@ export type DecisionRecoveryFence = {
   sourceRawS3Key: string | null;
   sourceObservationOrder: bigint | null;
   rowFingerprint: string;
+  /** Match this quarantined listing instead of a published decision. */
+  quarantineCaseNumber?: string;
 };
 
 /** A fresh observation or the exact immutable object a stored parse consumed. */

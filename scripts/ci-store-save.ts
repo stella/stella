@@ -20,6 +20,7 @@ export const CACHE_SAVE_SHA256 =
 export const CACHE_SAVE_WORKER_FILE = "upstream-save.mjs";
 const STALL_MS = 120_000;
 const BUDGET_MS = 60_000;
+const SAVE_PROGRESS_POLL_MS = 1000;
 const activeChildren = new Set<ChildProcess>();
 
 class StoreSaveError extends Error {
@@ -76,6 +77,52 @@ const killTree = (child: ChildProcess) => {
   }
 };
 
+type SaveMonitorOptions = {
+  directory: string;
+  progress: ReturnType<typeof createSaveProgress>;
+  now: () => number;
+};
+
+export const createSaveMonitor = ({
+  directory,
+  progress,
+  now,
+}: SaveMonitorOptions) => {
+  let tail = "";
+  let outcome: "saved" | "warning" = "warning";
+  return {
+    output: (text: string) => {
+      tail = (tail + text).slice(-4096);
+      for (const match of tail.matchAll(/Sent (\d+) of/gu)) {
+        progress.advance({
+          phase: "upload",
+          bytes: Number(match[1]),
+          time: now(),
+        });
+      }
+      if (tail.includes("Cache saved with key:")) {
+        outcome = "saved";
+      }
+    },
+    stalled: (stallMs: number) => {
+      for (const folder of readdirSync(directory, { withFileTypes: true })) {
+        if (!folder.isDirectory()) {
+          continue;
+        }
+        for (const filename of ["cache.tzst", "cache.tar"]) {
+          const archive = path.join(directory, folder.name, filename);
+          const stat = statSync(archive, { throwIfNoEntry: false });
+          if (stat !== undefined) {
+            progress.advance({ phase: archive, bytes: stat.size, time: now() });
+          }
+        }
+      }
+      return progress.stalled(now(), stallMs);
+    },
+    outcome: () => outcome,
+  };
+};
+
 type RunCacheSaveOptions = {
   entry: string;
   directory: string;
@@ -83,7 +130,9 @@ type RunCacheSaveOptions = {
   progress: ReturnType<typeof createSaveProgress>;
   executable?: string;
   stallMs?: number;
-  pollMs?: number;
+  now?: () => number;
+  scheduleInterval?: (poll: () => void, intervalMs: number) => () => void;
+  reportOutput?: (chunk: Buffer) => void;
 };
 export const runCacheSave = async ({
   entry,
@@ -92,11 +141,19 @@ export const runCacheSave = async ({
   progress,
   executable = process.execPath,
   stallMs = STALL_MS,
-  pollMs = 1000,
+  now = Date.now,
+  scheduleInterval = (poll, intervalMs) => {
+    const timer = setInterval(poll, intervalMs);
+    return () => {
+      clearInterval(timer);
+    };
+  },
+  reportOutput = (chunk) => {
+    process.stdout.write(chunk);
+  },
 }: RunCacheSaveOptions) =>
   new Promise<"saved" | "stalled" | "failed" | "warning">((resolve, reject) => {
-    let tail = "";
-    let outcome: "saved" | "warning" = "warning";
+    const monitor = createSaveMonitor({ directory, progress, now });
     let stalled = false;
     const child = spawn(executable, [entry], {
       cwd: directory,
@@ -115,40 +172,14 @@ export const runCacheSave = async ({
     });
     activeChildren.add(child);
     const output = (chunk: Buffer) => {
-      process.stdout.write(chunk);
-      tail = (tail + chunk.toString()).slice(-4096);
-      for (const match of tail.matchAll(/Sent (\d+) of/gu)) {
-        progress.advance({
-          phase: "upload",
-          bytes: Number(match[1]),
-          time: Date.now(),
-        });
-      }
-      if (tail.includes("Cache saved with key:")) {
-        outcome = "saved";
-      }
+      monitor.output(chunk.toString());
+      reportOutput(chunk);
     };
     child.stdout.on("data", output);
     child.stderr.on("data", output);
-    const timer = setInterval(() => {
+    const cancelPoll = scheduleInterval(() => {
       try {
-        for (const folder of readdirSync(directory, { withFileTypes: true })) {
-          if (!folder.isDirectory()) {
-            continue;
-          }
-          for (const filename of ["cache.tzst", "cache.tar"]) {
-            const archive = path.join(directory, folder.name, filename);
-            const stat = statSync(archive, { throwIfNoEntry: false });
-            if (stat !== undefined) {
-              progress.advance({
-                phase: archive,
-                bytes: stat.size,
-                time: Date.now(),
-              });
-            }
-          }
-        }
-        if (!progress.stalled(Date.now(), stallMs) || stalled) {
+        if (stalled || !monitor.stalled(stallMs)) {
           return;
         }
         stalled = true;
@@ -157,7 +188,7 @@ export const runCacheSave = async ({
         );
         killTree(child);
       } catch (error) {
-        clearInterval(timer);
+        cancelPoll();
         killTree(child);
         reject(
           error instanceof Error
@@ -167,13 +198,13 @@ export const runCacheSave = async ({
               }),
         );
       }
-    }, pollMs);
+    }, SAVE_PROGRESS_POLL_MS);
     child.on("error", (error) => {
-      clearInterval(timer);
+      cancelPoll();
       reject(error);
     });
     child.on("close", (code) => {
-      clearInterval(timer);
+      cancelPoll();
       activeChildren.delete(child);
       if (stalled) {
         resolve("stalled");
@@ -183,7 +214,7 @@ export const runCacheSave = async ({
         resolve("failed");
         return;
       }
-      resolve(outcome);
+      resolve(monitor.outcome());
     });
   });
 

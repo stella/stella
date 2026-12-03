@@ -389,6 +389,7 @@
       "SidebarTrigger",
       "Skeleton",
       "SortableHead",
+      "Sparkline",
       "StellaMark",
       "StellaWordmarkLatin",
       "TABLE_FIRST_LINE",
@@ -1035,6 +1036,7 @@
       "COMPOSER_TEXT_REGION_MAX_HEIGHT_CLASS",
       "DOC_FLOAT_SURFACE_CLASS"
     ],
+    "./contact-mark": ["ContactMark"],
     "./context-menu": ["ContextMenu", "ContextMenuActionItems"],
     "./control-face": [
       "ButtonFace",
@@ -1050,6 +1052,7 @@
       "SPLIT_BUTTON_PRIMARY_CLASS",
       "SPLIT_BUTTON_ROOT_CLASS",
       "SPLIT_BUTTON_TRIGGER_CLASS",
+      "SearchFieldFace",
       "SegmentedIconToggleFace",
       "SelectTriggerFace",
       "SplitButtonChevron",
@@ -1946,6 +1949,7 @@
       "useSidebarLayout"
     ],
     "./skeleton": ["InlineSkeleton", "Skeleton"],
+    "./sparkline": ["Sparkline"],
     "./split-button": ["SplitButton"],
     "./status-mark": ["StatusMark"],
     "./stella-mark": ["StellaMark"],
@@ -2203,6 +2207,7 @@
     "ComposerFrame.ring": ["anonymized", "attention", "focus", "none"],
     "ComposerFrame.stature": ["compact", "large"],
     "ComposerFrame.surface": ["document", "page"],
+    "ContactMark.type": ["organization", "person"],
     "CourtBadge.size": ["default", "inline", "prose"],
     "CourtBadge.weight": ["dashed", "outline", "solid", "tinted"],
     "DatePickerPopover.layer": [
@@ -2425,6 +2430,7 @@
     "RunStateMark.size": ["badge", "row"],
     "RunStateMark.state": ["needs-you", "working"],
     "ScrollArea.axis": ["both", "vertical"],
+    "SearchFieldFace.size": ["default", "sm"],
     "SegmentedIconToggle.size": ["compact", "touch"],
     "SegmentedIconToggleFace.size": ["compact", "touch"],
     "SelectTrigger.align": ["center", "start"],
@@ -2480,6 +2486,8 @@
     "TableHead.align": ["center", "end", "start"],
     "TableHeader.surface": ["muted", "plain"],
     "TableRow.tone": ["default", "muted"],
+    "TabsFace.size": ["default", "sm"],
+    "TabsList.size": ["default", "sm"],
     "TabsList.variant": ["default", "underline"],
     "TaskName.variant": [
       "badge",

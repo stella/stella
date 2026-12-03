@@ -833,6 +833,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-same-fixture-member-oracle.fixture.ts", [
     "no-same-fixture-member-oracle/no-same-fixture-member-oracle",
   ]),
+  fixtureRuleOverride("test-timing.fixture.tsx", [
+    "test-timing/no-ci-fixture-delay",
+  ]),
   fixtureRuleOverride("test-timing.fixture.ts", [
     "test-timing/no-real-time-wait",
     "test-timing/no-polling-loop",
@@ -973,6 +976,7 @@ const fixtureRuleOverrides = [
     "result-boundary/no-throw-outside-boundary",
     "result-boundary/no-try-catch-outside-boundary",
     "result-boundary/no-rejected-result-error",
+    "result-boundary/no-wrapped-rejection-type-test",
   ]),
 ];
 
@@ -1987,6 +1991,7 @@ const config = defineConfig({
     "no-raw-user-avatar-primitive/no-raw-user-avatar-primitive": "error",
     "no-shadowed-user-name-helpers/no-shadowed-user-name-helpers": "error",
     "no-hand-rolled-user-identity/no-hand-rolled-user-identity": "error",
+    "no-hand-rolled-contact-mark/no-hand-rolled-contact-mark": "error",
     "no-hand-rolled-reference-chip/no-hand-rolled-reference-chip": "error",
     "no-unpaired-playbook-verdict/no-unpaired-playbook-verdict": "error",
     "require-relative-time-helpers/require-relative-time-helpers": "error",
@@ -2293,6 +2298,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-user-avatar-primitive.ts",
     "./.oxlint-plugins/no-shadowed-user-name-helpers.ts",
     "./.oxlint-plugins/no-hand-rolled-user-identity.ts",
+    "./.oxlint-plugins/no-hand-rolled-contact-mark.ts",
     "./.oxlint-plugins/no-hand-rolled-reference-chip.ts",
     "./.oxlint-plugins/no-unpaired-playbook-verdict.ts",
     "./.oxlint-plugins/require-relative-time-helpers.ts",
@@ -2987,6 +2993,12 @@ const config = defineConfig({
         "test-timing/no-real-time-wait": "error",
         "test-timing/no-polling-loop": "error",
         "test-timing/no-file-existence-wait": "error",
+      },
+    },
+    {
+      files: ["scripts/ci-*.test.ts"],
+      rules: {
+        "test-timing/no-ci-fixture-delay": "error",
       },
     },
     {
@@ -8242,6 +8254,18 @@ const config = defineConfig({
       files: ["apps/web/src/**/*.{ts,tsx}"],
       rules: {
         "result-boundary/no-rejected-result-error": "error",
+      },
+    },
+    {
+      // better-result boundary lint, part 1c: `Result.try(fn)` and
+      // `Result.tryPromise(fn)` without a `catch` mapper wrap every failure
+      // in `UnhandledException`, so a type test on that error never matches
+      // what the callback threw. Test the cause instead, or map the failure.
+      // Every file in scope, tests and scripts included: none is a boundary
+      // for this.
+      files: ["apps/api/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
+      rules: {
+        "result-boundary/no-wrapped-rejection-type-test": "error",
       },
     },
     {

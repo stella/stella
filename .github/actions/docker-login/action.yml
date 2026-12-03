@@ -16,13 +16,13 @@ inputs:
     required: false
     default: "true"
   attempts:
-    description: Maximum number of login attempts.
+    description: Number of login attempts, up to three.
     required: false
     default: "3"
   delays-seconds:
-    description: Space-separated backoff delays in seconds between attempts.
+    description: Space-separated backoff delays in seconds between attempts, up to 15 seconds per delay.
     required: false
-    default: "5 15"
+    default: "2 5"
 runs:
   using: node24
   main: main.mjs
