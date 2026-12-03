@@ -890,6 +890,42 @@ test("a build whose requests run past UTC midnight counts on the new day too", a
   });
 });
 
+test("a build aborted after its requests ran past UTC midnight still counts on the new day", async () => {
+  // The unit is stopped mid-build; the requests it made after midnight were
+  // made all the same, and the new day's allowance has to count them.
+  const sourceId = await seedSource();
+  await seedOwingTip(sourceId);
+  const controller = new AbortController();
+  let atMs = Date.parse(`${toUtcDateString(NOW)}T23:59:59.999Z`);
+  const outcome = await runUnitWith({
+    sourceId,
+    signal: controller.signal,
+    now: () => new Date(atMs),
+    reconciliation: {
+      ...stubReconciliation,
+      wholeSource: {
+        slice: day(0),
+        ingestBudget: 50,
+        dailyDocumentRequests: 4,
+        documentRequestsOf: () => 2,
+      },
+      buildDecision: async (payload) => {
+        builds.push(payload);
+        atMs += 1000;
+        controller.abort();
+        return await Promise.reject(new Error("stopped mid-build"));
+      },
+    },
+  });
+
+  expect(outcome).toEqual({ type: "aborted" });
+  expect(builds).toHaveLength(1);
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: toUtcDateString(addUtcDays(NOW, 1)),
+    requests: 2,
+  });
+});
+
 test("an item that alone needs more than the daily ceiling is charged an untouched day", async () => {
   // Refused for good, it would keep its slice owed forever.
   const sourceId = await seedSource();
@@ -1255,7 +1291,8 @@ test("a parked retry of a whole-source item spends the same daily allowance, and
       status: RECONCILIATION_ITEM_STATUS.PARKED,
       attempts: 1,
       payload: LISTING_ITEMS[index],
-      nextAttemptAt: addUtcDays(NOW, -1),
+      // Distinct due times fix the order the retry takes them in.
+      nextAttemptAt: addUtcDays(NOW, index - 2),
     });
   }
   const reconciliation: SourceReconciliation = {

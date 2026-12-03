@@ -1844,23 +1844,32 @@ const walkSlice = async ({
       break;
     }
     // db-await-in-loop: paced publisher fetch per item, under a lease and a wall-clock budget
-    await ingestListedItem({
-      adapterKey,
-      item,
-      lease,
-      now: now(),
-      buildDecision,
-      reconciliation,
-      reparseStoredRaw,
-      scopedDb,
-      resolveSourceContract,
-      slice,
-      sourceId,
-      summary,
-      signal,
+    const ingested = await Result.tryPromise({
+      try: async () =>
+        await ingestListedItem({
+          adapterKey,
+          item,
+          lease,
+          now: now(),
+          buildDecision,
+          reconciliation,
+          reparseStoredRaw,
+          scopedDb,
+          resolveSourceContract,
+          slice,
+          sourceId,
+          summary,
+          signal,
+        }),
+      catch: (error: unknown) => error,
     });
+    // Charged whether the build finished or threw: requests made after
+    // midnight count on the new day either way.
     // db-await-in-loop: at most one charge per build that crossed UTC midnight
     await chargeRequestsAcrossMidnight({ lease, now, reservation, scopedDb });
+    if (Result.isError(ingested)) {
+      await Promise.reject.bind(Promise, ingested.error)();
+    }
   }
 
   // Only a completed listing is authoritative about withdrawals. Remove
@@ -2234,23 +2243,32 @@ const retryParkedItems = async ({
     }
     fetched += 1;
     // db-await-in-loop: paced publisher fetch per due item, under a lease and a clock budget
-    await ingestListedItem({
-      adapterKey,
-      item,
-      lease,
-      now: now(),
-      buildDecision,
-      reconciliation,
-      reparseStoredRaw,
-      scopedDb,
-      resolveSourceContract,
-      slice: item.slice,
-      sourceId,
-      summary,
-      signal,
+    const ingested = await Result.tryPromise({
+      try: async () =>
+        await ingestListedItem({
+          adapterKey,
+          item,
+          lease,
+          now: now(),
+          buildDecision,
+          reconciliation,
+          reparseStoredRaw,
+          scopedDb,
+          resolveSourceContract,
+          slice: item.slice,
+          sourceId,
+          summary,
+          signal,
+        }),
+      catch: (error: unknown) => error,
     });
+    // Charged whether the build finished or threw: requests made after
+    // midnight count on the new day either way.
     // db-await-in-loop: at most one charge per build that crossed UTC midnight
     await chargeRequestsAcrossMidnight({ lease, now, reservation, scopedDb });
+    if (Result.isError(ingested)) {
+      await Promise.reject.bind(Promise, ingested.error)();
+    }
   }
   return summary;
 };
