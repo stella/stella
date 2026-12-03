@@ -148,8 +148,8 @@ for (const [kind, chip] of Object.entries(CHIP_KINDS)) {
     for (const heightClass of CHIP_HEIGHT_CLASS.split(" ")) {
       expect(surface.classList.contains(heightClass)).toBe(true);
     }
-    // Every control carries the touch target and the painted surface never
-    // does, so a finger's 44px is a hit area around the chip, not a 44px chip.
+    // Every control carries the shared touch reach and the painted surface
+    // never does, so the hit area grows around the chip, not the chip.
     for (const control of [shell, ...shell.querySelectorAll("button, a")]) {
       if (!control.matches("button, a")) {
         continue;

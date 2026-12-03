@@ -5,7 +5,10 @@ import ts from "typescript6";
 
 import { RESOURCE_MUTATION_ID_HEADER } from "@stll/api-contract";
 import { compareCodeUnit } from "@stll/collation";
-import { sourceFileIndex } from "@stll/scripts/src/source-file-index";
+import {
+  SOURCE_TREE_SCAN_TIMEOUT_MS,
+  sourceFileIndex,
+} from "@stll/scripts/src/source-file-index";
 
 import { capabilityRequest } from "@/lib/capabilities/capability-request";
 import type { CapabilityRequest } from "@/lib/capabilities/capability-request";
@@ -871,66 +874,70 @@ const createMutationViolations = ({
 };
 
 // timeout: Parsing the full server and browser source inventories is CPU-bound.
-test("every web call to a registered JSON create route carries submit-intent headers", () => {
-  const liveRoutes = liveCreateRouteRows();
-  const { all, replay: creates, excluded } = createRouteInventory(liveRoutes);
-  const replayRoutes = liveRoutes
-    .filter(({ replay }) => replay)
-    .map(({ method, path: routePath }) => ({ method, path: routePath }));
-  const routeIdentity = ({
-    method,
-    path: routePath,
-  }: {
-    method: string;
-    path: string;
-  }) => `${method} ${routePath}`;
-  expect(replayRoutes.length).toBeGreaterThan(0);
-  expect(
-    replayRoutes.toSorted((left, right) =>
-      compareCodeUnit(routeIdentity(left), routeIdentity(right)),
-    ),
-  ).toEqual(
-    REPLAY_CAPABLE_ROUTES.toSorted((left, right) =>
-      compareCodeUnit(routeIdentity(left), routeIdentity(right)),
-    ),
-  );
-  expect(new Set(REPLAY_CAPABLE_ROUTES.map(routeIdentity)).size).toBe(
-    REPLAY_CAPABLE_ROUTES.length,
-  );
-  const replayIdentities = new Set(REPLAY_CAPABLE_ROUTES.map(routeIdentity));
-  expect(
-    liveRoutes
-      .filter(({ replay }) => !replay)
-      .filter((route) => replayIdentities.has(routeIdentity(route))),
-  ).toEqual([]);
-  expect(all.size).toBeGreaterThan(75);
-  expect(creates.size + excluded.size).toBe(all.size);
-  expect([...creates].filter((route) => excluded.has(route))).toEqual([]);
-  const violations: string[] = [];
-  const roots = clientRoots();
-  let createCalls = 0;
-  for (const { relativePath: file, sourceText: text } of sourceFileIndex(
-    sourceRoot,
-  )) {
-    if (/\.(?:test|type-test)\./u.test(file)) {
-      continue;
+test(
+  "every web call to a registered JSON create route carries submit-intent headers",
+  () => {
+    const liveRoutes = liveCreateRouteRows();
+    const { all, replay: creates, excluded } = createRouteInventory(liveRoutes);
+    const replayRoutes = liveRoutes
+      .filter(({ replay }) => replay)
+      .map(({ method, path: routePath }) => ({ method, path: routePath }));
+    const routeIdentity = ({
+      method,
+      path: routePath,
+    }: {
+      method: string;
+      path: string;
+    }) => `${method} ${routePath}`;
+    expect(replayRoutes.length).toBeGreaterThan(0);
+    expect(
+      replayRoutes.toSorted((left, right) =>
+        compareCodeUnit(routeIdentity(left), routeIdentity(right)),
+      ),
+    ).toEqual(
+      REPLAY_CAPABLE_ROUTES.toSorted((left, right) =>
+        compareCodeUnit(routeIdentity(left), routeIdentity(right)),
+      ),
+    );
+    expect(new Set(REPLAY_CAPABLE_ROUTES.map(routeIdentity)).size).toBe(
+      REPLAY_CAPABLE_ROUTES.length,
+    );
+    const replayIdentities = new Set(REPLAY_CAPABLE_ROUTES.map(routeIdentity));
+    expect(
+      liveRoutes
+        .filter(({ replay }) => !replay)
+        .filter((route) => replayIdentities.has(routeIdentity(route))),
+    ).toEqual([]);
+    expect(all.size).toBeGreaterThan(75);
+    expect(creates.size + excluded.size).toBe(all.size);
+    expect([...creates].filter((route) => excluded.has(route))).toEqual([]);
+    const violations: string[] = [];
+    const roots = clientRoots();
+    let createCalls = 0;
+    for (const { relativePath: file, sourceText: text } of sourceFileIndex(
+      sourceRoot,
+    )) {
+      if (/\.(?:test|type-test)\./u.test(file)) {
+        continue;
+      }
+      if (!/\.(?:put|post)\b/u.test(text)) {
+        continue;
+      }
+      const result = createMutationViolations({
+        file,
+        text,
+        creates,
+        allCreates: all,
+        roots,
+      });
+      createCalls += result.createCalls;
+      violations.push(...result.violations);
     }
-    if (!/\.(?:put|post)\b/u.test(text)) {
-      continue;
-    }
-    const result = createMutationViolations({
-      file,
-      text,
-      creates,
-      allCreates: all,
-      roots,
-    });
-    createCalls += result.createCalls;
-    violations.push(...result.violations);
-  }
-  expect(createCalls).toBeGreaterThan(50);
-  expect(violations).toEqual([]);
-}, 15_000);
+    expect(createCalls).toBeGreaterThan(50);
+    expect(violations).toEqual([]);
+  },
+  SOURCE_TREE_SCAN_TIMEOUT_MS,
+);
 
 test("create census rejects unrelated options and includes unnamed component actions", () => {
   const routes = new Set(["post:things/*/items", "put:things"]);
