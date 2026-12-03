@@ -347,6 +347,11 @@ type CzUohsNote = { label: string; noteId: string; runs: PdfRun[] };
 type CzUohsText = {
   /** The text line by line, letterhead first, its footnotes last. */
   text: string;
+  /**
+   * The decision's own text without its notes: what it prints about itself
+   * (date, title) is read here, never from a note citing another decision.
+   */
+  body: string;
   /** The decision's paragraphs, each as the runs it is printed in. */
   paragraphs: PdfRun[][];
   notes: CzUohsNote[];
@@ -366,16 +371,15 @@ const readCzUohsPdf = async (bytes: Uint8Array): Promise<CzUohsText> => {
     noteId,
     runs: assemblePdfParagraphs(lines).flat(),
   }));
+  const bodyLines = body.map((line) =>
+    line.type === "blank" ? "" : textOfRuns(line.runs),
+  );
   return {
     // The notes are the decision's text too, so search finds them.
-    text: [
-      ...body.map((line) =>
-        line.type === "blank" ? "" : textOfRuns(line.runs),
-      ),
-      ...read.map(({ runs }) => textOfRuns(runs).trim()),
-    ]
+    text: [...bodyLines, ...read.map(({ runs }) => textOfRuns(runs).trim())]
       .join("\n")
       .trim(),
+    body: bodyLines.join("\n").trim(),
     paragraphs: assemblePdfParagraphs(body),
     notes: read,
   };
@@ -534,6 +538,7 @@ const readCzUohsFolio = (document: FolioDocument): CzUohsText => {
     ]
       .join("\n")
       .trim(),
+    body: paragraphs.map(textOfRuns).join("\n").trim(),
     paragraphs,
     notes,
   };
@@ -885,8 +890,8 @@ export const parseCzUohsDocument = async (
     paragraphs: read.paragraphs,
     notes: read.notes,
     court: ADAPTER_MANIFESTS[ADAPTER_KEYS.CZ_UOHS].publisher,
-    decisionDate: czUohsLetterheadDate(read.text),
-    decisionType: czUohsPrintedDecisionType(read.text),
+    decisionDate: czUohsLetterheadDate(read.body),
+    decisionType: czUohsPrintedDecisionType(read.body),
     documentUrl: undefined,
   });
 };
@@ -939,13 +944,13 @@ export const czUohsPrintedDecisionType = (text: string): string | undefined =>
  * address (which stays in metadata). An unread document says neither.
  */
 const czUohsPrintedFacts = (
-  fulltext: string | undefined,
+  body: string | undefined,
 ): { decisionDate: string | undefined; decisionType: string | undefined } =>
-  fulltext === undefined
+  body === undefined
     ? { decisionDate: undefined, decisionType: undefined }
     : {
-        decisionDate: czUohsLetterheadDate(fulltext),
-        decisionType: czUohsPrintedDecisionType(fulltext),
+        decisionDate: czUohsLetterheadDate(body),
+        decisionType: czUohsPrintedDecisionType(body),
       };
 
 /** Where a ÚOHS decision date was read from; the export states none. */
@@ -1318,7 +1323,7 @@ const assembleCzUohsDecision = async ({
   }
   const identifiers = czUohsDecisionIdentifiers(record);
   const caseNumber = czUohsFileNumber(record);
-  const { decisionDate, decisionType } = czUohsPrintedFacts(fulltext);
+  const { decisionDate, decisionType } = czUohsPrintedFacts(canonical?.body);
   const decision = plainTextIngestionResult({
     caseNumber,
     caseNumberType: "case-number",

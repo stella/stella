@@ -728,6 +728,41 @@ describe("ÚOHS JSON-LD", () => {
     ).toBeUndefined();
   });
 
+  describe("a short decision's notes never state its own date or title", () => {
+    // Windows-1250 escapes: Č is \'c8, Ú is \'da, Í is \'cd.
+    const TITLE = String.raw`USNESEN\'cd`;
+    const LETTERHEAD = String.raw`\'c8. j.: \'daOHS-S0001/2020/KS Brno 1. 2. 2020`;
+    const rtfOf = (body: string) =>
+      Uint8Array.from(
+        String.raw`{\rtf1\ansi\ansicpg1250\deff0{\fonttbl{\f0\froman Times;}}\pard\f0\fs24 ${body}}`,
+        (character) => character.codePointAt(0) ?? 0,
+      );
+    const factsOf = async (body: string) => {
+      const { metadata } = await parseCzUohsDocument(rtfOf(body), {
+        caseNumber: "S0001/2020",
+        sourceUrl: "https://uohs.example/decision.rtf",
+      });
+      return {
+        decisionDate: metadata.decisionDate,
+        decisionType: metadata.decisionType,
+      };
+    };
+
+    test("printed in the body, both are read", async () => {
+      expect(
+        await factsOf(String.raw`${TITLE}\par ${LETTERHEAD}\par Text.\par `),
+      ).toEqual({ decisionDate: "2020-02-01", decisionType: "usnesení" });
+    });
+
+    test("printed only in its notes, neither is", async () => {
+      expect(
+        await factsOf(
+          String.raw`Text.{\footnote\chftn ${TITLE}}{\footnote\chftn ${LETTERHEAD}}\par `,
+        ),
+      ).toEqual({ decisionDate: null, decisionType: null });
+    });
+  });
+
   test("emits authority identifiers as the office prints them", async () => {
     expect(czUohsDecisionIdentifiers((await records())[0]!)).toEqual([
       { type: "authority-decision-number", value: "ÚOHS-R0901/2026/VZ" },
@@ -1029,11 +1064,12 @@ describe("ÚOHS JSON-LD", () => {
     });
 
     test("a body shorter than the length its answer states is refused", async () => {
+      // The whole export, which parses: only the stated length refuses it.
       testFetchState.set(
         asFetchMock(async () => {
           const bytes = listingBytes();
-          return new Response(bytes.subarray(0, -10), {
-            headers: { "Content-Length": String(bytes.length) },
+          return new Response(bytes, {
+            headers: { "Content-Length": String(bytes.length + 10) },
           });
         }),
       );
