@@ -174,6 +174,7 @@ const readGatedResponse = async ({
  * payload verification ceiling, so anything larger could not be stored and
  * verified as a raw source payload anyway.
  */
+// parser-output-unchanged: a live response whose body differs from its stated length fails the read; a stored payload is never read through here.
 /** A body that ended before, or ran past, the length its response stated. */
 export class BodyLengthMismatchError extends TaggedError(
   "BodyLengthMismatchError",

@@ -1799,6 +1799,7 @@ export const plNsaAdapter = defineSourceAdapter({
     listSourceFields: listPlNsaSourceFields,
   },
 
+  // parser-output-unchanged: [pl-nsa] the source total now states its basis; no decision it builds changes.
   /** Every shard's footer states its rows; the pinned revision is their sum. */
   async getTotalCount(_signal) {
     return await Promise.resolve(

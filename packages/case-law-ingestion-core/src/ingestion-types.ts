@@ -1294,6 +1294,7 @@ export type SourceSliceWalk = {
 };
 
 /** See `SourceSliceWalk.wholeSource`. */
+// parser-output-unchanged: reconciliation declarations and the basis of a listing total; no decision a parser builds reads them.
 export type WholeSourceSlice = {
   readonly slice: string;
   readonly ingestBudget: number;

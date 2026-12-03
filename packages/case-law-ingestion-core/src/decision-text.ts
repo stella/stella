@@ -177,6 +177,7 @@ const ECLI_ABSENCE_REASON_BY_STATUS = {
   TextAbsenceReason | undefined
 >;
 
+// parser-output-unchanged: maps the reader-miss status, which only a parser that states it emits, at the version that introduced it.
 const DECISION_DATE_ABSENCE_REASON_BY_STATUS = {
   published: undefined,
   "not-published-by-source": TEXT_ABSENCE_REASON.NOT_PUBLISHED,
