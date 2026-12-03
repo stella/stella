@@ -4,6 +4,7 @@ import type { ReactElement, ReactNode, RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslations } from "use-intl";
 
+import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
 import { DESKTOP_REGISTRY_DEFAULT_FORMAT_SOURCE } from "@stll/api-contract/desktop-registry";
 import type {
   DesktopRegistryConfig,
@@ -72,6 +73,41 @@ type Connection =
   | { status: "reconnectRequired" }
   | { status: "unavailable" }
   | ({ status: "connected"; expiresAt: string } & DesktopRegistryConfig);
+
+const selectRegistryAfterRefresh = (
+  current: string,
+  connection: Connection,
+): string => {
+  if (connection.status !== "connected") {
+    return "";
+  }
+  if (connection.registries.some(({ id }) => id === current)) {
+    return current;
+  }
+  const sole =
+    connection.registries.length === 1
+      ? connection.registries.at(0)?.id
+      : undefined;
+  const candidate = connection.defaultRegistryId ?? sole;
+  return candidate !== undefined && !isBusinessRegistryExplicitOnly(candidate)
+    ? candidate
+    : "";
+};
+
+type SearchButtonState = {
+  connected: boolean;
+  query: string;
+  composing: boolean;
+  status: SearchState["status"];
+};
+
+const canConfirmRegistrySearch = ({
+  connected,
+  query,
+  composing,
+  status,
+}: SearchButtonState): boolean =>
+  connected && query.length > 0 && !composing && status === "idle";
 
 const registrySearchHint = (
   t: ReturnType<typeof useTranslations<"clipboard">>,
@@ -171,6 +207,7 @@ export const RegistrySearch = ({
   const [confirmedSearch, setConfirmedSearch] = useState<{
     scope: string;
   } | null>(null);
+  const lastExplicitSearch = useRef<typeof confirmedSearch>(null);
   const connectionGeneration = useRef(0);
   const rail = useRef<HTMLDivElement>(null);
   const formatRequests = useRef(new Map<string, number>());
@@ -190,6 +227,7 @@ export const RegistrySearch = ({
       ? connection.registries.find(({ id }) => id === registryId)?.formatType
       : undefined;
   const trimmedQuery = query.trim();
+  const requiresExplicitSearch = registryId === "orsr";
   const scope = JSON.stringify([
     source,
     registryId,
@@ -213,20 +251,9 @@ export const RegistrySearch = ({
             return;
           }
           setConnection(resolved);
-          setRegistryId((current) => {
-            if (resolved.status !== "connected") {
-              return "";
-            }
-            if (resolved.registries.some(({ id }) => id === current)) {
-              return current;
-            }
-            return (
-              resolved.defaultRegistryId ??
-              (resolved.registries.length === 1
-                ? (resolved.registries.at(0)?.id ?? "")
-                : "")
-            );
-          });
+          setRegistryId((current) =>
+            selectRegistryAfterRefresh(current, resolved),
+          );
           setConnectionFailure(null);
           setAttempt((current) => current + 1);
           return;
@@ -295,13 +322,19 @@ export const RegistrySearch = ({
       !connected ||
       !registryId ||
       !trimmedQuery ||
-      composing
+      composing ||
+      (requiresExplicitSearch &&
+        (confirmedSearch?.scope !== scope ||
+          confirmedSearch === lastExplicitSearch.current))
     ) {
       return () => {
         generation.current += 1;
       };
     }
     const search = () => {
+      if (requiresExplicitSearch) {
+        lastExplicitSearch.current = confirmedSearch;
+      }
       setSearchState({
         status: "loading",
         scope,
@@ -360,6 +393,7 @@ export const RegistrySearch = ({
     composing,
     scope,
     confirmedSearch,
+    requiresExplicitSearch,
     searchError,
     roleError,
   ]);
@@ -666,6 +700,24 @@ export const RegistrySearch = ({
             ) : null}
           </MenuPopup>
         </Menu>
+        {requiresExplicitSearch ? (
+          <Button
+            variant="ghost"
+            className="h-11 text-xs"
+            disabled={
+              !canConfirmRegistrySearch({
+                connected,
+                query: trimmedQuery,
+                composing,
+                status: currentSearch.status,
+              })
+            }
+            disabledReason={emptyText}
+            onClick={() => setConfirmedSearch({ scope })}
+          >
+            {t("registrySearch")}
+          </Button>
+        ) : null}
       </div>
     ) : null;
   const results = (

@@ -111,6 +111,7 @@ import {
   executeRegistryLookup,
   NO_REGISTRY_WEB_SEARCH,
 } from "@/api/lib/business-registries/dispatch";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 true satisfies [
   Exclude<LookupRegistry, RegistryFormatSlug>,
@@ -160,7 +161,7 @@ export const isPlausibleLookupValue = (
 export type LookupOutcome =
   | { type: "hit"; hit: BusinessRegistryHit }
   | { type: "not-found" }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; upstreamFailure?: HandlerError };
 
 export type LookupResolver = (input: {
   registry: LookupRegistry;
@@ -205,8 +206,14 @@ export const createDispatchLookupResolver =
       observer,
       permit,
     });
-    if (response instanceof Error) {
-      return { type: "error", message: response.message };
+    if (HandlerError.is(response)) {
+      return {
+        type: "error",
+        message: response.message,
+        ...(registry === "orsr" && response.code === "upstream_unavailable"
+          ? { upstreamFailure: response }
+          : {}),
+      };
     }
     if (response.type !== "lookup" || response.hit === null) {
       return { type: "not-found" };
