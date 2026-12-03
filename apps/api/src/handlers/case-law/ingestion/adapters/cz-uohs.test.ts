@@ -1,5 +1,5 @@
 import { PDF } from "@libpdf/core";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -985,6 +985,154 @@ describe("ÚOHS JSON-LD", () => {
     expect(publishedCaseLawDecisionIndexPredicateSql()).toContain(
       "redacted_at IS NULL",
     );
+  });
+});
+
+/**
+ * Records of the office's export as it serves them, in its own order, with
+ * the captured documents they link; a document not captured is served as the
+ * synthetic text PDF.
+ */
+describe("the export as the office serves it", () => {
+  const fixtureBytes = async (name: string) =>
+    new Uint8Array(
+      await Bun.file(
+        new URL(`__fixtures__/${name}`, import.meta.url),
+      ).arrayBuffer(),
+    );
+  const excerpt = async () =>
+    parseCzUohsListing(
+      await Bun.file(
+        new URL("__fixtures__/cz-uohs-listing-excerpt.json", import.meta.url),
+      ).json(),
+    );
+  const detailOf = (iri: string | undefined) =>
+    /detail-(\d+)\.html$/u.exec(iri ?? "")?.at(1);
+  const recordOf = async (detail: string) =>
+    (await excerpt()).find(({ iri }) => detailOf(iri) === detail) ??
+    panic(`excerpt record ${detail}`);
+  const CAPTURED_DOCUMENTS: Readonly<Record<string, string>> = {
+    "2025_S0555.docx": "cz-uohs-2025-S0555.docx",
+    "2012_R129.doc": "cz-uohs-2012-R129.doc",
+  };
+  const serve = (listing: () => readonly unknown[]) => {
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url === "https://uohs.gov.cz/opendata/rozhodnuti.jsonld") {
+          return Response.json({ rozhodnutí: listing() });
+        }
+        const captured = CAPTURED_DOCUMENTS[url.split("/").at(-1) ?? ""];
+        return new Response(
+          captured === undefined
+            ? czUohsSyntheticPdf()
+            : await fixtureBytes(captured),
+        );
+      }),
+    );
+  };
+  const walk = async (cursor: string | null) =>
+    (await czUohsAdapter.fetchPage(cursor, {}, undefined)).unwrap();
+  const detailsOf = (page: Awaited<ReturnType<typeof walk>>) =>
+    page.decisions.map(({ sourceDocumentId }) => detailOf(sourceDocumentId));
+
+  test("reaches a record published after the walk parked, whatever its collection", async () => {
+    const all = await excerpt();
+    const publishedLater = new Set(["24368", "24613"]);
+    let listing = all.filter(
+      ({ iri }) => !publishedLater.has(detailOf(iri) ?? ""),
+    );
+    serve(() => listing);
+    const first = await walk(null);
+    expect(detailsOf(first)).toEqual(["1", "10158", "18232", "23173"]);
+    const parked: { parkedOn?: string } = JSON.parse(
+      first.nextCursor ?? "null",
+    );
+    expect(parked.parkedOn).toBeDefined();
+    listing = all;
+    // The next day's walk reads the export again and continues after the
+    // highest detail number it took.
+    const nextDay = await walk(
+      JSON.stringify({ ...parked, parkedOn: "2000-01-01" }),
+    );
+    expect(detailsOf(nextDay)).toEqual(["24368", "24613"]);
+  });
+
+  test("a cursor written under the former listing order starts the walk over", async () => {
+    const all = await excerpt();
+    serve(() => all);
+    const page = await walk(
+      JSON.stringify({
+        version: 1,
+        afterId:
+          "https://uohs.gov.cz/cs/vyznamna-trzni-sila/sbirky-rozhodnuti/detail-24583.html",
+        parkedOn: "2000-01-01",
+        snapshotId: "former",
+      }),
+    );
+    expect(detailsOf(page)).toEqual([
+      "1",
+      "10158",
+      "18232",
+      "23173",
+      "24368",
+      "24613",
+    ]);
+  });
+
+  test("reads a decision the office published as a Word document", async () => {
+    serve(() => []);
+    const decision = await buildCzUohsDecision(await recordOf("23173"));
+    expect(decision.fulltext).toContain("Úřad pro ochranu hospodářské soutěže");
+    expect(decision.fulltext).not.toContain("DOCPROPERTY");
+    expect(decision.decisionDate).toBe("2025-08-26");
+    expect(decision.sourceRawObjects?.["document"]?.contentType).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    );
+    expect(decision.metadata["documentExtraction"]).toBeUndefined();
+    expect(decision.metadata["documentAbsence"]).toBeUndefined();
+    expect(decision.documentAst.blocks.length).toBeGreaterThan(10);
+  });
+
+  test("keeps a document in a format it has no reader for, typed as such", async () => {
+    serve(() => []);
+    const decision = await buildCzUohsDecision(await recordOf("10158"));
+    expect(decision.fulltext).toBeUndefined();
+    expect(decision.isListingOnly).toBeUndefined();
+    expect(decision.sourceRawObjects?.["document"]).toEqual({
+      bytes: await fixtureBytes("cz-uohs-2012-R129.doc"),
+      contentType: "application/msword",
+    });
+    expect(decision.metadata["documentAbsence"]).toBe("unsupported-format");
+    expect(decision.metadata["documentExtraction"]).toEqual({
+      type: "failed",
+      failures: [
+        expect.objectContaining({
+          type: "unsupported-format",
+          contentType: "application/msword",
+        }),
+      ],
+    });
+    // No reader looked for a date, so none is said to be unpublished.
+    expect(decision.metadata["decisionDateAvailability"]).toBeUndefined();
+  });
+
+  test("a record that lists no document says so", async () => {
+    serve(() => []);
+    const decision = await buildCzUohsDecision(await recordOf("18232"));
+    expect(decision.metadata["documentAbsence"]).toBe("no-document-published");
+    expect(decision.textFields.summary).toEqual({
+      type: "absent",
+      reason: "not_published",
+    });
+    expect(decision.metadata["decisionDateAvailability"]).toBeUndefined();
+  });
+
+  test("stores the date of legal force the export states as a date", async () => {
+    serve(() => []);
+    const decision = await buildCzUohsDecision(await recordOf("23173"));
+    expect(decision.metadata["legalForceDate"]).toBe("2025-09-12");
+    expect(decision.metadata["legalForceDateAvailability"]).toBeUndefined();
   });
 });
 
