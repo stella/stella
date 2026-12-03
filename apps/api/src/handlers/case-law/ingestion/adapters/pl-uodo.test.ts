@@ -1076,7 +1076,7 @@ describe("the year census", () => {
     ).toEqual({
       type: "count",
       total: inScopeUrns(model.records).length,
-      basis: "publisher-stated",
+      basis: "own-listing",
     });
   });
 });

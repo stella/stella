@@ -38,8 +38,8 @@ import {
   readStoredRawListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   SOURCE_TOTAL_PROBE_FAILURE,
+  sourceTotalListed,
   sourceTotalProbeFailed,
-  sourceTotalRead,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -2429,7 +2429,8 @@ const countPlUodoRecords = async (
         classifyPlUodoRow(row).type !== "skipped" &&
         plUodoListingIdentity(row).type === "document",
     );
-  return sourceTotalRead(ingested.length);
+  // Counted from the listing it reads itself: the portal states no total.
+  return sourceTotalListed(ingested.length);
 };
 
 // ── Crawl ────────────────────────────────────────────────
