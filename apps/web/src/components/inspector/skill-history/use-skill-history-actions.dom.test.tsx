@@ -13,6 +13,9 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { useSkillHistoryActions } = await import("./use-skill-history-actions");
 const { toAPIError } = await import("@/lib/errors/api");
+const { knowledgeKeys } = await import("@/lib/knowledge/queries");
+const { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } =
+  await import("@stll/api-contract");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
@@ -85,6 +88,87 @@ test.each([403, 404, 409, 500])(
       }
       expect(JSON.stringify(toast.mock.calls)).not.toContain(privateMessage);
     } finally {
+      toast.mockRestore();
+      fetch.mockRestore();
+    }
+  },
+);
+
+test.each([
+  [
+    SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
+    {
+      title: messages.skillHistory.reviewAlreadyDecided,
+      description: messages.skillHistory.reviewAlreadyDecidedDescription,
+    },
+  ],
+  [
+    SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+    {
+      title: messages.skillHistory.reviewBaseChanged,
+      description: messages.skillHistory.reviewBaseChangedDescription,
+    },
+  ],
+  [
+    SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.notSubmitted,
+    {
+      title: messages.skillHistory.reviewNotSubmitted,
+      description: messages.skillHistory.reviewNotSubmittedDescription,
+    },
+  ],
+])(
+  "a review refused with %s refetches the proposal and says what changed",
+  async (code, notice) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    const { result } = renderHook(
+      () =>
+        useSkillHistoryActions({
+          organizationId: "organization",
+          skillId: "skill",
+          userId: "user",
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>
+            <IntlProvider locale="en" messages={messages}>
+              {children}
+            </IntlProvider>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () =>
+          Response.json({ code, message: "Refused" }, { status: 409 }),
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+    const toast = spyOn(stellaToast, "add").mockReturnValue("notice");
+    const invalidate = spyOn(client, "invalidateQueries");
+    try {
+      let decided: boolean | undefined;
+      await act(async () => {
+        decided = await result.current.reviewProposal({
+          proposalId: "proposal",
+          decision: "accepted",
+        });
+      });
+      expect(decided).toBe(false);
+      expect(toast.mock.calls).toEqual([[{ ...notice, type: "info" }]]);
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: knowledgeKeys.skills.proposal(
+          "organization",
+          "user",
+          "skill",
+          "proposal",
+        ),
+      });
+    } finally {
+      invalidate.mockRestore();
       toast.mockRestore();
       fetch.mockRestore();
     }

@@ -64,6 +64,10 @@
     },
     "./composer-tokens": "./src/components/composer-tokens.ts",
     "./control-face": "./src/components/control-face.tsx",
+    "./contact-mark": {
+      "react-native": "./src/components/contact-mark.native.tsx",
+      "default": "./src/components/contact-mark.tsx"
+    },
     "./context-menu": "./src/components/context-menu.tsx",
     "./entity-actions": "./src/components/entity-actions.tsx",
     "./native-context-menu": "./src/lib/native-context-menu.ts",
@@ -186,6 +190,7 @@
     "./outcome-screen": "./src/components/outcome-screen.tsx",
     "./outcome-screen-face": "./src/components/outcome-screen-face.tsx",
     "./skeleton": "./src/components/skeleton.tsx",
+    "./sparkline": "./src/components/sparkline.tsx",
     "./status-mark": "./src/components/status-mark.tsx",
     "./swap-text": "./src/components/swap-text.tsx",
     "./stella-mark": {

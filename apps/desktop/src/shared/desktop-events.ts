@@ -12,8 +12,8 @@ type SubscribeDesktopEventOptions<T> = {
   event: EventName;
   handler: EventCallback<T>;
   options?: Options;
-  /** Runs when the subscription or its teardown fails. */
-  onError: () => void;
+  /** Runs with the rejection when the subscription or its teardown fails. */
+  onError: (rejection: unknown) => void;
   /** Runs once the subscription is live, before any event reaches `handler`. */
   onSubscribed?: () => void;
 };

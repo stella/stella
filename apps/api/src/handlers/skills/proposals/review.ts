@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } from "@stll/api-contract";
+
 import { abortableTx } from "@/api/db/safe-db";
 import { agentSkillProposals, agentSkills } from "@/api/db/schema";
 import type { AgentSkillProposalStatus } from "@/api/db/schema";
@@ -68,6 +70,7 @@ const requireReviewableStatus = (
       return Result.err(
         new HandlerError({
           status: 409,
+          code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.notSubmitted,
           message:
             "Proposal is still a draft; its author must submit it for review first",
         }),
@@ -77,6 +80,7 @@ const requireReviewableStatus = (
       return Result.err(
         new HandlerError({
           status: 409,
+          code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
           message: "Proposal has already been decided",
         }),
       );
@@ -189,6 +193,7 @@ const reviewSkillProposal = createSafeRootHandler(
         ) {
           throw new HandlerError({
             status: 409,
+            code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
             message:
               "The skill changed since this proposal was written; pass allowStale to accept it anyway",
           });

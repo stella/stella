@@ -263,6 +263,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "name": "lookup_business_registry",
       },
       {
+        "kind": "all",
+        "name": "lookup_court_proceeding",
+      },
+      {
         "kind": "open-read",
         "name": "open_case_law_decision",
         "reason": "public case-law and legislation corpus",
