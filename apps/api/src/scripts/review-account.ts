@@ -9,10 +9,12 @@
  * standard input (never an argument or the environment): the password and
  * its repetition. It changes nothing unless both are identical and meet the
  * password rules, which refuse control characters (the prompt runs in raw
- * mode, so Backspace or an arrow key is stored rather than applied) and
- * leading or trailing whitespace. It then stores the password through Better
- * Auth's password hashing, ends the account's browser sessions (OAuth grants
- * stay) and records an audit event in the review organization. On a terminal
+ * mode, so Backspace or an arrow key is stored rather than applied),
+ * invisible formatting characters and leading or trailing whitespace. Then,
+ * in one transaction, it stores the password through Better Auth's password
+ * hashing, ends the account's browser sessions (OAuth grants stay), deletes
+ * outstanding reset tokens and emailed codes, and records an audit event in
+ * the review organization. On a terminal
  * each entry is prompted for without echo; a pipe supplies both lines. Only
  * fixed outcome words and counts are printed.
  */
@@ -32,18 +34,8 @@ import {
 } from "@/api/scripts/review-account.logic";
 import type { ReviewAccountStore } from "@/api/scripts/review-account.logic";
 
-const createStore = async (): Promise<ReviewAccountStore> => ({
-  ...createReviewAccountAuthStore(
-    await getAuth().$context,
-    async (email) =>
-      (await getAuth().api.createReviewAccountUser({ body: { email } })).id,
-  ),
-  ...bindReviewAccountOrganizationStore(
-    bindOwnerReviewAccountOrganizationStore(
-      createReviewAccountOrganizationStore,
-    ),
-  ),
-  acceptProfessionalUse: async (userId) => {
+const acceptProfessionalUse: ReviewAccountStore["acceptProfessionalUse"] =
+  async (userId) => {
     const accepted = await recordAccountProfessionalUse({
       userId: brandPersistedUserId(userId),
       source: PROFESSIONAL_USE_ACCEPTANCE_SOURCE.operatorProvisioning,
@@ -51,8 +43,27 @@ const createStore = async (): Promise<ReviewAccountStore> => ({
     if (accepted.isErr()) {
       throw accepted.error;
     }
-  },
-});
+  };
+
+const createStore = async (): Promise<ReviewAccountStore> => {
+  const { recordPasswordSet, ...organizations } =
+    bindReviewAccountOrganizationStore(
+      bindOwnerReviewAccountOrganizationStore(
+        createReviewAccountOrganizationStore,
+      ),
+    );
+  return {
+    ...createReviewAccountAuthStore(await getAuth().$context, {
+      createUser: async (email) =>
+        (await getAuth().api.createReviewAccountUser({ body: { email } })).id,
+      // Better Auth's adapter runs on this same owner connection, so the
+      // audit event joins the transaction that changes the password.
+      recordPasswordSet,
+    }),
+    ...organizations,
+    acceptProfessionalUse,
+  };
+};
 
 const isTerminal = process.stdin.isTTY;
 let rawMode = false;

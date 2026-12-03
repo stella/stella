@@ -1,4 +1,9 @@
-import type { AuthContext } from "better-auth";
+import {
+  getCurrentAdapter,
+  runWithTransaction,
+} from "@better-auth/core/context";
+import type { DBAdapter } from "@better-auth/core/db/adapter";
+import type { AuthContext, BetterAuthOptions } from "better-auth";
 import { Result, TaggedError } from "better-result";
 
 import type { createReviewAccountOrganizationStore } from "@/api/lib/db/review-account-organization-store";
@@ -74,10 +79,18 @@ export type ReviewAccountStore = {
     organizationId: string;
     userId: string;
   }) => Promise<void>;
-  /** Hashes and stores the password through Better Auth. */
-  setPassword: (options: { userId: string; password: string }) => Promise<void>;
-  /** Ends the account's browser sessions; OAuth grants are left alone. */
-  revokeSessions: (userId: string) => Promise<number>;
+  /**
+   * Stores the password hashed by Better Auth, ends the account's browser
+   * sessions (OAuth grants are left alone), deletes its outstanding reset
+   * tokens and emailed codes, and records the audit event with those counts,
+   * all in one transaction: every write commits or none does.
+   */
+  setPassword: (options: {
+    userId: string;
+    email: string;
+    organizationId: string;
+    password: string;
+  }) => Promise<PasswordSetCounts>;
   /** Deletes outstanding reset tokens and emailed codes for the account. */
   revokeVerifications: (options: {
     userId: string;
@@ -88,16 +101,21 @@ export type ReviewAccountStore = {
    * the operator command's provenance rather than the account's.
    */
   acceptProfessionalUse: (userId: string) => Promise<void>;
-  /**
-   * Records in the organization's audit log that the operator set the
-   * account's password, with what the change revoked. Never the password.
-   */
-  recordPasswordSet: (options: {
-    organizationId: string;
-    sessionsRevoked: number;
-    verificationsRevoked: number;
-  }) => Promise<void>;
 };
+
+type PasswordSetCounts = {
+  sessionsRevoked: number;
+  verificationsRevoked: number;
+};
+
+/**
+ * Records in the organization's audit log that the operator set the
+ * account's password, with what the change revoked. Never the password. It
+ * writes on the Better Auth adapter transaction that changes the password.
+ */
+export type PasswordSetRecorder = (
+  options: PasswordSetCounts & { organizationId: string },
+) => Promise<void>;
 
 /** The email-otp code types that name the account by its address alone. */
 export const REVIEW_ACCOUNT_OTP_TYPES = [
@@ -112,80 +130,115 @@ type AuthAccountStore = Pick<
   | "hasTwoFactorEnabled"
   | "createUser"
   | "setPassword"
-  | "revokeSessions"
   | "revokeVerifications"
 >;
 
-/** The account half of the store, written through Better Auth itself. */
-export const createReviewAccountAuthStore = (
+/**
+ * The account half of the store, written through Better Auth itself. Reads
+ * and writes go through the adapter of the Better Auth transaction in
+ * progress, when there is one.
+ */
+export const createReviewAccountAuthStore = <Options extends BetterAuthOptions>(
   context: {
-    adapter: Pick<AuthContext["adapter"], "deleteMany">;
+    adapter: DBAdapter<Options>;
     internalAdapter: AuthContext["internalAdapter"];
     password: Pick<AuthContext["password"], "hash">;
   },
-  /**
-   * Creates the account through Better Auth's server-only provisioning
-   * endpoint, where the configured user validation can run.
-   */
-  createUser: AuthAccountStore["createUser"],
-): AuthAccountStore => ({
-  findUserIdByEmail: async (email) =>
-    (await context.internalAdapter.findUserByEmail(email))?.user.id ?? null,
-  hasTwoFactorEnabled: async (userId) => {
-    const user: unknown = await context.internalAdapter.findUserById(userId);
-    return (
-      typeof user === "object" &&
-      user !== null &&
-      Reflect.get(user, "twoFactorEnabled") === true
-    );
+  {
+    createUser,
+    recordPasswordSet,
+  }: {
+    /**
+     * Creates the account through Better Auth's server-only provisioning
+     * endpoint, where the configured user validation can run.
+     */
+    createUser: AuthAccountStore["createUser"];
+    recordPasswordSet: PasswordSetRecorder;
   },
-  createUser,
-  setPassword: async ({ userId, password }) => {
-    const hash = await context.password.hash(password);
-    const accounts = await context.internalAdapter.findAccounts(userId);
-    if (
-      accounts.some(
-        (account) =>
-          account.providerId === "credential" && account.accountId === userId,
-      )
-    ) {
-      await context.internalAdapter.updatePassword(userId, hash);
-      return;
-    }
-    await context.internalAdapter.linkAccount({
-      userId,
-      providerId: "credential",
-      accountId: userId,
-      password: hash,
-    });
-  },
-  revokeSessions: async (userId) => {
-    const sessions = await context.internalAdapter.listSessions(userId);
-    await context.internalAdapter.deleteUserSessions(userId);
-    return sessions.length;
-  },
+): AuthAccountStore => {
   // Reset and account-deletion tokens carry the user id as their value.
   // Email-verification and email-change links are signed tokens, not stored,
   // and are checked when redeemed. Emailed codes are keyed
   // exactly `<type>-otp-<email>` (better-auth email-otp `toOTPIdentifier`).
   // Change-email codes also name the new address, so they cannot be named
   // exactly; the account policy refuses every email change for this account.
-  revokeVerifications: async ({ userId, email }) =>
-    (await context.adapter.deleteMany({
-      model: "verification",
-      where: [{ field: "value", value: userId }],
-    })) +
-    (await context.adapter.deleteMany({
-      model: "verification",
-      where: [
-        {
-          field: "identifier",
-          operator: "in",
-          value: REVIEW_ACCOUNT_OTP_TYPES.map((type) => `${type}-otp-${email}`),
-        },
-      ],
-    })),
-});
+  const revokeVerifications: AuthAccountStore["revokeVerifications"] = async ({
+    userId,
+    email,
+  }) => {
+    const adapter = await getCurrentAdapter(context.adapter);
+    return (
+      (await adapter.deleteMany({
+        model: "verification",
+        where: [{ field: "value", value: userId }],
+      })) +
+      (await adapter.deleteMany({
+        model: "verification",
+        where: [
+          {
+            field: "identifier",
+            operator: "in",
+            value: REVIEW_ACCOUNT_OTP_TYPES.map(
+              (type) => `${type}-otp-${email}`,
+            ),
+          },
+        ],
+      }))
+    );
+  };
+  return {
+    findUserIdByEmail: async (email) =>
+      (await context.internalAdapter.findUserByEmail(email))?.user.id ?? null,
+    hasTwoFactorEnabled: async (userId) => {
+      const user: unknown = await context.internalAdapter.findUserById(userId);
+      return (
+        typeof user === "object" &&
+        user !== null &&
+        Reflect.get(user, "twoFactorEnabled") === true
+      );
+    },
+    createUser,
+    setPassword: async ({ userId, email, organizationId, password }) => {
+      // Hashed before the transaction opens, so no row lock waits on it.
+      const hash = await context.password.hash(password);
+      return await runWithTransaction(context.adapter, async () => {
+        const accounts = await context.internalAdapter.findAccounts(userId);
+        if (
+          accounts.some(
+            (account) =>
+              account.providerId === "credential" &&
+              account.accountId === userId,
+          )
+        ) {
+          await context.internalAdapter.updatePassword(userId, hash);
+        } else {
+          await context.internalAdapter.linkAccount({
+            userId,
+            providerId: "credential",
+            accountId: userId,
+            password: hash,
+          });
+        }
+        const sessionsRevoked = (
+          await context.internalAdapter.listSessions(userId)
+        ).length;
+        await context.internalAdapter.deleteUserSessions(userId);
+        // A reset token or code issued earlier must not undo this password.
+        const verificationsRevoked = await revokeVerifications({
+          userId,
+          email,
+        });
+        await recordPasswordSet({
+          organizationId,
+          sessionsRevoked,
+          verificationsRevoked,
+        });
+        return { sessionsRevoked, verificationsRevoked };
+      });
+    },
+    revokeVerifications,
+  };
+};
 
 type OrganizationStoreHalf = Pick<
   ReviewAccountStore,
@@ -196,8 +249,7 @@ type OrganizationStoreHalf = Pick<
   | "addOwner"
   | "promoteToOwner"
   | "cancelPendingInvitations"
-  | "recordPasswordSet"
->;
+> & { recordPasswordSet: PasswordSetRecorder };
 
 /**
  * Adapts the owner-bound organization store to the command's plain ids. Ids
@@ -423,19 +475,21 @@ export const provisionReviewAccount = async ({
 };
 
 /**
- * Any C0 control, DEL or C1 control. A terminal in raw mode applies none of
- * the editing keys (Backspace, arrows, Tab, Ctrl-U), so they arrive as these
- * characters rather than being applied.
+ * Any C0 control, DEL or C1 control (a terminal in raw mode applies none of
+ * the editing keys, Backspace, arrows, Tab or Ctrl-U, so they arrive as these
+ * characters rather than being applied), and any invisible format character:
+ * a byte order mark, zero-width space or joiner, or bidirectional mark, which
+ * no one can see in the entry or reliably type again at sign-in.
  */
-const CONTROL_CHARACTER = /\p{Cc}/u;
+const CONTROL_OR_FORMAT_CHARACTER = /[\p{Cc}\p{Cf}]/u;
 
 const checkNoControlCharacter = (
   entry: string,
 ): Result<void, ReviewAccountCommandError> =>
-  CONTROL_CHARACTER.test(entry)
+  CONTROL_OR_FORMAT_CHARACTER.test(entry)
     ? refuse(
         "password-control-character",
-        "The password contained a control character, such as Backspace or an arrow key, which this prompt stores instead of applying. Enter it again without editing, or paste it.",
+        "The password contained a control or invisible formatting character, such as Backspace or an arrow key (which this prompt stores instead of applying) or a zero-width space. Enter it again without editing, or paste it without invisible characters.",
       )
     : Result.ok();
 
@@ -509,17 +563,11 @@ export const setReviewAccountPassword = async ({
       "The review account is not provisioned; run provision first.",
     );
   }
-  await store.setPassword({ userId, password });
-  const sessionsRevoked = await store.revokeSessions(userId);
-  // A reset token or code issued earlier must not undo this password.
-  const verificationsRevoked = await store.revokeVerifications({
+  const { sessionsRevoked, verificationsRevoked } = await store.setPassword({
     userId,
     email,
-  });
-  await store.recordPasswordSet({
     organizationId,
-    sessionsRevoked,
-    verificationsRevoked,
+    password,
   });
   return Result.ok({
     outcome: "password-set",
@@ -537,8 +585,12 @@ const unreadable = () =>
 const decodeSecret = (
   bytes: number[],
 ): Result<string, ReviewAccountCommandError> => {
+  // `ignoreBOM` keeps a leading U+FEFF in the value for the password rules
+  // to refuse; dropped, an entry would compare and store as if typed without.
   const decoded = Result.try(() =>
-    new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes)),
+    new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      new Uint8Array(bytes),
+    ),
   );
   return Result.isError(decoded) || decoded.value.length === 0
     ? unreadable()

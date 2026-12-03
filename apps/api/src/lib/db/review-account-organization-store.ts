@@ -9,6 +9,7 @@ import {
   AUDIT_RESOURCE_TYPE,
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
+import { requireAuthAdapterTransaction } from "@/api/lib/auth/auth-adapter-transaction";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { insertOrganizationWithEvaluation } from "@/api/lib/db/organization-creation";
@@ -219,7 +220,10 @@ export const createReviewAccountOrganizationStore = (db: OwnerDatabase) => ({
   },
   /**
    * Records that the operator command set the account's password. The event
-   * names what the change revoked, never the password.
+   * names what the change revoked, never the password. It is written on the
+   * Better Auth adapter transaction that changes the password, on this same
+   * owner connection, so the credential, its revocations and this event
+   * commit together; outside that transaction it refuses to run.
    */
   recordPasswordSet: async ({
     organizationId,
@@ -230,30 +234,28 @@ export const createReviewAccountOrganizationStore = (db: OwnerDatabase) => ({
     sessionsRevoked: number;
     verificationsRevoked: number;
   }) => {
-    await withAggregateTransaction(db, async (tx) => {
-      const recordAuditEvent = createBackgroundAuditRecorder({
-        organizationId,
-        workspaceId: null,
-        userId: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
-        execution: {
-          performer: {
-            type: "service",
-            id: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
-            name: null,
-          },
-          trigger: { type: "system", source: "review-account-operator" },
+    const recordAuditEvent = createBackgroundAuditRecorder({
+      organizationId,
+      workspaceId: null,
+      userId: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
+      execution: {
+        performer: {
+          type: "service",
+          id: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
+          name: null,
         },
-      });
-      await recordAuditEvent(tx, {
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-        resourceId: organizationId,
-        metadata: {
-          operation: "set-password",
-          sessionsRevoked,
-          verificationsRevoked,
-        },
-      });
+        trigger: { type: "system", source: "review-account-operator" },
+      },
+    });
+    await recordAuditEvent(requireAuthAdapterTransaction(), {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: organizationId,
+      metadata: {
+        operation: "set-password",
+        sessionsRevoked,
+        verificationsRevoked,
+      },
     });
   },
 });

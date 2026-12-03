@@ -28,7 +28,10 @@ import {
   runReviewAccountCommand,
   setReviewAccountPassword,
 } from "@/api/scripts/review-account.logic";
-import type { ReviewAccountStore } from "@/api/scripts/review-account.logic";
+import type {
+  PasswordSetRecorder,
+  ReviewAccountStore,
+} from "@/api/scripts/review-account.logic";
 
 const reviewEmail = "review@example.test";
 const organizationId = "org_review";
@@ -47,24 +50,32 @@ const chunks = (...parts: string[]): AsyncIterable<Uint8Array> => ({
   },
 });
 
-/** Organizations and memberships in memory; accounts from `accounts`. */
+type AccountsHalf = Pick<
+  ReviewAccountStore,
+  | "findUserIdByEmail"
+  | "hasTwoFactorEnabled"
+  | "createUser"
+  | "setPassword"
+  | "revokeVerifications"
+>;
+
+/**
+ * Organizations and memberships in memory; accounts from `accountsFor`,
+ * which receives the audit recorder the password change writes through.
+ */
 const createFakeStore = (
-  accounts: Pick<
-    ReviewAccountStore,
-    | "findUserIdByEmail"
-    | "hasTwoFactorEnabled"
-    | "createUser"
-    | "setPassword"
-    | "revokeSessions"
-    | "revokeVerifications"
-  >,
+  accountsFor: (recordPasswordSet: PasswordSetRecorder) => AccountsHalf,
 ) => {
   const organizations = new Map<string, string[]>();
   // Membership roles by `<organization>:<user>`; owner unless set.
   const roles = new Map<string, string>();
   const writes: string[] = [];
   const acceptances = new Set<string>();
-  const audits: Parameters<ReviewAccountStore["recordPasswordSet"]>[0][] = [];
+  const audits: Parameters<PasswordSetRecorder>[0][] = [];
+  const accounts = accountsFor(async (event) => {
+    writes.push("audit");
+    audits.push(event);
+  });
   const store: ReviewAccountStore = {
     ...accounts,
     createUser: async (email) => {
@@ -97,30 +108,31 @@ const createFakeStore = (
     acceptProfessionalUse: async (userId) => {
       acceptances.add(userId);
     },
-    recordPasswordSet: async (event) => {
-      writes.push("audit");
-      audits.push(event);
-    },
   };
   return { acceptances, audits, organizations, roles, store, writes };
 };
 
 const createMemoryAccounts = () => {
   const users = new Map<string, string>();
+  const createUser = async (email: string) => {
+    const id = `user_${users.size + 1}`;
+    users.set(email, id);
+    return id;
+  };
   return {
     users,
-    accounts: {
-      findUserIdByEmail: async (email: string) => users.get(email) ?? null,
+    createUser,
+    accounts: (recordPasswordSet: PasswordSetRecorder): AccountsHalf => ({
+      findUserIdByEmail: async (email) => users.get(email) ?? null,
       hasTwoFactorEnabled: async () => false,
-      createUser: async (email: string) => {
-        const id = `user_${users.size + 1}`;
-        users.set(email, id);
-        return id;
+      createUser,
+      setPassword: async ({ organizationId: id }) => {
+        const counts = { sessionsRevoked: 0, verificationsRevoked: 0 };
+        await recordPasswordSet({ organizationId: id, ...counts });
+        return counts;
       },
-      setPassword: async () => undefined,
-      revokeSessions: async () => 0,
       revokeVerifications: async () => 0,
-    },
+    }),
   };
 };
 
@@ -180,9 +192,9 @@ describe("review account provisioning", () => {
   });
 
   test("promotes an existing sole member to owner", async () => {
-    const { accounts } = createMemoryAccounts();
+    const { accounts, createUser } = createMemoryAccounts();
     const { organizations, roles, store, writes } = createFakeStore(accounts);
-    const userId = await accounts.createUser(reviewEmail);
+    const userId = await createUser(reviewEmail);
     organizations.set(organizationId, [userId]);
     roles.set(`${organizationId}:${userId}`, "member");
     // Until promoted, the account is not provisioned for a password.
@@ -228,9 +240,9 @@ describe("review account provisioning", () => {
   });
 
   test("refuses an account that belongs to another organization", async () => {
-    const { accounts } = createMemoryAccounts();
+    const { accounts, createUser } = createMemoryAccounts();
     const { organizations, store, writes } = createFakeStore(accounts);
-    const userId = await accounts.createUser(reviewEmail);
+    const userId = await createUser(reviewEmail);
     organizations.set("org_elsewhere", [userId]);
     for (const existing of [false, true]) {
       if (existing) {
@@ -327,6 +339,14 @@ describe("reading the password", () => {
     expect(await reader.readLine()).toEqual(Result.ok(typed));
   });
 
+  test("keeps a leading byte order mark, for the password rules to refuse", async () => {
+    const reader = createSecretLineReader(
+      chunks("\ufefffirst line\n\ufeffsecond line\n"),
+    );
+    expect(await reader.readLine()).toEqual(Result.ok("\ufefffirst line"));
+    expect(await reader.readLine()).toEqual(Result.ok("\ufeffsecond line"));
+  });
+
   test("prompts for each entry and returns the password when both match", async () => {
     const prompts: string[] = [];
     const read = await readPasswordTwice({
@@ -384,7 +404,12 @@ describe("reading the password", () => {
   });
 });
 
-const createPasswordAuth = async () => {
+const createPasswordAuth = async ({
+  failAuditWrite = false,
+}: {
+  /** The audit write fails after the credential writes ran. */
+  failAuditWrite?: boolean;
+} = {}) => {
   const validationSources: string[] = [];
   const reviewHooks = createReviewAccountDatabaseHooks(config, {
     findUserEmail: async () => await Promise.resolve(undefined),
@@ -430,11 +455,17 @@ const createPasswordAuth = async () => {
     },
   });
   const context = await auth.$context;
-  const accounts = createReviewAccountAuthStore(
-    context,
-    async (email) =>
-      (await auth.api.createReviewAccountUser({ body: { email } })).id,
-  );
+  const accounts = (recordPasswordSet: PasswordSetRecorder) =>
+    createReviewAccountAuthStore(context, {
+      createUser: async (email) =>
+        (await auth.api.createReviewAccountUser({ body: { email } })).id,
+      recordPasswordSet: async (event) => {
+        await recordPasswordSet(event);
+        if (failAuditWrite) {
+          throw new Error("audit write failed");
+        }
+      },
+    });
   return { auth, context, accounts, validationSources };
 };
 
@@ -616,6 +647,54 @@ describe("review account password command", () => {
     expect(stored).not.toContain(nextPassword);
   });
 
+  test("a failed audit write leaves the password, sessions and codes unchanged", async () => {
+    const { auth, context, accounts } = await createPasswordAuth({
+      failAuditWrite: true,
+    });
+    const { store } = createFakeStore(accounts);
+    await runCommand({ argv: ["provision"], input: "", store });
+    const userId =
+      (await context.internalAdapter.findUserByEmail(reviewEmail))?.user.id ??
+      "";
+    // An earlier password, set through Better Auth, with an open session.
+    await context.internalAdapter.linkAccount({
+      userId,
+      providerId: "credential",
+      accountId: userId,
+      password: await context.password.hash(password),
+    });
+    expect((await signIn(auth, password)).status).toBe(200);
+    await context.internalAdapter.createVerificationValue({
+      identifier: "reset-password:earlier-token",
+      value: userId,
+      expiresAt: new Date("2100-01-01T00:00:00.000Z"),
+    });
+    const sessionsBefore = await context.internalAdapter.listSessions(userId);
+    expect(sessionsBefore.length).toBe(1);
+
+    const failed = runCommand({
+      argv: ["set-password"],
+      input: twice(nextPassword),
+      store,
+    });
+    expect(await rejectionOf(failed)).toHaveProperty(
+      "message",
+      "audit write failed",
+    );
+    expect(
+      (await context.internalAdapter.listSessions(userId)).map(
+        (session) => session.id,
+      ),
+    ).toEqual(sessionsBefore.map((session) => session.id));
+    expect(
+      await context.internalAdapter.findVerificationValue(
+        "reset-password:earlier-token",
+      ),
+    ).not.toBeNull();
+    expect((await signIn(auth, nextPassword)).status).toBe(401);
+    expect((await signIn(auth, password)).status).toBe(200);
+  });
+
   test("refuses a short password without repeating it", async () => {
     const { accounts } = await createPasswordAuth();
     const { store } = createFakeStore(accounts);
@@ -742,7 +821,7 @@ describe("review account password command", () => {
 });
 
 /**
- * A provisioned account whose credential writes and audit events are
+ * A provisioned account whose password changes and audit events are
  * recorded in order, with the exact password each `setPassword` call
  * received.
  */
@@ -750,31 +829,19 @@ const createProvisionedStore = () => {
   const { users, accounts } = createMemoryAccounts();
   const steps: string[] = [];
   const passwords: string[] = [];
-  const fake = createFakeStore({
-    ...accounts,
-    setPassword: async ({ password: value }) => {
+  const fake = createFakeStore((recordPasswordSet) => ({
+    ...accounts(recordPasswordSet),
+    setPassword: async ({ password: value, organizationId: id }) => {
       steps.push("password");
       passwords.push(value);
+      const counts = { sessionsRevoked: 2, verificationsRevoked: 3 };
+      await recordPasswordSet({ organizationId: id, ...counts });
+      return counts;
     },
-    revokeSessions: async () => {
-      steps.push("sessions");
-      return 2;
-    },
-    revokeVerifications: async () => {
-      steps.push("verifications");
-      return 3;
-    },
-  });
+  }));
   users.set(reviewEmail, "user_review");
   fake.organizations.set(organizationId, ["user_review"]);
-  const store: ReviewAccountStore = {
-    ...fake.store,
-    recordPasswordSet: async (event) => {
-      steps.push("audit");
-      await fake.store.recordPasswordSet(event);
-    },
-  };
-  return { ...fake, store, steps, passwords };
+  return { ...fake, steps, passwords };
 };
 
 describe("review account password rules", () => {
@@ -843,6 +910,81 @@ describe("review account password rules", () => {
       expect(audits).toEqual([]);
     },
   );
+
+  // Format characters no one can see in the entry or reliably type again.
+  const invisible = [
+    ["a byte order mark", "\ufeff"],
+    ["a zero-width space", "\u200b"],
+    ["a zero-width joiner", "\u200d"],
+    ["a right-to-left mark", "\u200f"],
+    ["a soft hyphen", "\u00ad"],
+  ] as const;
+
+  test.each(invisible)(
+    "the command refuses %s inside the entry and writes nothing",
+    async (_label, character) => {
+      const { audits, steps, store, writes } = createProvisionedStore();
+      const typed = `${password}${character}${password}`;
+      const result = await runCommand({
+        argv: ["set-password"],
+        input: twice(typed),
+        store,
+      });
+      expect(result.code).toBe(1);
+      expect(result.out).toEqual([]);
+      expect(result.err.join("")).toContain(
+        '"code":"password-control-character"',
+      );
+      expect(result.transcript).not.toContain(password);
+      expect(steps).toEqual([]);
+      expect(writes).toEqual([]);
+      expect(audits).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["the first entry", `\ufeff${password}\n${password}\n`],
+    ["both entries", `\ufeff${password}\n\ufeff${password}\n`],
+    [
+      "both entries ended by a terminal Enter (CR)",
+      `\ufeff${password}\r\ufeff${password}\r`,
+    ],
+  ])(
+    "refuses a byte order mark leading %s instead of dropping it",
+    async (_label, input) => {
+      const { audits, steps, store, writes } = createProvisionedStore();
+      const result = await runCommand({ argv: ["set-password"], input, store });
+      expect(result.code).toBe(1);
+      expect(result.err.join("")).toContain(
+        '"code":"password-control-character"',
+      );
+      expect(result.transcript).not.toContain(password);
+      expect(steps).toEqual([]);
+      expect(writes).toEqual([]);
+      expect(audits).toEqual([]);
+    },
+  );
+
+  test.each([
+    ...invisible.map(
+      ([label, character]) =>
+        [label, `${password}${character}${password}`] as const,
+    ),
+    ["a leading byte order mark", `\ufeff${password}`] as const,
+  ])("the password operation itself refuses %s", async (_label, entry) => {
+    const { steps, store, writes } = createProvisionedStore();
+    const result = await setReviewAccountPassword({
+      config,
+      demoEmail: undefined,
+      password: entry,
+      store,
+    });
+    expect(Result.isError(result) && result.error.code).toBe(
+      "password-control-character",
+    );
+    expect(steps).toEqual([]);
+    expect(writes).toEqual([]);
+  });
 
   test.each(controls)(
     "every caller of the password operation is refused %s",
@@ -950,8 +1092,8 @@ describe("review account password rules", () => {
       }),
     ]);
     expect(passwords).toEqual([password]);
-    // The audit follows the credential writes and carries counts only.
-    expect(steps).toEqual(["password", "sessions", "verifications", "audit"]);
+    // One password change, whose audit carries counts only.
+    expect(steps).toEqual(["password"]);
     expect(writes).toEqual(["audit"]);
     expect(audits).toEqual([
       { organizationId, sessionsRevoked: 2, verificationsRevoked: 3 },
