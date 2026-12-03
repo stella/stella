@@ -97,15 +97,24 @@ test.each([403, 404, 409, 500])(
 test.each([
   [
     SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
-    messages.skillHistory.reviewAlreadyDecided,
+    {
+      title: messages.skillHistory.reviewAlreadyDecided,
+      description: messages.skillHistory.reviewAlreadyDecidedDescription,
+    },
   ],
   [
     SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
-    messages.skillHistory.reviewBaseChanged,
+    {
+      title: messages.skillHistory.reviewBaseChanged,
+      description: messages.skillHistory.reviewBaseChangedDescription,
+    },
   ],
   [
     SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.notSubmitted,
-    messages.skillHistory.reviewNotSubmitted,
+    {
+      title: messages.skillHistory.reviewNotSubmitted,
+      description: messages.skillHistory.reviewNotSubmittedDescription,
+    },
   ],
 ])(
   "a review refused with %s refetches the proposal and says what changed",
@@ -149,7 +158,7 @@ test.each([
         });
       });
       expect(decided).toBe(false);
-      expect(toast.mock.calls).toEqual([[{ title: notice, type: "info" }]]);
+      expect(toast.mock.calls).toEqual([[{ ...notice, type: "info" }]]);
       expect(invalidate).toHaveBeenCalledWith({
         queryKey: knowledgeKeys.skills.proposal(
           "organization",

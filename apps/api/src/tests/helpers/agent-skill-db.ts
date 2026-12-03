@@ -64,7 +64,7 @@ export const skillHandlerContext = <TContext>({
 type HandlerFailure = {
   code: number;
   message: string;
-  refusal: string | undefined;
+  refusal?: string;
 };
 
 /**
@@ -77,17 +77,19 @@ export const handlerFailure = (result: unknown): HandlerFailure | null => {
   }
   const response: unknown = result.response;
   if (typeof response !== "object" || response === null) {
-    return { code: result.code, message: "", refusal: undefined };
+    return { code: result.code, message: "" };
   }
   const message =
     "message" in response && typeof response.message === "string"
       ? response.message
       : "";
-  const refusal =
-    "code" in response && typeof response.code === "string"
-      ? response.code
-      : undefined;
-  return { code: result.code, message, refusal };
+  return {
+    code: result.code,
+    message,
+    ...("code" in response && typeof response.code === "string"
+      ? { refusal: response.code }
+      : {}),
+  };
 };
 
 type InsertTestSkillOptions = {

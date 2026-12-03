@@ -16,7 +16,7 @@ import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
 
 import { createSerializedSaver } from "./serialized-save";
-import { proposalReviewRefusalNoticeKey } from "./skill-history.logic";
+import { proposalReviewRefusalNotice } from "./skill-history.logic";
 import type { SkillProposalStatus } from "./skill-history.logic";
 
 // The comment endpoint stores the quoted source alongside the offsets so the
@@ -204,7 +204,7 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
       .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
       .review.post({ decision, allowStale });
     const notice = response.error
-      ? proposalReviewRefusalNoticeKey(toAPIError(response.error).code)
+      ? proposalReviewRefusalNotice(toAPIError(response.error).code)
       : null;
     if (response.error && notice === null) {
       report(response.error);
@@ -215,7 +215,11 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     }
     // A lost race: the refetch shows what changed, so the reviewer decides again.
     if (notice !== null) {
-      stellaToast.add({ title: t(notice), type: "info" });
+      stellaToast.add({
+        title: t(notice.title),
+        description: t(notice.description),
+        type: "info",
+      });
       return false;
     }
     return true;

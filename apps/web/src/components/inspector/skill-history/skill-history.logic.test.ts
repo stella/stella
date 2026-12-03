@@ -5,7 +5,7 @@ import { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } from "@stll/api-contract";
 import {
   isOpenProposalStatus,
   isReviewableProposalStatus,
-  proposalReviewRefusalNoticeKey,
+  proposalReviewRefusalNotice,
   skillEditAccess,
 } from "./skill-history.logic";
 
@@ -100,25 +100,34 @@ describe("proposal review decisions", () => {
 
   test("a review that lost a race names what changed", () => {
     expect(
-      proposalReviewRefusalNoticeKey(
+      proposalReviewRefusalNotice(
         SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
       ),
-    ).toBe("skillHistory.reviewAlreadyDecided");
+    ).toEqual({
+      title: "skillHistory.reviewAlreadyDecided",
+      description: "skillHistory.reviewAlreadyDecidedDescription",
+    });
     expect(
-      proposalReviewRefusalNoticeKey(
+      proposalReviewRefusalNotice(
         SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
       ),
-    ).toBe("skillHistory.reviewBaseChanged");
+    ).toEqual({
+      title: "skillHistory.reviewBaseChanged",
+      description: "skillHistory.reviewBaseChangedDescription",
+    });
     expect(
-      proposalReviewRefusalNoticeKey(
+      proposalReviewRefusalNotice(
         SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.notSubmitted,
       ),
-    ).toBe("skillHistory.reviewNotSubmitted");
+    ).toEqual({
+      title: "skillHistory.reviewNotSubmitted",
+      description: "skillHistory.reviewNotSubmittedDescription",
+    });
   });
 
   test("any other review failure has no race notice", () => {
     for (const code of [undefined, "forbidden", "not_found", "toString"]) {
-      expect(proposalReviewRefusalNoticeKey(code)).toBeNull();
+      expect(proposalReviewRefusalNotice(code)).toBeNull();
     }
   });
 });
