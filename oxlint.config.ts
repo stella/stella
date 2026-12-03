@@ -4598,6 +4598,17 @@ const config = defineConfig({
       },
     },
     {
+      // Tooltip content is not an accessible name: an icon-only control in a
+      // Tooltip still needs its own aria-label.
+      files: [
+        ...productUiComponentFiles,
+        ".oxlint-plugins/__fixtures__/icon-button-requires-tooltip.fixture.tsx",
+      ],
+      rules: {
+        "icon-button-requires-tooltip/tooltip-is-not-a-name": "error",
+      },
+    },
+    {
       files: [
         "apps/web/src/**/*.tsx",
         "packages/workspace-ui/src/**/*.tsx",

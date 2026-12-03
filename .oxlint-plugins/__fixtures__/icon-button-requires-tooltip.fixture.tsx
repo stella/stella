@@ -13,16 +13,40 @@ const t = (key: string) => key;
 
 export const Fixture = () => (
   <div>
+    {/* oxlint-disable-next-line icon-button-requires-tooltip/tooltip-is-not-a-name -- fixture: tooltip content alone does not name an icon Button */}
     <Tooltip content={t("settings")} render={<Button size="icon" />}>
       <SettingsIcon />
     </Tooltip>
 
     <TooltipRoot>
-      <TooltipTrigger render={<Button size="icon-xs" />}>
+      {/* expect-clean: icon-button-requires-tooltip/tooltip-is-not-a-name */}
+      <TooltipTrigger
+        aria-label={t("close")}
+        render={<Button size="icon-xs" />}
+      >
         <XIcon />
       </TooltipTrigger>
       <TooltipPopup>{t("close")}</TooltipPopup>
     </TooltipRoot>
+
+    <Tooltip content={t("settings")} render={<span />}>
+      {/* oxlint-disable-next-line icon-button-requires-tooltip/tooltip-is-not-a-name -- fixture: an icon control inside a tooltip trigger still needs its own name */}
+      <Button size="icon">
+        <SettingsIcon />
+      </Button>
+    </Tooltip>
+
+    {/* expect-clean: icon-button-requires-tooltip/tooltip-is-not-a-name */}
+    <Tooltip content={t("settings")} render={<span />}>
+      <Button aria-label={t("settings")} size="icon">
+        <SettingsIcon />
+      </Button>
+    </Tooltip>
+
+    {/* expect-clean: icon-button-requires-tooltip/tooltip-is-not-a-name */}
+    <Tooltip content={t("settings")} render={<Button size="sm" />}>
+      {t("settings")}
+    </Tooltip>
 
     <Button size="sm">
       <SettingsIcon />
@@ -34,12 +58,21 @@ export const Fixture = () => (
       <SettingsIcon />
     </Button>
 
+    {/* oxlint-disable-next-line icon-button-requires-tooltip/tooltip-is-not-a-name -- fixture: a tooltip around a menu trigger does not name it */}
     <Tooltip
       content={t("more")}
       render={<MenuTrigger render={<Button size="icon-xs" />} />}
     >
       <SettingsIcon />
     </Tooltip>
+
+    {/* expect-clean: icon-button-requires-tooltip/tooltip-is-not-a-name */}
+    <MenuTrigger
+      aria-label={t("more")}
+      render={<Button size="icon-xs" />}
+    >
+      <SettingsIcon />
+    </MenuTrigger>
 
     {/* oxlint-disable-next-line icon-button-requires-tooltip/icon-button-requires-tooltip -- fixture: unlabeled icon-only Button must be reported */}
     <Button size="icon">
