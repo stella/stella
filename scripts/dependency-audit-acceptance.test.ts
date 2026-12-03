@@ -776,6 +776,25 @@ test("a standalone bunfig gains only the exclusions its lockfile resolves", () =
   expect(withQuarantineExclusions({ bunfig: root, exclusions })).toBe(root);
 });
 
+test("a package excluded for several release lines lasts until its last release leaves quarantine", () => {
+  const bunfig = "minimumReleaseAgeExcludes = [\n]\n";
+  const lines = [
+    { package: "ws", quarantineExpires: "2026-12-03T00:00:00.000Z" },
+    { package: "ws", quarantineExpires: "2026-12-05T00:00:00.000Z" },
+    { package: "ws", quarantineExpires: "2026-12-04T00:00:00.000Z" },
+  ];
+  const expected = `minimumReleaseAgeExcludes = [
+  "ws", # quarantine-expires: 2026-12-05T00:00:00.000Z
+]
+`;
+  expect(withQuarantineExclusions({ bunfig, exclusions: lines })).toBe(
+    expected,
+  );
+  expect(
+    withQuarantineExclusions({ bunfig, exclusions: lines.toReversed() }),
+  ).toBe(expected);
+});
+
 test("a non-empty inline exclusion array is refused instead of rewritten", () => {
   expect(() =>
     addQuarantineExclusion(

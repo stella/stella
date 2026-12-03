@@ -635,18 +635,29 @@ export const withQuarantineExclusions = ({
   exclusions: readonly { package: string; quarantineExpires: string }[];
   lockedPackages?: ReadonlySet<string>;
 }): string => {
-  let current = bunfig;
-  for (const exclusion of exclusions) {
+  // One entry excludes the whole package, so it must last until the last of
+  // its selected releases (one per release line) leaves quarantine.
+  const latestExpiry = new Map<string, string>();
+  for (const { package: name, quarantineExpires } of exclusions) {
+    const known = latestExpiry.get(name);
     if (
-      (lockedPackages !== undefined &&
-        !lockedPackages.has(exclusion.package)) ||
-      current.includes(`"${exclusion.package}"`)
+      known === undefined ||
+      Date.parse(quarantineExpires) > Date.parse(known)
+    ) {
+      latestExpiry.set(name, quarantineExpires);
+    }
+  }
+  let current = bunfig;
+  for (const [name, quarantineExpires] of latestExpiry) {
+    if (
+      (lockedPackages !== undefined && !lockedPackages.has(name)) ||
+      current.includes(`"${name}"`)
     ) {
       continue;
     }
     current = addQuarantineExclusion(
       current,
-      `  "${exclusion.package}", # quarantine-expires: ${exclusion.quarantineExpires}`,
+      `  "${name}", # quarantine-expires: ${quarantineExpires}`,
     );
   }
   return current;
