@@ -119,7 +119,7 @@ import {
   notFoundResult,
   oauthScopeRecoveryHint,
   quoteToolName,
-  searchIndexUnavailableResult,
+  searchIndexUnavailableEnvelope,
   structuredEgressPlan,
   structuredErrorResult,
   untypedStructuredEgressPlan,
@@ -812,7 +812,7 @@ const mapStatusResponse = (
     isRecord(responseBody) &&
     responseBody["code"] === SEARCH_INDEX_UNAVAILABLE_CODE
   ) {
-    return searchIndexUnavailableResult(responseBody);
+    return searchIndexUnavailableEnvelope();
   }
   const code = statusCodeToErrorCode(statusCode);
   const message = statusResponseMessage(responseBody);

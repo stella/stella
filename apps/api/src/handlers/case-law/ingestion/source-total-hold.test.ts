@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
 import { databaseRelations } from "@/api/db/database-relations";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -348,6 +349,31 @@ test("a selection permission failure is observed and leaves the ingestion cycle'
         "failure.grade": "defect",
       }),
     );
+  } finally {
+    errorLog.mockRestore();
+  }
+});
+
+test("a selection the corpus schema lane turns away holds without observing a failure", async () => {
+  const errorLog = spyOn(logger, "error").mockImplementation(() => {});
+  let admissions = 0;
+  try {
+    expect(
+      await refreshNextSourceStoredTotal({
+        scopedDb: async () => {
+          throw new CorpusSchemaLaneUnavailableError({
+            message: "The corpus schema lane stayed unavailable",
+            waitedMs: 1000,
+          });
+        },
+        acquireAdmission: async () => {
+          admissions += 1;
+          return "granted";
+        },
+      }),
+    ).toBe("held");
+    expect(admissions).toBe(0);
+    expect(errorLog).not.toHaveBeenCalled();
   } finally {
     errorLog.mockRestore();
   }

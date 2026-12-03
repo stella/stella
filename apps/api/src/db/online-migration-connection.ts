@@ -136,6 +136,8 @@ export type OnlineMaintenanceUnit = Omit<OnlineRepair, "repair"> & {
     connection: OnlineMigrationConnection,
     operations: {
       markStep: (step: string) => void;
+      /** Records a step whose work committed, for a later deferral to report. */
+      markCompleted: (step: string) => void;
       writerWindow: RunMaintenanceWriterWindow;
       readFreeStorage: () => Promise<RdsFreeStorageReading>;
       reindex: (

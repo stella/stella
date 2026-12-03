@@ -10,7 +10,7 @@ export default {
     "apps/api/src/lib/db/review-account-organization-store.ts",
   ],
   summary:
-    "The organization plugin refuses the review account by policy, so its single organization, the creation seeds and the owner membership are written on the owner connection in one transaction. The connection owner binds the store; the operator command receives the operations, never a database handle.",
+    "The organization plugin refuses the review account by policy, so its single organization, the creation seeds and the owner membership are written on the owner connection in one transaction, and the operator's password set is audited there, on the Better Auth adapter transaction that changes the password, so the credential, its revocations and the audit event commit together. The connection owner binds the store; the operator command receives the operations, never a database handle.",
   enforcement: {
     kind: "import",
     specifiers: ["@/api/db/root"],
