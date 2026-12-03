@@ -49,6 +49,7 @@ import type {
   SourceReconciliation,
   StoredRawReparseInput,
   StoredRawResultReader,
+  WholeSourceSlice,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   listingIdentityKey,
@@ -70,8 +71,11 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
 import {
+  closeWholeSourceRequestDay,
+  documentRequestsLeft,
   recordSliceCoverage,
   recordSliceWalkFailure,
+  reserveWholeSourceDocumentRequests,
   touchSliceCoverages,
 } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
@@ -97,6 +101,7 @@ import {
   RECONCILIATION_SETTLED_RECHECK_MS,
   RECONCILIATION_SLICE_STALE_MS,
   selectReconciliationWorkUnit,
+  SLICE_WALK_REASON,
   tipWindowSlices,
   wholeSourceBacklogOf,
 } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
@@ -943,9 +948,22 @@ const selectTipCheckedAt = async (
  * The whole-source slice's ledger row and its tracked items, or null before
  * its first walk.
  */
+/** The UTC day a whole-source slice's document requests are counted in. */
+const utcDayOf = (at: Date): string => at.toISOString().slice(0, 10);
+
 const selectWholeSourceLedger = async (
   scopedDb: ScopedDb,
-  { slice, sourceId }: { slice: string; sourceId: SafeId<"caseLawSource"> },
+  {
+    day,
+    slice,
+    sourceId,
+    wholeSource,
+  }: {
+    day: string;
+    slice: string;
+    sourceId: SafeId<"caseLawSource">;
+    wholeSource: WholeSourceSlice;
+  },
 ): Promise<WholeSourceLedger | null> => {
   const [row, tracked] = await Promise.all([
     scopedDb(
@@ -955,6 +973,8 @@ const selectWholeSourceLedger = async (
             reported: caseLawCoverageSlices.reported,
             collected: caseLawCoverageSlices.collected,
             walkError: caseLawCoverageSlices.walkError,
+            documentRequestDay: caseLawCoverageSlices.documentRequestDay,
+            documentRequests: caseLawCoverageSlices.documentRequests,
           })
           .from(caseLawCoverageSlices)
           .where(
@@ -971,8 +991,21 @@ const selectWholeSourceLedger = async (
   if (ledger === undefined) {
     return null;
   }
+  const left = documentRequestsLeft({
+    ceiling: wholeSource.dailyDocumentRequests,
+    day,
+    spentDay: ledger.documentRequestDay,
+    spent: ledger.documentRequests,
+  });
   if (ledger.walkError !== null) {
-    return { slice, reported: 0, collected: 0, ...tracked, failed: true };
+    return {
+      slice,
+      reported: 0,
+      collected: 0,
+      ...tracked,
+      failed: true,
+      documentRequestsLeft: left,
+    };
   }
   if (ledger.reported === null || ledger.collected === null) {
     panic(`coverage slice ${slice} is neither counted nor failed`);
@@ -983,6 +1016,7 @@ const selectWholeSourceLedger = async (
     collected: ledger.collected,
     ...tracked,
     failed: false,
+    documentRequestsLeft: left,
   };
 };
 
@@ -1668,6 +1702,14 @@ const walkSlice = async ({
     reconciliation.createSliceBuildDecision?.() ?? reconciliation.buildDecision;
   const fillable = untracked.slice(0, ingestBudget);
   summary.deferred = untracked.length - fillable.length;
+  // Every walk of a whole-source slice spends the same daily allowance of
+  // document requests, whatever armed it: the tip walk lists the same items
+  // the backlog does.
+  const wholeSource =
+    reconciliation.wholeSource?.slice === slice
+      ? reconciliation.wholeSource
+      : undefined;
+  const requestDay = utcDayOf(now());
   for (const [index, item] of fillable.entries()) {
     signal?.throwIfAborted();
     if (index > 0) {
@@ -1681,6 +1723,26 @@ const walkSlice = async ({
     if (now().getTime() >= ingestEndsAtMs) {
       summary.deferred += fillable.length - index;
       break;
+    }
+    if (wholeSource !== undefined) {
+      const cost = wholeSource.documentRequestsOf(item.payload);
+      if (cost > 0) {
+        await lease.beforeDatabaseMark();
+        // db-await-in-loop: one reservation per paced publisher fetch, charged before the request
+        const reserved = await reserveWholeSourceDocumentRequests(scopedDb, {
+          ceiling: wholeSource.dailyDocumentRequests,
+          cost,
+          day: requestDay,
+          slice,
+          sourceId,
+        });
+        // Out of the day's requests: what is left is owed exactly as when
+        // the clock runs out, and the backlog arm waits for the next day.
+        if (!reserved) {
+          summary.deferred += fillable.length - index;
+          break;
+        }
+      }
     }
     // db-await-in-loop: paced publisher fetch per item, under a lease and a wall-clock budget
     await ingestListedItem({
@@ -1727,6 +1789,20 @@ const walkSlice = async ({
     pruned += batchRemoved;
   }
   summary.pruned = pruned;
+
+  if (
+    wholeSource !== undefined &&
+    reason === SLICE_WALK_REASON.BACKLOG &&
+    summary.written === 0
+  ) {
+    await lease.beforeDatabaseMark();
+    await closeWholeSourceRequestDay(scopedDb, {
+      ceiling: wholeSource.dailyDocumentRequests,
+      day: requestDay,
+      slice,
+      sourceId,
+    });
+  }
 
   await recordSliceCoverage(scopedDb, {
     sourceId,
@@ -2241,6 +2317,15 @@ export const runReconciliationWorkUnit = async ({
       `${adapterKey}: whole-source ingest budget must be an integer in 1..${MAX_SLICE_INGEST_BUDGET}: ${declaredWholeSource.ingestBudget}`,
     );
   }
+  if (
+    declaredWholeSource !== undefined &&
+    (!Number.isInteger(declaredWholeSource.dailyDocumentRequests) ||
+      declaredWholeSource.dailyDocumentRequests < 1)
+  ) {
+    panic(
+      `${adapterKey}: whole-source daily document requests must be a positive integer: ${declaredWholeSource.dailyDocumentRequests}`,
+    );
+  }
   const startedAt = now();
 
   // Everything below reads the floored walk, so the configured floor is
@@ -2332,8 +2417,10 @@ export const runReconciliationWorkUnit = async ({
     reconciliation.wholeSource === undefined
       ? Promise.resolve(null)
       : selectWholeSourceLedger(scopedDb, {
+          day: utcDayOf(startedAt),
           sourceId,
           slice: reconciliation.wholeSource.slice,
+          wholeSource: reconciliation.wholeSource,
         }),
   ]);
   if (isSignalAborted(signal)) {

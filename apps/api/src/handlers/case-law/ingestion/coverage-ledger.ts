@@ -139,3 +139,86 @@ export const recordSliceWalkFailure = async (
       });
   });
 };
+
+type WholeSourceRequestDay = {
+  sourceId: SafeId<"caseLawSource">;
+  slice: string;
+  /** The UTC day, `YYYY-MM-DD`. */
+  day: string;
+  /** The source's declared daily ceiling. */
+  ceiling: number;
+};
+
+/** What is left of the day's document requests for a whole-source slice. */
+export const documentRequestsLeft = ({
+  ceiling,
+  day,
+  spentDay,
+  spent,
+}: {
+  ceiling: number;
+  day: string;
+  spentDay: string | null;
+  spent: number | null;
+}): number => Math.max(0, ceiling - (spentDay === day ? (spent ?? 0) : 0));
+
+/**
+ * Reserve `cost` document requests on the slice's ledger row for `day`,
+ * before they are made. One statement, so two walks can never both take the
+ * last of the allowance. False when the day's remainder cannot cover it, or
+ * when the slice has no ledger row yet: its first walk records the row, and
+ * the next one spends.
+ */
+export const reserveWholeSourceDocumentRequests = async (
+  scopedDb: ScopedDb,
+  {
+    ceiling,
+    cost,
+    day,
+    slice,
+    sourceId,
+  }: WholeSourceRequestDay & { cost: number },
+): Promise<boolean> => {
+  const spentToday = sql`(CASE WHEN ${caseLawCoverageSlices.documentRequestDay} = ${day}::date THEN coalesce(${caseLawCoverageSlices.documentRequests}, 0) ELSE 0 END)`;
+  const reserved = await scopedDb(
+    async (tx) =>
+      // audit: skip — crawl bookkeeping, not a user action
+      await tx
+        .update(caseLawCoverageSlices)
+        .set({
+          documentRequestDay: day,
+          documentRequests: sql`${spentToday} + ${cost}`,
+        })
+        .where(
+          and(
+            eq(caseLawCoverageSlices.sourceId, sourceId),
+            eq(caseLawCoverageSlices.slice, slice),
+            sql`${spentToday} + ${cost} <= ${ceiling}`,
+          ),
+        )
+        .returning({ slice: caseLawCoverageSlices.slice }),
+  );
+  return reserved.length === 1;
+};
+
+/**
+ * Spend the rest of the day's allowance: a backlog walk that stored nothing
+ * is not due again before the next UTC day.
+ */
+export const closeWholeSourceRequestDay = async (
+  scopedDb: ScopedDb,
+  { ceiling, day, slice, sourceId }: WholeSourceRequestDay,
+): Promise<void> => {
+  await scopedDb(async (tx) => {
+    // audit: skip — crawl bookkeeping, not a user action
+    await tx
+      .update(caseLawCoverageSlices)
+      .set({ documentRequestDay: day, documentRequests: ceiling })
+      .where(
+        and(
+          eq(caseLawCoverageSlices.sourceId, sourceId),
+          eq(caseLawCoverageSlices.slice, slice),
+        ),
+      );
+  });
+};

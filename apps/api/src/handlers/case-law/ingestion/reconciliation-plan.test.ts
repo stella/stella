@@ -542,6 +542,7 @@ describe("a whole-source slice that still owes decisions", () => {
     parked: 0,
     terminal: 0,
     failed: false,
+    documentRequestsLeft: 4000,
     ...overrides,
   });
 
@@ -561,6 +562,15 @@ describe("a whole-source slice that still owes decisions", () => {
       ),
     ).toBeNull();
     expect(wholeSourceBacklogOf(ledger({ collected: 21_000 }))).toBeNull();
+  });
+
+  test("a day whose document requests are spent owes the backlog nothing until the next", () => {
+    expect(
+      wholeSourceBacklogOf(ledger({ documentRequestsLeft: 0 })),
+    ).toBeNull();
+    expect(wholeSourceBacklogOf(ledger({ documentRequestsLeft: 1 }))).toBe(
+      "all",
+    );
   });
 
   test("a failed walk and an unwalked source owe the backlog arm nothing", () => {

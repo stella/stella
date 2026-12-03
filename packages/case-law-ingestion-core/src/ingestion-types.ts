@@ -1282,6 +1282,13 @@ export type SourceSliceWalk = {
    * drains in `ceil(owed / ingestBudget)` walks; the tip window keeps its
    * place ahead of it. `ingestBudget` is at most the engine's
    * `MAX_SLICE_INGEST_BUDGET`.
+   *
+   * The publisher's day is bounded separately, in requests: every walk of
+   * the slice reserves `documentRequestsOf(payload)` against
+   * `dailyDocumentRequests` before it builds an item, and stops when the
+   * UTC day's remainder cannot cover the next one. A backlog walk that
+   * stores nothing spends the rest of the day's allowance, so it is not
+   * walked again before the next UTC day.
    */
   wholeSource?: WholeSourceSlice | undefined;
 };
@@ -1290,6 +1297,13 @@ export type SourceSliceWalk = {
 export type WholeSourceSlice = {
   readonly slice: string;
   readonly ingestBudget: number;
+  /** Document requests the slice's walks may make in one UTC day. */
+  readonly dailyDocumentRequests: number;
+  /**
+   * The document requests building this listed item makes: its count before
+   * any request is made, so the walk never reserves after the fact.
+   */
+  readonly documentRequestsOf: (payload: unknown) => number;
 };
 
 /** See `SourceReconciliation.heldWithoutDocument`. */

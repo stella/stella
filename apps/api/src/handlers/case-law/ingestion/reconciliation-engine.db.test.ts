@@ -615,7 +615,12 @@ test("a walk of the slice that lists the whole source records its total", async 
       sourceId,
       reconciliation: {
         ...stubReconciliation,
-        wholeSource: { slice: wholeSourceSlice, ingestBudget: 50 },
+        wholeSource: {
+          slice: wholeSourceSlice,
+          ingestBudget: 50,
+          dailyDocumentRequests: 4000,
+          documentRequestsOf: () => 1,
+        },
       },
       reparseStoredRaw: undefined,
       scopedDb,
@@ -697,7 +702,12 @@ test("a whole-source slice that owes decisions is walked next, under its own dec
     sliceIngestBudget: 1,
     reconciliation: {
       ...stubReconciliation,
-      wholeSource: { slice: OWED_SLICE, ingestBudget: 2 },
+      wholeSource: {
+        slice: OWED_SLICE,
+        ingestBudget: 2,
+        dailyDocumentRequests: 4000,
+        documentRequestsOf: () => 1,
+      },
     },
   });
 
@@ -711,6 +721,86 @@ test("a whole-source slice that owes decisions is walked next, under its own dec
     },
   });
   expect(builds).toHaveLength(2);
+});
+
+test("a whole-source slice spends at most its declared document requests in a UTC day", async () => {
+  // Each listed item costs two requests and the day allows three: the tip
+  // walk reserves the first item's two and cannot cover the second. The
+  // backlog arm still sees the slice owed and one request left, walks it, is
+  // refused the reservation before any request, and, having stored nothing,
+  // spends the rest of the day; after that the slice is not walked again.
+  const sourceId = await seedSource();
+  const wholeSourceSlice = day(0);
+  await seedSlice({
+    sourceId,
+    slice: wholeSourceSlice,
+    reported: 2,
+    collected: 0,
+    checkedAt: addUtcDays(NOW, -2),
+  });
+  await seedSlice({
+    sourceId,
+    slice: day(-1),
+    reported: 0,
+    collected: 0,
+    checkedAt: NOW,
+  });
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    wholeSource: {
+      slice: wholeSourceSlice,
+      ingestBudget: 50,
+      dailyDocumentRequests: 3,
+      documentRequestsOf: () => 2,
+    },
+  };
+  const spent = async () =>
+    (
+      await db
+        .select({
+          day: caseLawCoverageSlices.documentRequestDay,
+          requests: caseLawCoverageSlices.documentRequests,
+        })
+        .from(caseLawCoverageSlices)
+        .where(
+          and(
+            eq(caseLawCoverageSlices.sourceId, sourceId),
+            eq(caseLawCoverageSlices.slice, wholeSourceSlice),
+          ),
+        )
+    ).at(0);
+
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: wholeSourceSlice,
+      reason: SLICE_WALK_REASON.TIP,
+      keyable: 2,
+      parked: 1,
+      deferred: 1,
+    },
+  });
+  expect(builds).toHaveLength(1);
+  expect(await spent()).toEqual({ day: toUtcDateString(NOW), requests: 2 });
+
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: wholeSourceSlice,
+      reason: SLICE_WALK_REASON.BACKLOG,
+      written: 0,
+      deferred: 1,
+    },
+  });
+  expect(builds).toHaveLength(1);
+  expect(await spent()).toEqual({ day: toUtcDateString(NOW), requests: 3 });
+
+  // Whatever else the source owes (the stub lists the same items on every
+  // slice the sweep reaches), the spent slice is not walked again today.
+  expect(await runUnitWith({ sourceId, reconciliation })).not.toMatchObject({
+    type: "worked",
+    summary: { slice: wholeSourceSlice },
+  });
 });
 
 /**
