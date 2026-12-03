@@ -1,6 +1,6 @@
 /**
- * One row metric for a menu list: a 32px row for a fine pointer that grows to
- * the 44px touch target DESIGN.md asks for under a coarse one, an 8px inset,
+ * One row metric for a menu list: a 32px row for a fine pointer that is drawn
+ * 44px tall under a coarse one, an 8px inset,
  * and small type with a 16px leading icon or checkbox at every breakpoint,
  * against the 18px an unsized icon and the `Checkbox` would otherwise take
  * below `sm`.

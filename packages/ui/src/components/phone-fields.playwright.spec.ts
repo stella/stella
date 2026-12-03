@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { TOUCH_TARGET_REACH_PX } from "../lib/touch-target";
+
 const fixturePath = "/src/components/fixtures/phone-fields.fixture.html";
 
 // Subpixel layout can put a centre a fraction off.
@@ -165,12 +167,11 @@ test.describe("on a coarse pointer at a phone's width", () => {
     expect(overflow).toEqual({ page: 0, row: 0 });
 
     // A tap just above or just below the drawn field still reaches it: its
-    // touch area is 44px tall (8px each side of the 28px field), though it
-    // draws at the row's control height.
+    // touch area takes the shared reach past the field's border, which counts
+    // from the padding edge, so past a 1px border it is half the reach.
     const input = page.getByTestId("toolbar-search");
     const centreX = (fieldBox.left + fieldBox.right) / 2;
-    const reach = (44 - height(fieldBox)) / 2 - 0.5;
-    expect(reach).toBeGreaterThanOrEqual(5);
+    const reach = TOUCH_TARGET_REACH_PX / 2 - 0.5;
     for (const y of [fieldBox.top - reach, fieldBox.bottom + reach]) {
       await input.blur();
       await expect(input).not.toBeFocused();

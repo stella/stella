@@ -1669,7 +1669,8 @@
       "SIDE_RAIL_TAB_ICON_SIZE",
       "SIDE_RAIL_WIDTH",
       "TOOLBAR_ROW_HEIGHT",
-      "TOOLBAR_ROW_HEIGHT_PX"
+      "TOOLBAR_ROW_HEIGHT_PX",
+      "TOOLBAR_ROW_TEXT"
     ],
     "./lib/overlay-layer": [
       "BOARD_DRAG_OVERLAY_Z_INDEX",
@@ -2000,6 +2001,7 @@
       "TabsTab",
       "TabsTrigger"
     ],
+    "./tap-targets": ["expectDisjointTapTargets", "findTapCollisions"],
     "./task-name": ["TaskName", "useTaskDisplayName"],
     "./text": ["Text"],
     "./text-mark": [
@@ -2036,7 +2038,11 @@
       "TooltipProvider",
       "TooltipTrigger"
     ],
-    "./touch-hit-area": ["TOUCH_HIT_AREA_CLASS_NAME"],
+    "./touch-target": [
+      "TOUCH_TARGET_BEHIND_CLASS",
+      "TOUCH_TARGET_CLASS",
+      "TOUCH_TARGET_REACH_PX"
+    ],
     "./truncated-text": ["TruncatedText", "isTextOverflowing"],
     "./truncated-text-face": [
       "TRUNCATED_TEXT_LINES_CLASS",

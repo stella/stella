@@ -14,7 +14,7 @@ import {
   CONTENT_SIZED_POSITIONER_CLASS_NAME,
   IN_FLOW_POPUP_CLASS_NAME,
 } from "../lib/positioner-sizing";
-import { TOUCH_HIT_AREA_CLASS_NAME } from "../lib/touch-hit-area";
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import { COMPOSER_PICKER_TRIGGER_CLASS } from "./composer-tokens";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
@@ -34,7 +34,7 @@ function PopoverTrigger({
 }) {
   const appearanceClassName =
     appearance === "caption"
-      ? cn(COMPOSER_PICKER_TRIGGER_CLASS, "relative", TOUCH_HIT_AREA_CLASS_NAME)
+      ? cn(COMPOSER_PICKER_TRIGGER_CLASS, "relative", TOUCH_TARGET_CLASS)
       : undefined;
   return renderTooltipTrigger({
     tooltip,

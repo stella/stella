@@ -10,7 +10,7 @@ import { CONTROL_SIZE } from "../lib/control-size";
 import type { ControlSize } from "../lib/control-size";
 import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
-import { TOUCH_HIT_AREA_CLASS_NAME } from "../lib/touch-hit-area";
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import { Input } from "./input";
 import { ScrollArea } from "./scroll-area";
@@ -118,8 +118,8 @@ const ComboboxInput = ({
         <ComboboxTrigger
           className={cn(
             "absolute top-1/2 inline-flex size-8 shrink-0 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border border-transparent opacity-80 transition-opacity outline-none hover:opacity-100 has-[+[data-slot=combobox-clear]]:hidden sm:size-7 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4",
-            TOUCH_HIT_AREA_CLASS_NAME,
             COMBOBOX_ACTION_SIZE_CLASS_NAMES[controlSize],
+            TOUCH_TARGET_CLASS,
           )}
         >
           <ChevronsUpDownIcon />
@@ -129,8 +129,8 @@ const ComboboxInput = ({
         <ComboboxClear
           className={cn(
             "absolute top-1/2 inline-flex size-8 shrink-0 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border border-transparent opacity-80 transition-opacity outline-none hover:opacity-100 has-[+[data-slot=combobox-clear]]:hidden sm:size-7 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4",
-            TOUCH_HIT_AREA_CLASS_NAME,
             COMBOBOX_ACTION_SIZE_CLASS_NAMES[controlSize],
+            TOUCH_TARGET_CLASS,
           )}
         >
           <XIcon />

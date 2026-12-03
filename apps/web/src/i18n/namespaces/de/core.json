@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "Wenn nur zugewiesene Personen eine Akte sehen, muss ihr mindestens ein Teammitglied zugewiesen bleiben. Weisen Sie zuerst jemanden zu.",
       "matterVisibilityWideningUnconfirmed": "Diese Änderung macht die Akte für mehr Personen sichtbar. Bestätigen Sie sie und versuchen Sie es erneut.",
       "mcpAuthorizationApprovalRequired": "Ein Administrator muss diesen Connector genehmigen, bevor Sie eine Verbindung herstellen können.",
+      "mcpOAuthRegistrationRefused": "Der Dienst hinter diesem Connector hat die Registrierung von stella abgelehnt. Bitten Sie einen Administrator, diesen Connector zu prüfen.",
       "notOrganizationMember": "Sie sind kein Mitglied dieser Organisation.",
       "organizationDataBoxLimitReached": "Diese Organisation hat die Höchstzahl an Databoxen erreicht. Entfernen Sie eine Databox, bevor Sie eine weitere hinzufügen.",
       "organizationDataBoxesChanged": "Die Databoxen der Organisation wurden zwischenzeitlich geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",

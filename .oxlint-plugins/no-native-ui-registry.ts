@@ -444,6 +444,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   tabs: native("Tabs from @stll/ui/tabs", {
     roles: ["tablist", "tab", "tabpanel"],
   }),
+  "tap-targets": notComponent("a tap-collision probe for browser tests"),
   "task-name": noNative("renders a task's name through BidiText"),
   text: noNative(
     "text in one of the design system's roles; a <span> or <p> is ordinary " +
@@ -490,7 +491,7 @@ export const NO_NATIVE_UI_REGISTRY = {
       },
     ],
   }),
-  "touch-hit-area": notComponent("coarse-pointer hit area class"),
+  "touch-target": notComponent("the coarse-pointer touch reach token"),
   "truncated-text": owned(
     nativeRuleId("tooltip"),
     "a title on truncated text is reported by the tooltip rule",

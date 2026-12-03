@@ -5,7 +5,7 @@
 
 import { TOOLBAR_ROW_HEIGHT } from "../inspector/layout-tokens";
 import { MENU_ROW_CLASS_NAME } from "../lib/list-row-metric";
-import { TOUCH_HIT_AREA_CLASS_NAME } from "../lib/touch-hit-area";
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import {
   BUTTON_VARIANT_TOKENS,
   type ButtonSize,
@@ -15,8 +15,11 @@ import {
 /** Every size a button's face draws: all of the button's own. */
 export type ButtonFaceSize = ButtonSize;
 
-/** The box every sized button shares: layout, border, type, focus ring. */
-export const BUTTON_BASE_CLASS = `focus-visible:ring-ring focus-visible:ring-offset-background relative inline-flex max-w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border text-base font-medium whitespace-nowrap outline-none select-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] focus-visible:ring-2 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-64 sm:text-sm [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 ${TOUCH_HIT_AREA_CLASS_NAME}`;
+/**
+ * The box every sized button shares: layout, border, type, focus ring, and
+ * the shared coarse-pointer touch reach (`TOUCH_TARGET_CLASS`).
+ */
+export const BUTTON_BASE_CLASS = `focus-visible:ring-ring focus-visible:ring-offset-background relative inline-flex max-w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border text-base font-medium whitespace-nowrap outline-none select-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] focus-visible:ring-2 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-64 sm:text-sm [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 ${TOUCH_TARGET_CLASS}`;
 
 export const BUTTON_DEFAULT_SIZE = "default";
 
@@ -43,11 +46,13 @@ export const BUTTON_FACE_SIZE_CLASS_NAMES = {
   "icon-sm": "size-8 sm:size-7",
   "icon-xl":
     "size-11 sm:size-10 [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
-  // The smallest square: a glyph-sized action inside a dense row (a
-  // margin note's edit and delete, a tree's disclosure chevron). Its
-  // touch target still grows to 44px under a coarse pointer.
+  // The smallest square: a glyph-sized action inside a dense row or on
+  // another control (a margin note's edit and delete, a column's filter
+  // on its header). Under a coarse pointer it is drawn at 24px, the WCAG
+  // 2.5.8 minimum, since the shared touch reach of 2px cannot make a
+  // smaller box a finger's target where it sits on another control.
   "icon-2xs":
-    "size-5 rounded-md before:rounded-[calc(var(--radius-md)-1px)] sm:size-4 [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3",
+    "size-5 rounded-md before:rounded-[calc(var(--radius-md)-1px)] sm:size-4 pointer-coarse:size-6 sm:pointer-coarse:size-6 [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3",
   "icon-xs":
     "size-7 rounded-md before:rounded-[calc(var(--radius-md)-1px)] sm:size-6 not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5",
   // A short action that sits in a line of text: a "show more", a

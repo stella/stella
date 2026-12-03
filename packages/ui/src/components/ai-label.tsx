@@ -1,7 +1,7 @@
 "use client";
 
 import { SparklesIcon } from "../icons";
-import { TOUCH_HIT_AREA_CLASS_NAME } from "../lib/touch-hit-area";
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import {
   Popover,
@@ -45,11 +45,10 @@ export const AiLabel = ({ label, disclosure, className }: AiLabelProps) => (
   <Popover>
     <PopoverTrigger
       className={cn(
-        // Inherits the line it sits in. On touch the hit area grows to at
-        // least 44×44 around the mark, whatever the line height, through the
-        // shared touch hit area the button uses too.
+        // Inherits the line it sits in. On touch it takes the shared touch
+        // reach around the mark, as the shared button does.
         "focus-visible:ring-ring relative inline-flex cursor-pointer items-center justify-center gap-1 rounded-sm align-middle tracking-[inherit] text-inherit [text-transform:inherit] decoration-dotted underline-offset-2 outline-none [font:inherit] hover:underline focus-visible:ring-2 data-popup-open:underline",
-        TOUCH_HIT_AREA_CLASS_NAME,
+        TOUCH_TARGET_CLASS,
         className,
       )}
       data-slot="ai-label"

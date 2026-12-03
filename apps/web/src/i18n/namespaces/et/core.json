@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "Kui toimikut näevad ainult määratud inimesed, peab sellesse jääma määratuks vähemalt üks meeskonnaliige. Määrake kõigepealt keegi.",
       "matterVisibilityWideningUnconfirmed": "See muudatus teeb toimiku nähtavaks rohkematele inimestele. Kinnitage see ja proovige uuesti.",
       "mcpAuthorizationApprovalRequired": "Enne ühendamist peab administraator selle ühenduse heaks kiitma.",
+      "mcpOAuthRegistrationRefused": "Selle ühenduse taga olev teenus keeldus rakendust stella registreerimast. Paluge administraatoril see ühendus üle vaadata.",
       "notOrganizationMember": "Te ei ole selle organisatsiooni liige.",
       "organizationDataBoxLimitReached": "See organisatsioon on jõudnud andmepostkastide piirini. Eemaldage üks andmepostkast enne uue lisamist.",
       "organizationDataBoxesChanged": "Organisatsiooni andmepostkastid on vahepeal muutunud. Laadige leht uuesti ja proovige uuesti.",

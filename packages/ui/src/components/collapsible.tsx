@@ -2,7 +2,7 @@
 
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
 
-import { TOUCH_HIT_AREA_CLASS_NAME } from "../lib/touch-hit-area";
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 
 /**
@@ -19,15 +19,15 @@ const Collapsible = (props: CollapsiblePrimitive.Root.Props) => (
 );
 
 /**
- * A bare trigger (plain text, no `render`) still gets the 44px touch target
- * every control has under a coarse pointer, the same hit area `Button` adds.
+ * A bare trigger (plain text, no `render`) still gets the touch reach every
+ * control has under a coarse pointer (`TOUCH_TARGET_CLASS`), as `Button` does.
  */
 const CollapsibleTrigger = ({
   className,
   ...props
 }: CollapsiblePrimitive.Trigger.Props) => (
   <CollapsiblePrimitive.Trigger
-    className={cn("relative", TOUCH_HIT_AREA_CLASS_NAME, className)}
+    className={cn("relative", TOUCH_TARGET_CLASS, className)}
     data-slot="collapsible-trigger"
     {...props}
   />
