@@ -14,6 +14,7 @@ import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { insertOrganizationWithEvaluation } from "@/api/lib/db/organization-creation";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { ensureDefaultDocumentTypes } from "@/api/lib/document-types/defaults";
+import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import {
   newOrganizationEvaluation,
   recordNewOrganizationAccessState,
@@ -94,7 +95,8 @@ const insertOwner = async (tx: Transaction, membership: OwnerMembership) => {
  * The organization half of the restricted review account's provisioning. The
  * organization plugin refuses that account by policy, so its organization and
  * single owner membership are written here, with the seeds the plugin's
- * creation hooks would add and an audit event for each write. The connection
+ * creation hooks would add and an audit event for each write, and the
+ * operator's password set for the account is audited here too. The connection
  * owner binds this to the owner connection (`db/root.ts`); callers never
  * receive a database handle.
  */
@@ -213,6 +215,45 @@ export const createReviewAccountOrganizationStore = (db: OwnerDatabase) => ({
   addOwner: async (membership: OwnerMembership) => {
     await db.transaction(async (tx) => {
       await insertOwner(tx, membership);
+    });
+  },
+  /**
+   * Records that the operator command set the account's password. The event
+   * names what the change revoked, never the password.
+   */
+  recordPasswordSet: async ({
+    organizationId,
+    sessionsRevoked,
+    verificationsRevoked,
+  }: {
+    organizationId: SafeId<"organization">;
+    sessionsRevoked: number;
+    verificationsRevoked: number;
+  }) => {
+    await withAggregateTransaction(db, async (tx) => {
+      const recordAuditEvent = createBackgroundAuditRecorder({
+        organizationId,
+        workspaceId: null,
+        userId: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
+        execution: {
+          performer: {
+            type: "service",
+            id: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
+            name: null,
+          },
+          trigger: { type: "system", source: "review-account-operator" },
+        },
+      });
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+        resourceId: organizationId,
+        metadata: {
+          operation: "set-password",
+          sessionsRevoked,
+          verificationsRevoked,
+        },
+      });
     });
   },
 });

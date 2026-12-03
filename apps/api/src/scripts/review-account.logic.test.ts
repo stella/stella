@@ -19,8 +19,11 @@ import {
 import type { LogRecord } from "@/api/lib/observability/logger";
 import {
   createReviewAccountAuthStore,
+  createSecretLineReader,
+  PASSWORD_PROMPT,
   provisionReviewAccount,
-  readSecretLine,
+  readPasswordTwice,
+  REPEAT_PASSWORD_PROMPT,
   REVIEW_PASSWORD_MIN_LENGTH,
   runReviewAccountCommand,
   setReviewAccountPassword,
@@ -32,6 +35,9 @@ const organizationId = "org_review";
 const config = { email: reviewEmail, organizationId };
 const password = "fixture password that is long enough";
 const nextPassword = "another fixture password, also long";
+
+/** Both entries `set-password` reads, as a pipe supplies them. */
+const twice = (value: string) => `${value}\n${value}\n`;
 
 const chunks = (...parts: string[]): AsyncIterable<Uint8Array> => ({
   async *[Symbol.asyncIterator]() {
@@ -58,6 +64,7 @@ const createFakeStore = (
   const roles = new Map<string, string>();
   const writes: string[] = [];
   const acceptances = new Set<string>();
+  const audits: Parameters<ReviewAccountStore["recordPasswordSet"]>[0][] = [];
   const store: ReviewAccountStore = {
     ...accounts,
     createUser: async (email) => {
@@ -90,8 +97,12 @@ const createFakeStore = (
     acceptProfessionalUse: async (userId) => {
       acceptances.add(userId);
     },
+    recordPasswordSet: async (event) => {
+      writes.push("audit");
+      audits.push(event);
+    },
   };
-  return { acceptances, organizations, roles, store, writes };
+  return { acceptances, audits, organizations, roles, store, writes };
 };
 
 const createMemoryAccounts = () => {
@@ -265,22 +276,112 @@ describe("review account provisioning", () => {
 
 describe("reading the password", () => {
   test.each([
-    [["secret line\n"], "secret line"],
-    [["secret ", "line\r\n", "ignored"], "secret line"],
-    [["secret line"], "secret line"],
-  ])("reads one line from %p", async (parts, expected) => {
-    expect(await readSecretLine(chunks(...parts))).toEqual(Result.ok(expected));
+    ["both lines in one chunk", ["first line\nsecond line\n"]],
+    ["a line split across chunks", ["first ", "line\nsec", "ond line\n"]],
+    ["CRLF line ends", ["first line\r\nsecond line\r\n"]],
+    ["CRLF split across chunks", ["first line\r", "\nsecond line\r", "\n"]],
+    ["terminal Enter (CR)", ["first line\rsecond line\r"]],
+    ["a last line without a line end", ["first line\nsecond line"]],
+    ["trailing input", ["first line\nsecond line\nthird line\n"]],
+  ])("reads successive lines from %s", async (_label, parts) => {
+    const reader = createSecretLineReader(chunks(...parts));
+    expect(await reader.readLine()).toEqual(Result.ok("first line"));
+    expect(await reader.readLine()).toEqual(Result.ok("second line"));
   });
 
-  test.each([[[]], [["\n"]], [["abc\u0003"]], [["x".repeat(5000)]]])(
-    "refuses empty, interrupted or oversized input %#",
-    async (parts) => {
-      const read = await readSecretLine(chunks(...parts));
-      expect(Result.isError(read) && read.error.code).toBe(
-        "password-unreadable",
-      );
-    },
-  );
+  test.each([
+    ["no input", []],
+    ["an empty line", ["\n"]],
+    ["Ctrl-C", ["abc\u0003def\n"]],
+    ["oversized input", ["x".repeat(5000)]],
+  ])("refuses %s", async (_label, parts) => {
+    const read = await createSecretLineReader(chunks(...parts)).readLine();
+    expect(Result.isError(read) && read.error.code).toBe("password-unreadable");
+  });
+
+  test.each([
+    ["after CR", "first line\r\r"],
+    ["after LF", "first line\n\n"],
+    ["after CRLF", "first line\r\n\r\n"],
+  ])("refuses an empty second line %s", async (_label, input) => {
+    const reader = createSecretLineReader(chunks(input));
+    expect(await reader.readLine()).toEqual(Result.ok("first line"));
+    const second = await reader.readLine();
+    expect(Result.isError(second) && second.error.code).toBe(
+      "password-unreadable",
+    );
+  });
+
+  test("refuses input that is not UTF-8", async () => {
+    const read = await createSecretLineReader({
+      async *[Symbol.asyncIterator]() {
+        yield new Uint8Array([0x61, 0xff, 0x0a]);
+      },
+    }).readLine();
+    expect(Result.isError(read) && read.error.code).toBe("password-unreadable");
+  });
+
+  test("keeps editing keys as typed, for the password rules to refuse", async () => {
+    const typed = "abc\u007f\u0008\u001b[D\tdef\u0085";
+    const reader = createSecretLineReader(chunks(`${typed}\r`));
+    expect(await reader.readLine()).toEqual(Result.ok(typed));
+  });
+
+  test("prompts for each entry and returns the password when both match", async () => {
+    const prompts: string[] = [];
+    const read = await readPasswordTwice({
+      input: chunks(`${password}\r`, `${password}\r`),
+      prompt: (label) => {
+        prompts.push(label);
+      },
+    });
+    expect(read).toEqual(Result.ok(password));
+    expect(prompts).toEqual([PASSWORD_PROMPT, REPEAT_PASSWORD_PROMPT]);
+  });
+
+  test.each([
+    [
+      "differing entries",
+      `${password}\n${nextPassword}\n`,
+      "password-mismatch",
+    ],
+    ["input that ends after one line", `${password}\n`, "password-unreadable"],
+    ["input with no line end at all", password, "password-unreadable"],
+    [
+      "an interrupted second entry",
+      `${password}\n${password}\u0003`,
+      "password-unreadable",
+    ],
+  ] as const)("refuses %s", async (_label, input, code) => {
+    const prompts: string[] = [];
+    const read = await readPasswordTwice({
+      input: chunks(input),
+      prompt: (label) => {
+        prompts.push(label);
+      },
+    });
+    expect(Result.isError(read) && read.error.code).toBe(code);
+    expect(Result.isError(read) && read.error.message).not.toContain(password);
+    expect(prompts).toEqual([PASSWORD_PROMPT, REPEAT_PASSWORD_PROMPT]);
+  });
+
+  test("closes the input once both entries are read", async () => {
+    let closed = false;
+    const input: AsyncIterable<Uint8Array> = {
+      async *[Symbol.asyncIterator]() {
+        try {
+          yield new TextEncoder().encode(twice(password));
+          yield new TextEncoder().encode("never read");
+        } finally {
+          closed = true;
+        }
+      },
+    };
+    expect(await readPasswordTwice({ input, prompt: () => undefined })).toEqual(
+      Result.ok(password),
+    );
+    expect(closed).toBe(true);
+  });
 });
 
 const createPasswordAuth = async () => {
@@ -381,6 +482,7 @@ const runCommand = async ({
       demoEmail: undefined,
       io: {
         stdin: () => chunks(input),
+        prompt: () => undefined,
         writeOut: (line) => {
           out.push(line);
         },
@@ -399,7 +501,7 @@ const runCommand = async ({
 describe("review account password command", () => {
   test("sets the password through Better Auth and ends existing sessions", async () => {
     const { auth, context, accounts } = await createPasswordAuth();
-    const { store } = createFakeStore(accounts);
+    const { audits, store } = createFakeStore(accounts);
 
     const provisioned = await runCommand({
       argv: ["provision"],
@@ -407,10 +509,11 @@ describe("review account password command", () => {
       store,
     });
     expect(provisioned.code).toBe(0);
+    expect(audits).toEqual([]);
 
     const first = await runCommand({
       argv: ["set-password"],
-      input: `${password}\n`,
+      input: twice(password),
       store,
     });
     expect(first.out).toEqual([
@@ -419,6 +522,9 @@ describe("review account password command", () => {
         sessionsRevoked: 0,
         verificationsRevoked: 0,
       }),
+    ]);
+    expect(audits).toEqual([
+      { organizationId, sessionsRevoked: 0, verificationsRevoked: 0 },
     ]);
     expect(first.transcript).not.toContain(password);
     expect((await signIn(auth, password)).status).toBe(200);
@@ -455,7 +561,7 @@ describe("review account password command", () => {
     }
     const rotated = await runCommand({
       argv: ["set-password"],
-      input: `${nextPassword}\n`,
+      input: twice(nextPassword),
       store,
     });
     expect(rotated.out).toEqual([
@@ -466,6 +572,10 @@ describe("review account password command", () => {
       }),
     ]);
     expect(rotated.transcript).not.toContain(nextPassword);
+    expect(audits).toEqual([
+      { organizationId, sessionsRevoked: 0, verificationsRevoked: 0 },
+      { organizationId, sessionsRevoked: 1, verificationsRevoked: 3 },
+    ]);
     expect(
       await context.internalAdapter.findVerificationValue(
         "reset-password:earlier-token",
@@ -513,7 +623,7 @@ describe("review account password command", () => {
     const short = "x".repeat(REVIEW_PASSWORD_MIN_LENGTH - 1);
     const result = await runCommand({
       argv: ["set-password"],
-      input: `${short}\n`,
+      input: twice(short),
       store,
     });
     expect(result.code).toBe(1);
@@ -535,7 +645,7 @@ describe("review account password command", () => {
 
     const missing = await runCommand({
       argv: ["set-password"],
-      input: `${password}\n`,
+      input: twice(password),
       store,
     });
     expect(missing.code).toBe(1);
@@ -557,7 +667,7 @@ describe("review account password command", () => {
     for (const argv of [["provision"], ["set-password"]]) {
       const result = await runCommand({
         argv,
-        input: `${password}\n`,
+        input: twice(password),
         store,
       });
       expect(result.code).toBe(1);
@@ -581,7 +691,7 @@ describe("review account password command", () => {
     await runCommand({ argv: ["provision"], input: "", store });
     await runCommand({
       argv: ["set-password"],
-      input: `${password}\n`,
+      input: twice(password),
       store,
     });
     expect((await signIn(auth, password)).status).toBe(200);
@@ -595,7 +705,7 @@ describe("review account password command", () => {
     organizations.set("org_elsewhere", [userId]);
     const refused = await runCommand({
       argv: ["set-password"],
-      input: `${nextPassword}\n`,
+      input: twice(nextPassword),
       store,
     });
     expect(refused.code).toBe(1);
@@ -623,11 +733,230 @@ describe("review account password command", () => {
     });
     const result = await runCommand({
       argv: ["set-password"],
-      input: `${password}\n`,
+      input: twice(password),
       store,
     });
     expect(result.code).toBe(1);
     expect(result.err.join("")).toContain("run provision first");
+  });
+});
+
+/**
+ * A provisioned account whose credential writes and audit events are
+ * recorded in order, with the exact password each `setPassword` call
+ * received.
+ */
+const createProvisionedStore = () => {
+  const { users, accounts } = createMemoryAccounts();
+  const steps: string[] = [];
+  const passwords: string[] = [];
+  const fake = createFakeStore({
+    ...accounts,
+    setPassword: async ({ password: value }) => {
+      steps.push("password");
+      passwords.push(value);
+    },
+    revokeSessions: async () => {
+      steps.push("sessions");
+      return 2;
+    },
+    revokeVerifications: async () => {
+      steps.push("verifications");
+      return 3;
+    },
+  });
+  users.set(reviewEmail, "user_review");
+  fake.organizations.set(organizationId, ["user_review"]);
+  const store: ReviewAccountStore = {
+    ...fake.store,
+    recordPasswordSet: async (event) => {
+      steps.push("audit");
+      await fake.store.recordPasswordSet(event);
+    },
+  };
+  return { ...fake, store, steps, passwords };
+};
+
+describe("review account password rules", () => {
+  // Bytes a terminal in raw mode delivers for editing keys, and a C1 control.
+  const controls = [
+    ["Backspace (DEL)", "\u007f"],
+    ["Backspace (BS)", "\u0008"],
+    ["an arrow key (escape sequence)", "\u001b[D"],
+    ["Ctrl-U", "\u0015"],
+    ["Tab", "\t"],
+    ["a C1 control", "\u0085"],
+  ] as const;
+
+  test.each(controls)(
+    "the command refuses %s typed into the entry and writes nothing",
+    async (_label, control) => {
+      const { audits, steps, store, writes } = createProvisionedStore();
+      const typed = `${password}${control}${password}`;
+      // CR-terminated, as a terminal in raw mode sends Enter.
+      const result = await runCommand({
+        argv: ["set-password"],
+        input: `${typed}\r${typed}\r`,
+        store,
+      });
+      expect(result.code).toBe(1);
+      expect(result.out).toEqual([]);
+      expect(result.err.join("")).toContain(
+        '"code":"password-control-character"',
+      );
+      expect(result.transcript).not.toContain(password);
+      expect(steps).toEqual([]);
+      expect(writes).toEqual([]);
+      expect(audits).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["the first", `${password}\u007fx\r${password}\r`, [PASSWORD_PROMPT]],
+    [
+      "the second",
+      `${password}\r${password}\u007fx\r`,
+      [PASSWORD_PROMPT, REPEAT_PASSWORD_PROMPT],
+    ],
+  ] as const)(
+    "names an editing key used only in %s entry instead of a mismatch",
+    async (_label, input, expectedPrompts) => {
+      const prompts: string[] = [];
+      const read = await readPasswordTwice({
+        input: chunks(input),
+        prompt: (label) => {
+          prompts.push(label);
+        },
+      });
+      expect(Result.isError(read) && read.error.code).toBe(
+        "password-control-character",
+      );
+      expect(prompts).toEqual([...expectedPrompts]);
+
+      const { audits, store, writes } = createProvisionedStore();
+      const result = await runCommand({ argv: ["set-password"], input, store });
+      expect(result.code).toBe(1);
+      expect(result.err.join("")).toContain(
+        '"code":"password-control-character"',
+      );
+      expect(writes).toEqual([]);
+      expect(audits).toEqual([]);
+    },
+  );
+
+  test.each(controls)(
+    "every caller of the password operation is refused %s",
+    async (_label, control) => {
+      const { steps, store, writes } = createProvisionedStore();
+      const result = await setReviewAccountPassword({
+        config,
+        demoEmail: undefined,
+        password: `${password}${control}`,
+        store,
+      });
+      expect(Result.isError(result) && result.error.code).toBe(
+        "password-control-character",
+      );
+      expect(steps).toEqual([]);
+      expect(writes).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["a leading space", ` ${password}`],
+    ["a trailing space", `${password} `],
+    ["a trailing no-break space", `${password} `],
+  ])("refuses %s and writes nothing", async (_label, entry) => {
+    const { audits, steps, store, writes } = createProvisionedStore();
+    const result = await runCommand({
+      argv: ["set-password"],
+      input: twice(entry),
+      store,
+    });
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.err.join(""))).toEqual({
+      outcome: "refused",
+      code: "password-edge-whitespace",
+      message: "The password must not start or end with a space.",
+    });
+    expect(result.transcript).not.toContain(password);
+    expect(steps).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(audits).toEqual([]);
+  });
+
+  test("keeps inner spaces and other printable characters", async () => {
+    const { passwords, store } = createProvisionedStore();
+    const entry = "inner spaces, ünïcödé and 符号 stay";
+    const result = await runCommand({
+      argv: ["set-password"],
+      input: twice(entry),
+      store,
+    });
+    expect(result.code).toBe(0);
+    expect(passwords).toEqual([entry]);
+  });
+
+  test("refuses differing entries and writes nothing", async () => {
+    const { audits, steps, store, writes } = createProvisionedStore();
+    const result = await runCommand({
+      argv: ["set-password"],
+      input: `${password}\n${nextPassword}\n`,
+      store,
+    });
+    expect(result.code).toBe(1);
+    expect(result.out).toEqual([]);
+    expect(JSON.parse(result.err.join(""))).toEqual({
+      outcome: "refused",
+      code: "password-mismatch",
+      message: "The two entries differ; nothing was changed.",
+    });
+    expect(result.transcript).not.toContain(password);
+    expect(result.transcript).not.toContain(nextPassword);
+    expect(steps).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(audits).toEqual([]);
+  });
+
+  test("refuses a pipe that ends after one entry and writes nothing", async () => {
+    const { audits, steps, store, writes } = createProvisionedStore();
+    const result = await runCommand({
+      argv: ["set-password"],
+      input: `${password}\n`,
+      store,
+    });
+    expect(result.code).toBe(1);
+    expect(result.err.join("")).toContain('"code":"password-unreadable"');
+    expect(result.transcript).not.toContain(password);
+    expect(steps).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(audits).toEqual([]);
+  });
+
+  test("sets the exact password once and records one audit event", async () => {
+    const { audits, steps, passwords, store, writes } =
+      createProvisionedStore();
+    const result = await runCommand({
+      argv: ["set-password"],
+      input: `${password}\r\n${password}\r\n`,
+      store,
+    });
+    expect(result.code).toBe(0);
+    expect(result.out).toEqual([
+      JSON.stringify({
+        outcome: "password-set",
+        sessionsRevoked: 2,
+        verificationsRevoked: 3,
+      }),
+    ]);
+    expect(passwords).toEqual([password]);
+    // The audit follows the credential writes and carries counts only.
+    expect(steps).toEqual(["password", "sessions", "verifications", "audit"]);
+    expect(writes).toEqual(["audit"]);
+    expect(audits).toEqual([
+      { organizationId, sessionsRevoked: 2, verificationsRevoked: 3 },
+    ]);
+    expect(result.transcript).not.toContain(password);
   });
 });
 

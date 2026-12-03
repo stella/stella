@@ -9,13 +9,15 @@ import {
   documentTypes,
   organizationAccessStates,
 } from "@/api/db/schema";
-import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createReviewAccountOrganizationStore } from "@/api/lib/db/review-account-organization-store";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import {
   bindReviewAccountOrganizationStore,
   provisionReviewAccount,
+  setReviewAccountPassword,
 } from "@/api/scripts/review-account.logic";
 import type { ReviewAccountStore } from "@/api/scripts/review-account.logic";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
@@ -266,6 +268,98 @@ describe("review account provisioning store", () => {
         )
     ).map((row) => String(row.metadata?.["cause"]));
     expect(causes).toContain("review_account_invitations_canceled");
+  });
+
+  test("records one audit event for a password set, naming no password", async () => {
+    const organizationId = mintAuthProviderIdValue();
+    const config = {
+      email: `review-${organizationId.toLowerCase()}@example.test`,
+      organizationId,
+    };
+    const passwords: string[] = [];
+    const store: ReviewAccountStore = {
+      ...createStore(),
+      setPassword: async ({ password }) => {
+        passwords.push(password);
+      },
+      revokeSessions: async () => 2,
+      revokeVerifications: async () => 1,
+    };
+    expect(
+      Result.isOk(
+        await provisionReviewAccount({ config, demoEmail: undefined, store }),
+      ),
+    ).toBe(true);
+    const password = "review store fixture password";
+    const branded = brandPersistedOrganizationId(organizationId);
+    const passwordEvents = async () =>
+      await testDb
+        .select({
+          userId: auditLogs.userId,
+          action: auditLogs.action,
+          resourceType: auditLogs.resourceType,
+          resourceId: auditLogs.resourceId,
+          metadata: auditLogs.metadata,
+          performerType: auditLogs.performerType,
+          performerId: auditLogs.performerId,
+          triggerType: auditLogs.triggerType,
+          triggerSource: auditLogs.triggerSource,
+        })
+        .from(auditLogs)
+        .where(eq(auditLogs.organizationId, branded))
+        .then((rows) =>
+          rows.filter((row) => row.metadata?.["operation"] === "set-password"),
+        );
+    expect(await passwordEvents()).toEqual([]);
+
+    expect(
+      await setReviewAccountPassword({
+        config,
+        demoEmail: undefined,
+        password,
+        store,
+      }),
+    ).toEqual(
+      Result.ok({
+        outcome: "password-set",
+        sessionsRevoked: 2,
+        verificationsRevoked: 1,
+      }),
+    );
+    expect(passwords).toEqual([password]);
+    const events = await passwordEvents();
+    expect(events).toEqual([
+      {
+        userId: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+        resourceId: organizationId,
+        metadata: {
+          operation: "set-password",
+          sessionsRevoked: 2,
+          verificationsRevoked: 1,
+        },
+        performerType: "service",
+        performerId: TENANT_SYSTEM_ACTOR.reviewAccountOperator,
+        triggerType: "system",
+        triggerSource: "review-account-operator",
+      },
+    ]);
+    expect(JSON.stringify(events)).not.toContain(password);
+
+    // A refused entry records nothing.
+    expect(
+      Result.isError(
+        await setReviewAccountPassword({
+          config,
+          demoEmail: undefined,
+          password: `${password}\u007f`,
+          store,
+        }),
+      ),
+    ).toBe(true);
+    expect(await passwordEvents()).toEqual(events);
+    expect(passwords).toEqual([password]);
   });
 
   test("refuses an enrolled account and one that belongs elsewhere, writing nothing", async () => {

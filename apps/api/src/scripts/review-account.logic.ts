@@ -13,8 +13,8 @@ import {
  * Operator commands for the restricted review account. The account and its
  * organization cannot be created through the product (the account policy
  * refuses it), so `provision` writes them directly, and `set-password` sets
- * the password from standard input. Nothing secret is ever printed: outcomes
- * are fixed words and counts.
+ * the password from standard input, entered twice. Nothing secret is ever
+ * printed: outcomes are fixed words and counts.
  */
 
 export const REVIEW_PASSWORD_MIN_LENGTH = 16;
@@ -34,6 +34,9 @@ export class ReviewAccountCommandError extends TaggedError(
     | "account-missing"
     | "password-too-short"
     | "password-too-long"
+    | "password-control-character"
+    | "password-edge-whitespace"
+    | "password-mismatch"
     | "password-unreadable";
   message: string;
 }> {}
@@ -85,6 +88,15 @@ export type ReviewAccountStore = {
    * the operator command's provenance rather than the account's.
    */
   acceptProfessionalUse: (userId: string) => Promise<void>;
+  /**
+   * Records in the organization's audit log that the operator set the
+   * account's password, with what the change revoked. Never the password.
+   */
+  recordPasswordSet: (options: {
+    organizationId: string;
+    sessionsRevoked: number;
+    verificationsRevoked: number;
+  }) => Promise<void>;
 };
 
 /** The email-otp code types that name the account by its address alone. */
@@ -184,6 +196,7 @@ type OrganizationStoreHalf = Pick<
   | "addOwner"
   | "promoteToOwner"
   | "cancelPendingInvitations"
+  | "recordPasswordSet"
 >;
 
 /**
@@ -227,6 +240,17 @@ export const bindReviewAccountOrganizationStore = (
     await organizations.addOwner({
       organizationId: brandPersistedOrganizationId(organizationId),
       userId: brandPersistedUserId(userId),
+    });
+  },
+  recordPasswordSet: async ({
+    organizationId,
+    sessionsRevoked,
+    verificationsRevoked,
+  }) => {
+    await organizations.recordPasswordSet({
+      organizationId: brandPersistedOrganizationId(organizationId),
+      sessionsRevoked,
+      verificationsRevoked,
     });
   },
 });
@@ -398,6 +422,56 @@ export const provisionReviewAccount = async ({
   });
 };
 
+/**
+ * Any C0 control, DEL or C1 control. A terminal in raw mode applies none of
+ * the editing keys (Backspace, arrows, Tab, Ctrl-U), so they arrive as these
+ * characters rather than being applied.
+ */
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+const checkNoControlCharacter = (
+  entry: string,
+): Result<void, ReviewAccountCommandError> =>
+  CONTROL_CHARACTER.test(entry)
+    ? refuse(
+        "password-control-character",
+        "The password contained a control character, such as Backspace or an arrow key, which this prompt stores instead of applying. Enter it again without editing, or paste it.",
+      )
+    : Result.ok();
+
+/**
+ * The rules every password meets before anything is written. Messages state
+ * the rule, never anything about the value given.
+ */
+const checkReviewPassword = (
+  password: string,
+): Result<void, ReviewAccountCommandError> => {
+  if (password.length < REVIEW_PASSWORD_MIN_LENGTH) {
+    return refuse(
+      "password-too-short",
+      `The password must have at least ${REVIEW_PASSWORD_MIN_LENGTH} characters.`,
+    );
+  }
+  if (password.length > REVIEW_PASSWORD_MAX_LENGTH) {
+    return refuse(
+      "password-too-long",
+      `The password must have at most ${REVIEW_PASSWORD_MAX_LENGTH} characters.`,
+    );
+  }
+  const noControl = checkNoControlCharacter(password);
+  if (Result.isError(noControl)) {
+    return noControl;
+  }
+  // Sign-in forms and copy-paste often trim the value, so it could not match.
+  if (password.trim() !== password) {
+    return refuse(
+      "password-edge-whitespace",
+      "The password must not start or end with a space.",
+    );
+  }
+  return Result.ok();
+};
+
 type SetPasswordOutcome = {
   outcome: "password-set";
   sessionsRevoked: number;
@@ -415,18 +489,9 @@ export const setReviewAccountPassword = async ({
   password: string;
   store: ReviewAccountStore;
 }): Promise<Result<SetPasswordOutcome, ReviewAccountCommandError>> => {
-  // Messages state the rule, never anything about the value given.
-  if (password.length < REVIEW_PASSWORD_MIN_LENGTH) {
-    return refuse(
-      "password-too-short",
-      `The password must have at least ${REVIEW_PASSWORD_MIN_LENGTH} characters.`,
-    );
-  }
-  if (password.length > REVIEW_PASSWORD_MAX_LENGTH) {
-    return refuse(
-      "password-too-long",
-      `The password must have at most ${REVIEW_PASSWORD_MAX_LENGTH} characters.`,
-    );
+  const valid = checkReviewPassword(password);
+  if (Result.isError(valid)) {
+    return valid;
   }
   const checked = await checkReviewAccountPreconditions({
     config,
@@ -437,7 +502,7 @@ export const setReviewAccountPassword = async ({
   if (Result.isError(checked)) {
     return checked;
   }
-  const { email, userId } = checked.value;
+  const { email, organizationId, userId } = checked.value;
   if (userId === null) {
     return refuse(
       "account-missing",
@@ -451,6 +516,11 @@ export const setReviewAccountPassword = async ({
     userId,
     email,
   });
+  await store.recordPasswordSet({
+    organizationId,
+    sessionsRevoked,
+    verificationsRevoked,
+  });
   return Result.ok({
     outcome: "password-set",
     sessionsRevoked,
@@ -458,9 +528,14 @@ export const setReviewAccountPassword = async ({
   });
 };
 
+const unreadable = () =>
+  refuse(
+    "password-unreadable",
+    "Provide the password twice on standard input, one line each.",
+  );
+
 const decodeSecret = (
   bytes: number[],
-  unreadable: () => Result<string, ReviewAccountCommandError>,
 ): Result<string, ReviewAccountCommandError> => {
   const decoded = Result.try(() =>
     new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes)),
@@ -471,35 +546,102 @@ const decodeSecret = (
 };
 
 /**
- * Reads one line from standard input: up to the first line break, Ctrl-C
- * aborts. Works for a pipe and for a terminal in raw mode (no echo).
+ * Reads successive lines from one input: each read continues where the last
+ * one stopped, whatever the chunk boundaries. A line ends at LF, CR or CRLF
+ * (a terminal in raw mode sends CR for Enter); the end of the input ends the
+ * last line. Ctrl-C aborts. Other bytes are kept as given, so editing keys
+ * typed in raw mode reach the password rules instead of being applied here.
  */
-export const readSecretLine = async (
-  input: AsyncIterable<Uint8Array>,
-): Promise<Result<string, ReviewAccountCommandError>> => {
-  const unreadable = () =>
-    Result.err(
-      new ReviewAccountCommandError({
-        code: "password-unreadable",
-        message: "Provide the password on standard input.",
-      }),
-    );
-  const bytes: number[] = [];
-  for await (const chunk of input) {
-    for (const byte of chunk) {
-      if (byte === 0x03) {
-        return unreadable();
-      }
-      if (byte === 0x0a || byte === 0x0d) {
-        return decodeSecret(bytes, unreadable);
-      }
-      bytes.push(byte);
-      if (bytes.length > STDIN_MAX_BYTES) {
-        return unreadable();
-      }
+export const createSecretLineReader = (input: AsyncIterable<Uint8Array>) => {
+  const bytes = (async function* () {
+    for await (const chunk of input) {
+      yield* chunk;
     }
+  })();
+  let afterCarriageReturn = false;
+  return {
+    readLine: async (): Promise<Result<string, ReviewAccountCommandError>> => {
+      const line: number[] = [];
+      for (
+        let next = await bytes.next();
+        next.done !== true;
+        next = await bytes.next()
+      ) {
+        const byte = next.value;
+        const crlfTail =
+          afterCarriageReturn && byte === 0x0a && line.length === 0;
+        afterCarriageReturn = false;
+        if (crlfTail) {
+          continue;
+        }
+        if (byte === 0x03) {
+          return unreadable();
+        }
+        if (byte === 0x0a || byte === 0x0d) {
+          afterCarriageReturn = byte === 0x0d;
+          return decodeSecret(line);
+        }
+        line.push(byte);
+        if (line.length > STDIN_MAX_BYTES) {
+          return unreadable();
+        }
+      }
+      return decodeSecret(line);
+    },
+    /** Releases the input; nothing more is read from it. */
+    close: async () => {
+      await bytes.return(undefined);
+    },
+  };
+};
+
+export const PASSWORD_PROMPT = "Password: ";
+export const REPEAT_PASSWORD_PROMPT = "Repeat password: ";
+
+/**
+ * Reads the password and its repetition from the same input, and refuses
+ * unless both lines were read and are identical, so a typo in either entry
+ * changes nothing. Each entry is checked for control characters as it is
+ * read, so an editing key used in one entry is named as the cause rather
+ * than reported as a mismatch.
+ */
+export const readPasswordTwice = async ({
+  input,
+  prompt,
+}: {
+  input: AsyncIterable<Uint8Array>;
+  prompt: (label: string) => void;
+}): Promise<Result<string, ReviewAccountCommandError>> => {
+  const reader = createSecretLineReader(input);
+  const readEntry = async (
+    label: string,
+  ): Promise<Result<string, ReviewAccountCommandError>> => {
+    prompt(label);
+    const entry = await reader.readLine();
+    if (Result.isError(entry)) {
+      return entry;
+    }
+    const noControl = checkNoControlCharacter(entry.value);
+    return Result.isError(noControl) ? noControl : entry;
+  };
+  try {
+    const first = await readEntry(PASSWORD_PROMPT);
+    if (Result.isError(first)) {
+      return first;
+    }
+    const second = await readEntry(REPEAT_PASSWORD_PROMPT);
+    if (Result.isError(second)) {
+      return second;
+    }
+    return first.value === second.value
+      ? first
+      : refuse(
+          "password-mismatch",
+          "The two entries differ; nothing was changed.",
+        );
+  } finally {
+    await reader.close();
   }
-  return decodeSecret(bytes, unreadable);
 };
 
 const USAGE = "Usage: review-account.js <provision|set-password>";
@@ -507,6 +649,11 @@ const USAGE = "Usage: review-account.js <provision|set-password>";
 type CommandIo = {
   /** Standard input, read only by `set-password`. */
   stdin: () => AsyncIterable<Uint8Array>;
+  /**
+   * Called before each line `set-password` reads, with the label to show.
+   * The entry point shows it on a terminal and ignores it for a pipe.
+   */
+  prompt: (label: string) => void;
   writeOut: (line: string) => void;
   writeErr: (line: string) => void;
 };
@@ -557,7 +704,10 @@ export const runReviewAccountCommand = async ({
     );
   }
   if (command === "set-password") {
-    const password = await readSecretLine(io.stdin());
+    const password = await readPasswordTwice({
+      input: io.stdin(),
+      prompt: io.prompt,
+    });
     if (Result.isError(password)) {
       return report(password);
     }
