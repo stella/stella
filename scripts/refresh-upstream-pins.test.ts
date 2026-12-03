@@ -14,6 +14,7 @@ import {
   regeneratedFiles,
   renderBody,
   resolvePlan,
+  REVIEW_REQUIRED,
 } from "./refresh-upstream-pins";
 import type { CurrentPins, Plan, Upstream } from "./refresh-upstream-pins";
 
@@ -34,7 +35,12 @@ const PINS: CurrentPins = {
  * A default branch: its live head and GitHub's push record, newest first.
  * Commit dates play no part; the resolver never reads them for branches.
  */
-type Branch = { head: string; pushes: { at: number; after: string }[] };
+type Branch = {
+  head: string;
+  pushes: { at: number; after: string }[];
+  /** Activities per page; GitHub links each page to the next by cursor. */
+  pageSize?: number;
+};
 const settled = (head: string): Branch => ({
   head,
   pushes: [{ at: CUTOFF_MS - DAY_MS, after: head }],
@@ -53,6 +59,7 @@ const world = (
   } = {},
 ): Upstream => {
   const routes = new Map<string, () => unknown>();
+  const links = new Map<string, string>();
   const holidays = overrides.holidays ?? {
     "0.109": { at: CUTOFF_MS - 30 * DAY_MS },
   };
@@ -103,20 +110,29 @@ const world = (
     }
   }
 
-  const branch = (repo: string, { head, pushes }: Branch) => {
+  const branch = (repo: string, { head, pushes, pageSize = 100 }: Branch) => {
     routes.set(
       `https://api.github.com/repos/${repo}/git/ref/heads/main`,
       () => ({ object: { sha: head } }),
     );
-    routes.set(
-      `https://api.github.com/repos/${repo}/activity?ref=refs/heads/main&direction=desc&per_page=100&page=1`,
-      () =>
-        pushes.map(({ at, after }) => ({
-          timestamp: iso(at).replace(/\.\d+Z$/u, "Z"),
-          activity_type: "push",
-          after,
-        })),
-    );
+    const first = `https://api.github.com/repos/${repo}/activity?ref=refs/heads/main&direction=desc&per_page=100`;
+    const pages = Math.max(1, Math.ceil(pushes.length / pageSize));
+    const pageUrl = (index: number) =>
+      index === 0 ? first : `${first}&after=cursor${String(index)}`;
+    for (let index = 0; index < pages; index += 1) {
+      routes.set(pageUrl(index), () =>
+        pushes
+          .slice(index * pageSize, (index + 1) * pageSize)
+          .map(({ at, after }) => ({
+            timestamp: iso(at).replace(/\.\d+Z$/u, "Z"),
+            activity_type: "push",
+            after,
+          })),
+      );
+      if (index + 1 < pages) {
+        links.set(pageUrl(index), pageUrl(index + 1));
+      }
+    }
   };
   branch("snowballstem/snowball", overrides.snowballMain ?? settled(sha("a")));
   branch("freelawproject/courts-db", overrides.courts ?? settled(sha("c")));
@@ -146,9 +162,13 @@ const world = (
         return new Response("[]");
       }
       const route = routes.get(url);
+      const next = links.get(url);
       return route === undefined
         ? new Response("not found", { status: 404 })
-        : Response.json(route());
+        : Response.json(route(), {
+            headers:
+              next === undefined ? {} : { link: `<${next}>; rel="next"` },
+          });
     },
   };
 };
@@ -297,6 +317,7 @@ describe("pin resolution", () => {
         compare: {
           [`freelawproject/reporters-db ${sha("e")}...${sha("1")}`]: "ahead",
           [`freelawproject/reporters-db ${sha("e")}...${sha("3")}`]: "ahead",
+          [`freelawproject/reporters-db ${sha("3")}...${sha("1")}`]: "ahead",
         },
       }),
       PINS,
@@ -310,6 +331,53 @@ describe("pin resolution", () => {
         publishedAt: iso(CUTOFF_MS - DAY_MS).replace(/\.\d+Z$/u, "Z"),
       },
     ]);
+  });
+
+  test("the cutoff is found past the first page of activity, by its cursor", async () => {
+    const fresh = Array.from({ length: 150 }, (_, index) => ({
+      at: CUTOFF_MS + (150 - index) * 60_000,
+      after: sha("1"),
+    }));
+    const plan = await resolvePlan(
+      world({
+        reporters: {
+          head: sha("1"),
+          pushes: [...fresh, { at: CUTOFF_MS - DAY_MS, after: sha("3") }],
+          pageSize: 100,
+        },
+        compare: {
+          [`freelawproject/reporters-db ${sha("e")}...${sha("1")}`]: "ahead",
+          [`freelawproject/reporters-db ${sha("e")}...${sha("3")}`]: "ahead",
+          [`freelawproject/reporters-db ${sha("3")}...${sha("1")}`]: "ahead",
+        },
+      }),
+      PINS,
+      NOW,
+    );
+    expect(plan.bumps.map(({ to }) => to)).toEqual([sha("3")]);
+  });
+
+  test("a cutoff head that a later force push abandoned fails the whole plan", async () => {
+    // Pin e, history at the cutoff e -> 3, live history e -> 1.
+    const rewritten = world({
+      reporters: {
+        head: sha("1"),
+        pushes: [
+          { at: CUTOFF_MS + DAY_MS, after: sha("1") },
+          { at: CUTOFF_MS - DAY_MS, after: sha("3") },
+        ],
+      },
+      compare: {
+        [`freelawproject/reporters-db ${sha("e")}...${sha("1")}`]: "ahead",
+        [`freelawproject/reporters-db ${sha("e")}...${sha("3")}`]: "ahead",
+        [`freelawproject/reporters-db ${sha("3")}...${sha("1")}`]: "diverged",
+      },
+    });
+    expect(await rejectionOf(resolvePlan(rewritten, PINS, NOW))).toMatchObject({
+      message: expect.stringMatching(
+        /at the cutoff .* is no longer in its history/u,
+      ),
+    });
   });
 
   test("a commit pushed after the cutoff waits, whatever date it carries", async () => {
@@ -545,6 +613,13 @@ describe("plan and report hygiene", () => {
       `(https://github.com/freelawproject/reporters-db/compare/${PINS.reportersDb}...${sha("6")})`,
     );
     expect(body).toContain("stays a draft");
+    expect(body).toContain(REVIEW_REQUIRED);
+    expect(
+      renderBody(
+        { ...plan, bumps: plan.bumps.filter(({ pin }) => pin !== "snowball") },
+        [],
+      ),
+    ).not.toContain(REVIEW_REQUIRED);
     expect(body).toContain("- @stll/api-contract tests (reporters-db)");
     expect(renderBody(plan, [])).not.toContain("draft");
     expect(() =>

@@ -54,13 +54,11 @@ jobs:
             ]);
             const provenancePath = /^provenance\/(?:report\.json|THIRD-PARTY-NOTICES\.repo\.txt|projects\/(?:root|desktop-tauri)\/(?:sbom\.cdx\.json|THIRD-PARTY-NOTICES\.txt))$/u;
             // Generated files and pin sources of scripts/refresh-upstream-pins.ts
-            // (GENERATED_FILES and PIN_SOURCE_FILES there).
+            // (GENERATED_FILES and PIN_SOURCE_FILES there), except REVIEWED_PINS:
+            // their generated files are code compiled from upstream sources.
             const upstreamPinPaths = [
               /^packages\/deadlines\/data\/holidays\/(?:holidays\.tsv|provenance\.json)$/u,
               /^packages\/deadlines\/src\/holidays\.generated\.ts$/u,
-              /^packages\/legal-morphology\/src\/snowball\/[a-z]+\.gen\.ts$/u,
-              /^packages\/legal-morphology\/src\/snowball\/[A-Za-z0-9_-]+\.LICENSE$/u,
-              /^packages\/legal-morphology\/src\/snowball\/__fixtures__\/[a-z]+\.conformance\.txt$/u,
               /^packages\/api-contract\/data\/us-courts\/(?:courts-db-locations\.tsv|courts-db\.LICENSE|provenance\.json)$/u,
               /^packages\/api-contract\/src\/us-(?:courts|abbreviated-courts)\.generated\.ts$/u,
               /^packages\/api-contract\/src\/(?:us-reporter-editions\.generated\.ts|us-reporters\.LICENSE)$/u,
@@ -68,12 +66,10 @@ jobs:
             // In hand-written sources the refresh may change only pin lines.
             const upstreamPinSources = new Set([
               'packages/deadlines/scripts/export-holidays.py',
-              'packages/legal-morphology/src/snowball/base-stemmer.ts',
-              'scripts/generate-snowball-stemmers.ts',
               'scripts/generate-us-courts.ts',
               'scripts/generate-us-reporters.ts',
             ]);
-            const upstreamPinLine = /^[-+](?:# dependencies = \["holidays==[0-9.]+"\]|export const SNOWBALL_RELEASE = "v[0-9.]+";|const SNOWBALL_COMMIT = "[0-9a-f]{40}";|  commit: "[0-9a-f]{40}",|  sha256: "[0-9a-f]{64}",|const UPSTREAM_COMMIT = "[0-9a-f]{40}";)$/u;
+            const upstreamPinLine = /^[-+](?:# dependencies = \["holidays==[0-9.]+"\]|  commit: "[0-9a-f]{40}",|  sha256: "[0-9a-f]{64}",|const UPSTREAM_COMMIT = "[0-9a-f]{40}";)$/u;
             const changesOnlyPins = file => typeof file.patch === 'string'
               && file.patch.split('\n').filter(line => /^[-+]/u.test(line))
                 .every(line => upstreamPinLine.test(line));

@@ -5,8 +5,10 @@ import * as v from "valibot";
 
 import {
   GENERATED_FILES,
+  PIN_IDS,
   PIN_SOURCE_FILES,
   REFRESH_PASSED,
+  REVIEWED_PINS,
 } from "./refresh-upstream-pins";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
@@ -314,14 +316,45 @@ test("an upstream pin refresh may change only pin lines in hand-written sources"
   }
 });
 
-test("the upstream pin allowlist mirrors what the refresh script may change", () => {
-  for (const pattern of Object.values(GENERATED_FILES).flat()) {
-    expect(selection).toContain(`/${pattern.source}/u`);
-  }
-  for (const file of Object.values(PIN_SOURCE_FILES).flat()) {
-    expect(selection).toContain(`'${file}'`);
+test("the upstream pin allowlist mirrors what the refresh script may change, except reviewed pins", () => {
+  const reviewed: ReadonlySet<string> = new Set(REVIEWED_PINS);
+  for (const pin of PIN_IDS) {
+    const listed = !reviewed.has(pin);
+    for (const pattern of GENERATED_FILES[pin]) {
+      expect(selection.includes(`/${pattern.source}/u`)).toBe(listed);
+    }
+    for (const file of PIN_SOURCE_FILES[pin]) {
+      expect(selection.includes(`'${file}'`)).toBe(listed);
+    }
   }
   expect(selection).toContain(`'${REFRESH_PASSED}'`);
+});
+
+test("a refresh that changes a reviewed pin's files is never armed", async () => {
+  for (const [filename, patch] of [
+    ["packages/legal-morphology/src/snowball/czech.gen.ts", undefined],
+    [
+      "packages/legal-morphology/src/snowball/base-stemmer.ts",
+      pinPatch(
+        `-export const SNOWBALL_RELEASE = "v3.1.1";`,
+        `+export const SNOWBALL_RELEASE = "v3.1.2";`,
+      ),
+    ],
+    [
+      "scripts/generate-snowball-stemmers.ts",
+      pinPatch(
+        `-const SNOWBALL_COMMIT = "${"a".repeat(40)}";`,
+        `+const SNOWBALL_COMMIT = "${"b".repeat(40)}";`,
+      ),
+    ],
+  ] as const) {
+    const input = fixture("bot/upstream-pins-refresh");
+    input.file.filename = filename;
+    if (patch !== undefined) {
+      input.file.patch = patch;
+    }
+    expect((await select(input)).outputs).toEqual({});
+  }
 });
 
 test("an upstream pin refresh is armed only with its run's passing verdict", async () => {

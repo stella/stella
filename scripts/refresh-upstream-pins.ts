@@ -84,6 +84,16 @@ export const PIN_IDS = [
 ] as const;
 export type PinId = (typeof PIN_IDS)[number];
 
+/**
+ * Pins whose generator compiles upstream code into modules the API imports.
+ * Bot Refresh Auto Merge never arms a refresh that changes their files: it
+ * waits for a review.
+ */
+export const REVIEWED_PINS = ["snowball"] as const satisfies readonly PinId[];
+const REVIEWED: ReadonlySet<PinId> = new Set(REVIEWED_PINS);
+export const REVIEW_REQUIRED =
+  "This refresh moves a pin whose generated files are code compiled from upstream sources, so it merges only after a review.";
+
 const SHA = /^[0-9a-f]{40}$/u;
 const DIGEST = /^[0-9a-f]{64}$/u;
 /** Final releases only: no pre-release, dev or post segments. */
@@ -606,27 +616,41 @@ const branchHead = async (
   );
 };
 
+/** The `rel="next"` target of a GitHub `Link` header. */
+const nextPage = (response: Response): string | undefined => {
+  for (const part of (response.headers.get("link") ?? "").split(",")) {
+    const target = /^\s*<([^>]+)>\s*;\s*rel="next"\s*$/u.exec(part)?.[1];
+    if (target !== undefined) {
+      return target;
+    }
+  }
+  return undefined;
+};
+
 /**
  * The default branch as it stood at the cutoff, by GitHub's own record of
  * when each push or merge landed on it. Commit and tagger dates are written
  * by whoever makes the commit, so a backdated commit would otherwise pass the
- * quarantine the moment it is pushed.
+ * quarantine the moment it is pushed. The activity list pages by cursor, so
+ * each page is reached through the previous page's `next` link.
  */
 const branchAt = async (
   upstream: Upstream,
   repo: string,
   cutoffMs: number,
-  page = 1,
+  cursor?: { url: string; page: number },
 ): Promise<BranchState> => {
+  const { url, page } = cursor ?? {
+    url: `${GITHUB_API}/repos/${repo}/activity?ref=refs/heads/${DEFAULT_BRANCH}&direction=desc&per_page=100`,
+    page: 1,
+  };
   if (page > MAX_PAGES) {
     return fail(
       `${repo} has no ${DEFAULT_BRANCH} activity before the cutoff in ${String(MAX_PAGES)} pages`,
     );
   }
-  const body = await getJson(
-    upstream,
-    `${GITHUB_API}/repos/${repo}/activity?ref=refs/heads/${DEFAULT_BRANCH}&direction=desc&per_page=100&page=${String(page)}`,
-  );
+  const response = await get(upstream, url);
+  const body: unknown = await response.json();
   if (!Array.isArray(body)) {
     return fail(`${repo} activity is not a list`);
   }
@@ -646,9 +670,13 @@ const branchAt = async (
       };
     }
   }
-  return body.length < 100
-    ? fail(`${repo} has no ${DEFAULT_BRANCH} activity before the cutoff`)
-    : branchAt(upstream, repo, cutoffMs, page + 1);
+  const next = nextPage(response);
+  if (next === undefined) {
+    return fail(`${repo} has no ${DEFAULT_BRANCH} activity before the cutoff`);
+  }
+  return next.startsWith(`${GITHUB_API}/repos/${repo}/activity?`)
+    ? await branchAt(upstream, repo, cutoffMs, { url: next, page: page + 1 })
+    : fail(`${repo} activity links outside its own list: ${next}`);
 };
 
 export const resolveSnowball = async (
@@ -723,8 +751,14 @@ const resolveBranchPin = async (
   }
   const status = await compareStatus(upstream, repo, current, atCutoff.sha);
   switch (status) {
+    // A force push after the cutoff can abandon the head it had then while
+    // keeping the pin; a candidate off the live branch would leave it again.
     case "ahead": {
-      return atCutoff;
+      return (await reaches(upstream, repo, atCutoff.sha, head))
+        ? atCutoff
+        : fail(
+            `${repo} ${DEFAULT_BRANCH} at the cutoff (${atCutoff.sha}) is no longer in its history`,
+          );
     }
     // The pin is already past the quarantined head; never move back.
     case "behind": {
@@ -1146,6 +1180,9 @@ export const renderBody = (plan: Plan, failures: readonly Failure[]): string =>
     "| --- | --- | --- | --- | --- |",
     ...plan.bumps.map(bumpRow),
     "",
+    ...(plan.bumps.some(({ pin }) => REVIEWED.has(pin))
+      ? [REVIEW_REQUIRED, ""]
+      : []),
     ...(failures.length === 0
       ? [REFRESH_PASSED]
       : [
