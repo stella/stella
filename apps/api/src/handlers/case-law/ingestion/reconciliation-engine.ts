@@ -1660,35 +1660,59 @@ const reserveItemDocumentRequests = async ({
 };
 
 /**
+ * Settle a build against its reservation, then pass on how the build ended.
+ *
  * A build reserved on the day it started; one whose requests ran past UTC
- * midnight is charged to the new day as well, so the new day's allowance
- * counts what was asked on it.
+ * midnight is charged to the new day as well, whether it finished or threw,
+ * so the new day's allowance counts what was asked on it. A charge that
+ * cannot be written is logged with what it would have charged, and never
+ * replaces the build's own error.
  */
-const chargeRequestsAcrossMidnight = async ({
+const settleBuild = async ({
+  adapterKey,
+  ingested,
   lease,
   now,
   reservation,
   scopedDb,
 }: {
+  adapterKey: string;
+  ingested: Result<void, unknown>;
   lease: CaseLawSourceIngestionLease;
   now: () => Date;
   reservation: ItemRequestReservation;
   scopedDb: ScopedDb;
 }): Promise<void> => {
-  if (reservation.type !== "reserved") {
-    return;
-  }
   const day = utcDayOf(now());
-  if (day === reservation.day) {
-    return;
+  if (reservation.type === "reserved" && day !== reservation.day) {
+    const charged = await Result.tryPromise({
+      try: async () => {
+        await lease.beforeDatabaseMark();
+        await chargeWholeSourceDocumentRequests(scopedDb, {
+          cost: reservation.cost,
+          day,
+          slice: reservation.slice,
+          sourceId: reservation.sourceId,
+        });
+      },
+      catch: (error: unknown) => error,
+    });
+    if (Result.isError(charged)) {
+      logger.error("case_law.reconciliation.request_charge_failed", {
+        adapterKey,
+        slice: reservation.slice,
+        day,
+        requests: reservation.cost,
+        ...errorSystemFields(charged.error),
+      });
+      if (Result.isOk(ingested)) {
+        await Promise.reject.bind(Promise, charged.error)();
+      }
+    }
   }
-  await lease.beforeDatabaseMark();
-  await chargeWholeSourceDocumentRequests(scopedDb, {
-    cost: reservation.cost,
-    day,
-    slice: reservation.slice,
-    sourceId: reservation.sourceId,
-  });
+  if (Result.isError(ingested)) {
+    await Promise.reject.bind(Promise, ingested.error)();
+  }
 };
 
 type WalkSliceOptions = {
@@ -1863,13 +1887,15 @@ const walkSlice = async ({
         }),
       catch: (error: unknown) => error,
     });
-    // Charged whether the build finished or threw: requests made after
-    // midnight count on the new day either way.
     // db-await-in-loop: at most one charge per build that crossed UTC midnight
-    await chargeRequestsAcrossMidnight({ lease, now, reservation, scopedDb });
-    if (Result.isError(ingested)) {
-      await Promise.reject.bind(Promise, ingested.error)();
-    }
+    await settleBuild({
+      adapterKey,
+      ingested,
+      lease,
+      now,
+      reservation,
+      scopedDb,
+    });
   }
 
   // Only a completed listing is authoritative about withdrawals. Remove
@@ -2262,13 +2288,15 @@ const retryParkedItems = async ({
         }),
       catch: (error: unknown) => error,
     });
-    // Charged whether the build finished or threw: requests made after
-    // midnight count on the new day either way.
     // db-await-in-loop: at most one charge per build that crossed UTC midnight
-    await chargeRequestsAcrossMidnight({ lease, now, reservation, scopedDb });
-    if (Result.isError(ingested)) {
-      await Promise.reject.bind(Promise, ingested.error)();
-    }
+    await settleBuild({
+      adapterKey,
+      ingested,
+      lease,
+      now,
+      reservation,
+      scopedDb,
+    });
   }
   return summary;
 };
