@@ -37,10 +37,11 @@ export const useClipboardShortcut = (
       if (disposed) {
         return;
       }
-      if (
-        Result.isError(result) ||
-        !isClipboardShortcutSnapshot(result.value)
-      ) {
+      if (Result.isError(result)) {
+        onError(result.error);
+        return;
+      }
+      if (!isClipboardShortcutSnapshot(result.value)) {
         onError();
         return;
       }

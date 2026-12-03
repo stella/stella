@@ -75,7 +75,7 @@ const createUpdaterStore = (reportFailure: ReportUpdaterFailure) => {
     if (Result.isOk(answer)) {
       accept(answer.value);
     } else {
-      reportFailure(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed);
+      reportFailure(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed, answer.error);
     }
   };
 

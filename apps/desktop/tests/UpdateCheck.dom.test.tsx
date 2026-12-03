@@ -12,6 +12,7 @@ GlobalRegistrator.register({ url: "http://localhost/" });
 // which would let one test's report hide the next one's; every test here
 // starts with none.
 const errorReports: DesktopErrorReport["code"][] = [];
+const errorRejections: unknown[] = [];
 const telemetry = await import("../src/telemetry/desktop-telemetry");
 
 const { act, cleanup, fireEvent, render, waitFor } =
@@ -33,6 +34,7 @@ afterEach(async () => {
   cleanup();
   clearMocks();
   errorReports.length = 0;
+  errorRejections.length = 0;
 });
 
 afterAll(async () => {
@@ -62,8 +64,9 @@ const CheckedRow = ({ onEmailSupport }: { onEmailSupport: () => void }) => (
     onEmailSupport={onEmailSupport}
     supportEmail={SUPPORT_EMAIL}
     updateCheck={useUpdateCheck({
-      reportFailure: (code) => {
+      reportFailure: (code, rejection) => {
         errorReports.push(code);
+        errorRejections.push(rejection);
       },
     })}
     versionLabel="0.9.86"
@@ -385,6 +388,25 @@ test("an answer the row does not know is reported, not shown", async () => {
     ]);
   });
   expect(view.queryByText(SUPPORT_LINE, { exact: false })).toBeNull();
+});
+
+test("a command that rejects is reported with its closed reason", async () => {
+  const view = await renderRow({
+    check: () => {
+      throw new TypeError("updater endpoint is unreachable");
+    },
+  });
+
+  await view.checkNow();
+
+  await waitFor(() => {
+    expect(errorReports).toEqual([
+      telemetry.DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+    ]);
+  });
+  expect(
+    errorRejections.map((rejection) => telemetry.rejectionReason(rejection)),
+  ).toEqual([{ reason: "typeError" }]);
 });
 
 test("updates the organization manages are named as such", async () => {
