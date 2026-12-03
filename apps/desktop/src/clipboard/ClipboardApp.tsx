@@ -136,6 +136,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
@@ -1329,10 +1330,11 @@ const ClipboardContextMenu = ({
   );
 };
 
-function reportShortcutReadFailure() {
+function reportShortcutReadFailure(rejection?: unknown) {
   reportDesktopError({
     code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
     operation: DESKTOP_TELEMETRY_OPERATIONS.shortcutUpdate,
+    ...rejectionReason(rejection),
     window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
   });
 }
@@ -1674,7 +1676,9 @@ const ClipboardApp = () => {
   const t = useTranslations("clipboard");
   const locale = useLocale();
   const tTranscribe = useTranslations("transcribe");
-  const dictationAvailability = useDictationAvailability();
+  const dictationAvailability = useDictationAvailability(
+    DESKTOP_TELEMETRY_WINDOWS.clipboard,
+  );
   const railDirection = isUiLocale(locale)
     ? getUiLocaleDirection(locale)
     : "ltr";
@@ -1915,10 +1919,11 @@ const ClipboardApp = () => {
             setError({ message: errorReadHistory, source: "read" });
           });
       },
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistorySubscribe,
+          ...rejectionReason(rejection),
           window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
         });
         setError({ message: errorReadHistory, source: "read" });
@@ -2353,10 +2358,11 @@ const ClipboardApp = () => {
           }
           handleWindowSession(payload);
         },
-        onError: () => {
+        onError: (rejection) => {
           reportDesktopError({
             code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
             operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardWindowHide,
+            ...rejectionReason(rejection),
             window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
           });
           setError({ message: t("errorUpdateHistory"), source: "operation" });

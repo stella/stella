@@ -5,6 +5,13 @@ import { Result } from "better-result";
 
 import { useMountEffect } from "@stll/ui/effects";
 
+import {
+  DESKTOP_TELEMETRY_ERROR_CODES,
+  DESKTOP_TELEMETRY_OPERATIONS,
+  rejectionReason,
+  reportDesktopError,
+} from "../telemetry/desktop-telemetry";
+import type { DesktopTelemetryWindow } from "../telemetry/desktop-telemetry";
 import { subscribeDesktopEvent } from "./desktop-events";
 import { isDictationAccess } from "./dictation-access";
 import type { DictationAccess } from "./dictation-access";
@@ -26,7 +33,9 @@ const dictationAccess = (snapshot: unknown): DictationAccess =>
  * again on every dictation change, which the native side also sends when the
  * server's decision changes.
  */
-export const useDictationAvailability = () => {
+export const useDictationAvailability = (
+  telemetryWindow: DesktopTelemetryWindow,
+) => {
   const [availability, setAvailability] =
     useState<DictationAvailability>("loading");
 
@@ -51,7 +60,13 @@ export const useDictationAvailability = () => {
       handler: () => {
         void read();
       },
-      onError: () => {
+      onError: (rejection) => {
+        reportDesktopError({
+          code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+          operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+          ...rejectionReason(rejection),
+          window: telemetryWindow,
+        });
         setAvailability("unavailable");
       },
     });
