@@ -13,6 +13,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisherBytes,
@@ -506,6 +507,8 @@ const startsWithBytes = (bytes: Uint8Array, signature: readonly number[]) =>
   signature.every((byte, index) => bytes[index] === byte);
 
 const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04] as const;
+// "%PDF"
+const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46] as const;
 const OLE2_SIGNATURE = [
   0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1,
 ] as const;
@@ -524,9 +527,10 @@ export const czUohsDocumentFormatOf = (
   if (startsWithBytes(bytes, OLE2_SIGNATURE)) {
     return CZ_UOHS_DOCUMENT_FORMAT.DOC;
   }
-  return new TextDecoder("latin1")
-    .decode(bytes.subarray(0, PDF_HEADER_SPAN))
-    .includes("%PDF")
+  const head = bytes.subarray(0, PDF_HEADER_SPAN);
+  return head.some((_, offset) =>
+    startsWithBytes(head.subarray(offset), PDF_SIGNATURE),
+  )
     ? CZ_UOHS_DOCUMENT_FORMAT.PDF
     : CZ_UOHS_DOCUMENT_FORMAT.UNKNOWN;
 };
@@ -1354,7 +1358,11 @@ const DETAIL_NUMBER = /\/detail-(?<number>\d+)\.html$/u;
  */
 export const czUohsDetailNumber = (iri: string): number | undefined => {
   const digits = DETAIL_NUMBER.exec(iri)?.groups?.["number"];
-  return digits === undefined ? undefined : Number(digits);
+  if (digits === undefined) {
+    return undefined;
+  }
+  const number = parseIntegerToken(digits, { sign: "unsigned" });
+  return Result.isOk(number) ? number.value : undefined;
 };
 
 /**
