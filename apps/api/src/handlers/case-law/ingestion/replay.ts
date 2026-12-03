@@ -69,7 +69,10 @@ import { composeWithStoredSupplements } from "@/api/handlers/case-law/ingestion/
 import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import type { WithdrawCaseLawDecisionDocumentOutcome } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
-import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
+import {
+  corpusCarriesDocument,
+  namesEmptyCorpusPayload,
+} from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
@@ -84,8 +87,12 @@ import type {
   CorpusPackBatch,
   CorpusPackBatchOutcomes,
 } from "@/api/lib/legal-search/corpus-pack-batch";
-import { corpusContentHash } from "@/api/lib/legal-search/corpus-storage";
+import {
+  corpusContentHash,
+  readCorpusText,
+} from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
+import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { decisionReplayIdentity } from "@/api/lib/legal-search/decision-language-identity";
 import { parsePrimaryReferenceType } from "@/api/lib/legal-search/decision-primary-reference";
 import {
@@ -809,6 +816,30 @@ export type ReplayRowReport = {
   /** Present on `rejected`, `retryable` and `missing-payload`. */
   detail?: string | undefined;
   rejection?: StoredRawReparseRejection | undefined;
+  /** Present on a dry run's `would-apply`: what the write would change. */
+  fieldPreview?: ReplayFieldPreview | undefined;
+};
+
+/**
+ * What a dry run's re-parse would change in the row, field by field.
+ *
+ * Content-free: flags and lengths only. A length counts UTF-16 code units
+ * of the text as held and as re-parsed; a row without text has length 0.
+ */
+export type ReplayFieldPreview = {
+  decisionDateChanged: boolean;
+  documentUrlChanged: boolean;
+  text:
+    | {
+        type: "compared";
+        changed: boolean;
+        /** The re-parsed text is shorter than the text the row holds. */
+        shorter: boolean;
+        storedLength: number;
+        reparsedLength: number;
+      }
+    /** The held text could not be read back, so it was not compared. */
+    | { type: "stored-unreadable"; reparsedLength: number };
 };
 
 /** Content-free terminal result for a receipt at one parser generation. */
@@ -1301,6 +1332,122 @@ const replayWouldChangeRow = async ({
   );
 };
 
+/**
+ * The text the row holds, read the way the write would find it: from object
+ * storage when the content hash names a stored payload, from the row's own
+ * column otherwise. `undefined` when the stored copy cannot be read back.
+ */
+const readHeldText = async ({
+  corpus,
+  row,
+  scopedDb,
+  signal,
+  s3Policy,
+}: {
+  corpus: CaseLawCorpusDependencies;
+  row: ReplayDecisionRow;
+  scopedDb: ScopedDb;
+  signal?: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
+}): Promise<string | null | undefined> => {
+  const stored = (
+    await scopedDb((tx) =>
+      tx
+        .select({
+          fulltext: caseLawDecisions.fulltext,
+          textS3Key: caseLawDecisions.textS3Key,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, row.id))
+        .limit(1),
+    )
+  ).at(0);
+  if (row.contentHash === null || namesEmptyCorpusPayload(row.contentHash)) {
+    return stored?.fulltext ?? null;
+  }
+  const textS3Key = stored?.textS3Key ?? null;
+  if (textS3Key === null) {
+    return null;
+  }
+  const read = await Result.tryPromise(
+    async () =>
+      await readCorpusText(textS3Key, {
+        ...corpus.readBytes,
+        ...(signal === undefined ? {} : { signal }),
+        ...(s3Policy === undefined ? {} : { s3Policy }),
+        readTombstones: async (locations) =>
+          await scopedDb(
+            async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
+          ),
+      }),
+  );
+  signal?.throwIfAborted();
+  return Result.isOk(read) ? read.value : undefined;
+};
+
+/**
+ * What writing this re-parse would change, for a dry run's preview.
+ *
+ * The date and document are read as {@link describedColumnsChanged} reads
+ * them: an unstated field leaves the column as it is.
+ */
+const previewReplayFields = async ({
+  corpus,
+  metadataUrlSchema,
+  result: input,
+  row,
+  scopedDb,
+  signal,
+  s3Policy,
+}: {
+  corpus: CaseLawCorpusDependencies;
+  metadataUrlSchema?: unknown;
+  result: IngestionResult;
+  row: ReplayDecisionRow;
+  scopedDb: ScopedDb;
+  signal?: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
+}): Promise<Result<ReplayFieldPreview, unknown>> => {
+  const normalized = sanitizeResult(input, metadataUrlSchema);
+  if (normalized.isErr()) {
+    return normalized;
+  }
+  const result = normalized.value;
+  const canonical = caseLawCanonicalPayload(result);
+  if (canonical.isErr()) {
+    return canonical;
+  }
+  const reparsedText = canonical.value.text ?? "";
+  const decisionDate =
+    result.decisionDate === undefined && input.decisionDate !== undefined
+      ? null
+      : result.decisionDate;
+  const heldText = await readHeldText({
+    corpus,
+    row,
+    scopedDb,
+    ...(signal === undefined ? {} : { signal }),
+    ...(s3Policy === undefined ? {} : { s3Policy }),
+  });
+  return Result.ok({
+    decisionDateChanged:
+      decisionDate !== undefined && decisionDate !== row.decisionDate,
+    documentUrlChanged:
+      result.documentUrl !== undefined &&
+      result.documentUrl !== row.documentUrl,
+    text:
+      heldText === undefined
+        ? { type: "stored-unreadable", reparsedLength: reparsedText.length }
+        : {
+            type: "compared",
+            changed: (heldText ?? "") !== reparsedText,
+            shorter: reparsedText.length < (heldText ?? "").length,
+            storedLength: (heldText ?? "").length,
+            reparsedLength: reparsedText.length,
+          },
+  });
+};
+
 type ProvedReplayInputOptions = Pick<
   ReplayRowOptions,
   "row" | "sourceId" | "scopedDb" | "resolveSourceContract"
@@ -1430,18 +1577,19 @@ const replayRow = async ({
     });
   }
 
+  // The row holds the document its supplements were composed into, which
+  // is what the write would store again.
+  const composed = await composeWithStoredSupplements({
+    metadataUrlSchema,
+    scopedDb,
+    sourceId,
+    decisionId: row.id,
+    observation: reparsed.result,
+  });
   const planned = await replayWouldChangeRow({
     metadataUrlSchema,
     row,
-    // The row holds the document its supplements were composed into, which
-    // is what the write would store again.
-    result: await composeWithStoredSupplements({
-      metadataUrlSchema,
-      scopedDb,
-      sourceId,
-      decisionId: row.id,
-      observation: reparsed.result,
-    }),
+    result: composed,
     scopedDb,
   });
 
@@ -1472,7 +1620,23 @@ const replayRow = async ({
     decisionId: row.id,
   } as const satisfies ReplayWriteCandidate;
   if (sourceLease === null) {
-    return Result.ok({ ...base, outcome: candidate.outcome });
+    const fieldPreview = await previewReplayFields({
+      corpus,
+      metadataUrlSchema,
+      result: composed,
+      row,
+      scopedDb,
+      ...(signal === undefined ? {} : { signal }),
+      ...(s3Policy === undefined ? {} : { s3Policy }),
+    });
+    if (fieldPreview.isErr()) {
+      return fieldPreview;
+    }
+    return Result.ok({
+      ...base,
+      outcome: candidate.outcome,
+      fieldPreview: fieldPreview.value,
+    });
   }
   const written = await writeReplayCandidate({
     ...(signal === undefined ? {} : { signal }),

@@ -91,6 +91,10 @@ const readReservedReplayInput = async (
   ).at(0);
 
 // The runner always forwards its own (possibly absent) signal.
+/** The preview event states a row without a field preview as null. */
+const fieldPreviewOf = (report: ReplayRowReport | undefined) =>
+  report?.fieldPreview ?? null;
+
 type ForwardedReplaySignal = {
   signal: BackgroundReplayRunnerOptions["signal"];
 };
@@ -262,6 +266,8 @@ export const createBackgroundReplayRunner = ({
           targetParserVersion: batch.targetParserVersion,
           outcomes: preview.report.outcomes,
           rejections: preview.report.rejections,
+          // What the write would change: flags and lengths, never text.
+          fieldPreview: fieldPreviewOf(reports.get(reportKey(batch))),
         });
         return preview.report;
       }

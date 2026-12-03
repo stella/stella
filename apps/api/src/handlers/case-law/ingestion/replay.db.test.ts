@@ -27,6 +27,8 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   CASE_LAW_REPLAY_SCOPE,
   countReplayability,
@@ -51,6 +53,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { zstdCompress } from "@/api/lib/compression";
 import {
   RAW_SOURCE_FAMILY,
   sourceBinaryRef,
@@ -943,6 +946,143 @@ describe("replay of a source", () => {
     expect(await countReplayability({ scopedDb, sourceId, scope })).toEqual({
       storedLocally: 1,
       needsRefetch: 0,
+    });
+  });
+
+  describe("a dry run's field preview", () => {
+    const HELD_TEXT = "The held text of the decision, read in full.";
+    const HELD_TEXT_KEY = "legal-corpus/held/text.txt.zst";
+
+    /** A held row whose re-parse yields a shorter text, a new date and document. */
+    const previewRun = async ({
+      heldInCorpus,
+      corpus,
+    }: {
+      heldInCorpus: boolean;
+      corpus?: CaseLawCorpusDependencies;
+    }) => {
+      const sourceId = await createSource();
+      const id = createSafeId<"caseLawDecision">();
+      await insertDecision({
+        sourceId,
+        id,
+        sub: 1,
+        caseNumber: "C-7/26",
+        storedRaw: true,
+        sourceHash: "stored-hash-7",
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({
+          decisionDate: "2020-01-02",
+          documentUrl: "https://publisher.example/documents/first.pdf",
+          ...(heldInCorpus
+            ? {
+                contentHash: "held-content-hash",
+                textS3Key: HELD_TEXT_KEY,
+                corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+              }
+            : { fulltext: HELD_TEXT }),
+        })
+        .where(eq(caseLawDecisions.id, id));
+      const rows: ReplayRowReport[] = [];
+      const ran = await replayCaseLawSource({
+        adapter: stubAdapter({
+          reparse: (stored) => ({
+            type: "parsed",
+            result: plainTextIngestionResult({
+              caseNumber: stored.caseNumber,
+              court: stored.court,
+              country: "EU",
+              language: stored.language,
+              metadata: stored.metadata,
+              textFields: absentDecisionTextFields(
+                TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+              ),
+              rawHash: "new-hash-7",
+              documentAst: EMPTY_AST,
+              fulltext: "The held text.",
+              decisionDate: "2021-03-04",
+              documentUrl: "https://publisher.example/documents/second.pdf",
+            }),
+          }),
+        }),
+        scopedDb,
+        sourceId,
+        scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+        readStoredRaw: storedRawReader([]),
+        sourceLease: null,
+        bound: { type: "at-most", limit: 1 },
+        pageSize: 1,
+        onRow: ({ report }) => {
+          rows.push(report);
+        },
+        ...(corpus === undefined ? {} : { corpus }),
+      });
+      if (ran.type !== "ran") {
+        throw new TypeError("Expected the capable adapter to run");
+      }
+      expect(ran.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY]).toBe(1);
+      return rows.map((row) => row.fieldPreview);
+    };
+
+    const SHORTENED = {
+      decisionDateChanged: true,
+      documentUrlChanged: true,
+      text: {
+        type: "compared",
+        changed: true,
+        shorter: true,
+        storedLength: HELD_TEXT.length,
+        reparsedLength: "The held text.".length,
+      },
+    } as const;
+
+    test("reports a shortened text, a new date and a new document against the row's own text", async () => {
+      expect(await previewRun({ heldInCorpus: false })).toEqual([SHORTENED]);
+    });
+
+    test("reads the held text from object storage when the row's payload lives there", async () => {
+      const reads: string[] = [];
+      expect(
+        await previewRun({
+          heldInCorpus: true,
+          corpus: {
+            ...CASE_LAW_CORPUS_DEPENDENCIES,
+            readBytes: {
+              readObject: async ({ key }) => {
+                reads.push(key);
+                return await Promise.resolve(zstdCompress(HELD_TEXT));
+              },
+            },
+          },
+        }),
+      ).toEqual([SHORTENED]);
+      expect(reads).toEqual([HELD_TEXT_KEY]);
+    });
+
+    test("says so when the held text cannot be read back, and compares nothing", async () => {
+      expect(
+        await previewRun({
+          heldInCorpus: true,
+          corpus: {
+            ...CASE_LAW_CORPUS_DEPENDENCIES,
+            readBytes: {
+              readObject: async () =>
+                await Promise.reject(new Error("object store unavailable")),
+            },
+          },
+        }),
+      ).toEqual([
+        {
+          decisionDateChanged: true,
+          documentUrlChanged: true,
+          text: {
+            type: "stored-unreadable",
+            reparsedLength: "The held text.".length,
+          },
+        },
+      ]);
     });
   });
 
