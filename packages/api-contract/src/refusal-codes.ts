@@ -397,6 +397,7 @@ export type StructuralApiRefusalCode =
   | "mcp_oauth_discovery_failed"
   | "mcp_oauth_discovery_timeout"
   | "mcp_oauth_invalid_grant"
+  | "mcp_oauth_registration_refused"
   | "missing_file_field"
   | "missing_scope"
   | "model_output_invalid"

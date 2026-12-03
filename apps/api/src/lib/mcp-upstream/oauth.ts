@@ -45,6 +45,9 @@ export const MCP_OAUTH_BINDING_FAILURE_CODE = "mcp_oauth_binding_invalid";
 export const MCP_OAUTH_INVALID_GRANT_CODE = "mcp_oauth_invalid_grant";
 /** The token endpoint refused the refresh for a reason only new credentials or configuration fix. */
 export const MCP_OAUTH_REFRESH_REFUSED_CODE = "mcp_oauth_refresh_refused";
+/** The registration endpoint refused stella's client; only the connector's configuration changes that. */
+export const MCP_OAUTH_REGISTRATION_REFUSED_CODE =
+  "mcp_oauth_registration_refused";
 export const MCP_OAUTH_DISCOVERY_TIMEOUT_CODE = "mcp_oauth_discovery_timeout";
 const OAUTH_FETCH_MAX_BYTES = 1_000_000;
 // A revocation response carries no content worth reading (RFC 7009 §2.2).
@@ -794,6 +797,39 @@ const oauthEndpointFailureCode = (
     ? "internal_error"
     : "upstream_unavailable";
 
+/**
+ * RFC 7591 answers every refused registration with an error status, policy
+ * refusals included (a redirect URI or client type the server does not
+ * accept). Retrying cannot change that answer; only whoever configures the
+ * connector or its authorization server can, so it is a refusal rather than an
+ * outage. A retry-later status and every other failure keep the endpoint
+ * failure code.
+ */
+const registrationFailure = (
+  error: McpDiscoveryError,
+): HandlerError<409 | 502> => {
+  const { cause } = error;
+  if (
+    cause instanceof FetchBoundaryError &&
+    cause.status !== undefined &&
+    !isRetryLaterStatus(cause.status)
+  ) {
+    return new HandlerError({
+      status: 409,
+      code: MCP_OAUTH_REGISTRATION_REFUSED_CODE,
+      message:
+        "The connector's authorization server refused to register stella",
+      cause: error,
+    });
+  }
+  return new HandlerError({
+    status: 502,
+    code: oauthEndpointFailureCode(cause),
+    message: "Failed to register stella with MCP authorization server",
+    cause: error,
+  });
+};
+
 export const registerOAuthClient = async ({
   metadata,
   permit,
@@ -808,7 +844,7 @@ export const registerOAuthClient = async ({
   connectorSlug: string;
   redirectUri: string;
   requestedScopes: string[];
-}): Promise<Result<RegisteredOAuthClient, HandlerError<502>>> => {
+}): Promise<Result<RegisteredOAuthClient, HandlerError<409 | 502>>> => {
   const { authorizationServer } = metadata;
   if (!authorizationServer.registration_endpoint) {
     return Result.err(
@@ -840,14 +876,7 @@ export const registerOAuthClient = async ({
   });
 
   if (Result.isError(response)) {
-    return Result.err(
-      new HandlerError({
-        status: 502,
-        code: oauthEndpointFailureCode(response.error.cause),
-        message: "Failed to register stella with MCP authorization server",
-        cause: response.error,
-      }),
-    );
+    return Result.err(registrationFailure(response.error));
   }
 
   return Result.ok({

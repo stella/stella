@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "Když spis vidí jen přiřazení lidé, musí k němu zůstat přiřazen alespoň jeden člen týmu. Nejprve někoho přiřaďte.",
       "matterVisibilityWideningUnconfirmed": "Tato změna zpřístupní spis více lidem. Potvrďte ji a zkuste to znovu.",
       "mcpAuthorizationApprovalRequired": "Než se budete moci připojit, správce musí tento konektor schválit.",
+      "mcpOAuthRegistrationRefused": "Služba za tímto konektorem odmítla zaregistrovat aplikaci stella. Požádejte správce, aby tento konektor zkontroloval.",
       "notOrganizationMember": "Nejste členem této organizace.",
       "organizationDataBoxLimitReached": "Tato organizace dosáhla limitu datových schránek. Než přidáte další, jednu odeberte.",
       "organizationDataBoxesChanged": "Datové schránky organizace se mezitím změnily. Načtěte stránku znovu a akci zopakujte.",

@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "Ha egy ügyet csak a hozzárendelt személyek látnak, legalább egy csapattagnak hozzárendelve kell maradnia. Előbb rendeljen hozzá valakit.",
       "matterVisibilityWideningUnconfirmed": "Ez a módosítás több személy számára teszi láthatóvá az ügyet. Erősítse meg, majd próbálja újra.",
       "mcpAuthorizationApprovalRequired": "A csatlakozás előtt egy rendszergazdának jóvá kell hagynia ezt a csatlakozót.",
+      "mcpOAuthRegistrationRefused": "A csatlakozó mögötti szolgáltatás elutasította a stella regisztrációját. Kérje meg a rendszergazdát, hogy ellenőrizze ezt a csatlakozót.",
       "notOrganizationMember": "Ön nem tagja ennek a szervezetnek.",
       "organizationDataBoxLimitReached": "Ez a szervezet elérte az adatfiókok maximális számát. Új adatfiók hozzáadása előtt távolítson el egyet.",
       "organizationDataBoxesChanged": "A szervezet adatfiókjai időközben megváltoztak. Töltse be újra az oldalt, és próbálja újra.",
