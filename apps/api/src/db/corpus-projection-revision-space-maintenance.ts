@@ -171,7 +171,14 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
         : { type: "incomplete", reason: "Storage maintenance is unfinished" },
     repair: async (
       connection,
-      { reindex, hasIndexArtifacts, markStep, readFreeStorage, writerWindow },
+      {
+        reindex,
+        hasIndexArtifacts,
+        markStep,
+        markCompleted,
+        readFreeStorage,
+        writerWindow,
+      },
     ) => {
       markStep("writer-window");
       if (!(await isSweepPaused(connection))) {
@@ -195,8 +202,12 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
         return receipt;
       });
       if (baseline.type === "deferred") {
+        if (baseline.committed) {
+          markCompleted("baseline");
+        }
         return defer("baseline", baseline.reason);
       }
+      markCompleted("baseline");
       const receipt = baseline.value;
       for (const [position, target] of INDEXES.entries()) {
         markStep("writer-window");
@@ -209,6 +220,7 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
           if (cleaned.type === "deferred") {
             return cleaned;
           }
+          markCompleted(`${target.name}:leftovers-dropped`);
         }
         const original =
           receipt.attemptIndexes.at(position) ??
@@ -238,6 +250,7 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
           if (outcome.type === "deferred") {
             return outcome;
           }
+          markCompleted(target.name);
         }
       }
       markStep("verify");
@@ -260,8 +273,12 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
         }
         await saveReceipt(connection, { ...receipt, completed: true });
       });
-      return verified.type === "deferred"
-        ? defer("verify", verified.reason)
-        : { type: "complete" };
+      if (verified.type === "deferred") {
+        if (verified.committed) {
+          markCompleted("verify");
+        }
+        return defer("verify", verified.reason);
+      }
+      return { type: "complete" };
     },
   };

@@ -5,6 +5,7 @@ import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { HealthConfig, Signal } from "@stll/db-load-gate/health";
+import { rejectionCause } from "@stll/errors/rejection-cause";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Bytes } from "@stll/sha256/bun";
 import { DAY_IN_MS, Temporal } from "@stll/time";
@@ -769,7 +770,7 @@ export const refreshNextSourceStoredTotal = async (
   );
   if (Result.isError(selected)) {
     if (
-      CorpusSchemaLaneUnavailableError.is(selected.error) ||
+      CorpusSchemaLaneUnavailableError.is(rejectionCause(selected.error)) ||
       signal?.aborted
     ) {
       return "held";

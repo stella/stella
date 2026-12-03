@@ -40,6 +40,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import { printError } from "@stll/errors";
+import { rejectionCause } from "@stll/errors/rejection-cause";
 
 import { parseCapabilityCatalog } from "../../../packages/cli/src/capability-catalog-load";
 import { expandSchemaDefs } from "../../../packages/cli/src/expand-schema-defs";
@@ -1851,8 +1852,9 @@ const computeCliCommandPaths = async (
     }),
   );
   if (Result.isError(built)) {
+    const cause = rejectionCause(built.error);
     errors.push(
-      `coverage doc: buildCliRouteTree failed: ${built.error instanceof Error ? built.error.message : String(built.error)}`,
+      `coverage doc: buildCliRouteTree failed: ${cause instanceof Error ? cause.message : String(cause)}`,
     );
     return { cliCommandPathById, errors };
   }
