@@ -444,6 +444,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("docs-source-policy.fixture.ts", [
     "docs-source-policy/docs-source-policy",
   ]),
+  fixtureRuleOverride("third-party-notices.fixture.ts", [
+    "third-party-notices/third-party-notices",
+  ]),
   fixtureRuleOverride("mcp-security.fixture.ts", [
     "mcp-security/no-direct-oauth-client-join",
     "mcp-security/redact-oauth-registration-response",
@@ -1949,6 +1952,10 @@ const config = defineConfig({
     "no-spread-input-in-query-key/no-spread-input-in-query-key": "error",
     "no-facade-imports/no-facade-imports": "error",
     "docs-source-policy/docs-source-policy": "error",
+    // Code or data ported from a named third-party project is backed by a
+    // notice file that names it, and a published package ships that notice.
+    // Changed lines only until its rollout in scripts/guard-rollouts ends.
+    "third-party-notices/third-party-notices": "error",
     "no-unsafe-inner-html/no-unsafe-inner-html": "error",
     "no-static-devtools-import/no-static-devtools-import": "error",
     "no-static-catalogue-route-import/no-static-catalogue-route-import": [
@@ -2377,6 +2384,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-deployment-feature-read.ts",
     "./.oxlint-plugins/require-caller-feature-access.ts",
     "./.oxlint-plugins/docs-source-policy.ts",
+    "./.oxlint-plugins/third-party-notices.ts",
     "./.oxlint-plugins/confine-server-reads.ts",
     "./.oxlint-plugins/no-facade-imports.ts",
     "./.oxlint-plugins/no-secret-in-log-sink.ts",
