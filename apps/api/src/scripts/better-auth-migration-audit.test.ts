@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -133,11 +134,11 @@ describe("Better Auth migration audit command", () => {
   });
 
   test("audits a restored copy from the mode alone, with no baseline or identity map", () => {
-    expect(
-      parseBetterAuthAuditArgs([BETTER_AUTH_AUDIT_MODES.RESTORED_COPY]),
-    ).toEqual({
-      status: "ok",
-      value: { mode: BETTER_AUTH_AUDIT_MODES.RESTORED_COPY },
+    const parsed = parseBetterAuthAuditArgs([
+      BETTER_AUTH_AUDIT_MODES.RESTORED_COPY,
+    ]);
+    expect(Result.isOk(parsed) ? parsed.value : null).toEqual({
+      mode: BETTER_AUTH_AUDIT_MODES.RESTORED_COPY,
     });
     for (const args of [
       [BETTER_AUTH_AUDIT_MODES.RESTORED_COPY, "--baseline", "/private/x.json"],
