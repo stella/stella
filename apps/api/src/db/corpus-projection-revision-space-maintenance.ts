@@ -202,6 +202,9 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
         return receipt;
       });
       if (baseline.type === "deferred") {
+        if (baseline.committed) {
+          markCompleted("baseline");
+        }
         return defer("baseline", baseline.reason);
       }
       markCompleted("baseline");
@@ -270,8 +273,12 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
         }
         await saveReceipt(connection, { ...receipt, completed: true });
       });
-      return verified.type === "deferred"
-        ? defer("verify", verified.reason)
-        : { type: "complete" };
+      if (verified.type === "deferred") {
+        if (verified.committed) {
+          markCompleted("verify");
+        }
+        return defer("verify", verified.reason);
+      }
+      return { type: "complete" };
     },
   };

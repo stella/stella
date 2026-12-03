@@ -46,7 +46,12 @@ export type ReportWriterWindowDiagnostic = (
 
 type WriterWindowOutcome<T> =
   | { type: "read"; value: T }
-  | { type: "deferred"; reason: "writer-active" | "writer-window-expired" };
+  | {
+      type: "deferred";
+      reason: "writer-active" | "writer-window-expired";
+      /** The work's transaction committed before the window expired. */
+      committed: boolean;
+    };
 
 export type RunMaintenanceWriterWindow = <T>(
   work: () => Promise<T>,
@@ -120,7 +125,11 @@ export const createMaintenanceWriterWindow =
         await setDedicatedStatementTimeout(connection.execute, 500);
         await setDedicatedLockTimeout(connection.execute, 150);
         if (!(await tryHoldCorpusProjectionWritersForMaintenance(connection))) {
-          return { type: "deferred", reason: "writer-active" } as const;
+          return {
+            type: "deferred",
+            reason: "writer-active",
+            committed: false,
+          } as const;
         }
         return { type: "read", value: await work() } as const;
       });
@@ -145,7 +154,14 @@ export const createMaintenanceWriterWindow =
     const observed = await watchdog;
     await observer.release();
     if (observed.isOk() && observed.value === "expired") {
-      return { type: "deferred", reason: "writer-window-expired" };
+      // The watchdog can fire just after COMMIT is acknowledged: the work is
+      // committed, but its session may already be terminated, so the window
+      // still defers and says the work committed.
+      return {
+        type: "deferred",
+        reason: "writer-window-expired",
+        committed: result.isOk() && result.value.type === "read",
+      };
     }
     if (observed.isErr()) {
       return abortTransaction(observed.error);
@@ -156,7 +172,11 @@ export const createMaintenanceWriterWindow =
         isPgError(result.error, PG_ERROR.LOCK_NOT_AVAILABLE) ||
         isStatementTimeout(result.error)
       ) {
-        return { type: "deferred", reason: "writer-window-expired" };
+        return {
+          type: "deferred",
+          reason: "writer-window-expired",
+          committed: false,
+        };
       }
       return abortTransaction(result.error);
     }
