@@ -24,10 +24,19 @@ export const BETTER_AUTH_AUDIT_MODES = {
   POST_BACKFILL: "post-backfill",
   POST_MIGRATION: "post-migration",
   PRE_MIGRATION: "pre-migration",
+  // A restored copy of the current database: every invariant that stands on
+  // the database alone, with no baseline and no identity map.
+  RESTORED_COPY: "restored-copy",
 } as const;
 
 export type BetterAuthAuditMode =
   (typeof BETTER_AUTH_AUDIT_MODES)[keyof typeof BETTER_AUTH_AUDIT_MODES];
+
+/** The migration phases, which read or write a private baseline. */
+export type BetterAuthMigrationPhaseAuditMode = Exclude<
+  BetterAuthAuditMode,
+  typeof BETTER_AUTH_AUDIT_MODES.RESTORED_COPY
+>;
 
 const AUTH_PROVIDER_IDS = {
   CREDENTIAL: "credential",
@@ -875,6 +884,7 @@ const POST_MIGRATION_COLUMNS = {
 
 export const BETTER_AUTH_AUDIT_CHECKS = {
   ACCOUNT_IDENTITY_COMPLETE: "account-identity-complete",
+  ACCOUNT_IDENTITY_CONSTRAINTS: "account-identity-constraints",
   ACCOUNT_IDENTITY_MAPPING_COMPLETE: "account-identity-mapping-complete",
   ACCOUNT_IDENTITY_PROJECTED_UNIQUE: "account-identity-projected-unique",
   ACCOUNT_IDENTITIES_MATCH_TRUSTED_PROJECTION:
@@ -897,6 +907,7 @@ export const BETTER_AUTH_AUDIT_CHECKS = {
   OAUTH_POLICY_MATCHES_TRUSTED_PROJECTION:
     "oauth-policy-matches-trusted-projection",
   OAUTH_POLICY_PROJECTED_VALID: "oauth-policy-projected-valid",
+  OAUTH_POLICY_VALID: "oauth-policy-valid",
   POST_BACKFILL_SCHEMA_COMPLETE: "post-backfill-schema-complete",
   POST_MIGRATION_CONSTRAINTS: "post-migration-constraints",
 } as const;
@@ -955,6 +966,25 @@ const CHECKS_BY_MODE = {
     BETTER_AUTH_AUDIT_CHECKS.FINAL_ACCOUNT_CONSTRAINTS,
     BETTER_AUTH_AUDIT_CHECKS.POST_MIGRATION_CONSTRAINTS,
     BETTER_AUTH_AUDIT_CHECKS.AUTH_ROWS_PRESERVED,
+  ],
+  // The database as it stands today. The cutover's issuer checks (identity
+  // complete, unique and trusted, and the final account constraints) and its
+  // three-provider classification describe the table as the cutover left it;
+  // Better Auth 1.7.3 retracted `issuer` and the provider set has grown since.
+  [BETTER_AUTH_AUDIT_MODES.RESTORED_COPY]: [
+    BETTER_AUTH_AUDIT_CHECKS.CURRENT_SCHEMA_COMPLETE,
+    BETTER_AUTH_AUDIT_CHECKS.POST_BACKFILL_SCHEMA_COMPLETE,
+    BETTER_AUTH_AUDIT_CHECKS.AUTH_ACCESS_BOUNDARIES,
+    BETTER_AUTH_AUDIT_CHECKS.AUTH_FOREIGN_KEYS_REACHABLE,
+    BETTER_AUTH_AUDIT_CHECKS.AUTH_FOREIGN_KEYS_VALIDATED,
+    BETTER_AUTH_AUDIT_CHECKS.CREDENTIAL_ACCOUNT_OWNERSHIP,
+    BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_IDENTITY_CONSTRAINTS,
+    BETTER_AUTH_AUDIT_CHECKS.OAUTH_CLIENT_RESOURCE_LINKS,
+    BETTER_AUTH_AUDIT_CHECKS.OAUTH_CLIENTS_CLASSIFIED,
+    BETTER_AUTH_AUDIT_CHECKS.OAUTH_RESOURCE_REFERENCES,
+    BETTER_AUTH_AUDIT_CHECKS.OAUTH_POLICY_VALID,
+    BETTER_AUTH_AUDIT_CHECKS.FINAL_SCHEMA_COMPLETE,
+    BETTER_AUTH_AUDIT_CHECKS.POST_MIGRATION_CONSTRAINTS,
   ],
 } as const satisfies Record<
   BetterAuthAuditMode,
@@ -2019,6 +2049,35 @@ const oauthResourceReferencesStatement = sql`
   ) AS "passed"
 `;
 
+/** A valid, total, non-expression unique index on exactly these columns. */
+const uniqueIndexExists = (
+  tableName: string,
+  columns: readonly string[],
+) => sql`
+  EXISTS (
+    SELECT 1
+      FROM pg_index index_record
+      JOIN pg_class table_record ON table_record.oid = index_record.indrelid
+      JOIN pg_namespace namespace ON namespace.oid = table_record.relnamespace
+     WHERE namespace.nspname = 'public'
+       AND table_record.relname = ${tableName}
+       AND index_record.indisunique
+       AND index_record.indisvalid
+       AND index_record.indpred IS NULL
+       AND index_record.indexprs IS NULL
+       AND (
+         SELECT array_agg(attribute.attname ORDER BY key_position.ordinality)
+           FROM unnest(index_record.indkey) WITH ORDINALITY key_position(attnum, ordinality)
+           JOIN pg_attribute attribute
+             ON attribute.attrelid = table_record.oid
+            AND attribute.attnum = key_position.attnum
+       ) = ARRAY[${sql.join(
+         columns.map((column) => sql`${column}`),
+         sql`, `,
+       )}]::name[]
+  )
+`;
+
 const finalAccountConstraintsStatement = sql`
   SELECT
     EXISTS (
@@ -2029,25 +2088,14 @@ const finalAccountConstraintsStatement = sql`
          AND column_name = 'issuer'
          AND is_nullable = 'NO'
     )
-    AND EXISTS (
-      SELECT 1
-        FROM pg_index index_record
-        JOIN pg_class table_record ON table_record.oid = index_record.indrelid
-        JOIN pg_namespace namespace ON namespace.oid = table_record.relnamespace
-       WHERE namespace.nspname = 'public'
-         AND table_record.relname = 'account'
-         AND index_record.indisunique
-         AND index_record.indisvalid
-         AND index_record.indpred IS NULL
-         AND index_record.indexprs IS NULL
-         AND (
-           SELECT array_agg(attribute.attname ORDER BY key_position.ordinality)
-             FROM unnest(index_record.indkey) WITH ORDINALITY key_position(attnum, ordinality)
-             JOIN pg_attribute attribute
-               ON attribute.attrelid = table_record.oid
-              AND attribute.attnum = key_position.attnum
-         ) = ARRAY['issuer', 'account_id']::name[]
-    ) AS "passed"
+    AND ${uniqueIndexExists("account", ["issuer", "account_id"])} AS "passed"
+`;
+
+// Better Auth 1.7.3 retracted `account.issuer`: accounts written since carry
+// none, and one external identity is keyed by (provider_id, account_id), the
+// pair the library links accounts by.
+const accountIdentityConstraintsStatement = sql`
+  SELECT ${uniqueIndexExists("account", ["provider_id", "account_id"])} AS "passed"
 `;
 
 const postMigrationConstraintsStatement = sql`
@@ -2061,44 +2109,11 @@ const postMigrationConstraintsStatement = sql`
       ('resource_id'::text, 'oauth_resource'::text, 'identifier'::text)
   )
   SELECT
-    EXISTS (
-      SELECT 1
-        FROM pg_index index_record
-        JOIN pg_class table_record ON table_record.oid = index_record.indrelid
-        JOIN pg_namespace namespace ON namespace.oid = table_record.relnamespace
-       WHERE namespace.nspname = 'public'
-         AND table_record.relname = ${FUTURE_AUTH_TABLES.OAUTH_CLIENT_RESOURCE}
-         AND index_record.indisunique
-         AND index_record.indisvalid
-         AND index_record.indpred IS NULL
-         AND index_record.indexprs IS NULL
-         AND (
-           SELECT array_agg(attribute.attname ORDER BY key_position.ordinality)
-             FROM unnest(index_record.indkey) WITH ORDINALITY key_position(attnum, ordinality)
-             JOIN pg_attribute attribute
-               ON attribute.attrelid = table_record.oid
-              AND attribute.attnum = key_position.attnum
-         ) = ARRAY['client_id', 'resource_id']::name[]
-    )
-    AND EXISTS (
-      SELECT 1
-        FROM pg_index index_record
-        JOIN pg_class table_record ON table_record.oid = index_record.indrelid
-        JOIN pg_namespace namespace ON namespace.oid = table_record.relnamespace
-       WHERE namespace.nspname = 'public'
-         AND table_record.relname = ${FUTURE_AUTH_TABLES.OAUTH_RESOURCE}
-         AND index_record.indisunique
-         AND index_record.indisvalid
-         AND index_record.indpred IS NULL
-         AND index_record.indexprs IS NULL
-         AND (
-           SELECT array_agg(attribute.attname ORDER BY key_position.ordinality)
-             FROM unnest(index_record.indkey) WITH ORDINALITY key_position(attnum, ordinality)
-             JOIN pg_attribute attribute
-               ON attribute.attrelid = table_record.oid
-              AND attribute.attnum = key_position.attnum
-         ) = ARRAY['identifier']::name[]
-    )
+    ${uniqueIndexExists(FUTURE_AUTH_TABLES.OAUTH_CLIENT_RESOURCE, [
+      "client_id",
+      "resource_id",
+    ])}
+    AND ${uniqueIndexExists(FUTURE_AUTH_TABLES.OAUTH_RESOURCE, ["identifier"])}
     AND NOT EXISTS (
       SELECT 1
         FROM expected_resource_foreign_keys expected
@@ -2487,11 +2502,234 @@ const evaluateBooleanChecks = async (
   return await evaluateBooleanChecks(database, statements, checks, index + 1);
 };
 
+const requiredTablePoliciesFor = (mode: BetterAuthAuditMode) =>
+  mode === BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION
+    ? AUTH_TABLE_POLICIES.filter(({ tableName }) =>
+        PRESERVED_AUTH_TABLE_NAMES.includes(tableName),
+      )
+    : AUTH_TABLE_POLICIES;
+
+/**
+ * Push the schema checks a mode stands on. False means a later statement
+ * would query a missing table or column, so the run reports and stops.
+ */
+const evaluateSchemaChecks = async (
+  database: BetterAuthAuditDatabase,
+  mode: BetterAuthAuditMode,
+  checks: BetterAuthAuditCheck[],
+): Promise<Result<boolean, BetterAuthAuditError>> => {
+  const tables = await tableInventory(database);
+  if (Result.isError(tables)) {
+    return tables;
+  }
+  const currentSchemaComplete = requiredTablePoliciesFor(mode).every(
+    ({ tableName }) => tables.value.has(tableName),
+  );
+  checks.push(
+    check(
+      BETTER_AUTH_AUDIT_CHECKS.CURRENT_SCHEMA_COMPLETE,
+      currentSchemaComplete,
+    ),
+  );
+  if (
+    !currentSchemaComplete ||
+    mode === BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION
+  ) {
+    return Result.ok(currentSchemaComplete);
+  }
+
+  const columns = await columnInventory(database);
+  if (Result.isError(columns)) {
+    return columns;
+  }
+  const futureTablesComplete = Object.values(FUTURE_AUTH_TABLES).every(
+    (tableName) => tables.value.has(tableName),
+  );
+  const futureColumnsComplete = Object.entries(POST_BACKFILL_COLUMNS).every(
+    ([tableName, requiredColumns]) =>
+      requiredColumns.every((column) =>
+        columns.value.has(`${tableName}.${column}`),
+      ),
+  );
+  const postBackfillSchemaComplete =
+    futureTablesComplete && futureColumnsComplete;
+  checks.push(
+    check(
+      BETTER_AUTH_AUDIT_CHECKS.POST_BACKFILL_SCHEMA_COMPLETE,
+      postBackfillSchemaComplete,
+    ),
+  );
+  return Result.ok(postBackfillSchemaComplete);
+};
+
+const foreignKeyCheckStatements = (
+  mode: BetterAuthAuditMode,
+): readonly NamedAuditStatement[] => [
+  [
+    BETTER_AUTH_AUDIT_CHECKS.AUTH_FOREIGN_KEYS_REACHABLE,
+    noForeignKeyOrphansStatement(requiredTablePoliciesFor(mode)),
+  ],
+  [
+    BETTER_AUTH_AUDIT_CHECKS.AUTH_FOREIGN_KEYS_VALIDATED,
+    foreignKeysValidatedStatement(requiredTablePoliciesFor(mode)),
+  ],
+];
+
+const CREDENTIAL_OWNERSHIP_CHECK: NamedAuditStatement = [
+  BETTER_AUTH_AUDIT_CHECKS.CREDENTIAL_ACCOUNT_OWNERSHIP,
+  credentialOwnershipStatement,
+];
+
+const ACCOUNT_ISSUER_CHECK_STATEMENTS: readonly NamedAuditStatement[] = [
+  [
+    BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_IDENTITY_COMPLETE,
+    accountIdentityCompleteStatement,
+  ],
+  [
+    BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_IDENTITY_UNIQUE,
+    accountIdentityUniqueStatement,
+  ],
+  [
+    BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_ISSUERS_TRUSTED,
+    accountIssuersTrustedStatement,
+  ],
+];
+
+const OAUTH_RESOURCE_CHECK_STATEMENTS: readonly NamedAuditStatement[] = [
+  [
+    BETTER_AUTH_AUDIT_CHECKS.OAUTH_CLIENT_RESOURCE_LINKS,
+    oauthClientResourceLinksStatement,
+  ],
+  [
+    BETTER_AUTH_AUDIT_CHECKS.OAUTH_CLIENTS_CLASSIFIED,
+    oauthClientsClassifiedStatement,
+  ],
+  [
+    BETTER_AUTH_AUDIT_CHECKS.OAUTH_RESOURCE_REFERENCES,
+    oauthResourceReferencesStatement,
+  ],
+];
+
+const POST_MIGRATION_CONSTRAINTS_CHECK: NamedAuditStatement = [
+  BETTER_AUTH_AUDIT_CHECKS.POST_MIGRATION_CONSTRAINTS,
+  postMigrationConstraintsStatement,
+];
+
+/** Every column of the final 1.7 schema. */
+const finalSchemaCheck = async (
+  database: BetterAuthAuditDatabase,
+): Promise<Result<BetterAuthAuditCheck, BetterAuthAuditError>> => {
+  const columns = await columnInventory(database);
+  if (Result.isError(columns)) {
+    return columns;
+  }
+  return Result.ok(
+    check(
+      BETTER_AUTH_AUDIT_CHECKS.FINAL_SCHEMA_COMPLETE,
+      Object.entries(POST_MIGRATION_COLUMNS).every(
+        ([tableName, requiredColumns]) =>
+          requiredColumns.every((column) =>
+            columns.value.has(`${tableName}.${column}`),
+          ),
+      ),
+    ),
+  );
+};
+
+const requireEveryModeCheck = (
+  mode: BetterAuthAuditMode,
+  checks: readonly BetterAuthAuditCheck[],
+): Result<void, BetterAuthAuditError> => {
+  const evaluatedByName = new Set(checks.map(({ name }) => name));
+  return CHECKS_BY_MODE[mode].every((name) => evaluatedByName.has(name))
+    ? Result.ok(undefined)
+    : Result.err(
+        new BetterAuthAuditError({
+          code: "database-query-failed",
+          message: "Better Auth audit mode omitted a required check",
+        }),
+      );
+};
+
+/**
+ * Audit a restored copy of the current database. Every check stands on the
+ * database alone: there is no baseline to compare row sets, identity
+ * projections or policy digests against, and no identity map.
+ */
+export const runBetterAuthRestoredCopyAudit = async (
+  database: BetterAuthAuditDatabase,
+): Promise<Result<BetterAuthAuditReport, BetterAuthAuditError>> => {
+  const mode = BETTER_AUTH_AUDIT_MODES.RESTORED_COPY;
+  const checks: BetterAuthAuditCheck[] = [];
+  const schemaComplete = await evaluateSchemaChecks(database, mode, checks);
+  if (Result.isError(schemaComplete)) {
+    return schemaComplete;
+  }
+  if (!schemaComplete.value) {
+    return Result.ok(report(mode, checks));
+  }
+
+  const accessBoundaries = await booleanCheck(
+    database,
+    BETTER_AUTH_AUDIT_CHECKS.AUTH_ACCESS_BOUNDARIES,
+    accessBoundariesStatement(true),
+  );
+  if (Result.isError(accessBoundaries)) {
+    return accessBoundaries;
+  }
+  checks.push(accessBoundaries.value);
+
+  const statementsEvaluated = await evaluateBooleanChecks(
+    database,
+    [
+      ...foreignKeyCheckStatements(mode),
+      CREDENTIAL_OWNERSHIP_CHECK,
+      [
+        BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_IDENTITY_CONSTRAINTS,
+        accountIdentityConstraintsStatement,
+      ],
+      ...OAUTH_RESOURCE_CHECK_STATEMENTS,
+    ],
+    checks,
+  );
+  if (Result.isError(statementsEvaluated)) {
+    return statementsEvaluated;
+  }
+
+  const oauthPolicy = await readActualOAuthPolicy(database);
+  if (Result.isError(oauthPolicy)) {
+    return oauthPolicy;
+  }
+  checks.push(
+    check(BETTER_AUTH_AUDIT_CHECKS.OAUTH_POLICY_VALID, oauthPolicy.value.valid),
+  );
+
+  const finalSchema = await finalSchemaCheck(database);
+  if (Result.isError(finalSchema)) {
+    return finalSchema;
+  }
+  checks.push(finalSchema.value);
+  const constraintsEvaluated = await evaluateBooleanChecks(
+    database,
+    [POST_MIGRATION_CONSTRAINTS_CHECK],
+    checks,
+  );
+  if (Result.isError(constraintsEvaluated)) {
+    return constraintsEvaluated;
+  }
+
+  const complete = requireEveryModeCheck(mode, checks);
+  if (Result.isError(complete)) {
+    return complete;
+  }
+  return Result.ok(report(mode, checks));
+};
+
 type RunBetterAuthMigrationAuditOptions = {
   baseline: BetterAuthAuditBaseline | null;
   database: BetterAuthAuditDatabase;
   expectedOAuthResources: readonly BetterAuthExpectedOAuthResource[];
-  mode: BetterAuthAuditMode;
+  mode: BetterAuthMigrationPhaseAuditMode;
   trustedIdentityMap: BetterAuthTrustedIdentityMap | null;
 };
 
@@ -2505,61 +2743,15 @@ export const runBetterAuthMigrationAudit = async ({
   Result<AuditRunResult, BetterAuthAuditError>
 > => {
   const checks: BetterAuthAuditCheck[] = [];
-  const tables = await tableInventory(database);
-  if (Result.isError(tables)) {
-    return tables;
+  const schemaComplete = await evaluateSchemaChecks(database, mode, checks);
+  if (Result.isError(schemaComplete)) {
+    return schemaComplete;
   }
-
-  const requiredTablePolicies =
-    mode === BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION
-      ? AUTH_TABLE_POLICIES.filter(({ tableName }) =>
-          PRESERVED_AUTH_TABLE_NAMES.includes(tableName),
-        )
-      : AUTH_TABLE_POLICIES;
-  const currentSchemaComplete = requiredTablePolicies.every(({ tableName }) =>
-    tables.value.has(tableName),
-  );
-  checks.push(
-    check(
-      BETTER_AUTH_AUDIT_CHECKS.CURRENT_SCHEMA_COMPLETE,
-      currentSchemaComplete,
-    ),
-  );
-  if (!currentSchemaComplete) {
+  if (!schemaComplete.value) {
     return Result.ok({
       baseline: emptyBaseline(),
       report: report(mode, checks),
     });
-  }
-
-  if (mode !== BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION) {
-    const columns = await columnInventory(database);
-    if (Result.isError(columns)) {
-      return columns;
-    }
-    const futureTablesComplete = Object.values(FUTURE_AUTH_TABLES).every(
-      (tableName) => tables.value.has(tableName),
-    );
-    const futureColumnsComplete = Object.entries(POST_BACKFILL_COLUMNS).every(
-      ([tableName, requiredColumns]) =>
-        requiredColumns.every((column) =>
-          columns.value.has(`${tableName}.${column}`),
-        ),
-    );
-    const postBackfillSchemaComplete =
-      futureTablesComplete && futureColumnsComplete;
-    checks.push(
-      check(
-        BETTER_AUTH_AUDIT_CHECKS.POST_BACKFILL_SCHEMA_COMPLETE,
-        postBackfillSchemaComplete,
-      ),
-    );
-    if (!postBackfillSchemaComplete) {
-      return Result.ok({
-        baseline: emptyBaseline(),
-        report: report(mode, checks),
-      });
-    }
   }
 
   const accessPolicyDigest = await readAccessPolicyDigest(database);
@@ -2584,27 +2776,16 @@ export const runBetterAuthMigrationAudit = async ({
     ),
   );
 
-  const commonChecks = [
-    [
-      BETTER_AUTH_AUDIT_CHECKS.AUTH_FOREIGN_KEYS_REACHABLE,
-      noForeignKeyOrphansStatement(requiredTablePolicies),
-    ],
-    [
-      BETTER_AUTH_AUDIT_CHECKS.AUTH_FOREIGN_KEYS_VALIDATED,
-      foreignKeysValidatedStatement(requiredTablePolicies),
-    ],
-    [
-      BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_PROVIDERS_CLASSIFIED,
-      providersClassifiedStatement,
-    ],
-    [
-      BETTER_AUTH_AUDIT_CHECKS.CREDENTIAL_ACCOUNT_OWNERSHIP,
-      credentialOwnershipStatement,
-    ],
-  ] as const;
   const commonChecksEvaluated = await evaluateBooleanChecks(
     database,
-    commonChecks,
+    [
+      ...foreignKeyCheckStatements(mode),
+      [
+        BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_PROVIDERS_CLASSIFIED,
+        providersClassifiedStatement,
+      ],
+      CREDENTIAL_OWNERSHIP_CHECK,
+    ],
     checks,
   );
   if (Result.isError(commonChecksEvaluated)) {
@@ -2715,35 +2896,9 @@ export const runBetterAuthMigrationAudit = async ({
   }
 
   if (mode !== BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION) {
-    const postBackfillChecks = [
-      [
-        BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_IDENTITY_COMPLETE,
-        accountIdentityCompleteStatement,
-      ],
-      [
-        BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_IDENTITY_UNIQUE,
-        accountIdentityUniqueStatement,
-      ],
-      [
-        BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_ISSUERS_TRUSTED,
-        accountIssuersTrustedStatement,
-      ],
-      [
-        BETTER_AUTH_AUDIT_CHECKS.OAUTH_CLIENT_RESOURCE_LINKS,
-        oauthClientResourceLinksStatement,
-      ],
-      [
-        BETTER_AUTH_AUDIT_CHECKS.OAUTH_CLIENTS_CLASSIFIED,
-        oauthClientsClassifiedStatement,
-      ],
-      [
-        BETTER_AUTH_AUDIT_CHECKS.OAUTH_RESOURCE_REFERENCES,
-        oauthResourceReferencesStatement,
-      ],
-    ] as const;
     const postBackfillChecksEvaluated = await evaluateBooleanChecks(
       database,
-      postBackfillChecks,
+      [...ACCOUNT_ISSUER_CHECK_STATEMENTS, ...OAUTH_RESOURCE_CHECK_STATEMENTS],
       checks,
     );
     if (Result.isError(postBackfillChecksEvaluated)) {
@@ -2752,34 +2907,20 @@ export const runBetterAuthMigrationAudit = async ({
   }
 
   if (mode === BETTER_AUTH_AUDIT_MODES.POST_MIGRATION) {
-    const columns = await columnInventory(database);
-    if (Result.isError(columns)) {
-      return columns;
+    const finalSchema = await finalSchemaCheck(database);
+    if (Result.isError(finalSchema)) {
+      return finalSchema;
     }
-    checks.push(
-      check(
-        BETTER_AUTH_AUDIT_CHECKS.FINAL_SCHEMA_COMPLETE,
-        Object.entries(POST_MIGRATION_COLUMNS).every(
-          ([tableName, requiredColumns]) =>
-            requiredColumns.every((column) =>
-              columns.value.has(`${tableName}.${column}`),
-            ),
-        ),
-      ),
-    );
-    const postMigrationChecks = [
-      [
-        BETTER_AUTH_AUDIT_CHECKS.FINAL_ACCOUNT_CONSTRAINTS,
-        finalAccountConstraintsStatement,
-      ],
-      [
-        BETTER_AUTH_AUDIT_CHECKS.POST_MIGRATION_CONSTRAINTS,
-        postMigrationConstraintsStatement,
-      ],
-    ] as const;
+    checks.push(finalSchema.value);
     const postMigrationChecksEvaluated = await evaluateBooleanChecks(
       database,
-      postMigrationChecks,
+      [
+        [
+          BETTER_AUTH_AUDIT_CHECKS.FINAL_ACCOUNT_CONSTRAINTS,
+          finalAccountConstraintsStatement,
+        ],
+        POST_MIGRATION_CONSTRAINTS_CHECK,
+      ],
       checks,
     );
     if (Result.isError(postMigrationChecksEvaluated)) {
@@ -2820,17 +2961,10 @@ export const runBetterAuthMigrationAudit = async ({
     checks.push(check(BETTER_AUTH_AUDIT_CHECKS.AUTH_ROWS_PRESERVED, preserved));
   }
 
-  const expectedCheckNames = CHECKS_BY_MODE[mode];
-  const evaluatedByName = new Set(checks.map(({ name }) => name));
-  if (expectedCheckNames.some((name) => !evaluatedByName.has(name))) {
-    return Result.err(
-      new BetterAuthAuditError({
-        code: "database-query-failed",
-        message: "Better Auth audit mode omitted a required check",
-      }),
-    );
+  const complete = requireEveryModeCheck(mode, checks);
+  if (Result.isError(complete)) {
+    return complete;
   }
-
   return Result.ok({ baseline: nextBaseline, report: report(mode, checks) });
 };
 

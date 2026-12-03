@@ -6,7 +6,9 @@ import {
   BETTER_AUTH_AUDIT_CHECKS,
   BETTER_AUTH_AUDIT_MODES,
   runBetterAuthMigrationAudit,
+  runBetterAuthRestoredCopyAudit,
 } from "@/api/scripts/better-auth-migration-audit.logic";
+import type { BetterAuthAuditReport } from "@/api/scripts/better-auth-migration-audit.logic";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 
@@ -653,6 +655,158 @@ test("post phases require resource links, final constraints, and the exact basel
       expect(
         checkStatus(replacedRow, BETTER_AUTH_AUDIT_CHECKS.AUTH_ROWS_PRESERVED),
       ).toBe("failed");
+
+      transaction.rollback();
+    });
+  } catch (error) {
+    if (!(error instanceof TransactionRollbackError)) {
+      throw error;
+    }
+  }
+});
+
+const failedCheckNames = (report: BetterAuthAuditReport) =>
+  report.checks
+    .filter(({ status }) => status === "failed")
+    .map(({ name }) => name);
+
+test("restored-copy audit passes a post-cutover database and names each broken invariant", async () => {
+  try {
+    await database.transaction(async (transaction) => {
+      const suffix = Bun.randomUUIDv7();
+      const userId = `audit-restored-user-${suffix}`;
+      const credentialRowId = `audit-restored-credential-${suffix}`;
+      const microsoftRowId = `audit-restored-microsoft-${suffix}`;
+      const appleRowId = `audit-restored-apple-${suffix}`;
+      const microsoftIssuer =
+        "https://login.microsoftonline.com/3a893563-0d4e-4309-9a31-b6e4e9f64479/v2.0";
+      const clientId = `audit-restored-client-${suffix}`;
+      const resourceId = TEST_OAUTH_RESOURCES[0].identifier;
+      await transaction.insert(user).values({
+        id: userId,
+        email: `audit-restored-${suffix}@example.invalid`,
+        name: "Audit restored fixture",
+      });
+      // The cutover backfilled `issuer` on the rows it found; Better Auth
+      // 1.7.3 stopped writing it, so later accounts (here the credential and
+      // a provider added since, Apple) carry none.
+      await transaction.execute(sql`
+        INSERT INTO account (
+          id, account_id, provider_id, user_id, issuer, updated_at
+        ) VALUES
+          (${credentialRowId}, ${userId}, 'credential', ${userId}, NULL, now()),
+          (${microsoftRowId}, '71c02436-6600-42fd-84d0-417484a177b0', 'microsoft', ${userId}, ${microsoftIssuer}, now()),
+          (${appleRowId}, ${`apple-subject-${suffix}`}, 'apple', ${userId}, NULL, now())
+      `);
+      await transaction.insert(oauthClient).values({
+        id: `audit-restored-client-row-${suffix}`,
+        clientId,
+        public: true,
+        redirectUris: [`https://restored-${suffix}.example.invalid/callback`],
+        tokenEndpointAuthMethod: "none",
+        type: "web",
+      });
+      await transaction.execute(
+        sql`UPDATE oauth_client SET application_type = 'web' WHERE client_id = ${clientId}`,
+      );
+      await transaction.execute(sql`
+        INSERT INTO oauth_resource (id, identifier, name, allowed_scopes)
+        VALUES (
+          ${`audit-restored-resource-${suffix}`},
+          ${resourceId},
+          'Audit resource',
+          ARRAY['stella:read']::text[]
+        )
+      `);
+      await transaction.execute(sql`
+        INSERT INTO oauth_client_resource (id, client_id, resource_id)
+        VALUES (${`audit-restored-link-${suffix}`}, ${clientId}, ${resourceId})
+      `);
+
+      const auditDatabase = {
+        execute: async (statement: Parameters<typeof transaction.execute>[0]) =>
+          await transaction.execute(statement),
+      };
+      const audit = async () => {
+        const audited = await runBetterAuthRestoredCopyAudit(auditDatabase);
+        if (audited.status === "error") {
+          throw audited.error;
+        }
+        return audited.value;
+      };
+
+      const healthy = await audit();
+      expect(healthy.mode).toBe(BETTER_AUTH_AUDIT_MODES.RESTORED_COPY);
+      expect(failedCheckNames(healthy)).toEqual([]);
+      expect(healthy.status).toBe("passed");
+
+      await transaction.execute(sql`
+        UPDATE account
+           SET account_id = ${`audit-restored-other-${suffix}`}
+         WHERE id = ${credentialRowId}
+      `);
+      const foreignCredential = await audit();
+      expect(foreignCredential.status).toBe("failed");
+      expect(failedCheckNames(foreignCredential)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.CREDENTIAL_ACCOUNT_OWNERSHIP,
+      ]);
+      await transaction.execute(sql`
+        UPDATE account SET account_id = ${userId} WHERE id = ${credentialRowId}
+      `);
+
+      // A restored copy can hold an orphan while its validated foreign key
+      // stays in place; skip the trigger to plant one.
+      await transaction.execute(
+        sql`SET LOCAL session_replication_role = replica`,
+      );
+      await transaction.execute(sql`
+        UPDATE account
+           SET user_id = ${`audit-restored-missing-user-${suffix}`}
+         WHERE id = ${microsoftRowId}
+      `);
+      await transaction.execute(
+        sql`SET LOCAL session_replication_role = origin`,
+      );
+      const orphanedAccount = await audit();
+      expect(orphanedAccount.status).toBe("failed");
+      expect(failedCheckNames(orphanedAccount)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.AUTH_FOREIGN_KEYS_REACHABLE,
+      ]);
+      await transaction.execute(sql`
+        UPDATE account SET user_id = ${userId} WHERE id = ${microsoftRowId}
+      `);
+
+      await transaction.execute(sql`
+        UPDATE oauth_resource
+           SET allowed_scopes = ARRAY[]::text[]
+         WHERE identifier = ${resourceId}
+      `);
+      const resourceWithoutScopes = await audit();
+      expect(failedCheckNames(resourceWithoutScopes)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.OAUTH_POLICY_VALID,
+      ]);
+      await transaction.execute(sql`
+        UPDATE oauth_resource
+           SET allowed_scopes = ARRAY['stella:read']::text[]
+         WHERE identifier = ${resourceId}
+      `);
+
+      await transaction.execute(sql`GRANT SELECT ON oauth_resource TO stella`);
+      const widenedAccess = await audit();
+      expect(failedCheckNames(widenedAccess)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.AUTH_ACCESS_BOUNDARIES,
+      ]);
+      await transaction.execute(
+        sql`REVOKE SELECT ON oauth_resource FROM stella`,
+      );
+
+      await transaction.execute(
+        sql`DROP INDEX account_provider_account_id_uidx`,
+      );
+      const missingIdentityIndex = await audit();
+      expect(failedCheckNames(missingIdentityIndex)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_IDENTITY_CONSTRAINTS,
+      ]);
 
       transaction.rollback();
     });

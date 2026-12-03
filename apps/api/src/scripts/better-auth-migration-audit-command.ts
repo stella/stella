@@ -7,7 +7,8 @@
  *
  * The baseline belongs on the rehearsal task's private tmpfs. It contains
  * auth-table counts and primary-key digests, and must never be uploaded as an
- * artifact. The command itself emits only redacted named check results.
+ * artifact. `restored-copy` reads no file: it audits the database alone. The
+ * command itself emits only redacted named check results.
  */
 
 import { Result, TaggedError } from "better-result";
@@ -29,10 +30,14 @@ import {
   parseBetterAuthTrustedIdentityMap,
   renderBetterAuthAuditReport,
   runBetterAuthMigrationAudit,
+  runBetterAuthRestoredCopyAudit,
 } from "@/api/scripts/better-auth-migration-audit.logic";
 import type {
   BetterAuthAuditBaseline,
+  BetterAuthAuditDatabase,
   BetterAuthAuditMode,
+  BetterAuthAuditReport,
+  BetterAuthMigrationPhaseAuditMode,
   BetterAuthTrustedIdentityMap,
 } from "@/api/scripts/better-auth-migration-audit.logic";
 import { formatBetterAuthScriptFailure } from "@/api/scripts/better-auth-script-failure";
@@ -69,11 +74,12 @@ type BetterAuthAuditCommandArgs =
   | {
       baselinePath: string;
       mode: Exclude<
-        BetterAuthAuditMode,
+        BetterAuthMigrationPhaseAuditMode,
         typeof BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION
       >;
       oauthBaseUrl: string;
-    };
+    }
+  | { mode: typeof BETTER_AUTH_AUDIT_MODES.RESTORED_COPY };
 
 const isAuditMode = (value: string): value is BetterAuthAuditMode =>
   Object.values(BETTER_AUTH_AUDIT_MODES).some((mode) => mode === value);
@@ -95,9 +101,12 @@ export const parseBetterAuthAuditArgs = (
       new BetterAuthAuditCommandError({
         code: "invalid-arguments",
         message:
-          "Usage: better-auth-migration-audit pre-migration --baseline <private-path> --identity-map <private-path> --oauth-base-url <https-url> | <post-backfill|post-migration> --baseline <private-path> --oauth-base-url <https-url>",
+          "Usage: better-auth-migration-audit pre-migration --baseline <private-path> --identity-map <private-path> --oauth-base-url <https-url> | <post-backfill|post-migration> --baseline <private-path> --oauth-base-url <https-url> | restored-copy",
       }),
     );
+  if (mode === BETTER_AUTH_AUDIT_MODES.RESTORED_COPY) {
+    return args.length === 1 ? Result.ok({ mode }) : invalidArguments();
+  }
   if (
     mode === undefined ||
     !isAuditMode(mode) ||
@@ -267,36 +276,15 @@ export const persistBetterAuthAuditBaseline = async (
   return Result.ok(undefined);
 };
 
-const run = async (
-  args: readonly string[],
-): Promise<
-  Result<number, BetterAuthAuditCommandError | BetterAuthAuditError>
-> => {
-  const parsed = parseBetterAuthAuditArgs(args);
-  if (Result.isError(parsed)) {
-    return parsed;
-  }
-
-  let baseline: BetterAuthAuditBaseline | null = null;
-  let trustedIdentityMap: BetterAuthTrustedIdentityMap | null = null;
-  if (parsed.value.mode !== BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION) {
-    const loadedBaseline = await readBetterAuthAuditBaseline(
-      parsed.value.baselinePath,
-    );
-    if (loadedBaseline.status === "error") {
-      return loadedBaseline;
-    }
-    baseline = loadedBaseline.value;
-  } else {
-    const loadedIdentityMap = await readBetterAuthTrustedIdentityMap(
-      parsed.value.identityMapPath,
-    );
-    if (Result.isError(loadedIdentityMap)) {
-      return loadedIdentityMap;
-    }
-    trustedIdentityMap = loadedIdentityMap.value;
-  }
-
+/**
+ * Run one audit inside a read-only, repeatable-read transaction on its own
+ * single connection, so every check reads the same snapshot.
+ */
+const runInReadOnlyAuditTransaction = async <T>(
+  audit: (
+    database: BetterAuthAuditDatabase,
+  ) => Promise<Result<T, BetterAuthAuditError>>,
+): Promise<Result<T, BetterAuthAuditCommandError | BetterAuthAuditError>> => {
   const databaseUrl = resolveDatabaseUrl();
   if (!databaseUrl || !hasSecureDatabaseTransport(databaseUrl)) {
     return Result.err(
@@ -307,9 +295,6 @@ const run = async (
     );
   }
 
-  const expectedOAuthResources = buildBetterAuthOAuthResources(
-    parsed.value.oauthBaseUrl,
-  );
   const client = createSqlClient({ url: databaseUrl, max: 1 });
   const database = createDatabase({ client });
   const executed = await Result.tryPromise({
@@ -327,14 +312,8 @@ const run = async (
         await transaction.execute(
           sql`SELECT set_config('idle_in_transaction_session_timeout', ${TRANSACTION_TIMEOUT}, true)`,
         );
-        return await runBetterAuthMigrationAudit({
-          baseline,
-          database: {
-            execute: async (statement) => await transaction.execute(statement),
-          },
-          expectedOAuthResources,
-          mode: parsed.value.mode,
-          trustedIdentityMap,
+        return await audit({
+          execute: async (statement) => await transaction.execute(statement),
         });
       }),
     catch: (cause) =>
@@ -348,17 +327,80 @@ const run = async (
   if (Result.isError(executed)) {
     return executed;
   }
-  if (Result.isError(executed.value)) {
-    return executed.value;
+  return executed.value;
+};
+
+/** Print the redacted report (check names and statuses only). */
+const emitReport = (report: BetterAuthAuditReport) => {
+  process.stdout.write(renderBetterAuthAuditReport(report));
+  return report.status === "passed"
+    ? EXIT_CODE.SUCCESS
+    : EXIT_CODE.INVARIANT_FAILURE;
+};
+
+const run = async (
+  args: readonly string[],
+): Promise<
+  Result<number, BetterAuthAuditCommandError | BetterAuthAuditError>
+> => {
+  const parsed = parseBetterAuthAuditArgs(args);
+  if (Result.isError(parsed)) {
+    return parsed;
+  }
+  const command = parsed.value;
+  if (command.mode === BETTER_AUTH_AUDIT_MODES.RESTORED_COPY) {
+    const audited = await runInReadOnlyAuditTransaction(
+      runBetterAuthRestoredCopyAudit,
+    );
+    return Result.isError(audited)
+      ? audited
+      : Result.ok(emitReport(audited.value));
   }
 
-  const { report, baseline: nextBaseline } = executed.value.value;
+  let baseline: BetterAuthAuditBaseline | null = null;
+  let trustedIdentityMap: BetterAuthTrustedIdentityMap | null = null;
+  if (command.mode !== BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION) {
+    const loadedBaseline = await readBetterAuthAuditBaseline(
+      command.baselinePath,
+    );
+    if (loadedBaseline.status === "error") {
+      return loadedBaseline;
+    }
+    baseline = loadedBaseline.value;
+  } else {
+    const loadedIdentityMap = await readBetterAuthTrustedIdentityMap(
+      command.identityMapPath,
+    );
+    if (Result.isError(loadedIdentityMap)) {
+      return loadedIdentityMap;
+    }
+    trustedIdentityMap = loadedIdentityMap.value;
+  }
+
+  const expectedOAuthResources = buildBetterAuthOAuthResources(
+    command.oauthBaseUrl,
+  );
+  const executed = await runInReadOnlyAuditTransaction(
+    async (database) =>
+      await runBetterAuthMigrationAudit({
+        baseline,
+        database,
+        expectedOAuthResources,
+        mode: command.mode,
+        trustedIdentityMap,
+      }),
+  );
+  if (Result.isError(executed)) {
+    return executed;
+  }
+
+  const { report, baseline: nextBaseline } = executed.value;
   if (
-    parsed.value.mode === BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION &&
+    command.mode === BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION &&
     report.status === "passed"
   ) {
     const persisted = await persistBetterAuthAuditBaseline(
-      parsed.value.baselinePath,
+      command.baselinePath,
       nextBaseline,
     );
     if (Result.isError(persisted)) {
@@ -366,12 +408,7 @@ const run = async (
     }
   }
 
-  process.stdout.write(renderBetterAuthAuditReport(report));
-  return Result.ok(
-    report.status === "passed"
-      ? EXIT_CODE.SUCCESS
-      : EXIT_CODE.INVARIANT_FAILURE,
-  );
+  return Result.ok(emitReport(report));
 };
 
 /** Run the audit command and set the process exit code from its outcome. */

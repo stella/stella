@@ -132,6 +132,42 @@ describe("Better Auth migration audit command", () => {
     }
   });
 
+  test("audits a restored copy from the mode alone, with no baseline or identity map", () => {
+    expect(
+      parseBetterAuthAuditArgs([BETTER_AUTH_AUDIT_MODES.RESTORED_COPY]),
+    ).toEqual({
+      status: "ok",
+      value: { mode: BETTER_AUTH_AUDIT_MODES.RESTORED_COPY },
+    });
+    for (const args of [
+      [BETTER_AUTH_AUDIT_MODES.RESTORED_COPY, "--baseline", "/private/x.json"],
+      [
+        BETTER_AUTH_AUDIT_MODES.RESTORED_COPY,
+        "--identity-map",
+        "/private/identity-map.json",
+      ],
+      [
+        BETTER_AUTH_AUDIT_MODES.RESTORED_COPY,
+        "--oauth-base-url",
+        "https://api.stll.app",
+      ],
+      [BETTER_AUTH_AUDIT_MODES.RESTORED_COPY, ""],
+      ["--baseline", "/private/x.json", BETTER_AUTH_AUDIT_MODES.RESTORED_COPY],
+      // The migration phases still require their private files.
+      [BETTER_AUTH_AUDIT_MODES.POST_MIGRATION],
+      [
+        BETTER_AUTH_AUDIT_MODES.POST_MIGRATION,
+        "--oauth-base-url",
+        "https://api.stll.app",
+      ],
+    ]) {
+      expect(parseBetterAuthAuditArgs(args)).toMatchObject({
+        error: { code: "invalid-arguments" },
+        status: "error",
+      });
+    }
+  });
+
   test("rejects incomplete, expanded, or malformed private baselines", () => {
     expect(parseBetterAuthAuditBaseline(baselinePayload()).status).toBe("ok");
     expect(
@@ -278,6 +314,24 @@ describe("Better Auth migration audit command", () => {
     const rendered = renderBetterAuthAuditReport(report);
 
     expect(JSON.parse(rendered)).toEqual(report);
+    expect(
+      JSON.parse(
+        renderBetterAuthAuditReport({
+          checks: [
+            {
+              name: BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_ISSUERS_TRUSTED,
+              status: "failed",
+            },
+          ],
+          mode: BETTER_AUTH_AUDIT_MODES.RESTORED_COPY,
+          status: "failed",
+        }),
+      ),
+    ).toEqual({
+      checks: [{ name: "account-issuers-trusted", status: "failed" }],
+      mode: "restored-copy",
+      status: "failed",
+    });
     for (const forbidden of [
       "person@example.invalid",
       "client-secret-sentinel",
