@@ -42,6 +42,102 @@ const rekeySchema = v.array(
 );
 export const parseAggregateLockRekeys = (text: string): AggregateLockRekey[] =>
   v.parse(rekeySchema, JSON.parse(text));
+/**
+ * The baseline `--generate` writes: the observed rows, each keeping the reason
+ * and holder of its existing row; a rekeyed row takes its rekey's reason and
+ * the holder of the row it replaces.
+ */
+export const generateAggregateLockBaseline = ({
+  actual,
+  existing,
+  rekeys,
+}: {
+  actual: readonly AggregateLockBaselineRow[];
+  existing: readonly AggregateLockBaselineRow[];
+  rekeys: readonly AggregateLockRekey[];
+}): AggregateLockBaselineRow[] => {
+  const reasons = new Map([
+    ...existing.map(
+      (row) => [`${row.file}:${row.fingerprint}`, row.reason] as const,
+    ),
+    ...rekeys.map(
+      (rekey) => [`${rekey.file}:${rekey.to}`, rekey.reason] as const,
+    ),
+  ]);
+  const holders = new Map<string, string>();
+  const existingHolders = new Map<string, string | undefined>(
+    existing.map(
+      (row) => [`${row.file}:${row.fingerprint}`, row.holder] as const,
+    ),
+  );
+  for (const rekey of rekeys) {
+    const holder = existingHolders.get(
+      `${rekey.fromFile ?? rekey.file}:${rekey.from}`,
+    );
+    if (holder !== undefined) {
+      holders.set(`${rekey.file}:${rekey.to}`, holder);
+    }
+  }
+  for (const [key, holder] of existingHolders) {
+    if (holder !== undefined) {
+      holders.set(key, holder);
+    }
+  }
+  return actual.map(({ file, fingerprint, count, reason }) => {
+    const key = `${file}:${fingerprint}`;
+    const holder = holders.get(key);
+    return {
+      file,
+      fingerprint,
+      count,
+      reason: reasons.get(key) ?? reason,
+      ...(holder === undefined ? {} : { holder }),
+    };
+  });
+};
+export const serializeAggregateLockBaseline = (
+  rows: readonly AggregateLockBaselineRow[],
+) => `${JSON.stringify(rows, null, 2)}\n`;
+
+/**
+ * The committed baseline must be byte for byte what `--generate` writes, so a
+ * hand edit (a kept reason, a moved row) cannot drift from the rekeys.
+ */
+export const aggregateLockBaselineGeneratedProblems = ({
+  baselineText,
+  generated,
+}: {
+  baselineText: string;
+  generated: readonly AggregateLockBaselineRow[];
+}): string[] => {
+  if (baselineText === serializeAggregateLockBaseline(generated)) {
+    return [];
+  }
+  const committed = parseAggregateLockBaseline(baselineText);
+  const same = (
+    a: AggregateLockBaselineRow | undefined,
+    b: AggregateLockBaselineRow | undefined,
+  ) =>
+    a?.file === b?.file &&
+    a?.fingerprint === b?.fingerprint &&
+    a?.count === b?.count &&
+    a?.reason === b?.reason &&
+    a?.holder === b?.holder;
+  const index = Array.from(
+    { length: Math.max(committed.length, generated.length) },
+    (_, row) => row,
+  ).find((row) => !same(committed[row], generated[row]));
+  const row =
+    index === undefined ? undefined : (generated[index] ?? committed[index]);
+  const where =
+    index === undefined || row === undefined
+      ? "its formatting"
+      : `row ${index + 1} (${row.file}:${row.fingerprint})`;
+  return [
+    `${AGGREGATE_LOCK_BASELINE_PATH} differs from what its generator writes at ${where}; run \`bun scripts/check-aggregate-locks.ts --generate\` and commit the result.`,
+  ];
+};
+
 const readAggregateLockRekeys = (): AggregateLockRekey[] =>
   existsSync(AGGREGATE_LOCK_REKEYS_DIR)
     ? readdirSync(AGGREGATE_LOCK_REKEYS_DIR)
@@ -419,9 +515,9 @@ export const checkAggregateLocks = () => {
     aggregateLockSites(file, readFileSync(file, "utf-8")),
   );
   const actual = aggregateLockBaseline(sites);
-  const baseline = parseAggregateLockBaseline(
-    readFileSync(AGGREGATE_LOCK_BASELINE_PATH, "utf-8"),
-  );
+  const baselineText = readFileSync(AGGREGATE_LOCK_BASELINE_PATH, "utf-8");
+  const baseline = parseAggregateLockBaseline(baselineText);
+  const rekeys = readAggregateLockRekeys();
   const base = aggregateLockBase();
   return [
     ...rowLockHolderProblems({
@@ -434,7 +530,15 @@ export const checkAggregateLocks = () => {
       actual,
       baseline,
       previous: previousAggregateLocks(baseline, base),
-      rekeys: readAggregateLockRekeys(),
+      rekeys,
+    }),
+    ...aggregateLockBaselineGeneratedProblems({
+      baselineText,
+      generated: generateAggregateLockBaseline({
+        actual,
+        existing: baseline,
+        rekeys,
+      }),
     }),
     ...aggregateLockNamespaceProblems({
       current: parseAggregateLockNamespaces(
@@ -456,46 +560,14 @@ if (import.meta.main) {
         )
       : [];
     const rekeys = readAggregateLockRekeys();
-    const reasons = new Map([
-      ...existing.map(
-        (row) => [`${row.file}:${row.fingerprint}`, row.reason] as const,
+    const rows = generateAggregateLockBaseline({
+      actual: aggregateLockBaseline(
+        files.flatMap((file) =>
+          aggregateLockSites(file, readFileSync(file, "utf-8")),
+        ),
       ),
-      ...rekeys.map(
-        (rekey) => [`${rekey.file}:${rekey.to}`, rekey.reason] as const,
-      ),
-    ]);
-    // A rekeyed row lock keeps the holder of the row it replaces.
-    const holders = new Map<string, string>();
-    const existingHolders = new Map<string, string | undefined>(
-      existing.map(
-        (row) => [`${row.file}:${row.fingerprint}`, row.holder] as const,
-      ),
-    );
-    for (const rekey of rekeys) {
-      const holder = existingHolders.get(
-        `${rekey.fromFile ?? rekey.file}:${rekey.from}`,
-      );
-      if (holder !== undefined) {
-        holders.set(`${rekey.file}:${rekey.to}`, holder);
-      }
-    }
-    for (const [key, holder] of existingHolders) {
-      if (holder !== undefined) {
-        holders.set(key, holder);
-      }
-    }
-    const rows = aggregateLockBaseline(
-      files.flatMap((file) =>
-        aggregateLockSites(file, readFileSync(file, "utf-8")),
-      ),
-    ).map((row) => {
-      const key = `${row.file}:${row.fingerprint}`;
-      const holder = holders.get(key);
-      return {
-        ...row,
-        reason: reasons.get(`${row.file}:${row.fingerprint}`) ?? row.reason,
-        ...(holder === undefined ? {} : { holder }),
-      };
+      existing,
+      rekeys,
     });
     const problems = aggregateLockBaselineProblems({
       actual: rows,
@@ -510,7 +582,7 @@ if (import.meta.main) {
     }
     writeFileSync(
       path.resolve(AGGREGATE_LOCK_BASELINE_PATH),
-      `${JSON.stringify(rows, null, 2)}\n`,
+      serializeAggregateLockBaseline(rows),
     );
   } else {
     const problems = checkAggregateLocks();
