@@ -29,6 +29,7 @@ import listResearchColumns from "@/api/handlers/case-law/research/columns-list";
 import reorderResearchColumns from "@/api/handlers/case-law/research/columns-reorder";
 import updateResearchColumn from "@/api/handlers/case-law/research/columns-update";
 import { runResearchAnswersBodySchema } from "@/api/handlers/case-law/research/schema";
+import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
@@ -743,7 +744,9 @@ describe("a run answers only the cells that need it", () => {
  * option that is not a sentinel, so a run that reaches the model settles its
  * cells `answered` without a network call.
  */
-const answeringDecisionModel = (): {
+const answeringDecisionModel = (
+  beforeResponse?: () => Promise<void>,
+): {
   decisionModel: DecisionModel;
   requests: unknown[];
 } => {
@@ -752,6 +755,7 @@ const answeringDecisionModel = (): {
     const body: unknown =
       typeof init?.body === "string" ? JSON.parse(init.body) : null;
     requests.push(body);
+    await beforeResponse?.();
     const questions =
       typeof body === "object" &&
       body !== null &&
@@ -803,6 +807,133 @@ const answeringDecisionModel = (): {
 };
 
 const researchClock = createTestClock();
+
+const decisionPassage = "The applicant submitted a signed receipt.";
+
+const seedDecisionForResearch = async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const decisionId = createSafeId<"caseLawDecision">();
+  await testDb.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: `research-document-${sourceId}`,
+    name: "Research fixture source",
+  });
+  await testDb.insert(caseLawDecisions).values({
+    id: decisionId,
+    sourceId,
+    caseNumber: `research-document-${decisionId}`,
+    court: "Fixture court",
+    country: "CZE",
+    language: "en",
+    fulltext: decisionPassage,
+  });
+  return decisionId;
+};
+
+const retireResearchDocument = async (
+  decisionId: SafeId<"caseLawDecision">,
+) => {
+  const outcome = await withdrawCaseLawDecisionDocument({
+    decisionId,
+    reason: "Fixture document state changed",
+    scopedDb: asTestRaw(
+      async <T>(run: (tx: unknown) => Promise<T>) =>
+        await testDb.transaction(async (tx) => await run(tx)),
+    ),
+  });
+  expect(outcome.isOk() && outcome.value).toEqual({ type: "withdrawn" });
+  const [decision] = await testDb
+    .select({ fulltext: caseLawDecisions.fulltext })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, decisionId));
+  expect(decision?.fulltext).toBeNull();
+};
+
+test("research lookup reflects a change in document availability", async () => {
+  const decisionId = await seedDecisionForResearch();
+  const columnId = await addColumn(ids.orgA, ids.userA1, "Receipt submitted?");
+  await testDb.insert(caseLawResearchAnswers).values({
+    columnId,
+    organizationId: ids.orgA,
+    decisionId,
+    state: "answered",
+    answer: { version: 1, type: "text", value: decisionPassage },
+    run: {
+      version: 1,
+      model: "fixture-model",
+      completedAt: "2026-10-12T10:00:00.000Z",
+      retrieved: false,
+      rationale: null,
+      justification: buildAnswerJustification(
+        ["p-1"],
+        new Map([["p-1", decisionPassage]]),
+        new Map(),
+      ),
+    },
+  });
+
+  const lookup = async () =>
+    await call(lookupResearchAnswers, ids.orgA, ids.userA1, {
+      body: { decisionIds: [decisionId] },
+    });
+  expect(await lookup()).toMatchObject({
+    items: [{ columnId, answer: { value: decisionPassage } }],
+  });
+
+  await retireResearchDocument(decisionId);
+
+  expect(JSON.stringify(await lookup())).not.toContain(decisionPassage);
+});
+
+test("research settlement reflects document availability at save time", async () => {
+  const decisionId = await seedDecisionForResearch();
+  const question = "Receipt submitted?";
+  const columnId = await addColumn(ids.orgA, ids.userA1, question);
+  const claim = await testDb.transaction(
+    async (tx) =>
+      await queueResearchAnswerCells({
+        tx: asTestRaw(tx),
+        organizationId: ids.orgA,
+        columnIds: [columnId],
+        decisionIds: [decisionId],
+        force: false,
+        now: new Date(researchClock.now()),
+      }),
+  );
+  expect(claim.cells).toEqual([{ columnId, decisionId }]);
+
+  let documentChanged = false;
+  const { decisionModel, requests } = answeringDecisionModel(async () => {
+    await retireResearchDocument(decisionId);
+    documentChanged = true;
+  });
+  await runResearchAnswers(
+    asTestRaw({
+      admission: testModelAdmission(ids.orgA),
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      columns: [{ columnId, question, content: YES_NO_CONTENT }],
+      claim,
+      orgAIConfig: null,
+      managedAIResidency: "eu",
+      promptCachingEnabled: false,
+    }),
+    asTestRaw({
+      safeDb: createSafeDb(testDb, [], ids.orgA, ids.userA1),
+      caseLawDb: async (run: (tx: unknown) => Promise<unknown>) =>
+        await testDb.transaction(async (tx) => await run(tx)),
+      decisionModel,
+    }),
+  );
+  expect(JSON.stringify(requests)).toContain(decisionPassage);
+  expect(documentChanged).toBe(true);
+
+  const [cell] = await testDb
+    .select({ state: caseLawResearchAnswers.state })
+    .from(caseLawResearchAnswers)
+    .where(eq(caseLawResearchAnswers.decisionId, decisionId));
+  expect(cell?.state).not.toBe("answered");
+});
 
 describe("a source without reuse terms", () => {
   // Most sources state no reuse restrictions, which the corpus stores as a
