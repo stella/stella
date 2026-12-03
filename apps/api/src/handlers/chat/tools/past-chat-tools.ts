@@ -8,8 +8,8 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   collectAdmittedChatHits,
   hiddenSubjectRowsSql,
-  readChatToolCopyProjection,
   readHiddenSubjectDecisionIds,
+  widenChatToolCopyProjection,
 } from "@/api/handlers/chat/tools/chat-tool-copies";
 import type { ReadChatToolCopies } from "@/api/handlers/chat/tools/chat-tool-copies";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
@@ -173,16 +173,19 @@ const titleNeedsMessages = (row: PastChatSearchRow) =>
   row.threadTitleSource !== "user" && row.subjectDecisionId === null;
 
 type TitleReferences = {
-  /** Identifiers named anywhere in each chat's messages. */
+  /** Identifiers named in the first messages of each chat read. */
   named: readonly { threadId: string; id: string }[];
-  /** False when the read reached its bound and saw only part of them. */
-  complete: boolean;
+  /** Chats whose messages or identifiers went past a bound. */
+  unchecked: ReadonlySet<string>;
 };
 
 /**
- * One read for a page: every identifier named in the messages of the page's
+ * One read for a page: the identifiers named in the first
+ * `LIMITS.chatHistorySearchTitleMessagesMax` messages of each of the page's
  * chats whose generated title has no subject to be judged by, matched or
- * not, at most `LIMITS.chatHistorySearchTitleReferencesMax`.
+ * not, at most `LIMITS.chatHistorySearchTitleReferencesMax` per chat. The
+ * input is bounded too: at most the page's chats, and per chat one more
+ * message than the bound, read in order, to tell that it has more.
  */
 const readTitleReferences = async (
   safeDb: SafeDb,
@@ -192,21 +195,51 @@ const readTitleReferences = async (
     ...new Set(hits.filter(titleNeedsMessages).map((row) => row.threadId)),
   ];
   if (threadIds.length === 0) {
-    return { named: [], complete: true };
+    return { named: [], unchecked: new Set() };
   }
-  const bound = LIMITS.chatHistorySearchTitleReferencesMax;
+  const messagesMax = LIMITS.chatHistorySearchTitleMessagesMax;
+  const referencesMax = LIMITS.chatHistorySearchTitleReferencesMax;
   const rows = (
     await safeDb((tx) =>
-      tx.execute<{ threadId: string; id: string }>(sql`
-        SELECT DISTINCT m.thread_id AS "threadId", lower(u.found[1]) AS id
-        FROM chat_messages m
-        CROSS JOIN LATERAL regexp_matches(m.content::text, ${UUID_PATTERN}, 'g') AS u(found)
-        WHERE m.thread_id = ANY(${typedPgArray(threadIds, "uuid")})
-        LIMIT ${bound + 1}
+      tx.execute<{
+        threadId: string;
+        messagesOver: boolean;
+        ids: string[];
+      }>(sql`
+        SELECT
+          page.id AS "threadId",
+          (
+            SELECT count(*) FROM (
+              SELECT 1 FROM chat_messages m
+              WHERE m.thread_id = page.id
+              LIMIT ${messagesMax + 1}
+            ) AS counted
+          ) > ${messagesMax} AS "messagesOver",
+          ARRAY(
+            SELECT DISTINCT lower(u.found[1])
+            FROM (
+              SELECT m.content FROM chat_messages m
+              WHERE m.thread_id = page.id
+              ORDER BY m.created_at, m.id
+              LIMIT ${messagesMax}
+            ) AS first
+            CROSS JOIN LATERAL regexp_matches(first.content::text, ${UUID_PATTERN}, 'g') AS u(found)
+            LIMIT ${referencesMax + 1}
+          ) AS ids
+        FROM unnest(${typedPgArray(threadIds, "uuid")}) AS page(id)
       `),
     )
   ).unwrap("Failed to search past chats.");
-  return { named: rows.slice(0, bound), complete: rows.length <= bound };
+  return {
+    named: rows.flatMap((row) =>
+      row.ids.map((id) => ({ threadId: row.threadId, id })),
+    ),
+    unchecked: new Set(
+      rows
+        .filter((row) => row.messagesOver || row.ids.length > referencesMax)
+        .map((row) => row.threadId),
+    ),
+  };
 };
 
 /**
@@ -224,7 +257,7 @@ const pastChatTitle = (
   const provenance = decodeRawThreadArtefactProvenance(row).unwrap(
     "Failed to search past chats.",
   );
-  if (titleNeedsMessages(row) && !references.complete) {
+  if (titleNeedsMessages(row) && references.unchecked.has(row.threadId)) {
     return projection.uncheckedMarker();
   }
   return (
@@ -362,13 +395,10 @@ export const createPastChatTools = ({
       referenced.length === 0
         ? collected.projection
         : (
-            await readChatToolCopyProjection({
+            await widenChatToolCopyProjection({
               readCopies,
-              rows: [],
-              subjectDecisionIds: [
-                ...collected.hits.map((row) => row.subjectDecisionId),
-                ...referenced,
-              ],
+              rows: collected.candidates,
+              decisionIds: referenced,
               message: "Failed to search past chats.",
             })
           ).unwrap("Failed to search past chats.");

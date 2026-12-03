@@ -38,6 +38,7 @@ import {
   CHAT_REF_ENCODING,
   type ChatRefBinding,
 } from "@/api/lib/chat/ref-token";
+import { LIMITS } from "@/api/lib/limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestWithdrawalCopyReader } from "@/api/tests/helpers/withdrawn-copy-reader";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -707,6 +708,102 @@ describe("chat history tools and decisions no longer published", () => {
     const past = await searchPast({ term });
     expect(past.map((hit) => hit.messageId)).toEqual([question]);
     expect(past.at(0)?.threadTitle).not.toContain(term);
+  });
+
+  const seedLegacyChat = async (title: string) => {
+    const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title,
+      titleSource: "ai",
+      workspaceId: null,
+      subjectDecisionId: null,
+    });
+    seededThreadIds.push(threadId);
+    return threadId;
+  };
+
+  const syntheticIds = (count: number) =>
+    Array.from({ length: count }, () => Bun.randomUUIDv7()).join(" ");
+
+  test("a title naming a hidden decision stays masked when its chat names a published one", async () => {
+    const term = "unionclause";
+    const hidden = await seedDecision({ redacted: true });
+    const published = await seedDecision({ redacted: false });
+    const threadId = await seedLegacyChat(
+      `Generated title on the ${term} in ${decisionLink(hidden)}`,
+    );
+    const question = await seedMessage({
+      threadId,
+      role: "user",
+      text: `Does the ${term} still apply?`,
+      createdAt: new Date(subjectClock.now() - 60_000),
+    });
+    await seedMessage({
+      threadId,
+      role: "assistant",
+      text: `Compare ${decisionLink(published)}.`,
+      createdAt: new Date(subjectClock.now()),
+    });
+
+    const past = await searchPast({ term });
+    expect(past.map((hit) => hit.messageId)).toEqual([question]);
+    expect(past.at(0)?.threadTitle).not.toContain(term);
+  });
+
+  test("a title is judged by its chat's first messages, and masked past their bound", async () => {
+    const term = "messageboundclause";
+    const threadId = await seedLegacyChat(`Generated title on the ${term}`);
+    await seedMessage({
+      threadId,
+      role: "user",
+      text: `Does the ${term} still apply?`,
+      createdAt: new Date(subjectClock.now()),
+    });
+    for (const offset of Array.from(
+      { length: LIMITS.chatHistorySearchTitleMessagesMax - 1 },
+      (_, index) => index + 1,
+    )) {
+      await seedMessage({
+        threadId,
+        role: "assistant",
+        text: `Reply ${offset}.`,
+        createdAt: new Date(subjectClock.now() + offset * 1000),
+      });
+    }
+    expect((await searchPast({ term })).at(0)?.threadTitle).toContain(term);
+
+    await seedMessage({
+      threadId,
+      role: "assistant",
+      text: "One reply more.",
+      createdAt: new Date(subjectClock.now() + 3_600_000),
+    });
+    expect((await searchPast({ term })).at(0)?.threadTitle).not.toContain(term);
+  });
+
+  test("a title is masked when its chat names more identifiers than the bound", async () => {
+    const term = "referenceboundclause";
+    const threadId = await seedLegacyChat(`Generated title on the ${term}`);
+    await seedMessage({
+      threadId,
+      role: "user",
+      text: `Does the ${term} still apply? ${syntheticIds(LIMITS.chatHistorySearchTitleReferencesMax - 2)}`,
+      createdAt: new Date(subjectClock.now()),
+    });
+    // Two below the bound leaves room for any identifier stored with it.
+    const counted = await searchPast({ term });
+    expect(counted.at(0)?.threadTitle).toContain(term);
+
+    await seedMessage({
+      threadId,
+      role: "assistant",
+      text: syntheticIds(4),
+      createdAt: new Date(subjectClock.now() + 1000),
+    });
+    expect((await searchPast({ term })).at(0)?.threadTitle).not.toContain(term);
   });
 
   test("a legacy generated title is judged with the messages of its chat", async () => {

@@ -168,3 +168,35 @@ export const hiddenSubjectRowsSql = (hidden: readonly string[]): SQL =>
   hidden.length === 0
     ? sql``
     : sql`AND (d.role = 'user' OR t.subject_decision_id IS NULL OR NOT (t.subject_decision_id = ANY(${typedPgArray(hidden, "uuid")})))`;
+
+type WidenChatToolCopyProjectionOptions = {
+  readCopies: ReadChatToolCopies;
+  /** The rows the projection already covers, read again as they are. */
+  rows: readonly ChatToolCopyRow[];
+  /** Decisions named outside those rows. */
+  decisionIds: readonly string[];
+  message: string;
+};
+
+/**
+ * One projection over a batch of rows and decisions named elsewhere: the
+ * union of both, so widening a projection never drops what the rows name
+ * (their content, titles and subjects).
+ */
+export const widenChatToolCopyProjection = async ({
+  readCopies,
+  rows,
+  decisionIds,
+  message,
+}: WidenChatToolCopyProjectionOptions): Promise<
+  Result<WithdrawnCopyProjection, ChatToolError>
+> =>
+  await readChatToolCopyProjection({
+    readCopies,
+    rows,
+    subjectDecisionIds: [
+      ...rows.map((row) => row.subjectDecisionId),
+      ...decisionIds,
+    ],
+    message,
+  });

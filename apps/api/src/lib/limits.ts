@@ -548,8 +548,14 @@ export const LIMITS = {
    */
   chatHistorySearchSubjectDecisionsMax: 1000,
   /**
-   * Identifiers read from one search page's chats with a generated title
-   * and no subject; past it, those titles read as the marker.
+   * First messages read from each of a search page's chats with a generated
+   * title and no subject, where a title's decision is named; a chat with
+   * more reads its title as the marker.
+   */
+  chatHistorySearchTitleMessagesMax: 50,
+  /**
+   * Identifiers read from those messages of one chat; a chat with more
+   * reads its title as the marker.
    */
   chatHistorySearchTitleReferencesMax: 2000,
   /** Max messages returned before or after a history expansion target. */
