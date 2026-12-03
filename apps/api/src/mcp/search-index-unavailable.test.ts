@@ -326,8 +326,11 @@ describe("search_index_unavailable", () => {
       );
     /** The generation read refuses before any engine request is made. */
     const requested: string[] = [];
+    /** How many times a search handler answered, each with one 503 body. */
+    const handlerCalls = { count: 0 };
     const contextWithoutServingGeneration = (): AuthorizedMcpRequestContext => {
       requested.length = 0;
+      handlerCalls.count = 0;
       testFetchState.set(
         Object.assign(
           async (input: string | URL | Request) => {
@@ -344,8 +347,9 @@ describe("search_index_unavailable", () => {
         ...context,
         testDependencies: {
           ...context.testDependencies,
-          searchDecisionsHandler: async ({ body, caseLawDb, observer }) =>
-            await searchCorpusIndexDecisions({
+          searchDecisionsHandler: async ({ body, caseLawDb, observer }) => {
+            handlerCalls.count += 1;
+            return await searchCorpusIndexDecisions({
               body,
               caseLawDb,
               observer,
@@ -353,9 +357,11 @@ describe("search_index_unavailable", () => {
                 readServingTarget: async () =>
                   await Promise.resolve(absent("case_law")),
               },
-            }),
-          searchLegislationHandler: async (body, _legislationDb, observer) =>
-            await searchLegislationHandler(
+            });
+          },
+          searchLegislationHandler: async (body, _legislationDb, observer) => {
+            handlerCalls.count += 1;
+            return await searchLegislationHandler(
               body,
               asTestRaw<LegislationReadDb>(
                 async (run: (tx: unknown) => Promise<unknown>) =>
@@ -368,7 +374,8 @@ describe("search_index_unavailable", () => {
                 readServingGeneration: async (_tx, family) =>
                   await Promise.resolve(absent(family)),
               },
-            ),
+            );
+          },
         },
       };
     };
@@ -441,7 +448,10 @@ describe("search_index_unavailable", () => {
 
           const sinks = logs.records.map(({ message }) => message);
           expect(sinks).not.toContain(MCP_SEARCH_INDEX_UNAVAILABLE_EVENT);
-          expect(sinks).toContain(ORIGIN_INDEX_UNAVAILABLE_EVENT);
+          expect(handlerCalls.count).toBeGreaterThan(0);
+          expect(
+            sinks.filter((sink) => sink === ORIGIN_INDEX_UNAVAILABLE_EVENT),
+          ).toHaveLength(handlerCalls.count);
         } finally {
           logs.restore();
         }
@@ -491,19 +501,29 @@ describe("search_index_unavailable", () => {
     );
   });
 
-  test("a capability's 503 body with the code maps to the envelope", () => {
+  test("a capability's 503 body with the code maps to the envelope, observed only at its origin", () => {
     const refusal = searchIndexUnavailableError(new Error("refused"));
-    const response = mapHandlerResult({
-      id: "legislation.search",
-      result: new HttpStatusResponse(503, {
-        code: refusal.code,
-        message: refusal.message,
-        hint: refusal.hint,
-        retryable: refusal.retryable,
-      }),
-    });
+    const logs = installRecordingLogger();
+    try {
+      const response = mapHandlerResult({
+        id: "legislation.search",
+        result: new HttpStatusResponse(503, {
+          code: refusal.code,
+          message: refusal.message,
+          hint: refusal.hint,
+          retryable: refusal.retryable,
+        }),
+      });
 
-    expect(payloadOf(serialized(response))).toEqual(EXPECTED_ENVELOPE);
+      expect(payloadOf(serialized(response))).toEqual(EXPECTED_ENVELOPE);
+      expect(
+        logs.records.filter(
+          ({ message }) => message === MCP_SEARCH_INDEX_UNAVAILABLE_EVENT,
+        ),
+      ).toEqual([]);
+    } finally {
+      logs.restore();
+    }
   });
 
   test("a failed Result carrying the refusal maps to the envelope", () => {
