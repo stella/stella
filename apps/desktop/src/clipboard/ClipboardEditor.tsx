@@ -47,6 +47,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  failureReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
@@ -700,10 +701,11 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
     const stopListening = subscribeDesktopEvent({
       event: CLIPBOARD_HISTORY_CHANGED_EVENT,
       handler: loadContext,
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorRead,
+          reason: failureReason(rejection),
           window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
         });
       },
@@ -1293,10 +1295,11 @@ const ClipboardEditorWindow = () => {
         }
         setSession(payload);
       },
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorRead,
+          reason: failureReason(rejection),
           window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
         });
       },

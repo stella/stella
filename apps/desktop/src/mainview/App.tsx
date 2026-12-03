@@ -59,6 +59,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  failureReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import { accountDisplay, accountStatusTone } from "./account-presentation";
@@ -107,10 +108,11 @@ true satisfies MissingNotificationPreferenceKey extends never ? true : never;
 
 const isMacDesktop = navigator.userAgent.includes("Mac");
 
-const reportSubscriptionFailure = () => {
+const reportSubscriptionFailure = (rejection: unknown) => {
   reportDesktopError({
     code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
     operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+    reason: failureReason(rejection),
     window: DESKTOP_TELEMETRY_WINDOWS.main,
   });
 };

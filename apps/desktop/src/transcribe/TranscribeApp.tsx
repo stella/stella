@@ -28,6 +28,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
@@ -280,8 +281,8 @@ const TranscribeApp = () => {
       });
     };
     startFile.current = start;
-    const onError = () =>
-      report(DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed);
+    const onError = (rejection: unknown) =>
+      report(DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed, rejection);
     const stopFile = subscribeDesktopEvent<unknown>({
       event: TRANSCRIBE_FILE_EVENT,
       handler: ({ payload }) => {
@@ -407,10 +408,12 @@ const report = (
   code:
     | typeof DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed
     | typeof DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+  rejection?: unknown,
 ) => {
   reportDesktopError({
     code,
     operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+    ...rejectionReason(rejection),
     window: DESKTOP_TELEMETRY_WINDOWS.transcribe,
   });
 };

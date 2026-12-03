@@ -136,6 +136,8 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  failureReason,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
@@ -1329,10 +1331,11 @@ const ClipboardContextMenu = ({
   );
 };
 
-function reportShortcutReadFailure() {
+function reportShortcutReadFailure(rejection?: unknown) {
   reportDesktopError({
     code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
     operation: DESKTOP_TELEMETRY_OPERATIONS.shortcutUpdate,
+    ...rejectionReason(rejection),
     window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
   });
 }
@@ -1915,10 +1918,11 @@ const ClipboardApp = () => {
             setError({ message: errorReadHistory, source: "read" });
           });
       },
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistorySubscribe,
+          reason: failureReason(rejection),
           window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
         });
         setError({ message: errorReadHistory, source: "read" });
@@ -2353,10 +2357,11 @@ const ClipboardApp = () => {
           }
           handleWindowSession(payload);
         },
-        onError: () => {
+        onError: (rejection) => {
           reportDesktopError({
             code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
             operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardWindowHide,
+            reason: failureReason(rejection),
             window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
           });
           setError({ message: t("errorUpdateHistory"), source: "operation" });
