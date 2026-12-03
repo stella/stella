@@ -394,7 +394,42 @@ const streamSession = async ({
   const runs: { answerId: string; spec: RunSpec }[] = [
     { answerId: ANSWER_ID, spec: session.first },
   ];
+  // The SDK pulls a connection apart from the loop that processes its chunks,
+  // and that loop yields to the host once a chunk budget is spent, so the
+  // run below can be chunks ahead of the page. A snapshot or a stop stands
+  // for what the page holds, so it waits until the client has taken every
+  // chunk the run yielded before it.
+  let yielded = 0;
+  let taken = 0;
+  let caughtUp: PromiseWithResolvers<undefined> | undefined;
+  const pageCaughtUp = async () => {
+    if (taken < yielded) {
+      caughtUp = Promise.withResolvers<undefined>();
+      await caughtUp.promise;
+    }
+  };
+  // The server's snapshot is the engine's history, which holds no answer the
+  // model has not written into yet.
+  const pageSnapshot = async () => {
+    await pageCaughtUp();
+    return buildWireSnapshot(
+      latest.filter(
+        ({ parts, role }) => role !== "assistant" || parts.length > 0,
+      ),
+    );
+  };
   const runChunks = async function* (
+    run: RunAgentInputContext,
+  ): AsyncGenerator<StreamChunk> {
+    // Each run starts after the client settled the one before it.
+    yielded = 0;
+    taken = 0;
+    for await (const chunk of runBody(run)) {
+      yielded += 1;
+      yield chunk;
+    }
+  };
+  const runBody = async function* (
     run: RunAgentInputContext,
   ): AsyncGenerator<StreamChunk> {
     const started = {
@@ -432,10 +467,11 @@ const streamSession = async ({
     };
     for (const chunk of chunks) {
       yield chunk.type === EventType.MESSAGES_SNAPSHOT
-        ? buildWireSnapshot(latest)
+        ? await pageSnapshot()
         : chunk;
     }
     if (spec.end === "stop") {
+      await pageCaughtUp();
       cause = "stop";
       stopped = true;
       stop();
@@ -444,7 +480,7 @@ const streamSession = async ({
     yield { type: EventType.TEXT_MESSAGE_END, messageId: answerId };
     if (spec.end === "snapshot") {
       // The server's history equals what the page holds.
-      yield buildWireSnapshot(latest);
+      yield await pageSnapshot();
     }
     if (awaited !== undefined) {
       approvalId = `approval-${awaited}`;
@@ -505,6 +541,13 @@ const streamSession = async ({
     },
     onChunk: (chunk) => {
       cause = chunk;
+      taken += 1;
+      // Resumes the run once this chunk's processing, which runs on from
+      // here synchronously, has updated the page.
+      if (taken === yielded) {
+        caughtUp?.resolve(undefined);
+        caughtUp = undefined;
+      }
     },
     onLoadingChange: (isLoading) => {
       if (!isLoading) {
