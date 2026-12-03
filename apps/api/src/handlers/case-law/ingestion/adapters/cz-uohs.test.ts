@@ -13,6 +13,7 @@ import {
   extractPdfBodyAndNotes,
   PDF_PARAGRAPH_START,
 } from "@stll/case-law-parsers/pdf-bands";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
@@ -55,6 +56,19 @@ afterEach(() => {
 });
 
 const records = async () => parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING);
+
+/** A one-section RTF decision; Windows-1250 escapes: Č \'c8, Ú \'da, Í \'cd. */
+const rtfOf = (body: string) =>
+  Uint8Array.from(
+    String.raw`{\rtf1\ansi\ansicpg1250\deff0{\fonttbl{\f0\froman Times;}}\pard\f0\fs24 ${body}}`,
+    (character) => character.codePointAt(0) ?? 0,
+  );
+const PRINTED_TITLE = String.raw`USNESEN\'cd`;
+const PRINTED_LETTERHEAD = String.raw`\'c8. j.: \'daOHS-S0001/2020/KS Brno 1. 2. 2020`;
+/** A short decision printing its title and letterhead in its body. */
+const PRINTED_IN_BODY = String.raw`${PRINTED_TITLE}\par ${PRINTED_LETTERHEAD}\par Text.\par `;
+/** The same lines, but only as its notes: they state nothing about it. */
+const PRINTED_IN_NOTES = String.raw`Text.{\footnote\chftn ${PRINTED_TITLE}}{\footnote\chftn ${PRINTED_LETTERHEAD}}\par `;
 
 const CAPTURED_FOOTNOTES = {
   "cz-uohs-2026-R0137.pdf": [
@@ -729,19 +743,14 @@ describe("ÚOHS JSON-LD", () => {
   });
 
   describe("a short decision's notes never state its own date or title", () => {
-    // Windows-1250 escapes: Č is \'c8, Ú is \'da, Í is \'cd.
-    const TITLE = String.raw`USNESEN\'cd`;
-    const LETTERHEAD = String.raw`\'c8. j.: \'daOHS-S0001/2020/KS Brno 1. 2. 2020`;
-    const rtfOf = (body: string) =>
-      Uint8Array.from(
-        String.raw`{\rtf1\ansi\ansicpg1250\deff0{\fonttbl{\f0\froman Times;}}\pard\f0\fs24 ${body}}`,
-        (character) => character.codePointAt(0) ?? 0,
-      );
     const factsOf = async (body: string) => {
       const { metadata } = await parseCzUohsDocument(rtfOf(body), {
         caseNumber: "S0001/2020",
         sourceUrl: "https://uohs.example/decision.rtf",
       });
+      if (metadata.type === "guidance") {
+        return panic("A ÚOHS decision read as guidance");
+      }
       return {
         decisionDate: metadata.decisionDate,
         decisionType: metadata.decisionType,
@@ -749,17 +758,17 @@ describe("ÚOHS JSON-LD", () => {
     };
 
     test("printed in the body, both are read", async () => {
-      expect(
-        await factsOf(String.raw`${TITLE}\par ${LETTERHEAD}\par Text.\par `),
-      ).toEqual({ decisionDate: "2020-02-01", decisionType: "usnesení" });
+      expect(await factsOf(PRINTED_IN_BODY)).toEqual({
+        decisionDate: "2020-02-01",
+        decisionType: "usnesení",
+      });
     });
 
     test("printed only in its notes, neither is", async () => {
-      expect(
-        await factsOf(
-          String.raw`Text.{\footnote\chftn ${TITLE}}{\footnote\chftn ${LETTERHEAD}}\par `,
-        ),
-      ).toEqual({ decisionDate: null, decisionType: null });
+      expect(await factsOf(PRINTED_IN_NOTES)).toEqual({
+        decisionDate: null,
+        decisionType: null,
+      });
     });
   });
 
@@ -1250,7 +1259,7 @@ describe("the export as the office serves it", () => {
   };
   /** Every address the last `serve` was asked for, in order. */
   const requested: string[] = [];
-  const serve = (listing: () => readonly unknown[]) => {
+  const serve = (listing: () => readonly unknown[], document?: Uint8Array) => {
     requested.length = 0;
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request) => {
@@ -1258,6 +1267,9 @@ describe("the export as the office serves it", () => {
         requested.push(url);
         if (url === "https://uohs.gov.cz/opendata/rozhodnuti.jsonld") {
           return Response.json({ rozhodnutí: listing() });
+        }
+        if (document !== undefined) {
+          return new Response(document);
         }
         const synthetic = SYNTHETIC_DOCUMENTS[url.split("/").at(-1) ?? ""];
         return new Response(
@@ -1272,6 +1284,28 @@ describe("the export as the office serves it", () => {
     (await czUohsAdapter.fetchPage(cursor, {}, undefined)).unwrap();
   const detailsOf = (page: Awaited<ReturnType<typeof walk>>) =>
     page.decisions.map(({ sourceDocumentId }) => detailOf(sourceDocumentId));
+
+  describe("an ingested decision's printed facts come from its body", () => {
+    const ingestedWith = async (document: Uint8Array) => {
+      const [record] = await excerpt();
+      serve(() => [record], document);
+      const decision = (await walk(null)).decisions.at(0);
+      return decision ?? panic("Expected the record to ingest");
+    };
+
+    test("printed in the body, both are read", async () => {
+      const decision = await ingestedWith(rtfOf(PRINTED_IN_BODY));
+      expect(String(decision.decisionDate)).toBe("2020-02-01");
+      expect(String(decision.decisionType)).toBe("usnesení");
+    });
+
+    test("printed only in its notes, neither is, and the notes stay searchable", async () => {
+      const decision = await ingestedWith(rtfOf(PRINTED_IN_NOTES));
+      expect(decision.decisionDate).toBeUndefined();
+      expect(decision.decisionType).toBeUndefined();
+      expect(decision.fulltext).toContain("USNESENÍ");
+    });
+  });
 
   test("the next walk continues in detail-number order across collections", async () => {
     const all = await excerpt();
@@ -1374,31 +1408,25 @@ describe("the export as the office serves it", () => {
   });
 
   test("a ZIP is a Word document only when it holds a Word body", async () => {
-    const zipOf = (name: string) => {
-      const nameBytes = new TextEncoder().encode(name);
-      const local = new Uint8Array(30 + nameBytes.length);
-      const localView = new DataView(local.buffer);
-      localView.setUint32(0, 0x04_03_4b_50, true);
-      localView.setUint16(26, nameBytes.length, true);
-      local.set(nameBytes, 30);
-      const central = new Uint8Array(46 + nameBytes.length);
-      const centralView = new DataView(central.buffer);
-      centralView.setUint32(0, 0x02_01_4b_50, true);
-      centralView.setUint16(28, nameBytes.length, true);
-      central.set(nameBytes, 46);
-      const end = new Uint8Array(22);
-      const endView = new DataView(end.buffer);
-      endView.setUint32(0, 0x06_05_4b_50, true);
-      endView.setUint16(8, 1, true);
-      endView.setUint16(10, 1, true);
-      endView.setUint32(12, central.length, true);
-      endView.setUint32(16, local.length, true);
-      return new Uint8Array([...local, ...central, ...end]);
+    const zipOf = async (name: string) => {
+      const archive = new ZipArchive();
+      archive.set(name, "<w:document/>");
+      return new Uint8Array(await archive.generate());
     };
-    expect(czUohsDocumentFormatOf(zipOf("word/document.xml"))).toBe(
+    const word = await zipOf("word/document.xml");
+    // A directory the archive owner refuses: its first entry's signature cut.
+    const refused = word.slice();
+    const view = new DataView(refused.buffer);
+    let directory = refused.length - 4;
+    while (view.getUint32(directory, true) !== 0x02_01_4b_50) {
+      directory -= 1;
+    }
+    refused[directory] = 0;
+    expect(czUohsDocumentFormatOf(refused)).toBe("application/octet-stream");
+    expect(czUohsDocumentFormatOf(word)).toBe(
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     );
-    expect(czUohsDocumentFormatOf(zipOf("content.xml"))).toBe(
+    expect(czUohsDocumentFormatOf(await zipOf("content.xml"))).toBe(
       "application/octet-stream",
     );
     expect(

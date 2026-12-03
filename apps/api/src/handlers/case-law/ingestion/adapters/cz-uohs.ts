@@ -76,6 +76,7 @@ import type {
   Paragraph as FolioParagraph,
   ParagraphContent as FolioParagraphContent,
 } from "@stll/docx-core/model";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { caseLawSectionHeading } from "@stll/legal-ast/case-law-heading";
 import {
   CZ_JUDGE_NAME_RE,
@@ -117,7 +118,6 @@ import {
 import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
-import { zipListsEntry } from "@/api/lib/files/zip-central-directory";
 import { isRecord } from "@/api/lib/type-guards";
 
 const LISTING_URL = "https://uohs.gov.cz/opendata/rozhodnuti.jsonld";
@@ -590,7 +590,10 @@ export const czUohsDocumentFormatOf = (
     return CZ_UOHS_DOCUMENT_FORMAT.RTF;
   }
   if (startsWithBytes(bytes, ZIP_SIGNATURE)) {
-    return zipListsEntry(bytes, WORD_DOCUMENT_PART)
+    // The Word reader's own archive owner decides: an archive it refuses, or
+    // one without the document part, is stored in a format no reader reads.
+    const archive = ZipArchive.readDirectory(bytes);
+    return Result.isOk(archive) && archive.value.has(WORD_DOCUMENT_PART)
       ? CZ_UOHS_DOCUMENT_FORMAT.DOCX
       : CZ_UOHS_DOCUMENT_FORMAT.UNKNOWN;
   }

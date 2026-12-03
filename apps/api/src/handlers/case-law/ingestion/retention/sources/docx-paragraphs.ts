@@ -18,9 +18,12 @@ import { load } from "@stll/html";
 import { type AnyNode, isTag, isText } from "@stll/html/nodes";
 
 import { hexValue } from "@/api/handlers/case-law/ingestion/retention/sources/hex-value";
-import { readZipCentralDirectory } from "@/api/lib/files/zip-central-directory";
 
+const EOCD_SIGNATURE = 0x06_05_4b_50;
+const CENTRAL_SIGNATURE = 0x02_01_4b_50;
 const LOCAL_SIGNATURE = 0x04_03_4b_50;
+/** The end record is 22 bytes plus a comment of at most 64 KiB. */
+const EOCD_MAX_DISTANCE = 22 + 0xff_ff;
 const STORED = 0;
 const DEFLATED = 8;
 /** A 32-bit size field holding this says the real size is in a ZIP64 record. */
@@ -37,21 +40,40 @@ const readZipEntries = async (
   bytes: Uint8Array,
   wanted: ReadonlySet<string>,
 ): Promise<Map<string, Uint8Array> | null> => {
-  const directory = readZipCentralDirectory(bytes);
-  if (directory === null) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const lowest = Math.max(0, bytes.length - EOCD_MAX_DISTANCE);
+  let eocd = -1;
+  for (let at = bytes.length - 22; at >= lowest; at -= 1) {
+    if (view.getUint32(at, true) === EOCD_SIGNATURE) {
+      eocd = at;
+      break;
+    }
+  }
+  if (eocd === -1) {
     return null;
   }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const entryCount = view.getUint16(eocd + 10, true);
+  let cursor = view.getUint32(eocd + 16, true);
   const names = new TextDecoder();
   const entries = new Map<string, Uint8Array>();
   let outputBytes = 0;
-  for (const {
-    method,
-    compressedSize,
-    localOffset,
-    name: nameBytes,
-  } of directory) {
-    const name = names.decode(nameBytes);
+  for (let index = 0; index < entryCount; index += 1) {
+    if (
+      cursor + 46 > bytes.length ||
+      view.getUint32(cursor, true) !== CENTRAL_SIGNATURE
+    ) {
+      return null;
+    }
+    const method = view.getUint16(cursor + 10, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const name = names.decode(
+      bytes.subarray(cursor + 46, cursor + 46 + nameLength),
+    );
+    cursor += 46 + nameLength + extraLength + commentLength;
     if (!wanted.has(name)) {
       continue;
     }
