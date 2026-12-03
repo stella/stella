@@ -182,6 +182,11 @@ const scanUnreachableIndex = async (): Promise<never> => {
   throw new Error("the scan succeeded against an unreachable index");
 };
 
+/**
+ * A context with continuations of its own. The default continuation is one
+ * per process and joins a call to a run with the same caller and arguments,
+ * so a run one test leaves behind would answer the next test's call.
+ */
 const createContext = (): AuthorizedMcpRequestContext => {
   const { safeDb, scopedDb } = createScopedDbMock({
     query: {
@@ -212,6 +217,15 @@ const createContext = (): AuthorizedMcpRequestContext => {
       readCaseLawCourtNames: async () => await Promise.resolve([]),
       searchDecisionsHandler: asTestRaw(scanUnreachableIndex),
       searchLegislationHandler: asTestRaw(scanUnreachableIndex),
+      caseLawSearchContinuation: createCaseLawContinuation({
+        store: createFakeContinuationStore().store,
+      }),
+      legislationSearchContinuation: createLegislationContinuation({
+        store: createFakeContinuationStore().store,
+      }),
+      compatCorpusContinuation: createCompatCorpusContinuation({
+        store: createFakeContinuationStore().store,
+      }),
     },
     userId: toSafeId<"user">("user_1"),
     userEmail: "standard@example.test",
@@ -591,25 +605,6 @@ const installSlowEngine = (): void => {
   );
 };
 
-/** A continuation of its own, so a run a test leaves behind stays there. */
-const withFreshContinuations = (
-  context: ReturnType<typeof createContext>,
-): ReturnType<typeof createContext> => ({
-  ...context,
-  testDependencies: {
-    ...context.testDependencies,
-    caseLawSearchContinuation: createCaseLawContinuation({
-      store: createFakeContinuationStore().store,
-    }),
-    legislationSearchContinuation: createLegislationContinuation({
-      store: createFakeContinuationStore().store,
-    }),
-    compatCorpusContinuation: createCompatCorpusContinuation({
-      store: createFakeContinuationStore().store,
-    }),
-  },
-});
-
 /** What a continued tool answers when its read has not finished. */
 const continuedAnswer = (toolName: string): Record<string, unknown> =>
   toolName === "search"
@@ -626,7 +621,7 @@ const callWithinBudget = async (
     async () =>
       await handleMcpToolCall({
         args: tool.args,
-        context: withFreshContinuations(createContext()),
+        context: createContext(),
         mode: tool.mode,
         toolName: tool.toolName,
       }),
@@ -672,7 +667,7 @@ describe("a search the tool's latency budget ends is a timeout", () => {
 
   for (const tool of INDEX_BACKED_TOOLS) {
     test(`${tool.toolName} (${tool.mode}) maps a returned timeout envelope to a retryable timeout`, async () => {
-      const base = withFreshContinuations(createContext());
+      const base = createContext();
       const context = {
         ...base,
         testDependencies: {
@@ -1045,7 +1040,7 @@ describe("public corpus statement budgets", () => {
     const logs = installRecordingLogger();
     resetFailureObservationsForTesting();
     try {
-      const base = withFreshContinuations(createContext());
+      const base = createContext();
       const context = {
         ...base,
         testDependencies: {
