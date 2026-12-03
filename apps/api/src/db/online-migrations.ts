@@ -423,12 +423,14 @@ export type OnlineMaintenanceTerminal =
       step: string;
       reason: string;
       retryAfterMs?: number;
+      /** Steps whose work committed in this run before it deferred. */
+      completed: readonly string[];
     }
   | { type: "failed-step"; step: string; cause: unknown };
 
 /**
  * The maintenance run's process exit codes. A deferral is not a success: the
- * run changed nothing, and it is safe to dispatch again, so it exits with the
+ * unit is unfinished, and it is safe to dispatch again, so it exits with the
  * conventional temporary-failure code rather than 0.
  */
 export const ONLINE_MAINTENANCE_EXIT_CODE = {
@@ -442,10 +444,33 @@ export const onlineMaintenanceExitCode = (
 ): (typeof ONLINE_MAINTENANCE_EXIT_CODE)[OnlineMaintenanceTerminal["type"]] =>
   ONLINE_MAINTENANCE_EXIT_CODE[terminal.type];
 
+/**
+ * One line for a deferred maintenance run: the steps it completed, or that
+ * nothing was changed, then where and why it deferred.
+ */
+export const describeMaintenanceDeferral = ({
+  step,
+  reason,
+  completed,
+  retryAfterMs,
+}: {
+  step: string;
+  reason: string;
+  completed: readonly string[];
+  retryAfterMs?: number | undefined;
+}): string => {
+  const wait = retryAfterMs === undefined ? "" : ` after ${retryAfterMs} ms`;
+  const deferred = `deferred at ${step}: ${reason}`;
+  return completed.length === 0
+    ? `${deferred}; nothing was changed; safe to dispatch again${wait}`
+    : `completed: ${completed.join(", ")}; ${deferred}; safe to dispatch again${wait}`;
+};
+
 const deferredBusy = (step: string): OnlineMaintenanceTerminal => ({
   type: "deferred-busy",
   step,
   reason: "lane-busy",
+  completed: [],
 });
 
 /** A selected unit owns a physical session. Closing it releases both lane
@@ -466,6 +491,10 @@ export const runSelectedOnlineMaintenance = async (
   let step = "connect";
   const markStep = (next: string) => {
     step = next;
+  };
+  const completed: string[] = [];
+  const markCompleted = (next: string) => {
+    completed.push(next);
   };
   const result = await Result.tryPromise({
     try: async (): Promise<OnlineMaintenanceTerminal> => {
@@ -494,6 +523,7 @@ export const runSelectedOnlineMaintenance = async (
         });
         const outcome = await unit.repair(connection, {
           markStep,
+          markCompleted,
           writerWindow: createMaintenanceWriterWindow(
             connection,
             reserveObserver,
@@ -516,6 +546,7 @@ export const runSelectedOnlineMaintenance = async (
             step: outcome.step,
             reason: outcome.reason ?? "index-gate-deferred",
             retryAfterMs: outcome.retryAfterMs,
+            completed: [...completed],
           };
         }
         markStep("receipt");

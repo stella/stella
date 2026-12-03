@@ -3,7 +3,10 @@ import { fileURLToPath } from "node:url";
 
 import { settledWithin } from "@stll/test-kit";
 
-import { onlineMaintenanceExitCode } from "../db/online-migrations";
+import {
+  describeMaintenanceDeferral,
+  onlineMaintenanceExitCode,
+} from "../db/online-migrations";
 import { HAPPY_PATH_TIMEOUT_MS } from "../tests/test-timeouts";
 
 test("the maintenance writer window and migration runner load without application environment", () => {
@@ -95,6 +98,7 @@ test("the maintenance run exits 0 when done, 75 when deferred and 1 when a step 
       type: "deferred-busy",
       step: "baseline",
       reason: "writer-window-expired",
+      completed: [],
     }),
   ).toBe(75);
   expect(
@@ -103,6 +107,7 @@ test("the maintenance run exits 0 when done, 75 when deferred and 1 when a step 
       step: "baseline",
       reason: "lane-busy",
       retryAfterMs: 60_000,
+      completed: [],
     }),
   ).toBe(75);
   expect(
@@ -114,7 +119,33 @@ test("the maintenance run exits 0 when done, 75 when deferred and 1 when a step 
   ).toBe(1);
 });
 
-test("the help says a deferred run changed nothing and may be dispatched again", () => {
+test("a deferral at the first step says nothing was changed", () => {
+  expect(
+    describeMaintenanceDeferral({
+      step: "baseline",
+      reason: "writer-window-expired",
+      completed: [],
+      retryAfterMs: 60_000,
+    }),
+  ).toBe(
+    "deferred at baseline: writer-window-expired; nothing was changed; safe to dispatch again after 60000 ms",
+  );
+});
+
+test("a deferral at a later step names the steps it completed", () => {
+  expect(
+    describeMaintenanceDeferral({
+      step: "writer-window",
+      reason: "sweep-not-paused",
+      completed: ["baseline", "corpus_index_projection_revisions_pkey"],
+      retryAfterMs: 60_000,
+    }),
+  ).toBe(
+    "completed: baseline, corpus_index_projection_revisions_pkey; deferred at writer-window: sweep-not-paused; safe to dispatch again after 60000 ms",
+  );
+});
+
+test("the help says what a deferred run reports and why it may be dispatched again", () => {
   const child = Bun.spawnSync({
     cmd: [
       process.execPath,
@@ -129,7 +160,8 @@ test("the help says a deferred run changed nothing and may be dispatched again",
   const help = new TextDecoder().decode(child.stdout);
   expect(child.exitCode).toBe(0);
   expect(help).toContain(
-    "75  deferred: the run changed nothing; it is safe to dispatch again",
+    "75  deferred: it prints the steps this run completed, or that nothing",
   );
+  expect(help).toContain("skips an index that a previous run already rebuilt");
   expect(help).toContain("1   a step failed");
 });

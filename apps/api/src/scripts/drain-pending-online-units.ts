@@ -10,6 +10,7 @@ import {
   openOnlineRepairConnection,
 } from "../db/online-index-observer";
 import {
+  describeMaintenanceDeferral,
   ONLINE_MAINTENANCE_EXIT_CODE,
   ONLINE_MIGRATION_REPAIRS,
   onlineMaintenanceExitCode,
@@ -38,8 +39,15 @@ deferral until nothing is pending.
 
 With ${selector}, runs that one maintenance unit once and exits:
   ${ONLINE_MAINTENANCE_EXIT_CODE.done}   done
-  ${ONLINE_MAINTENANCE_EXIT_CODE["deferred-busy"]}  deferred: the run changed nothing; it is safe to dispatch again after the advisory wait it prints
-  ${ONLINE_MAINTENANCE_EXIT_CODE["failed-step"]}   a step failed`;
+  ${ONLINE_MAINTENANCE_EXIT_CODE["deferred-busy"]}  deferred: it prints the steps this run completed, or that nothing
+      was changed, and where it deferred; safe to dispatch again after the
+      advisory wait it prints
+  ${ONLINE_MAINTENANCE_EXIT_CODE["failed-step"]}   a step failed
+
+Dispatching again is safe because every step is repeatable: the receipt keeps
+each index's identity from before the first run, so a rerun records a fresh
+baseline, skips an index that a previous run already rebuilt, and drops the
+leftovers of an interrupted rebuild before building that index again.`;
 const databaseAccess = (url: string) => ({
   pool: { reserve: async () => await openOnlineRepairConnection(url) },
   reserveObserver: async () => await openOnlineIndexObserver(url),
@@ -63,14 +71,22 @@ const readConfiguration = async () => {
   };
 };
 
-const emitMaintenanceTerminal = (
-  type: OnlineMaintenanceTerminal["type"],
-  step: string,
-  retryAfterMs?: number,
-  reason?: string,
-) => {
+// The terminal event carries fixed step names and reason slugs only.
+const emitMaintenanceTerminal = ({
+  type,
+  step,
+  retryAfterMs,
+  reason,
+  completed,
+}: {
+  type: OnlineMaintenanceTerminal["type"];
+  step: string;
+  retryAfterMs?: number | undefined;
+  reason?: string | undefined;
+  completed?: readonly string[] | undefined;
+}) => {
   process.stdout.write(
-    `${JSON.stringify({ event: "online.maintenance_terminal", type, step, retryAfterMs, reason })}\n`,
+    `${JSON.stringify({ event: "online.maintenance_terminal", type, step, retryAfterMs, reason, completed })}\n`,
   );
 };
 
@@ -79,10 +95,10 @@ const printMaintenanceDeferral = (
   step: string,
   reason: string,
   retryAfterMs: number | undefined,
+  completed: readonly string[],
 ) => {
-  const wait = retryAfterMs === undefined ? "" : ` after ${retryAfterMs} ms`;
   process.stderr.write(
-    `[online-maintenance] deferred at ${step}: ${reason}; the run changed nothing and is safe to dispatch again${wait}\n`,
+    `[online-maintenance] ${describeMaintenanceDeferral({ step, reason, retryAfterMs, completed })}\n`,
   );
 };
 
@@ -117,10 +133,15 @@ const runMaintenance = async () => {
   });
   const terminal = result.isOk() ? result.value : result.error;
   emitMaintenanceTerminal(
-    terminal.type,
-    terminal.step,
-    terminal.type === "deferred-busy" ? terminal.retryAfterMs : undefined,
-    terminal.type === "deferred-busy" ? terminal.reason : undefined,
+    terminal.type === "deferred-busy"
+      ? {
+          type: terminal.type,
+          step: terminal.step,
+          retryAfterMs: terminal.retryAfterMs,
+          reason: terminal.reason,
+          completed: terminal.completed,
+        }
+      : { type: terminal.type, step: terminal.step },
   );
   if (terminal.type === "failed-step") {
     printError("[online-maintenance] failed:", terminal.cause);
@@ -130,6 +151,7 @@ const runMaintenance = async () => {
       terminal.step,
       terminal.reason,
       terminal.retryAfterMs,
+      terminal.completed,
     );
   }
   process.exitCode = onlineMaintenanceExitCode(terminal);

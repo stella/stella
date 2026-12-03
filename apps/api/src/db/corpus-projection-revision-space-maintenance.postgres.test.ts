@@ -532,7 +532,9 @@ describe.skipIf(!runPostgresMaintenanceTests)(
         });
         expect(outcome).toMatchObject({
           type: "deferred-busy",
+          step: "writer-window",
           reason: "sweep-not-paused",
+          completed: ["baseline", "corpus_index_projection_revisions_pkey"],
         });
         const after = await sizes(owner);
         expect(after.indexes.at(0)?.oid).not.toEqual(before.indexes.at(0)?.oid);
@@ -548,6 +550,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
         ).toMatchObject({
           type: "deferred-busy",
           step: "free-storage",
+          completed: ["baseline"],
         });
         expect(await sizes(owner)).toEqual(before);
       });
@@ -619,6 +622,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
           type: "deferred-busy",
           step: "baseline",
           reason: "writer-window-expired",
+          completed: [],
         });
         expect(onlineMaintenanceExitCode(outcome)).toBe(75);
         expect(await run()).toMatchObject({ type: "done" });
