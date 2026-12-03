@@ -782,6 +782,7 @@
     "sendErrorAgentRunsDisabled": "Las ejecuciones del agente no están disponibles aquí. Contacta con el administrador del espacio de trabajo.",
     "sendErrorAnonymizationBlocked": "stella no pudo anonimizar un archivo adjunto, así que no se envió nada. Quita el archivo o envía este mensaje sin anonimización.",
     "sendErrorAttachmentNoText": "Un archivo adjunto no tiene texto que stella pueda leer. Quítalo o adjunta otro archivo.",
+    "sendErrorAttachmentUnreadable": "No se pudo leer un archivo adjunto. Es posible que el archivo se haya movido o modificado después de adjuntarlo. Quita el archivo, vuelve a adjuntarlo y luego envía el mensaje.",
     "sendErrorAttachmentUnsupported": "Este tipo de archivo no se puede adjuntar a un chat. Adjunta otro archivo.",
     "sendErrorConnectionFailed": "No se pudo conectar con el chat. Compruebe su conexión e inténtelo de nuevo.",
     "sendErrorContinuationRejected": "No se pudo continuar el chat. Envía un nuevo mensaje para empezar de nuevo.",
