@@ -9,7 +9,9 @@ import { normalizePersistedChatMessageContent } from "@/api/handlers/chat/chat-m
 import { renderChatMessagesForCompaction } from "@/api/handlers/chat/compaction";
 import {
   collectAdmittedChatHits,
+  hiddenSubjectRowsSql,
   readChatToolCopyProjection,
+  readHiddenSubjectDecisionIds,
 } from "@/api/handlers/chat/tools/chat-tool-copies";
 import type { ReadChatToolCopies } from "@/api/handlers/chat/tools/chat-tool-copies";
 import { pastChatScopeSql } from "@/api/handlers/chat/tools/past-chat-tools";
@@ -323,6 +325,31 @@ export const createChatHistoryTools = ({
       }
 
       const tsQuery = buildSearchTsQuery(normalizedQuery);
+      const searchFailed = (cause: unknown) =>
+        new ChatToolError({
+          kind: "server-defect",
+          message: "Failed to search chat history.",
+          cause,
+        });
+      const hidden = await readHiddenSubjectDecisionIds({
+        readCopies,
+        message: "Failed to search chat history.",
+        readSubjects: async () =>
+          (
+            await safeDb((tx) =>
+              tx.execute<{ subjectDecisionId: string }>(sql`
+        SELECT subject_decision_id AS "subjectDecisionId"
+        FROM chat_threads
+        WHERE id = ${threadId} AND subject_decision_id IS NOT NULL
+      `),
+            )
+          )
+            .map((rows) => rows.map((row) => row.subjectDecisionId))
+            .mapError(searchFailed),
+      });
+      if (Result.isError(hidden)) {
+        return raiseChatToolError(hidden.error);
+      }
       const collected = await collectAdmittedChatHits({
         limit,
         readCopies,
@@ -350,18 +377,12 @@ export const createChatHistoryTools = ({
         WHERE d.thread_id = ${threadId}
           AND d.tsv @@ ${tsQuery}
           ${excludeMessageSql(sql`d.message_id`)}
+          ${hiddenSubjectRowsSql(hidden.value)}
         ORDER BY ts_rank(d.tsv, ${tsQuery}) DESC, d.created_at DESC, d.message_id DESC
         LIMIT ${count}
       `),
             )
-          ).mapError(
-            (cause) =>
-              new ChatToolError({
-                kind: "server-defect",
-                message: "Failed to search chat history.",
-                cause,
-              }),
-          ),
+          ).mapError(searchFailed),
       });
       if (Result.isError(collected)) {
         return raiseChatToolError(collected.error);

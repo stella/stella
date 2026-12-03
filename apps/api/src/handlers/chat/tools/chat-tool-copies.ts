@@ -1,9 +1,12 @@
 import { Result } from "better-result";
+import type { SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 import type { ChatMessageRole } from "@/api/handlers/chat/types";
 import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import type { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import { typedPgArray } from "@/api/lib/search/sql";
 
 export type ReadChatToolCopies = typeof readWithdrawnCopyProjection;
 
@@ -114,3 +117,54 @@ export const collectAdmittedChatHits = async <Row extends ChatToolCopyRow>({
     projection: projection.value,
   });
 };
+
+type ReadHiddenSubjectDecisionIdsOptions = {
+  readCopies: ReadChatToolCopies;
+  message: string;
+  /**
+   * Subject decisions of the chats in scope, at most
+   * `LIMITS.chatHistorySearchSubjectDecisionsMax`, most recently active first.
+   */
+  readSubjects: () => Promise<Result<readonly string[], ChatToolError>>;
+};
+
+/**
+ * The subject decisions in scope that are no longer published, read before
+ * a ranked search so `hiddenSubjectRowsSql` leaves their chats' assistant
+ * and tool rows out of the ranking itself. A chat past the read's bound is
+ * still left out per hit by `collectAdmittedChatHits`.
+ */
+export const readHiddenSubjectDecisionIds = async ({
+  readCopies,
+  message,
+  readSubjects,
+}: ReadHiddenSubjectDecisionIdsOptions): Promise<
+  Result<readonly string[], ChatToolError>
+> => {
+  const subjects = await readSubjects();
+  if (Result.isError(subjects) || subjects.value.length === 0) {
+    return subjects;
+  }
+  const projection = await readChatToolCopyProjection({
+    readCopies,
+    rows: [],
+    subjectDecisionIds: subjects.value,
+    message,
+  });
+  if (Result.isError(projection)) {
+    return projection;
+  }
+  return Result.ok(
+    subjects.value.filter((id) => projection.value.marker(null, id) !== null),
+  );
+};
+
+/**
+ * Leaves out the assistant and tool rows of chats about a hidden decision,
+ * for a search over `chat_message_search_documents d` joined to
+ * `chat_threads t`.
+ */
+export const hiddenSubjectRowsSql = (hidden: readonly string[]): SQL =>
+  hidden.length === 0
+    ? sql``
+    : sql`AND (d.role = 'user' OR t.subject_decision_id IS NULL OR NOT (t.subject_decision_id = ANY(${typedPgArray(hidden, "uuid")})))`;

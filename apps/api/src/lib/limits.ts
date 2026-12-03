@@ -542,6 +542,16 @@ export const LIMITS = {
   chatHistorySearchPageSizeDefault: 6,
   /** Max result count for the internal chat-history search tool. */
   chatHistorySearchPageSizeMax: 10,
+  /**
+   * Subject decisions a chat-history search checks before ranking, most
+   * recently active chats first; chats past it are still checked per hit.
+   */
+  chatHistorySearchSubjectDecisionsMax: 1000,
+  /**
+   * Identifiers read from one search page's chats with a generated title
+   * and no subject; past it, those titles read as the marker.
+   */
+  chatHistorySearchTitleReferencesMax: 2000,
   /** Max messages returned before or after a history expansion target. */
   chatHistoryExpansionSideMax: 5,
   extractedContentMaxChars: 500_000,

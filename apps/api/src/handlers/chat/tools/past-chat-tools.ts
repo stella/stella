@@ -5,7 +5,12 @@ import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { collectAdmittedChatHits } from "@/api/handlers/chat/tools/chat-tool-copies";
+import {
+  collectAdmittedChatHits,
+  hiddenSubjectRowsSql,
+  readChatToolCopyProjection,
+  readHiddenSubjectDecisionIds,
+} from "@/api/handlers/chat/tools/chat-tool-copies";
 import type { ReadChatToolCopies } from "@/api/handlers/chat/tools/chat-tool-copies";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import type { ChatMessageRole } from "@/api/handlers/chat/types";
@@ -160,25 +165,79 @@ export const pastChatScopeSql = (scope: PastChatScope): SQL => {
   }
 };
 
+const UUID_PATTERN =
+  "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+
+/** Whether a hit's title is judged by its chat's messages: generated, no subject. */
+const titleNeedsMessages = (row: PastChatSearchRow) =>
+  row.threadTitleSource !== "user" && row.subjectDecisionId === null;
+
+type TitleReferences = {
+  /** Identifiers named anywhere in each chat's messages. */
+  named: readonly { threadId: string; id: string }[];
+  /** False when the read reached its bound and saw only part of them. */
+  complete: boolean;
+};
+
+/**
+ * One read for a page: every identifier named in the messages of the page's
+ * chats whose generated title has no subject to be judged by, matched or
+ * not, at most `LIMITS.chatHistorySearchTitleReferencesMax`.
+ */
+const readTitleReferences = async (
+  safeDb: SafeDb,
+  hits: readonly PastChatSearchRow[],
+): Promise<TitleReferences> => {
+  const threadIds = [
+    ...new Set(hits.filter(titleNeedsMessages).map((row) => row.threadId)),
+  ];
+  if (threadIds.length === 0) {
+    return { named: [], complete: true };
+  }
+  const bound = LIMITS.chatHistorySearchTitleReferencesMax;
+  const rows = (
+    await safeDb((tx) =>
+      tx.execute<{ threadId: string; id: string }>(sql`
+        SELECT DISTINCT m.thread_id AS "threadId", lower(u.found[1]) AS id
+        FROM chat_messages m
+        CROSS JOIN LATERAL regexp_matches(m.content::text, ${UUID_PATTERN}, 'g') AS u(found)
+        WHERE m.thread_id = ANY(${typedPgArray(threadIds, "uuid")})
+        LIMIT ${bound + 1}
+      `),
+    )
+  ).unwrap("Failed to search past chats.");
+  return { named: rows.slice(0, bound), complete: rows.length <= bound };
+};
+
 /**
  * A generated title that names a withdrawn decision reads as the marker, as
- * in the thread list; a title the user wrote stays.
+ * in the thread list; a title the user wrote stays. A generated title with
+ * no subject is judged with every decision its chat's messages name, as the
+ * search preview judges it with the messages it shows; when those could not
+ * all be read, it reads as the marker.
  */
 const pastChatTitle = (
   projection: WithdrawnCopyProjection,
   row: PastChatSearchRow,
-  messages: readonly unknown[],
+  references: TitleReferences,
 ): string => {
   const provenance = decodeRawThreadArtefactProvenance(row).unwrap(
     "Failed to search past chats.",
   );
+  if (titleNeedsMessages(row) && !references.complete) {
+    return projection.uncheckedMarker();
+  }
   return (
     projection.threadTitleMarker({
       title: row.threadTitle,
       titleSource: row.threadTitleSource,
       subjectDecisionId: row.subjectDecisionId,
       ...provenance,
-      messages,
+      messages: {
+        decisionIds: references.named
+          .filter((named) => named.threadId === row.threadId)
+          .map((named) => named.id),
+      },
     }) ?? row.threadTitle
   );
 };
@@ -220,8 +279,39 @@ export const createPastChatTools = ({
     }
 
     const tsQuery = buildSearchTsQuery(normalizedQuery);
+    const searchFailed = (cause: unknown) =>
+      new ChatToolError({
+        kind: "server-defect",
+        message: "Failed to search past chats.",
+        cause,
+      });
     // RLS scopes both tables to the caller's own chats in accessible matters;
     // the explicit user/org predicates keep the query correct on its own.
+    const hidden = (
+      await readHiddenSubjectDecisionIds({
+        readCopies,
+        message: "Failed to search past chats.",
+        readSubjects: async () =>
+          (
+            await safeDb((tx) =>
+              tx.execute<{ subjectDecisionId: string }>(sql`
+        SELECT t.subject_decision_id AS "subjectDecisionId"
+        FROM chat_threads t
+        WHERE t.subject_decision_id IS NOT NULL
+          AND t.id <> ${threadId}
+          AND t.user_id = ${userId}
+          AND t.organization_id = ${organizationId}
+          ${pastChatScopeSql(searchScope)}
+        GROUP BY t.subject_decision_id
+        ORDER BY max(t.updated_at) DESC
+        LIMIT ${LIMITS.chatHistorySearchSubjectDecisionsMax}
+      `),
+            )
+          )
+            .map((rows) => rows.map((row) => row.subjectDecisionId))
+            .mapError(searchFailed),
+      })
+    ).unwrap("Failed to search past chats.");
     const collected = (
       await collectAdmittedChatHits({
         limit,
@@ -258,20 +348,30 @@ export const createPastChatTools = ({
           AND t.user_id = ${userId}
           AND t.organization_id = ${organizationId}
           ${pastChatScopeSql(searchScope)}
+          ${hiddenSubjectRowsSql(hidden)}
         ORDER BY ts_rank(d.tsv, ${tsQuery}) DESC, d.created_at DESC, d.message_id DESC
         LIMIT ${count}
       `),
             )
-          ).mapError(
-            (cause) =>
-              new ChatToolError({
-                kind: "server-defect",
-                message: "Failed to search past chats.",
-                cause,
-              }),
-          ),
+          ).mapError(searchFailed),
       })
     ).unwrap("Failed to search past chats.");
+    const references = await readTitleReferences(safeDb, collected.hits);
+    const referenced = references.named.map((named) => named.id);
+    const titleProjection =
+      referenced.length === 0
+        ? collected.projection
+        : (
+            await readChatToolCopyProjection({
+              readCopies,
+              rows: [],
+              subjectDecisionIds: [
+                ...collected.hits.map((row) => row.subjectDecisionId),
+                ...referenced,
+              ],
+              message: "Failed to search past chats.",
+            })
+          ).unwrap("Failed to search past chats.");
 
     return {
       query: normalizedQuery,
@@ -286,15 +386,7 @@ export const createPastChatTools = ({
         }
         return {
           threadId: row.threadId,
-          // A legacy generated title is judged with the messages read from
-          // its chat, as the search preview judges it with those it shows.
-          threadTitle: pastChatTitle(
-            collected.projection,
-            row,
-            collected.candidates
-              .filter((candidate) => candidate.threadId === row.threadId)
-              .map((candidate) => candidate.content),
-          ),
+          threadTitle: pastChatTitle(titleProjection, row, references),
           matterRef:
             row.workspaceId === null
               ? null

@@ -57,7 +57,12 @@ describe("chat history tools", () => {
       { query: "earlier context" },
       asTestRaw<Parameters<NonNullable<typeof searchTool.execute>>[1]>({}),
     );
-    const query = queries.at(0);
+    // The ranked search follows the read of the chat's subject decision.
+    const query = queries.find((candidate) =>
+      new PgDialect()
+        .sqlToQuery(candidate)
+        .sql.includes("chat_message_search_documents"),
+    );
     expect(query).toBeDefined();
     if (query === undefined) {
       return;
@@ -118,7 +123,12 @@ describe("chat history tools", () => {
       asTestRaw<Parameters<NonNullable<typeof searchTool.execute>>[1]>({}),
     );
 
-    const query = queries.at(0);
+    // The ranked search follows the read of the chat's subject decision.
+    const query = queries.find((candidate) =>
+      new PgDialect()
+        .sqlToQuery(candidate)
+        .sql.includes("chat_message_search_documents"),
+    );
     expect(query).toBeDefined();
     if (!query) {
       return;

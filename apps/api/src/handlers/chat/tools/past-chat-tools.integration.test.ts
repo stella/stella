@@ -627,10 +627,11 @@ describe("chat history tools and decisions no longer published", () => {
     expect(expanded.contents.join("\n")).not.toContain("binds the buyer");
   });
 
-  test("a hidden hit ranked first does not take a visible hit's place", async () => {
+  test("a hit hidden by the decision it names, ranked first, leaves a visible hit on the page", async () => {
     const term = "rankedclause";
     const chat = await seedSubjectChat(await seedDecision({ redacted: true }), {
       term,
+      legacyTitle: true,
     });
 
     // Ranked first when nothing is hidden.
@@ -650,6 +651,62 @@ describe("chat history tools and decisions no longer published", () => {
     expect(
       (await searchPast({ term, limit: 1 })).map((hit) => hit.messageId),
     ).toEqual([chat.question]);
+  });
+
+  test("ten hits in a chat about a hidden decision leave a visible hit on the page", async () => {
+    const term = "subjectclause";
+    const chat = await seedSubjectChat(await seedDecision({ redacted: true }), {
+      term,
+    });
+    for (const offset of Array.from({ length: 9 }, (_, index) => index + 1)) {
+      await seedMessage({
+        threadId: chat.threadId,
+        role: "assistant",
+        text: `The ${term} applies; the ${term} binds; the ${term} governs.`,
+        createdAt: new Date(subjectClock.now() + offset * 1000),
+      });
+    }
+
+    expect(
+      (await searchHistory(chat.threadId, { term, limit: 1 })).map(
+        (hit) => hit.messageId,
+      ),
+    ).toEqual([chat.question]);
+    expect(
+      (await searchPast({ term, limit: 1 })).map((hit) => hit.messageId),
+    ).toEqual([chat.question]);
+  });
+
+  test("a legacy generated title is judged by a decision named in a message the query did not match", async () => {
+    const term = "unmatchedclause";
+    const decisionId = await seedDecision({ redacted: true });
+    const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: `Generated title on the ${term}`,
+      titleSource: "ai",
+      workspaceId: null,
+      subjectDecisionId: null,
+    });
+    seededThreadIds.push(threadId);
+    await seedMessage({
+      threadId,
+      role: "assistant",
+      text: `See ${decisionLink(decisionId)} for the holding.`,
+      createdAt: new Date(subjectClock.now() - 60_000),
+    });
+    const question = await seedMessage({
+      threadId,
+      role: "user",
+      text: `Does the ${term} still apply?`,
+      createdAt: new Date(subjectClock.now()),
+    });
+
+    const past = await searchPast({ term });
+    expect(past.map((hit) => hit.messageId)).toEqual([question]);
+    expect(past.at(0)?.threadTitle).not.toContain(term);
   });
 
   test("a legacy generated title is judged with the messages of its chat", async () => {
