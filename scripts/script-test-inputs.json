@@ -402,6 +402,15 @@
     "scripts/ratchet-improvements.test.ts": ["**"],
     "scripts/ratchet-scan.test.ts": ["**"],
     "scripts/realtime-invalidation-census.test.ts": ["**"],
+    "scripts/refresh-upstream-pins.test.ts": [
+      ".github/workflows/refresh-upstream-pins.yml",
+      "packages/deadlines/scripts/export-holidays.py",
+      "packages/legal-morphology/src/snowball/base-stemmer.ts",
+      "scripts/generate-snowball-stemmers.ts",
+      "scripts/generate-us-courts.ts",
+      "scripts/generate-us-reporters.ts",
+      "scripts/refresh-upstream-pins.ts"
+    ],
     "scripts/rehearse-better-auth-constraint-retry.test.ts": ["**"],
     "scripts/rehearse-exact-base-upgrade.test.ts": ["**"],
     "scripts/rehearse-migration-upgrade.test.ts": ["**"],

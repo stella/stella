@@ -5,6 +5,8 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import * as v from "valibot";
 
+import { TOUCH_TARGET_REACH_PX } from "@stll/ui/touch-target";
+
 import { apiGet, apiPost, apiPut } from "../helpers/api";
 import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
 import {
@@ -94,6 +96,7 @@ const clientLinkGeometry = async (page: Page, clientName: string) =>
       const below = link.nextElementSibling?.getBoundingClientRect();
       return {
         boxWidth: Math.round(box.width),
+        boxHeight: Math.round(box.height),
         textWidth: Math.round(text.width + padding),
         targetWidth: Math.round(Number.parseFloat(target.width)),
         targetHeight: Math.round(targetHeight),
@@ -130,7 +133,7 @@ const clientCardPoints = async (page: Page, clientName: string) =>
       const middle = box.top + box.height / 2;
       return {
         name: { x: box.left + box.width / 2, y: middle },
-        overName: { x: box.left + box.width / 2, y: box.top - 2 },
+        overName: { x: box.left + box.width / 2, y: box.top - 1 },
         beside: { x: cardBox.right - 16, y: middle },
         activity: { x: cardBox.right - 16, y: cardBox.bottom - 12 },
         onScreen:
@@ -172,7 +175,7 @@ const expectTapOpens = async (
 
 /**
  * The flat card's client line on a phone: the link hugs the name and a
- * finger gets at least 24px on it. A tap on the name opens the client; a tap
+ * finger gets the shared reach around it. A tap on the name opens the client; a tap
  * beside it, or on the team and the time of the last activity, opens the
  * matter.
  */
@@ -183,9 +186,15 @@ const expectClientLineTargets = async (page: Page, card: ClientCard) => {
     "the client link is wider than its name",
   ).toBeLessThanOrEqual(geometry.textWidth + 1);
   expect(
-    Math.min(geometry.targetWidth, geometry.targetHeight),
-    "the client link's touch target is under 24px",
-  ).toBeGreaterThanOrEqual(24);
+    {
+      width: geometry.targetWidth - geometry.boxWidth,
+      height: geometry.targetHeight - geometry.boxHeight,
+    },
+    "the client link's touch target does not take the shared reach",
+  ).toEqual({
+    width: 2 * TOUCH_TARGET_REACH_PX,
+    height: 2 * TOUCH_TARGET_REACH_PX,
+  });
   expect(
     { above: geometry.intoAbove, below: geometry.intoBelow },
     "the client link's touch target reaches into the card's other lines",

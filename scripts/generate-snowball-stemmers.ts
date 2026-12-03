@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Regenerates the committed Snowball stemmers under
- * `packages/legal-morphology/src/snowball/`.
+ * `packages/legal-morphology/src/snowball/`, and their notice,
+ * `snowball.LICENSE`, from the pinned checkout's `COPYING`, so a pin bump
+ * carries the licence text of the release it generates from.
  *
  * Stem output is an index-format dependency: re-stemming a corpus with a
  * different algorithm version silently changes what a query matches. The
@@ -45,6 +47,7 @@ const MODULE_DIR = path.join(
   "packages/legal-morphology/src/snowball",
 );
 const FIXTURE_DIR = path.join(MODULE_DIR, "__fixtures__");
+const LICENSE_PATH = path.join(MODULE_DIR, "snowball.LICENSE");
 
 /**
  * Conformance sampling: every Nth vocabulary pair, plus the head and tail of
@@ -352,6 +355,18 @@ const buildFixture = (algorithm: string, voc: string, output: string) => {
 
 type Artifact = { readonly path: string; readonly contents: string };
 
+/** The upstream `COPYING`, verbatim, under a line naming what it covers. */
+const renderLicense = (copying: string): string =>
+  [
+    "The Snowball stemmers in this directory are generated from Snowball",
+    `(${SNOWBALL_REPO}) ${SNOWBALL_RELEASE}, commit`,
+    `${SNOWBALL_COMMIT}, which is distributed under the`,
+    "following license:",
+    "",
+    copying.trimEnd(),
+    "",
+  ].join("\n");
+
 type BuildTargetOptions = {
   readonly target: StemmerTarget;
   /** Checkout of the Snowball compiler repo at the pinned tag. */
@@ -431,7 +446,11 @@ const buildArtifacts = async (
         await buildTarget({ target, snowballDir, dataDir, workDir }),
     ),
   );
-  return perTarget.flat();
+  const copying = await readFile(path.join(snowballDir, "COPYING"), "utf-8");
+  return [
+    ...perTarget.flat(),
+    { path: LICENSE_PATH, contents: renderLicense(copying) },
+  ];
 };
 
 const check = async (artifact: Artifact): Promise<string | null> => {
