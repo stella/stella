@@ -63,6 +63,7 @@ export const TAGGED_FAILURE_REASON = {
   BilingualFormattingError: "tagged_failure",
   BillingDraftValidationError: "tagged_failure",
   BodyByteLimitError: "tagged_failure",
+  BodyLengthMismatchError: "tagged_failure",
   BrTstParseError: "tagged_failure",
   BrTstResponseError: "tagged_failure",
   BufferIntentOwnershipError: "tagged_failure",
