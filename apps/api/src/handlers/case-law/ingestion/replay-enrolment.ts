@@ -64,7 +64,12 @@ export const REPLAY_ENROLMENT = {
   [ADAPTER_KEYS.BR_TJDFT]: { mode: "off" },
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: { mode: "off" },
   [ADAPTER_KEYS.CZ_ISIR]: { mode: "off" },
-  [ADAPTER_KEYS.CZ_UOHS]: { mode: "dry-run", dailyBudget: 10_000 },
+  [ADAPTER_KEYS.CZ_UOHS]: {
+    mode: "enrolled",
+    dailyBudget: 10_000,
+    reviewedDryRun:
+      "cz-uohs-replay.test.ts: stored listing and documents reproduce ingestion; a record listing no document rebuilds from its listing; one missing its stored documents stays metadata-only; no publisher request in any",
+  },
   [ADAPTER_KEYS.BR_TST]: { mode: "off" },
 } as const satisfies Record<AdapterKey, ReplayEnrolment>;
 

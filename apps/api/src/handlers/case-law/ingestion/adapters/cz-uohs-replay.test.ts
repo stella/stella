@@ -147,6 +147,25 @@ describe("ÚOHS stored document replay", () => {
     expect(current).not.toHaveProperty("legacyCaseNumber");
   });
 
+  test("a record whose listing names no document rebuilds from its listing alone, without a request", async () => {
+    const listed =
+      parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
+      panic("Missing test record");
+    const record = { ...listed, dokument: [] };
+    rejectPublisherReads();
+    const decision = await buildCzUohsDecision(record);
+    expect(JSON.stringify(decision.metadata["documentAbsence"])).toBe(
+      JSON.stringify("no-document-published"),
+    );
+    const replay = await reparse(replayInput(decision));
+    if (replay.type !== "parsed") {
+      throw new Error(
+        `expected a rebuilt record, got ${JSON.stringify(replay)}`,
+      );
+    }
+    expect(JSON.stringify(replay.result)).toBe(JSON.stringify(decision));
+  });
+
   test("an envelope without document objects is metadata-only and never refetches", async () => {
     const record =
       parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
