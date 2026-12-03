@@ -63,6 +63,11 @@ export const SLICE_WALK_REASON = {
   TIP: "tip",
   /** Held fewer identities than were listed, and the row has gone stale. */
   SHORT: "short",
+  /**
+   * A whole-source slice that still owes decisions no item tracks: walked
+   * again without waiting its day, so its backlog drains walk by walk.
+   */
+  BACKLOG: "backlog",
   /** Its last walk failed and the retry has come due. */
   RETRY: "retry",
   /** Never surveyed at all; the sweep works backward through history. */
@@ -114,6 +119,37 @@ export const isSliceSettled = ({
   reported,
   terminal,
 }: ShortSliceCandidate): boolean => collected + terminal >= reported;
+
+/** A whole-source slice's ledger row and its tracked items, as the backlog rule reads them. */
+export type WholeSourceLedger = {
+  slice: string;
+  reported: number;
+  collected: number;
+  /** Items parked for a retry of their own; their backoff paces them. */
+  parked: number;
+  terminal: number;
+  /** Whether the slice's last walk failed; a failure waits for the retry arm. */
+  failed: boolean;
+};
+
+/**
+ * The whole-source slice when it still owes decisions that no tracked item
+ * accounts for, else null.
+ *
+ * Parked items are left out on purpose: each waits on its own backoff, and a
+ * slice owed only parked items would otherwise be walked, and its whole
+ * listing read, on every turn while nothing could be fetched. A failed walk
+ * is the retry arm's, which rests a day.
+ */
+export const wholeSourceBacklogOf = (
+  ledger: WholeSourceLedger | null,
+): string | null => {
+  if (ledger === null || ledger.failed) {
+    return null;
+  }
+  const { collected, parked, reported, slice, terminal } = ledger;
+  return reported - collected - parked - terminal > 0 ? slice : null;
+};
 
 export type ShortSlicePartition = {
   /**
@@ -342,6 +378,12 @@ export type SelectReconciliationWorkUnitInput = {
    */
   unsettledShortSlices: readonly ShortSliceCandidate[];
   /**
+   * The source's whole-source slice when its last walk left decisions that
+   * no tracked item accounts for; null otherwise. See
+   * `wholeSourceBacklogOf`.
+   */
+  wholeSourceBacklog?: string | null | undefined;
+  /**
    * The oldest-checked slice whose last walk failed, if the source has one.
    * Whether it has rested long enough is decided here, against
    * `failedRetryAfterMs`.
@@ -385,13 +427,16 @@ export type FailedSliceCandidate = {
  *     the listing payload is already stored and no listing walk is needed;
  *  2. the tip, where the publisher is still adding to slices and a miss is
  *     both most likely and most visible;
- *  3. slices known to be short and gone stale — the ledger's own backlog;
- *  4. a slice whose last walk failed and has rested its day: ahead of new
+ *  3. a whole-source slice whose last walk left untracked decisions owed:
+ *     after the tip, so the tip keeps its share, and without waiting its day,
+ *     so a backlog drains in a stated number of walks;
+ *  4. slices known to be short and gone stale — the ledger's own backlog;
+ *  5. a slice whose last walk failed and has rested its day: ahead of new
  *     history because it is history already reached, and a publisher fix or
  *     an adapter release should show within a day rather than after the
  *     sweep;
- *  5. history never surveyed at all, newest first;
- *  6. a slice that settled long enough ago that its ledger row is no longer
+ *  6. history never surveyed at all, newest first;
+ *  7. a slice that settled long enough ago that its ledger row is no longer
  *     evidence of anything — the only work that re-does work.
  *
  * Anything else is idle. The order is deliberately not round-robin between
@@ -418,6 +463,7 @@ export const selectReconciliationWorkUnit = ({
   tipCheckedAt,
   tipSlices,
   unsettledShortSlices,
+  wholeSourceBacklog,
 }: SelectReconciliationWorkUnitInput): ReconciliationWorkUnit => {
   if (hasDueParkedItems) {
     return { type: "parked-retries" };
@@ -450,6 +496,18 @@ export const selectReconciliationWorkUnit = ({
       type: "slice",
       slice: oldestTipSlice.slice,
       reason: SLICE_WALK_REASON.TIP,
+    };
+  }
+
+  if (
+    wholeSourceBacklog !== null &&
+    wholeSourceBacklog !== undefined &&
+    !slicesHeldForRetry.has(wholeSourceBacklog)
+  ) {
+    return {
+      type: "slice",
+      slice: wholeSourceBacklog,
+      reason: SLICE_WALK_REASON.BACKLOG,
     };
   }
 

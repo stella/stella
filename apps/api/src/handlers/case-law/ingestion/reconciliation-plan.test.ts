@@ -29,6 +29,7 @@ import type {
   SelectReconciliationWorkUnitInput,
   ShortSliceCandidate,
   SliceWalkReason,
+  WholeSourceLedger,
 } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import {
   floorSliceWalk,
@@ -40,6 +41,7 @@ import {
   selectReconciliationWorkUnit,
   SLICE_WALK_REASON,
   tipWindowSlices,
+  wholeSourceBacklogOf,
 } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import { toUtcDateString } from "@/api/lib/dates";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
@@ -480,6 +482,7 @@ describe("selectReconciliationWorkUnit", () => {
     const nearer = [
       { hasDueParkedItems: true },
       { tipSlices: ["2026-08-11"], tipCheckedAt: new Map<string, Date>() },
+      { wholeSourceBacklog: "all" },
       { unsettledShortSlices: [shortSlice()] },
       { failedCandidate: failedCandidate(RESTED) },
       { sweepSlice: "2023-06-01" },
@@ -504,6 +507,7 @@ describe("selectReconciliationWorkUnit", () => {
     // reaches exactly the reason it is filed under.
     const inputByReason = {
       [SLICE_WALK_REASON.TIP]: baseInput({ tipSlices: ["2026-08-11"] }),
+      [SLICE_WALK_REASON.BACKLOG]: baseInput({ wholeSourceBacklog: "all" }),
       [SLICE_WALK_REASON.SHORT]: baseInput({
         unsettledShortSlices: [shortSlice()],
       }),
@@ -525,6 +529,79 @@ describe("selectReconciliationWorkUnit", () => {
         reason,
       });
     }
+  });
+});
+
+describe("a whole-source slice that still owes decisions", () => {
+  const ledger = (
+    overrides: Partial<WholeSourceLedger> = {},
+  ): WholeSourceLedger => ({
+    slice: "all",
+    reported: 21_000,
+    collected: 10_000,
+    parked: 0,
+    terminal: 0,
+    failed: false,
+    ...overrides,
+  });
+
+  test("owes a walk while the listing names decisions no item accounts for", () => {
+    expect(wholeSourceBacklogOf(ledger())).toBe("all");
+    expect(wholeSourceBacklogOf(ledger({ collected: 20_990, parked: 9 }))).toBe(
+      "all",
+    );
+  });
+
+  test("owes none once held, parked and retired items cover the listing", () => {
+    // Parked items wait on their own backoff: a slice owed only those would
+    // otherwise read its whole listing on every turn and fetch nothing.
+    expect(
+      wholeSourceBacklogOf(
+        ledger({ collected: 20_000, parked: 900, terminal: 100 }),
+      ),
+    ).toBeNull();
+    expect(wholeSourceBacklogOf(ledger({ collected: 21_000 }))).toBeNull();
+  });
+
+  test("a failed walk and an unwalked source owe the backlog arm nothing", () => {
+    expect(wholeSourceBacklogOf(ledger({ failed: true }))).toBeNull();
+    expect(wholeSourceBacklogOf(null)).toBeNull();
+  });
+
+  test("is walked at the next turn, after a stale tip and ahead of short slices", () => {
+    expect(
+      selectReconciliationWorkUnit(
+        baseInput({
+          wholeSourceBacklog: "all",
+          unsettledShortSlices: [shortSlice()],
+          sweepSlice: "2023-06-01",
+        }),
+      ),
+    ).toEqual({
+      type: "slice",
+      slice: "all",
+      reason: SLICE_WALK_REASON.BACKLOG,
+    });
+    expect(
+      selectReconciliationWorkUnit(
+        baseInput({ wholeSourceBacklog: "all", tipSlices: ["2026-08-11"] }),
+      ),
+    ).toEqual({
+      type: "slice",
+      slice: "2026-08-11",
+      reason: SLICE_WALK_REASON.TIP,
+    });
+  });
+
+  test("a backlog slice held for retry waits for the retry arm", () => {
+    expect(
+      selectReconciliationWorkUnit(
+        baseInput({
+          wholeSourceBacklog: "all",
+          slicesHeldForRetry: new Set(["all"]),
+        }),
+      ),
+    ).toEqual({ type: "idle" });
   });
 });
 

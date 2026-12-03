@@ -1272,13 +1272,24 @@ export type SourceSliceWalk = {
   /** Slices near the tip that get re-walked on a fast cadence. */
   tipWindowDays: number;
   /**
-   * The slice whose listing is everything the publisher holds, where the
-   * publisher serves its whole holding in one listing. A completed walk of
-   * it records the source's reported total from the identities it listed,
-   * so the total follows the publisher on every walk rather than waiting for
-   * the periodic count.
+   * Where the publisher serves its whole holding in one listing: the slice
+   * that lists it, and how many missing decisions one walk of it ingests.
+   *
+   * A completed walk records the source's total from the identities it
+   * listed (counted from the source's own listing, never a publisher-stated
+   * count). While the slice still owes decisions no item already tracks, it
+   * is walked again at the next turn instead of the next day, so a backlog
+   * drains in `ceil(owed / ingestBudget)` walks; the tip window keeps its
+   * place ahead of it. `ingestBudget` is at most the engine's
+   * `MAX_SLICE_INGEST_BUDGET`.
    */
-  wholeSourceSlice?: string | undefined;
+  wholeSource?: WholeSourceSlice | undefined;
+};
+
+/** See `SourceSliceWalk.wholeSource`. */
+export type WholeSourceSlice = {
+  readonly slice: string;
+  readonly ingestBudget: number;
 };
 
 /** See `SourceReconciliation.heldWithoutDocument`. */
@@ -1470,8 +1481,22 @@ export type SourceReconciliation = SourceSliceWalk & {
  * step where it did not (a refused status, an unreadable payload). Never a
  * message: these tags reach logs and dashboards.
  */
+/**
+ * What a count measures: a number the publisher states about its holding, or
+ * the length of the source's own listing as the adapter read it. The second
+ * cannot show a listing that is itself short, so it is never presented as the
+ * publisher's figure.
+ */
+export const SOURCE_TOTAL_BASIS = {
+  PUBLISHER_STATED: "publisher-stated",
+  OWN_LISTING: "own-listing",
+} as const;
+
+export type SourceTotalBasis =
+  (typeof SOURCE_TOTAL_BASIS)[keyof typeof SOURCE_TOTAL_BASIS];
+
 export type SourceTotalCount =
-  | { type: "count"; total: number }
+  | { type: "count"; total: number; basis: SourceTotalBasis }
   | { type: "no-count-endpoint" }
   | { type: "probe-failed"; errorTag: string };
 
@@ -1504,8 +1529,21 @@ export const sourceTotalProbeFailed = (
  * that every coverage figure is then measured against.
  */
 export const sourceTotalRead = (value: number): SourceTotalCount =>
+  sourceTotalOf(value, SOURCE_TOTAL_BASIS.PUBLISHER_STATED);
+
+/**
+ * The count answer for a source whose total is the length of its own listing,
+ * with the rule of {@link sourceTotalRead}.
+ */
+export const sourceTotalListed = (value: number): SourceTotalCount =>
+  sourceTotalOf(value, SOURCE_TOTAL_BASIS.OWN_LISTING);
+
+const sourceTotalOf = (
+  value: number,
+  basis: SourceTotalBasis,
+): SourceTotalCount =>
   Number.isSafeInteger(value) && value > 0
-    ? { type: "count", total: value }
+    ? { type: "count", total: value, basis }
     : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD);
 
 /**

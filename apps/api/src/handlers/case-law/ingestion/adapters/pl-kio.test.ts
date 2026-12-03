@@ -1249,7 +1249,7 @@ describe("listing one issue date for reconciliation", () => {
       ),
     );
     expect(await plKioAdapter.getTotalCount(AbortSignal.timeout(5000))).toEqual(
-      { type: "count", total: 35_720 },
+      { type: "count", total: 35_720, basis: "publisher-stated" },
     );
   });
 });

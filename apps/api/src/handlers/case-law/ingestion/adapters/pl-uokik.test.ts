@@ -986,6 +986,7 @@ describe("the year census", () => {
     ).toEqual({
       type: "count",
       total: model.entries.length,
+      basis: "publisher-stated",
     });
   });
 

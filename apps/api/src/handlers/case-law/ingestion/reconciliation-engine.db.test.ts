@@ -613,7 +613,10 @@ test("a walk of the slice that lists the whole source records its total", async 
     const summary = await runReconciliationWorkUnit({
       adapterKey: `reconciliation-${sourceId}`,
       sourceId,
-      reconciliation: { ...stubReconciliation, wholeSourceSlice },
+      reconciliation: {
+        ...stubReconciliation,
+        wholeSource: { slice: wholeSourceSlice, ingestBudget: 50 },
+      },
       reparseStoredRaw: undefined,
       scopedDb,
       now: () => NOW,
@@ -665,6 +668,49 @@ test("a walk ingests no more than the unit's slice budget and defers the rest", 
     summary: { slice: OWED_SLICE, keyable: 2, parked: 1, deferred: 1 },
   });
   expect(builds).toHaveLength(1);
+});
+
+test("a whole-source slice that owes decisions is walked next, under its own declared budget", async () => {
+  // The unit's default budget is one; the source declares two for the slice
+  // that lists its whole holding, so this walk takes both misses and defers
+  // none, and is chosen as owed even though its ledger row is not stale.
+  const sourceId = await seedSource();
+  await seedSlice({
+    sourceId,
+    slice: OWED_SLICE,
+    reported: 2,
+    collected: 0,
+    checkedAt: NOW,
+  });
+  for (const offset of [0, -1]) {
+    await seedSlice({
+      sourceId,
+      slice: day(offset),
+      reported: 0,
+      collected: 0,
+      checkedAt: NOW,
+    });
+  }
+
+  const outcome = await runUnitWith({
+    sourceId,
+    sliceIngestBudget: 1,
+    reconciliation: {
+      ...stubReconciliation,
+      wholeSource: { slice: OWED_SLICE, ingestBudget: 2 },
+    },
+  });
+
+  expect(outcome).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: OWED_SLICE,
+      reason: SLICE_WALK_REASON.BACKLOG,
+      keyable: 2,
+      deferred: 0,
+    },
+  });
+  expect(builds).toHaveLength(2);
 });
 
 /**

@@ -24,6 +24,7 @@ import {
   caseLawReconciliationItems,
   caseLawSources,
   RECONCILIATION_ITEM_STATUS,
+  RECONCILIATION_ITEM_STATUSES,
   RECONCILIATION_MAX_REVIVALS,
 } from "@/api/db/schema";
 import type { ReconciliationItemStatus } from "@/api/db/schema";
@@ -791,6 +792,44 @@ export const countTerminalReconciliationItemsBySlice = async (
         .limit(slices.length),
   );
   return new Map(rows.map(({ slice, total }) => [slice, total]));
+};
+
+/** Items one slice tracks, by status. */
+export type TrackedReconciliationItemCounts = {
+  parked: number;
+  terminal: number;
+};
+
+/**
+ * How many items one slice tracks in each status. Its backlog is what the
+ * ledger records short and no tracked item accounts for.
+ */
+export const countTrackedReconciliationItems = async (
+  scopedDb: ScopedDb,
+  { sourceId, slice }: { sourceId: SafeId<"caseLawSource">; slice: string },
+): Promise<TrackedReconciliationItemCounts> => {
+  const rows = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({
+          status: caseLawReconciliationItems.status,
+          total: count(),
+        })
+        .from(caseLawReconciliationItems)
+        .where(
+          and(
+            eq(caseLawReconciliationItems.sourceId, sourceId),
+            eq(caseLawReconciliationItems.slice, slice),
+          ),
+        )
+        .groupBy(caseLawReconciliationItems.status)
+        .limit(RECONCILIATION_ITEM_STATUSES.length),
+  );
+  const byStatus = new Map(rows.map(({ status, total }) => [status, total]));
+  return {
+    parked: byStatus.get(RECONCILIATION_ITEM_STATUS.PARKED) ?? 0,
+    terminal: byStatus.get(RECONCILIATION_ITEM_STATUS.TERMINAL) ?? 0,
+  };
 };
 
 export type ReconciliationItemListing = {

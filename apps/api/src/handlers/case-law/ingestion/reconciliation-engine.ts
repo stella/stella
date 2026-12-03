@@ -53,6 +53,7 @@ import type {
 import {
   listingIdentityKey,
   parseListingIdentityKey,
+  SOURCE_TOTAL_BASIS,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sanitizeQueryErrorText } from "@stll/errors";
@@ -65,7 +66,6 @@ import {
   caseLawDecisionSupplements,
   caseLawSources,
   RECONCILIATION_ITEM_STATUS,
-  SOURCE_TOTAL_ORIGIN,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
@@ -88,6 +88,7 @@ import type {
   LedgerSlice,
   ReconciliationWorkUnit,
   SliceWalkReason,
+  WholeSourceLedger,
 } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import {
   floorSliceWalk,
@@ -97,6 +98,7 @@ import {
   RECONCILIATION_SLICE_STALE_MS,
   selectReconciliationWorkUnit,
   tipWindowSlices,
+  wholeSourceBacklogOf,
 } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import {
   listReconciliationSlice,
@@ -104,7 +106,10 @@ import {
   SLICE_LISTING_PASSES,
   SLICE_LISTING_PROOF,
 } from "@/api/handlers/case-law/ingestion/slice-listing";
-import { setSourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
+import {
+  setSourceReportedTotal,
+  sourceTotalOriginOf,
+} from "@/api/handlers/case-law/ingestion/source-totals";
 import type { SafeId } from "@/api/lib/branded-types";
 import { censusScope } from "@/api/lib/case-law/completeness-census";
 import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
@@ -127,6 +132,7 @@ import {
 } from "@/api/lib/legal-search/partial-observation-sql";
 import {
   countTerminalReconciliationItemsBySlice,
+  countTrackedReconciliationItems,
   parkReconciliationItem,
   pruneUnlistedReconciliationItems,
   refreshTrackedReconciliationItems,
@@ -933,6 +939,53 @@ const selectTipCheckedAt = async (
   );
 };
 
+/**
+ * The whole-source slice's ledger row and its tracked items, or null before
+ * its first walk.
+ */
+const selectWholeSourceLedger = async (
+  scopedDb: ScopedDb,
+  { slice, sourceId }: { slice: string; sourceId: SafeId<"caseLawSource"> },
+): Promise<WholeSourceLedger | null> => {
+  const [row, tracked] = await Promise.all([
+    scopedDb(
+      async (tx) =>
+        await tx
+          .select({
+            reported: caseLawCoverageSlices.reported,
+            collected: caseLawCoverageSlices.collected,
+            walkError: caseLawCoverageSlices.walkError,
+          })
+          .from(caseLawCoverageSlices)
+          .where(
+            and(
+              eq(caseLawCoverageSlices.sourceId, sourceId),
+              eq(caseLawCoverageSlices.slice, slice),
+            ),
+          )
+          .limit(1),
+    ),
+    countTrackedReconciliationItems(scopedDb, { sourceId, slice }),
+  ]);
+  const ledger = row.at(0);
+  if (ledger === undefined) {
+    return null;
+  }
+  if (ledger.walkError !== null) {
+    return { slice, reported: 0, collected: 0, ...tracked, failed: true };
+  }
+  if (ledger.reported === null || ledger.collected === null) {
+    panic(`coverage slice ${slice} is neither counted nor failed`);
+  }
+  return {
+    slice,
+    reported: ledger.reported,
+    collected: ledger.collected,
+    ...tracked,
+    failed: false,
+  };
+};
+
 type SelectStaleShortSlicesOptions = {
   sourceId: SafeId<"caseLawSource">;
   staleBefore: Date;
@@ -1685,14 +1738,14 @@ const walkSlice = async ({
   });
   // A slice that lists everything the publisher holds states its total: the
   // reported total follows the listing on every walk of it.
-  if (reconciliation.wholeSourceSlice === slice && summary.keyable > 0) {
+  if (reconciliation.wholeSource?.slice === slice && summary.keyable > 0) {
     await lease.beforeDatabaseMark();
     await setSourceReportedTotal({
       scopedDb,
       adapterKey,
       total: summary.keyable,
       asOf: now(),
-      origin: SOURCE_TOTAL_ORIGIN.LISTING_CENSUS,
+      origin: sourceTotalOriginOf(SOURCE_TOTAL_BASIS.OWN_LISTING),
     });
   }
   await lease.beforeDatabaseMark();
@@ -2076,7 +2129,10 @@ const executeReconciliationUnit = async ({
               publisherScope,
               adapterKey,
               fetchDelayMs,
-              ingestBudget: sliceIngestBudget,
+              ingestBudget:
+                reconciliation.wholeSource?.slice === unit.slice
+                  ? reconciliation.wholeSource.ingestBudget
+                  : sliceIngestBudget,
               lease,
               now,
               reason: unit.reason,
@@ -2174,6 +2230,17 @@ export const runReconciliationWorkUnit = async ({
       `reconciliation slice ingest budget must be an integer in 1..${MAX_SLICE_INGEST_BUDGET}: ${sliceIngestBudget}`,
     );
   }
+  const declaredWholeSource = adapterReconciliation.wholeSource;
+  if (
+    declaredWholeSource !== undefined &&
+    (!Number.isInteger(declaredWholeSource.ingestBudget) ||
+      declaredWholeSource.ingestBudget < 1 ||
+      declaredWholeSource.ingestBudget > MAX_SLICE_INGEST_BUDGET)
+  ) {
+    panic(
+      `${adapterKey}: whole-source ingest budget must be an integer in 1..${MAX_SLICE_INGEST_BUDGET}: ${declaredWholeSource.ingestBudget}`,
+    );
+  }
   const startedAt = now();
 
   // Everything below reads the floored walk, so the configured floor is
@@ -2232,6 +2299,7 @@ export const runReconciliationWorkUnit = async ({
     recheckCandidate,
     failedCandidate,
     dueTextlessHeldRechecks,
+    wholeSourceLedger,
   ] = await Promise.all([
     selectTipCheckedAt(scopedDb, sourceId, tipSlices),
     selectStaleShortSlices(scopedDb, {
@@ -2260,6 +2328,12 @@ export const runReconciliationWorkUnit = async ({
           sourceId,
           now: startedAt,
           recheck: reconciliation.textlessHeldRecheck,
+        }),
+    reconciliation.wholeSource === undefined
+      ? Promise.resolve(null)
+      : selectWholeSourceLedger(scopedDb, {
+          sourceId,
+          slice: reconciliation.wholeSource.slice,
         }),
   ]);
   if (isSignalAborted(signal)) {
@@ -2315,6 +2389,7 @@ export const runReconciliationWorkUnit = async ({
       tipCheckedAt.map(({ slice, checkedAt }) => [slice, checkedAt]),
     ),
     unsettledShortSlices: unsettled,
+    wholeSourceBacklog: wholeSourceBacklogOf(wholeSourceLedger),
     failedCandidate,
     sweepSlice: reconciliation.previousSlice(frontier),
     recheckCandidate,
