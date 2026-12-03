@@ -82,6 +82,7 @@ export const ConversationContent = ({
       <div className="relative overflow-x-clip">
         <div
           className={cn(CONVERSATION_CONTENT_CLASS, className)}
+          data-slot="conversation-content"
           {...props}
           ref={contentRef}
         >
