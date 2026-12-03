@@ -136,15 +136,27 @@ class RawSourceWriteWindowClosedError extends TaggedError(
 )<{ message: string }> {}
 
 /** The deadline a writer's raw writes must start by. */
-export type RawSourceWriteWindow = { readonly closesAtMs: number };
+export type RawSourceUploadAdmission = {
+  beforeUpload: (key: string) => Promise<void>;
+  onCreated: (key: string) => void;
+  onAttached?: () => void;
+};
+
+export type RawSourceWriteWindow = {
+  readonly closesAtMs: number;
+  readonly admission?: RawSourceUploadAdmission | undefined;
+};
 
 /**
  * Open before the read that proves the document live, so every write it
  * guards starts within the window of that read.
  */
-export const openRawSourceWriteWindow = (): RawSourceWriteWindow => ({
+export const openRawSourceWriteWindow = (
+  admission?: RawSourceUploadAdmission,
+): RawSourceWriteWindow => ({
   closesAtMs:
     Temporal.Now.instant().epochMilliseconds + RAW_SOURCE_WRITE_WINDOW_MS,
+  admission,
 });
 
 /** Whether a write may still start in this window. */
@@ -198,7 +210,9 @@ const putRawSourcePayload = async ({
   storedKey,
   signal,
   s3Policy,
+  admission,
 }: Omit<RawSourcePayloadWrite, "storedContentType"> & {
+  admission?: RawSourceUploadAdmission | undefined;
   owner: RawSourcePayloadOwner;
   key: string;
 }): Promise<void> => {
@@ -215,6 +229,7 @@ const putRawSourcePayload = async ({
       case S3_OBJECT_CREATE_STATUS.EXISTING:
         return;
       case S3_OBJECT_CREATE_STATUS.WRITTEN:
+        admission?.onCreated(key);
         break;
       default:
         status satisfies never;
@@ -301,6 +316,10 @@ export const writeCaseLawRawPayload = async ({
   if (key === storedKey && contentType === storedContentType) {
     return Result.ok(key);
   }
+  if (window.admission !== undefined) {
+    await window.admission.beforeUpload(key);
+    signal?.throwIfAborted();
+  }
   const open = checkWriteWindow(window);
   if (Result.isError(open)) {
     return open;
@@ -311,6 +330,7 @@ export const writeCaseLawRawPayload = async ({
     data,
     contentType,
     storedKey,
+    admission: window.admission,
     ...(signal === undefined ? {} : { signal }),
     ...(s3Policy === undefined ? {} : { s3Policy }),
   });
@@ -377,6 +397,10 @@ export const writeSourceBinary = async ({
   if (location.type !== "object") {
     return panic(`Unexpected source binary location ${ref.location}`);
   }
+  if (window.admission !== undefined) {
+    await window.admission.beforeUpload(location.key);
+    signal?.throwIfAborted();
+  }
   const open = checkWriteWindow(window);
   if (Result.isError(open)) {
     return open;
@@ -390,6 +414,7 @@ export const writeSourceBinary = async ({
   });
   switch (status) {
     case S3_OBJECT_CREATE_STATUS.WRITTEN:
+      window.admission?.onCreated(location.key);
       emitRawSourceStoredMetric({
         family: input.family,
         sourceId: input.sourceId,
@@ -593,16 +618,27 @@ export const copyRawObject = async ({
   if ((await headS3ObjectWithSignal(location.key, signal, s3Policy)) !== null) {
     return Result.ok(undefined);
   }
+  const admit = async () => {
+    await window.admission?.beforeUpload(location.key);
+    signal.throwIfAborted();
+  };
   if (ref.byteLength > RAW_COPY_VERIFY_MAX_BYTES) {
     // Too large to hold here: copied server-side, trusted by its name.
+    if (window.admission !== undefined) {
+      await admit();
+    }
     const open = checkWriteWindow(window);
     if (Result.isError(open)) {
       return open;
     }
     if (s3Policy === undefined) {
-      return await copyObject(fromKey, location.key);
+      const copied = await copyObject(fromKey, location.key);
+      if (copied.isOk()) {
+        window.admission?.onCreated(location.key);
+      }
+      return copied;
     }
-    return await Result.tryPromise({
+    const copied = await Result.tryPromise({
       try: async () =>
         await copyReplayS3Object({
           sourceKey: fromKey,
@@ -613,6 +649,10 @@ export const copyRawObject = async ({
       catch: (cause) =>
         new S3PresignError({ message: "Failed to copy object", cause }),
     });
+    if (copied.isOk()) {
+      window.admission?.onCreated(location.key);
+    }
+    return copied;
   }
   const bytes = await readS3ObjectBoundedIfPresent({
     key: fromKey,
@@ -629,16 +669,22 @@ export const copyRawObject = async ({
       `A copy source does not hold the bytes its name states: ${fromKey}`,
     );
   }
+  if (window.admission !== undefined) {
+    await admit();
+  }
   const open = checkWriteWindow(window);
   if (Result.isError(open)) {
     return open;
   }
-  await createS3ObjectIfAbsent({
+  const status = await createS3ObjectIfAbsent({
     contentType: ref.contentType,
     data: bytes,
     key: location.key,
     ...(s3Policy === undefined ? {} : { signal, s3Policy }),
   });
+  if (status === S3_OBJECT_CREATE_STATUS.WRITTEN) {
+    window.admission?.onCreated(location.key);
+  }
   return Result.ok(undefined);
 };
 

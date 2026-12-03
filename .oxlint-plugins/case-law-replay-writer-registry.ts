@@ -179,7 +179,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
-    line: 533,
+    line: 544,
     kind: "pending",
   },
   {

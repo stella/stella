@@ -12,7 +12,10 @@ import { expect, test } from "../helpers/test";
 const TOLERANCE_PX = 2;
 const LOCALE = "cs";
 const PROVIDER_ID = "anchor-geometry-provider";
+const ORGANIZATION = "Harbrook & Partners";
 const EMAIL = "anchor.geometry@example.test";
+const HEADLINE = "h1";
+const AUTH_HEADING = "[data-auth-heading]";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -53,7 +56,7 @@ const mockSignIn = async (page: Page) => {
               displayName: null,
               protocol: "saml",
               brand: "microsoft",
-              organizationName: "Harbrook & Partners",
+              organizationName: ORGANIZATION,
               organizationLogo: null,
             },
           ],
@@ -62,41 +65,103 @@ const mockSignIn = async (page: Page) => {
   );
 };
 
-const tops = async (page: Page) => {
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-  });
-  const headline = page.locator("h1").filter({ visible: true }).first();
-  const heading = page
-    .locator("[data-auth-heading]")
-    .filter({ visible: true })
-    .first();
-  await expect(headline).toBeVisible();
-  await expect(heading).toBeVisible();
-  const top = async (locator: typeof headline) =>
-    await locator.evaluate((element) => element.getBoundingClientRect().top);
-  return {
-    headline: await top(headline),
-    heading: await top(heading),
-    scrolls: await page.evaluate(
-      () => document.documentElement.scrollHeight > window.innerHeight,
-    ),
+const readAnchors = async (page: Page, mode: "static" | "interactive") =>
+  await page.evaluate(
+    async ({ headlineSelector, headingSelector, mode: documentMode }) => {
+      const visibleAnchor = (selector: string) =>
+        [...document.querySelectorAll(selector)].find(
+          (element) =>
+            element.checkVisibility({ visibilityProperty: true }) &&
+            element.getClientRects().length > 0,
+        );
+      const read = () => {
+        // Resolve both live nodes inside the same browser task. React can
+        // replace a visible pending heading between separate driver calls.
+        const headline = visibleAnchor(headlineSelector);
+        const heading = visibleAnchor(headingSelector);
+        if (headline === undefined || heading === undefined) {
+          return null;
+        }
+        const tops = {
+          headline: headline.getBoundingClientRect().top,
+          heading: heading.getBoundingClientRect().top,
+          scrollHeight: document.documentElement.scrollHeight,
+          viewportHeight: window.innerHeight,
+        };
+        return document.fonts.status === "loaded"
+          ? { headline, heading, tops }
+          : null;
+      };
+      await document.fonts.ready;
+      const first = read();
+      if (first === null) {
+        return null;
+      }
+      if (documentMode === "interactive") {
+        // JavaScript-disabled documents cannot drive animation-frame callbacks.
+        const nextFrame = async () => {
+          await new Promise<void>((resolve) => {
+            requestAnimationFrame(() => resolve());
+          });
+          return read();
+        };
+        const matches = (current: ReturnType<typeof read>) =>
+          current !== null &&
+          current.headline === first.headline &&
+          current.heading === first.heading &&
+          JSON.stringify(current.tops) === JSON.stringify(first.tops);
+        if (!matches(await nextFrame()) || !matches(await nextFrame())) {
+          return null;
+        }
+      }
+      return first.tops;
+    },
+    { headlineSelector: HEADLINE, headingSelector: AUTH_HEADING, mode },
+  );
+
+const tops = async (
+  page: Page,
+  mode: "static" | "interactive" = "interactive",
+) => {
+  const sample: { value: Awaited<ReturnType<typeof readAnchors>> } = {
+    value: null,
   };
+  await expect
+    .poll(
+      async () => {
+        sample.value = await readAnchors(page, mode);
+        return sample.value;
+      },
+      { message: "Expected both auth headings and the page height to settle" },
+    )
+    .not.toBeNull();
+  if (sample.value === null) {
+    throw new TypeError("Stable auth geometry returned no measurement");
+  }
+  return sample.value;
 };
 
 const expectOnTheLine = (measured: Awaited<ReturnType<typeof tops>>) => {
   expect(Math.abs(measured.heading - measured.headline)).toBeLessThanOrEqual(
     TOLERANCE_PX,
   );
-  expect(measured.scrolls).toBe(false);
+  expect(measured.scrollHeight).toBeLessThanOrEqual(measured.viewportHeight);
 };
 
+const ssoEntry = (page: Page) => page.getByRole("button", { name: /SSO/u });
+
 const steps = [
-  { name: "start", href: "/auth" },
-  { name: "organization link", href: `/auth?sso=${PROVIDER_ID}` },
+  { name: "start", href: "/auth", loaded: ssoEntry },
+  {
+    name: "organization link",
+    href: `/auth?sso=${PROVIDER_ID}`,
+    loaded: (page: Page) =>
+      page.getByText(ORGANIZATION, { exact: false }).first(),
+  },
   {
     name: "code",
     href: `/auth/otp?${new URLSearchParams({ email: EMAIL, redirectTo: "/" })}`,
+    loaded: (page: Page) => page.locator("input[data-input-otp]"),
   },
 ] as const;
 
@@ -124,7 +189,7 @@ for (const viewport of [
         });
         try {
           await cold.goto(step.href);
-          expectOnTheLine(await tops(cold));
+          expectOnTheLine(await tops(cold, "static"));
         } finally {
           await cold.close();
         }
@@ -132,9 +197,7 @@ for (const viewport of [
         await mockSignIn(page);
         await page.goto(step.href, { waitUntil: "domcontentloaded" });
         await expect(page.locator("html")).toHaveAttribute("lang", LOCALE);
-        await expect(
-          page.locator("input, button").filter({ visible: true }).first(),
-        ).toBeVisible();
+        await expect(step.loaded(page)).toBeVisible();
         expectOnTheLine(await tops(page));
       });
     }
@@ -145,10 +208,15 @@ for (const viewport of [
       await mockSignIn(page);
       await page.goto("/auth", { waitUntil: "domcontentloaded" });
       await expect(page.locator("html")).toHaveAttribute("lang", LOCALE);
+      const startSso = ssoEntry(page);
+      await expect(startSso).toBeVisible();
       const start = await tops(page);
+      expectOnTheLine(start);
 
-      await page.getByRole("button", { name: /SSO/u }).click();
-      await expect(page.getByRole("textbox")).toHaveCount(1);
+      await startSso.click();
+      await expect(
+        page.getByRole("button", { name: "Všechny možnosti přihlášení" }),
+      ).toBeVisible();
       const ssoStep = await tops(page);
       expectOnTheLine(ssoStep);
       expect(Math.abs(ssoStep.heading - start.heading)).toBeLessThanOrEqual(

@@ -1,5 +1,17 @@
 # @stll/ui
 
+## 0.103.0
+
+### Minor Changes
+
+- [#10091](https://github.com/stella/stella/pull/10091) [`a6083d7`](https://github.com/stella/stella/commit/a6083d7eae73d29131c943d587c467d11eedc8cf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Tabs take `size="sm"` for compact rows, and the compact search field now matches the height of the row it sits in. List lines align with their neighbours in right-to-left layouts.
+
+## 0.102.0
+
+### Minor Changes
+
+- [#10028](https://github.com/stella/stella/pull/10028) [`4c073a3`](https://github.com/stella/stella/commit/4c073a38c885544d116c3cfa1ed8d048117001db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A toast's action now runs once and closes its toast, with focus moving on as it does when the toast is dismissed. A toast that reports a running job can keep itself open with `action.resultReportedInToast`, and the caller writes the action's result into the same toast. Toast options no longer take `actionProps`: pass `action: { label, onClick }`, or `action: undefined` to clear one.
+
 ## 0.101.0
 
 ### Minor Changes

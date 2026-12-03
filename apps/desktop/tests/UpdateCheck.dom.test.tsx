@@ -50,22 +50,37 @@ const IDLE = {
 const DOWNLOADING =
   "Downloading version 0.9.90. stella desktop restarts once it is installed.";
 
-/** What the native updater answers; `state` is what it is doing on mount. */
+/**
+ * What the native updater answers; `state` is what it is doing on mount.
+ * `desktopReporter` leaves failures to the desktop's own reporter, whose
+ * reports the native side receives.
+ */
 type Native = {
   state?: () => unknown;
   check?: () => unknown;
   install?: () => unknown;
+  desktopReporter?: boolean;
 };
 
-const CheckedRow = ({ onEmailSupport }: { onEmailSupport: () => void }) => (
+const CheckedRow = ({
+  desktopReporter,
+  onEmailSupport,
+}: {
+  desktopReporter: boolean;
+  onEmailSupport: () => void;
+}) => (
   <AppVersionRow
     onEmailSupport={onEmailSupport}
     supportEmail={SUPPORT_EMAIL}
-    updateCheck={useUpdateCheck({
-      reportFailure: (code) => {
-        errorReports.push(code);
-      },
-    })}
+    updateCheck={useUpdateCheck(
+      desktopReporter
+        ? {}
+        : {
+            reportFailure: (code) => {
+              errorReports.push(code);
+            },
+          },
+    )}
     versionLabel="0.9.86"
   />
 );
@@ -74,11 +89,17 @@ const renderRow = async ({
   state = () => IDLE,
   check = () => IDLE,
   install = () => IDLE,
+  desktopReporter = false,
 }: Native) => {
   const commands: string[] = [];
+  const nativeReports: unknown[] = [];
   let emailed = 0;
   mockIPC(
-    (command) => {
+    (command, payload) => {
+      if (command === "desktop_report_error") {
+        nativeReports.push(payload);
+        return null;
+      }
       commands.push(command);
       switch (command) {
         case "updater_state":
@@ -97,6 +118,7 @@ const renderRow = async ({
     <DesktopIntlProvider language="en" messages={defaultMessages}>
       <ul>
         <CheckedRow
+          desktopReporter={desktopReporter}
           onEmailSupport={() => {
             emailed += 1;
           }}
@@ -126,6 +148,7 @@ const renderRow = async ({
     checkNow,
     commands,
     emailed: () => emailed,
+    nativeReports,
   };
 };
 
@@ -385,6 +408,31 @@ test("an answer the row does not know is reported, not shown", async () => {
     ]);
   });
   expect(view.queryByText(SUPPORT_LINE, { exact: false })).toBeNull();
+});
+
+test("a command that rejects is reported with its closed reason and nothing else", async () => {
+  const view = await renderRow({
+    check: () => {
+      throw new TypeError("updater endpoint is unreachable");
+    },
+    desktopReporter: true,
+  });
+
+  await view.checkNow();
+
+  await waitFor(() => {
+    expect(view.nativeReports).toEqual([
+      {
+        report: {
+          code: telemetry.DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+          operation: telemetry.DESKTOP_TELEMETRY_OPERATIONS.runtime,
+          reason: telemetry.DESKTOP_TELEMETRY_REASONS.typeError,
+          window: telemetry.DESKTOP_TELEMETRY_WINDOWS.main,
+        },
+      },
+    ]);
+  });
+  expect(JSON.stringify(view.nativeReports)).not.toContain("unreachable");
 });
 
 test("updates the organization manages are named as such", async () => {

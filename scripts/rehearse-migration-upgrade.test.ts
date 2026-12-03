@@ -70,10 +70,11 @@ test("the rehearsal step and job timeouts derive from the script's own budget", 
 });
 
 test("real readiness retains service, image and credential ownership", () => {
-  expect(script).toContain('--compose "$repo_root/docker-compose.yml"');
-  expect(script).toContain("pull rustfs gotenberg rustfs-setup");
+  expect(script).toContain(
+    '--pull-compose "$repo_root/docker-compose.yml" rustfs gotenberg rustfs-setup',
+  );
   expect(script).toContain("--wait-timeout 60 rustfs gotenberg");
-  expect(script).toContain("run --rm --no-deps rustfs-setup");
+  expect(script).toContain("run --pull never --rm --no-deps rustfs-setup");
   expect(script).toContain("services.rustfs.environment.RUSTFS_ACCESS_KEY");
   expect(script).toContain("services.rustfs.environment.RUSTFS_SECRET_KEY");
   expect(script).toContain("S3_CREDENTIALS_PROVIDER=env");
@@ -140,7 +141,7 @@ if (args.includes("assert-empty") && process.env.REHEARSAL_TEST_FAILURE === "non
 } else if (args.includes("contend")) {
   console.log("contending: locks held");
   setInterval(() => {}, 1000);
-} else if (args.includes("--compose")) {
+} else if (args.includes("--pull-compose")) {
   console.log("{}");
 } else if (args.includes("--build") && process.env.REHEARSAL_TEST_FAILURE === "build") {
   process.exit(23);
@@ -321,7 +322,7 @@ test("a nonempty database is rejected before Docker work or resource allocation"
   expect(result.exitCode).toBe(29);
   expect(result.events).toContain(" assert-empty");
   expect(result.events).not.toContain("docker ");
-  expect(result.events).not.toContain("--compose");
+  expect(result.events).not.toContain("--pull-compose");
   expect(result.runtime).toEqual([]);
   expect(result.state).toEqual([]);
 });

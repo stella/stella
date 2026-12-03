@@ -9,9 +9,17 @@ import type { QueryView } from "@/lib/query-view.logic";
 
 type QueryViewFeedbackProps<TData, TError> = {
   view: QueryView<TData, TError>;
+  /** Names what failed ("Templates didn't load."), where the region holds
+   *  more than one read; the generic line otherwise. */
+  message?: string | undefined;
+  /** Retries the step that failed when it is not the read itself (a next
+   *  page); the read's own refetch otherwise. */
+  onRetry?: (() => Promise<unknown>) | undefined;
 };
 
 export const QueryViewFeedback = <TData, TError>({
+  message,
+  onRetry,
   view,
 }: QueryViewFeedbackProps<TData, TError>) => {
   const t = useTranslations();
@@ -48,12 +56,14 @@ export const QueryViewFeedback = <TData, TError>({
       className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 whitespace-normal"
     >
       <span className="text-destructive min-w-0 text-sm">
-        {t("common.somethingWentWrong")}
+        {message ?? t("common.somethingWentWrong")}
       </span>
       <Button
         size="xs"
         variant="ghost"
-        onClick={() => detached(view.retry(), "query-view-feedback.retry")}
+        onClick={() =>
+          detached((onRetry ?? view.retry)(), "query-view-feedback.retry")
+        }
       >
         {t("common.retry")}
       </Button>
@@ -67,7 +77,6 @@ export const QueryViewFeedback = <TData, TError>({
  * phase) already stands in for what it fills, then a failure as
  * `QueryViewFeedback` shows it.
  */
-export const SettledQueryViewFeedback = <TData, TError>({
-  view,
-}: QueryViewFeedbackProps<TData, TError>) =>
-  view.type === "pending" ? null : <QueryViewFeedback view={view} />;
+export const SettledQueryViewFeedback = <TData, TError>(
+  props: QueryViewFeedbackProps<TData, TError>,
+) => (props.view.type === "pending" ? null : <QueryViewFeedback {...props} />);

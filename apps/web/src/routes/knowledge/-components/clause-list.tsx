@@ -58,7 +58,8 @@ type ClauseItem = {
 type ClauseListProps = {
   categories: CategoryItem[];
   clauses: ClauseItem[];
-  nextCursor: string | null;
+  /** Whether a further page of the list can be read. */
+  hasMore: boolean;
   selectedCategoryId: string | null;
   onCategorySelect: (categoryId: string | null) => void;
   onClauseSelect: (clause: ClauseItem) => void;
@@ -75,7 +76,7 @@ type ClauseListProps = {
 export const ClauseList = ({
   categories,
   clauses,
-  nextCursor,
+  hasMore,
   selectedCategoryId,
   onCategorySelect,
   onClauseSelect,
@@ -270,7 +271,7 @@ export const ClauseList = ({
           ))}
         </ul>
 
-        {nextCursor && (
+        {hasMore && (
           <div className="flex justify-center border-t p-3">
             <Button
               disabled={loading}

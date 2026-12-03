@@ -24,7 +24,10 @@ import {
   streamTanStackObjectForTask,
   structuredOutputWireJsonSchema,
 } from "@/api/lib/tanstack-ai-generate";
-import { isMockTextAdapter } from "@/api/lib/tanstack-ai-models";
+import {
+  isMockTextAdapter,
+  modelRuntimeTarget,
+} from "@/api/lib/tanstack-ai-models";
 import { answerSchemaForShape } from "@/api/lib/workflow/ai-answer-schema";
 import type { Answer } from "@/api/lib/workflow/ai-answer-schema";
 import {
@@ -548,12 +551,11 @@ export const generateWorkflowData = async ({
   if (Result.isError(model)) {
     return Result.err(model.error);
   }
-  const { provider, modelId } = model.value;
+  const { provider } = model.value;
   const mock = isMockTextAdapter(model.value.adapter);
 
   const chunks = splitPropertiesForBudget({
-    provider,
-    modelId,
+    ...modelRuntimeTarget(model.value),
     properties: generativeProperties,
     buildSchema: (chunkProperties) =>
       structuredOutputWireJsonSchema({

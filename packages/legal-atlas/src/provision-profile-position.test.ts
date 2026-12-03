@@ -50,6 +50,9 @@ const HUNGARIAN_TERMS = {
     { text: "§.", unit: "section", position: "after-value" },
     { text: "§-a", unit: "section", position: "after-value" },
     { text: "§-ában", unit: "section", position: "after-value" },
+    // The sign, its own period, then a case ending, beside a `.` closer.
+    { text: "§.-a", unit: "section", position: "after-value" },
+    { text: "§.-ában", unit: "section", position: "after-value" },
   ],
   subdivisionTerms: [
     { text: "bekezdés", level: "subsection", position: "after-value" },
@@ -295,7 +298,7 @@ describe("a profile whose marks a reader could misread", () => {
       "a mark that begins a term",
       { subsection: { shape: "digits", wrappers: [["§", ")"]] } },
       [
-        'levelValues: subsection has a wrapper mark "§" that meets "§", "§.", "§-a", "§-ában"',
+        'levelValues: subsection has a wrapper mark "§" that meets "§", "§.", "§-a", "§-ában", "§.-a", "§.-ában"',
       ],
     ],
     [
@@ -557,10 +560,36 @@ describe("every profile that loads", () => {
   });
 });
 
+describe("a term with a mark after a sign no value holds", () => {
+  test("loads, and reads back every path printed with it", () => {
+    // Printed with `§.-a`, every path's citation carries the `.` that closes
+    // points, after the section sign.
+    const printedWithIt = readableProfile({
+      ...HUNGARIAN_TERMS,
+      citationTerms: { ...HUNGARIAN_TERMS.citationTerms, section: "§.-a" },
+    });
+    const report = roundTripReport(printedWithIt, TODAY);
+    expect(report.checked).toBeGreaterThan(100);
+    expect(report.skipped.units).toEqual([]);
+    // The bound every shipped profile meets: refusing most paths would
+    // pass by reading little back.
+    expect(
+      report.skipped.refusedPaths.length /
+        (report.checked + report.skipped.refusedPaths.length),
+    ).toBeLessThanOrEqual(0.25);
+    expect(report.failures.slice(0, 10)).toEqual([]);
+  });
+});
+
 describe("the constructed Hungarian-style profile", () => {
   test("passes the round-trip self-check every shipped profile must pass", () => {
     const report = roundTripReport(HUNGARIAN_STYLE, TODAY);
     expect(report.checked).toBeGreaterThan(100);
+    expect(report.skipped.units).toEqual([]);
+    expect(
+      report.skipped.refusedPaths.length /
+        (report.checked + report.skipped.refusedPaths.length),
+    ).toBeLessThanOrEqual(0.25);
     expect(report.failures.slice(0, 10)).toEqual([]);
   });
 });
@@ -635,5 +664,21 @@ describe("the load checks for marks a reader would misread", () => {
         ],
       }),
     ).toContain('levelValues: the term "pont)" holds letter\'s mark ")"');
+  });
+
+  test("refuse a mark after a letter outside the basic plane", () => {
+    // `𐐀` is two UTF-16 units; the check reads the whole code point.
+    expect(
+      provisionProfileProblems({
+        ...HUNGARIAN_TERMS,
+        citationTerms: { ...HUNGARIAN_TERMS.citationTerms, point: "pont𐐀)" },
+        subdivisionTerms: [
+          ...HUNGARIAN_TERMS.subdivisionTerms.filter(
+            ({ level }) => level !== "point",
+          ),
+          { text: "pont𐐀)", level: "point", position: "after-value" },
+        ],
+      }),
+    ).toContain('levelValues: the term "pont𐐀)" holds letter\'s mark ")"');
   });
 });

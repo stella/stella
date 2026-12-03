@@ -245,6 +245,43 @@ describe("isOrgAIConfig", () => {
     });
   });
 
+  test("accepts Azure Foundry configs with validated deployments, never an empty list", () => {
+    const withDeployments = (deployments: unknown[]) => ({
+      providers: [
+        {
+          provider: "azure_foundry",
+          apiKey: "azure-test",
+          baseURL: "https://example.openai.azure.com/openai",
+          deployments,
+        },
+      ],
+      overrideModels: {
+        chat: { provider: "azure_foundry", modelId: "chat-prod" },
+      },
+    });
+    expect(isOrgAIConfig(withDeployments(["chat-prod"]))).toBe(true);
+    expect(
+      isOrgAIConfig(
+        withDeployments([
+          { name: "chat-prod", family: "openai" },
+          {
+            name: "claude-review",
+            family: "anthropic",
+            servedModel: "claude-opus-5-5",
+          },
+        ]),
+      ),
+    ).toBe(true);
+    expect(isOrgAIConfig(withDeployments([]))).toBe(false);
+    expect(
+      isOrgAIConfig(
+        withDeployments([{ name: "chat-prod", family: "mistral" }]),
+      ),
+    ).toBe(false);
+    expect(isOrgAIConfig(withDeployments([{ name: "chat-prod" }]))).toBe(false);
+  });
+
+  // Saved before deployments were validated on save: still readable.
   test("accepts Azure Foundry org AI config with endpoint metadata", () => {
     expect(
       isOrgAIConfig({
@@ -455,6 +492,43 @@ describe("decision model in the stored blob", () => {
     reasoning: { provider: "openai", modelId: "gpt-5.4" },
     pdf: { provider: "openai", modelId: "gpt-5.4" },
   } satisfies OrgAIConfig["overrideModels"];
+
+  test("reads Azure deployments stored as bare names as OpenAI deployments", async () => {
+    // Configs saved before deployments had a model family stored names only;
+    // that path served only the Responses API.
+    const { ciphertext, iv } = await encryptContent(
+      organizationId,
+      JSON.stringify({
+        providers: [
+          {
+            provider: "azure_foundry",
+            apiKey: "azure-test",
+            baseURL: "https://example.openai.azure.com/openai",
+            deployments: ["chat-prod", "fast-prod"],
+          },
+        ],
+        overrideModels: {
+          chat: { provider: "azure_foundry", modelId: "chat-prod" },
+        },
+      }),
+    );
+
+    const config = (
+      await decryptAIConfig(organizationId, ciphertext, iv)
+    ).unwrap();
+
+    expect(config.providers).toEqual([
+      {
+        provider: "azure_foundry",
+        apiKey: "azure-test",
+        baseURL: "https://example.openai.azure.com/openai",
+        deployments: [
+          { name: "chat-prod", family: "openai" },
+          { name: "fast-prod", family: "openai" },
+        ],
+      },
+    ]);
+  });
 
   test("reads a blob written before the decision model existed as none", async () => {
     const { ciphertext, iv } = await encryptContent(

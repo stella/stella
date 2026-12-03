@@ -49,10 +49,10 @@ jobs:
       - name: Start corpus engine
         timeout-minutes: 5
         run: |
-          image="$(jq -er '.[] | select(.name == "quickwit") | .source' scripts/ci-service-images.json)"
-          bash scripts/retry.sh docker pull "$image"
+          assignment="$(bun scripts/ci-service-images.ts --pull-inventory quickwit)"
+          image=${assignment#QUICKWIT_IMAGE=}
           docker volume create cold-search-data
-          docker run --detach --name "$STELLA_COLD_SEARCH_CONTAINER" \
+          docker run --pull=never --detach --name "$STELLA_COLD_SEARCH_CONTAINER" \
             --publish 127.0.0.1:7290:7280 \
             --mount type=volume,source=cold-search-data,target=/quickwit/qwdata \
             "$image" run

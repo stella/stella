@@ -13,7 +13,10 @@ import {
 } from "@/api/lib/business-registries/dispatch";
 import type { executeRegistryLookup } from "@/api/lib/business-registries/dispatch";
 import { lookupBusinessRegistryShared } from "@/api/lib/business-registries/registry-lookup";
-import { SANCTIONS_COMPANY_REGISTRY_BY_COUNTRY } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import {
+  POLISH_SANCTIONS_COVERAGE_NOTE,
+  SANCTIONS_COMPANY_REGISTRY_BY_COUNTRY,
+} from "@/api/lib/business-registries/sanctions-check-vocabulary";
 import type {
   SanctionsCompanyIdCountry,
   SanctionsCompanyRegistry,
@@ -37,9 +40,13 @@ import type { SanctionsSignedInUnavailableReason } from "@/api/lib/lists/sanctio
 // jurisdictions (which only label each list binding or informational), and
 // hands both to the shared screening service. Nothing here logs the subject.
 
+const HUNGARIAN_SANCTIONS_COVERAGE_NOTE =
+  "Screening excludes Hungary’s national terrorism sanctions list.";
+
 const COMPANY_ID_LABELS = {
-  CZ: "Czech",
-  SK: "Slovak",
+  CZ: "Czech IČO (8 digits)",
+  SK: "Slovak IČO (8 digits)",
+  PL: "Polish KRS number (10 digits)",
 } as const satisfies Record<SanctionsCompanyIdCountry, string>;
 
 /** Who the caller asked to screen, as the counterparty check reads it. */
@@ -93,6 +100,7 @@ type SanctionsCheckedSubject =
 export type SanctionsCheckResult = SignedInSanctionsScreening & {
   kind: "sanctions";
   subject: SanctionsCheckedSubject;
+  coverageNote?: string;
 };
 
 export type SanctionsCheckDependencies = {
@@ -158,7 +166,7 @@ const resolveCompanyName = async ({
   }
   if (!canonical.value) {
     return invalidSubject(
-      `Company ID must be a valid ${label} IČO (8 digits)`,
+      `Company ID must be a valid ${label}`,
       "Pass the company's name as an organization subject if its ID is not known.",
     );
   }
@@ -178,7 +186,7 @@ const resolveCompanyName = async ({
     // not configured) leaves the lists unscreened for want of a name.
     return isInputRejection(lookup.error)
       ? invalidSubject(
-          `Company ID must be a valid ${label} IČO (8 digits)`,
+          `Company ID must be a valid ${label}`,
           "Check the ID against the register, or pass the company's name as an organization subject.",
         )
       : Result.ok({ type: "unresolved", reason: "registry-unavailable" });
@@ -190,7 +198,18 @@ const resolveCompanyName = async ({
   if (response.hit === null) {
     return Result.ok({ type: "unresolved", reason: "company-not-found" });
   }
-  const identifiers = [companyId];
+  if (
+    country === "PL" &&
+    (response.hit.registry !== "krs" ||
+      !response.hit.name.trim() ||
+      response.hit.name.trim() === response.hit.id)
+  ) {
+    return Result.ok({ type: "unresolved", reason: "registry-unavailable" });
+  }
+  // The KRS client binds the upstream extract to the requested and
+  // normalized number before dispatch returns the hit.
+  const resolvedId = country === "PL" ? response.hit.id : companyId;
+  const identifiers = [resolvedId];
   return Result.ok({
     type: "resolved",
     subject: { type: "organization", name: response.hit.name, identifiers },
@@ -198,7 +217,12 @@ const resolveCompanyName = async ({
       type: "organization",
       name: response.hit.name,
       identifiers,
-      resolvedFrom: { type: "company-id", value: companyId, country, registry },
+      resolvedFrom: {
+        type: "company-id",
+        value: resolvedId,
+        country,
+        registry,
+      },
     },
   });
 };
@@ -318,6 +342,18 @@ export const runSanctionsCheck = async ({
     return Result.err(jurisdictions.error);
   }
   const practiceJurisdictions = jurisdictions.value;
+  const hasPolishScope =
+    practiceJurisdictions.includes("PL") ||
+    (subject.type === "company-id" && subject.country === "PL") ||
+    (subject.type === "person" && subject.nationalityCodes.includes("PL"));
+  const hasHungarianScope =
+    practiceJurisdictions.includes("HU") ||
+    (subject.type === "person" && subject.nationalityCodes.includes("HU"));
+  const coverageNote = [
+    ...(hasPolishScope ? [POLISH_SANCTIONS_COVERAGE_NOTE] : []),
+    ...(hasHungarianScope ? [HUNGARIAN_SANCTIONS_COVERAGE_NOTE] : []),
+  ].join(" ");
+  const coverage = coverageNote ? { coverageNote } : {};
   const outcome = resolved.value;
   if (outcome.type === "unresolved") {
     if (subject.type !== "company-id") {
@@ -325,6 +361,7 @@ export const runSanctionsCheck = async ({
     }
     return Result.ok({
       kind: "sanctions",
+      ...coverage,
       subject: {
         type: "company-id",
         value: subject.value.trim(),
@@ -348,6 +385,7 @@ export const runSanctionsCheck = async ({
     if (subject.type === "company-id") {
       return Result.ok({
         kind: "sanctions",
+        ...coverage,
         subject: outcome.checked,
         ...signedInScreening(
           unavailableSanctionsScreening({
@@ -363,6 +401,7 @@ export const runSanctionsCheck = async ({
   }
   return Result.ok({
     kind: "sanctions",
+    ...coverage,
     subject: outcome.checked,
     ...signedInScreening(screened.value),
   });

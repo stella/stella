@@ -379,6 +379,8 @@ export const READ_TOOL_REF_FIELD_MAP = {
   // Chat screens counterparties through its own hand-written
   // `counterparty_check` tool, which runs the same shared check.
   check_counterparty: { chatProjectable: false },
+  // The native chat tool uses the shared InfoSoud lookup.
+  lookup_court_proceeding: { chatProjectable: false },
 
   // --- Templates: org-scoped template handles -------------------------------
   list_templates: {

@@ -389,22 +389,6 @@ jobs:
       contents: read
       packages: read
 
-    services:
-      postgres:
-        image: ${{ needs.full-test-plan.outputs.postgres }}
-        credentials: ${{ startsWith(needs.full-test-plan.outputs.postgres, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        env:
-          POSTGRES_USER: stella_owner
-          POSTGRES_PASSWORD: stella
-          POSTGRES_DB: stella
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U stella_owner -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -418,6 +402,26 @@ jobs:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
 
+      - name: Log in to the test service registry
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        timeout-minutes: 2
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start pinned test services
+        id: test-services
+        timeout-minutes: 3
+        env:
+          POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
+        run: bash scripts/ci/start-service-containers.sh
+
+      - name: Log out of the test service registry
+        if: always()
+        run: docker logout ghcr.io
+
       - name: Install dependencies
         timeout-minutes: 5
         run: bash scripts/retry.sh bun ci --ignore-scripts
@@ -426,7 +430,7 @@ jobs:
 
       - name: Configure test Postgres parity
         run: |
-          bash scripts/configure-test-postgres.sh "${{ job.services.postgres.id }}" stella_owner
+          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
 
       - name: Apply migrations to service Postgres
         working-directory: apps/api
@@ -446,7 +450,7 @@ jobs:
           DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
           # Clusters a suite starts for itself run the image the service
           # container already pulled.
-          STELLA_ISOLATED_POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
+          STELLA_ISOLATED_POSTGRES_IMAGE: ${{ steps.test-services.outputs.postgres_image }}
         # Includes the full 20k/10k sanctions volume benchmark; required service
         # CI selects its bounded correctness slice through the same runner.
         run: bun run test:postgres
@@ -461,18 +465,6 @@ jobs:
       contents: read
       packages: read
 
-    services:
-      valkey:
-        image: ${{ needs.full-test-plan.outputs.valkey }}
-        credentials: ${{ startsWith(needs.full-test-plan.outputs.valkey, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "valkey-cli ping"
-          --health-interval 2s
-          --health-timeout 2s
-          --health-retries 10
-
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -485,6 +477,26 @@ jobs:
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
+
+      - name: Log in to the test service registry
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        timeout-minutes: 2
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start pinned test services
+        id: test-services
+        timeout-minutes: 3
+        env:
+          VALKEY_IMAGE: ${{ needs.full-test-plan.outputs.valkey }}
+        run: bash scripts/ci/start-service-containers.sh
+
+      - name: Log out of the test service registry
+        if: always()
+        run: docker logout ghcr.io
 
       - name: Install dependencies
         timeout-minutes: 5
@@ -549,35 +561,6 @@ jobs:
     permissions:
       contents: read
       packages: read
-    services:
-      postgres:
-        image: ${{ needs.full-test-plan.outputs.postgres }}
-        credentials: ${{ startsWith(needs.full-test-plan.outputs.postgres, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        env:
-          POSTGRES_USER: stella_owner
-          POSTGRES_PASSWORD: stella
-          POSTGRES_DB: stella
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U stella_owner -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      postgres-clean:
-        image: ${{ needs.full-test-plan.outputs.postgres }}
-        credentials: ${{ startsWith(needs.full-test-plan.outputs.postgres, 'ghcr.io/') && fromJSON(format('{{"username":"{0}","password":"{1}"}}', github.actor, secrets.GITHUB_TOKEN)) || fromJSON('{}') }}
-        env:
-          POSTGRES_USER: stella_owner
-          POSTGRES_PASSWORD: stella
-          POSTGRES_DB: stella
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd "pg_isready -U stella_owner -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -601,6 +584,27 @@ jobs:
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: Log in to the test service registry
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        timeout-minutes: 2
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start pinned test services
+        id: test-services
+        timeout-minutes: 3
+        env:
+          POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
+          POSTGRES_CLEAN_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
+        run: bash scripts/ci/start-service-containers.sh
+
+      - name: Log out of the test service registry
+        if: always()
+        run: docker logout ghcr.io
+
       - name: Install candidate dependencies
         timeout-minutes: 5
         run: bash scripts/retry.sh bun ci --ignore-scripts
@@ -609,8 +613,8 @@ jobs:
 
       - name: Configure test Postgres parity
         run: |
-          bash scripts/configure-test-postgres.sh "${{ job.services.postgres.id }}" stella_owner
-          bash scripts/configure-test-postgres.sh "${{ job.services.postgres-clean.id }}" stella_owner
+          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
+          bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres-clean }}" stella_owner
 
       - name: Configure flaky-test quarantine
         uses: ./.github/actions/flaky-test-quarantine

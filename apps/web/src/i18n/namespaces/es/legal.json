@@ -804,6 +804,55 @@
       "accountLine": "Con una cuenta gratuita, guarda las plantillas, cláusulas y playbooks propios de tu organización.",
       "withAccount": "Con una cuenta gratuita"
     },
+    "library": {
+      "draft": "Borrador",
+      "integrations": {
+        "description": "{count, plural, =0 {Nada conectado todavía, se gestiona en Herramientas} one {# conectada, se gestiona en Herramientas} many {# conectadas, se gestionan en Herramientas} other {# conectadas, se gestionan en Herramientas}}",
+        "title": "Integraciones"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Redacción aprobada para reutilizar en borradores",
+          "empty": "Guarda una redacción aprobada como tu primera cláusula",
+          "item": "Cláusula",
+          "loadFailed": "No se han podido cargar las cláusulas."
+        },
+        "playbooks": {
+          "description": "Posiciones con las que se contrasta la revisión de un contrato",
+          "empty": "Escribe tus posiciones sobre un tipo de contrato para crear un playbook",
+          "emptyAction": "Nuevo playbook",
+          "item": "Playbook",
+          "loadFailed": "No se han podido cargar los playbooks."
+        },
+        "skills": {
+          "description": "Pasos que sigue el asistente en una tarea recurrente",
+          "empty": "Describe una tarea una vez para crear tu primera habilidad",
+          "emptyAction": "Nueva habilidad",
+          "item": "Habilidad",
+          "loadFailed": "No se han podido cargar las habilidades."
+        },
+        "styles": {
+          "description": "Cómo se da formato a los borradores y las exportaciones",
+          "empty": "Importa un .docx para copiar su formato en un conjunto de estilos",
+          "item": "Conjunto de estilos",
+          "loadFailed": "No se han podido cargar los conjuntos de estilos.",
+          "title": "Conjuntos de estilos"
+        },
+        "templates": {
+          "description": "Documentos que rellenas a partir de un asunto",
+          "empty": "Sube un .docx para crear tu primera plantilla",
+          "emptyAction": "Subir",
+          "item": "Plantilla",
+          "loadFailed": "No se han podido cargar las plantillas."
+        }
+      },
+      "new": "Nuevo",
+      "newLabel": "Nuevo elemento",
+      "noMatches": "Nada en la biblioteca coincide con «{query}»",
+      "searchPlaceholder": "Buscar en la biblioteca",
+      "templateDetail": "{fields, plural, one {# campo} many {# campos} other {# campos}} · {uses, plural, =0 {sin usar todavía} one {usada una vez} many {usada # veces} other {usada # veces}}",
+      "viewAll": "Ver todo ({count})"
+    },
     "mcp": {
       "addAndConnect": "Añadir y conectar",
       "addServer": "Añadir servidor",

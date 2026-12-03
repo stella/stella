@@ -25,6 +25,7 @@ import { CONTACT_TYPES, type ContactType } from "@stll/api-contract";
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { ContactMark } from "@stll/ui/contact-mark";
 import {
   Dialog,
   DialogClose,
@@ -489,11 +490,7 @@ const ContactCell = ({
         />
       );
     case "icon":
-      return contact.type === "person" ? (
-        <UserIcon className="text-muted-foreground size-4" />
-      ) : (
-        <BuildingIcon className="text-muted-foreground size-4" />
-      );
+      return <ContactMark name={contact.displayName} type={contact.type} />;
     case "name":
       return (
         <ContactNameLink

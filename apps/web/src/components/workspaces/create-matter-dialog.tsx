@@ -12,6 +12,7 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { getPossibleDuplicateMatters } from "@stll/api-contract/matter-duplicates";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { ContactMark } from "@stll/ui/contact-mark";
 import { CONTROL_SIZE } from "@stll/ui/control-size";
 import {
   Dialog,
@@ -24,7 +25,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
-import { BuildingIcon, UserIcon, XIcon } from "@stll/ui/icons";
+import { XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -63,11 +64,7 @@ export const SelectedClient = ({
   clearLabel: string;
 }) => (
   <div className="bg-muted/40 flex items-center gap-2 rounded-lg border px-3 py-2">
-    {client.type === "person" ? (
-      <UserIcon className="text-muted-foreground size-4" />
-    ) : (
-      <BuildingIcon className="text-muted-foreground size-4" />
-    )}
+    <ContactMark name={client.displayName} type={client.type} />
     <TruncatedText
       className="text-sm font-medium"
       render={<BidiText as="span" />}

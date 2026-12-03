@@ -6,6 +6,7 @@ import * as v from "valibot";
 
 import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
 import type { TanStackAIProvider } from "@stll/ai-catalog";
+import { AZURE_FOUNDRY_MODEL_FAMILIES } from "@stll/ai-catalog/deployment-capabilities";
 import { propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
@@ -30,6 +31,7 @@ import {
   PROVIDER_PROMPT_CACHING,
 } from "@/api/lib/tanstack-ai-caching";
 import type { ProviderPromptCaching } from "@/api/lib/tanstack-ai-caching";
+import { AZURE_FOUNDRY_FAMILY_RUNTIME } from "@/api/lib/tanstack-ai-models";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   createApprovalHarness,
@@ -546,7 +548,7 @@ const expectMembersShareThePrefix = async (
   if (
     promptCachingUsesBreakpoints({
       modelId: cacheEndpointModel(endpoint),
-      provider,
+      caching: PROVIDER_PROMPT_CACHING[provider],
     })
   ) {
     // The markers close exactly the shared layers.
@@ -590,14 +592,20 @@ describe("chat requests: the cached prefix", () => {
   });
 
   test("every adapter states how its provider caches, and one that caches nothing says why", () => {
+    // Every catalog provider, and every deployment family on its own row.
     const caching: Readonly<Record<TanStackAIProvider, ProviderPromptCaching>> =
       PROVIDER_PROMPT_CACHING;
     expect(Object.keys(caching).toSorted()).toEqual(
       [...TANSTACK_AI_PROVIDERS].toSorted(),
     );
+    const entries: ProviderPromptCaching[] = [
+      ...TANSTACK_AI_PROVIDERS.map((provider) => caching[provider]),
+      ...AZURE_FOUNDRY_MODEL_FAMILIES.map(
+        (family) => AZURE_FOUNDRY_FAMILY_RUNTIME[family].promptCaching,
+      ),
+    ];
     expect(
-      TANSTACK_AI_PROVIDERS.filter((provider) => {
-        const entry = caching[provider];
+      entries.filter((entry) => {
         const text = entry.mechanism === "none" ? entry.waiver : entry.source;
         return text.trim().length === 0;
       }),
@@ -622,7 +630,7 @@ describe("chat requests: the cached prefix", () => {
         expect(bodies).toHaveLength(3);
         const markers = promptCachingUsesBreakpoints({
           modelId: cacheEndpointModel(endpoint),
-          provider,
+          caching: PROVIDER_PROMPT_CACHING[provider],
         });
         if (!markers) {
           expect(bodies.flatMap((body) => cacheMarkersOf(body))).toEqual([]);

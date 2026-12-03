@@ -338,6 +338,7 @@ const STEP_REF_READERS = {
   list_tasks: null,
   lookup_business_registry: null,
   check_counterparty: null,
+  lookup_court_proceeding: null,
   list_clauses: null,
   list_playbooks: null,
   list_reader_annotations: null,

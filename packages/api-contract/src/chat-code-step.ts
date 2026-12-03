@@ -42,6 +42,7 @@ const SCRIPT_READ_AREA = {
   fetch: "other",
   fill_template: "other",
   get_usage: "other",
+  lookup_court_proceeding: "registers",
   link_matter_contact: "other",
   list_audit_log: "other",
   list_capabilities: "other",

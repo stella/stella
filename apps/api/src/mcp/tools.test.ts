@@ -142,6 +142,11 @@ import { encodePaginationCursor } from "@/api/lib/pagination";
 import type { SearchHit, SearchResult } from "@/api/lib/search/types";
 import * as actionCostContext from "@/api/lib/usage/action-costs/context";
 import type { withTimeout } from "@/api/lib/with-timeout";
+import {
+  INFO_SOUD_LOOKUP_ARGS,
+  infoSoudReplayBody,
+  replayInfoSoudClient,
+} from "@/api/mcp/__fixtures__/external-source/infosoud-replay";
 import { windowBoundText } from "@/api/mcp/bound-text-window";
 import { CITATION_READ_DETAILS } from "@/api/mcp/case-law-citations-input";
 import { decisionTextVersion } from "@/api/mcp/case-law-decision-read";
@@ -2165,6 +2170,20 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("looks up an InfoSoud proceeding through the registered tool", async () => {
+    const { client } = replayInfoSoudClient(await infoSoudReplayBody());
+    const result = await handleMcpToolCall({
+      args: INFO_SOUD_LOOKUP_ARGS,
+      context: createContext({ testDependencies: { infoSoudClient: client } }),
+      toolName: "lookup_court_proceeding",
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(parseToolPayload(result)).toMatchObject({
+      proceeding: { source: "cz-infosoud", caseMark: "30 CDO 161/2024" },
+    });
+  });
+
   describe("check_counterparty", () => {
     const source = CZ_INSOLVENCY_SOURCE;
     const company = { type: "company-id", value: "26863154" } as const;
@@ -2291,6 +2310,41 @@ describe("OpenAI-compatible MCP tools", () => {
         expect(parseToolPayload(result)).toEqual(outcome);
       },
     );
+
+    test("threads a Polish VAT as-of date and returns Ministry evidence", async () => {
+      const outcome = {
+        status: "not-registered",
+        kind: "pl-vat-status",
+        source: {
+          name: "Wykaz podatników VAT (WL2)",
+          authority: "Ministerstwo Finansów",
+          url: "https://www.gov.pl/web/kas/api-wykazu-podatnikow-vat",
+        },
+        subject: { type: "tax-id", value: "7740001454", derivedFrom: null },
+        checkedAt: "2026-12-02T10:00:00Z",
+        sourceDataAsOf: null,
+        vatRegistration: {
+          vatStatus: "not-listed",
+          publisherRequestId: "test-wl2-receipt",
+          requestedDate: "2026-12-02",
+        },
+      } satisfies EntityCheckResult;
+      const runEntityCheck = mock<typeof runEntityCheckForTest>(async () =>
+        Result.ok(outcome),
+      );
+      const result = await callWith(runEntityCheck, {
+        check: "pl-vat-status",
+        subject: { type: "tax-id", tax_id: "7740001454" },
+        as_of: "2026-12-02",
+      });
+      expect(runEntityCheck.mock.calls.at(0)?.at(0)).toMatchObject({
+        kind: "pl-vat-status",
+        subject: { type: "tax-id", value: "7740001454" },
+        asOf: "2026-12-02",
+      });
+      expect(result.isError).toBeUndefined();
+      expect(parseToolPayload(result)).toEqual(outcome);
+    });
 
     test("reads a person subject and a localized birth date", async () => {
       const runEntityCheck = mock<typeof runEntityCheckForTest>(async () =>
@@ -2427,6 +2481,30 @@ describe("OpenAI-compatible MCP tools", () => {
         );
         expect(result.isError).toBeUndefined();
         expect(parseToolPayload(result)).toEqual(sanctionsResult);
+      });
+
+      test("retains the Polish sanctions coverage note after name resolution", async () => {
+        const runSanctionsCheck = mock<typeof runSanctionsCheckForTest>(
+          async () =>
+            Result.ok({
+              ...sanctionsResult,
+              coverageNote:
+                "Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
+            }),
+        );
+        const result = await callSanctions(runSanctionsCheck, {
+          type: "company-id",
+          company_id: "0000028860",
+          country: "Poland",
+        });
+        expect(runSanctionsCheck.mock.calls.at(0)?.at(0)?.subject).toEqual({
+          type: "company-id",
+          value: "0000028860",
+          country: "PL",
+        });
+        expect(parseToolPayload(result)).toMatchObject({
+          coverageNote: expect.stringContaining("MSWiA and GIIF"),
+        });
       });
 
       test("reads country and nationality spellings and a partial birth date", async () => {
@@ -6265,6 +6343,7 @@ describe("OpenAI-compatible MCP tools", () => {
             publisherId: relation.publisherId,
             duplicatePublisherIds: [],
             amendingEli: relation.amendingEli,
+            amendingHref: "/law/cze/statutes/510-2040-sb-stated-title",
             amendingTitle: relation.amendingTitle,
             affectedAnchor: relation.affectedAnchor,
             changeKind: relation.changeKind,
@@ -6308,24 +6387,53 @@ describe("OpenAI-compatible MCP tools", () => {
             : version,
         ),
       });
-      const result = await handleMcpToolCall({
-        args: { as_of: "2020-06-01", eli: STATUTE_ELI },
-        context: createContext(),
-        toolName: "read_statute",
-      });
-      expect(result.isError).toBeUndefined();
-      expect(parseToolPayload(result)).toMatchObject({
-        statute: {
-          pendingChanges,
-          versions: [{ amendedBy: pendingChanges }, { amendedBy: null }],
-        },
-      });
-      expect(result.structuredContent).toMatchObject({
-        statute: { pendingChanges },
-      });
-      expect(
-        deriveRefMediationEntry(READ_STATUTE_PROJECTION).passthroughIdPaths,
-      ).toContain("statute.documentId");
+      const expectedChanges = {
+        ...pendingChanges,
+        items: pendingChanges.items.map(
+          ({ amendingHref: _uiHref, ...item }) => item,
+        ),
+      };
+      const logs = installRecordingLogger();
+      try {
+        const result = await handleMcpToolCall({
+          args: { as_of: "2020-06-01", eli: STATUTE_ELI },
+          context: createContext(),
+          toolName: "read_statute",
+        });
+        expect(
+          logs
+            .at("ERROR")
+            .filter(
+              ({ message }) => message === "tool_output.contract_degraded",
+            ),
+        ).toEqual([]);
+        expect(result.isError).toBeUndefined();
+        expect(JSON.stringify(parseToolPayload(result))).not.toContain(
+          "amendingHref",
+        );
+        expect(parseToolPayload(result)).toHaveProperty(
+          "statute.pendingChanges",
+          expectedChanges,
+        );
+        expect(parseToolPayload(result)).toHaveProperty(
+          "statute.versions.0.amendedBy",
+          expectedChanges,
+        );
+        expect(parseToolPayload(result)).toMatchObject({
+          statute: {
+            pendingChanges: expectedChanges,
+            versions: [{ amendedBy: expectedChanges }, { amendedBy: null }],
+          },
+        });
+        expect(result.structuredContent).toMatchObject({
+          statute: { pendingChanges: expectedChanges },
+        });
+        expect(
+          deriveRefMediationEntry(READ_STATUTE_PROJECTION).passthroughIdPaths,
+        ).toContain("statute.documentId");
+      } finally {
+        logs.restore();
+      }
     },
   );
 

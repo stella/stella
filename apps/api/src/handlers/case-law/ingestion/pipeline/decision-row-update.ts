@@ -58,7 +58,10 @@ import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionSnapshot } from "@/api/lib/db/aggregate-lock";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
+import {
+  metadataMarkedListingOnly,
+  storedObservationIsListingOnly,
+} from "@/api/lib/legal-search/partial-observation-sql";
 import { sortDeep } from "@/api/lib/sort-deep";
 
 type IdentifierType = DecisionWritePlan["identifierRows"][number]["type"];
@@ -490,7 +493,15 @@ export const describeRowUpdateTx = async (
     write.inputProvenance.type === "recovery"
       ? and(
           eq(caseLawDecisions.id, write.inputProvenance.fence.decisionId),
-          publishedCaseLawDecisionFor(caseLawDecisions),
+          write.inputProvenance.fence.quarantineCaseNumber === undefined
+            ? publishedCaseLawDecisionFor(caseLawDecisions)
+            : and(
+                eq(
+                  caseLawDecisions.caseNumber,
+                  write.inputProvenance.fence.quarantineCaseNumber,
+                ),
+                storedObservationIsListingOnly(caseLawDecisions.metadata),
+              ),
           eq(
             caseLawDecisions.sourceDocumentId,
             write.inputProvenance.fence.sourceDocumentId,

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDebouncedCallback } from "use-debounce";
@@ -83,8 +84,9 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import {
   clauseDetailOptions,
+  invalidateClauseBody,
+  invalidateClauses,
   invalidateTemplateClauseSources,
-  knowledgeKeys,
 } from "@/lib/knowledge/queries";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
@@ -163,6 +165,9 @@ type ClauseDetailViewProps = {
   onDeleted: () => void;
 };
 
+const isNotFound = (error: unknown): boolean =>
+  APIError.is(error) && error.status === 404;
+
 // ── Main Component ───────────────────────────────────
 
 export const ClauseDetailView = ({
@@ -180,36 +185,74 @@ export const ClauseDetailView = ({
 
   const detail = detailQuery.data;
 
+  // Every write refreshes the clause's collection (the library, the list),
+  // not only this detail, whether or not the detail then closes.
   const refreshDetail = () => {
     detached(
-      queryClient.invalidateQueries({
-        queryKey: knowledgeKeys.clauses.detail(organizationId, clauseId),
-      }),
+      invalidateClauses(queryClient, organizationId),
       "clause-detail.invalidate",
     );
   };
+  const handleDeleted = () => {
+    detached(
+      invalidateClauses(queryClient, organizationId, { deleted: clauseId }),
+      "clause-detail.invalidate-deleted",
+    );
+    onDeleted();
+  };
 
-  return (
-    // Scroll on the full-width pane so the scrollbar tracks the right edge
-    // (next to the inspector rail), not the centered max-w content column.
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {detailQuery.isPending && (
-        <div className="flex flex-1 items-center justify-center p-8">
-          <p className="text-muted-foreground text-sm">
-            {t("clauses.loading")}
-          </p>
-        </div>
-      )}
-
-      {detailQuery.isError && (
-        <div className="flex flex-1 items-center justify-center p-8">
-          <p className="text-muted-foreground text-sm">
-            {t("clauses.loadFailed")}
-          </p>
-        </div>
-      )}
-
-      {detail && (
+  const retry = (
+    <Button
+      onClick={() => detached(detailQuery.refetch(), "clause-detail.retry")}
+      size="sm"
+      variant="ghost"
+    >
+      {t("common.retry")}
+    </Button>
+  );
+  let body: ReactNode;
+  if (detailQuery.isPending) {
+    body = (
+      <div className="flex flex-1 items-center justify-center p-8">
+        <p className="text-muted-foreground text-sm">{t("clauses.loading")}</p>
+      </div>
+    );
+  } else if (detailQuery.isError && isNotFound(detailQuery.error)) {
+    // Deleted elsewhere (another tab, a chat, the CLI) or a stale link: only
+    // the way back, never the editor of what it held before.
+    body = (
+      <div
+        className="flex flex-1 flex-col items-center justify-center gap-2 p-8"
+        role="status"
+      >
+        <p className="text-muted-foreground text-sm">{t("clauses.notFound")}</p>
+        <Button onClick={onBack} variant="ghost">
+          {t("common.close")}
+        </Button>
+      </div>
+    );
+  } else if (detail === undefined) {
+    body = (
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8">
+        <p className="text-muted-foreground text-sm">
+          {t("clauses.loadFailed")}
+        </p>
+        {retry}
+      </div>
+    );
+  } else {
+    body = (
+      <>
+        {/* A refresh that failed for another reason keeps the clause open,
+            with the retry above it. */}
+        {detailQuery.isError && (
+          <div className="flex items-center justify-center gap-2 px-6 pt-4">
+            <p className="text-muted-foreground text-sm">
+              {t("clauses.loadFailed")}
+            </p>
+            {retry}
+          </div>
+        )}
         <DetailContent
           canDelete={canDeleteClause}
           canEdit={canEditClause}
@@ -219,11 +262,17 @@ export const ClauseDetailView = ({
           organizationId={organizationId}
           key={clauseId}
           onBack={onBack}
-          onDeleted={onDeleted}
+          onDeleted={handleDeleted}
           onRefresh={refreshDetail}
         />
-      )}
-    </div>
+      </>
+    );
+  }
+
+  return (
+    // Scroll on the full-width pane so the scrollbar tracks the right edge
+    // (next to the inspector rail), not the centered max-w content column.
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{body}</div>
   );
 };
 
@@ -319,7 +368,9 @@ export const DetailContent = ({
     queryClient.setQueryData(options.queryKey, (previous) =>
       previous ? { ...previous, ...head } : previous,
     );
-    onRefresh();
+    // A body save (every autosave) re-reads only this detail; the lists
+    // just go stale, since the save moves the clause's last change.
+    await invalidateClauseBody(queryClient, organizationId, clauseId);
   };
   const reportBodyError = (error: unknown) => {
     if (APIError.is(error) && error.code === CLAUSE_DIRECTIVES_INVALID_CODE) {
