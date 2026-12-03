@@ -42,7 +42,7 @@ export const readChatToolCopyProjection = async ({
  * thread about one, does not take part at all, so its text cannot surface
  * through a query either.
  */
-export const admitsChatToolCopy = (
+const admitsChatToolCopy = (
   projection: WithdrawnCopyProjection,
   row: {
     role: ChatMessageRole;
