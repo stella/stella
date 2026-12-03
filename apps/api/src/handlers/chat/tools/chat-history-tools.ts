@@ -10,6 +10,7 @@ import { renderChatMessagesForCompaction } from "@/api/handlers/chat/compaction"
 import {
   collectAdmittedChatHits,
   hiddenSubjectRowsSql,
+  indexedDecisionIdsSql,
   readChatToolCopyProjection,
   readHiddenSubjectDecisionIds,
 } from "@/api/handlers/chat/tools/chat-tool-copies";
@@ -141,6 +142,7 @@ type ChatHistorySearchRow = {
   messageId: SafeId<"chatMessage">;
   role: ChatMessageRole;
   revision: number;
+  indexedDecisionIds: string[];
   subjectDecisionId: SafeId<"caseLawDecision"> | null;
 };
 
@@ -370,6 +372,7 @@ export const createChatHistoryTools = ({
             ${tsQuery},
             ${CHAT_HISTORY_HEADLINE_CONFIG}
           ) AS excerpt,
+          ${indexedDecisionIdsSql()} AS "indexedDecisionIds",
           d.created_at AS "createdAt"
         FROM chat_message_search_documents d
         JOIN chat_messages m ON m.id = d.message_id
@@ -432,16 +435,6 @@ export const createChatHistoryTools = ({
       }
 
       const target = result.value.at(0);
-      if (target !== undefined) {
-        // A past chat's matters fold into this thread's data scope, exactly
-        // as in search-past-chats.
-        if (target.threadWorkspaceId !== null) {
-          refRegistry.toMatterRef(target.threadWorkspaceId);
-        }
-        for (const workspaceId of target.dataWorkspaceIds) {
-          refRegistry.toMatterRef(workspaceId);
-        }
-      }
 
       // Another chat's raw refs (a code-mode result, say) name what that
       // chat bound them to, so they are spelled again as this chat's refs
@@ -469,6 +462,17 @@ export const createChatHistoryTools = ({
         return raiseChatToolError(read.error);
       }
       const projection = read.value;
+
+      // A past chat's matters fold into this thread's data scope, exactly as
+      // in search-past-chats, once its transcript has been read.
+      if (target !== undefined) {
+        if (target.threadWorkspaceId !== null) {
+          refRegistry.toMatterRef(target.threadWorkspaceId);
+        }
+        for (const workspaceId of target.dataWorkspaceIds) {
+          refRegistry.toMatterRef(workspaceId);
+        }
+      }
 
       return {
         targetMessageId: messageId,

@@ -30,6 +30,7 @@ import {
 import type { PastChatScope } from "@/api/handlers/chat/tools/past-chat-tools";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import withdrawnLabels from "@/api/lib/case-law/withdrawn-decision-labels.gen.json";
 import {
   type ChatRefRegistry,
   createChatRefRegistry,
@@ -213,16 +214,18 @@ const expandFor = async ({
   messageId,
   refRegistry = createChatRefRegistry(),
   scope,
+  copies = readCopies,
 }: {
   messageId: SafeId<"chatMessage">;
   /** This chat's registry; a fresh one by default. */
   refRegistry?: ChatRefRegistry;
   scope: PastChatScope;
+  copies?: typeof readCopies;
 }) => {
   const expandTool = createChatHistoryTools({
     organizationId: ids.orgA,
     pastChatScope: scope,
-    readCopies,
+    readCopies: copies,
     refRegistry,
     safeDb,
     threadId: current.threadId,
@@ -459,11 +462,14 @@ const seedMessage = async ({
   threadId,
   role,
   text,
+  indexedText = text,
   createdAt,
 }: {
   threadId: SafeId<"chatThread">;
   role: "user" | "assistant";
   text: string;
+  /** The search document's text; the message's own unless it lags an edit. */
+  indexedText?: string;
   createdAt: Date;
 }) => {
   const messageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
@@ -482,8 +488,8 @@ const seedMessage = async ({
     INSERT INTO chat_message_search_documents (
       message_id, thread_id, role, searchable_text, tsv, created_at
     ) VALUES (
-      ${messageId}, ${threadId}, ${role}, ${text},
-      to_tsvector('simple', unaccent(arabic_normalize(${text}))),
+      ${messageId}, ${threadId}, ${role}, ${indexedText},
+      to_tsvector('simple', unaccent(arabic_normalize(${indexedText}))),
       ${createdAt}
     )
   `);
@@ -625,7 +631,46 @@ describe("chat history tools and decisions no longer published", () => {
     });
     expect(expanded.messageIds).toEqual([chat.question, chat.answer]);
     expect(expanded.contents.at(0)).toContain(SUBJECT_TERM);
+    expect(expanded.contents.at(1)).toContain(withdrawnLabels.en);
     expect(expanded.contents.join("\n")).not.toContain("binds the buyer");
+  });
+
+  test("a hit is judged by every decision its search document names", async () => {
+    const term = "lagclause";
+    const seedEditedChat = async (decisionId: SafeId<"caseLawDecision">) => {
+      const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+      await testDb.insert(chatThreads).values({
+        id: threadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        title: "Edited chat",
+        titleSource: "user",
+        workspaceId: null,
+      });
+      seededThreadIds.push(threadId);
+      // The message no longer names the decision; its search document,
+      // not yet refreshed, still does.
+      const answer = await seedMessage({
+        threadId,
+        role: "assistant",
+        text: `The ${term} governs.`,
+        indexedText: `The ${term} governs, as ${decisionLink(decisionId)} held.`,
+        createdAt: new Date(subjectClock.now()),
+      });
+      return { threadId, answer };
+    };
+    const shown = await seedEditedChat(await seedDecision({ redacted: false }));
+    const hidden = await seedEditedChat(await seedDecision({ redacted: true }));
+
+    expect(
+      (await searchHistory(shown.threadId, { term })).map(
+        (hit) => hit.messageId,
+      ),
+    ).toEqual([shown.answer]);
+    expect(await searchHistory(hidden.threadId, { term })).toEqual([]);
+    expect((await searchPast({ term })).map((hit) => hit.messageId)).toEqual([
+      shown.answer,
+    ]);
   });
 
   test("a hit hidden by the decision it names, ranked first, leaves a visible hit on the page", async () => {
@@ -836,13 +881,17 @@ describe("chat history tools and decisions no longer published", () => {
           copies: unreadable,
         }),
       ),
-    ).toMatchObject({ message: "Failed to search chat history." });
+    ).toMatchObject({
+      _tag: "ChatToolError",
+      message: "Failed to search chat history.",
+    });
     expect(
       await rejectionOf(
         searchPast({ term: "statusclause", copies: unreadable }),
       ),
     ).toMatchObject({
-      message: expect.stringContaining("Failed to search past chats."),
+      _tag: "ChatToolError",
+      message: "Failed to search past chats.",
     });
     const expandTool = createChatHistoryTools({
       organizationId: ids.orgA,
@@ -864,6 +913,23 @@ describe("chat history tools and decisions no longer published", () => {
           ),
         ),
       ),
-    ).toMatchObject({ message: "Failed to expand chat history." });
+    ).toMatchObject({
+      _tag: "ChatToolError",
+      message: "Failed to expand chat history.",
+    });
+
+    // A transcript that could not be read adds no matter to this chat.
+    const refRegistry = createChatRefRegistry();
+    expect(
+      await rejectionOf(
+        expandFor({
+          messageId: otherMatter.messageId,
+          scope: ALL_CHATS_SCOPE,
+          refRegistry,
+          copies: unreadable,
+        }),
+      ),
+    ).toMatchObject({ _tag: "ChatToolError" });
+    expect(refRegistry.getRegisteredWorkspaceIds()).not.toContain(ids.wsA2);
   });
 });

@@ -36,6 +36,31 @@ export const readChatToolCopyProjection = async ({
   });
 };
 
+type ChatToolCopyRow = {
+  role: ChatMessageRole;
+  content: unknown;
+  /** `indexedDecisionIdsSql`: the decisions its search document names. */
+  indexedDecisionIds: readonly string[];
+  subjectDecisionId: string | null;
+};
+
+/** A decision id as a message's text carries it, in a link or a marker. */
+export const DECISION_ID_PATTERN =
+  "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+
+/**
+ * Every identifier the hit's search document names, for a search over
+ * `chat_message_search_documents d`. The excerpt is cut from that document,
+ * which is refreshed after a message's content changes and so can still hold
+ * the earlier text; the cut can also end inside a link, leaving an id the
+ * reader no longer recognises. Judged as a whole, the document admits a hit
+ * only when everything it names may be shown.
+ */
+export const indexedDecisionIdsSql = (): SQL<string[]> =>
+  sql<
+    string[]
+  >`ARRAY(SELECT DISTINCT lower(u.found[1]) FROM regexp_matches(d.searchable_text, ${DECISION_ID_PATTERN}, 'g') AS u(found))`;
+
 /**
  * Whether a search hit may match and preview: a user's own words always may;
  * an assistant or tool copy that names a withdrawn decision, or sits in a
@@ -44,23 +69,16 @@ export const readChatToolCopyProjection = async ({
  */
 const admitsChatToolCopy = (
   projection: WithdrawnCopyProjection,
-  row: {
-    role: ChatMessageRole;
-    content: unknown;
-    subjectDecisionId: string | null;
-  },
+  row: ChatToolCopyRow,
 ): boolean =>
   row.role === "user" ||
-  projection.marker(row.content, row.subjectDecisionId) === null;
+  projection.marker(
+    [row.content, { indexedDecisionIds: row.indexedDecisionIds }],
+    row.subjectDecisionId,
+  ) === null;
 
 /** How many ranked candidates a search reads for each hit it may return. */
 export const CHAT_TOOL_SEARCH_CANDIDATES_PER_HIT = 4;
-
-type ChatToolCopyRow = {
-  role: ChatMessageRole;
-  content: unknown;
-  subjectDecisionId: string | null;
-};
 
 type CollectAdmittedChatHitsOptions<Row extends ChatToolCopyRow> = {
   limit: number;

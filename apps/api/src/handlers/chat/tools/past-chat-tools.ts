@@ -1,5 +1,5 @@
 import { toolDefinition } from "@tanstack/ai";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import * as v from "valibot";
@@ -7,12 +7,15 @@ import * as v from "valibot";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   collectAdmittedChatHits,
+  DECISION_ID_PATTERN,
   hiddenSubjectRowsSql,
+  indexedDecisionIdsSql,
   readHiddenSubjectDecisionIds,
   widenChatToolCopyProjection,
 } from "@/api/handlers/chat/tools/chat-tool-copies";
 import type { ReadChatToolCopies } from "@/api/handlers/chat/tools/chat-tool-copies";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
+import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import type { ChatMessageRole } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
@@ -120,6 +123,7 @@ type PastChatSearchRow = {
   dataWorkspaceIds: SafeId<"workspace">[];
   excerpt: string;
   generation_provenance: unknown;
+  indexedDecisionIds: string[];
   messageId: SafeId<"chatMessage">;
   role: ChatMessageRole;
   revision: number;
@@ -165,9 +169,6 @@ export const pastChatScopeSql = (scope: PastChatScope): SQL => {
   }
 };
 
-const UUID_PATTERN =
-  "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-
 /** Whether a hit's title is judged by its chat's messages: generated, no subject. */
 const titleNeedsMessages = (row: PastChatSearchRow) =>
   row.threadTitleSource !== "user" && row.subjectDecisionId === null;
@@ -178,6 +179,17 @@ type TitleReferences = {
   /** Chats whose messages or identifiers went past a bound. */
   unchecked: ReadonlySet<string>;
 };
+
+const searchFailed = (cause: unknown) =>
+  new ChatToolError({
+    kind: "server-defect",
+    message: "Failed to search past chats.",
+    cause,
+  });
+
+/** A failed read is the tool's error, which the model is told, not a defect. */
+const valueOrToolError = <T>(result: Result<T, ChatToolError>): T =>
+  Result.isError(result) ? raiseChatToolError(result.error) : result.value;
 
 /**
  * One read for a page: the identifiers named in the first
@@ -199,13 +211,14 @@ const readTitleReferences = async (
   }
   const messagesMax = LIMITS.chatHistorySearchTitleMessagesMax;
   const referencesMax = LIMITS.chatHistorySearchTitleReferencesMax;
-  const rows = (
-    await safeDb((tx) =>
-      tx.execute<{
-        threadId: string;
-        messagesOver: boolean;
-        ids: string[];
-      }>(sql`
+  const rows = valueOrToolError(
+    (
+      await safeDb((tx) =>
+        tx.execute<{
+          threadId: string;
+          messagesOver: boolean;
+          ids: string[];
+        }>(sql`
         SELECT
           page.id AS "threadId",
           (
@@ -223,13 +236,14 @@ const readTitleReferences = async (
               ORDER BY m.created_at, m.id
               LIMIT ${messagesMax}
             ) AS first
-            CROSS JOIN LATERAL regexp_matches(first.content::text, ${UUID_PATTERN}, 'g') AS u(found)
+            CROSS JOIN LATERAL regexp_matches(first.content::text, ${DECISION_ID_PATTERN}, 'g') AS u(found)
             LIMIT ${referencesMax + 1}
           ) AS ids
         FROM unnest(${typedPgArray(threadIds, "uuid")}) AS page(id)
       `),
-    )
-  ).unwrap("Failed to search past chats.");
+      )
+    ).mapError(searchFailed),
+  );
   return {
     named: rows.flatMap((row) =>
       row.ids.map((id) => ({ threadId: row.threadId, id })),
@@ -312,15 +326,9 @@ export const createPastChatTools = ({
     }
 
     const tsQuery = buildSearchTsQuery(normalizedQuery);
-    const searchFailed = (cause: unknown) =>
-      new ChatToolError({
-        kind: "server-defect",
-        message: "Failed to search past chats.",
-        cause,
-      });
     // RLS scopes both tables to the caller's own chats in accessible matters;
     // the explicit user/org predicates keep the query correct on its own.
-    const hidden = (
+    const hidden = valueOrToolError(
       await readHiddenSubjectDecisionIds({
         readCopies,
         message: "Failed to search past chats.",
@@ -343,9 +351,9 @@ export const createPastChatTools = ({
           )
             .map((rows) => rows.map((row) => row.subjectDecisionId))
             .mapError(searchFailed),
-      })
-    ).unwrap("Failed to search past chats.");
-    const collected = (
+      }),
+    );
+    const collected = valueOrToolError(
       await collectAdmittedChatHits({
         limit,
         readCopies,
@@ -372,6 +380,7 @@ export const createPastChatTools = ({
             ${tsQuery},
             ${PAST_CHAT_HEADLINE_CONFIG}
           ) AS excerpt,
+          ${indexedDecisionIdsSql()} AS "indexedDecisionIds",
           d.created_at AS "createdAt"
         FROM chat_message_search_documents d
         JOIN chat_threads t ON t.id = d.thread_id
@@ -387,21 +396,21 @@ export const createPastChatTools = ({
       `),
             )
           ).mapError(searchFailed),
-      })
-    ).unwrap("Failed to search past chats.");
+      }),
+    );
     const references = await readTitleReferences(safeDb, collected.hits);
     const referenced = references.named.map((named) => named.id);
     const titleProjection =
       referenced.length === 0
         ? collected.projection
-        : (
+        : valueOrToolError(
             await widenChatToolCopyProjection({
               readCopies,
               rows: collected.candidates,
               decisionIds: referenced,
               message: "Failed to search past chats.",
-            })
-          ).unwrap("Failed to search past chats.");
+            }),
+          );
 
     return {
       query: normalizedQuery,
