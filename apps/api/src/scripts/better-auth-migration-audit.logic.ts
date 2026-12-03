@@ -11,11 +11,15 @@ import { getColumns, getTableName, sql } from "drizzle-orm";
 import type { SQL, Table } from "drizzle-orm";
 import * as v from "valibot";
 
+import {
+  AUTH_CREDENTIAL_PROVIDER_ID,
+  AUTH_SOCIAL_PROVIDER_IDS,
+} from "@stll/auth-model";
 import { compareCodeUnit } from "@stll/collation";
 import { createSha256 } from "@stll/sha256/bun";
 import type { Sha256Hasher } from "@stll/sha256/types";
 
-import { authSchema } from "@/api/db/auth-schema";
+import { authSchema, SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { escapeLike } from "@/api/lib/escape-like";
 import { isRecord } from "@/api/lib/type-guards";
@@ -892,6 +896,7 @@ export const BETTER_AUTH_AUDIT_CHECKS = {
   ACCOUNT_IDENTITY_UNIQUE: "account-identity-unique",
   ACCOUNT_ISSUERS_TRUSTED: "account-issuers-trusted",
   ACCOUNT_PROVIDERS_CLASSIFIED: "account-providers-classified",
+  ACCOUNT_PROVIDERS_CURRENT: "account-providers-current",
   AUTH_FOREIGN_KEYS_REACHABLE: "auth-foreign-keys-reachable",
   AUTH_FOREIGN_KEYS_VALIDATED: "auth-foreign-keys-validated",
   AUTH_ACCESS_BOUNDARIES: "auth-access-boundaries",
@@ -970,13 +975,15 @@ const CHECKS_BY_MODE = {
   // The database as it stands today. The cutover's issuer checks (identity
   // complete, unique and trusted, and the final account constraints) and its
   // three-provider classification describe the table as the cutover left it;
-  // Better Auth 1.7.3 retracted `issuer` and the provider set has grown since.
+  // Better Auth 1.7.3 retracted `issuer` and the provider set has grown since,
+  // so providers are classified against the app's current set instead.
   [BETTER_AUTH_AUDIT_MODES.RESTORED_COPY]: [
     BETTER_AUTH_AUDIT_CHECKS.CURRENT_SCHEMA_COMPLETE,
     BETTER_AUTH_AUDIT_CHECKS.POST_BACKFILL_SCHEMA_COMPLETE,
     BETTER_AUTH_AUDIT_CHECKS.AUTH_ACCESS_BOUNDARIES,
     BETTER_AUTH_AUDIT_CHECKS.AUTH_FOREIGN_KEYS_REACHABLE,
     BETTER_AUTH_AUDIT_CHECKS.AUTH_FOREIGN_KEYS_VALIDATED,
+    BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_PROVIDERS_CURRENT,
     BETTER_AUTH_AUDIT_CHECKS.CREDENTIAL_ACCOUNT_OWNERSHIP,
     BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_IDENTITY_CONSTRAINTS,
     BETTER_AUTH_AUDIT_CHECKS.OAUTH_CLIENT_RESOURCE_LINKS,
@@ -2142,6 +2149,28 @@ const finalAccountConstraintsStatement = sql`
 // Better Auth 1.7.3 retracted `account.issuer`: accounts written since carry
 // none, and one external identity is keyed by (provider_id, account_id), the
 // pair the library links accounts by.
+// Every account belongs to a provider the app signs in with today: a
+// password, a social provider, or an SSO provider generation. An SSO account
+// names its generation and keeps it after the provider row is removed, so the
+// row itself is not required; no other account names one.
+const accountProvidersCurrentStatement = sql`
+  SELECT NOT EXISTS (
+    SELECT 1
+      FROM account
+     WHERE NOT (
+       (provider_id IN (${sql.join(
+         [AUTH_CREDENTIAL_PROVIDER_ID, ...AUTH_SOCIAL_PROVIDER_IDS].map(
+           (providerId) => sql`${providerId}`,
+         ),
+         sql`, `,
+       )})
+        AND sso_provider_id IS NULL)
+       OR (provider_id ~ ${SSO_PROVIDER_ID_PATTERN}
+           AND sso_provider_id IS NOT NULL)
+     )
+  ) AS "passed"
+`;
+
 const accountIdentityConstraintsStatement = sql`
   SELECT ${uniqueIndexExists("account", ["provider_id", "account_id"])} AS "passed"
 `;
@@ -2733,6 +2762,10 @@ export const runBetterAuthRestoredCopyAudit = async (
     database,
     [
       ...foreignKeyCheckStatements(mode),
+      [
+        BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_PROVIDERS_CURRENT,
+        accountProvidersCurrentStatement,
+      ],
       CREDENTIAL_OWNERSHIP_CHECK,
       [
         BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_IDENTITY_CONSTRAINTS,

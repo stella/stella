@@ -679,6 +679,11 @@ test("restored-copy audit passes a post-cutover database and names each broken i
       const credentialRowId = `audit-restored-credential-${suffix}`;
       const microsoftRowId = `audit-restored-microsoft-${suffix}`;
       const appleRowId = `audit-restored-apple-${suffix}`;
+      const googleRowId = `audit-restored-google-${suffix}`;
+      const ssoRowId = `audit-restored-sso-${suffix}`;
+      // The generation an SSO identity names. Its `sso_provider` row is gone
+      // (as after the provider is removed): the identity keeps the id.
+      const removedSsoProviderRowId = `audit-restored-sso-provider-${suffix}`;
       const microsoftIssuer =
         "https://login.microsoftonline.com/3a893563-0d4e-4309-9a31-b6e4e9f64479/v2.0";
       const clientId = `audit-restored-client-${suffix}`;
@@ -698,7 +703,20 @@ test("restored-copy audit passes a post-cutover database and names each broken i
         ) VALUES
           (${credentialRowId}, ${userId}, 'credential', ${userId}, NULL, now()),
           (${microsoftRowId}, '71c02436-6600-42fd-84d0-417484a177b0', 'microsoft', ${userId}, ${microsoftIssuer}, now()),
-          (${appleRowId}, ${`apple-subject-${suffix}`}, 'apple', ${userId}, NULL, now())
+          (${appleRowId}, ${`apple-subject-${suffix}`}, 'apple', ${userId}, NULL, now()),
+          (${googleRowId}, ${`google-subject-${suffix}`}, 'google', ${userId}, NULL, now())
+      `);
+      await transaction.execute(sql`
+        INSERT INTO account (
+          id, account_id, provider_id, user_id, sso_provider_id, updated_at
+        ) VALUES (
+          ${ssoRowId},
+          ${`sso-subject-${suffix}`},
+          ${`sso_audit-${suffix}`},
+          ${userId},
+          ${removedSsoProviderRowId},
+          now()
+        )
       `);
       await transaction.insert(oauthClient).values({
         id: `audit-restored-client-row-${suffix}`,
@@ -758,6 +776,50 @@ test("restored-copy audit passes a post-cutover database and names each broken i
       expect(healthy.mode).toBe(BETTER_AUTH_AUDIT_MODES.RESTORED_COPY);
       expect(failedCheckNames(healthy)).toEqual([]);
       expect(healthy.status).toBe("passed");
+
+      await transaction.execute(sql`
+        INSERT INTO account (id, account_id, provider_id, user_id, updated_at)
+        VALUES (
+          ${`audit-restored-unknown-${suffix}`},
+          ${`unknown-subject-${suffix}`},
+          'unconfigured-provider',
+          ${userId},
+          now()
+        )
+      `);
+      const unknownProvider = await audit();
+      expect(failedCheckNames(unknownProvider)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_PROVIDERS_CURRENT,
+      ]);
+      await transaction.execute(
+        sql`DELETE FROM account WHERE id = ${`audit-restored-unknown-${suffix}`}`,
+      );
+
+      await transaction.execute(sql`
+        UPDATE account SET sso_provider_id = NULL WHERE id = ${ssoRowId}
+      `);
+      const ssoWithoutGeneration = await audit();
+      expect(failedCheckNames(ssoWithoutGeneration)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_PROVIDERS_CURRENT,
+      ]);
+      await transaction.execute(sql`
+        UPDATE account
+           SET sso_provider_id = ${removedSsoProviderRowId}
+         WHERE id = ${ssoRowId}
+      `);
+
+      await transaction.execute(sql`
+        UPDATE account
+           SET sso_provider_id = ${removedSsoProviderRowId}
+         WHERE id = ${googleRowId}
+      `);
+      const socialWithGeneration = await audit();
+      expect(failedCheckNames(socialWithGeneration)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_PROVIDERS_CURRENT,
+      ]);
+      await transaction.execute(sql`
+        UPDATE account SET sso_provider_id = NULL WHERE id = ${googleRowId}
+      `);
 
       await transaction.execute(sql`
         UPDATE account
