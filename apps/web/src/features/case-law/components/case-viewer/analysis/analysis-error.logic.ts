@@ -8,7 +8,7 @@ import {
 import { pickCaseLawLanguageVersion } from "@stll/api-contract/case-law-reading-languages";
 
 import {
-  PROVIDER_KEYS,
+  ORGANIZATION_PROVIDER_KEYS,
   PROVIDER_LABELS,
 } from "@/components/ai-config-role-models.logic";
 import type {
@@ -62,8 +62,8 @@ export type AnalysisErrorMessage =
 
 const isProviderKey = (
   provider: string,
-): provider is (typeof PROVIDER_KEYS)[number] =>
-  PROVIDER_KEYS.some((known) => known === provider);
+): provider is (typeof ORGANIZATION_PROVIDER_KEYS)[number] =>
+  ORGANIZATION_PROVIDER_KEYS.some((known) => known === provider);
 
 /** The provider as the reader knows it from organization settings. */
 export const providerLabel = (provider: string): string =>

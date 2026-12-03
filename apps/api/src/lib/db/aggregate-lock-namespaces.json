@@ -16,6 +16,7 @@
   "expenseCapacity": "hashtext('expense-capacity')",
   "fileComparisonCapacity": "0x0f10ccb2::integer",
   "invoiceSendCapacity": "hashtext('invoice-send-capacity')",
+  "legislationAddress": "0x0f10ccba::integer",
   "legislationAmendmentWork": "0x0f10ccad::integer",
   "mcpOAuthState": "0x4d43504f::integer",
   "orgFeatureAdmission": "0x0f10ccaa::integer",

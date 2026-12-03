@@ -3,7 +3,10 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import type { ProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
+import type {
+  AzureFoundryProviderDraft,
+  ProviderCredentialDraft,
+} from "@/components/ai-config-role-models.logic";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({
@@ -77,6 +80,8 @@ const mount = ({
   );
   return { changes, removed, view };
 };
+const workspaceIdOf = (draft: ProviderCredentialDraft | undefined) =>
+  draft?.provider === "azure_foundry" ? undefined : draft?.anthropicWorkspaceId;
 const enterKey = (value = VALID_KEY) =>
   fireEvent.change(screen.getByLabelText(labels.apiKey), { target: { value } });
 describe("BYOK provider rows", () => {
@@ -209,7 +214,7 @@ describe("BYOK provider rows", () => {
     });
     expect(screen.getByText(messages.common.unsavedChanges)).toBeDefined();
     expect(changes.at(-1)?.at(0)?.apiKey).toBe("");
-    expect(changes.at(-1)?.at(0)?.anthropicWorkspaceId).toBe("wrkspc_new");
+    expect(workspaceIdOf(changes.at(-1)?.at(0))).toBe("wrkspc_new");
   });
   test("canceling removal preserves the saved row", async () => {
     const { removed } = mount({
@@ -239,7 +244,7 @@ describe("BYOK provider rows", () => {
     fireEvent.change(screen.getByLabelText(labels.anthropicWorkspaceId), {
       target: { value: "wrkspc_fixture" },
     });
-    expect(changes.at(-1)?.at(0)?.anthropicWorkspaceId).toBe("wrkspc_fixture");
+    expect(workspaceIdOf(changes.at(-1)?.at(0))).toBe("wrkspc_fixture");
   });
   test("user-scoped Anthropic keys expose the workspace field", () => {
     mount({ initial: [createProviderCredentialDraft("anthropic")] });
@@ -304,5 +309,140 @@ describe("BYOK provider rows", () => {
       },
     });
     expect(screen.queryByText(/Used for/u)).toBeNull();
+  });
+});
+
+describe("Azure AI Foundry row", () => {
+  const ENDPOINT = "https://fixture.openai.azure.com/openai";
+  const GPT = { name: "contracts-gpt", family: "openai" } as const;
+  const MINI = { name: "contracts-mini", family: "openai" } as const;
+  const storedAzure = (
+    overrides: Partial<Omit<AzureFoundryProviderDraft, "provider">> = {},
+  ): AzureFoundryProviderDraft => ({
+    provider: "azure_foundry",
+    apiKey: "",
+    apiKeyMasked: "abcd****wxyz",
+    endpoint: ENDPOINT,
+    deployments: [GPT],
+    savedDeployments: "validated",
+    region: "global",
+    replacingKey: false,
+    ...overrides,
+  });
+  const azureDraftOf = (draft: ProviderCredentialDraft | undefined) =>
+    draft?.provider === "azure_foundry" ? draft : undefined;
+  const chooseFamily = async (trigger: string, family: "OpenAI" | "Claude") => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("combobox", { name: trigger }));
+    });
+    await act(async () => {
+      const option = screen.getByRole("option", { name: family });
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    });
+  };
+  const addDeployment = async (
+    name: string,
+    family: "OpenAI" | "Claude" = "OpenAI",
+  ) => {
+    fireEvent.change(screen.getByLabelText(labels.deploymentNamePlaceholder), {
+      target: { value: name },
+    });
+    await chooseFamily(labels.azure.family, family);
+    fireEvent.click(
+      screen.getByRole("button", { name: labels.azure.addDeployment }),
+    );
+  };
+
+  test("a configuration saved before validation asks for its deployments and validates them without a new key", async () => {
+    const { changes } = mount({
+      initial: [
+        storedAzure({ deployments: [], savedDeployments: "needs-validation" }),
+      ],
+    });
+    expect(screen.getByRole("status").textContent).toBe(
+      labels.azure.needsValidation,
+    );
+    expect(screen.getByText(labels.azure.noDeployments)).toBeDefined();
+    await addDeployment("  contracts-gpt  ");
+    const next = azureDraftOf(changes.at(-1)?.at(0));
+    expect(next?.deployments).toEqual([GPT]);
+    expect(next?.apiKey).toBe("");
+    expect(next?.replacingKey).toBe(false);
+    expect(screen.getByText("contracts-gpt")).toBeDefined();
+    expect(screen.getByText(messages.common.unsavedChanges)).toBeDefined();
+  });
+
+  test("a validated resource shows no notice and keeps its endpoint editable", () => {
+    const { changes } = mount({ initial: [storedAzure()] });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText(labels.azure.scope)).toBeDefined();
+    fireEvent.change(screen.getByLabelText(labels.endpoint), {
+      target: { value: "https://other.openai.azure.com/openai/v1" },
+    });
+    expect(azureDraftOf(changes.at(-1)?.at(0))?.endpoint).toBe(
+      "https://other.openai.azure.com/openai/v1",
+    );
+  });
+
+  test("a deployment name Azure would reject, or one already listed, is not added", async () => {
+    const { changes } = mount({ initial: [storedAzure()] });
+    await addDeployment("-leading");
+    expect(screen.getByRole("alert").textContent).toBe(
+      labels.azure.deploymentInvalid,
+    );
+    await addDeployment("contracts-gpt");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "contracts-gpt is already listed.",
+    );
+    expect(changes).toEqual([]);
+  });
+
+  test("removing a deployment stages the shorter list", () => {
+    const { changes } = mount({
+      initial: [storedAzure({ deployments: [GPT, MINI] })],
+    });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Remove contracts-mini",
+      }),
+    );
+    expect(azureDraftOf(changes.at(-1)?.at(0))?.deployments).toEqual([GPT]);
+  });
+
+  test("a deployment is added with the model family the admin chooses, and its family can change", async () => {
+    const { changes } = mount({ initial: [storedAzure()] });
+    fireEvent.change(screen.getByLabelText(labels.deploymentNamePlaceholder), {
+      target: { value: "contracts-claude" },
+    });
+    // No family is assumed from the name: nothing is added until one is chosen.
+    fireEvent.click(
+      screen.getByRole("button", { name: labels.azure.addDeployment }),
+    );
+    expect(changes).toEqual([]);
+    await chooseFamily(labels.azure.family, "Claude");
+    fireEvent.click(
+      screen.getByRole("button", { name: labels.azure.addDeployment }),
+    );
+    expect(azureDraftOf(changes.at(-1)?.at(0))?.deployments).toEqual([
+      GPT,
+      { name: "contracts-claude", family: "anthropic" },
+    ]);
+
+    await chooseFamily(
+      labels.azure.familyFor.replace("{deployment}", "contracts-gpt"),
+      "Claude",
+    );
+    expect(azureDraftOf(changes.at(-1)?.at(0))?.deployments).toEqual([
+      { name: "contracts-gpt", family: "anthropic" },
+      { name: "contracts-claude", family: "anthropic" },
+    ]);
+  });
+
+  test("a new Azure row offers its endpoint and deployment fields beside the key", () => {
+    mount({ initial: [createProviderCredentialDraft("azure_foundry")] });
+    expect(screen.getByLabelText(labels.apiKey)).toBeDefined();
+    expect(screen.getByLabelText(labels.endpoint)).toBeDefined();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

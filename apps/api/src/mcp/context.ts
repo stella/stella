@@ -102,6 +102,7 @@ import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approv
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import type { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
+import type { lookupInfoSoudCase } from "@/api/lib/infosoud/client";
 import type { CorpusIndexQueryVariant } from "@/api/lib/legal-search/corpus-query-variant-policy";
 import type { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
 import type {
@@ -292,6 +293,7 @@ export type McpRequestContext = {
     getSearchReader?: typeof getSearchReader;
     describeStoredTemplate?: typeof describeStoredTemplate;
     executeRegistryLookup?: typeof executeRegistryLookup;
+    infoSoudClient?: Parameters<typeof lookupInfoSoudCase>[1];
     runEntityCheck?: typeof runEntityCheck;
     runSanctionsCheck?: typeof runSanctionsCheck;
     searchConsolidatedLegislation?: typeof searchConsolidatedLegislation;

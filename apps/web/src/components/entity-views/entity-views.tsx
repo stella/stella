@@ -518,6 +518,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                 canEditView && (
                   <EntityViewToolbarOverflow
                     key={activeView.id}
+                    layout={layout}
                     filters={filterControls}
                     sorts={sortControls}
                     settings={

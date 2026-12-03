@@ -804,6 +804,55 @@
       "accountLine": "Ar bezmaksas kontu glabājiet savas organizācijas veidnes, klauzulas un rokasgrāmatas.",
       "withAccount": "Ar bezmaksas kontu"
     },
+    "library": {
+      "draft": "Melnraksts",
+      "integrations": {
+        "description": "{count, plural, =0 {Vēl nekas nav pievienots, pārvaldība sadaļā Rīki} zero {# pievienotas, pārvaldība sadaļā Rīki} one {# pievienota, pārvaldība sadaļā Rīki} other {# pievienotas, pārvaldība sadaļā Rīki}}",
+        "title": "Integrācijas"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Apstiprināti formulējumi atkārtotai izmantošanai melnrakstos",
+          "empty": "Saglabājiet apstiprinātu formulējumu kā pirmo klauzulu",
+          "item": "Klauzula",
+          "loadFailed": "Neizdevās ielādēt klauzulas."
+        },
+        "playbooks": {
+          "description": "Nostājas, pēc kurām pārbauda līgumus",
+          "empty": "Aprakstiet savas nostājas par vienu līguma veidu, lai izveidotu pārbaudes ceļvedi",
+          "emptyAction": "Jauns pārbaudes ceļvedis",
+          "item": "Pārbaudes ceļvedis",
+          "loadFailed": "Neizdevās ielādēt pārbaudes ceļvežus."
+        },
+        "skills": {
+          "description": "Soļi, kuriem asistents seko atkārtotā uzdevumā",
+          "empty": "Aprakstiet uzdevumu vienreiz, lai izveidotu pirmo prasmi",
+          "emptyAction": "Jauna prasme",
+          "item": "Prasme",
+          "loadFailed": "Neizdevās ielādēt prasmes."
+        },
+        "styles": {
+          "description": "Kā tiek formatēti melnraksti un eksportētie faili",
+          "empty": "Importējiet .docx failu, lai pārņemtu tā formatējumu stilu kopā",
+          "item": "Stilu kopa",
+          "loadFailed": "Neizdevās ielādēt stilu kopas.",
+          "title": "Stilu kopas"
+        },
+        "templates": {
+          "description": "Dokumenti, ko aizpildāt no lietas datiem",
+          "empty": "Augšupielādējiet .docx failu, lai izveidotu pirmo veidni",
+          "emptyAction": "Augšupielādēt",
+          "item": "Veidne",
+          "loadFailed": "Neizdevās ielādēt veidnes."
+        }
+      },
+      "new": "Izveidot",
+      "newLabel": "Izveidot vienumu",
+      "noMatches": "Bibliotēkā nekas neatbilst vaicājumam “{query}”",
+      "searchPlaceholder": "Meklēt bibliotēkā",
+      "templateDetail": "{fields, plural, zero {# lauki} one {# lauks} other {# lauki}} · {uses, plural, =0 {vēl nav izmantota} zero {izmantota # reizes} one {izmantota # reizi} other {izmantota # reizes}}",
+      "viewAll": "Skatīt visus ({count})"
+    },
     "mcp": {
       "addAndConnect": "Pievienot un savienot",
       "addServer": "Pievienot serveri",

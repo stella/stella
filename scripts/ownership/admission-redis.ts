@@ -23,6 +23,10 @@ export default {
         reason: "Shared concurrency lease commands and store lifecycle.",
       },
       {
+        path: "apps/api/src/lib/business-registries/nbs-licences.ts",
+        reason: "Shared on-demand NBS snapshot download spacing.",
+      },
+      {
         path: "apps/api/src/lib/rate-limit/action-admission.ts",
         reason:
           "Shared concurrency leases, period reservations, and service budgets.",
@@ -32,7 +36,7 @@ export default {
         reason: "Shared emitted-byte windows and cancellation fences.",
       },
       {
-        path: "apps/api/src/handlers/case-law/ingestion/adapters/publisher-request-gate.ts",
+        path: "apps/api/src/lib/rate-limit/publisher-request-gate.ts",
         reason: "Shared publisher pacing reservations and cooldowns.",
       },
     ],

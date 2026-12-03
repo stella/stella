@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import type { DataRegion, OrgAIConfig } from "@/api/lib/ai-config";
 import { decryptAIConfig, maskApiKey } from "@/api/lib/ai-config-crypto";
 import {
+  type AzureFoundryDeploymentsResponse,
   decisionModelResponse,
   providerResponseExtras,
   providerResponseRegion,
@@ -49,7 +50,7 @@ type AIConfigResult = {
           apiKeyMasked: string;
           anthropicWorkspaceId?: string | undefined;
           endpoint?: string | undefined;
-          apiVersion?: string | undefined;
+          deployments?: AzureFoundryDeploymentsResponse | undefined;
           region: DataRegion;
         }[];
         overrideModels: OrgAIConfig["overrideModels"];

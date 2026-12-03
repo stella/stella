@@ -186,6 +186,7 @@ const statuteAmendmentPageSchema = v.object({
           v.maxLength(LEGISLATION_AMENDMENT_PAGE_MAX),
         ),
         amendingEli: boundedString(readerTextBytes.eli),
+        amendingHref: nullableBoundedString(8192),
         amendingTitle: nullableBoundedString(readerTextBytes.title),
         affectedAnchor: boundedString(8192),
         changeKind: v.picklist(LEGISLATION_AMENDMENT_CHANGE_KINDS),
@@ -427,10 +428,12 @@ const projectAmendmentObservation = (
 };
 
 type ProjectStatuteAmendmentsOptions = {
+  addresses?: ReadonlyMap<string, string>;
   page: Awaited<ReturnType<typeof readLegislationAmendments>>;
   snapshot: Awaited<ReturnType<typeof readLegislationAmendmentSnapshot>>;
 };
 export const projectStatuteAmendments = ({
+  addresses,
   page,
   snapshot,
 }: ProjectStatuteAmendmentsOptions): StatuteAmendmentPage | null => {
@@ -445,6 +448,7 @@ export const projectStatuteAmendments = ({
         truncateTextBytes(duplicate.publisherId, 8192),
       ),
       amendingEli: truncateTextBytes(row.amendingEli, readerTextBytes.eli),
+      amendingHref: addresses?.get(row.amendingEli) ?? null,
       amendingTitle: nullableText(row.amendingTitle, readerTextBytes.title),
       affectedAnchor: truncateTextBytes(row.affectedAnchor, 8192),
       changeKind: row.changeKind,

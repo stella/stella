@@ -2,13 +2,14 @@ import { Result } from "better-result";
 
 import {
   getModelReasoningCapabilities,
+  isTanStackDeploymentAIProvider,
   REASONING_REPLAY_FORMATS,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import type {
+  OrganizationAIProvider,
   ReasoningProvenance,
   ReasoningReplayFormat,
-  TanStackAIProvider,
 } from "@stll/ai-catalog";
 
 import { isRecord } from "@/api/lib/type-guards";
@@ -23,7 +24,7 @@ export const isReasoningProvenance = (
   REASONING_REPLAY_FORMATS.some((format) => format === value["format"]);
 
 type ReasoningProvenanceForSignatureOptions = {
-  provider: TanStackAIProvider;
+  provider: OrganizationAIProvider;
   modelId: string;
   signature?: string;
 };
@@ -39,6 +40,13 @@ export const reasoningProvenanceForSignature = ({
   modelId,
   signature,
 }: ReasoningProvenanceForSignatureOptions): ReasoningProvenance | undefined => {
+  // No deployment family replays reasoning (`reasoning-replay` is declared
+  // unsupported for every family in `AZURE_FOUNDRY_FAMILIES`, and that
+  // declaration fails typecheck if a family changes it), so nothing a
+  // deployment produced is stamped for replay.
+  if (isTanStackDeploymentAIProvider(provider)) {
+    return undefined;
+  }
   const capabilities = getModelReasoningCapabilities(modelId);
   if (capabilities === null) {
     return undefined;

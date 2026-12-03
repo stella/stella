@@ -164,12 +164,15 @@ const EXPECTED_OUTCOME_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 // Messages that name no defect of ours: React reconciling a DOM another
-// script (a translator, an extension) already changed, and a request the
-// network dropped (the route's own offline state reports connectivity).
+// script (a translator, an extension) already changed, a request the
+// network dropped (the route's own offline state reports connectivity), and
+// the string rejections an automated link scanner's injected script raises
+// while it opens a shared link in a headless browser.
 const ENVIRONMENT_NOISE_PATTERNS: readonly RegExp[] = [
   /Failed to execute '(?:removeChild|insertBefore)' on 'Node'/u,
   /The node (?:to be removed )?is not a child of this node/iu,
   /^(?:TypeError: )?(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?)$/u,
+  /^Non-Error promise rejection captured with value: Object Not Found Matching Id:\d+, MethodName:\w+, ParamCount:\d+$/u,
 ];
 
 const EXTENSION_FRAME = /^(?:chrome|moz|safari(?:-web)?)-extension:\/\//u;

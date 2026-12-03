@@ -41,6 +41,7 @@ import { panic, Result } from "better-result";
 // parser-output-unchanged: retries and fetch-stage observation affect request scheduling and diagnostics only, not parsed output.
 // parser-output-unchanged: rethrowCycleStop moves the existing cycle-stop rethrow here unchanged; parsed output is not affected.
 // parser-output-unchanged: a 429 to a typed read ends the cycle through a refusal mode; returned responses are unchanged.
+// parser-output-unchanged: The EU maintenance response hook and same-host Cellar redirect handling change transport only; successful document bytes reach the same parsers.
 /**
  * The only way a case-law adapter reaches its publisher.
  *
@@ -54,7 +55,10 @@ import { panic, Result } from "better-result";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/case-law-consts";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
-import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  ADAPTER_KEYS,
+  type AdapterKey,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import { withPublisherReadIo } from "@stll/case-law-ingestion-core/public-read-io-hook";
 import { abortableSleep } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
@@ -312,12 +316,26 @@ const fetchPublisherRequest = async (
         return fetched;
       }
       const response = fetched.value;
-      if (
+      const refused =
         response.status === 401 ||
         response.status === 403 ||
         response.status === 429 ||
-        _isRateLimitRedirect?.(response)
-      ) {
+        _isRateLimitRedirect?.(response) === true;
+      if (controls.observeResponse !== undefined) {
+        const observed = await controls.observeResponse({
+          status: response.status,
+          retryAfter: response.headers.get("Retry-After"),
+          fetchStage,
+          refused,
+        });
+        if (observed.isErr()) {
+          (
+            await Result.tryPromise(async () => await response.body?.cancel())
+          ).unwrapOr(undefined);
+          return Result.err(observed.error);
+        }
+      }
+      if (refused) {
         const retryAfter = response.headers.get("Retry-After");
         const refusalNow = Temporal.Now.instant().epochMilliseconds;
         const delay = Math.ceil(
@@ -398,7 +416,21 @@ const fetchPublisherRequest = async (
         );
       }
       const redirected = yield* Result.try({
-        try: () => new URL(location, target).href,
+        try: () => {
+          const next = new URL(location, target);
+          // Cellar's HTTPS manifestation response can name its item with
+          // an HTTP URI. Keep that item lookup on HTTPS and subject to the
+          // same outbound target validation as every other redirect.
+          if (
+            adapterKey === ADAPTER_KEYS.EU_ECJ &&
+            new URL(target).origin === "https://publications.europa.eu" &&
+            next.origin === "http://publications.europa.eu" &&
+            next.pathname.startsWith("/resource/cellar/")
+          ) {
+            next.protocol = "https:";
+          }
+          return next.href;
+        },
         catch: (error) => error,
       });
       return Result.ok(

@@ -79,9 +79,11 @@ import {
 import {
   KrsAPIError,
   type KrsEntity,
+  type KrsFullDetails,
   KrsRequestError,
   KrsValidationError,
   lookupByKrsNumber,
+  lookupFullByKrsNumber,
   normalizeKrsNumber,
 } from "@stll/business-registries/krs";
 import {
@@ -124,6 +126,7 @@ import {
   isIcoShape as isRpoIcoShape,
   lookupByIco as lookupRpoByIco,
   normalizeIco as normalizeRpoIco,
+  observeRegistryRequest,
   type RpoAddress,
   RpoAPIError,
   type RpoEntity,
@@ -148,6 +151,11 @@ import { classifyFailure } from "@stll/errors";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { normalizeRegisteredCompanyName } from "@/api/lib/business-registries/company-name";
+import {
+  lookupNbsLicences,
+  type NbsLicenceSection,
+} from "@/api/lib/business-registries/nbs-licences";
+import { reserveKrsEnrichmentRequest } from "@/api/lib/business-registries/pl-request-budget";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { searchWeb } from "@/api/lib/web-search/search";
@@ -230,12 +238,12 @@ type BusinessRegistryHitDetails =
   | { registry: "denue"; establishment: DenueEstablishment }
   | { registry: "edgar"; company: EdgarCompany }
   | { registry: "gcis"; company: GcisCompany }
-  | { registry: "krs"; entity: KrsEntity }
+  | { registry: "krs"; entity: KrsEntity; full?: KrsFullDetails }
   | { registry: "orsr"; detail: "standard"; company: OrsrCompany }
   | ({ registry: "orsr"; detail: "full" } & OrsrFullRecord)
   | { registry: "prh"; company: PrhCompany }
   | { registry: "recherche-entreprises"; company: RechercheEntreprisesCompany }
-  | { registry: "rpo"; entity: RpoEntity }
+  | { registry: "rpo"; entity: RpoEntity; nbsLicences?: NbsLicenceSection }
   | { registry: "vies"; validation: ViesValidation };
 
 type MissingBusinessRegistryHitDetails = Exclude<
@@ -282,8 +290,7 @@ export type RegistryLookupResponse =
 
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
-  "full adds history, filings, and linked persons where the register " +
-  "keeps them (ORSR, RPO). Default: standard.";
+  "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard.";
 
 type RegistryLookupOptions = {
   observer: RegistryRequestObservation;
@@ -1284,7 +1291,10 @@ const rpoAddressToHit = (
       }
     : null;
 
-const rpoEntityToHit = (entity: RpoEntity): BusinessRegistryHit => ({
+const rpoEntityToHit = (
+  entity: RpoEntity,
+  nbsLicences?: NbsLicenceSection,
+): BusinessRegistryHit => ({
   registry: "rpo",
   id: entity.ico,
   name: entity.name,
@@ -1294,7 +1304,7 @@ const rpoEntityToHit = (entity: RpoEntity): BusinessRegistryHit => ({
   // Sole traders, associations, foundations, and public bodies have no
   // commercial-register extract; the RPO record (source register and file
   // number, statutory body, activities, legal predecessors) is the detail.
-  details: { registry: "rpo", entity },
+  details: { registry: "rpo", entity, ...(nbsLicences && { nbsLicences }) },
 });
 
 const rpoSearchResultToHit = (
@@ -1339,6 +1349,37 @@ const mapRpoError = (error: unknown): HandlerError | null => {
   return null;
 };
 
+export const createRpoLookup =
+  ({
+    lookupEntity = lookupRpoByIco,
+    lookupLicences = lookupNbsLicences,
+  }: {
+    lookupEntity?: typeof lookupRpoByIco;
+    lookupLicences?: typeof lookupNbsLicences;
+  } = {}): RegistryHandler<"rpo">["lookup"] =>
+  // The client returns Results; the handler contract reports failures by
+  // throwing into `mapError`.
+  async (input, options) => {
+    const entity = await lookupEntity(input, {
+      observer: options.observer,
+      view: options.detail === "full" ? "historical" : "current",
+    });
+    if (entity.isErr()) {
+      throw entity.error;
+    }
+    if (entity.value === null) {
+      return null;
+    }
+    const nbsLicences =
+      options.detail === "full"
+        ? await lookupLicences(entity.value.ico, {
+            permit: options.permit,
+            observeRequest: () => observeRegistryRequest(options.observer),
+          })
+        : undefined;
+    return rpoEntityToHit(entity.value, nbsLicences);
+  };
+
 const RPO_HANDLER: RegistryHandler<"rpo"> = {
   slug: "rpo",
   displayName: "RPO",
@@ -1355,18 +1396,7 @@ const RPO_HANDLER: RegistryHandler<"rpo"> = {
   nativeToolSlug: "rpo",
   // Shape only: RPO holds bodies whose IČO predates the MOD-11 check digit.
   isCanonicalId: isRpoIcoShape,
-  // The client returns Results; the handler contract reports failures by
-  // throwing into `mapError`.
-  lookup: async (input, options) => {
-    const entity = await lookupRpoByIco(input, {
-      observer: options.observer,
-      view: options.detail === "full" ? "historical" : "current",
-    });
-    if (entity.isErr()) {
-      throw entity.error;
-    }
-    return entity.value ? rpoEntityToHit(entity.value) : null;
-  },
+  lookup: createRpoLookup(),
   search: async (input, options) => {
     const results = await searchRpoByName(input, options);
     if (results.isErr()) {
@@ -1382,7 +1412,10 @@ const RPO_HANDLER: RegistryHandler<"rpo"> = {
 // KRS (Poland)
 // ---------------------------------------------------------------------------
 
-const krsEntityToHit = (entity: KrsEntity): BusinessRegistryHit => ({
+const krsEntityToHit = (
+  entity: KrsEntity,
+  full?: KrsFullDetails,
+): BusinessRegistryHit => ({
   registry: "krs",
   id: entity.krsNumber,
   name: entity.name,
@@ -1407,7 +1440,7 @@ const krsEntityToHit = (entity: KrsEntity): BusinessRegistryHit => ({
   // Surface identifiers (NIP / REGON), registered seat, lifecycle
   // status, and contact channels — the chat tool needs more than
   // name + address to answer questions about Polish entities.
-  details: { registry: "krs", entity },
+  details: { registry: "krs", entity, ...(full === undefined ? {} : { full }) },
 });
 
 const mapKrsError = (error: unknown): HandlerError | null => {
@@ -1444,6 +1477,15 @@ const KRS_HANDLER: RegistryHandler<"krs"> = {
   // name endpoint), which is a worse error message for the user.
   isCanonicalId: (input) => /^\d{10}$/u.test(normalizeKrsNumber(input)),
   lookup: async (input, options) => {
+    if (options.detail === "full") {
+      const record = await lookupFullByKrsNumber(input, {
+        ...options,
+        reserveHistoryRequest: reserveKrsEnrichmentRequest,
+      });
+      return record === null
+        ? null
+        : krsEntityToHit(record.entity, record.full);
+    }
     const entity = await lookupByKrsNumber(input, options);
     return entity ? krsEntityToHit(entity) : null;
   },

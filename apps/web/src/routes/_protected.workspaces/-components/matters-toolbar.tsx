@@ -23,6 +23,13 @@ import {
 import { SearchField } from "@stll/ui/search-field";
 import { Separator } from "@stll/ui/separator";
 
+import {
+  COLLECTION_SEARCH_FIELD_CLASS,
+  CollectionCreateContent,
+  CollectionMenuTriggerContent,
+  CollectionSortChipContent,
+  CollectionSortDirectionIcon,
+} from "@/components/collection-toolbar.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { queryView } from "@/lib/query-view.logic";
@@ -32,11 +39,7 @@ import { workspacesRouteOptions } from "@/lib/workspaces/queries";
 import type { MattersColumnId } from "@/lib/workspaces/types";
 import { ALL_COLUMNS, MATTERS_SORT_KEYS } from "@/lib/workspaces/types";
 import {
-  MATTERS_SEARCH_FIELD_CLASS,
-  MattersCreateContent,
   MattersLayoutToggleContent,
-  MattersSortChipContent,
-  MattersSortDirectionIcon,
   MattersToolbarShell,
 } from "@/routes/_protected.workspaces/-components/matters-toolbar.pending";
 import { useColumnLabels } from "@/routes/_protected.workspaces/-hooks/use-column-labels";
@@ -99,7 +102,7 @@ export const MattersToolbar = ({
         <SearchField
           aria-label={t("common.search")}
           clearLabel={t("common.clearSearch")}
-          groupClassName={MATTERS_SEARCH_FIELD_CLASS}
+          groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
           onValueChange={onSearchChange}
           placeholder={t("common.search")}
           ref={searchRef}
@@ -119,8 +122,8 @@ export const MattersToolbar = ({
               />
             }
           >
-            <MattersSortChipContent
-              direction={<MattersSortDirectionIcon desc={config.sortDesc} />}
+            <CollectionSortChipContent
+              direction={<CollectionSortDirectionIcon desc={config.sortDesc} />}
               label={sortLabels[config.sortKey]}
             />
           </MenuTrigger>
@@ -179,9 +182,13 @@ export const MattersToolbar = ({
       status={
         <Menu>
           <MenuTrigger render={<Button size="xs" variant="ghost" />}>
-            {status === WORKSPACE_STATUS.archived
-              ? t("memory.views.archived")
-              : t("common.active")}
+            <CollectionMenuTriggerContent
+              label={
+                status === WORKSPACE_STATUS.archived
+                  ? t("memory.views.archived")
+                  : t("common.active")
+              }
+            />
           </MenuTrigger>
           <MenuPopup>
             <MenuItem onClick={() => onStatusChange("active")}>
@@ -235,7 +242,7 @@ const CreateMatterPopover = () => {
         size="xs"
         title={t("common.newMatter")}
       >
-        <MattersCreateContent label={t("common.newMatter")} />
+        <CollectionCreateContent label={t("common.newMatter")} />
       </Button>
     </>
   );

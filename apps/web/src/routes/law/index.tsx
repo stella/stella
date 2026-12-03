@@ -23,8 +23,10 @@ import {
   createPublicLawHead,
 } from "@/lib/public-law-seo";
 import { ensureRouteQueryData } from "@/lib/react-query";
-import { optionalFlagSearchSchema } from "@/lib/schema";
-import { routeSearchSchema } from "@/route-search-params";
+import {
+  optionalFlagSearchSchema,
+  routeSearchSchema,
+} from "@/route-search-params";
 import { statuteCountryOf } from "@/routes/law/-law-home/jurisdictions";
 import { LawHomePage } from "@/routes/law/-law-home/law-home.page";
 import { LawHomePending } from "@/routes/law/-law-home/law-home.pending";

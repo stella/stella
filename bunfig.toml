@@ -15,7 +15,6 @@ publicHoistPattern = ["*"]
 # scripts/check-standalone-lockfiles.ts enforces.
 minimumReleaseAge = 432_000
 minimumReleaseAgeExcludes = [
-  "cross-spawn", # quarantine-expires: 2026-12-03T18:48:48.179Z
   # Temporary third-party exceptions must carry the exact instant at which
   # the normal five-day quarantine admits the currently pinned release.
   # A "cargo:<crate>" entry exempts a crates.io crate in a tracked Cargo.lock

@@ -49,7 +49,7 @@ const registryReads = (job: unknown): number[] =>
 const registryLogins = (job: unknown): number[] =>
   stepsOf(job).flatMap((step, index) =>
     typeof step["uses"] === "string" &&
-    step["uses"].startsWith("docker/login-action@")
+    step["uses"].endsWith("/.github/actions/docker-login")
       ? [index]
       : [],
   );

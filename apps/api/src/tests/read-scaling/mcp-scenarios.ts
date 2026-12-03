@@ -13,6 +13,7 @@ import {
 } from "@/api/tests/read-scaling/handoff";
 
 import { measureCourtCatalogTool } from "./case-law-courts";
+import { measureInfoSoudLookup } from "./infosoud";
 import { measureCreateOrganizationTool } from "./organization-create";
 import { measureReadSiteNotesTool } from "./site-notes";
 import { measureReadGuidanceTool, measureSearchGuidanceTool } from "./soft-law";
@@ -21,6 +22,11 @@ import { measureVerifyQuote } from "./verify-quote";
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 
 export const mcpScalingScenarios = [
+  {
+    name: "lookup_court_proceeding" satisfies McpToolName,
+    kind: "external-read" as const,
+    measure: measureInfoSoudLookup,
+  },
   {
     name: "create_organization" satisfies McpToolName,
     kind: "account-create" as const,

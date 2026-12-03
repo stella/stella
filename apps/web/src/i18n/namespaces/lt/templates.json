@@ -70,6 +70,7 @@
     "noLinkedClauses": "Nėra susietų sąlygų",
     "noResults": "Sąlygų dar nėra",
     "noVariants": "Nėra variantų",
+    "notFound": "Šios sąlygos nebėra.",
     "outdatedVersion": "Galimas atnaujinimas",
     "overrideNotRenderedWarning": "Sąlygos {clauseName} pakeitimas nepanaudotas: jos vieta šiame dokumente nerodoma.",
     "renameSlot": "Pervadinti nišą",

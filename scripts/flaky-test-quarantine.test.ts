@@ -319,6 +319,7 @@ test("independent suites retain quarantine setup after an earlier step fails", (
         const context = {
           values: {
             "steps.checkout.outcome": checkout,
+            "steps.test-services.outcome": "success",
             "needs.ci-plan.outputs.valkey_suites_required": "true",
             "github.event_name": "workflow_dispatch",
             "needs.ci-plan.outputs.suite_depth": "full",
