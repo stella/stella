@@ -45,7 +45,7 @@ export const parseAggregateLockRekeys = (text: string): AggregateLockRekey[] =>
 /**
  * The baseline `--generate` writes: the observed rows, each keeping the reason
  * and holder of its existing row; a rekeyed row takes its rekey's reason and
- * the holder of the row it replaces.
+ * the holder of the row it replaces, through any chain of rekeys.
  */
 export const generateAggregateLockBaseline = ({
   actual,
@@ -67,23 +67,26 @@ export const generateAggregateLockBaseline = ({
       (rekey) => [rowKey(rekey.file, rekey.to), rekey.reason] as const,
     ),
   ]);
-  const holders = new Map<RowKey, string>();
-  const existingHolders = new Map<RowKey, string | undefined>(
-    existing.map(
-      (row) => [rowKey(row.file, row.fingerprint), row.holder] as const,
+  // A row's own holder wins; a rekeyed row takes the holder of the row it
+  // replaces, followed along a chain of rekeys until no row gains one.
+  const holders = new Map<RowKey, string>(
+    existing.flatMap((row) =>
+      row.holder === undefined
+        ? []
+        : [[rowKey(row.file, row.fingerprint), row.holder] as const],
     ),
   );
-  for (const rekey of rekeys) {
-    const holder = existingHolders.get(
-      rowKey(rekey.fromFile ?? rekey.file, rekey.from),
-    );
-    if (holder !== undefined) {
-      holders.set(rowKey(rekey.file, rekey.to), holder);
-    }
-  }
-  for (const [key, holder] of existingHolders) {
-    if (holder !== undefined) {
-      holders.set(key, holder);
+  for (let carried = true; carried;) {
+    carried = false;
+    for (const rekey of rekeys) {
+      const target = rowKey(rekey.file, rekey.to);
+      const holder = holders.get(
+        rowKey(rekey.fromFile ?? rekey.file, rekey.from),
+      );
+      if (holder !== undefined && !holders.has(target)) {
+        holders.set(target, holder);
+        carried = true;
+      }
     }
   }
   return actual.map(({ file, fingerprint, count, reason }) => {
