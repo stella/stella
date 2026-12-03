@@ -97,21 +97,66 @@ type ObserveDecisionOptions = {
   heldDecisionAttachment?: HeldDecisionAttachment<string> | null;
 };
 
-/**
- * Sanitize the adapter's observation and name the publisher identities that
- * may already own it. Logs a stated date the row cannot carry.
- */
-export const observeDecision = ({
-  metadataUrlSchema,
-  input,
-  sourceId,
-  heldDecisionAttachment,
-}: ObserveDecisionOptions): Result<
-  ObservedDecision,
+type ObserveDecisionError =
   | StoredCorpusValidationError
   | DecisionCourtIdentityError
   | DecisionCourtUnrecognizedError
-  | PlainTextError
+  | PlainTextError;
+
+/**
+ * Sanitize the adapter's observation and name the publisher identities that
+ * may already own it. Logs a docket it could not keep as stated and a stated
+ * date the row cannot carry.
+ */
+export const observeDecision = (
+  options: ObserveDecisionOptions,
+): Result<ObservedDecision, ObserveDecisionError> => {
+  const observation = readObservedDecision(options);
+  if (Result.isError(observation)) {
+    return observation;
+  }
+  const { input, sourceId } = options;
+  const { observed } = observation.value;
+  const docket = observedDocketOf(input);
+  if (docket.type !== "kept") {
+    // The row is written either way; the event is the flag an operator
+    // counts and samples by source.
+    logger.warn(DECISION_DOCKET_NOT_CANONICAL, {
+      sourceId,
+      country: input.country,
+      outcome: docket.type,
+      caseNumber: input.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH),
+      ...(docket.type === "unparsed"
+        ? {}
+        : { canonical: docket.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH) }),
+    });
+  }
+  const rejectedDecisionDate =
+    observed.decisionDate === undefined ? input.decisionDate : undefined;
+  if (rejectedDecisionDate !== undefined) {
+    logger.warn(DECISION_DATE_OUT_OF_BOUNDS, {
+      sourceId,
+      caseNumber: observed.caseNumber,
+      decisionDate: rejectedDecisionDate.slice(
+        0,
+        MAX_LOGGED_DECISION_DATE_LENGTH,
+      ),
+    });
+  }
+  return observation;
+};
+
+/**
+ * The observation exactly as {@link observeDecision} makes it, without its
+ * logs: what a dry run reads to say what the write would store.
+ */
+export const readObservedDecision = ({
+  metadataUrlSchema,
+  input,
+  heldDecisionAttachment,
+}: Omit<ObserveDecisionOptions, "sourceId">): Result<
+  ObservedDecision,
+  ObserveDecisionError
 > => {
   const sanitized = sanitizeResult(input, metadataUrlSchema);
   if (sanitized.isErr()) {
@@ -165,19 +210,6 @@ export const observeDecision = ({
       : { metadata: { ...sanitized.value.metadata, court: printed } }),
   };
   const docket = observedDocketOf(input);
-  if (docket.type !== "kept") {
-    // The row is written either way; the event is the flag an operator
-    // counts and samples by source.
-    logger.warn(DECISION_DOCKET_NOT_CANONICAL, {
-      sourceId,
-      country: input.country,
-      outcome: docket.type,
-      caseNumber: input.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH),
-      ...(docket.type === "unparsed"
-        ? {}
-        : { canonical: docket.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH) }),
-    });
-  }
   const legacyCaseNumbers = [
     ...new Set([
       observed.caseNumber,
@@ -191,16 +223,6 @@ export const observeDecision = ({
   ];
   const rejectedDecisionDate =
     observed.decisionDate === undefined ? input.decisionDate : undefined;
-  if (rejectedDecisionDate !== undefined) {
-    logger.warn(DECISION_DATE_OUT_OF_BOUNDS, {
-      sourceId,
-      caseNumber: observed.caseNumber,
-      decisionDate: rejectedDecisionDate.slice(
-        0,
-        MAX_LOGGED_DECISION_DATE_LENGTH,
-      ),
-    });
-  }
   // The column needs all three states an observation can carry, and an
   // update omits an undefined field: a usable date is written, a stated but
   // unusable one clears the column rather than leaving in place the value it

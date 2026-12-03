@@ -71,7 +71,8 @@ export type ObservationShape = {
 
 type ClassifyObservationOptions = {
   result: IngestionResult;
-  existing: ExistingDecision | undefined;
+  /** The stored row, as far as its shape decides: what its metadata says. */
+  existing: Pick<ExistingDecision, "metadata"> | undefined;
 };
 
 export const classifyObservation = ({

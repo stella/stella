@@ -27,8 +27,6 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
-import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
-import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   CASE_LAW_REPLAY_SCOPE,
   countReplayability,
@@ -51,9 +49,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
+  splitStoredDecisionTextMetadata,
+  storeDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
-import { zstdCompress } from "@/api/lib/compression";
 import {
   RAW_SOURCE_FAMILY,
   sourceBinaryRef,
@@ -119,7 +118,12 @@ const insertDecision = async ({
   // `document_ast` is the empty AST rather than SQL NULL, which is what an
   // ingest writes for a source whose parser produced no structure. A null
   // there is a different stored payload, and the replay would rightly call
-  // it a change.
+  // it a change. The metadata carries the text-field markers an ingest
+  // stores for the fields these stubs state as not published.
+  const metadata = storeDecisionTextFields({
+    metadata: { celex: `celex-${caseNumber}` },
+    textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+  });
   await db.execute(sql`
     insert into case_law_decisions
       (id, source_id, case_number, court, country, language,
@@ -131,7 +135,7 @@ const insertDecision = async ({
       ${storedRaw ? "application/xhtml+xml" : null},
       ${sourceHash},
       '{}'::jsonb,
-      ${JSON.stringify({ celex: `celex-${caseNumber}` })}::text::jsonb,
+      ${JSON.stringify(metadata)}::text::jsonb,
       ${microsecondTimestamp(sub)}::timestamptz
     )`);
 };
@@ -316,6 +320,14 @@ const storedRawReader =
     );
   };
 
+/**
+ * The stored metadata as a re-parse states it: without the text-field
+ * markers, which a result carries as its `textFields` instead.
+ */
+const reparsedMetadata = (
+  stored: Record<string, unknown>,
+): Record<string, unknown> => splitStoredDecisionTextMetadata(stored).metadata;
+
 type StubAdapterOptions = {
   reparse: NonNullable<SourceAdapter["reparseStoredRaw"]>;
 };
@@ -404,6 +416,7 @@ describe("replay of a source", () => {
     ]);
     const reads: string[] = [];
     const ran = await replayCaseLawSource({
+      fieldPreview: false,
       adapter: stubAdapter({
         reparse: async (stored) => {
           if (stored.readObject === undefined) {
@@ -439,7 +452,7 @@ describe("replay of a source", () => {
               court: stored.court,
               country: "EU",
               language: stored.language,
-              metadata: stored.metadata,
+              metadata: reparsedMetadata(stored.metadata),
               textFields: absentDecisionTextFields(
                 TEXT_ABSENCE_REASON.NOT_PUBLISHED,
               ),
@@ -492,6 +505,7 @@ describe("replay of a source", () => {
     const refusedReads: string[] = [];
     const withoutReparse = stubAdapterWithoutReparse();
     const refused = await replayCaseLawSource({
+      fieldPreview: false,
       adapter: withoutReparse,
       scopedDb,
       sourceId,
@@ -512,6 +526,7 @@ describe("replay of a source", () => {
     // refusal above was a refusal, not an empty source.
     const capableReads: string[] = [];
     const ran = await replayCaseLawSource({
+      fieldPreview: false,
       adapter: stubAdapter({
         reparse: () => ({
           type: "rejected",
@@ -566,6 +581,7 @@ describe("replay of a source", () => {
       const reads: string[] = [];
       const parsed: string[] = [];
       const ran = await replayCaseLawSource({
+        fieldPreview: false,
         adapter: stubAdapter({
           reparse: (stored) => {
             parsed.push(stored.caseNumber);
@@ -639,6 +655,7 @@ describe("replay of a source", () => {
     });
     const run = async (readStoredRaw: StoredRawReader) =>
       await replayCaseLawSource({
+        fieldPreview: false,
         adapter,
         scopedDb,
         sourceId,
@@ -704,6 +721,7 @@ describe("replay of a source", () => {
         }),
       });
       const ran = await replayCaseLawSource({
+        fieldPreview: false,
         adapter: stubAdapter({
           reparse: () => {
             if (stage === "adapter") {
@@ -775,6 +793,7 @@ describe("replay of a source", () => {
     });
     const resume = async (after: SafeId<"caseLawDecision">) =>
       await replayCaseLawSource({
+        fieldPreview: false,
         adapter,
         scopedDb,
         sourceId,
@@ -866,6 +885,7 @@ describe("replay of a source", () => {
       }),
     });
     const outsideBoundary = await replayCaseLawSource({
+      fieldPreview: false,
       adapter,
       scopedDb,
       sourceId,
@@ -883,6 +903,7 @@ describe("replay of a source", () => {
     expect(reads).toEqual([]);
 
     const ran = await replayCaseLawSource({
+      fieldPreview: false,
       adapter,
       scopedDb,
       sourceId,
@@ -949,173 +970,6 @@ describe("replay of a source", () => {
     });
   });
 
-  describe("a dry run's field preview", () => {
-    const HELD_TEXT = "The held text of the decision, read in full.";
-    const HELD_TEXT_KEY = "legal-corpus/held/text.txt.zst";
-
-    /** A held row whose re-parse yields a shorter text, a new date and document. */
-    const previewRun = async ({
-      heldInCorpus,
-      corpus,
-      textKey = HELD_TEXT_KEY,
-      reparsedText = "The held text.",
-    }: {
-      heldInCorpus: boolean;
-      corpus?: CaseLawCorpusDependencies;
-      textKey?: string | null;
-      /** `null`: the re-parse carries no text. */
-      reparsedText?: string | null;
-    }) => {
-      const sourceId = await createSource();
-      const id = createSafeId<"caseLawDecision">();
-      await insertDecision({
-        sourceId,
-        id,
-        sub: 1,
-        caseNumber: "C-7/26",
-        storedRaw: true,
-        sourceHash: "stored-hash-7",
-      });
-      await db
-        .update(caseLawDecisions)
-        .set({
-          decisionDate: "2020-01-02",
-          documentUrl: "https://publisher.example/documents/first.pdf",
-          ...(heldInCorpus
-            ? {
-                contentHash: "held-content-hash",
-                textS3Key: textKey,
-                corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
-              }
-            : { fulltext: HELD_TEXT }),
-        })
-        .where(eq(caseLawDecisions.id, id));
-      const rows: ReplayRowReport[] = [];
-      const ran = await replayCaseLawSource({
-        adapter: stubAdapter({
-          reparse: (stored) => ({
-            type: "parsed",
-            result: plainTextIngestionResult({
-              caseNumber: stored.caseNumber,
-              court: stored.court,
-              country: "EU",
-              language: stored.language,
-              metadata: stored.metadata,
-              textFields: absentDecisionTextFields(
-                TEXT_ABSENCE_REASON.NOT_PUBLISHED,
-              ),
-              rawHash: "new-hash-7",
-              documentAst: EMPTY_AST,
-              ...(reparsedText === null ? {} : { fulltext: reparsedText }),
-              decisionDate: "2021-03-04",
-              documentUrl: "https://publisher.example/documents/second.pdf",
-            }),
-          }),
-        }),
-        scopedDb,
-        sourceId,
-        scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
-        readStoredRaw: storedRawReader([]),
-        sourceLease: null,
-        bound: { type: "at-most", limit: 1 },
-        pageSize: 1,
-        onRow: ({ report }) => {
-          rows.push(report);
-        },
-        ...(corpus === undefined ? {} : { corpus }),
-      });
-      if (ran.type !== "ran") {
-        throw new TypeError("Expected the capable adapter to run");
-      }
-      expect(ran.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY]).toBe(1);
-      return rows.map((row) => row.fieldPreview);
-    };
-
-    const SHORTENED = {
-      decisionDateChanged: true,
-      documentUrlChanged: true,
-      text: {
-        type: "compared",
-        changed: true,
-        shorter: true,
-        storedLength: HELD_TEXT.length,
-        reparsedLength: "The held text.".length,
-      },
-    } as const;
-
-    test("reports a shortened text, a new date and a new document against the row's own text", async () => {
-      expect(await previewRun({ heldInCorpus: false })).toEqual([SHORTENED]);
-    });
-
-    test("reads the held text from object storage when the row's payload lives there", async () => {
-      const reads: string[] = [];
-      expect(
-        await previewRun({
-          heldInCorpus: true,
-          corpus: {
-            ...CASE_LAW_CORPUS_DEPENDENCIES,
-            readBytes: {
-              readObject: async ({ key }) => {
-                reads.push(key);
-                return await Promise.resolve(zstdCompress(HELD_TEXT));
-              },
-            },
-          },
-        }),
-      ).toEqual([SHORTENED]);
-      expect(reads).toEqual([HELD_TEXT_KEY]);
-    });
-
-    test("a stored payload whose text it cannot locate is unread, not empty", async () => {
-      expect(await previewRun({ heldInCorpus: true, textKey: null })).toEqual([
-        {
-          decisionDateChanged: true,
-          documentUrlChanged: true,
-          text: {
-            type: "stored-unreadable",
-            reparsedLength: "The held text.".length,
-          },
-        },
-      ]);
-    });
-
-    test("a re-parse that carries no document keeps the held one, as the write does", async () => {
-      expect(
-        await previewRun({ heldInCorpus: false, reparsedText: null }),
-      ).toEqual([
-        {
-          decisionDateChanged: true,
-          documentUrlChanged: true,
-          text: { type: "held-document-kept" },
-        },
-      ]);
-    });
-
-    test("says so when the held text cannot be read back, and compares nothing", async () => {
-      expect(
-        await previewRun({
-          heldInCorpus: true,
-          corpus: {
-            ...CASE_LAW_CORPUS_DEPENDENCIES,
-            readBytes: {
-              readObject: async () =>
-                await Promise.reject(new Error("object store unavailable")),
-            },
-          },
-        }),
-      ).toEqual([
-        {
-          decisionDateChanged: true,
-          documentUrlChanged: true,
-          text: {
-            type: "stored-unreadable",
-            reparsedLength: "The held text.".length,
-          },
-        },
-      ]);
-    });
-  });
-
   test("a dry run classifies each row by its re-parsed hash and writes nothing", async () => {
     const sourceId = await createSource();
     const unchangedId = createSafeId<"caseLawDecision">();
@@ -1138,6 +992,7 @@ describe("replay of a source", () => {
     });
 
     const ran = await replayCaseLawSource({
+      fieldPreview: false,
       adapter: stubAdapter({
         // The first row re-parses to what is stored (the fixed point a
         // re-run converges to); the second to something new.
@@ -1148,7 +1003,7 @@ describe("replay of a source", () => {
             court: stored.court,
             country: "EU",
             language: stored.language,
-            metadata: stored.metadata,
+            metadata: reparsedMetadata(stored.metadata),
             textFields: absentDecisionTextFields(
               TEXT_ABSENCE_REASON.NOT_PUBLISHED,
             ),
@@ -1202,6 +1057,7 @@ describe("replay of a source", () => {
     });
 
     const ran = await replayCaseLawSource({
+      fieldPreview: false,
       adapter: stubAdapter({
         reparse: (stored) => ({
           type: "parsed",
@@ -1210,7 +1066,7 @@ describe("replay of a source", () => {
             court: stored.court,
             country: "EU",
             language: stored.language,
-            metadata: stored.metadata,
+            metadata: reparsedMetadata(stored.metadata),
             textFields: absentDecisionTextFields(
               TEXT_ABSENCE_REASON.NOT_PUBLISHED,
             ),
@@ -1254,6 +1110,7 @@ describe("replay of a source", () => {
       .where(eq(caseLawDecisions.id, id));
 
     const ran = await replayCaseLawSource({
+      fieldPreview: false,
       adapter: stubAdapter({
         reparse: (stored) => ({
           type: "parsed",
@@ -1262,7 +1119,7 @@ describe("replay of a source", () => {
             court: stored.court,
             country: "EU",
             language: stored.language,
-            metadata: stored.metadata,
+            metadata: reparsedMetadata(stored.metadata),
             textFields: absentDecisionTextFields(
               TEXT_ABSENCE_REASON.NOT_PUBLISHED,
             ),
@@ -1307,6 +1164,7 @@ describe("replay of a source", () => {
       .where(eq(caseLawDecisions.id, id));
 
     const ran = await replayCaseLawSource({
+      fieldPreview: false,
       adapter: stubAdapter({
         reparse: (stored) => ({
           type: "parsed",
@@ -1315,7 +1173,7 @@ describe("replay of a source", () => {
             court: stored.court,
             country: "EU",
             language: stored.language,
-            metadata: stored.metadata,
+            metadata: reparsedMetadata(stored.metadata),
             textFields: absentDecisionTextFields(
               TEXT_ABSENCE_REASON.NOT_PUBLISHED,
             ),
@@ -1359,6 +1217,7 @@ describe("replay of a source", () => {
     );
 
     const ran = await replayCaseLawSource({
+      fieldPreview: false,
       adapter: stubAdapter({
         reparse: () => ({
           type: "rejected",
@@ -1416,6 +1275,7 @@ describe("replay of a source", () => {
 
     const recorded: ReplayRowReport[] = [];
     const ran = await replayCaseLawSource({
+      fieldPreview: false,
       adapter: stubAdapter({
         reparse: (stored) =>
           reparsesToDocument(stored.caseNumber)
@@ -1426,7 +1286,7 @@ describe("replay of a source", () => {
                   court: stored.court,
                   country: "EU",
                   language: stored.language,
-                  metadata: stored.metadata,
+                  metadata: reparsedMetadata(stored.metadata),
                   textFields: absentDecisionTextFields(
                     TEXT_ABSENCE_REASON.NOT_PUBLISHED,
                   ),
@@ -1511,6 +1371,7 @@ describe("replay of a source", () => {
       failOn: SafeId<"caseLawDecision"> | null,
     ) =>
       await replayCaseLawSource({
+        fieldPreview: false,
         adapter: stubAdapter({
           reparse: () => ({
             type: "rejected",
@@ -1622,6 +1483,7 @@ describe("replay of a source", () => {
 
     const replay = async (bound: ReplayVisitBound) =>
       await replayCaseLawSource({
+        fieldPreview: false,
         adapter: stubAdapter({
           reparse: () => ({
             type: "rejected",

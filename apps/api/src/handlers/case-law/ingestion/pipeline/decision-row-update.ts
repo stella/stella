@@ -227,8 +227,8 @@ const resolutionIdentityChanged = (
  * Whether the identifier rows this write replaces differ from the ones it
  * writes, stated values included: the search document is built from them.
  */
-const identifiersRewritten = (
-  { plan: { identifierRows } }: DecisionRowWrite,
+export const identifiersRewritten = (
+  { identifierRows }: Pick<DecisionWritePlan, "identifierRows">,
   previous: {
     identifiers: {
       type: string;
@@ -433,7 +433,7 @@ export const describeRowUpdateTx = async (
   const metadataWrite = markedMetadata ?? describedMetadata;
   const writtenPayload = payloadNeedsGuard ? {} : payloadColumns;
   const contentChanged = sql`(
-    ${identifiersRewritten(write, replacedState)}::boolean
+    ${identifiersRewritten(write.plan, replacedState)}::boolean
     OR ${payloadChangedSql(corpusPlan, writtenPayload)}
     OR ${storedRowDiffers(describedColumns)}
     OR ${caseLawDecisions.metadata} IS DISTINCT FROM ${markedMetadata ?? describedMetadataSql}
