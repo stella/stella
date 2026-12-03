@@ -59,7 +59,6 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
-  failureReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import { accountDisplay, accountStatusTone } from "./account-presentation";
@@ -74,6 +73,7 @@ import { DictationSetting } from "./DictationSetting";
 import { KeepAwakeSection } from "./KeepAwakeSection";
 import { LocalLinkedFoldersSection } from "./LocalLinkedFoldersSection";
 import { LocalSkillFoldersSection } from "./LocalSkillFoldersSection";
+import { reportMainSubscriptionFailure } from "./main-telemetry";
 import { NativeStatusMemoryProvider } from "./native-status-memory";
 import { PermissionsSection } from "./PermissionsSection";
 import { SettingsPageHeader } from "./settings-layout";
@@ -107,15 +107,6 @@ type MissingNotificationPreferenceKey = Exclude<
 true satisfies MissingNotificationPreferenceKey extends never ? true : never;
 
 const isMacDesktop = navigator.userAgent.includes("Mac");
-
-const reportSubscriptionFailure = (rejection: unknown) => {
-  reportDesktopError({
-    code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
-    operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
-    reason: failureReason(rejection),
-    window: DESKTOP_TELEMETRY_WINDOWS.main,
-  });
-};
 
 /** The view a new window was opened for: `#tab` or `#tab/focus`. */
 const getInitialView = () => {
@@ -819,7 +810,7 @@ const useActivityAvailability = () => {
     const stopListening = subscribeDesktopEvent({
       event: ACTIVITY_CHANGED_EVENT,
       handler: read,
-      onError: reportSubscriptionFailure,
+      onError: reportMainSubscriptionFailure,
       onSubscribed: read,
     });
     return () => {
@@ -864,7 +855,9 @@ const App = () => {
   );
   const updateCheck = useUpdateCheck();
   const activityAvailability = useActivityAvailability();
-  const dictationAvailability = useDictationAvailability();
+  const dictationAvailability = useDictationAvailability(
+    DESKTOP_TELEMETRY_WINDOWS.main,
+  );
   // A requested page that depends on the account stays shown while its
   // availability loads, so opening it does not flash General first; it falls
   // back only once the feature is off.
@@ -926,7 +919,7 @@ const App = () => {
         setAgentSettingsFocus(view.agentFocus);
         setDictationFocus(view.dictationFocus);
       },
-      onError: reportSubscriptionFailure,
+      onError: reportMainSubscriptionFailure,
     }),
   );
 
@@ -955,7 +948,7 @@ const App = () => {
           setState(detail);
         });
       },
-      onError: reportSubscriptionFailure,
+      onError: reportMainSubscriptionFailure,
     });
 
     const syncState = async () => {
@@ -1038,7 +1031,7 @@ const App = () => {
     const stopListening = subscribeDesktopEvent({
       event: "desktop-account-changed",
       handler: refresh,
-      onError: reportSubscriptionFailure,
+      onError: reportMainSubscriptionFailure,
     });
     accountRefresh.current = refresh;
     // On mount there is no snapshot to drop yet, and the state effect above

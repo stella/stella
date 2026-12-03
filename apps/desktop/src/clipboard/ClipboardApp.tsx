@@ -136,7 +136,6 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
-  failureReason,
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
@@ -1677,7 +1676,9 @@ const ClipboardApp = () => {
   const t = useTranslations("clipboard");
   const locale = useLocale();
   const tTranscribe = useTranslations("transcribe");
-  const dictationAvailability = useDictationAvailability();
+  const dictationAvailability = useDictationAvailability(
+    DESKTOP_TELEMETRY_WINDOWS.clipboard,
+  );
   const railDirection = isUiLocale(locale)
     ? getUiLocaleDirection(locale)
     : "ltr";
@@ -1922,7 +1923,7 @@ const ClipboardApp = () => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistorySubscribe,
-          reason: failureReason(rejection),
+          ...rejectionReason(rejection),
           window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
         });
         setError({ message: errorReadHistory, source: "read" });
@@ -2361,7 +2362,7 @@ const ClipboardApp = () => {
           reportDesktopError({
             code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
             operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardWindowHide,
-            reason: failureReason(rejection),
+            ...rejectionReason(rejection),
             window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
           });
           setError({ message: t("errorUpdateHistory"), source: "operation" });
