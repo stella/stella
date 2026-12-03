@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import recordedRzp from "./__fixtures__/rzp-45274649.redacted.json";
+import syntheticRzp from "./__fixtures__/rzp-99000016.synthetic.json";
 import {
   lookupByIco,
   RZP_REQUEST_RESERVATION,
@@ -416,10 +416,12 @@ describe("searchByName limit clamping", () => {
 
 describe("lookupByIco optional RŽP enrichment", () => {
   const originalFetch = globalThis.fetch;
-  const ico = recordedRzp.icoId;
+  const ico = syntheticRzp.icoId;
   const res = {
     icoId: ico,
-    zaznamy: [{ ico, obchodniJmeno: "ČEZ, a. s.", primarniZaznam: true }],
+    zaznamy: [
+      { ico, obchodniJmeno: "Lomnická servisní, a. s.", primarniZaznam: true },
+    ],
   };
 
   afterEach(() => {
@@ -429,7 +431,7 @@ describe("lookupByIco optional RŽP enrichment", () => {
   test.each([
     {
       label: "registered",
-      upstream: recordedRzp,
+      upstream: syntheticRzp,
       httpStatus: 200,
       status: "complete",
       reported: [],
@@ -460,7 +462,7 @@ describe("lookupByIco optional RŽP enrichment", () => {
     },
     {
       label: "mismatched entity",
-      upstream: { ...recordedRzp, icoId: "27082440" },
+      upstream: { ...syntheticRzp, icoId: "99000024" },
       httpStatus: 200,
       status: "unavailable",
       reported: [null],
@@ -497,7 +499,7 @@ describe("lookupByIco optional RŽP enrichment", () => {
 
       expect(result).toMatchObject({
         ico,
-        name: "ČEZ, a. s.",
+        name: "Lomnická servisní, a. s.",
         vrEnrichmentStatus: "not_requested",
         rzp: { status },
       });

@@ -187,7 +187,7 @@ describe("ARES lookup detail", () => {
   ] as const)(
     "reads RŽP only for full detail ($detail)",
     async ({ detail, rzpStatus }) => {
-      const ico = "45274649";
+      const ico = "99000016";
       const paths: string[] = [];
       testFetchState.set(
         Object.assign(
@@ -204,7 +204,11 @@ describe("ARES lookup detail", () => {
             return Response.json({
               icoId: ico,
               zaznamy: [
-                { ico, obchodniJmeno: "ČEZ, a. s.", primarniZaznam: true },
+                {
+                  ico,
+                  obchodniJmeno: "Lomnická servisní, a. s.",
+                  primarniZaznam: true,
+                },
               ],
             });
           },

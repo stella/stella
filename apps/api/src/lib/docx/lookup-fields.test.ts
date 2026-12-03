@@ -420,8 +420,8 @@ describe("renderLookupOutput", () => {
   );
   test("renders each active ARES licence once and leaves unavailable licences empty", () => {
     const company = parseResRecord({
-      ico: "45274649",
-      obchodniJmeno: "ČEZ, a. s.",
+      ico: "99000016",
+      obchodniJmeno: "Lomnická servisní, a. s.",
       primarniZaznam: true,
     });
     const licence = (
@@ -469,7 +469,9 @@ describe("renderLookupOutput", () => {
           },
         },
       }),
-    ).toBe("ČEZ, a. s. Obráběčství; Projektová činnost ve výstavbě");
+    ).toBe(
+      "Lomnická servisní, a. s. Obráběčství; Projektová činnost ve výstavbě",
+    );
     expect(
       renderLookupTemplate(template, {
         ...hit,
@@ -478,7 +480,7 @@ describe("renderLookupOutput", () => {
           company: { ...company, rzp: { status: "unavailable" } },
         },
       }),
-    ).toBe("ČEZ, a. s.");
+    ).toBe("Lomnická servisní, a. s.");
   });
 
   test.each([

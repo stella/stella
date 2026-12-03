@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import recordedRzp from "./__fixtures__/rzp-45274649.redacted.json";
+import syntheticRzp from "./__fixtures__/rzp-99000016.synthetic.json";
 import { isRzpResponse, parseRzpResponse } from "./rzp.js";
 
-// ARES RŽP GET for IČO 45274649. The excerpt keeps public company data
-// and substitutes synthetic names for responsible representatives.
+// Synthetic ARES RŽP response with the shape of a live GET. The IČO,
+// company, people, addresses and establishment numbers are invented.
 const DATE = "2026-12-02";
 
 describe("RŽP response", () => {
   test("normalizes licence history and preserves activity and establishment details", () => {
-    expect(parseRzpResponse(recordedRzp, DATE)).toMatchObject({
+    expect(parseRzpResponse(syntheticRzp, DATE)).toMatchObject({
       status: "complete",
       asOf: DATE,
       licences: [
@@ -32,9 +32,9 @@ describe("RŽP response", () => {
           ],
           establishments: [
             {
-              establishmentId: "1002706912",
-              establishmentAddress: "č.ev. 9, 43201 Kadaň",
-              name: "ČEZ a.s., Elektrárna Tušimice",
+              establishmentId: "9900001601",
+              establishmentAddress: "č.ev. 14, 79999 Horní Ves",
+              name: "Lomnická servisní a.s., provozovna Horní Ves",
               validFrom: "2011-01-31",
             },
           ],
@@ -54,7 +54,7 @@ describe("RŽP response", () => {
     const start = "2024-01-01";
     const parsed = parseRzpResponse(
       {
-        icoId: recordedRzp.icoId,
+        icoId: syntheticRzp.icoId,
         zaznamy: [
           {
             primarniZaznam: true,
@@ -122,7 +122,7 @@ describe("RŽP response", () => {
 
   test("allowlists only the representative's name and appointment dates", () => {
     const raw = {
-      icoId: recordedRzp.icoId,
+      icoId: syntheticRzp.icoId,
       zaznamy: [
         {
           primarniZaznam: true,
@@ -130,8 +130,8 @@ describe("RŽP response", () => {
             {
               odpovedniZastupci: [
                 {
-                  jmeno: "Radka",
-                  prijmeni: "Křišťálová",
+                  jmeno: "Hedvika",
+                  prijmeni: "Štolbová",
                   platnostOd: "2002-01-14",
                   datumNarozeni: "1976-01-19",
                   titulPredJmenem: "Ing.",
@@ -149,18 +149,18 @@ describe("RŽP response", () => {
       parsed.status === "complete" &&
         parsed.licences.at(0)?.responsibleRepresentatives,
     ).toEqual([
-      { name: "Radka Křišťálová", validFrom: "2002-01-14", validTo: null },
+      { name: "Hedvika Štolbová", validFrom: "2002-01-14", validTo: null },
     ]);
   });
 
   test("distinguishes a registered subject without licences from a missing registration", () => {
     expect(
-      parseRzpResponse({ icoId: recordedRzp.icoId, zaznamy: [] }, DATE),
+      parseRzpResponse({ icoId: syntheticRzp.icoId, zaznamy: [] }, DATE),
     ).toEqual({ status: "not_found" });
     expect(
       parseRzpResponse(
         {
-          icoId: recordedRzp.icoId,
+          icoId: syntheticRzp.icoId,
           zaznamy: [{ primarniZaznam: true }],
         },
         DATE,
@@ -169,10 +169,10 @@ describe("RŽP response", () => {
   });
 
   test("checks nested dates and the array shape at the upstream boundary", () => {
-    expect(isRzpResponse(recordedRzp)).toBe(true);
+    expect(isRzpResponse(syntheticRzp)).toBe(true);
     expect(
       isRzpResponse({
-        icoId: recordedRzp.icoId,
+        icoId: syntheticRzp.icoId,
         zaznamy: [
           {
             primarniZaznam: true,

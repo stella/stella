@@ -6,7 +6,7 @@ test("renders ARES licence rows and preserves the structured payload", () => {
   const payload = {
     type: "lookup",
     hit: {
-      id: "45274649",
+      id: "99000016",
       details: {
         registry: "ares",
         company: {
