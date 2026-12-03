@@ -1011,6 +1011,64 @@ const legalForceDateMetadata = (stated: CzUohsRecord["datum_právní_moci"]) => 
       };
 };
 
+/** Why one listed file yielded no text, kept per file on the decision. */
+type CzUohsDocumentFailure =
+  | {
+      index: number;
+      type: "fetch-failed" | "parse-failed";
+      reason: string;
+      url: string;
+    }
+  | {
+      index: number;
+      type: "unsupported-format";
+      contentType: CzUohsDocumentFormat;
+      url: string;
+    };
+
+type CzUohsFileRead =
+  | { type: "read"; text: CzUohsText }
+  | { type: "failed"; failure: CzUohsDocumentFailure };
+
+/** One stored file read by the reader for its format. */
+const readCzUohsFile = async ({
+  bytes,
+  format,
+  index,
+  url,
+}: {
+  bytes: Uint8Array;
+  format: CzUohsDocumentFormat;
+  index: number;
+  url: string;
+}): Promise<CzUohsFileRead> => {
+  const extracted = await Result.tryPromise({
+    try: async () => await readCzUohsDocumentText(bytes, format),
+    catch: String,
+  });
+  if (Result.isError(extracted)) {
+    return {
+      type: "failed",
+      failure: { index, type: "parse-failed", reason: extracted.error, url },
+    };
+  }
+  const document = extracted.value;
+  if (document.type === "unsupported") {
+    // Stored as served: a later reader for the format re-reads it from the
+    // stored object.
+    return {
+      type: "failed",
+      failure: { index, type: "unsupported-format", contentType: format, url },
+    };
+  }
+  return document.value.text.length === 0
+    ? {
+        type: "failed",
+        failure: { index, type: "parse-failed", reason: "empty-text", url },
+      }
+    : { type: "read", text: document.value };
+};
+
 type AssembleCzUohsDecisionOptions = {
   record: CzUohsRecord;
   read: CzUohsDocumentRead;
@@ -1027,20 +1085,7 @@ const assembleCzUohsDecision = async ({
     { bytes: Uint8Array; contentType: string },
   ][] = [];
   const provenanceEntries: [string, { url: string; sha256: string }][] = [];
-  const documentFailures: (
-    | {
-        index: number;
-        type: "fetch-failed" | "parse-failed";
-        reason: string;
-        url: string;
-      }
-    | {
-        index: number;
-        type: "unsupported-format";
-        contentType: CzUohsDocumentFormat;
-        url: string;
-      }
-  )[] = [];
+  const documentFailures: CzUohsDocumentFailure[] = [];
   let documentReadOutcome: StoredReadOutcome | undefined;
   // The document the decision text is read from, with the URL it came from.
   let canonical: (CzUohsText & { url: string }) | undefined;
@@ -1096,33 +1141,18 @@ const assembleCzUohsDecision = async ({
       part,
       { url: documentUrl, sha256: sha256Hex(documentBytes) },
     ]);
-    const extracted = await Result.tryPromise({
-      try: async () => await readCzUohsDocumentText(documentBytes, format),
-      catch: String,
+    const file = await readCzUohsFile({
+      bytes: documentBytes,
+      format,
+      index,
+      url: documentUrl,
     });
-    if (Result.isOk(extracted) && extracted.value.type === "unsupported") {
-      // Stored as served: a later reader for the format re-reads it from
-      // the stored object.
-      documentFailures.push({
-        index,
-        type: "unsupported-format",
-        contentType: format,
-        url: documentUrl,
-      });
-    } else if (
-      Result.isError(extracted) ||
-      extracted.value.value.text.length === 0
-    ) {
-      documentFailures.push({
-        index,
-        type: "parse-failed",
-        reason: Result.isError(extracted) ? extracted.error : "empty-text",
-        url: documentUrl,
-      });
+    if (file.type === "failed") {
+      documentFailures.push(file.failure);
     } else {
       // The first successfully parsed document in publisher order is the
       // canonical decision text; every document is still retained below.
-      canonical ??= { ...extracted.value.value, url: documentUrl };
+      canonical ??= { ...file.text, url: documentUrl };
     }
   }
   const sourceRawObjects = Object.fromEntries(rawObjectEntries);
