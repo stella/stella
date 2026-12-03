@@ -1,7 +1,11 @@
-import { panic } from "better-result";
+import { panic, TaggedError } from "better-result";
+import { DrizzleQueryError } from "drizzle-orm";
+
+import { declareFailureClass } from "@stll/errors";
 
 import { withLongRunningConnection } from "@/api/db/long-running-connection";
 import { refreshCaseLawSourceArrivals } from "@/api/lib/case-law/source-arrivals-refresh";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
@@ -16,6 +20,39 @@ export const REFRESH_CASE_LAW_SOURCE_ARRIVALS_TASK =
  */
 const REFRESH_STATEMENT_TIMEOUT_MS = 2 * 60_000;
 const REFRESH_LOCK_TIMEOUT_MS = 10_000;
+
+/** The recount stopped at its own statement budget. */
+export class SourceArrivalsRefreshBudgetError extends TaggedError(
+  "SourceArrivalsRefreshBudgetError",
+)<{ message: string; cause: unknown }> {
+  static {
+    declareFailureClass(this, "pg_statement_budget_exhausted");
+  }
+}
+
+/**
+ * A cancel by request shares the SQLSTATE, so the server's diagnostic tells
+ * the statement timeout apart.
+ */
+const isStatementTimeout = (error: unknown): boolean => {
+  if (!isPgError(error, PG_ERROR.QUERY_CANCELED)) {
+    return false;
+  }
+  const driver = error instanceof DrizzleQueryError ? error.cause : error;
+  return (
+    driver instanceof Error &&
+    driver.message === "canceling statement due to statement timeout"
+  );
+};
+
+/** Wraps a statement timeout of the recount; anything else is returned as is. */
+export const refreshFailure = (error: unknown): unknown =>
+  isStatementTimeout(error)
+    ? new SourceArrivalsRefreshBudgetError({
+        message: "Source arrivals recount exceeded its statement timeout",
+        cause: error,
+      })
+    : error;
 
 export const refreshCaseLawSourceArrivalsTask: SchedulerTask = async ({
   db: schedulerDb,
@@ -37,7 +74,9 @@ export const refreshCaseLawSourceArrivalsTask: SchedulerTask = async ({
       signal,
     },
     async ({ db }) => await refreshCaseLawSourceArrivals(db, { now, signal }),
-  );
+  ).catch((error: unknown) => {
+    throw refreshFailure(error);
+  });
   const durationMs = Math.round(performance.now() - started);
   await recordSystemAudit(
     schedulerDb,
