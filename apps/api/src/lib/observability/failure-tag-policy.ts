@@ -471,6 +471,9 @@ export const TAGGED_FAILURE_REASON = {
   RedisClientClosedError: "tagged_failure",
   RedisConfigurationError: "tagged_failure",
   RedisRateLimitReplyError: "tagged_failure",
+  // Expected codec refusals stay in Result; an unhandled escape is a boundary defect.
+  ReferenceBlobError: "tagged_failure",
+  ReferenceCoordinateError: "tagged_failure",
   ReferenceFieldError: "tagged_failure",
   ReformatRefusedError: "tagged_failure",
   RepeatedQueryFingerprintError: "tagged_failure",

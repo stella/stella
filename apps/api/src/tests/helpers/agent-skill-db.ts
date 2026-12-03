@@ -61,22 +61,35 @@ export const skillHandlerContext = <TContext>({
   });
 };
 
-type HandlerFailure = { code: number; message: string };
+type HandlerFailure = {
+  code: number;
+  message: string;
+  refusal?: string;
+};
 
-/** The status and message of a handler result, or null when it succeeded. */
+/**
+ * The status, message and refusal code of a handler result, or null when it
+ * succeeded.
+ */
 export const handlerFailure = (result: unknown): HandlerFailure | null => {
   if (!isHttpStatusResponse(result)) {
     return null;
   }
   const response: unknown = result.response;
+  if (typeof response !== "object" || response === null) {
+    return { code: result.code, message: "" };
+  }
   const message =
-    typeof response === "object" &&
-    response !== null &&
-    "message" in response &&
-    typeof response.message === "string"
+    "message" in response && typeof response.message === "string"
       ? response.message
       : "";
-  return { code: result.code, message };
+  return {
+    code: result.code,
+    message,
+    ...("code" in response && typeof response.code === "string"
+      ? { refusal: response.code }
+      : {}),
+  };
 };
 
 type InsertTestSkillOptions = {

@@ -187,8 +187,8 @@ Icons: **lucide-react**.
 Accordion, AlertDialog, Avatar, Badge, Breadcrumb, Button, Checkbox,
 Collapsible, Combobox, Dialog, Field, Form, Input, InputGroup, InputOTP, Label,
 Menu, Pagination, Popover, PreviewCard, ScrollArea, Select,
-Separator, Sheet, Skeleton, Table, Tabs, Textarea, Toast, Tooltip,
-TruncatedText.
+Separator, Sheet, Skeleton, Sparkline, Table, Tabs, Textarea, Toast,
+Tooltip, TruncatedText.
 
 ### Component Conventions
 
@@ -373,6 +373,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ComposerFrame` `ring`: `anonymized`, `attention`, `focus`, `none`
 - `ComposerFrame` `surface`: `document`, `page`
 - `ComposerFrame` `stature`: `compact`, `large`
+- `ContactMark` `type`: `organization`, `person`
 - `CourtBadge`, `DocumentIdentityBadge` `size`: `default`, `inline`, `prose`
 - `CourtBadge` `weight`: `dashed`, `outline`, `solid`, `tinted`
 - `DatePickerPopover`, `DateRangeFilter`, `SegmentedIconToggle`, `SegmentedIconToggleFace` `size`: `compact`, `touch`

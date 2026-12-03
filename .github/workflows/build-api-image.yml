@@ -121,6 +121,7 @@ jobs:
           sparse-checkout: |
             scripts/docker-login-action.ts
             scripts/ci-service-images.ts
+            scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts

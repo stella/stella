@@ -8,7 +8,10 @@ import { caseLawDecisions } from "@/api/db/schema";
 import {
   type EcjCelexVariant,
   ecjListingIdentity,
+  isValidCelex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import type { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
 import { lockCaseLawSourceIngestionLease } from "@/api/lib/db/aggregate-lock";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
@@ -21,6 +24,7 @@ import {
   journalOwnerSchema,
   MaintenanceJournalError,
   openJournalForRecovery,
+  openJournalForResume,
   readJournalRecords,
 } from "@/api/scripts/eu-ecj-maintenance/journal-file";
 import {
@@ -98,6 +102,48 @@ export type TipRawEvidence = {
   recordCreated: (key: string) => void;
   recordAttached: () => void;
   recordLeaseRefusal: () => void;
+};
+
+export const maintenanceRawUploadAdmission = (
+  lease: CaseLawSourceIngestionLease,
+  evidence: TipRawEvidence,
+) => ({
+  beforeUpload: async (key: string) => {
+    await evidence.recordIntent(key);
+    const admitted = await Result.tryPromise({
+      try: async () => await lease.beforeDatabaseMark(),
+      catch: (error) => error,
+    });
+    if (admitted.isErr()) {
+      if (ConcurrentModificationError.is(admitted.error)) {
+        evidence.recordLeaseRefusal();
+      }
+      throw admitted.error;
+    }
+  },
+  onCreated: evidence.recordCreated,
+  onAttached: evidence.recordAttached,
+});
+
+export const runTipDecisionStep = async (
+  signal: AbortSignal,
+  process: () => ReturnType<typeof processDecision>,
+): Promise<TipWriteOutcome> => {
+  const attempted = await Result.tryPromise({
+    try: process,
+    catch: (error) => error,
+  });
+  if (attempted.isErr()) {
+    signal.throwIfAborted();
+    return { type: "pipeline-failed", reason: errorTag(attempted.error) };
+  }
+  const written = attempted.value;
+  if (written.isErr()) {
+    return { type: "pipeline-failed", reason: errorTag(written.error) };
+  }
+  return written.value.status === PROCESS_DECISION_STATUS.COMPLETE
+    ? { type: "processed" }
+    : { type: "pipeline-failed", reason: written.value.reason };
 };
 
 type TipAttemptJournal<T> = {
@@ -236,11 +282,18 @@ const attemptRecord = v.object({
   variant: tipVariantSchema,
   attemptId: v.pipe(v.string(), v.uuid()),
 });
-const applyScope = v.object({
-  type: v.literal("apply-scope"),
-  window: tipWindowSchema,
-  owner: journalOwnerSchema,
-});
+const applyScope = v.variant("type", [
+  v.object({
+    type: v.literal("apply-scope"),
+    window: tipWindowSchema,
+    owner: journalOwnerSchema,
+  }),
+  v.object({
+    type: v.literal("quarantine-apply-scope"),
+    celex: v.pipe(v.string(), v.check(isValidCelex)),
+    owner: journalOwnerSchema,
+  }),
+]);
 const settlementType = v.object({
   type: v.picklist([
     "written",
@@ -249,6 +302,139 @@ const settlementType = v.object({
     "held-at-recovery",
   ]),
 });
+
+const quarantineResumeScope = v.object({
+  type: v.literal("quarantine-apply-scope"),
+  celex: v.string(),
+  planDigest: v.string(),
+  owner: journalOwnerSchema,
+});
+const tornSegmentSchema = v.strictObject({
+  offset: v.number(),
+  length: v.number(),
+  sha256: v.string(),
+});
+
+const readQuarantineResume = async (path: string) => {
+  try {
+    const file = await openJournalForResume(path);
+    try {
+      if ((await file.stat()).size > MAX_JOURNAL_BYTES) {
+        throw new MaintenanceJournalError({
+          message: "Expected a bounded maintenance results file",
+        });
+      }
+      return readJournalRecords(await file.readFile());
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    if (MaintenanceJournalError.is(error)) {
+      throw error;
+    }
+    throw new MaintenanceJournalError({
+      reason: "resume-journal-unreadable",
+      message: "Could not read the quarantine resume journal",
+      cause: error,
+    });
+  }
+};
+
+const assertQuarantineJournalDamage = ({
+  records,
+  damage,
+  tornTailLine,
+  tornSegments,
+}: ReturnType<typeof readJournalRecords>) => {
+  const recordsByLine = new Map(
+    records.map(({ line, record }) => [line, record]),
+  );
+  const invalid = damage.find(({ type, line }) => {
+    if (type !== "damaged-record") {
+      return true;
+    }
+    if (line === tornTailLine) {
+      return false;
+    }
+    const segment = tornSegments.get(line);
+    const next = recordsByLine.get(line + 1);
+    if (
+      segment === undefined ||
+      next === undefined ||
+      (next.type !== "journal-recovered" &&
+        !(next.type === "settled" && next["recovered"] === true))
+    ) {
+      return true;
+    }
+    const acknowledgement = v.safeParse(
+      tornSegmentSchema,
+      next["recoveredTornSegment"],
+    );
+    return (
+      !acknowledgement.success ||
+      acknowledgement.output.offset !== segment.offset ||
+      acknowledgement.output.length !== segment.length ||
+      acknowledgement.output.sha256 !== segment.sha256
+    );
+  });
+  if (invalid !== undefined) {
+    throw new MaintenanceJournalError({
+      reason: "resume-journal-damaged",
+      message: `Quarantine journal has ${invalid.type} at line ${invalid.line}. It cannot be made resumable. Start a new plan and journal.`,
+    });
+  }
+};
+
+/** Validate continuity with an admitted run of this plan. */
+export const validateQuarantineResume = async (
+  path: string,
+  scope: { celex: string; planDigest: string },
+): Promise<void> => {
+  const parsed = await readQuarantineResume(path);
+  assertQuarantineJournalDamage(parsed);
+  const { records } = parsed;
+  const header = v.safeParse(quarantineResumeScope, records[0]?.record);
+  if (
+    !header.success ||
+    header.output.celex !== scope.celex ||
+    header.output.planDigest !== scope.planDigest ||
+    !records.some(({ record }) => record.type === "quarantine-apply-admitted")
+  ) {
+    throw new MaintenanceJournalError({
+      message: "Expected an admitted apply journal for this quarantine plan",
+    });
+  }
+  if (
+    !records.some(({ record }) => record.type === "journal-stop") &&
+    journalOwnerMayBeAlive(header.output.owner)
+  ) {
+    throw new MaintenanceJournalError({
+      reason: "owner-may-be-alive",
+      message: "Cannot establish that the prior applying process has stopped",
+    });
+  }
+};
+
+const readRecoveryScope = (parsed: ReturnType<typeof readJournalRecords>) => {
+  const first = parsed.records.at(0);
+  if (
+    first?.sequence === 1 &&
+    (first.record.type === "plan-scope" ||
+      first.record.type === "quarantine-plan-scope")
+  ) {
+    throw new MaintenanceJournalError({
+      message: "Expected a maintenance apply results journal",
+    });
+  }
+  const header = v.safeParse(
+    applyScope,
+    first?.sequence === 1 && first.linked ? first.record : undefined,
+  );
+  if (header.success && header.output.type === "quarantine-apply-scope") {
+    assertQuarantineJournalDamage(parsed);
+  }
+  return header;
+};
 
 export const recoverJournal = async ({
   path,
@@ -269,19 +455,9 @@ export const recoverJournal = async ({
         message: "Expected a bounded maintenance results file",
       });
     }
-    const { records, damage, tail } = readJournalRecords(
-      await file.readFile("utf-8"),
-    );
-    const first = records.at(0);
-    if (first?.sequence === 1 && first.record.type === "plan-scope") {
-      throw new MaintenanceJournalError({
-        message: "Expected a tip-apply results journal",
-      });
-    }
-    const header = v.safeParse(
-      applyScope,
-      first?.sequence === 1 && first.linked ? first.record : undefined,
-    );
+    const parsed = readJournalRecords(await file.readFile());
+    const { records, damage, tail, tornTailLine, tornSegments } = parsed;
+    const header = readRecoveryScope(parsed);
     const intents: v.InferOutput<typeof attemptRecord>[] = [];
     const pending = new Map<string, v.InferOutput<typeof attemptRecord>>();
     const settlements = new Map<
@@ -298,6 +474,14 @@ export const recoverJournal = async ({
         continue;
       }
       const { attemptId, variant } = attempt.output;
+      if (
+        header.success &&
+        header.output.type === "quarantine-apply-scope" &&
+        header.output.celex !== variant.celex
+      ) {
+        damage.push({ type: "damaged-record", line });
+        continue;
+      }
       const key = listingIdentityKey(ecjListingIdentity(variant));
       if (key === null) {
         damage.push({ type: "damaged-record", line });
@@ -354,10 +538,19 @@ export const recoverJournal = async ({
     }
     signal.throwIfAborted();
     const append = appendJournal(file, tail);
+    let tornAtEnd =
+      tornTailLine === undefined ? undefined : tornSegments.get(tornTailLine);
+    const appendRecovery = async (record: Record<string, unknown>) => {
+      await append({
+        ...record,
+        ...(tornAtEnd === undefined ? {} : { recoveredTornSegment: tornAtEnd }),
+      });
+      tornAtEnd = undefined;
+    };
     for (const { variant, attemptId } of pending.values()) {
       signal.throwIfAborted();
       const outcome = await settleRecovery(variant, readHeld);
-      await append({
+      await appendRecovery({
         type: "settled",
         variant,
         attemptId,
@@ -377,7 +570,7 @@ export const recoverJournal = async ({
       damage: damageByLine,
       requests: 0,
     };
-    await append(summary);
+    await appendRecovery(summary);
     return summary;
   } finally {
     await file.close();

@@ -31,6 +31,7 @@ const { SIGN_IN_MODE } = await import("./sign-in-mode");
 const { SignInPanel } = await import("./sign-in-panel");
 const { SIGN_IN_ENTRY_METHOD } = await import("./sign-in-panel.logic");
 const { stellaToast } = await import("@stll/ui/toast");
+const { noopAnalytics } = await import("@/lib/analytics/noop");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
 
@@ -350,5 +351,55 @@ test("a committed password sign-in with a failed session refresh stays on the fo
     expect(notice).toHaveBeenCalledTimes(1);
   } finally {
     notice.mockRestore();
+  }
+});
+
+test("refused password credentials show the form's message without reporting an error", async () => {
+  const { ui, appRouter } = await mount({
+    ...emailOnly,
+    emailOtp: false,
+    localPassword: true,
+  });
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.endsWith("/sign-in/email")) {
+        return Response.json(
+          { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid credentials" },
+          { status: 401 },
+        );
+      }
+      return Response.json(null);
+    },
+    { preconnect: () => undefined },
+  );
+  const notice = spyOn(stellaToast, "add").mockImplementation(() => "notice");
+  const captured = spyOn(noopAnalytics, "captureError");
+  try {
+    const submit = ui.getByRole("button", {
+      name: messages.auth.signInWithPassword,
+    });
+    const form = submit.closest("form");
+    if (form === null) {
+      throw new Error("Password sign-in button must belong to its form");
+    }
+    const fields = within(form);
+    fireEvent.change(
+      fields.getByPlaceholderText(messages.auth.emailPlaceholder),
+      { target: { value: "member@example.test" } },
+    );
+    fireEvent.change(fields.getByPlaceholderText(messages.auth.password), {
+      target: { value: "not the password" },
+    });
+    fireEvent.click(submit);
+    await waitFor(() => expect(notice).toHaveBeenCalledTimes(1));
+    expect(notice.mock.calls[0]?.[0]).toMatchObject({
+      title: messages.auth.invalidEmailOrPassword,
+    });
+    expect(captured).not.toHaveBeenCalled();
+    expect(appRouter.state.location.pathname).toBe("/auth/sign-in");
+  } finally {
+    notice.mockRestore();
+    captured.mockRestore();
   }
 });

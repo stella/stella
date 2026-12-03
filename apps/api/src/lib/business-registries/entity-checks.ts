@@ -4,7 +4,9 @@ import * as v from "valibot";
 import { contactBirthDateSchema } from "@stll/api-contract/contact-date";
 import {
   ENTITY_CHECK_KINDS,
+  lookupCzInsolvencyProceeding,
   observeRegistryRequest,
+  parseCzInsolvencyFileNumber,
   runEntityCheck,
 } from "@stll/business-registries/entity-checks";
 import type {
@@ -18,6 +20,7 @@ import type { CountryCode } from "@stll/country-codes";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { DateOfBirth } from "@/api/lib/business-registries/date-of-birth";
 import { reserveIsirLookup } from "@/api/lib/business-registries/isir-lookup-budget";
+import { reservePlVatRequest } from "@/api/lib/business-registries/pl-request-budget";
 import { runSanctionsCheck } from "@/api/lib/business-registries/sanctions-check";
 import type {
   SanctionsCheckDependencies,
@@ -31,6 +34,8 @@ import {
   type SkTaxCheckResult,
 } from "@/api/lib/business-registries/sk-tax-check";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+
+export { CZ_INSOLVENCY_PHASES } from "@stll/business-registries/entity-checks";
 
 // Shared by the HTTP route, the check_counterparty MCP tool and the
 // counterparty_check chat tool.
@@ -83,6 +88,7 @@ export type RunEntityCheckSharedProps = {
   subject: CounterpartyCheckSubject;
   signal?: AbortSignal | undefined;
   runCheck?: typeof runEntityCheck | undefined;
+  asOf?: string | undefined;
   /** Pays for an insolvency register lookup before it is sent. */
   reserveLookup?: typeof reserveIsirLookup | undefined;
   /** What the sanctions check reads: the lists, the register, the firm's jurisdictions. */
@@ -188,6 +194,7 @@ const pad = (value: number) => String(value).padStart(2, "0");
 const REGISTER_CHECKS_SCREEN_PERSONS = {
   "cz-insolvency": true,
   "cz-vat-reliability": false,
+  "pl-vat-status": false,
 } as const satisfies Record<EntityCheckKind, boolean>;
 
 // The register checks cover Czech subjects and a person by full birth date.
@@ -195,6 +202,12 @@ const toEntityCheckSubject = (
   check: EntityCheckKind,
   subject: CounterpartyCheckSubject,
 ): Result<EntityCheckSubject, HandlerError> => {
+  if (check === "pl-vat-status" && subject.type !== "tax-id") {
+    return invalidSubject(
+      "The Polish VAT status check requires a NIP",
+      'Send the Polish NIP as subject type "tax-id".',
+    );
+  }
   switch (subject.type) {
     case "company-id": {
       return subject.country === "CZ"
@@ -251,6 +264,7 @@ const runRegisterCheck = async ({
   subject,
   signal,
   runCheck,
+  asOf,
   reserveLookup = reserveIsirLookup,
 }: {
   check: EntityCheckKind;
@@ -258,6 +272,7 @@ const runRegisterCheck = async ({
   subject: CounterpartyCheckSubject;
   signal: AbortSignal | undefined;
   runCheck: typeof runEntityCheck;
+  asOf?: string | undefined;
   /** Pays for an insolvency register lookup before it is sent. */
   reserveLookup?: typeof reserveIsirLookup;
 }): Promise<Result<EntityCheckResult, HandlerError>> => {
@@ -284,6 +299,9 @@ const runRegisterCheck = async ({
     kind: check,
     subject: entitySubject.value,
     signal,
+    ...(check === "pl-vat-status"
+      ? { asOf, reserveRequest: reservePlVatRequest }
+      : {}),
   });
   if (result.isOk()) {
     return Result.ok(result.value);
@@ -345,11 +363,18 @@ export const runEntityCheckShared = async ({
   subject,
   signal,
   runCheck = runEntityCheck,
+  asOf,
   reserveLookup,
   sanctions,
 }: RunEntityCheckSharedProps): Promise<
   Result<CounterpartyCheckResult, HandlerError>
 > => {
+  if (check !== "pl-vat-status" && asOf !== undefined) {
+    return invalidSubject(
+      "An as-of date is supported only by pl-vat-status",
+      "Omit the as-of date for other checks.",
+    );
+  }
   if (isSkTaxCheck(check)) {
     return await runSkTaxCheck({
       check,
@@ -367,6 +392,7 @@ export const runEntityCheckShared = async ({
       subject,
       signal,
       runCheck,
+      asOf,
       ...(reserveLookup === undefined ? {} : { reserveLookup }),
     });
   }
@@ -382,4 +408,92 @@ export const runEntityCheckShared = async ({
     subject,
     dependencies: { ...dependencies, observer, permit },
   });
+};
+
+const ISIR_PROCEEDING_LOOKUP_TIMEOUT_MS = 30_000;
+
+const isirProceedingUnavailable = () =>
+  Result.err({
+    code: "upstream_unavailable",
+    message: "The insolvency register could not complete the lookup",
+    hint: "Retry the same lookup later.",
+    retryable: true,
+  } as const);
+
+type IsirLookupInput = {
+  fileNumber: string;
+  courtCode?: string | undefined;
+  observer: RegistryRequestObservation;
+  signal?: AbortSignal | undefined;
+};
+
+export const lookupIsirProceeding = async ({
+  fileNumber,
+  courtCode,
+  observer,
+  signal,
+}: IsirLookupInput) => {
+  const subject = parseCzInsolvencyFileNumber({ fileNumber, courtCode });
+  if (subject.isErr()) {
+    return Result.err({
+      code: "validation_error",
+      message: subject.error.message,
+      hint: "Use KSPH 38 INS 1234/2024, or provide 38 INS 1234/2024 with court code KSPH.",
+    } as const);
+  }
+
+  const timeout = AbortSignal.timeout(ISIR_PROCEEDING_LOOKUP_TIMEOUT_MS);
+  const lookupSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const reservation = await reserveIsirLookup(lookupSignal);
+  if (reservation.isErr()) {
+    return isirProceedingUnavailable();
+  }
+  const answer = await lookupCzInsolvencyProceeding({
+    fileNumber,
+    courtCode,
+    signal: lookupSignal,
+    observer,
+  });
+  if (answer.isErr()) {
+    return isirProceedingUnavailable();
+  }
+
+  const result = answer.value;
+  switch (result.type) {
+    case "clear":
+      return Result.err({
+        code: "not_found",
+        message:
+          "The insolvency register found no proceeding for this file number",
+        hint: "Verify the court prefix and file number on the court document, then repeat the lookup.",
+      } as const);
+    case "found": {
+      const [finding, ...otherFindings] = result.findings;
+      if (
+        otherFindings.some(
+          (other) =>
+            other.phase !== finding.phase ||
+            other.stateCode !== finding.stateCode ||
+            other.insolvencyDeclaredOn !== finding.insolvencyDeclaredOn ||
+            other.insolvencyEndedOn !== finding.insolvencyEndedOn,
+        )
+      ) {
+        return isirProceedingUnavailable();
+      }
+      return Result.ok({
+        fileNumber: finding.fileNumber,
+        court: finding.court ?? result.docket.courtCode,
+        courtCode: result.docket.courtCode,
+        phase: finding.phase,
+        stateCode: finding.stateCode,
+        insolvencyDeclaredOn: finding.insolvencyDeclaredOn,
+        insolvencyEndedOn: finding.insolvencyEndedOn,
+        sourceDataAsOf: result.sourceDataAsOf,
+        sourceUrl: finding.url,
+      });
+    }
+    default:
+      result satisfies never;
+      return panic("Unknown insolvency proceeding result");
+  }
 };

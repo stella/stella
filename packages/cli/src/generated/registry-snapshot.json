@@ -9753,7 +9753,7 @@
       "scope": "read"
     },
     "name": "lookup_business_registry",
-    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
+    "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where supported; KRS matches are verified. For KRS, full detail includes representation, filing mentions and recent history. Result IDs belong to the external registry, not stella's contact directory. Create a contact with save_contact before using read_contact.",
     "inputSchema": {
       "type": "object",
       "required": ["registry", "query"],
@@ -9786,7 +9786,7 @@
         "detail": {
           "enum": ["standard", "full"],
           "type": "string",
-          "description": "Full adds available history, filings, linked people, and NBS licences for RPO IČO. Default: standard."
+          "description": "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard."
         }
       }
     },
@@ -9917,6 +9917,174 @@
   },
   {
     "cli": {
+      "command": ["matter", "lookup-court-proceeding"],
+      "scope": "read"
+    },
+    "name": "lookup_court_proceeding",
+    "description": "Look up a specific Czech court proceeding by file number. Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Give the court code or full Czech court name. Use cz-isir for a specific insolvency proceeding. Include the court prefix in the file number or supply its court code separately. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["source"],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "Registry and exact court file number.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": ["cz-infosoud"],
+                  "description": "Czech courts (InfoSoud)",
+                  "type": "string"
+                },
+                "court": {
+                  "type": "string",
+                  "maxLength": 160,
+                  "pattern": "\\S",
+                  "description": "Official court code, such as 'NS', or the full Czech court name, such as 'Nejvyšší soud'."
+                },
+                "file_number": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^(?<cisloSenatu>\\d{1,15})\\s*(?<druhVeci>[A-Za-z]+)\\s*(?<bcVec>\\d{1,15})\\s*(?:[/_]\\s*|\\s+)(?<rocnik>[1-9]\\d{3})$",
+                  "description": "Spisová značka as one string, for example '21 C 123/2024'. Omit any court suffix."
+                }
+              },
+              "required": ["type", "court", "file_number"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": ["cz-isir"],
+                  "description": "Czech insolvency register (ISIR)",
+                  "type": "string"
+                },
+                "court": {
+                  "type": "string",
+                  "maxLength": 16,
+                  "description": "Official insolvency court code, such as KSPH. Omit it if the file number already starts with the court code."
+                },
+                "file_number": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Czech insolvency file number, for example 'KSPH 38 INS 1234/2024'. Include the court prefix unless you pass the court code separately."
+                }
+              },
+              "required": ["type", "file_number"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "proceeding": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "examples": ["cz-infosoud", "cz-isir"],
+              "type": "string"
+            },
+            "caseMark": {
+              "type": "string"
+            },
+            "court": {
+              "type": "string"
+            },
+            "courtCode": {
+              "type": "string"
+            },
+            "eventCount": {
+              "type": "number"
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "maxItems": 200
+            },
+            "eventsTruncated": {
+              "type": "boolean"
+            },
+            "hearings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "maxItems": 50
+            },
+            "hearingsTruncated": {
+              "type": "boolean"
+            },
+            "parentCourt": {
+              "type": ["string", "null"]
+            },
+            "relatedCases": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "maxItems": 50
+            },
+            "relatedCasesTruncated": {
+              "type": "boolean"
+            },
+            "status": {
+              "type": ["string", "null"]
+            },
+            "statusDate": {
+              "type": ["string", "null"]
+            },
+            "validTo": {
+              "type": ["string", "null"]
+            },
+            "fileNumber": {
+              "type": "string"
+            },
+            "phase": {
+              "examples": ["ongoing", "ended", "unverified"],
+              "type": "string"
+            },
+            "stateCode": {
+              "type": ["string", "null"]
+            },
+            "insolvencyDeclaredOn": {
+              "type": ["string", "null"]
+            },
+            "insolvencyEndedOn": {
+              "type": ["string", "null"]
+            },
+            "sourceDataAsOf": {
+              "type": ["string", "null"]
+            },
+            "sourceUrl": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["source", "court", "courtCode"]
+        }
+      },
+      "required": ["proceeding"]
+    },
+    "annotations": {
+      "title": "Look up a Czech court proceeding",
+      "destructiveHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "cli": {
       "command": ["contact", "check-counterparty"],
       "scope": "read",
       "paginationless": true,
@@ -9972,7 +10140,7 @@
       }
     },
     "name": "check_counterparty",
-    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
     "inputSchema": {
       "type": "object",
       "required": ["check", "subject"],
@@ -9982,13 +10150,14 @@
           "enum": [
             "cz-insolvency",
             "cz-vat-reliability",
+            "pl-vat-status",
             "sk-vat-status",
             "sk-tax-reliability",
             "sk-tax-arrears",
             "sanctions"
           ],
           "type": "string",
-          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
+          "description": "cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: supported EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized.",
           "x-stella-agent-input": {
             "kind": "enum"
           }
@@ -10013,7 +10182,7 @@
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default) or SK. Pass SK for Slovak tax checks. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default), SK or PL. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -10185,6 +10354,15 @@
               "additionalProperties": false
             }
           ]
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date",
+          "maxLength": 10,
+          "description": "Date (YYYY-MM-DD) for pl-vat-status only. Defaults to today in Poland. Use ISO YYYY-MM-DD; unambiguous localized calendar dates are normalized.",
+          "x-stella-agent-input": {
+            "kind": "date"
+          }
         }
       }
     },
@@ -10207,6 +10385,7 @@
           "examples": [
             "cz-insolvency",
             "cz-vat-reliability",
+            "pl-vat-status",
             "sk-vat-status",
             "sk-tax-reliability",
             "sk-tax-arrears",
@@ -10276,7 +10455,7 @@
               }
             },
             "country": {
-              "examples": ["CZ", "SK"],
+              "examples": ["CZ", "SK", "PL"],
               "type": "string"
             }
           },
@@ -10346,6 +10525,22 @@
             }
           },
           "required": ["type"]
+        },
+        "vatRegistration": {
+          "type": "object",
+          "properties": {
+            "publisherRequestId": {
+              "type": "string"
+            },
+            "requestedDate": {
+              "type": "string"
+            },
+            "vatStatus": {
+              "examples": ["active", "exempt", "not-listed", "not-registered"],
+              "type": "string"
+            }
+          },
+          "required": ["publisherRequestId", "requestedDate", "vatStatus"]
         },
         "findings": {
           "type": "array",
@@ -10530,6 +10725,9 @@
               "possibleMatches"
             ]
           }
+        },
+        "coverageNote": {
+          "type": "string"
         }
       },
       "required": ["status", "kind", "subject"]

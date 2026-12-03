@@ -51,7 +51,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
-  failureReason,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import { calendarDate, shiftDate } from "./activity-logic";
@@ -175,7 +175,7 @@ function reportSettingsError(
   reportDesktopError({
     code,
     operation,
-    ...(rejection === undefined ? {} : { reason: failureReason(rejection) }),
+    ...rejectionReason(rejection),
     window: DESKTOP_TELEMETRY_WINDOWS.main,
   });
 }
@@ -234,10 +234,11 @@ function useActivitySettings(
     const stopListening = subscribeDesktopEvent({
       event: ACTIVITY_CHANGED_EVENT,
       handler: read,
-      onError: () => {
+      onError: (rejection) => {
         reportSettingsError(
           DESKTOP_TELEMETRY_OPERATIONS.activitySubscribe,
           DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+          rejection,
         );
       },
       onSubscribed: read,

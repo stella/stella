@@ -37,6 +37,7 @@ import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
 import { professionalUseOptions } from "@/lib/auth-queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { inboxCountOptions } from "@/lib/inbox/queries";
+import { librarySkillsOptions } from "@/lib/knowledge/library-queries";
 import {
   chatUnavailableSkillsOptions,
   mcpConnectionsOptions,
@@ -809,8 +810,11 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   "skills/list.ts": {
     kind: "keyed",
     calls: ["api.skills.get"],
-    files: ["lib/knowledge/queries.ts"],
-    keys: () => [skillsOptions(ORG, USER).queryKey],
+    files: ["lib/knowledge/library-queries.ts", "lib/knowledge/queries.ts"],
+    keys: () => [
+      skillsOptions(ORG, USER).queryKey,
+      librarySkillsOptions(ORG, USER).queryKey,
+    ],
   },
   "skills/monitor/get.ts": {
     kind: "keyed",

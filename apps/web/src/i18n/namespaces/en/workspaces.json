@@ -868,7 +868,21 @@
       "wasNamed": "was {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Could not load the court list.",
+      "description": "Look up a proceeding in the Czech court register. Case details are shown in Czech.",
+      "events": "Recorded events",
+      "fileNumber": "Court file number",
+      "fileNumberExample": "e.g. 21 C 123/2024",
+      "hearings": "Hearings",
+      "importAndTrack": "Import and track",
+      "importFailed": "Could not import the case agenda. Try again.",
+      "imported": "Added: {created}. Already in this matter: {skipped}.",
+      "lookupFailed": "Could not look up the case. Check the file number and try again.",
+      "lookupRequired": "Choose a court and enter the court file number.",
+      "notFound": "No case found for this court and file number.",
+      "relatedCases": "Related cases",
+      "title": "InfoSoud",
+      "trackingDescription": "Import the case agenda into this matter and keep it up to date from InfoSoud."
     },
     "justification": "Justification:",
     "kanban": {

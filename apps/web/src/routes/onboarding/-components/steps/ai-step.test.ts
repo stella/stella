@@ -14,6 +14,7 @@ const idleRowStates = {
   openrouter: { status: "idle" },
   mistral: { status: "idle" },
   bedrock: { status: "idle" },
+  azure_foundry: { status: "idle" },
 } as const;
 
 describe("AI provider preview", () => {

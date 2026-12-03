@@ -1,8 +1,7 @@
 import { getModelReasoningCapabilities } from "@stll/ai-catalog";
 import type {
+  OrganizationAIProvider,
   ReasoningProvenance,
-  ReasoningReplayFormat,
-  TanStackAIProvider,
 } from "@stll/ai-catalog";
 
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
@@ -13,7 +12,7 @@ type StampReasoningProvenanceOptions<
   TMessage extends { id: string; parts: ChatPart[] },
 > = {
   message: TMessage;
-  model: { provider: TanStackAIProvider; modelId: string };
+  model: { provider: OrganizationAIProvider; modelId: string };
   initialMessages: readonly ChatMessage[];
 };
 
@@ -38,13 +37,6 @@ export const stampReasoningProvenance = <
       parts.flatMap((part) => (part.type === "tool-call" ? [part.id] : [])),
     ),
   );
-  const provenanceFor = (
-    format: ReasoningReplayFormat,
-  ): ReasoningProvenance => ({
-    provider: model.provider,
-    model: model.modelId,
-    format,
-  });
   const parts = message.parts.map((part): ChatPart => {
     if (part.type === "tool-call") {
       if (
@@ -60,7 +52,11 @@ export const stampReasoningProvenance = <
         ...part,
         metadata: {
           ...part.metadata,
-          reasoningProvenance: provenanceFor("google-thought-signature"),
+          reasoningProvenance: {
+            provider: model.provider,
+            model: model.modelId,
+            format: "google-thought-signature",
+          } satisfies ReasoningProvenance,
         },
       };
     }

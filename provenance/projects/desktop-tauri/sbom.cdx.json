@@ -38768,6 +38768,7 @@
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/opener@0.9.0",
         "pkg:cargo/plist@1.10.4",
+        "pkg:cargo/regex@1.13.2",
         "pkg:cargo/reqwest@0.13.5",
         "pkg:cargo/ring@0.17.14",
         "pkg:cargo/rustix@1.1.6",

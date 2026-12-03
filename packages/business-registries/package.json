@@ -1,6 +1,6 @@
 {
   "name": "@stll/business-registries",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Typed clients for national business / commercial registries (Czech ARES, Norwegian Brreg, Mexican INEGI DENUE, US SEC EDGAR, Slovak ORSR, Taiwanese GCIS, Finnish PRH, Polish KRS, UK Companies House, French INSEE Sirene, ...)",
   "keywords": [
     "ares",
@@ -105,6 +105,7 @@
   "dependencies": {
     "@stll/agent-input": "workspace:*",
     "@stll/country-codes": "workspace:*",
+    "@stll/fetch": "workspace:*",
     "@stll/stdnum": "^2.3.2",
     "@stll/text-normalize": "workspace:*",
     "better-result": "catalog:",
