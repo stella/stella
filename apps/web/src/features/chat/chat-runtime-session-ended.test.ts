@@ -355,4 +355,47 @@ describe("a chat page whose session ends while an answer streams", () => {
       }
     });
   }
+
+  test("the text that arrived before a dropped send shows no later than the stop", async () => {
+    installServer({ firstAnswer: "send", refusal: REFUSALS[0] });
+    // Every chunk outlasts the client's processing budget, so it hands the
+    // rest of the stream to the next host turn after each one.
+    const now = Object.getOwnPropertyDescriptor(performance, "now");
+    let clock = 0;
+    Object.defineProperty(performance, "now", {
+      configurable: true,
+      value: () => (clock += 10),
+    });
+    const page = openPage({ activeTurnId: null, initialMessages: [] });
+    // The answer as each subscriber saw it when the page first showed the
+    // send as stopped.
+    const shownAtStop: string[] = [];
+    const unsubscribe = page.runtime.subscribe(() => {
+      const snapshot = page.runtime.getSnapshot();
+      if (
+        shownAtStop.length === 0 &&
+        snapshot.turnsStarted > 0 &&
+        !snapshot.isLoading
+      ) {
+        shownAtStop.push(textOf(snapshot.messages, "assistant"));
+      }
+    });
+    try {
+      await Result.tryPromise(
+        async () =>
+          await sendThreadChatMessage(page.runtime, {
+            content: USER_TEXT,
+            id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e5"),
+          }),
+      );
+      await settle(page.runtime, sendStopped);
+
+      expect(shownAtStop).toEqual([PARTIAL_ANSWER]);
+    } finally {
+      unsubscribe();
+      if (now !== undefined) {
+        Object.defineProperty(performance, "now", now);
+      }
+    }
+  });
 });
