@@ -198,7 +198,6 @@ const singleDeclarator = (
   const definition = variable?.defs.length === 1 ? variable.defs.at(0) : null;
   if (
     variable === null ||
-    variable === undefined ||
     definition?.type !== "Variable" ||
     !isAstNode(definition.node) ||
     definition.node.type !== "VariableDeclarator" ||
