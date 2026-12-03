@@ -1659,30 +1659,38 @@ const reserveItemDocumentRequests = async ({
   return { type: "spent" };
 };
 
+const WHOLE_SOURCE_REQUEST_CHARGE_FAILURE_SINK = failureSink({
+  event: "case_law.reconciliation.request_charge_failed",
+  expected: [],
+});
+
 /**
- * Settle a build against its reservation, then pass on how the build ended.
+ * Fetch one item within its slice's daily document requests.
  *
- * A build reserved on the day it started; one whose requests ran past UTC
- * midnight is charged to the new day as well, whether it finished or threw,
- * so the new day's allowance counts what was asked on it. A charge that
- * cannot be written is logged with what it would have charged, and never
- * replaces the build's own error.
+ * Its requests are reserved for the UTC day of the request before any is
+ * made; `spent` when the day cannot cover them, and nothing is fetched. A
+ * build whose requests run past UTC midnight is charged to the new day as
+ * well, whether it finished or threw, so the new day's allowance counts what
+ * was asked on it. A charge that cannot be written is reported with what it
+ * would have charged, and never replaces the build's own error.
  */
-const settleBuild = async ({
+const ingestWithinRequestDay = async ({
   adapterKey,
-  ingested,
-  lease,
-  now,
-  reservation,
-  scopedDb,
-}: {
+  ingest,
+  ...request
+}: ReserveItemDocumentRequestsOptions & {
   adapterKey: string;
-  ingested: Result<void, unknown>;
-  lease: CaseLawSourceIngestionLease;
-  now: () => Date;
-  reservation: ItemRequestReservation;
-  scopedDb: ScopedDb;
-}): Promise<void> => {
+  ingest: () => Promise<void>;
+}): Promise<"spent" | "ingested"> => {
+  const { lease, now, scopedDb } = request;
+  const reservation = await reserveItemDocumentRequests(request);
+  if (reservation.type === "spent") {
+    return "spent";
+  }
+  const ingested = await Result.tryPromise({
+    try: ingest,
+    catch: (error: unknown) => error,
+  });
   const day = utcDayOf(now());
   if (reservation.type === "reserved" && day !== reservation.day) {
     const charged = await Result.tryPromise({
@@ -1698,12 +1706,12 @@ const settleBuild = async ({
       catch: (error: unknown) => error,
     });
     if (Result.isError(charged)) {
-      logger.error("case_law.reconciliation.request_charge_failed", {
-        adapterKey,
-        slice: reservation.slice,
-        day,
-        requests: reservation.cost,
-        ...errorSystemFields(charged.error),
+      observeFailure(charged.error, {
+        sink: WHOLE_SOURCE_REQUEST_CHARGE_FAILURE_SINK,
+        ctx: {
+          adapterKey,
+          step: `charge ${String(reservation.cost)} requests of ${reservation.slice} to ${day}`,
+        },
       });
       if (Result.isOk(ingested)) {
         await Promise.reject.bind(Promise, charged.error)();
@@ -1713,6 +1721,7 @@ const settleBuild = async ({
   if (Result.isError(ingested)) {
     await Promise.reject.bind(Promise, ingested.error)();
   }
+  return "ingested";
 };
 
 type WalkSliceOptions = {
@@ -1851,8 +1860,9 @@ const walkSlice = async ({
       summary.deferred += fillable.length - index;
       break;
     }
-    // db-await-in-loop: one reservation per paced publisher fetch, made before the request
-    const reservation = await reserveItemDocumentRequests({
+    // db-await-in-loop: paced publisher fetch per item, under a lease and a wall-clock budget
+    const fetched = await ingestWithinRequestDay({
+      adapterKey,
       lease,
       now,
       payload: item.payload,
@@ -1860,16 +1870,7 @@ const walkSlice = async ({
       slice,
       sourceId,
       wholeSource,
-    });
-    // Out of the day's requests: what is left is owed exactly as when the
-    // clock runs out, and the slice waits for the next day.
-    if (reservation.type === "spent") {
-      summary.deferred += fillable.length - index;
-      break;
-    }
-    // db-await-in-loop: paced publisher fetch per item, under a lease and a wall-clock budget
-    const ingested = await Result.tryPromise({
-      try: async () =>
+      ingest: async () => {
         await ingestListedItem({
           adapterKey,
           item,
@@ -1884,18 +1885,15 @@ const walkSlice = async ({
           sourceId,
           summary,
           signal,
-        }),
-      catch: (error: unknown) => error,
+        });
+      },
     });
-    // db-await-in-loop: at most one charge per build that crossed UTC midnight
-    await settleBuild({
-      adapterKey,
-      ingested,
-      lease,
-      now,
-      reservation,
-      scopedDb,
-    });
+    // Out of the day's requests: what is left is owed exactly as when the
+    // clock runs out, and the slice waits for the next day.
+    if (fetched === "spent") {
+      summary.deferred += fillable.length - index;
+      break;
+    }
   }
 
   // Only a completed listing is authoritative about withdrawals. Remove
@@ -2245,21 +2243,6 @@ const retryParkedItems = async ({
       summary.deferred += 1;
       continue;
     }
-    // db-await-in-loop: one reservation per paced publisher fetch, made before the request
-    const reservation = await reserveItemDocumentRequests({
-      lease,
-      now,
-      payload: item.payload,
-      scopedDb,
-      slice: item.slice,
-      sourceId,
-      wholeSource: itemWholeSource,
-    });
-    if (reservation.type === "spent") {
-      wholeSourceSpent = true;
-      summary.deferred += 1;
-      continue;
-    }
     let buildDecision = sliceBuilders.get(item.slice);
     if (buildDecision === undefined) {
       buildDecision =
@@ -2267,16 +2250,24 @@ const retryParkedItems = async ({
         reconciliation.buildDecision;
       sliceBuilders.set(item.slice, buildDecision);
     }
-    fetched += 1;
+    const build = buildDecision;
     // db-await-in-loop: paced publisher fetch per due item, under a lease and a clock budget
-    const ingested = await Result.tryPromise({
-      try: async () =>
+    const ingested = await ingestWithinRequestDay({
+      adapterKey,
+      lease,
+      now,
+      payload: item.payload,
+      scopedDb,
+      slice: item.slice,
+      sourceId,
+      wholeSource: itemWholeSource,
+      ingest: async () => {
         await ingestListedItem({
           adapterKey,
           item,
           lease,
           now: now(),
-          buildDecision,
+          buildDecision: build,
           reconciliation,
           reparseStoredRaw,
           scopedDb,
@@ -2285,18 +2276,16 @@ const retryParkedItems = async ({
           sourceId,
           summary,
           signal,
-        }),
-      catch: (error: unknown) => error,
+        });
+      },
     });
-    // db-await-in-loop: at most one charge per build that crossed UTC midnight
-    await settleBuild({
-      adapterKey,
-      ingested,
-      lease,
-      now,
-      reservation,
-      scopedDb,
-    });
+    // A build that throws ends the unit, so only a returned fetch paces the next.
+    if (ingested === "spent") {
+      wholeSourceSpent = true;
+      summary.deferred += 1;
+    } else {
+      fetched += 1;
+    }
   }
   return summary;
 };

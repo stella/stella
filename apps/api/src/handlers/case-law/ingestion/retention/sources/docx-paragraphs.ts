@@ -18,7 +18,7 @@ import { load } from "@stll/html";
 import { type AnyNode, isTag, isText } from "@stll/html/nodes";
 
 import { hexValue } from "@/api/handlers/case-law/ingestion/retention/sources/hex-value";
-import { readZipCentralDirectory } from "@/api/lib/zip-central-directory";
+import { readZipCentralDirectory } from "@/api/lib/files/zip-central-directory";
 
 const LOCAL_SIGNATURE = 0x04_03_4b_50;
 const STORED = 0;

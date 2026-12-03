@@ -117,8 +117,8 @@ import {
 import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
+import { zipListsEntry } from "@/api/lib/files/zip-central-directory";
 import { isRecord } from "@/api/lib/type-guards";
-import { zipListsEntry } from "@/api/lib/zip-central-directory";
 
 const LISTING_URL = "https://uohs.gov.cz/opendata/rozhodnuti.jsonld";
 const ORIGIN = "https://uohs.gov.cz";

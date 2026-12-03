@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 /**
  * Crawl-coverage ledger.
  *
@@ -166,6 +167,41 @@ const spentOn = (day: string) =>
   sql`(CASE WHEN ${caseLawCoverageSlices.documentRequestDay} = ${day}::date THEN coalesce(${caseLawCoverageSlices.documentRequests}, 0) ELSE 0 END)`;
 
 /**
+ * The one write of a slice's daily request count: `requests` for `day`, on
+ * the slice's ledger row, where `guard` holds. True when the row was written.
+ */
+const writeDayRequests = async (
+  scopedDb: ScopedDb,
+  {
+    day,
+    guard,
+    requests,
+    slice,
+    sourceId,
+  }: Omit<WholeSourceRequestDay, "ceiling"> & {
+    requests: SQL;
+    guard?: SQL | undefined;
+  },
+): Promise<boolean> => {
+  const written = await scopedDb(
+    async (tx) =>
+      // audit: skip — crawl bookkeeping, not a user action
+      await tx
+        .update(caseLawCoverageSlices)
+        .set({ documentRequestDay: day, documentRequests: requests })
+        .where(
+          and(
+            eq(caseLawCoverageSlices.sourceId, sourceId),
+            eq(caseLawCoverageSlices.slice, slice),
+            guard,
+          ),
+        )
+        .returning({ slice: caseLawCoverageSlices.slice }),
+  );
+  return written.length === 1;
+};
+
+/**
  * Reserve `cost` document requests on the slice's ledger row for `day`,
  * before they are made. One statement, so two walks can never both take the
  * last of the allowance. False when the day's remainder cannot cover it, or
@@ -177,35 +213,15 @@ const spentOn = (day: string) =>
  */
 export const reserveWholeSourceDocumentRequests = async (
   scopedDb: ScopedDb,
-  {
-    ceiling,
-    cost,
-    day,
-    slice,
-    sourceId,
-  }: WholeSourceRequestDay & { cost: number },
+  { ceiling, cost, ...request }: WholeSourceRequestDay & { cost: number },
 ): Promise<boolean> => {
   const charge = Math.min(cost, ceiling);
-  const spentToday = spentOn(day);
-  const reserved = await scopedDb(
-    async (tx) =>
-      // audit: skip — crawl bookkeeping, not a user action
-      await tx
-        .update(caseLawCoverageSlices)
-        .set({
-          documentRequestDay: day,
-          documentRequests: sql`${spentToday} + ${charge}`,
-        })
-        .where(
-          and(
-            eq(caseLawCoverageSlices.sourceId, sourceId),
-            eq(caseLawCoverageSlices.slice, slice),
-            sql`${spentToday} + ${charge} <= ${ceiling}`,
-          ),
-        )
-        .returning({ slice: caseLawCoverageSlices.slice }),
-  );
-  return reserved.length === 1;
+  const spentToday = spentOn(request.day);
+  return await writeDayRequests(scopedDb, {
+    ...request,
+    requests: sql`${spentToday} + ${charge}`,
+    guard: sql`${spentToday} + ${charge} <= ${ceiling}`,
+  });
 };
 
 /**
@@ -217,25 +233,12 @@ export const chargeWholeSourceDocumentRequests = async (
   scopedDb: ScopedDb,
   {
     cost,
-    day,
-    slice,
-    sourceId,
+    ...request
   }: Omit<WholeSourceRequestDay, "ceiling"> & { cost: number },
 ): Promise<void> => {
-  await scopedDb(async (tx) => {
-    // audit: skip — crawl bookkeeping, not a user action
-    await tx
-      .update(caseLawCoverageSlices)
-      .set({
-        documentRequestDay: day,
-        documentRequests: sql`${spentOn(day)} + ${cost}`,
-      })
-      .where(
-        and(
-          eq(caseLawCoverageSlices.sourceId, sourceId),
-          eq(caseLawCoverageSlices.slice, slice),
-        ),
-      );
+  await writeDayRequests(scopedDb, {
+    ...request,
+    requests: sql`${spentOn(request.day)} + ${cost}`,
   });
 };
 
@@ -246,21 +249,10 @@ export const chargeWholeSourceDocumentRequests = async (
  */
 export const closeWholeSourceRequestDay = async (
   scopedDb: ScopedDb,
-  { ceiling, day, slice, sourceId }: WholeSourceRequestDay,
+  { ceiling, ...request }: WholeSourceRequestDay,
 ): Promise<void> => {
-  await scopedDb(async (tx) => {
-    // audit: skip — crawl bookkeeping, not a user action
-    await tx
-      .update(caseLawCoverageSlices)
-      .set({
-        documentRequestDay: day,
-        documentRequests: sql`greatest(${spentOn(day)}, ${ceiling})`,
-      })
-      .where(
-        and(
-          eq(caseLawCoverageSlices.sourceId, sourceId),
-          eq(caseLawCoverageSlices.slice, slice),
-        ),
-      );
+  await writeDayRequests(scopedDb, {
+    ...request,
+    requests: sql`greatest(${spentOn(request.day)}, ${ceiling})`,
   });
 };
