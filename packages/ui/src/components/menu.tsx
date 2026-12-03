@@ -6,6 +6,7 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 
 import { ChevronRightIcon } from "../icons";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import { COMPOSER_PICKER_TRIGGER_CLASS } from "./composer-tokens";
 import { DirectionalIcon } from "./directional-icon";
@@ -29,10 +30,7 @@ function MenuTrigger({
 }) {
   const appearanceClassName =
     appearance === "caption"
-      ? cn(
-          COMPOSER_PICKER_TRIGGER_CLASS,
-          "relative pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11",
-        )
+      ? cn(COMPOSER_PICKER_TRIGGER_CLASS, "relative", TOUCH_TARGET_CLASS)
       : undefined;
   return renderTooltipTrigger({
     tooltip,

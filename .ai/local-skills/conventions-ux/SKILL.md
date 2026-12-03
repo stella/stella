@@ -292,9 +292,14 @@ an outcome with `@stll/ui/toast`, and put a field error next to the field.
 
 ## Hit Areas
 
-- Stella targets a minimum 44×44 CSS-pixel touch area for interactive
-  controls. If the visible element is smaller, extend its hit area without
-  changing the visual size or colliding with adjacent controls. [review]
+- Under a coarse pointer a control's touch area reaches at most 2px past its
+  box on every side, from `TOUCH_TARGET_CLASS` (`@stll/ui/touch-target`),
+  the only owner: half the 4px gap of the densest row, so no control's area
+  covers a neighbour. A control under 24px keeps 24px between its centre and
+  its neighbours (WCAG 2.5.8 spacing) or is drawn at 24px under a coarse
+  pointer, as `icon-2xs` is; a control that stands alone may be drawn at
+  44px. Never size or push out a pseudo-element by hand
+  (`touch-target-owner`). [review]
 - Respect reduced-motion preferences. Meaning and completion feedback must not
   depend on animation, hover, colour alone, or pointer precision. [review]
 
