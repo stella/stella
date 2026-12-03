@@ -1948,6 +1948,10 @@
       "useSidebarInlineSize",
       "useSidebarLayout"
     ],
+    "./sideways-scroller": [
+      "SIDEWAYS_SCROLLER_ATTRIBUTE",
+      "SIDEWAYS_SCROLLER_PROPS"
+    ],
     "./skeleton": ["InlineSkeleton", "Skeleton"],
     "./sparkline": ["Sparkline"],
     "./split-button": ["SplitButton"],
@@ -2032,6 +2036,7 @@
       "TooltipProvider",
       "TooltipTrigger"
     ],
+    "./touch-hit-area": ["TOUCH_HIT_AREA_CLASS_NAME"],
     "./truncated-text": ["TruncatedText", "isTextOverflowing"],
     "./truncated-text-face": [
       "TRUNCATED_TEXT_LINES_CLASS",
