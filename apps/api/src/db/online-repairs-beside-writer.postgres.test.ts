@@ -3,6 +3,7 @@ import type { ReservedSQL, SQL } from "bun";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
+import { rejectionCause } from "@stll/errors/rejection-cause";
 import { systemClock } from "@stll/test-kit";
 
 import { buildBetterAuthOAuthResources } from "@/api/mcp/resource-policy-contract";
@@ -1708,7 +1709,7 @@ const runTimedRepair = async ({
   if (result.isOk()) {
     return result.value;
   }
-  if (result.error instanceof TimeoutError) {
+  if (rejectionCause(result.error) instanceof TimeoutError) {
     // The deadline does not cancel SQL; release its locks before draining the writer.
     const terminated = await Result.tryPromise(
       async () => await terminateReserved(session),

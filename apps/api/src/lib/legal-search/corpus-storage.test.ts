@@ -692,6 +692,19 @@ describe("classifyCorpusReadFailure", () => {
     expect(classifyCorpusReadFailure(error).kind).toBe(kind);
   });
 
+  test("follows seven wrappers to an unavailable payload or an invalid copy", () => {
+    const outage = unavailable(new Error("bucket unreachable"));
+    expect(classifyCorpusReadFailure(wrappedTimes(outage, 7))).toEqual({
+      kind: "unavailable",
+      raised: outage,
+    });
+    expect(classifyCorpusReadFailure(wrappedTimes(invalid, 7))).toEqual({
+      kind: "invalid",
+      raised: invalid,
+      error: invalid,
+    });
+  });
+
   test("a cause chain beyond its bound is not served", () => {
     expect(
       classifyCorpusReadFailure(wrappedTimes(new Error("deep"), 40)).kind,

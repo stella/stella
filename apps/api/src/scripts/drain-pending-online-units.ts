@@ -10,7 +10,10 @@ import {
   openOnlineRepairConnection,
 } from "../db/online-index-observer";
 import {
+  describeMaintenanceDeferral,
+  ONLINE_MAINTENANCE_EXIT_CODE,
   ONLINE_MIGRATION_REPAIRS,
+  onlineMaintenanceExitCode,
   runNextPendingOnlineUnit,
   runSelectedOnlineMaintenance,
 } from "../db/online-migrations";
@@ -29,6 +32,22 @@ import {
 // one unit per session, through the same health gate as the deploy.
 const selector = "--maintenance-unit=corpus-projection-revision-space";
 const argument = process.argv[2];
+const usage = `Usage: db:drain-pending-online [${selector}]
+
+Without an argument, builds every pending online unit and waits out each
+deferral until nothing is pending.
+
+With ${selector}, runs that one maintenance unit once and exits:
+  ${ONLINE_MAINTENANCE_EXIT_CODE.done}   done
+  ${ONLINE_MAINTENANCE_EXIT_CODE["deferred-busy"]}  deferred: it prints the steps this run completed, or that nothing
+      was changed, and where it deferred; safe to dispatch again after the
+      advisory wait it prints
+  ${ONLINE_MAINTENANCE_EXIT_CODE["failed-step"]}   a step failed
+
+Dispatching again is safe because every step is repeatable: the receipt keeps
+each index's identity from before the first run, so a rerun records a fresh
+baseline, skips an index that a previous run already rebuilt, and drops the
+leftovers of an interrupted rebuild before building that index again.`;
 const databaseAccess = (url: string) => ({
   pool: { reserve: async () => await openOnlineRepairConnection(url) },
   reserveObserver: async () => await openOnlineIndexObserver(url),
@@ -52,14 +71,34 @@ const readConfiguration = async () => {
   };
 };
 
-const emitMaintenanceTerminal = (
-  type: OnlineMaintenanceTerminal["type"],
-  step: string,
-  retryAfterMs?: number,
-  reason?: string,
-) => {
+// The terminal event carries fixed step names and reason slugs only.
+const emitMaintenanceTerminal = ({
+  type,
+  step,
+  retryAfterMs,
+  reason,
+  completed,
+}: {
+  type: OnlineMaintenanceTerminal["type"];
+  step: string;
+  retryAfterMs?: number | undefined;
+  reason?: string | undefined;
+  completed?: readonly string[] | undefined;
+}) => {
   process.stdout.write(
-    `${JSON.stringify({ event: "online.maintenance_terminal", type, step, retryAfterMs, reason })}\n`,
+    `${JSON.stringify({ event: "online.maintenance_terminal", type, step, retryAfterMs, reason, completed })}\n`,
+  );
+};
+
+// A deferral's step and reason are fixed slugs, never error text.
+const printMaintenanceDeferral = (
+  step: string,
+  reason: string,
+  retryAfterMs: number | undefined,
+  completed: readonly string[],
+) => {
+  process.stderr.write(
+    `[online-maintenance] ${describeMaintenanceDeferral({ step, reason, retryAfterMs, completed })}\n`,
   );
 };
 
@@ -67,7 +106,7 @@ const runMaintenance = async () => {
   const result = await Result.tryPromise({
     try: async () => {
       if (process.argv.length !== 3) {
-        return panic(`Usage: db:drain-pending-online ${selector}`);
+        return panic(usage);
       }
       const { url, ebs } = resolveMaintenanceDatabase();
       const { pool, reserveObserver } = databaseAccess(url);
@@ -94,24 +133,41 @@ const runMaintenance = async () => {
   });
   const terminal = result.isOk() ? result.value : result.error;
   emitMaintenanceTerminal(
-    terminal.type,
-    terminal.step,
-    terminal.type === "deferred-busy" ? terminal.retryAfterMs : undefined,
-    terminal.type === "deferred-busy" ? terminal.reason : undefined,
+    terminal.type === "deferred-busy"
+      ? {
+          type: terminal.type,
+          step: terminal.step,
+          retryAfterMs: terminal.retryAfterMs,
+          reason: terminal.reason,
+          completed: terminal.completed,
+        }
+      : { type: terminal.type, step: terminal.step },
   );
   if (terminal.type === "failed-step") {
     printError("[online-maintenance] failed:", terminal.cause);
-    process.exitCode = 1;
   }
+  if (terminal.type === "deferred-busy") {
+    printMaintenanceDeferral(
+      terminal.step,
+      terminal.reason,
+      terminal.retryAfterMs,
+      terminal.completed,
+    );
+  }
+  process.exitCode = onlineMaintenanceExitCode(terminal);
 };
 
 await runScriptWithErrorOutput(async () => {
+  if (argument === "--help") {
+    process.stdout.write(`${usage}\n`);
+    return;
+  }
   if (argument === selector) {
     await runMaintenance();
     return;
   }
   if (argument !== undefined) {
-    panic(`Usage: db:drain-pending-online [${selector}]`);
+    panic(usage);
   }
   const { pool, ...options } = await readConfiguration();
   const emit = (outcome: PendingOnlineUnitOutcome) => {
