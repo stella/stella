@@ -1,8 +1,12 @@
-import { panic, Result, UnhandledException } from "better-result";
+import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { Column, SQL } from "drizzle-orm";
 import * as v from "valibot";
 
+import {
+  MAX_REJECTION_CAUSE_DEPTH,
+  rejectionCause,
+} from "@stll/errors/rejection-cause";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
@@ -1111,22 +1115,6 @@ export const readCorpusAtAuthoritativePointer = async <T>({
   return await read(replacement);
 };
 
-/** How many causes one classification follows before it stops looking. */
-const MAX_CAUSE_DEPTH = 32;
-
-/** The rejection with every `Result.tryPromise` wrapper removed. */
-const rejectionCause = (error: unknown): unknown => {
-  let current = error;
-  for (
-    let depth = 0;
-    depth < MAX_CAUSE_DEPTH && current instanceof UnhandledException;
-    depth += 1
-  ) {
-    current = current.cause;
-  }
-  return current;
-};
-
 const causeOf = (error: unknown): unknown =>
   typeof error === "object" && error !== null && "cause" in error
     ? error.cause
@@ -1167,7 +1155,7 @@ export const classifyCorpusReadFailure = (
   let invalid: StoredCorpusValidationError | null = null;
   let current: unknown = error;
   for (let depth = 0; current !== undefined && current !== null; depth += 1) {
-    if (depth === MAX_CAUSE_DEPTH || seen.has(current)) {
+    if (depth === MAX_REJECTION_CAUSE_DEPTH || seen.has(current)) {
       return { kind: "unserved", raised };
     }
     seen.add(current);

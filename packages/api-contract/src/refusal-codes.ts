@@ -8,6 +8,7 @@ import type {
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
+  SkillProposalReviewRefusal,
 } from "./agent-skills";
 import type { AIFailureCode } from "./ai-errors";
 import type { InvoiceIssueBlockerCode } from "./billing";
@@ -171,6 +172,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof OUTBOUND_ACTION_REFUSAL_CODE>
   | ValueOf<typeof SKILL_FROM_CHAT_REFUSAL_CODE>
   | ValueOf<typeof SKILL_PACKAGE_REFUSAL_CODE>
+  | SkillProposalReviewRefusal
   | ValueOf<typeof SKILL_RESOURCE_REFUSAL_CODE>
   | typeof AI_MONEY_COLUMN_UNAVAILABLE_CODE
   | typeof API_FILE_SECURITY_REJECTED_ERROR_CODE

@@ -148,17 +148,25 @@ const openPage = ({
   return { errors, reloads: () => reloads, runtime };
 };
 
-/** Resolves once the page has stopped working on its request: the change
- *  that ends it reaches the runtime's subscribers at once. */
-const settle = async (runtime: ChatRuntime) => {
-  const stopped = () => {
-    const snapshot = runtime.getSnapshot();
-    return (
-      !snapshot.isLoading &&
-      !snapshot.reconnecting &&
-      snapshot.error !== undefined
-    );
-  };
+type Settled = (snapshot: ReturnType<ChatRuntime["getSnapshot"]>) => boolean;
+
+/** The page has stopped working on its request. */
+const requestStopped: Settled = (snapshot) =>
+  !snapshot.isLoading && !snapshot.reconnecting && snapshot.error !== undefined;
+
+/**
+ * The send has stopped and its session has applied every chunk the page
+ * received. A send whose connection fails ends at once, while the session can
+ * still hold chunks that arrived before the failure; it stops generating once
+ * it has applied them.
+ */
+const sendStopped: Settled = (snapshot) =>
+  requestStopped(snapshot) && !snapshot.sessionGenerating;
+
+/** Resolves once `settled` holds: the change that ends it reaches the
+ *  runtime's subscribers at once. */
+const settle = async (runtime: ChatRuntime, settled: Settled) => {
+  const stopped = () => settled(runtime.getSnapshot());
   if (stopped()) {
     return;
   }
@@ -208,7 +216,7 @@ describe("a chat page whose session ends while an answer streams", () => {
               ),
             }),
         );
-        await settle(page.runtime);
+        await settle(page.runtime, sendStopped);
         await sent;
         const snapshot = page.runtime.getSnapshot();
 
@@ -218,6 +226,7 @@ describe("a chat page whose session ends while an answer streams", () => {
         expect(snapshot).toMatchObject({
           isLoading: false,
           reconnecting: false,
+          sessionGenerating: false,
         });
         // What the page already showed stays: the question and the part of
         // the answer that arrived before the connection dropped.
@@ -245,7 +254,7 @@ describe("a chat page whose session ends while an answer streams", () => {
       });
       const unsubscribe = page.runtime.subscribe(() => undefined);
       try {
-        await settle(page.runtime);
+        await settle(page.runtime, requestStopped);
         const snapshot = page.runtime.getSnapshot();
 
         // The loader's probe, the join's own probe and the join, then one

@@ -95,6 +95,9 @@ const TIMEOUT_FIXTURE_SINK = failureSink({
   expected: [],
 });
 
+const MCP_SEARCH_INDEX_UNAVAILABLE_EVENT = "mcp.search_index_unavailable";
+const ORIGIN_INDEX_UNAVAILABLE_EVENT = "legal_search.index_unavailable";
+
 const testFetchState = createTestFetch();
 
 /**
@@ -179,6 +182,11 @@ const scanUnreachableIndex = async (): Promise<never> => {
   throw new Error("the scan succeeded against an unreachable index");
 };
 
+/**
+ * A context with continuations of its own. The default continuation is one
+ * per process and joins a call to a run with the same caller and arguments,
+ * so a run one test leaves behind would answer the next test's call.
+ */
 const createContext = (): AuthorizedMcpRequestContext => {
   const { safeDb, scopedDb } = createScopedDbMock({
     query: {
@@ -209,6 +217,15 @@ const createContext = (): AuthorizedMcpRequestContext => {
       readCaseLawCourtNames: async () => await Promise.resolve([]),
       searchDecisionsHandler: asTestRaw(scanUnreachableIndex),
       searchLegislationHandler: asTestRaw(scanUnreachableIndex),
+      caseLawSearchContinuation: createCaseLawContinuation({
+        store: createFakeContinuationStore().store,
+      }),
+      legislationSearchContinuation: createLegislationContinuation({
+        store: createFakeContinuationStore().store,
+      }),
+      compatCorpusContinuation: createCompatCorpusContinuation({
+        store: createFakeContinuationStore().store,
+      }),
     },
     userId: toSafeId<"user">("user_1"),
     userEmail: "standard@example.test",
@@ -323,8 +340,11 @@ describe("search_index_unavailable", () => {
       );
     /** The generation read refuses before any engine request is made. */
     const requested: string[] = [];
+    /** How many times a search handler answered, each with one 503 body. */
+    const handlerCalls = { count: 0 };
     const contextWithoutServingGeneration = (): AuthorizedMcpRequestContext => {
       requested.length = 0;
+      handlerCalls.count = 0;
       testFetchState.set(
         Object.assign(
           async (input: string | URL | Request) => {
@@ -341,8 +361,9 @@ describe("search_index_unavailable", () => {
         ...context,
         testDependencies: {
           ...context.testDependencies,
-          searchDecisionsHandler: async ({ body, caseLawDb, observer }) =>
-            await searchCorpusIndexDecisions({
+          searchDecisionsHandler: async ({ body, caseLawDb, observer }) => {
+            handlerCalls.count += 1;
+            return await searchCorpusIndexDecisions({
               body,
               caseLawDb,
               observer,
@@ -350,9 +371,11 @@ describe("search_index_unavailable", () => {
                 readServingTarget: async () =>
                   await Promise.resolve(absent("case_law")),
               },
-            }),
-          searchLegislationHandler: async (body, _legislationDb, observer) =>
-            await searchLegislationHandler(
+            });
+          },
+          searchLegislationHandler: async (body, _legislationDb, observer) => {
+            handlerCalls.count += 1;
+            return await searchLegislationHandler(
               body,
               asTestRaw<LegislationReadDb>(
                 async (run: (tx: unknown) => Promise<unknown>) =>
@@ -365,7 +388,8 @@ describe("search_index_unavailable", () => {
                 readServingGeneration: async (_tx, family) =>
                   await Promise.resolve(absent(family)),
               },
-            ),
+            );
+          },
         },
       };
     };
@@ -425,8 +449,51 @@ describe("search_index_unavailable", () => {
         expect(result.isError).toBe(true);
         expect(payloadOf(result)).toEqual(EXPECTED_ENVELOPE);
       });
+
+      test(`${tool.toolName} (${tool.mode}) observes the outage once, at its origin`, async () => {
+        const logs = installRecordingLogger();
+        try {
+          await handleMcpToolCall({
+            args: tool.args,
+            context: contextWithoutServingGeneration(),
+            mode: tool.mode,
+            toolName: tool.toolName,
+          });
+
+          const sinks = logs.records.map(({ message }) => message);
+          expect(sinks).not.toContain(MCP_SEARCH_INDEX_UNAVAILABLE_EVENT);
+          expect(handlerCalls.count).toBeGreaterThan(0);
+          expect(
+            sinks.filter((sink) => sink === ORIGIN_INDEX_UNAVAILABLE_EVENT),
+          ).toHaveLength(handlerCalls.count);
+        } finally {
+          logs.restore();
+        }
+      });
     }
   });
+
+  for (const tool of INDEX_BACKED_TOOLS) {
+    test(`${tool.toolName} (${tool.mode}) observes a thrown refusal at the MCP boundary`, async () => {
+      const logs = installRecordingLogger();
+      try {
+        await handleMcpToolCall({
+          args: tool.args,
+          context: createContext(),
+          mode: tool.mode,
+          toolName: tool.toolName,
+        });
+
+        expect(
+          logs.records.filter(
+            ({ message }) => message === MCP_SEARCH_INDEX_UNAVAILABLE_EVENT,
+          ),
+        ).toHaveLength(1);
+      } finally {
+        logs.restore();
+      }
+    });
+  }
 
   test("every MCP source that reaches the search index is in the table", () => {
     const directory = new URL(".", import.meta.url);
@@ -448,19 +515,29 @@ describe("search_index_unavailable", () => {
     );
   });
 
-  test("a capability's 503 body with the code maps to the envelope", () => {
+  test("a capability's 503 body with the code maps to the envelope, observed only at its origin", () => {
     const refusal = searchIndexUnavailableError(new Error("refused"));
-    const response = mapHandlerResult({
-      id: "legislation.search",
-      result: new HttpStatusResponse(503, {
-        code: refusal.code,
-        message: refusal.message,
-        hint: refusal.hint,
-        retryable: refusal.retryable,
-      }),
-    });
+    const logs = installRecordingLogger();
+    try {
+      const response = mapHandlerResult({
+        id: "legislation.search",
+        result: new HttpStatusResponse(503, {
+          code: refusal.code,
+          message: refusal.message,
+          hint: refusal.hint,
+          retryable: refusal.retryable,
+        }),
+      });
 
-    expect(payloadOf(serialized(response))).toEqual(EXPECTED_ENVELOPE);
+      expect(payloadOf(serialized(response))).toEqual(EXPECTED_ENVELOPE);
+      expect(
+        logs.records.filter(
+          ({ message }) => message === MCP_SEARCH_INDEX_UNAVAILABLE_EVENT,
+        ),
+      ).toEqual([]);
+    } finally {
+      logs.restore();
+    }
   });
 
   test("a failed Result carrying the refusal maps to the envelope", () => {
@@ -528,25 +605,6 @@ const installSlowEngine = (): void => {
   );
 };
 
-/** A continuation of its own, so a run a test leaves behind stays there. */
-const withFreshContinuations = (
-  context: ReturnType<typeof createContext>,
-): ReturnType<typeof createContext> => ({
-  ...context,
-  testDependencies: {
-    ...context.testDependencies,
-    caseLawSearchContinuation: createCaseLawContinuation({
-      store: createFakeContinuationStore().store,
-    }),
-    legislationSearchContinuation: createLegislationContinuation({
-      store: createFakeContinuationStore().store,
-    }),
-    compatCorpusContinuation: createCompatCorpusContinuation({
-      store: createFakeContinuationStore().store,
-    }),
-  },
-});
-
 /** What a continued tool answers when its read has not finished. */
 const continuedAnswer = (toolName: string): Record<string, unknown> =>
   toolName === "search"
@@ -563,7 +621,7 @@ const callWithinBudget = async (
     async () =>
       await handleMcpToolCall({
         args: tool.args,
-        context: withFreshContinuations(createContext()),
+        context: createContext(),
         mode: tool.mode,
         toolName: tool.toolName,
       }),
@@ -609,7 +667,7 @@ describe("a search the tool's latency budget ends is a timeout", () => {
 
   for (const tool of INDEX_BACKED_TOOLS) {
     test(`${tool.toolName} (${tool.mode}) maps a returned timeout envelope to a retryable timeout`, async () => {
-      const base = withFreshContinuations(createContext());
+      const base = createContext();
       const context = {
         ...base,
         testDependencies: {
@@ -982,7 +1040,7 @@ describe("public corpus statement budgets", () => {
     const logs = installRecordingLogger();
     resetFailureObservationsForTesting();
     try {
-      const base = withFreshContinuations(createContext());
+      const base = createContext();
       const context = {
         ...base,
         testDependencies: {

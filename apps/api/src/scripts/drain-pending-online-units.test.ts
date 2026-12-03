@@ -3,6 +3,10 @@ import { fileURLToPath } from "node:url";
 
 import { settledWithin } from "@stll/test-kit";
 
+import {
+  describeMaintenanceDeferral,
+  onlineMaintenanceExitCode,
+} from "../db/online-migrations";
 import { HAPPY_PATH_TIMEOUT_MS } from "../tests/test-timeouts";
 
 test("the maintenance writer window and migration runner load without application environment", () => {
@@ -86,3 +90,78 @@ test.each([
     }
   },
 );
+
+test("the maintenance run exits 0 when done, 75 when deferred and 1 when a step failed", () => {
+  expect(onlineMaintenanceExitCode({ type: "done", step: "receipt" })).toBe(0);
+  expect(
+    onlineMaintenanceExitCode({
+      type: "deferred-busy",
+      step: "baseline",
+      reason: "writer-window-expired",
+      completed: [],
+    }),
+  ).toBe(75);
+  expect(
+    onlineMaintenanceExitCode({
+      type: "deferred-busy",
+      step: "baseline",
+      reason: "lane-busy",
+      retryAfterMs: 60_000,
+      completed: [],
+    }),
+  ).toBe(75);
+  expect(
+    onlineMaintenanceExitCode({
+      type: "failed-step",
+      step: "baseline",
+      cause: new Error("canceling statement due to user request"),
+    }),
+  ).toBe(1);
+});
+
+test("a deferral at the first step says nothing was changed", () => {
+  expect(
+    describeMaintenanceDeferral({
+      step: "baseline",
+      reason: "writer-window-expired",
+      completed: [],
+      retryAfterMs: 60_000,
+    }),
+  ).toBe(
+    "deferred at baseline: writer-window-expired; nothing was changed; safe to dispatch again after 60000 ms",
+  );
+});
+
+test("a deferral at a later step names the steps it completed", () => {
+  expect(
+    describeMaintenanceDeferral({
+      step: "writer-window",
+      reason: "sweep-not-paused",
+      completed: ["baseline", "corpus_index_projection_revisions_pkey"],
+      retryAfterMs: 60_000,
+    }),
+  ).toBe(
+    "completed: baseline, corpus_index_projection_revisions_pkey; deferred at writer-window: sweep-not-paused; safe to dispatch again after 60000 ms",
+  );
+});
+
+test("the help says what a deferred run reports and why it may be dispatched again", () => {
+  const child = Bun.spawnSync({
+    cmd: [
+      process.execPath,
+      "--no-env-file",
+      fileURLToPath(new URL("drain-pending-online-units.ts", import.meta.url)),
+      "--help",
+    ],
+    env: {},
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const help = new TextDecoder().decode(child.stdout);
+  expect(child.exitCode).toBe(0);
+  expect(help).toContain(
+    "75  deferred: it prints the steps this run completed, or that nothing",
+  );
+  expect(help).toContain("skips an index that a previous run already rebuilt");
+  expect(help).toContain("1   a step failed");
+});

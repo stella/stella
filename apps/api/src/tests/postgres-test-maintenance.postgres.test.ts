@@ -12,7 +12,7 @@ import {
   POSTGRES_TEST_MAINTENANCE_TIMEOUTS,
 } from "../../scripts/postgres-test-maintenance";
 import { openBoundedDatabaseObserver } from "../db/online-index-observer";
-import { getPgErrorCode } from "../lib/pg-error";
+import { getPgErrorCode, PG_ERROR } from "../lib/pg-error";
 import { withFreshIndicatorDatabase } from "./database-load-indicator-fixture";
 import { withGatedTestClients } from "./gated-test-database";
 import { waitForBlockedPid } from "./helpers/wait-for-blocked-pid";
@@ -185,46 +185,89 @@ describe.skipIf(!enabled)(
         url.pathname = `/${database}`;
         await withGatedTestClients(url.toString(), async ({ openClient }) => {
           const observer = openClient().sql;
-          const monitor = startLockMonitor({
-            capture: async () => observer.unsafe(POSTGRES_LOCK_SNAPSHOT_SQL),
-            intervalMs: 10,
-          });
-          let ready = () => {};
-          let release = () => {};
-          const acquired = new Promise<void>((resolve) => {
-            ready = resolve;
-          });
-          const released = new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          let holderPid: number | undefined = 0;
-          let waiterPid: number | undefined = 0;
+          const acquired = deferred<number>();
+          const releaseHolder = deferred();
           const holder = client.begin(async (tx) => {
-            holderPid = (
+            const pid = (
               await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
             ).at(0)?.pid;
-            await tx`LOCK TABLE public.fixture IN SHARE UPDATE EXCLUSIVE MODE`;
-            ready();
-            await released;
-          });
-          try {
-            await Promise.race([acquired, holder]);
-            const wait = client.begin(async (tx) => {
-              waiterPid = (
-                await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
-              ).at(0)?.pid;
-              await tx`SET LOCAL lock_timeout = '500ms'`;
-              await tx`LOCK TABLE public.fixture IN ACCESS EXCLUSIVE MODE`;
-            });
-            const result = await Result.tryPromise(async () => wait);
-            expect(result.isErr()).toBe(true);
-            if (result.isErr()) {
-              expect(getPgErrorCode(result.error)).toBe("55P03");
+            if (pid === undefined) {
+              panic("Expected the lock holder session pid");
             }
+            await tx`LOCK TABLE public.fixture IN SHARE UPDATE EXCLUSIVE MODE`;
+            acquired.resolve(pid);
+            await releaseHolder.promise;
+          });
+          const holding = Promise.race([
+            acquired.promise,
+            holder.then(() =>
+              panic("Lock holder ended before acquiring its lock"),
+            ),
+          ]);
+          const waiting = deferred<number>();
+          const waitingTransaction = holding.then(
+            async () =>
+              await client.begin(async (tx) => {
+                const pid = (
+                  await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+                ).at(0)?.pid;
+                if (pid === undefined) {
+                  panic("Expected the lock waiter session pid");
+                }
+                const lock = async () =>
+                  await Result.tryPromise(async () =>
+                    tx.savepoint(async (savepoint) => {
+                      await savepoint`LOCK TABLE public.fixture IN ACCESS EXCLUSIVE MODE`;
+                    }),
+                  );
+                // Keep the first wait observable until the snapshot completes.
+                // The savepoint preserves the backend for the timed lock attempt.
+                await tx`SET LOCAL lock_timeout = 0`;
+                waiting.resolve(pid);
+                const cancelled = await lock();
+                await tx`SET LOCAL lock_timeout = '500ms'`;
+                const timedOut = await lock();
+                return { cancelled, timedOut };
+              }),
+          );
+          try {
+            const [holderPid, waiterPid] = await Promise.all([
+              holding,
+              Promise.race([
+                waiting.promise,
+                waitingTransaction.then(() =>
+                  panic("Lock waiter ended before starting its wait"),
+                ),
+              ]),
+            ]);
+            await waitForBlockedPid(observer, {
+              waitingPid: waiterPid,
+              holdingPid: holderPid,
+            });
+            const captured = deferred();
+            const monitor = startLockMonitor({
+              capture: async () => {
+                try {
+                  return await observer.unsafe(POSTGRES_LOCK_SNAPSHOT_SQL);
+                } finally {
+                  captured.resolve();
+                }
+              },
+              intervalMs: 10,
+            });
+            await captured.promise;
             const report = await monitor.stop();
-            // The final sample can be taken after the wait timed out, when the
-            // waiter is still listed but no longer blocked; one sample taken
-            // during the wait must show the waiter and its lock owner.
+            const cancellation = await observer<
+              { cancelled: boolean }[]
+            >`SELECT pg_cancel_backend(${waiterPid}) AS cancelled`;
+            expect(cancellation.at(0)?.cancelled).toBe(true);
+            const { cancelled, timedOut } = await waitingTransaction;
+            expect(
+              cancelled.isErr() ? getPgErrorCode(cancelled.error) : undefined,
+            ).toBe(PG_ERROR.QUERY_CANCELED);
+            expect(
+              timedOut.isErr() ? getPgErrorCode(timedOut.error) : undefined,
+            ).toBe(PG_ERROR.LOCK_NOT_AVAILABLE);
             const parsedReport: { samples: string[] } = JSON.parse(report);
             const samples: unknown[] = parsedReport.samples.map(
               (sample) => JSON.parse(sample) as unknown,
@@ -248,9 +291,8 @@ describe.skipIf(!enabled)(
             expect(report).toContain("AccessExclusiveLock");
             expect(report).toContain("client backend");
           } finally {
-            release();
-            await holder;
-            await monitor.stop();
+            releaseHolder.resolve();
+            await Promise.all([holder, waitingTransaction]);
           }
         });
       });
