@@ -642,20 +642,23 @@ describe.skipIf(!runPostgresMaintenanceTests)(
             // The window's statement and transaction budgets would end this
             // first; lift the statement one so only the request cancels it.
             await connection.execute("SET LOCAL statement_timeout = '0'");
-            const sleeping = connection.query(marker);
-            await waitForExternalState({
-              timeoutMs: HAPPY_PATH_TIMEOUT_MS,
-              description: "the sleeping statement was cancelled by request",
-              read: async () =>
-                (
-                  await owner<{ cancelled: boolean }[]>`
-                    SELECT COALESCE(bool_or(pg_cancel_backend(pid)), false) AS cancelled
-                    FROM pg_stat_activity
-                    WHERE query = ${marker} AND state = 'active'
-                  `
-                ).at(0)?.cancelled,
-            });
-            await sleeping;
+            // Await both together: the cancelled statement can reject while
+            // the poll that cancelled it is still returning.
+            await Promise.all([
+              connection.query(marker),
+              waitForExternalState({
+                timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+                description: "the sleeping statement was cancelled by request",
+                read: async () =>
+                  (
+                    await owner<{ cancelled: boolean }[]>`
+                      SELECT COALESCE(bool_or(pg_cancel_backend(pid)), false) AS cancelled
+                      FROM pg_stat_activity
+                      WHERE query = ${marker} AND state = 'active'
+                    `
+                  ).at(0)?.cancelled,
+              }),
+            ]);
           },
         });
         expect(cancelled).toBe(true);
