@@ -43,6 +43,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
@@ -245,10 +246,11 @@ export const RegistrySearch = ({
       handler: refresh,
       // Focus still refreshes the panel, so a lost subscription only delays
       // the update; record it rather than surface it.
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.registryConnectionSubscribe,
+          ...rejectionReason(rejection),
           window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
         });
       },

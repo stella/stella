@@ -18,9 +18,7 @@ if [[ -n "${CI_PLAYWRIGHT_IMAGE:-}" ]]; then
 elif [[ "${CI_IMAGE_MIRROR_ENABLED:-false}" == true ]]; then
   image=$(bun "$workspace/scripts/ci-service-images.ts" --image "$image")
 fi
-if ! docker image inspect "$image" >/dev/null 2>&1; then
-  bash "$workspace/scripts/retry.sh" docker pull "$image"
-fi
+image=$(bun "$workspace/scripts/ci-service-images.ts" --pull-large-image "$image")
 docker logout ghcr.io
 trap - EXIT
 # Later browser steps reuse the resolved image after authentication is removed.

@@ -142,6 +142,11 @@ import { encodePaginationCursor } from "@/api/lib/pagination";
 import type { SearchHit, SearchResult } from "@/api/lib/search/types";
 import * as actionCostContext from "@/api/lib/usage/action-costs/context";
 import type { withTimeout } from "@/api/lib/with-timeout";
+import {
+  INFO_SOUD_LOOKUP_ARGS,
+  infoSoudReplayBody,
+  replayInfoSoudClient,
+} from "@/api/mcp/__fixtures__/external-source/infosoud-replay";
 import { windowBoundText } from "@/api/mcp/bound-text-window";
 import { CITATION_READ_DETAILS } from "@/api/mcp/case-law-citations-input";
 import { decisionTextVersion } from "@/api/mcp/case-law-decision-read";
@@ -2162,6 +2167,20 @@ describe("OpenAI-compatible MCP tools", () => {
         handler: { slug: "orsr" },
         detail: "full",
       });
+    });
+  });
+
+  test("looks up an InfoSoud proceeding through the registered tool", async () => {
+    const { client } = replayInfoSoudClient(await infoSoudReplayBody());
+    const result = await handleMcpToolCall({
+      args: INFO_SOUD_LOOKUP_ARGS,
+      context: createContext({ testDependencies: { infoSoudClient: client } }),
+      toolName: "lookup_court_proceeding",
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(parseToolPayload(result)).toMatchObject({
+      proceeding: { source: "cz-infosoud", caseMark: "30 CDO 161/2024" },
     });
   });
 

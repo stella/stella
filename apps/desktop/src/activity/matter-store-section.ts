@@ -14,7 +14,7 @@ import type { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
-  failureReason,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import { ACTIVITY_CHANGED_EVENT } from "./activity-types";
@@ -64,7 +64,7 @@ const report = (
         ? DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed
         : DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
     operation,
-    ...(rejection === undefined ? {} : { reason: failureReason(rejection) }),
+    ...rejectionReason(rejection),
     window,
   });
 };
@@ -115,8 +115,12 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
     return subscribeDesktopEvent({
       event: ACTIVITY_CHANGED_EVENT,
       handler: reloadReported,
-      onError: () =>
-        report(binding.window, DESKTOP_TELEMETRY_OPERATIONS.activitySubscribe),
+      onError: (rejection) =>
+        report(
+          binding.window,
+          DESKTOP_TELEMETRY_OPERATIONS.activitySubscribe,
+          rejection,
+        ),
     });
   }, [binding.window, reloadReported]);
   const save = async (current: StoredState<T>, change: (value: T) => T) => {
