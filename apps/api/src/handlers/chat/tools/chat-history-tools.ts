@@ -8,7 +8,7 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import { normalizePersistedChatMessageContent } from "@/api/handlers/chat/chat-message-parts";
 import { renderChatMessagesForCompaction } from "@/api/handlers/chat/compaction";
 import {
-  admitsChatToolCopy,
+  collectAdmittedChatHits,
   readChatToolCopyProjection,
 } from "@/api/handlers/chat/tools/chat-tool-copies";
 import type { ReadChatToolCopies } from "@/api/handlers/chat/tools/chat-tool-copies";
@@ -323,8 +323,14 @@ export const createChatHistoryTools = ({
       }
 
       const tsQuery = buildSearchTsQuery(normalizedQuery);
-      const result = await safeDb((tx) =>
-        tx.execute<ChatHistorySearchRow>(sql`
+      const collected = await collectAdmittedChatHits({
+        limit,
+        readCopies,
+        message: "Failed to search chat history.",
+        readCandidates: async (count) =>
+          (
+            await safeDb((tx) =>
+              tx.execute<ChatHistorySearchRow>(sql`
         SELECT
           d.message_id AS "messageId",
           d.role,
@@ -345,36 +351,27 @@ export const createChatHistoryTools = ({
           AND d.tsv @@ ${tsQuery}
           ${excludeMessageSql(sql`d.message_id`)}
         ORDER BY ts_rank(d.tsv, ${tsQuery}) DESC, d.created_at DESC, d.message_id DESC
-        LIMIT ${limit}
+        LIMIT ${count}
       `),
-      );
-
-      if (Result.isError(result)) {
-        return raiseChatToolError(
-          new ChatToolError({
-            kind: "server-defect",
-            message: "Failed to search chat history.",
-            cause: result.error,
-          }),
-        );
-      }
-
-      const read = await readChatToolCopyProjection({
-        readCopies,
-        rows: result.value,
-        subjectDecisionIds: result.value.map((row) => row.subjectDecisionId),
-        message: "Failed to search chat history.",
+            )
+          ).mapError(
+            (cause) =>
+              new ChatToolError({
+                kind: "server-defect",
+                message: "Failed to search chat history.",
+                cause,
+              }),
+          ),
       });
-      if (Result.isError(read)) {
-        return raiseChatToolError(read.error);
+      if (Result.isError(collected)) {
+        return raiseChatToolError(collected.error);
       }
-      const projection = read.value;
 
       return {
         query: normalizedQuery,
-        results: result.value
-          .filter((row) => admitsChatToolCopy(projection, row))
-          .map((row) => toSearchResult(row, refRegistry)),
+        results: collected.value.hits.map((row) =>
+          toSearchResult(row, refRegistry),
+        ),
       };
     }),
     [EXPAND_CHAT_HISTORY_TOOL_NAME]: toolDefinition({

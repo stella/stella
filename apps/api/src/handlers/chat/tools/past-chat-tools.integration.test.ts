@@ -2,8 +2,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import {
+  CHAT_DECISION_HREF_TEMPLATE,
+  RESOURCE_TYPE,
+  resourceRef,
+} from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -484,59 +489,97 @@ const seedMessage = async ({
   return messageId;
 };
 
-/** A chat about one decision: the user's question and the assistant's quote. */
+const decisionLink = (decisionId: SafeId<"caseLawDecision">) =>
+  `[the judgment](${CHAT_DECISION_HREF_TEMPLATE.replace("<decisionId>", () => decisionId)})`;
+
+type SubjectChatOptions = {
+  term?: string;
+  /** A legacy generated title, with the decision named only in messages. */
+  legacyTitle?: boolean;
+};
+
+/**
+ * A chat about one decision: the user's question, then the assistant's
+ * quote, which names the term more often and so ranks first.
+ */
 const seedSubjectChat = async (
-  subjectDecisionId: SafeId<"caseLawDecision">,
+  decisionId: SafeId<"caseLawDecision">,
+  { term = SUBJECT_TERM, legacyTitle = false }: SubjectChatOptions = {},
 ) => {
   const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
   await testDb.insert(chatThreads).values({
     id: threadId,
     organizationId: ids.orgA,
     userId: ids.userA1,
-    title: `Generated title on the ${SUBJECT_TERM}`,
+    title: `Generated title on the ${term}`,
     titleSource: "ai",
     workspaceId: null,
-    subjectDecisionId,
+    subjectDecisionId: legacyTitle ? null : decisionId,
   });
   seededThreadIds.push(threadId);
+  const named = legacyTitle ? ` in ${decisionLink(decisionId)}` : "";
   const question = await seedMessage({
     threadId,
     role: "user",
-    text: `What does the ${SUBJECT_TERM} say?`,
+    text: `What does the ${term} say${named}?`,
     createdAt: new Date(subjectClock.now() - 60_000),
   });
   const answer = await seedMessage({
     threadId,
     role: "assistant",
-    text: `The court held that the ${SUBJECT_TERM} binds the buyer.`,
+    text: `The court held that the ${term} binds the buyer; the ${term} is valid and the ${term} governs${named}.`,
     createdAt: new Date(subjectClock.now()),
   });
   return { threadId, question, answer };
 };
 
+type SearchOptions = {
+  term?: string;
+  limit?: number;
+  copies?: typeof readCopies;
+};
+
 describe("chat history tools and decisions no longer published", () => {
-  const searchHistory = async (threadId: SafeId<"chatThread">) => {
+  const searchHistory = async (
+    threadId: SafeId<"chatThread">,
+    {
+      term = SUBJECT_TERM,
+      limit = 10,
+      copies = readCopies,
+    }: SearchOptions = {},
+  ) => {
     const tool = createChatHistoryTools({
       organizationId: ids.orgA,
       pastChatScope: ALL_CHATS_SCOPE,
-      readCopies,
+      readCopies: copies,
       refRegistry: createChatRefRegistry(),
       safeDb,
       threadId,
       userId: ids.userA1,
     })["search-chat-history"];
     const output = await tool.execute?.(
-      { query: SUBJECT_TERM, limit: 10 },
+      { query: term, limit },
       asTestRaw<Parameters<NonNullable<typeof tool.execute>>[1]>({}),
     );
     return output?.results ?? [];
   };
 
-  const searchPast = async () => {
-    const { tools } = toolsFor(ALL_CHATS_SCOPE);
-    const tool = tools[SEARCH_ALL_PAST_CHATS_TOOL_NAME];
+  const searchPast = async ({
+    term = SUBJECT_TERM,
+    limit = 10,
+    copies = readCopies,
+  }: SearchOptions = {}) => {
+    const tool = createPastChatTools({
+      organizationId: ids.orgA,
+      readCopies: copies,
+      refRegistry: createChatRefRegistry(),
+      safeDb,
+      scope: ALL_CHATS_SCOPE,
+      threadId: current.threadId,
+      userId: ids.userA1,
+    })[SEARCH_ALL_PAST_CHATS_TOOL_NAME];
     const output = await tool.execute?.(
-      { query: SUBJECT_TERM, limit: 10 },
+      { query: term, limit },
       asTestRaw<Parameters<NonNullable<typeof tool.execute>>[1]>({}),
     );
     return output?.results ?? [];
@@ -582,5 +625,91 @@ describe("chat history tools and decisions no longer published", () => {
     expect(expanded.messageIds).toEqual([chat.question, chat.answer]);
     expect(expanded.contents.at(0)).toContain(SUBJECT_TERM);
     expect(expanded.contents.join("\n")).not.toContain("binds the buyer");
+  });
+
+  test("a hidden hit ranked first does not take a visible hit's place", async () => {
+    const term = "rankedclause";
+    const chat = await seedSubjectChat(await seedDecision({ redacted: true }), {
+      term,
+    });
+
+    // Ranked first when nothing is hidden.
+    const unfiltered = await searchHistory(chat.threadId, {
+      term,
+      limit: 1,
+      copies: async (options) =>
+        await readCopies({ ...options, values: [], decisionIds: [] }),
+    });
+    expect(unfiltered.map((hit) => hit.messageId)).toEqual([chat.answer]);
+
+    expect(
+      (await searchHistory(chat.threadId, { term, limit: 1 })).map(
+        (hit) => hit.messageId,
+      ),
+    ).toEqual([chat.question]);
+    expect(
+      (await searchPast({ term, limit: 1 })).map((hit) => hit.messageId),
+    ).toEqual([chat.question]);
+  });
+
+  test("a legacy generated title is judged with the messages of its chat", async () => {
+    const term = "legacyclause";
+    const chat = await seedSubjectChat(await seedDecision({ redacted: true }), {
+      term,
+      legacyTitle: true,
+    });
+
+    const past = await searchPast({ term });
+    expect(past.map((hit) => hit.messageId)).toEqual([chat.question]);
+    expect(past.at(0)?.threadTitle).not.toContain(term);
+  });
+
+  test("an unreadable withdrawal status fails the tool call", async () => {
+    const chat = await seedSubjectChat(
+      await seedDecision({ redacted: false }),
+      {
+        term: "statusclause",
+      },
+    );
+    const unreadable: typeof readCopies = async () => {
+      throw new Error("synthetic status read failure");
+    };
+
+    expect(
+      await rejectionOf(
+        searchHistory(chat.threadId, {
+          term: "statusclause",
+          copies: unreadable,
+        }),
+      ),
+    ).toMatchObject({ message: "Failed to search chat history." });
+    expect(
+      await rejectionOf(
+        searchPast({ term: "statusclause", copies: unreadable }),
+      ),
+    ).toMatchObject({
+      message: expect.stringContaining("Failed to search past chats."),
+    });
+    const expandTool = createChatHistoryTools({
+      organizationId: ids.orgA,
+      pastChatScope: ALL_CHATS_SCOPE,
+      readCopies: unreadable,
+      refRegistry: createChatRefRegistry(),
+      safeDb,
+      threadId: current.threadId,
+      userId: ids.userA1,
+    })["expand-chat-history"];
+    expect(
+      await rejectionOf(
+        Promise.resolve(
+          expandTool.execute?.(
+            { messageId: chat.answer, before: 1, after: 1 },
+            asTestRaw<Parameters<NonNullable<typeof expandTool.execute>>[1]>(
+              {},
+            ),
+          ),
+        ),
+      ),
+    ).toMatchObject({ message: "Failed to expand chat history." });
   });
 });

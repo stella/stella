@@ -49,3 +49,68 @@ export const admitsChatToolCopy = (
 ): boolean =>
   row.role === "user" ||
   projection.marker(row.content, row.subjectDecisionId) === null;
+
+/** How many ranked candidates a search reads for each hit it may return. */
+export const CHAT_TOOL_SEARCH_CANDIDATES_PER_HIT = 4;
+
+type ChatToolCopyRow = {
+  role: ChatMessageRole;
+  content: unknown;
+  subjectDecisionId: string | null;
+};
+
+type CollectAdmittedChatHitsOptions<Row extends ChatToolCopyRow> = {
+  limit: number;
+  readCopies: ReadChatToolCopies;
+  message: string;
+  /** The best `count` candidates, in rank order. */
+  readCandidates: (
+    count: number,
+  ) => Promise<Result<readonly Row[], ChatToolError>>;
+};
+
+/**
+ * The first `limit` hits that may be shown, in rank order. One read takes
+ * `limit` times `CHAT_TOOL_SEARCH_CANDIDATES_PER_HIT` ranked candidates and
+ * hidden ones are left out before the page is cut, so they neither take a
+ * visible hit's place nor change how many come back. `candidates` is every
+ * row read, hidden ones included, and `projection` covers all of them.
+ */
+export const collectAdmittedChatHits = async <Row extends ChatToolCopyRow>({
+  limit,
+  readCopies,
+  message,
+  readCandidates,
+}: CollectAdmittedChatHitsOptions<Row>): Promise<
+  Result<
+    {
+      hits: Row[];
+      candidates: readonly Row[];
+      projection: WithdrawnCopyProjection;
+    },
+    ChatToolError
+  >
+> => {
+  const candidates = await readCandidates(
+    limit * CHAT_TOOL_SEARCH_CANDIDATES_PER_HIT,
+  );
+  if (Result.isError(candidates)) {
+    return candidates;
+  }
+  const projection = await readChatToolCopyProjection({
+    readCopies,
+    rows: candidates.value,
+    subjectDecisionIds: candidates.value.map((row) => row.subjectDecisionId),
+    message,
+  });
+  if (Result.isError(projection)) {
+    return projection;
+  }
+  return Result.ok({
+    hits: candidates.value
+      .filter((row) => admitsChatToolCopy(projection.value, row))
+      .slice(0, limit),
+    candidates: candidates.value,
+    projection: projection.value,
+  });
+};

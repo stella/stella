@@ -5,10 +5,7 @@ import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import {
-  admitsChatToolCopy,
-  readChatToolCopyProjection,
-} from "@/api/handlers/chat/tools/chat-tool-copies";
+import { collectAdmittedChatHits } from "@/api/handlers/chat/tools/chat-tool-copies";
 import type { ReadChatToolCopies } from "@/api/handlers/chat/tools/chat-tool-copies";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import type { ChatMessageRole } from "@/api/handlers/chat/types";
@@ -20,6 +17,7 @@ import {
   type ChatRefRegistry,
   neutralizeChatRefTokens,
 } from "@/api/lib/chat/ref-registry";
+import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { buildSearchTsQuery } from "@/api/lib/search/query";
@@ -169,6 +167,7 @@ export const pastChatScopeSql = (scope: PastChatScope): SQL => {
 const pastChatTitle = (
   projection: WithdrawnCopyProjection,
   row: PastChatSearchRow,
+  messages: readonly unknown[],
 ): string => {
   const provenance = decodeRawThreadArtefactProvenance(row).unwrap(
     "Failed to search past chats.",
@@ -179,6 +178,7 @@ const pastChatTitle = (
       titleSource: row.threadTitleSource,
       subjectDecisionId: row.subjectDecisionId,
       ...provenance,
+      messages,
     }) ?? row.threadTitle
   );
 };
@@ -222,8 +222,15 @@ export const createPastChatTools = ({
     const tsQuery = buildSearchTsQuery(normalizedQuery);
     // RLS scopes both tables to the caller's own chats in accessible matters;
     // the explicit user/org predicates keep the query correct on its own.
-    const result = await safeDb((tx) =>
-      tx.execute<PastChatSearchRow>(sql`
+    const collected = (
+      await collectAdmittedChatHits({
+        limit,
+        readCopies,
+        message: "Failed to search past chats.",
+        readCandidates: async (count) =>
+          (
+            await safeDb((tx) =>
+              tx.execute<PastChatSearchRow>(sql`
         SELECT
           d.message_id AS "messageId",
           d.thread_id AS "threadId",
@@ -252,16 +259,17 @@ export const createPastChatTools = ({
           AND t.organization_id = ${organizationId}
           ${pastChatScopeSql(searchScope)}
         ORDER BY ts_rank(d.tsv, ${tsQuery}) DESC, d.created_at DESC, d.message_id DESC
-        LIMIT ${limit}
+        LIMIT ${count}
       `),
-    );
-    const rows = result.unwrap("Failed to search past chats.");
-    const projection = (
-      await readChatToolCopyProjection({
-        readCopies,
-        rows,
-        subjectDecisionIds: rows.map((row) => row.subjectDecisionId),
-        message: "Failed to search past chats.",
+            )
+          ).mapError(
+            (cause) =>
+              new ChatToolError({
+                kind: "server-defect",
+                message: "Failed to search past chats.",
+                cause,
+              }),
+          ),
       })
     ).unwrap("Failed to search past chats.");
 
@@ -269,34 +277,40 @@ export const createPastChatTools = ({
       query: normalizedQuery,
       scope: searchScope.type,
       hint,
-      results: rows
-        .filter((row) => admitsChatToolCopy(projection, row))
-        .map((row) => {
-          // Registering every matter the source chat embeds folds them into
-          // this thread's data scope at turn end, so copied content cannot
-          // outlive the user's access to its matter.
-          for (const workspaceId of row.dataWorkspaceIds) {
-            refRegistry.toMatterRef(workspaceId);
-          }
-          return {
-            threadId: row.threadId,
-            threadTitle: pastChatTitle(projection, row),
-            matterRef:
-              row.workspaceId === null
-                ? null
-                : refRegistry.toMatterRef(row.workspaceId),
-            messageId: row.messageId,
-            role: row.role,
-            revision: row.revision,
-            edited: row.revision > 0,
-            // Another chat's raw refs name nothing here; its excerpt shows them
-            // neutrally (expand-chat-history spells them as this chat's refs).
-            excerpt: refRegistry.hydrateAssistantTextRefs(
-              neutralizeChatRefTokens(row.excerpt),
-            ),
-            createdAt: row.createdAt.toISOString(),
-          };
-        }),
+      results: collected.hits.map((row) => {
+        // Registering every matter the source chat embeds folds them into
+        // this thread's data scope at turn end, so copied content cannot
+        // outlive the user's access to its matter.
+        for (const workspaceId of row.dataWorkspaceIds) {
+          refRegistry.toMatterRef(workspaceId);
+        }
+        return {
+          threadId: row.threadId,
+          // A legacy generated title is judged with the messages read from
+          // its chat, as the search preview judges it with those it shows.
+          threadTitle: pastChatTitle(
+            collected.projection,
+            row,
+            collected.candidates
+              .filter((candidate) => candidate.threadId === row.threadId)
+              .map((candidate) => candidate.content),
+          ),
+          matterRef:
+            row.workspaceId === null
+              ? null
+              : refRegistry.toMatterRef(row.workspaceId),
+          messageId: row.messageId,
+          role: row.role,
+          revision: row.revision,
+          edited: row.revision > 0,
+          // Another chat's raw refs name nothing here; its excerpt shows them
+          // neutrally (expand-chat-history spells them as this chat's refs).
+          excerpt: refRegistry.hydrateAssistantTextRefs(
+            neutralizeChatRefTokens(row.excerpt),
+          ),
+          createdAt: row.createdAt.toISOString(),
+        };
+      }),
     };
   };
 
