@@ -575,8 +575,8 @@ describe("ÚOHS JSON-LD", () => {
     const record = (await records())[0]!;
     const decision = await buildCzUohsDecision(record);
     expect(decision.decisionDate).toBeUndefined();
-    expect(decision.metadata["legalForceDate"]).toBe(
-      record.datum_právní_moci?.datum,
+    expect(JSON.stringify(decision.metadata["legalForceDate"])).toBe(
+      JSON.stringify(record.datum_právní_moci?.datum),
     );
   });
 
@@ -1103,16 +1103,22 @@ describe("the export as the office serves it", () => {
       bytes: await fixtureBytes("cz-uohs-2012-R129.doc"),
       contentType: "application/msword",
     });
-    expect(decision.metadata["documentAbsence"]).toBe("unsupported-format");
-    expect(decision.metadata["documentExtraction"]).toEqual({
-      type: "failed",
-      failures: [
-        expect.objectContaining({
-          type: "unsupported-format",
-          contentType: "application/msword",
-        }),
-      ],
-    });
+    expect(JSON.stringify(decision.metadata["documentAbsence"])).toBe(
+      JSON.stringify("unsupported-format"),
+    );
+    expect(JSON.stringify(decision.metadata["documentExtraction"])).toBe(
+      JSON.stringify({
+        type: "failed",
+        failures: [
+          {
+            index: 0,
+            type: "unsupported-format",
+            contentType: "application/msword",
+            url: "https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/2012_R129.doc",
+          },
+        ],
+      }),
+    );
     // No reader looked for a date, so none is said to be unpublished.
     expect(decision.metadata["decisionDateAvailability"]).toBeUndefined();
   });
@@ -1120,7 +1126,9 @@ describe("the export as the office serves it", () => {
   test("a record that lists no document says so", async () => {
     serve(() => []);
     const decision = await buildCzUohsDecision(await recordOf("18232"));
-    expect(decision.metadata["documentAbsence"]).toBe("no-document-published");
+    expect(JSON.stringify(decision.metadata["documentAbsence"])).toBe(
+      JSON.stringify("no-document-published"),
+    );
     expect(decision.textFields.summary).toEqual({
       type: "absent",
       reason: "not_published",
@@ -1156,15 +1164,17 @@ describe("the export as the office serves it", () => {
       dokument: [],
     });
     expect(decision.metadata["legalForceDate"]).toBeNull();
-    expect(decision.metadata["legalForceDateAvailability"]).toEqual({
-      status: "placeholder-by-source",
-    });
+    expect(
+      JSON.stringify(decision.metadata["legalForceDateAvailability"]),
+    ).toBe(JSON.stringify({ status: "placeholder-by-source" }));
   });
 
   test("stores the date of legal force the export states as a date", async () => {
     serve(() => []);
     const decision = await buildCzUohsDecision(await recordOf("23173"));
-    expect(decision.metadata["legalForceDate"]).toBe("2025-09-12");
+    expect(JSON.stringify(decision.metadata["legalForceDate"])).toBe(
+      JSON.stringify("2025-09-12"),
+    );
     expect(decision.metadata["legalForceDateAvailability"]).toBeUndefined();
   });
 });
