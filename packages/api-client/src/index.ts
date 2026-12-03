@@ -437,9 +437,9 @@ const mediaType = (response: Response): string =>
     ?.trim()
     .toLowerCase() ?? "";
 
-// Reading a body fails only in transport (the connection drops, or the
-// request's signal aborts or times out mid-body). Parsing stays outside, so a
-// malformed success still panics.
+// Once `decodeBody` has checked the body is unread, reading it fails only in
+// transport (the connection drops, or the request's signal aborts or times
+// out mid-body). Parsing stays outside, so a malformed success still panics.
 const readBody = async <T>(read: () => Promise<T>) =>
   await Result.tryPromise({ try: read, catch: (cause) => cause });
 
@@ -447,13 +447,19 @@ const readBody = async <T>(read: () => Promise<T>) =>
  * The answer's body by its content type: JSON parsed, text as a string, an
  * event stream unread, `application/octet-stream` as an `ArrayBuffer`, any
  * other type as a `Blob`. A response without a body decodes to `undefined`.
- * A body whose read failed is the error, with the read's cause.
+ * A body whose read failed is the error, with the read's cause. A body an
+ * observer already read is a defect of that observer, not of the transport.
  */
 const decodeBody = async (
   response: Response,
 ): Promise<Result<unknown, unknown>> => {
   if (response.body === null) {
     return Result.ok(undefined);
+  }
+  if (response.bodyUsed) {
+    return panic(
+      "A response observer read the body; observers must read a clone()",
+    );
   }
   const type = mediaType(response);
   if (type === "text/event-stream") {

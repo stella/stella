@@ -609,6 +609,47 @@ test.each(
   },
 );
 
+test.each([401, 500])(
+  "returns the typed transport failure when reading a %i refusal's body fails",
+  async (status) => {
+    const failure = new TypeError("network error");
+    const scopedClient = createApiClient<TestRoutes>("https://api.example", {
+      fetcher: async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(failure);
+            },
+          }),
+          { status, headers: { "content-type": "application/json" } },
+        ),
+    });
+
+    const result = await scopedClient.v1.answers.json.get();
+    expect(result.data).toBeNull();
+    expect(result.error).toEqual({
+      kind: "network",
+      cause: failure,
+      status: 0,
+      value: null,
+    });
+    expect(result.status).toBe(0);
+  },
+);
+
+test("an observer that reads the body instead of a clone is a defect", async () => {
+  const scopedClient = createApiClient<TestRoutes>("https://api.example", {
+    fetcher: async () => jsonResponse(),
+    onResponse: async (response) => {
+      await response.text();
+    },
+  });
+
+  expect(
+    String(await rejectionOf(scopedClient.v1.answers.json.get())),
+  ).toContain("must read a clone()");
+});
+
 test("scoped and ordinary observers see the same unread response before decoding", async () => {
   const response = jsonResponse();
   const order: string[] = [];
