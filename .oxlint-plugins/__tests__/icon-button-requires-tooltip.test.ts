@@ -113,8 +113,8 @@ test("ignores noninteractive icons", async () => {
   ).toEqual([]);
 });
 
-const lintTooltipName = (source: readonly string[]) =>
-  lintSingleRule("tooltip-is-not-a-name", source.join("\n"), {
+const lintTooltipName = async (source: readonly string[]) =>
+  await lintSingleRule("tooltip-is-not-a-name", source.join("\n"), {
     plugin: "icon-button-requires-tooltip",
     sourcePath: "source.tsx",
   });
