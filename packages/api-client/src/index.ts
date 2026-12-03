@@ -437,27 +437,40 @@ const mediaType = (response: Response): string =>
     ?.trim()
     .toLowerCase() ?? "";
 
+// Reading a body fails only in transport (the connection drops, or the
+// request's signal aborts or times out mid-body). Parsing stays outside, so a
+// malformed success still panics.
+const readBody = async <T>(read: () => Promise<T>) =>
+  await Result.tryPromise({ try: read, catch: (cause) => cause });
+
 /**
  * The answer's body by its content type: JSON parsed, text as a string, an
  * event stream unread, `application/octet-stream` as an `ArrayBuffer`, any
  * other type as a `Blob`. A response without a body decodes to `undefined`.
+ * A body whose read failed is the error, with the read's cause.
  */
-const decodeBody = async (response: Response): Promise<unknown> => {
+const decodeBody = async (
+  response: Response,
+): Promise<Result<unknown, unknown>> => {
   if (response.body === null) {
-    return undefined;
+    return Result.ok(undefined);
   }
   const type = mediaType(response);
   if (type === "text/event-stream") {
-    return response.body;
+    return Result.ok(response.body);
   }
   if (type === "application/json" || type.endsWith("+json")) {
-    const text = await response.text();
+    const read = await readBody(async () => await response.text());
+    if (Result.isError(read)) {
+      return read;
+    }
+    const text = read.value;
     if (text === "") {
-      return undefined;
+      return Result.ok(undefined);
     }
     const parsed = Result.try((): unknown => JSON.parse(text));
     if (parsed.isOk()) {
-      return parsed.value;
+      return Result.ok(parsed.value);
     }
     // A refusal's body is kept as sent; a success must be the declared JSON.
     return response.ok
@@ -465,15 +478,38 @@ const decodeBody = async (response: Response): Promise<unknown> => {
           `The API answered ${String(response.status)} with malformed JSON`,
           parsed.error,
         )
-      : text;
+      : Result.ok(text);
   }
   if (type === "" || type.startsWith("text/")) {
-    return await response.text();
+    return await readBody(async () => await response.text());
   }
   if (type === "application/octet-stream") {
-    return await response.arrayBuffer();
+    return await readBody(async () => await response.arrayBuffer());
   }
-  return await response.blob();
+  return await readBody(async () => await response.blob());
+};
+
+/**
+ * A request that got no usable answer: the fetch rejected, or reading the
+ * answer's body failed. The cause's name tells an abort and a timeout apart
+ * from a network failure.
+ */
+const transportFailure = (cause: unknown) => {
+  const name = cause instanceof Error ? cause.name : undefined;
+  let kind: ApiTransportError["kind"] = "network";
+  if (name === "AbortError") {
+    kind = "aborted";
+  } else if (name === "TimeoutError") {
+    kind = "timeout";
+  }
+  const response = Response.error();
+  return {
+    data: null,
+    error: { kind, cause, status: 0, value: null },
+    status: 0,
+    response,
+    headers: response.headers,
+  } satisfies ApiResult<Record<never, never>>;
 };
 
 // --- Client ------------------------------------------------------------------
@@ -533,22 +569,7 @@ const send = async (
     catch: (cause) => cause,
   });
   if (Result.isError(request)) {
-    const cause = request.error;
-    const name = cause instanceof Error ? cause.name : undefined;
-    let kind: "network" | "timeout" | "aborted" = "network";
-    if (name === "AbortError") {
-      kind = "aborted";
-    } else if (name === "TimeoutError") {
-      kind = "timeout";
-    }
-    const response = Response.error();
-    return {
-      data: null,
-      error: { kind, cause, status: 0, value: null },
-      status: 0,
-      response,
-      headers: response.headers,
-    };
+    return transportFailure(request.error);
   }
   const response = request.value;
   await config.options.onScopedResponse?.({
@@ -561,7 +582,11 @@ const send = async (
   });
   await config.options.onResponse?.(response);
 
-  const value = await decodeBody(response);
+  const decoded = await decodeBody(response);
+  if (Result.isError(decoded)) {
+    return transportFailure(decoded.error);
+  }
+  const value = decoded.value;
   const transport = {
     status: response.status,
     response,
