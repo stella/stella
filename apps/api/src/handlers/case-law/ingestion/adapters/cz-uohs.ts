@@ -51,6 +51,7 @@ import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outb
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
+import { createParagraphLineReader } from "@stll/case-law-parsers/document-footnotes";
 import {
   assemblePdfParagraphs,
   extractPdfBodyAndNotes,
@@ -59,6 +60,14 @@ import {
   pdfRunInlines,
 } from "@stll/case-law-parsers/pdf-bands";
 import type { PdfRun } from "@stll/case-law-parsers/pdf-bands";
+import { isRtf, readRtf } from "@stll/case-law-parsers/rtf-reader";
+import { runContentVisibleText } from "@stll/case-law-parsers/run-content-text";
+import type {
+  BlockContent as FolioBlockContent,
+  Document as FolioDocument,
+  Paragraph as FolioParagraph,
+  ParagraphContent as FolioParagraphContent,
+} from "@stll/docx-core/model";
 import { caseLawSectionHeading } from "@stll/legal-ast/case-law-heading";
 import {
   CZ_JUDGE_NAME_RE,
@@ -85,7 +94,7 @@ import {
   printedDatePattern,
 } from "@stll/legal-atlas/printed-date";
 import { sha256Hex } from "@stll/sha256/bun";
-import { Temporal } from "@stll/time";
+import { parsePlainDate, Temporal } from "@stll/time";
 
 import {
   absentDecisionTextFields,
@@ -100,6 +109,8 @@ import {
   UNAVAILABLE_CYCLES_BEFORE_MARKING,
 } from "@/api/lib/errors/read-outcome";
 import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
+import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
 import { isRecord } from "@/api/lib/type-guards";
 
 const LISTING_URL = "https://uohs.gov.cz/opendata/rozhodnuti.jsonld";
@@ -108,7 +119,13 @@ const HOST_POLICY = { type: "exact-origin", origins: [ORIGIN] } as const;
 // parser-output-unchanged: request deadlines only; no parsed record changes.
 export const CZ_UOHS_PAGE_SIZE = 20;
 const PAGE_SIZE = CZ_UOHS_PAGE_SIZE;
-const CURSOR_VERSION = 1;
+/**
+ * Version 2 walks the export in detail-number order. A version 1 cursor (the
+ * former address order) is read as a walk not yet started, once: its
+ * frontier names a position in an order this walk no longer follows.
+ */
+const CURSOR_VERSION = 2;
+const FORMER_CURSOR_VERSION = 1;
 
 /** Ceiling for one decision document read. */
 export const CZ_UOHS_DOCUMENT_TIMEOUT_MS = 120_000;
@@ -269,16 +286,22 @@ export const czUohsDecisionIdentifiers = (
   ] as const;
 };
 
-type CzUohsPdf = {
-  /** The text layer line by line, letterhead first, its footnotes last. */
+type CzUohsNote = { label: string; noteId: string; runs: PdfRun[] };
+
+/** One decision file as read, whatever format the office published it in. */
+type CzUohsText = {
+  /** The text line by line, letterhead first, its footnotes last. */
   text: string;
-  /** The typeset lines joined back into the paragraphs they were broken from. */
+  /** The decision's paragraphs, each as the runs it is printed in. */
   paragraphs: PdfRun[][];
-  notes: { label: string; noteId: string; runs: PdfRun[] }[];
+  notes: CzUohsNote[];
 };
 
+const textOfRuns = (runs: readonly PdfRun[]) =>
+  runs.map(({ text }) => text).join("");
+
 // The office numbers its reasoning with a hanging indent ("1.  Úřad obdržel").
-const readCzUohsPdf = async (bytes: Uint8Array): Promise<CzUohsPdf> => {
+const readCzUohsPdf = async (bytes: Uint8Array): Promise<CzUohsText> => {
   const { body, notes } = await extractPdfBodyAndNotes(
     bytes,
     PDF_PARAGRAPH_START.INDENT_OR_OUTDENT,
@@ -288,19 +311,261 @@ const readCzUohsPdf = async (bytes: Uint8Array): Promise<CzUohsPdf> => {
     noteId,
     runs: assemblePdfParagraphs(lines).flat(),
   }));
-  const textOf = (runs: readonly PdfRun[]) =>
-    runs.map(({ text }) => text).join("");
   return {
     // The notes are the decision's text too, so search finds them.
     text: [
-      ...body.map((line) => (line.type === "blank" ? "" : textOf(line.runs))),
-      ...read.map(({ runs }) => textOf(runs).trim()),
+      ...body.map((line) =>
+        line.type === "blank" ? "" : textOfRuns(line.runs),
+      ),
+      ...read.map(({ runs }) => textOfRuns(runs).trim()),
     ]
       .join("\n")
       .trim(),
     paragraphs: assemblePdfParagraphs(body),
     notes: read,
   };
+};
+
+/**
+ * A paragraph of a word-processor file as runs: emphasis and superscript
+ * kept, a footnote mark a link to its note, and a field (the office fills the
+ * letterhead's file number and date from document properties) read as the
+ * value it shows rather than its instruction.
+ */
+const folioRunsOf = (paragraph: FolioParagraph): PdfRun[] => {
+  const runs: PdfRun[] = [];
+  const visit = (items: readonly FolioParagraphContent[]): void => {
+    for (const item of items) {
+      switch (item.type) {
+        case "run": {
+          const style = {
+            bold: item.formatting?.bold === true,
+            ...(item.formatting?.italic === true
+              ? { italic: true as const }
+              : {}),
+            ...(item.formatting?.vertAlign === "superscript"
+              ? { superscript: true as const }
+              : {}),
+          };
+          for (const content of item.content) {
+            if (content.type === "footnoteRef") {
+              const label = String(content.id);
+              runs.push({
+                text: label,
+                bold: false,
+                superscript: true,
+                // The shared note reader names each note `fn-<id>`.
+                footnoteReference: { label, noteId: `fn-${label}` },
+              });
+              continue;
+            }
+            const text = runContentVisibleText(content);
+            if (text.length > 0) {
+              runs.push({ text, ...style });
+            }
+          }
+          break;
+        }
+        case "hyperlink":
+          visit(item.children);
+          break;
+        case "simpleField":
+        case "inlineSdt":
+        case "inlineWrapper":
+        case "insertion":
+        case "moveTo":
+          visit(item.content);
+          break;
+        case "complexField":
+          for (const run of item.fieldResult) {
+            visit([run]);
+          }
+          break;
+        case "mathEquation":
+          if (item.plainText) {
+            runs.push({ text: item.plainText, bold: false });
+          }
+          break;
+        case "preservedInline":
+          if (item.text) {
+            runs.push({ text: item.text, bold: false });
+          }
+          break;
+        // Removed text and markers carry nothing the decision states.
+        case "deletion":
+        case "moveFrom":
+        case "bookmarkStart":
+        case "bookmarkEnd":
+        case "moveFromRangeStart":
+        case "moveFromRangeEnd":
+        case "moveToRangeStart":
+        case "moveToRangeEnd":
+        case "commentRangeStart":
+        case "commentRangeEnd":
+        case "commentReference":
+          break;
+        default:
+          item satisfies never;
+          panic("Unhandled ÚOHS document paragraph content");
+      }
+    }
+  };
+  visit(paragraph.content);
+  return runs;
+};
+
+/**
+ * A decision published as a word-processor file, through the shared document
+ * model: every non-empty paragraph in reading order (table cells included),
+ * each footnote once, after the paragraph that cites it.
+ */
+const readCzUohsFolio = (document: FolioDocument): CzUohsText => {
+  const readLines = createParagraphLineReader(document, folioRunsOf);
+  const paragraphs: PdfRun[][] = [];
+  const notes: CzUohsNote[] = [];
+  const visit = (blocks: readonly FolioBlockContent[]): void => {
+    for (const block of blocks) {
+      switch (block.type) {
+        case "paragraph":
+          for (const line of readLines(block)) {
+            if (line.kind === "body") {
+              if (textOfRuns(line.value).trim().length > 0) {
+                paragraphs.push(line.value);
+              }
+              continue;
+            }
+            const { label, noteId = `fn-${label}`, value } = line.note;
+            const note = notes.at(-1);
+            if (note?.noteId === noteId) {
+              // A note of several paragraphs is one note.
+              note.runs.push({ text: " ", bold: false }, ...value);
+            } else if (textOfRuns(value).trim().length > 0) {
+              notes.push({ label, noteId, runs: value });
+            }
+          }
+          break;
+        case "table":
+          for (const row of block.rows) {
+            for (const cell of row.cells) {
+              visit(cell.content);
+            }
+          }
+          break;
+        case "blockSdt":
+        case "blockCustomXml":
+          visit(block.content);
+          break;
+        case "preservedBlock":
+        case "bookmarkStart":
+        case "bookmarkEnd":
+        case "commentRangeStart":
+        case "commentRangeEnd":
+        case "moveFromRangeStart":
+        case "moveFromRangeEnd":
+        case "moveToRangeStart":
+        case "moveToRangeEnd":
+          break;
+        default:
+          block satisfies never;
+          panic("Unhandled ÚOHS document block");
+      }
+    }
+  };
+  visit(document.package.document.content);
+  return {
+    text: [
+      ...paragraphs.map(textOfRuns),
+      ...notes.map(({ runs }) => textOfRuns(runs).trim()),
+    ]
+      .join("\n")
+      .trim(),
+    paragraphs,
+    notes,
+  };
+};
+
+/**
+ * The formats the office links decision files in, told by their bytes: the
+ * export names a file only by its address, and an older file named `.pdf`
+ * may be any of them.
+ */
+export const CZ_UOHS_DOCUMENT_FORMAT = {
+  PDF: "application/pdf",
+  DOCX: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  RTF: "application/rtf",
+  /** The legacy binary Word format; no reader in the repository reads it. */
+  DOC: "application/msword",
+  /** Bytes no signature names; still offered to the PDF reader. */
+  UNKNOWN: "application/octet-stream",
+} as const;
+
+type CzUohsDocumentFormat =
+  (typeof CZ_UOHS_DOCUMENT_FORMAT)[keyof typeof CZ_UOHS_DOCUMENT_FORMAT];
+
+const startsWithBytes = (bytes: Uint8Array, signature: readonly number[]) =>
+  signature.every((byte, index) => bytes[index] === byte);
+
+const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04] as const;
+const OLE2_SIGNATURE = [
+  0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1,
+] as const;
+// A PDF header may follow up to a kilobyte of other bytes.
+const PDF_HEADER_SPAN = 1024;
+
+export const czUohsDocumentFormatOf = (
+  bytes: Uint8Array,
+): CzUohsDocumentFormat => {
+  if (isRtf(bytes)) {
+    return CZ_UOHS_DOCUMENT_FORMAT.RTF;
+  }
+  if (startsWithBytes(bytes, ZIP_SIGNATURE)) {
+    return CZ_UOHS_DOCUMENT_FORMAT.DOCX;
+  }
+  if (startsWithBytes(bytes, OLE2_SIGNATURE)) {
+    return CZ_UOHS_DOCUMENT_FORMAT.DOC;
+  }
+  return new TextDecoder("latin1")
+    .decode(bytes.subarray(0, PDF_HEADER_SPAN))
+    .includes("%PDF")
+    ? CZ_UOHS_DOCUMENT_FORMAT.PDF
+    : CZ_UOHS_DOCUMENT_FORMAT.UNKNOWN;
+};
+
+/** What reading one decision file established. */
+type CzUohsDocumentText =
+  { type: "read"; value: CzUohsText } | { type: "unsupported" };
+
+const readCzUohsDocumentText = async (
+  bytes: Uint8Array,
+  format: CzUohsDocumentFormat,
+): Promise<CzUohsDocumentText> => {
+  switch (format) {
+    case CZ_UOHS_DOCUMENT_FORMAT.PDF:
+    case CZ_UOHS_DOCUMENT_FORMAT.UNKNOWN:
+      return { type: "read", value: await readCzUohsPdf(bytes) };
+    case CZ_UOHS_DOCUMENT_FORMAT.RTF:
+      return { type: "read", value: readCzUohsFolio(readRtf(bytes)) };
+    case CZ_UOHS_DOCUMENT_FORMAT.DOCX:
+      return {
+        type: "read",
+        value: readCzUohsFolio(
+          await parseScannedDocx(
+            publisherDocument({
+              bytes,
+              mimeType: CZ_UOHS_DOCUMENT_FORMAT.DOCX,
+              fileName: "decision.docx",
+              adapterKey: ADAPTER_KEYS.CZ_UOHS,
+            }),
+            { detectVariables: false, preloadFonts: false },
+          ),
+        ),
+      };
+    case CZ_UOHS_DOCUMENT_FORMAT.DOC:
+      return { type: "unsupported" };
+    default:
+      format satisfies never;
+      return panic(`Unhandled ÚOHS document format: ${String(format)}`);
+  }
 };
 
 type CzUohsDocumentInput = {
@@ -498,7 +763,7 @@ export const czUohsDocumentAst = ({
 
 /** The decision's document, or the empty placeholder when no file yielded text. */
 const decisionDocumentAst = (
-  canonical: (CzUohsPdf & { url: string }) | undefined,
+  canonical: (CzUohsText & { url: string }) | undefined,
   identity: Omit<CzUohsDocumentInput, "paragraphs" | "notes" | "documentUrl">,
 ) =>
   canonical === undefined
@@ -510,12 +775,20 @@ const decisionDocumentAst = (
         documentUrl: canonical.url,
       });
 
-/** One recorded decision PDF as the adapter reads it, for evidence checks. */
-export const parseCzUohsDocumentPdf = async (
+/**
+ * One recorded decision file as the adapter reads it, for evidence checks.
+ * Evidence is a file a reader reads; one in another format is refused.
+ */
+export const parseCzUohsDocument = async (
   bytes: Uint8Array,
   identity: Pick<CzUohsDocumentInput, "caseNumber" | "sourceUrl">,
 ): Promise<DocumentAst> => {
-  const read = await readCzUohsPdf(bytes);
+  const format = czUohsDocumentFormatOf(bytes);
+  const document = await readCzUohsDocumentText(bytes, format);
+  if (document.type === "unsupported") {
+    return panic(`No reader reads a ÚOHS document in ${format}`);
+  }
+  const read = document.value;
   return czUohsDocumentAst({
     ...identity,
     paragraphs: read.paragraphs,
@@ -666,6 +939,78 @@ const readCzUohsDocument = async ({
   }
 };
 
+/**
+ * Why a decision holds no text for good, stored under
+ * {@link CZ_UOHS_DOCUMENT_ABSENCE_KEY}: the record lists no file, or every
+ * file it lists is in a format no reader in the repository reads (the file
+ * itself is stored, so a later reader selects exactly these rows).
+ */
+export const CZ_UOHS_DOCUMENT_ABSENCE = {
+  NO_DOCUMENT_PUBLISHED: "no-document-published",
+  UNSUPPORTED_FORMAT: "unsupported-format",
+} as const;
+
+export const CZ_UOHS_DOCUMENT_ABSENCE_KEY = "documentAbsence";
+
+const documentAbsenceMetadata = ({
+  listed,
+  textRead,
+  failures,
+}: {
+  listed: number;
+  textRead: boolean;
+  failures: readonly { type: string }[];
+}) => {
+  if (listed === 0) {
+    return {
+      [CZ_UOHS_DOCUMENT_ABSENCE_KEY]:
+        CZ_UOHS_DOCUMENT_ABSENCE.NO_DOCUMENT_PUBLISHED,
+    };
+  }
+  // A failed download or parse is no settled absence: it is read again.
+  return !textRead &&
+    failures.length > 0 &&
+    failures.every(({ type }) => type === "unsupported-format")
+    ? {
+        [CZ_UOHS_DOCUMENT_ABSENCE_KEY]:
+          CZ_UOHS_DOCUMENT_ABSENCE.UNSUPPORTED_FORMAT,
+      }
+    : {};
+};
+
+/**
+ * The export's placeholder for a date of legal force it does not know: the
+ * start of the Unix epoch, which no decision of the office can carry.
+ */
+const LEGAL_FORCE_DATE_PLACEHOLDER = "1970-01-01";
+
+/**
+ * The date of legal force as the export states it, as a date of its own
+ * (never the decision date, which the document states). A record without
+ * one, or with the placeholder or a value that is no date, keeps `null` and
+ * says why; the stated value stays in the stored listing.
+ */
+const legalForceDateMetadata = (stated: CzUohsRecord["datum_právní_moci"]) => {
+  if (stated === undefined) {
+    return {
+      legalForceDate: null,
+      legalForceDateAvailability: { status: "not-published-by-source" },
+    };
+  }
+  if (stated.datum === LEGAL_FORCE_DATE_PLACEHOLDER) {
+    return {
+      legalForceDate: null,
+      legalForceDateAvailability: { status: "placeholder-by-source" },
+    };
+  }
+  return parsePlainDate(stated.datum) !== null
+    ? { legalForceDate: stated.datum }
+    : {
+        legalForceDate: null,
+        legalForceDateAvailability: { status: "unreadable-by-adapter" },
+      };
+};
+
 type AssembleCzUohsDecisionOptions = {
   record: CzUohsRecord;
   read: CzUohsDocumentRead;
@@ -682,15 +1027,23 @@ const assembleCzUohsDecision = async ({
     { bytes: Uint8Array; contentType: string },
   ][] = [];
   const provenanceEntries: [string, { url: string; sha256: string }][] = [];
-  const documentFailures: {
-    index: number;
-    type: "fetch-failed" | "parse-failed";
-    reason: string;
-    url: string;
-  }[] = [];
+  const documentFailures: (
+    | {
+        index: number;
+        type: "fetch-failed" | "parse-failed";
+        reason: string;
+        url: string;
+      }
+    | {
+        index: number;
+        type: "unsupported-format";
+        contentType: CzUohsDocumentFormat;
+        url: string;
+      }
+  )[] = [];
   let documentReadOutcome: StoredReadOutcome | undefined;
   // The document the decision text is read from, with the URL it came from.
-  let canonical: (CzUohsPdf & { url: string }) | undefined;
+  let canonical: (CzUohsText & { url: string }) | undefined;
   for (const [index, document] of record.dokument.entries()) {
     const part = index === 0 ? "document" : `document-${index}`;
     const documentUrl = document.url;
@@ -734,19 +1087,32 @@ const assembleCzUohsDecision = async ({
       continue;
     }
     const documentBytes = outcome.value;
+    const format = czUohsDocumentFormatOf(documentBytes);
     rawObjectEntries.push([
       part,
-      { bytes: documentBytes, contentType: "application/pdf" },
+      { bytes: documentBytes, contentType: format },
     ]);
     provenanceEntries.push([
       part,
       { url: documentUrl, sha256: sha256Hex(documentBytes) },
     ]);
     const extracted = await Result.tryPromise({
-      try: async () => await readCzUohsPdf(documentBytes),
+      try: async () => await readCzUohsDocumentText(documentBytes, format),
       catch: String,
     });
-    if (Result.isError(extracted) || extracted.value.text.length === 0) {
+    if (Result.isOk(extracted) && extracted.value.type === "unsupported") {
+      // Stored as served: a later reader for the format re-reads it from
+      // the stored object.
+      documentFailures.push({
+        index,
+        type: "unsupported-format",
+        contentType: format,
+        url: documentUrl,
+      });
+    } else if (
+      Result.isError(extracted) ||
+      extracted.value.value.text.length === 0
+    ) {
       documentFailures.push({
         index,
         type: "parse-failed",
@@ -756,7 +1122,7 @@ const assembleCzUohsDecision = async ({
     } else {
       // The first successfully parsed document in publisher order is the
       // canonical decision text; every document is still retained below.
-      canonical ??= { ...extracted.value, url: documentUrl };
+      canonical ??= { ...extracted.value.value, url: documentUrl };
     }
   }
   const sourceRawObjects = Object.fromEntries(rawObjectEntries);
@@ -814,12 +1180,17 @@ const assembleCzUohsDecision = async ({
       ecliAvailability: { status: "not_published" },
       ...decisionDateMetadata(decisionDate, fulltext !== undefined),
       ...decisionTypeMetadata(decisionType, fulltext !== undefined),
-      legalForceDate: record.datum_právní_moci ?? null,
+      ...legalForceDateMetadata(record.datum_právní_moci),
       proceedingTypes: record.typ_řízení,
       decisionTypes: record.typ_rozhodnutí,
       participants: record.účastník,
       recordTypes: record.typ,
       documents: record.dokument,
+      ...documentAbsenceMetadata({
+        listed: record.dokument.length,
+        textRead: fulltext !== undefined,
+        failures: documentFailures,
+      }),
       ...(documentFailures.length === 0
         ? {}
         : {
@@ -943,17 +1314,50 @@ type CzUohsCursor = {
 
 const listingSnapshots = new Map<string, CzUohsListing>();
 
+const DETAIL_NUMBER = /\/detail-(?<number>\d+)\.html$/u;
+
+/**
+ * The detail number the office gives each decision page, which it allocates
+ * in publication order across every collection. The walk follows it, so a
+ * decision published after the walk parked comes after its frontier whatever
+ * collection it is filed in.
+ */
+export const czUohsDetailNumber = (iri: string): number | undefined => {
+  const digits = DETAIL_NUMBER.exec(iri)?.groups?.["number"];
+  return digits === undefined ? undefined : Number(digits);
+};
+
+/**
+ * The walk's order: by detail number, then by address. An address without a
+ * detail number sorts first, so a walk from the start takes it; the whole
+ * export's reconciliation slice lists it on every walk.
+ */
+export const compareCzUohsWalkOrder = (left: string, right: string): number => {
+  const byNumber =
+    (czUohsDetailNumber(left) ?? -1) - (czUohsDetailNumber(right) ?? -1);
+  if (byNumber !== 0 || left === right) {
+    return byNumber;
+  }
+  return left < right ? -1 : 1;
+};
+
 const todayUtc = (): string => Temporal.Now.plainDateISO("UTC").toString();
 
 export const encodeCzUohsCursor = (cursor: CzUohsCursor): string =>
   JSON.stringify(cursor);
 
-const cursorSchema = v.strictObject({
-  version: v.literal(CURSOR_VERSION),
+const cursorFields = {
   afterId: v.optional(v.string()),
   parkedOn: v.optional(v.string()),
   snapshotId: v.optional(v.string()),
-});
+};
+const cursorSchema = v.variant("version", [
+  v.strictObject({ version: v.literal(CURSOR_VERSION), ...cursorFields }),
+  v.strictObject({
+    version: v.literal(FORMER_CURSOR_VERSION),
+    ...cursorFields,
+  }),
+]);
 
 // A cursor this adapter did not write is refused: restarting the walk would
 // silently re-fetch every decision.
@@ -964,10 +1368,11 @@ export const parseCzUohsCursor = (
     ? Result.ok({ version: CURSOR_VERSION })
     : Result.try({
         try: (): CzUohsCursor => {
-          const { afterId, parkedOn, snapshotId } = v.parse(
-            cursorSchema,
-            JSON.parse(cursor),
-          );
+          const parsed = v.parse(cursorSchema, JSON.parse(cursor));
+          if (parsed.version === FORMER_CURSOR_VERSION) {
+            return { version: CURSOR_VERSION };
+          }
+          const { afterId, parkedOn, snapshotId } = parsed;
           return {
             version: CURSOR_VERSION,
             ...(afterId === undefined ? {} : { afterId }),
@@ -989,12 +1394,9 @@ const readListing = async (
   const raw = rawResult.value;
   return Result.try({
     try: () => ({
-      records: parseCzUohsListing(JSON.parse(raw)).toSorted((left, right) => {
-        if (left.iri === right.iri) {
-          return 0;
-        }
-        return left.iri < right.iri ? -1 : 1;
-      }),
+      records: parseCzUohsListing(JSON.parse(raw)).toSorted((left, right) =>
+        compareCzUohsWalkOrder(left.iri, right.iri),
+      ),
       snapshotId: sha256Hex(raw),
     }),
     catch: adapterCatch(ADAPTER_KEYS.CZ_UOHS, cursor),
@@ -1114,7 +1516,9 @@ export const czUohsAdapter = defineSourceAdapter({
     // new documents only (rule 19); reconciliation covers the rest.
     const afterId = position.afterId;
     const remaining = listing.value.records.filter(
-      (record) => afterId === undefined || record.iri > afterId,
+      (record) =>
+        afterId === undefined ||
+        compareCzUohsWalkOrder(record.iri, afterId) > 0,
     );
     const selected = remaining.slice(0, PAGE_SIZE);
     const decisions: IngestionResult[] = [];

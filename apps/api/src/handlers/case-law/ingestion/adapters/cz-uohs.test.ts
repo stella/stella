@@ -26,7 +26,7 @@ import {
   czUohsLetterheadDate,
   czUohsPrintedDecisionType,
   encodeCzUohsCursor,
-  parseCzUohsDocumentPdf as uncheckedParseCzUohsDocumentPdf,
+  parseCzUohsDocument as uncheckedParseCzUohsDocumentPdf,
   parseCzUohsListing,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
@@ -36,7 +36,7 @@ import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 const buildCzUohsDecision = guardParser(uncheckedBuildCzUohsDecision);
-const parseCzUohsDocumentPdf = guardParser(uncheckedParseCzUohsDocumentPdf);
+const parseCzUohsDocument = guardParser(uncheckedParseCzUohsDocumentPdf);
 const testFetchState = createTestFetch();
 
 afterEach(() => {
@@ -187,7 +187,7 @@ describe("ÚOHS JSON-LD", () => {
           new URL(`__fixtures__/${fixture}`, import.meta.url),
         ).arrayBuffer(),
       );
-      const ast = await parseCzUohsDocumentPdf(bytes, {
+      const ast = await parseCzUohsDocument(bytes, {
         caseNumber: fixture,
         sourceUrl: fixture,
       });
@@ -238,7 +238,7 @@ describe("ÚOHS JSON-LD", () => {
 
   describe("a decision set with the docket as its running header", () => {
     const read = async (fixture: string) =>
-      await parseCzUohsDocumentPdf(
+      await parseCzUohsDocument(
         new Uint8Array(
           await Bun.file(
             new URL(`__fixtures__/${fixture}`, import.meta.url),
@@ -411,7 +411,7 @@ describe("ÚOHS JSON-LD", () => {
         .lines.at(0)
         ?.spans.map(({ text }) => text),
     ).toEqual(["first claim", "1", "; second claim"]);
-    const ast = await parseCzUohsDocumentPdf(saved.bytes, {
+    const ast = await parseCzUohsDocument(saved.bytes, {
       caseNumber: "synthetic-reference",
       sourceUrl: "synthetic-reference",
     });
@@ -488,7 +488,7 @@ describe("ÚOHS JSON-LD", () => {
         runs: [{ text: "Note begins on the first page" }],
       },
     ]);
-    const ast = await parseCzUohsDocumentPdf(saved.bytes, {
+    const ast = await parseCzUohsDocument(saved.bytes, {
       caseNumber: "synthetic-continuation",
       sourceUrl: "synthetic-continuation",
     });
@@ -517,7 +517,7 @@ describe("ÚOHS JSON-LD", () => {
         new URL("__fixtures__/cz-uohs-2026-R0137.pdf", import.meta.url),
       ).arrayBuffer(),
     );
-    const ast = await parseCzUohsDocumentPdf(bytes, {
+    const ast = await parseCzUohsDocument(bytes, {
       caseNumber: "ÚOHS-R0137/2026/VZ",
       sourceUrl: "cz-uohs-2026-R0137.pdf",
     });
@@ -529,7 +529,7 @@ describe("ÚOHS JSON-LD", () => {
   });
 
   test("a document without numbered paragraphs gets no paragraph numbers", async () => {
-    const ast = await parseCzUohsDocumentPdf(czUohsSyntheticPdf(), {
+    const ast = await parseCzUohsDocument(czUohsSyntheticPdf(), {
       caseNumber: "synthetic",
       sourceUrl: "synthetic",
     });
@@ -575,8 +575,8 @@ describe("ÚOHS JSON-LD", () => {
     const record = (await records())[0]!;
     const decision = await buildCzUohsDecision(record);
     expect(decision.decisionDate).toBeUndefined();
-    expect(JSON.stringify(decision.metadata["legalForceDate"])).toBe(
-      JSON.stringify(record.datum_právní_moci),
+    expect(decision.metadata["legalForceDate"]).toBe(
+      record.datum_právní_moci?.datum,
     );
   });
 
@@ -883,7 +883,7 @@ describe("ÚOHS JSON-LD", () => {
       ),
     );
     const parked = encodeCzUohsCursor({
-      version: 1,
+      version: 2,
       afterId: make("02").iri,
       parkedOn: "2000-01-01",
     });
@@ -962,7 +962,7 @@ describe("ÚOHS JSON-LD", () => {
       page.items.map(({ identity }) =>
         identity.type === "document" ? identity.sourceDocumentId : null,
       ),
-    ).toEqual(rozhodnutí.map(({ iri }) => iri).toSorted());
+    ).toEqual(rozhodnutí.map(({ iri }) => iri));
     expect(
       rozhodnutí.map(() => czUohsAdapter.reconciliation.sliceOf(new Date())),
     ).toEqual(["all", "all", "all", "all", "all"]);
@@ -1126,6 +1126,39 @@ describe("the export as the office serves it", () => {
       reason: "not_published",
     });
     expect(decision.metadata["decisionDateAvailability"]).toBeUndefined();
+  });
+
+  test("reads a decision the office published as an RTF document", async () => {
+    const ast = await parseCzUohsDocument(
+      await fixtureBytes("cz-uohs-2015-R85.rtf"),
+      { caseNumber: "R85/2015", sourceUrl: "cz-uohs-2015-R85.rtf" },
+    );
+    const text = ast.blocks.map(({ plainText }) => plainText).join("\n");
+    expect(text).toContain("Úřad pro ochranu hospodářské soutěže");
+    expect(ast.blocks.length).toBeGreaterThan(10);
+    const notes = ast.blocks.filter(
+      (block) => block.type === "paragraph" && block.note !== undefined,
+    );
+    // Every footnote mark links to a note the document carries.
+    expect(
+      [...JSON.stringify(ast.blocks).matchAll(/"href":"#([^"]+)"/gu)]
+        .map((match) => match[1]!)
+        .every((anchor) => notes.some(({ anchorId }) => anchorId === anchor)),
+    ).toBe(true);
+  });
+
+  test("the date of legal force the export marks unknown is no date", async () => {
+    const [template] = await records();
+    serve(() => []);
+    const decision = await buildCzUohsDecision({
+      ...template!,
+      datum_právní_moci: { typ: "Časový okamžik", datum: "1970-01-01" },
+      dokument: [],
+    });
+    expect(decision.metadata["legalForceDate"]).toBeNull();
+    expect(decision.metadata["legalForceDateAvailability"]).toEqual({
+      status: "placeholder-by-source",
+    });
   });
 
   test("stores the date of legal force the export states as a date", async () => {
