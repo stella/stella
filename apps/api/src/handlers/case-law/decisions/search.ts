@@ -157,6 +157,10 @@ import {
   decisionSortKeySql,
 } from "@/api/lib/case-law/decision-search-order-sql";
 import {
+  decisionTextShownSql,
+  whileDecisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
+import {
   decisionTypeFilterSql,
   decisionTypeKindSql,
 } from "@/api/lib/case-law/decision-type-filter-sql";
@@ -429,6 +433,9 @@ const readSearchSourceAiPermission = (value: unknown): boolean => {
   }
   return value;
 };
+
+/** The ranked query's decision row, as `d`, for predicates over its columns. */
+const shownRow = alias(publishedCaseLawDecisions, "d");
 
 const headlineRegconfig = sql`
   'public.stella_unaccent'::regconfig
@@ -962,17 +969,20 @@ export const caseLawSearchPlan = ({
       d.source_url,
       ${publicRowHoldsDocumentFor(alias(publishedCaseLawDecisions, "d"))} AS has_document,
       coalesce((src.descriptor ->> 'allowsDerivedAi')::boolean, true) AS allows_derived_ai,
-      ${publisherHeadnoteMetadataSql(sql.raw("d.metadata"))} AS headnote,
-      ${publisherKeywordsMetadataSql(sql.raw("d.metadata"))} AS keywords,
-      ts_headline(
-        ${headlineRegconfig},
-        left(
-          coalesce(nullif(body_preview.text, ''), d.fulltext, sd.searchable_text),
-          ${LIMITS.searchHeadlineDocumentMaxChars}
-        ),
-        ${ftsSearch.headlineQuery},
-        ${decisionHeadlineConfig(excerpt)}
-      ) AS headline,
+      ${whileDecisionTextShownSql(shownRow, publisherHeadnoteMetadataSql(sql.raw("d.metadata")))} AS headnote,
+      ${whileDecisionTextShownSql(shownRow, publisherKeywordsMetadataSql(sql.raw("d.metadata")))} AS keywords,
+      -- Read from the text: none of it is served while the text is not shown.
+      CASE WHEN ${decisionTextShownSql(shownRow)}
+        THEN ts_headline(
+          ${headlineRegconfig},
+          left(
+            coalesce(nullif(body_preview.text, ''), d.fulltext, sd.searchable_text),
+            ${LIMITS.searchHeadlineDocumentMaxChars}
+          ),
+          ${ftsSearch.headlineQuery},
+          ${decisionHeadlineConfig(excerpt)}
+        )
+      END AS headline,
       m.sort_key,
       m.citation_count,
       m.citation_authority,

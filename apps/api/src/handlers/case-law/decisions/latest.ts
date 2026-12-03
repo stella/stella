@@ -1,5 +1,6 @@
 import { Result, TaggedError } from "better-result";
 import { sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import {
@@ -10,6 +11,7 @@ import { parseCaseLawReadingLanguages } from "@stll/api-contract/case-law-readin
 import type { DecisionHeadnotePreview } from "@stll/api-contract/case-law-text-field";
 import { readDecisionHeadnote } from "@stll/case-law-ingestion-core/decision-text";
 
+import { publishedCaseLawDecisions } from "@/api/db/schema";
 import { readBrowseFacets } from "@/api/handlers/case-law/decisions/facets";
 import {
   loadShelfCourtEntries,
@@ -24,6 +26,7 @@ import {
   rawDecisionDate,
 } from "@/api/lib/case-law/decision-date-order";
 import { languageVersionRankSql } from "@/api/lib/case-law/decision-language-sql";
+import { whileDecisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import {
   type PublicDecisionLanguageAlternate,
   readPublicDecisionLanguageAlternatesByGroup,
@@ -101,6 +104,9 @@ class LatestDecisionsError extends TaggedError("LatestDecisionsError")<{
 const LATEST_CACHE_TTL_MS = 5 * 60 * 1000;
 const LATEST_CACHE_MAX_ENTRIES = 16;
 
+/** The query's decision row, as `d`, for predicates over its columns. */
+const shelfDecision = alias(publishedCaseLawDecisions, "d");
+
 const toNullableString = (value: unknown): string | null =>
   typeof value === "string" && value.length > 0 ? value : null;
 
@@ -169,8 +175,9 @@ export const readLatestDecisionsByCourt = async ({
           d.decision_date::text AS decision_date,
           d.decision_type,
           d.citation_count,
-          ${publisherHeadnoteMetadataSql(sql.raw("d.metadata"))} AS headnote,
-          ${publisherKeywordsMetadataSql(sql.raw("d.metadata"))} AS keywords
+          -- Read from the decision's text: none while it is not shown.
+          ${whileDecisionTextShownSql(shelfDecision, publisherHeadnoteMetadataSql(sql.raw("d.metadata")))} AS headnote,
+          ${whileDecisionTextShownSql(shelfDecision, publisherKeywordsMetadataSql(sql.raw("d.metadata")))} AS keywords
         FROM jsonb_array_elements_text(${JSON.stringify(courts.map((shelf) => shelf.court))}::text::jsonb)
           WITH ORDINALITY AS shelf(court, ordinality)
         CROSS JOIN LATERAL (
@@ -189,6 +196,8 @@ export const readLatestDecisionsByCourt = async ({
             d.decision_type,
             d.citation_count,
             d.metadata,
+            d.redacted_at,
+            d.text_withdrawn_at,
             d.created_at
           FROM case_law_published_decisions d
           JOIN case_law_sources s

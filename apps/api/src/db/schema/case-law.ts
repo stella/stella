@@ -1102,6 +1102,16 @@ export const caseLawDecisions = p.pgTable(
     sourceObservationHash: p.varchar("source_observation_hash", { length: 64 }),
     redactedAt: timestamptz("redacted_at"),
     /**
+     * When the decision's document was taken back (`withdraw-document.ts`):
+     * the identity stays published, its text and everything derived from it
+     * does not. The withdrawal writes it before it touches any stored copy,
+     * so a withdrawal that stops halfway is already in force, and nothing
+     * that compacts storage removes it. Only ingestion writing a new
+     * document from the publisher onto the row clears it. Readers ask
+     * `lib/case-law/decision-text-availability.ts`, never this column.
+     */
+    textWithdrawnAt: timestamptz("text_withdrawn_at"),
+    /**
      * The decision's source's redistribution policy, mirrored so a public
      * walk's index can leave a withheld source's rows out. A migration-owned
      * trigger derives it on every insert and source change; when the policy

@@ -205,6 +205,8 @@ describe("invalid stored decision payloads", () => {
             astS3Key: null,
             contentHash: null,
             documentAst: null,
+            redactedAt: null,
+            textWithdrawnAt: null,
           },
           async () => new Set<string>(),
           readInvalidRowAst(),
@@ -219,6 +221,8 @@ describe("invalid stored decision payloads", () => {
             astS3Key: null,
             contentHash: null,
             documentAst: invalidStoredAst,
+            redactedAt: null,
+            textWithdrawnAt: null,
           },
           async () => new Set<string>(),
         ),
@@ -237,6 +241,7 @@ describe("invalid stored decision payloads", () => {
       surface: "web and MCP through a cached row",
       read: async () =>
         await readServedDecisionAst({
+          availability: { redactedAt: null, textWithdrawnAt: null },
           astS3Key: null,
           contentHash: null,
           pgAst: null,
@@ -261,6 +266,7 @@ describe("invalid stored decision payloads", () => {
       surface: "web and MCP blocks and outline",
       read: async () =>
         await readServedDecisionAst({
+          availability: { redactedAt: null, textWithdrawnAt: null },
           astS3Key: null,
           contentHash: null,
           pgAst: invalidStoredAst,

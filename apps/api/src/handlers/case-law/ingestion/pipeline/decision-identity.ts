@@ -278,6 +278,7 @@ const IDENTITY_COLUMNS = {
   sourceObservedAt: true,
   sourceObservationHash: true,
   redactedAt: true,
+  textWithdrawnAt: true,
   corpusMirrorStatus: true,
   fulltext: true,
   sections: true,

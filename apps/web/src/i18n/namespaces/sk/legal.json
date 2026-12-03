@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} je pre kľúč vašej organizácie momentálne nedostupný.} other {Poskytovateľ AI je momentálne nedostupný.}}",
         "retryAfter": "Znova to môžete skúsiť po {time}.",
         "sourceRestricted": "Zdroj nepovoľuje AI analýzu. Prečítajte si text rozhodnutia alebo pôvodný zdroj.",
+        "textWithdrawn": "Text rozhodnutia bol stiahnutý, analýza preto nie je k dispozícii.",
         "timedOut": "{source, select, organization {{provider} s kľúčom vašej organizácie neodpovedal včas.} other {AI model neodpovedal včas.}}"
       },
       "generate": "Zostaviť právne vety pomocou AI",
@@ -258,6 +259,7 @@
       "answering": "{count, plural, one {Odpovedám na # bunku…} few {Odpovedám na # bunky…} many {Odpovedám na # bunky…} other {Odpovedám na # buniek…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Text rozhodnutia sa medzitým zmenil. Spustite otázku znova.",
           "decisionUnavailable": "Rozhodnutie nie je dostupné",
           "missingAnswer": "Model neodpovedal",
           "modelError": "Chyba modelu",

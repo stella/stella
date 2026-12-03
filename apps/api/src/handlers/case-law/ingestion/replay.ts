@@ -69,6 +69,7 @@ import { composeWithStoredSupplements } from "@/api/handlers/case-law/ingestion/
 import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import type { WithdrawCaseLawDecisionDocumentOutcome } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -277,10 +278,11 @@ type SelectReplayPageOptions = {
 
 /**
  * The rows a replay may visit: this source, this scope, a stored payload to
- * replay from, and not redacted.
+ * replay from, and text that is shown.
  *
- * A redacted row is excluded because its payload was erased deliberately and
- * a replay must not put text back on it. A row without a stored key is
+ * A redacted or withdrawn row is excluded because its payload was taken off
+ * deliberately and a replay must not put text back on it; only a document
+ * read from the publisher ends a withdrawal. A row without a stored key is
  * excluded because there is nothing local to replay from; those rows are
  * counted separately by {@link countReplayability}. Shared by the page query
  * and the end boundary so the two cannot disagree about what the scope holds.
@@ -293,7 +295,7 @@ const replayableRows = (
     eq(caseLawDecisions.sourceId, sourceId),
     replayScopePredicate(scope),
     isNotNull(caseLawDecisions.sourceRawS3Key),
-    isNull(caseLawDecisions.redactedAt),
+    decisionTextShownSql(caseLawDecisions),
   );
 
 /**
@@ -365,7 +367,7 @@ export const backgroundReplayArmPredicate = (
 export const replayReadmissionInputPredicate = (targetParserVersion: number) =>
   sql<boolean>`coalesce((${and(
     isNotNull(caseLawDecisions.sourceRawS3Key),
-    isNull(caseLawDecisions.redactedAt),
+    decisionTextShownSql(caseLawDecisions),
     eq(
       caseLawDecisions.corpusMirrorStatus,
       CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
@@ -769,7 +771,7 @@ export const countReplayability = async ({
           and(
             eq(caseLawDecisions.sourceId, sourceId),
             replayScopePredicate(scope),
-            isNull(caseLawDecisions.redactedAt),
+            decisionTextShownSql(caseLawDecisions),
           ),
         ),
   );
@@ -1340,7 +1342,7 @@ const alreadyProvedReplayInput = async ({
                 caseLawDecisions.corpusMirrorStatus,
                 CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
               ),
-              isNull(caseLawDecisions.redactedAt),
+              decisionTextShownSql(caseLawDecisions),
             ),
           )
           .limit(1);

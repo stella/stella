@@ -67,6 +67,7 @@ import {
   DECISION_REFRESH,
   DECISION_ROW_WRITE_STATUS,
   FOREIGN_OWNER,
+  inputReadFromPublisher,
   RECONCILE_CONTENTION,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
@@ -173,6 +174,19 @@ const settleRowWriteStatus = async ({
       return panic(`Unhandled write status: ${String(writeStatus)}`);
   }
 };
+
+/**
+ * A row this attempt writes nothing to, before any raw or payload write: a
+ * redacted one, or a withdrawn one when the input was rebuilt from stored
+ * bytes, since only a document read from the publisher ends a withdrawal.
+ */
+const rowClosedToInput = (
+  existing: DecisionRowWrite["existing"],
+  input: ProcessDecisionAttemptOptions["inputProvenance"],
+): boolean =>
+  existing !== undefined &&
+  (existing.redactedAt !== null ||
+    (existing.textWithdrawnAt !== null && !inputReadFromPublisher(input)));
 
 const storedInputMatchesDecision = (
   input: ProcessDecisionAttemptOptions["inputProvenance"],
@@ -541,7 +555,7 @@ const runDecisionAttempt = async (
   }
   const { existing, decisionId, composition } = identity;
 
-  if (existing?.redactedAt) {
+  if (rowClosedToInput(existing, inputProvenance)) {
     return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
   }
 

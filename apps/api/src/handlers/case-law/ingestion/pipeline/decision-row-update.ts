@@ -41,8 +41,14 @@ import {
   observationStillOwns,
   storedObservationPrecedes,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
-import { DECISION_ROW_WRITE_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import type { DecisionRowWriteStatus } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import {
+  DECISION_ROW_WRITE_STATUS,
+  inputReadFromPublisher,
+} from "@/api/handlers/case-law/ingestion/pipeline/types";
+import type {
+  DecisionInputProvenance,
+  DecisionRowWriteStatus,
+} from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberKeysMatch } from "@/api/lib/case-law/case-number-match-key";
 import { writeDecisionAnchorRedirectsTx } from "@/api/lib/case-law/decision-anchor-redirects";
@@ -327,6 +333,23 @@ const plannedPayloadFence = ({
     : undefined;
 };
 
+/**
+ * The row write's part in a withdrawal (`withdraw-document.ts`). A document
+ * read from the publisher ends it, with the columns; a write built from
+ * stored bytes never lands on a withdrawn row, including one withdrawn after
+ * the attempt read it.
+ */
+const withdrawalWrite = (
+  provenance: DecisionInputProvenance,
+  incomingCarriesDocument: boolean,
+) =>
+  inputReadFromPublisher(provenance)
+    ? {
+        set: incomingCarriesDocument ? { textWithdrawnAt: null } : {},
+        where: undefined,
+      }
+    : { set: {}, where: isNull(caseLawDecisions.textWithdrawnAt) };
+
 export const describeRowUpdateTx = async (
   tx: CitationGraphTransaction<Transaction>,
   write: DecisionRowWrite,
@@ -439,6 +462,10 @@ export const describeRowUpdateTx = async (
     OR ${caseLawDecisions.metadata} IS DISTINCT FROM ${markedMetadata ?? describedMetadataSql}
   )`;
 
+  const withdrawal = withdrawalWrite(
+    write.inputProvenance,
+    incomingCarriesDocument,
+  );
   const set = {
     ...describedColumns,
     ...(preservesExistingDetail ? {} : { docketFamilyKey }),
@@ -454,6 +481,7 @@ export const describeRowUpdateTx = async (
           ...(s3UploadFailed ? {} : { sourceRawS3Key, sourceRawContentType }),
         }),
     ...writtenPayload,
+    ...withdrawal.set,
     // Partial observations preserve the authoritative detail hash.
     // When S3 upload failed, keeping the old hash also makes the next
     // cycle retry instead of permanently accepting a stale raw source.
@@ -518,6 +546,7 @@ export const describeRowUpdateTx = async (
       : undefined,
     storedObservationPrecedes({ order: observationOrder }),
     isNull(caseLawDecisions.redactedAt),
+    withdrawal.where,
     corpusPlan.type === "preserve-stored"
       ? eq(
           caseLawDecisions.corpusMirrorStatus,

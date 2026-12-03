@@ -10,6 +10,7 @@ import type { JustificationContent } from "@/api/db/schema";
 import { fieldContentSchema } from "@/api/db/schema-validators";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { captureError } from "@/api/lib/analytics/capture";
+import type { DecisionTextState } from "@/api/lib/case-law/decision-text-availability";
 import { reportCaseLawIncompleteAnswer } from "@/api/lib/case-law/incomplete-answer-telemetry";
 import type {
   CaseLawResearchAnswerRun,
@@ -394,4 +395,22 @@ export const parseStoredAnswerContent = (value: unknown): FieldContent => {
     }),
   );
   return { version: 1, type: "error" };
+};
+
+/**
+ * Why an answer read from the text at `revision` may no longer stand, or
+ * null while it may: the decision's text is no longer shown, or has changed
+ * since. One rule for the runner's save and for the lookup.
+ */
+export const researchTextFailure = (
+  current: DecisionTextState | undefined,
+  revision: string,
+): Extract<
+  CaseLawResearchAnswerFailureReason,
+  "decision_unavailable" | "decision_changed"
+> | null => {
+  if (current === undefined || current.availability.type !== "shown") {
+    return "decision_unavailable";
+  }
+  return current.revision === revision ? null : "decision_changed";
 };

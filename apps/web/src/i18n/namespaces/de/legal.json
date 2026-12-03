@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} ist für den Schlüssel Ihrer Organisation gerade nicht verfügbar.} other {Der KI-Anbieter ist gerade nicht verfügbar.}}",
         "retryAfter": "Sie können es ab {time} erneut versuchen.",
         "sourceRestricted": "Die Quelle erlaubt keine KI-Analyse. Lesen Sie den Entscheidungstext oder die Originalquelle.",
+        "textWithdrawn": "Der Text der Entscheidung wurde zurückgezogen, daher gibt es keine Analyse.",
         "timedOut": "{source, select, organization {{provider} hat mit dem Schlüssel Ihrer Organisation nicht rechtzeitig geantwortet.} other {Das KI-Modell hat nicht rechtzeitig geantwortet.}}"
       },
       "generate": "KI-Leitsätze erzeugen",
@@ -258,6 +259,7 @@
       "answering": "{count, plural, one {# Zelle wird beantwortet…} other {# Zellen werden beantwortet…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Der Text der Entscheidung hat sich seitdem geändert. Führen Sie die Frage erneut aus.",
           "decisionUnavailable": "Entscheidung nicht verfügbar",
           "missingAnswer": "Modell hat nicht geantwortet",
           "modelError": "Modellfehler",

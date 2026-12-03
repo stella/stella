@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "A case-law document withdrawal first sets the decision's withdrawal column in its own transaction, so readers stop serving the text before any copy is removed; the withdrawal's audit row is written with its emptying step, which records the reason and must follow the corpus desired-state write."
+}

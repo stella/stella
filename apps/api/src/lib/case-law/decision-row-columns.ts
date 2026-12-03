@@ -1,4 +1,5 @@
 import { publishedCaseLawDecisions } from "@/api/db/schema";
+import { whileDecisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import {
   publisherHeadnoteMetadataSql,
   publisherKeywordsMetadataSql,
@@ -31,8 +32,15 @@ export const publicDecisionRowColumns = () => ({
   decisionType: publishedCaseLawDecisions.decisionType,
   sourceUrl: publishedCaseLawDecisions.sourceUrl,
   // The publisher's own two kinds, kept apart all the way to the cell.
-  headnote: publisherHeadnoteMetadataSql(publishedCaseLawDecisions.metadata),
-  keywords: publisherKeywordsMetadataSql(publishedCaseLawDecisions.metadata),
+  // Read from the text, so none of it while the text is not shown.
+  headnote: whileDecisionTextShownSql(
+    publishedCaseLawDecisions,
+    publisherHeadnoteMetadataSql(publishedCaseLawDecisions.metadata),
+  ),
+  keywords: whileDecisionTextShownSql(
+    publishedCaseLawDecisions,
+    publisherKeywordsMetadataSql(publishedCaseLawDecisions.metadata),
+  ),
   citationCount: publishedCaseLawDecisions.citationCount,
   createdAt: publishedCaseLawDecisions.createdAt,
 });

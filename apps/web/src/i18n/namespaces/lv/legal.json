@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} pašlaik nav pieejams ar jūsu organizācijas atslēgu.} other {AI pakalpojumu sniedzējs pašlaik nav pieejams.}}",
         "retryAfter": "Vēlreiz mēģināt varēsiet pēc {time}.",
         "sourceRestricted": "Avots neatļauj AI analīzi. Lasiet nolēmuma tekstu vai sākotnējo avotu.",
+        "textWithdrawn": "Nolēmuma teksts ir atsaukts, tāpēc analīzes nav.",
         "timedOut": "{source, select, organization {{provider} neatbildēja laikā, izmantojot jūsu organizācijas atslēgu.} other {AI modelis neatbildēja laikā.}}"
       },
       "generate": "Sagatavot AI kopsavilkumus",
@@ -258,6 +259,7 @@
       "answering": "{count, plural, zero {Atbild uz # šūnām…} one {Atbild uz # šūnu…} other {Atbild uz # šūnām…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Nolēmuma teksts kopš tā laika ir mainījies. Palaidiet jautājumu vēlreiz.",
           "decisionUnavailable": "Nolēmums nav pieejams",
           "missingAnswer": "Modelis neatbildēja",
           "modelError": "Modeļa kļūda",

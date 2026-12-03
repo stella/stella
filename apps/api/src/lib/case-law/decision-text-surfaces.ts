@@ -1,0 +1,184 @@
+/**
+ * Every place a decision's text, or something read from it, leaves the
+ * server, and what it does once the text is no longer shown
+ * (`decision-text-availability.ts`).
+ *
+ * `fenced` surfaces serve the decision's identity only; each is proven by
+ * a probe of the same key in `decision-text-surfaces.db.test.ts` (its probe
+ * map is keyed by `ProbedDecisionTextSurfaceKey`), or by the test named in
+ * `provenBy`. `expected-open` surfaces are derived copies with
+ * their own lifecycle, kept with the reason they stay open. `processing`
+ * modules read the text to write or maintain the corpus, never to serve it.
+ *
+ * The census in `decision-text-surfaces.test.ts` fails when a module that
+ * reads a text column of a decision is in none of these lists.
+ */
+
+type FencedSurface = {
+  key: string;
+  state: "fenced";
+  modules: readonly string[];
+  /** A test outside the conformance probes that proves the fence. */
+  provenBy?: { file: string; test: string };
+};
+
+type ExpectedOpenSurface = {
+  key: string;
+  state: "expected-open";
+  modules: readonly string[];
+  reason: string;
+};
+
+export type DecisionTextSurface = FencedSurface | ExpectedOpenSurface;
+
+export const DECISION_TEXT_SURFACES = [
+  {
+    key: "decision-read",
+    state: "fenced",
+    // The reader, the deferred fetch, quote checks and the MCP reads all
+    // serve the detail read's payload.
+    modules: [
+      "handlers/case-law/decisions/get.ts",
+      "handlers/case-law/decisions/text-completion.ts",
+      "lib/case-law/decision-versioned-payload.ts",
+    ],
+  },
+  {
+    key: "decision-summary",
+    state: "fenced",
+    modules: ["handlers/case-law/decisions/summary/get.ts"],
+  },
+  {
+    key: "decision-row-columns",
+    state: "fenced",
+    modules: [
+      "lib/case-law/decision-row-columns.ts",
+      "lib/case-law/publisher-summary.ts",
+    ],
+  },
+  {
+    key: "matter-link-decisions",
+    state: "fenced",
+    modules: ["lib/case-law/matter-link-decisions.ts"],
+  },
+  {
+    key: "latest-decisions",
+    state: "fenced",
+    modules: ["handlers/case-law/decisions/latest.ts"],
+  },
+  {
+    key: "citation-passages",
+    state: "fenced",
+    modules: ["handlers/case-law/decisions/citation-passages.ts"],
+  },
+  {
+    key: "analysis-input",
+    state: "fenced",
+    modules: [
+      "handlers/case-law/analysis/analysis-input.ts",
+      "lib/case-law/decision-analysis.ts",
+    ],
+  },
+  {
+    key: "court-paragraph-numbers",
+    state: "fenced",
+    modules: ["lib/case-law/court-paragraph-numbers.ts"],
+  },
+  {
+    key: "document-context",
+    state: "fenced",
+    modules: ["lib/legal-search/document-context.ts"],
+  },
+  {
+    key: "annotation-target",
+    state: "fenced",
+    modules: ["handlers/legal-reader/annotations/document-blocks.ts"],
+  },
+  {
+    key: "chat-open-decision",
+    state: "fenced",
+    modules: ["handlers/chat/chat-prompt.ts"],
+  },
+  {
+    key: "provisions-of-decision",
+    state: "fenced",
+    modules: ["handlers/case-law/provisions/list-for-decision.ts"],
+  },
+  {
+    key: "provision-citing-decisions",
+    state: "fenced",
+    modules: [
+      "handlers/case-law/provisions/citing-decisions.ts",
+      "lib/case-law/provision-filter.ts",
+    ],
+  },
+  {
+    key: "search-results",
+    state: "fenced",
+    modules: [
+      "handlers/case-law/decisions/search.ts",
+      "lib/legal-search/pg-fts-legal-provider.ts",
+    ],
+  },
+  {
+    key: "search-preview",
+    state: "fenced",
+    modules: ["lib/search/preview.ts"],
+  },
+  {
+    key: "corpus-passages",
+    state: "fenced",
+    modules: ["lib/legal-search/corpus-passage-reader.ts"],
+  },
+  {
+    key: "research-answers",
+    state: "fenced",
+    modules: ["lib/case-law/research-answer-runner.ts"],
+    provenBy: {
+      file: "handlers/case-law/research/organization-columns.db.test.ts",
+      test: "research lookup reflects a change in document availability",
+    },
+  },
+  {
+    key: "search-copies",
+    state: "expected-open",
+    modules: [
+      "lib/legal-search/case-law-search-index.ts",
+      "lib/legal-search/corpus-index-projection-materials.ts",
+      "lib/legal-search/case-law-corpus-upload-intents.ts",
+    ],
+    reason:
+      "Derived search copies (search documents, preview passages, engine snippets) with their own projection lifecycle; a query can still match them until the projection is rebuilt. What a hit shows is fenced under search-results and search-preview.",
+  },
+] as const satisfies readonly DecisionTextSurface[];
+
+type RegisteredSurface = (typeof DECISION_TEXT_SURFACES)[number];
+
+/** The fenced surfaces the conformance probes must cover. */
+export type ProbedDecisionTextSurfaceKey = Exclude<
+  Extract<RegisteredSurface, { state: "fenced" }>,
+  { provenBy: object }
+>["key"];
+
+/**
+ * Modules that read a decision's text to write, repair or measure the
+ * corpus, or only test it for presence, never to serve it to a reader or a
+ * model.
+ */
+export const DECISION_TEXT_PROCESSING_MODULES = [
+  "handlers/case-law/erasure.ts",
+  "handlers/case-law/withdraw-document.ts",
+  "handlers/case-law/ingestion/pipeline/decision-plan.ts",
+  "handlers/case-law/ingestion/pipeline/decision-row-update.ts",
+  "handlers/case-law/ingestion/reconciliation-engine.ts",
+  "handlers/case-law/ingestion/replay.ts",
+  "handlers/case-law/ingestion/supplement-erasure.ts",
+  "handlers/case-law/polarity/form-repair.ts",
+  "handlers/case-law/polarity/recheck.ts",
+  "lib/case-law/analysis-store-core.ts",
+  "lib/case-law/corpus-ast-census.ts",
+  "lib/case-law/public-subject.ts",
+  "lib/legal-search/sk-document-backfill.ts",
+  "lib/legal-search/sk-emptied-document-repair.ts",
+  "lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts",
+] as const;

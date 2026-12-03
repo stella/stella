@@ -57,6 +57,12 @@ import {
 } from "@/api/lib/case-law/decision-reviews";
 import { readCachedDecisionRowAst } from "@/api/lib/case-law/decision-row-ast-cache";
 import { readDecisionSectionIndex } from "@/api/lib/case-law/decision-section-cache";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+  shownDecisionMetadata,
+} from "@/api/lib/case-law/decision-text-availability";
+import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import { decisionPayloadKey } from "@/api/lib/case-law/decision-versioned-payload";
 import { decisionWorkOf } from "@/api/lib/case-law/decision-work";
 import { listPublicDecisionLanguageAlternates } from "@/api/lib/case-law/language-alternates";
@@ -386,7 +392,7 @@ export const decisionRecordQuery = (
       textS3Key: publishedCaseLawDecisions.textS3Key,
       normalizedS3Key: publishedCaseLawDecisions.normalizedS3Key,
       contentHash: publishedCaseLawDecisions.contentHash,
-      redactedAt: publishedCaseLawDecisions.redactedAt,
+      ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
       source: {
         id: caseLawSources.id,
         name: caseLawSources.name,
@@ -527,6 +533,7 @@ const readHostDecisionBody = async ({
 }: ResolveDecisionBodyOptions) => {
   const payloadReaders = decisionPayloadReaders(tx, decision);
   const astRead = await resolveAst({
+    availability: decision,
     astS3Key: decision.astS3Key,
     contentHash: decision.contentHash,
     pgAst: null,
@@ -553,6 +560,7 @@ const readHostDecisionBody = async ({
   let corpusPayloadUnavailable = astRead.unavailable;
   if (!hostAstIsUsable) {
     const textRead = await resolveFulltext({
+      availability: decision,
       textS3Key: decision.textS3Key,
       contentHash: decision.contentHash,
       decisionId,
@@ -564,7 +572,7 @@ const readHostDecisionBody = async ({
   }
 
   let hostSectionsPresent = false;
-  if (!hostAstIsUsable && !fulltext && decision.redactedAt === null) {
+  if (!hostAstIsUsable && !fulltext && decisionTextShown(decision)) {
     const hostSections = await readHostSections({
       tx,
       decision,
@@ -635,7 +643,7 @@ const resolveDecisionBody = async ({
     (collectionContext.status === "collection" &&
       collectionContext.preferredBody === "collection");
   const canReadCollection =
-    !corpusPayloadUnavailable && decision.redactedAt === null;
+    !corpusPayloadUnavailable && decisionTextShown(decision);
   if (canReadCollection && (needsComposition || !canonicalHasBody)) {
     if (
       collectionContext.status === "collection" &&
@@ -742,9 +750,8 @@ export const readDecisionHandler = definePublicLawSharedQuery(
 
     const source =
       decision.source ?? panic("Case-law decision has no source relation");
-    const { metadata, textFields } = readDecisionTextMetadata(
-      decision.metadata,
-    );
+    const shownMetadata = shownDecisionMetadata(decision);
+    const { metadata, textFields } = readDecisionTextMetadata(shownMetadata);
     // Both citation streams list the citations of every language version.
     const work = decisionWorkOf(subject);
 
@@ -837,7 +844,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     // never succeed. Kept as derived booleans rather than a call so this
     // module stays a read.
     const { documentPending, documentReadFailed, documentUnavailable } =
-      decision.redactedAt === null
+      decisionTextShown(decision)
         ? await resolveDocumentState({
             hasReadableDocument,
             corpusPayloadUnavailable,
@@ -895,9 +902,8 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       bodySource,
       extractionWarnings: decision.extractionWarnings,
       sections,
-      projectionDigest: decision.redactedAt === null ? projectionDigest : null,
-      documentAstSource:
-        decision.redactedAt === null ? documentAstSource : null,
+      projectionDigest: decisionTextShown(decision) ? projectionDigest : null,
+      documentAstSource: decisionTextShown(decision) ? documentAstSource : null,
       sourceUrl: decision.sourceUrl,
       // Where this decision's data is freely available, resolved once here:
       // the reader ends every decision with it, and some courts require the
@@ -919,7 +925,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       // The classification never comes back from here — a row draws it as
       // terms, and terms are not cut.
       headnote: readWholeDecisionHeadnote(
-        publisherHeadnoteOf({ documentAst: null, metadata: decision.metadata }),
+        publisherHeadnoteOf({ documentAst: null, metadata: shownMetadata }),
       ),
       textFields,
       createdAt: decision.createdAt,
@@ -1000,6 +1006,7 @@ export const containPayloadUnavailable = async <TPayload>(
 };
 
 type ResolveAstInput = {
+  availability: DecisionTextAvailabilityColumns;
   astS3Key: string | null;
   contentHash: string | null;
   pgAst: DocumentAst | EmptyAst | null;
@@ -1009,6 +1016,7 @@ type ResolveAstInput = {
 };
 
 const resolveAst = async ({
+  availability,
   astS3Key,
   contentHash,
   pgAst,
@@ -1019,6 +1027,7 @@ const resolveAst = async ({
   const read = await containPayloadUnavailable(
     async () =>
       await readServedDecisionAst({
+        availability,
         astS3Key,
         contentHash,
         pgAst,
@@ -1184,6 +1193,7 @@ export const resolveDocumentState = async ({
 };
 
 type ResolveFulltextInput = {
+  availability: DecisionTextAvailabilityColumns;
   textS3Key: string | null;
   contentHash: string | null;
   decisionId: SafeId<"caseLawDecision">;
@@ -1192,6 +1202,7 @@ type ResolveFulltextInput = {
 };
 
 const resolveFulltext = async ({
+  availability,
   textS3Key,
   contentHash,
   decisionId,
@@ -1210,6 +1221,7 @@ const resolveFulltext = async ({
   return await containPayloadUnavailable(
     async () =>
       await readServedDecisionText({
+        availability,
         textS3Key,
         contentHash,
         decisionId,

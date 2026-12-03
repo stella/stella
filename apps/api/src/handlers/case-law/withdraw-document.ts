@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 /**
  * Take back the document a decision holds, without tombstoning the row.
  *
@@ -62,9 +62,10 @@ export type WithdrawCaseLawDecisionDocumentOutcome =
   /** The row keeps its identity and metadata; its document is gone. */
   | { type: "withdrawn" }
   /**
-   * A corpus object still holds the payload, so nothing was written: the
-   * row keeps its document and the next run retries the whole withdrawal
-   * rather than resuming a half-finished one.
+   * A corpus object still holds the payload, so only the withdrawal mark
+   * was written: the row keeps its document, which no reader shows, and the
+   * next run retries the whole withdrawal rather than resuming a
+   * half-finished one.
    */
   | { type: "corpus-objects-remain"; error: unknown };
 
@@ -111,15 +112,55 @@ const holdsCorpusObject = ({
  * goes. Nulling the content hash is what the projection reads: its
  * descriptor turns a row with no hash into an erase for every generation.
  *
+ * The first write is the mark `text_withdrawn_at`, committed alone: every
+ * reader asks it (`lib/case-law/decision-text-availability.ts`), so the text
+ * is withdrawn from that moment, whatever later step stops.
+ *
  * The corpus objects are deleted before the row stops naming them, and a
- * deletion that cannot be confirmed abandons the withdrawal with nothing
- * written. The alternative — empty the row first — reports a document
+ * deletion that cannot be confirmed abandons the withdrawal with only the
+ * mark written. The alternative — empty the row first — reports a document
  * withdrawn while an object still serves it, and leaves nothing for a
  * later run to retry, since the row no longer looks withdrawable. The
  * cost of this order is a short window where the row names objects that
  * are already gone; a reader in that window is served no payload, which
  * is what the row is about to say anyway.
  */
+const textWithdrawnSince = sql<Date>`coalesce(${caseLawDecisions.textWithdrawnAt}, clock_timestamp())`;
+
+/**
+ * The withdrawal's first write, before any stored copy is touched and
+ * committed on its own: from here every reader treats the text as
+ * withdrawn, so a withdrawal that stops at any later step is already in
+ * force. A retry keeps the first instant. Returns the row's corpus
+ * pointers, or undefined when there is no such decision.
+ */
+const markTextWithdrawn = async (
+  scopedDb: ScopedDb,
+  decisionId: SafeId<"caseLawDecision">,
+) => {
+  const mark = replayWrite(caseLawDecisions, {
+    textWithdrawnAt: textWithdrawnSince,
+  });
+  return await scopedDb(async (tx) => {
+    // audit: skip — reader fence only; the withdrawal's audit row lands with its emptying step
+    await tx
+      .update(caseLawDecisions)
+      .set(mark.set)
+      .where(and(mark.setWhere, eq(caseLawDecisions.id, decisionId)));
+    return (
+      await tx
+        .select({
+          textS3Key: caseLawDecisions.textS3Key,
+          normalizedS3Key: caseLawDecisions.normalizedS3Key,
+          astS3Key: caseLawDecisions.astS3Key,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, decisionId))
+        .limit(1)
+    ).at(0);
+  });
+};
+
 export const withdrawCaseLawDecisionDocument = async ({
   decisionId,
   reason,
@@ -128,19 +169,7 @@ export const withdrawCaseLawDecisionDocument = async ({
 }: WithdrawInput): Promise<
   Result<WithdrawCaseLawDecisionDocumentOutcome, DatabaseError>
 > => {
-  const pointers = (
-    await scopedDb((tx) =>
-      tx
-        .select({
-          textS3Key: caseLawDecisions.textS3Key,
-          normalizedS3Key: caseLawDecisions.normalizedS3Key,
-          astS3Key: caseLawDecisions.astS3Key,
-        })
-        .from(caseLawDecisions)
-        .where(eq(caseLawDecisions.id, decisionId))
-        .limit(1),
-    )
-  ).at(0);
+  const pointers = await markTextWithdrawn(scopedDb, decisionId);
   if (pointers === undefined) {
     return Result.ok({ type: "not-found" });
   }
@@ -217,6 +246,8 @@ export const withdrawCaseLawDecisionDocument = async ({
       textS3Key: null,
       normalizedS3Key: null,
       astS3Key: null,
+      // Set again: a document ingested since the first step cleared it.
+      textWithdrawnAt: textWithdrawnSince,
     });
     await tx
       .update(caseLawDecisions)

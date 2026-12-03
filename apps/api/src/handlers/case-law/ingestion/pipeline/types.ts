@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type { StatedEcliIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
@@ -188,6 +190,27 @@ export type DecisionInputProvenance =
       sourceRawS3Key: string;
       decisionId: SafeId<"caseLawDecision">;
     };
+
+/**
+ * Whether this attempt's document was read from the publisher now, rather
+ * than rebuilt from bytes stored earlier (a replay, a re-parse, a recovery).
+ * Only a document read from the publisher ends a withdrawal
+ * (`withdraw-document.ts`); stored bytes never write onto a withdrawn row.
+ */
+export const inputReadFromPublisher = (
+  provenance: DecisionInputProvenance,
+): boolean => {
+  switch (provenance.type) {
+    case "observation":
+      return true;
+    case "stored":
+    case "recovery":
+      return false;
+    default:
+      provenance satisfies never;
+      return panic("Unhandled decision input provenance");
+  }
+};
 
 export type ProcessDecisionAttemptOptions = {
   inputProvenance: DecisionInputProvenance;

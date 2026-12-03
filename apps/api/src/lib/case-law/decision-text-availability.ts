@@ -1,0 +1,146 @@
+import { inArray, sql } from "drizzle-orm";
+import type { Column, SQL } from "drizzle-orm";
+
+import { publishedCaseLawDecisions } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+
+/**
+ * Whether a decision's text, and everything derived from it, may be served.
+ * The one place that reads `text_withdrawn_at` and `redacted_at` for that
+ * question: a reader of the text asks this owner, never the columns.
+ *
+ * - `shown`: the text may be read and served.
+ * - `withdrawn`: the publisher's document was taken back
+ *   (`handlers/case-law/withdraw-document.ts`); only the decision's identity
+ *   and the fact of the withdrawal may be served.
+ * - `redacted`: the decision was taken down (`redact.ts`); a redaction wins
+ *   over a withdrawal.
+ *
+ * The source licence (`decisionTextWithheldReason`) is a separate question,
+ * asked per audience where the text is sent.
+ */
+type DecisionTextAvailability =
+  | { type: "shown" }
+  | { type: "withdrawn"; since: Date }
+  | { type: "redacted"; since: Date };
+
+/** The row columns the answer is read from; select them with the text. */
+export type DecisionTextAvailabilityColumns = {
+  redactedAt: Date | null;
+  textWithdrawnAt: Date | null;
+};
+
+const SHOWN: DecisionTextAvailability = Object.freeze({ type: "shown" });
+
+/** The answer for a row that already carries its availability columns. */
+const decisionTextAvailabilityOf = ({
+  redactedAt,
+  textWithdrawnAt,
+}: DecisionTextAvailabilityColumns): DecisionTextAvailability => {
+  if (redactedAt !== null) {
+    return { type: "redacted", since: redactedAt };
+  }
+  if (textWithdrawnAt !== null) {
+    return { type: "withdrawn", since: textWithdrawnAt };
+  }
+  return SHOWN;
+};
+
+/** Whether a row's text may be served. */
+export const decisionTextShown = (row: DecisionTextAvailabilityColumns) =>
+  decisionTextAvailabilityOf(row).type === "shown";
+
+type AvailabilityTable = {
+  redactedAt: Column;
+  textWithdrawnAt: Column;
+};
+
+/** The columns to add to a select that reads a decision's text. */
+export const decisionTextAvailabilitySelection = <T extends AvailabilityTable>(
+  table: T,
+): Pick<T, keyof AvailabilityTable> => ({
+  redactedAt: table.redactedAt,
+  textWithdrawnAt: table.textWithdrawnAt,
+});
+
+/**
+ * The same answer in SQL, for a query that serves text or text-derived
+ * columns without returning the row to the caller first.
+ */
+export const decisionTextShownSql = (table: AvailabilityTable): SQL =>
+  sql`(${table.redactedAt} IS NULL AND ${table.textWithdrawnAt} IS NULL)`;
+
+/** `value` while the decision's text is shown, NULL otherwise: for SQL read from the text. */
+export const whileDecisionTextShownSql = <T>(
+  table: AvailabilityTable,
+  value: SQL<T>,
+): SQL<T | null> =>
+  sql<T | null>`CASE WHEN ${decisionTextShownSql(table)} THEN ${value} END`;
+
+/**
+ * The publisher metadata a reader may serve: all of it while the text is
+ * shown; none while it is not, since a headnote, summary or keyword list is
+ * read from the text. The decision's identity lives in its own columns.
+ */
+export const shownDecisionMetadata = <Metadata>(
+  row: DecisionTextAvailabilityColumns & { metadata: Metadata },
+): Metadata | null => (decisionTextShown(row) ? row.metadata : null);
+
+/**
+ * The revision of a decision's text: changes whenever a new document or new
+ * sections are written onto the row. Select it with the text it names.
+ */
+export const decisionTextRevisionSql = (table: {
+  contentHash: Column;
+  sections: Column;
+}) =>
+  citationTextRevisionFingerprintSql({
+    contentHash: table.contentHash,
+    sections: table.sections,
+  });
+
+export type DecisionTextState = {
+  availability: DecisionTextAvailability;
+  revision: string;
+};
+
+/**
+ * The current availability and revision of published decisions, one read.
+ * A decision missing from the result is not published.
+ */
+export const readDecisionTextStates = async (
+  tx: CaseLawPublicReadTransaction,
+  ids: readonly SafeId<"caseLawDecision">[],
+): Promise<ReadonlyMap<SafeId<"caseLawDecision">, DecisionTextState>> => {
+  if (ids.length === 0) {
+    return new Map();
+  }
+  const rows = await tx
+    .select({
+      id: publishedCaseLawDecisions.id,
+      revision: decisionTextRevisionSql(publishedCaseLawDecisions),
+      ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
+    })
+    .from(publishedCaseLawDecisions)
+    .where(inArray(publishedCaseLawDecisions.id, [...ids]));
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        availability: decisionTextAvailabilityOf(row),
+        revision: row.revision,
+      },
+    ]),
+  );
+};
+
+/** `readDecisionTextStates` on the public-law connection, for tenant handlers. */
+export const readPublishedDecisionTextStates = async (
+  ids: readonly SafeId<"caseLawDecision">[],
+) =>
+  await caseLawPublicReadDb(
+    async (tx) => await readDecisionTextStates(tx, ids),
+  );

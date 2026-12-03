@@ -36,6 +36,7 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readDecisionTextStates } from "@/api/lib/case-law/decision-text-availability";
 import { queueResearchAnswerCells } from "@/api/lib/case-law/research-answer-queue";
 import type { ResearchAnswerClaim } from "@/api/lib/case-law/research-answer-queue";
 import { runResearchAnswers } from "@/api/lib/case-law/research-answer-runner";
@@ -55,7 +56,10 @@ import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model"
 import { createSystemOneClient } from "@/api/lib/workflow/decisions/system-one";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createTestWithdrawalCopyReader } from "@/api/tests/helpers/withdrawn-copy-reader";
+import {
+  createTestCaseLawReader,
+  createTestWithdrawalCopyReader,
+} from "@/api/tests/helpers/withdrawn-copy-reader";
 import {
   createTestIds,
   setupRlsTestData,
@@ -75,8 +79,13 @@ setDefaultTimeout(120_000);
 
 let testDb: TestDatabase;
 let ids: TestIds;
+const testCaseLawReader = createTestCaseLawReader(() => testDb);
 const lookupResearchAnswers = createLookupResearchAnswers({
   readCopies: createTestWithdrawalCopyReader(() => testDb),
+  readTextStates: async (decisionIds) =>
+    await testCaseLawReader(
+      async (tx) => await readDecisionTextStates(tx, decisionIds),
+    ),
 });
 
 const noopAuditRecorder: AuditRecorder = async () => undefined;
@@ -863,7 +872,7 @@ test("research lookup reflects a change in document availability", async () => {
       model: "fixture-model",
       completedAt: "2026-10-12T10:00:00.000Z",
       retrieved: false,
-      rationale: null,
+      rationale: "The passage states it.",
       justification: buildAnswerJustification(
         ["p-1"],
         new Map([["p-1", decisionPassage]]),

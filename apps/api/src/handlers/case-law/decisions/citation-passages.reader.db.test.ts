@@ -41,6 +41,8 @@ const createFixture = async (db: FixtureDb) => {
     publishedCaseLawDecisions.documentAst,
     publishedCaseLawDecisions.sections,
     publishedCaseLawDecisions.extractionWarnings,
+    publishedCaseLawDecisions.redactedAt,
+    publishedCaseLawDecisions.textWithdrawnAt,
   ];
   await db.execute(
     sql`CREATE TABLE case_law_published_decisions (${sql.join(

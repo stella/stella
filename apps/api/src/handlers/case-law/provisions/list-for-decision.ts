@@ -19,6 +19,7 @@ import {
 } from "@/api/db/schema";
 import { status } from "@/api/http/status";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import {
   paginationCursorSchema,
@@ -266,6 +267,7 @@ const readLegacyProvisionPage = async ({
     .where(
       and(
         eq(caseLawProvisionCitations.decisionId, decisionId),
+        decisionTextShownSql(publishedCaseLawDecisions),
         cursor === null
           ? undefined
           : sql`(${caseLawProvisionCitations.spanStart}, ${caseLawProvisionCitations.anchor}) > (${cursor.spanStart}::integer, ${cursor.anchor}::text)`,
@@ -325,7 +327,8 @@ export const listDecisionProvisionsHandler = async ({
   const currentClassification = sql`${extraction.payloadClassInputDigest} = ${inputDigest}`;
   const conditions = {
     out_of_scope: sql`NOT case_law_provision_extraction_in_scope(${decision.country}, ${decision.language})`,
-    withheld: sql`${decision.redactedAt} IS NOT NULL`,
+    // The citing sentences are read from the text, so none while it is not shown.
+    withheld: sql`NOT ${decisionTextShownSql(decision)}`,
     unavailable: sql`${inArray(decision.contentHash, EMPTY_CORPUS_CONTENT_HASHES)} OR
       (${currentClassification} AND ${extraction.payloadClass} = 'empty_envelope')`,
     unplaceable: sql`${decision.contentHash} IS NULL OR
@@ -352,6 +355,7 @@ export const listDecisionProvisionsHandler = async ({
   }));
   const pageConditions = [
     eq(caseLawProvisionCitations.decisionId, decisionId),
+    decisionTextShownSql(decision),
     ...(cursor === null
       ? []
       : [
