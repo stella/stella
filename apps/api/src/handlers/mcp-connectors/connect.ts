@@ -499,7 +499,7 @@ const ensureOAuthClient = async ({
 }: EnsureOAuthClientOptions): Promise<
   Result<
     { clientId: string; clientSecret: string | null },
-    HandlerError<502> | SafeDbError
+    HandlerError<409 | 502> | SafeDbError
   >
 > =>
   await Result.gen(async function* () {

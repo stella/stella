@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "Kai bylą mato tik priskirti žmonės, prie jos turi likti priskirtas bent vienas komandos narys. Pirmiausia ką nors priskirkite.",
       "matterVisibilityWideningUnconfirmed": "Šis pakeitimas parodys bylą daugiau žmonių. Patvirtinkite jį ir bandykite dar kartą.",
       "mcpAuthorizationApprovalRequired": "Kad galėtumėte prisijungti, administratorius turi patvirtinti šią jungtį.",
+      "mcpOAuthRegistrationRefused": "Šios jungties paslauga atsisakė užregistruoti programą stella. Paprašykite administratoriaus patikrinti šią jungtį.",
       "notOrganizationMember": "Nesate šios organizacijos narys.",
       "organizationDataBoxLimitReached": "Ši organizacija pasiekė duomenų dėžučių ribą. Prieš pridėdami kitą, pašalinkite vieną duomenų dėžutę.",
       "organizationDataBoxesChanged": "Organizacijos duomenų dėžutės per tą laiką pasikeitė. Įkelkite puslapį iš naujo ir bandykite dar kartą.",
