@@ -56,26 +56,29 @@ export const generateAggregateLockBaseline = ({
   existing: readonly AggregateLockBaselineRow[];
   rekeys: readonly AggregateLockRekey[];
 }): AggregateLockBaselineRow[] => {
-  const reasons = new Map([
+  type RowKey = `${string}:${string}`;
+  const rowKey = (file: string, fingerprint: string): RowKey =>
+    `${file}:${fingerprint}`;
+  const reasons = new Map<RowKey, string>([
     ...existing.map(
-      (row) => [`${row.file}:${row.fingerprint}`, row.reason] as const,
+      (row) => [rowKey(row.file, row.fingerprint), row.reason] as const,
     ),
     ...rekeys.map(
-      (rekey) => [`${rekey.file}:${rekey.to}`, rekey.reason] as const,
+      (rekey) => [rowKey(rekey.file, rekey.to), rekey.reason] as const,
     ),
   ]);
-  const holders = new Map<string, string>();
-  const existingHolders = new Map<string, string | undefined>(
+  const holders = new Map<RowKey, string>();
+  const existingHolders = new Map<RowKey, string | undefined>(
     existing.map(
-      (row) => [`${row.file}:${row.fingerprint}`, row.holder] as const,
+      (row) => [rowKey(row.file, row.fingerprint), row.holder] as const,
     ),
   );
   for (const rekey of rekeys) {
     const holder = existingHolders.get(
-      `${rekey.fromFile ?? rekey.file}:${rekey.from}`,
+      rowKey(rekey.fromFile ?? rekey.file, rekey.from),
     );
     if (holder !== undefined) {
-      holders.set(`${rekey.file}:${rekey.to}`, holder);
+      holders.set(rowKey(rekey.file, rekey.to), holder);
     }
   }
   for (const [key, holder] of existingHolders) {
@@ -84,7 +87,7 @@ export const generateAggregateLockBaseline = ({
     }
   }
   return actual.map(({ file, fingerprint, count, reason }) => {
-    const key = `${file}:${fingerprint}`;
+    const key = rowKey(file, fingerprint);
     const holder = holders.get(key);
     return {
       file,
