@@ -177,6 +177,7 @@ import {
   SheetTrigger,
 } from "@stll/ui/sheet";
 import { Skeleton } from "@stll/ui/skeleton";
+import { Sparkline } from "@stll/ui/sparkline";
 import { SplitButton } from "@stll/ui/split-button";
 import { StatusMark } from "@stll/ui/status-mark";
 import {
@@ -206,6 +207,7 @@ import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link
 import { ToolCallCard } from "@/components/chat/tool-call-card";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { AIKeyRequiredDialog } from "@/components/require-ai-key";
+import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { ControlSizesPlayground } from "@/routes/dev/-components/control-sizes-playground";
@@ -255,6 +257,41 @@ const COMBOBOX_OPTIONS: ComboboxOption[] = [
 // Mixed LTR/RTL legal strings so bidi isolation is visible against unwrapped text.
 const BIDI_MIXED_PARTY = "شركة النور (C-123/45).";
 const BIDI_MIXED_CITATION = "حكم رقم Smith v Jones لعام.";
+
+/** Weekly counts over 13 weeks, oldest first, in the shapes a row meets. */
+const SPARKLINE_SERIES: readonly { name: string; values: readonly number[] }[] =
+  [
+    { name: "Rising", values: [1, 2, 1, 3, 2, 4, 3, 5, 4, 6, 7, 6, 9] },
+    { name: "Falling", values: [8, 7, 8, 6, 6, 5, 4, 4, 3, 2, 3, 1, 1] },
+    {
+      name: "One busy week",
+      values: [0, 1, 0, 0, 12, 1, 0, 0, 1, 0, 0, 1, 0],
+    },
+    { name: "Unused", values: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  ];
+
+/** Each series as at the end of a list row: the line, then its total. */
+const SparklineRows = () => {
+  const formatter = useFormatter();
+  return SPARKLINE_SERIES.map((series) => {
+    const total = series.values.reduce((sum, value) => sum + value, 0);
+    return (
+      <div
+        className="flex items-center justify-between gap-3 text-sm"
+        key={series.name}
+      >
+        <span>{series.name}</span>
+        <span className="text-muted-foreground flex items-center gap-2 text-xs tabular-nums">
+          <Sparkline
+            label={`${formatter.number(total)} uses in 13 weeks`}
+            values={series.values}
+          />
+          <span className="min-w-5 text-end">{formatter.number(total)}</span>
+        </span>
+      </div>
+    );
+  });
+};
 
 const TABLE_ROWS = [
   {
@@ -1310,6 +1347,23 @@ export function UiPlayground() {
                     <span>Left</span>
                     <Separator orientation="vertical" />
                     <span>Right</span>
+                  </div>
+                </div>
+              </PlaygroundSection>
+
+              <PlaygroundSection
+                description="Weekly activity beside a muted count, as at the end of a list row; the time axis follows the reading direction."
+                title="Sparkline"
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="flex flex-col gap-2 rounded-md border p-3">
+                    <SparklineRows />
+                  </div>
+                  <div
+                    className="flex flex-col gap-2 rounded-md border p-3"
+                    dir="rtl"
+                  >
+                    <SparklineRows />
                   </div>
                 </div>
               </PlaygroundSection>

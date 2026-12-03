@@ -102,6 +102,7 @@ export const REGISTRY_READ_TOOL_HANDLERS = {
   lookup_business_registry: MATTER_TOOL_HANDLERS.lookup_business_registry,
   // Non-projectable: chat uses its hand-written counterparty check tool.
   check_counterparty: MATTER_TOOL_HANDLERS.check_counterparty,
+  lookup_court_proceeding: MATTER_TOOL_HANDLERS.lookup_court_proceeding,
   list_clauses: KNOWLEDGE_TOOL_HANDLERS.list_clauses,
   list_playbooks: KNOWLEDGE_TOOL_HANDLERS.list_playbooks,
   list_reader_annotations:

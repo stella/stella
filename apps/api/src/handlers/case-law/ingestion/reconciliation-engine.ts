@@ -780,7 +780,7 @@ type HeldIdentityKeysOptions = {
  * the source requires detail, the identities it declares complete without a
  * document are asked about without that filter, and every other one with it.
  */
-const selectHeldIdentityKeys = async (
+export const selectHeldIdentityKeys = async (
   scopedDb: ScopedDb,
   {
     heldWithoutDetail,

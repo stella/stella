@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import type { AzureFoundryDeploymentModel } from "@stll/ai-catalog/deployment-capabilities";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 
 import { normalizeProviderRegion } from "@/api/lib/ai-config";
@@ -11,12 +12,49 @@ import type {
 import { maskApiKey } from "@/api/lib/ai-config-crypto";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
+import {
+  azureFoundryConfigState,
+  azureFoundryDeploymentModel,
+} from "@/api/lib/azure-foundry";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 export type ProviderResponseExtras = {
   anthropicWorkspaceId?: string;
   endpoint?: string;
-  apiVersion?: string;
+  deployments?: AzureFoundryDeploymentsResponse;
+};
+
+/** A validated deployment as settings shows it. */
+type AzureFoundryDeploymentResponse = AzureFoundryDeploymentModel & {
+  name: string;
+};
+
+/**
+ * The Azure AI Foundry deployments an admin sees: validated ones, each with
+ * its family and the catalog model it was found to serve, or a config to
+ * validate again (no deployments recorded, or a stored endpoint outside
+ * Azure's hosts).
+ */
+export type AzureFoundryDeploymentsResponse =
+  | {
+      status: "validated";
+      deployments: readonly AzureFoundryDeploymentResponse[];
+    }
+  | { status: "needs-validation" };
+
+const azureFoundryDeploymentsResponse = (
+  config: Parameters<typeof azureFoundryConfigState>[0],
+): AzureFoundryDeploymentsResponse => {
+  const state = azureFoundryConfigState(config);
+  return state.status === "validated"
+    ? {
+        status: "validated",
+        deployments: state.deployments.map((deployment) => ({
+          name: deployment.name,
+          ...azureFoundryDeploymentModel(deployment),
+        })),
+      }
+    : { status: "needs-validation" };
 };
 
 export const AI_CONFIG_UNREADABLE_ERROR_CODE = "ai_config_stored_unreadable";
@@ -125,9 +163,7 @@ export const providerResponseExtras = (
     case "azure_foundry":
       return {
         endpoint: providerConfig.baseURL,
-        ...(providerConfig.apiVersion
-          ? { apiVersion: providerConfig.apiVersion }
-          : {}),
+        deployments: azureFoundryDeploymentsResponse(providerConfig),
       };
     case "huggingface":
       return { endpoint: providerConfig.baseURL };

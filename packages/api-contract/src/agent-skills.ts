@@ -71,6 +71,21 @@ export const SKILL_PACKAGE_SKILL_NOT_FOUND_CODE =
 export const SKILL_EXPORT_TOO_LARGE_CODE = "skill_export_too_large";
 
 /**
+ * Why a proposal review was refused because the proposal or the skill moved
+ * on since the reviewer loaded it: its author took it back as a draft,
+ * someone else already decided it, or the skill changed after the proposal's
+ * base revision, which only accepting it with `allowStale` overrides.
+ */
+export const SKILL_PROPOSAL_REVIEW_REFUSAL_CODE = {
+  notSubmitted: "skill_proposal_not_submitted",
+  alreadyDecided: "skill_proposal_already_decided",
+  baseChanged: "skill_proposal_base_changed",
+} as const;
+
+export type SkillProposalReviewRefusal =
+  (typeof SKILL_PROPOSAL_REVIEW_REFUSAL_CODE)[keyof typeof SKILL_PROPOSAL_REVIEW_REFUSAL_CODE];
+
+/**
  * The kinds of name a skill draft is checked for before it is stored. A name
  * in a skill reaches everyone the skill is shared with, so the author approves
  * each one.

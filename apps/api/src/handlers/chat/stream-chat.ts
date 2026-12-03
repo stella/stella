@@ -23,11 +23,8 @@ import {
   resolveStellaSandboxRun,
   type StellaSandboxRunInput,
 } from "@stll/agent-engine";
-import {
-  getModelImageInputCapability,
-  type ModelTask,
-  type ReasoningEffort,
-} from "@stll/ai-catalog";
+import type { ModelTask, ReasoningEffort } from "@stll/ai-catalog";
+import type { ModelRuntimeTarget } from "@stll/ai-catalog/deployment-capabilities";
 import {
   CHAT_SEND_MODE,
   CHAT_TRANSPORT_ERROR_CODE,
@@ -345,6 +342,7 @@ import {
 } from "@/api/lib/tanstack-ai-generate";
 import {
   modelAcceptsStreamingToolUse,
+  modelImageInputCapability,
   validateTanStackDevModelOverride,
 } from "@/api/lib/tanstack-ai-models";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
@@ -884,8 +882,7 @@ export const streamChat = async ({
     message.parts.some((part) => part.type === "image"),
   );
   const modelRejectsImages = (model: ResolvedTanStackTextModel): boolean =>
-    hasImageAttachments &&
-    getModelImageInputCapability(model) === "unsupported";
+    hasImageAttachments && modelImageInputCapability(model) === "unsupported";
   const modelRejectsStreamingTools = (
     model: ResolvedTanStackTextModel,
   ): boolean =>
@@ -1576,7 +1573,7 @@ export const resolveAgentRunBoundaryError = ({
 };
 
 type ChatTurnRejectsStreamingToolsOptions = {
-  model: Pick<ResolvedTanStackTextModel, "modelId">;
+  model: ModelRuntimeTarget;
   toolCount: number;
 };
 

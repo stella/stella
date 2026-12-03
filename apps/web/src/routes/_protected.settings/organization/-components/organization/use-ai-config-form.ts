@@ -176,7 +176,7 @@ export const useAIConfigForm = ({
     nextRoles,
   }: PersistAIConfigOptions) => {
     const serialized = serializeRoleOverrides({
-      providers: getProviderValues(nextProviders),
+      providers: nextProviders,
       overrides: nextRoles,
     });
     if (serialized.kind === "invalid") {
@@ -211,7 +211,7 @@ export const useAIConfigForm = ({
     setStoredProviders(saved);
     const savedOverrides = roleOverridesFromStoredModels({
       overrideModels: data.overrideModels,
-      providers: getProviderValues(saved),
+      providers: saved,
     });
     setRoleModels(savedOverrides);
     setSavedRoles(savedOverrides);

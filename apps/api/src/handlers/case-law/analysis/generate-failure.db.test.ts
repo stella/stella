@@ -1165,8 +1165,9 @@ describe("the analysis run's bounds", () => {
       const { modelId } = BYOK_DEFAULT_MODELS[provider].fast;
       const limit = getOutputTokenLimit(modelId);
       expect(limit).toBeGreaterThan(0);
-      const model = {
-        ...fakeGoogle([]).model,
+      const model: ResolvedTanStackTextModel = {
+        adapter: fakeGoogle([]).model.adapter,
+        keySource: "byok",
         modelId,
         modelOptions: {},
         provider,

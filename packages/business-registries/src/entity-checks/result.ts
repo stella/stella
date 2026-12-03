@@ -2,6 +2,8 @@ import { Result, TaggedError } from "better-result";
 import type { Err, TaggedErrorClass } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
+import type { PlVatStatusRecord } from "./pl-vat-status.js";
+
 // Entity checks are yes/no screening questions put to an official source
 // ("is this company in insolvency proceedings?"), not company lookups.
 // Every check resolves to exactly one outcome:
@@ -108,6 +110,7 @@ export type EntityCheckOutcome<TKind extends string, TFinding, TRecord> =
       sourceDataAsOf: string | null;
       /** What the source holds about the subject beyond the yes/no answer. */
       record: TRecord;
+      vatRegistration?: PlVatStatusRecord;
     })
   | (EntityCheckOutcomeBase<TKind> & {
       status: "found";
@@ -122,6 +125,7 @@ export type EntityCheckOutcome<TKind extends string, TFinding, TRecord> =
       status: "not-registered";
       checkedAt: string;
       sourceDataAsOf: string | null;
+      vatRegistration?: PlVatStatusRecord;
     })
   | (EntityCheckOutcomeBase<TKind> & {
       status: "unavailable";
@@ -138,7 +142,12 @@ export type EntityCheckOutcome<TKind extends string, TFinding, TRecord> =
 
 /** What a source client reports once it has an explicit answer. */
 export type SourceAnswer<TFinding, TRecord> =
-  | { type: "clear"; sourceDataAsOf: string | null; record: TRecord }
+  | {
+      type: "clear";
+      sourceDataAsOf: string | null;
+      record: TRecord;
+      vatRegistration?: PlVatStatusRecord;
+    }
   | {
       type: "found";
       sourceDataAsOf: string | null;
@@ -146,7 +155,11 @@ export type SourceAnswer<TFinding, TRecord> =
       findings: [TFinding, ...TFinding[]];
       record: TRecord;
     }
-  | { type: "not-registered"; sourceDataAsOf: string | null };
+  | {
+      type: "not-registered";
+      sourceDataAsOf: string | null;
+      vatRegistration?: PlVatStatusRecord;
+    };
 
 /** Rejected before any request: the input cannot be sent to the source. */
 const EntityCheckInputErrorBase: TaggedErrorClass<"EntityCheckInputError"> =

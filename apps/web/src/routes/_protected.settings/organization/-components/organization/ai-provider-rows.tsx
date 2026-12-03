@@ -29,6 +29,7 @@ import {
   getNextAvailableProvider,
   hasProviderCredentialChanges,
   isProviderValue,
+  ORGANIZATION_PROVIDER_KEYS,
   PROVIDER_LABELS,
 } from "@/components/ai-config-role-models.logic";
 import type {
@@ -43,6 +44,7 @@ import { providerSetupGuidance } from "@/lib/errors/provider-setup-guidance";
 
 import { providerModes } from "./ai-config-form.logic";
 import type { ProviderKeyNeed } from "./ai-config-form.logic";
+import { AzureFoundryFields } from "./ai-provider-azure-fields";
 import {
   AI_PROVIDER_ROW_LINE_CLASS,
   AIProviderRowsFrame,
@@ -60,6 +62,10 @@ export const AIProviderRows = ({
 }: AIProviderRowsProps) => {
   const t = useTranslations("organization.aiConfig");
   const common = useTranslations("common");
+  const nextProvider = getNextAvailableProvider({
+    offered: ORGANIZATION_PROVIDER_KEYS,
+    providers,
+  });
   return (
     <AIProviderRowsFrame
       description={
@@ -71,12 +77,14 @@ export const AIProviderRows = ({
         <Button
           variant="ghost"
           size="sm"
-          disabled={disabled || getNextAvailableProvider(providers) === null}
+          disabled={disabled || nextProvider === null}
           disabledReason={disabled ? common("saving") : t("allProvidersAdded")}
           onClick={() => {
-            const provider = getNextAvailableProvider(providers);
-            if (provider) {
-              onChange([...providers, createProviderCredentialDraft(provider)]);
+            if (nextProvider) {
+              onChange([
+                ...providers,
+                createProviderCredentialDraft(nextProvider),
+              ]);
             }
           }}
         >
@@ -111,6 +119,7 @@ export const AIProviderRows = ({
           })}
           options={getAvailableProviderKeys({
             currentProvider: draft.provider,
+            offered: ORGANIZATION_PROVIDER_KEYS,
             providers,
           })}
           onChange={(next) =>
@@ -151,6 +160,7 @@ const KEY_FORMATS = {
   openrouter: /^sk-or-v1-[A-Za-z0-9_-]{20,}$/u,
   mistral: /^[A-Za-z0-9]{32}$/u,
   bedrock: /^(?:ABSK|bedrock-api-key-)[A-Za-z0-9+/=_-]+$/u,
+  azure_foundry: /^[A-Za-z0-9]{32,}$/u,
 } as const satisfies Record<ProviderValue, RegExp>;
 
 type AIProviderRowsProps = {
@@ -194,10 +204,11 @@ function AIProviderRow({
     "idle",
   );
   const editable = draft.replacingKey || !draft.apiKeyMasked;
+  const workspaceDraft = draft.provider === "anthropic" ? draft : null;
   const workspaceNeeded =
-    draft.provider === "anthropic" &&
+    workspaceDraft !== null &&
     (draft.apiKey.startsWith("sk-ant-usr-") ||
-      draft.anthropicWorkspaceId !== undefined ||
+      workspaceDraft.anthropicWorkspaceId !== undefined ||
       providerSetupGuidance(setupErrorCode)?.field === "anthropicWorkspaceId");
   const remove = () => {
     setRemovalState("idle");
@@ -293,13 +304,23 @@ function AIProviderRow({
             dir="ltr"
             autoComplete="off"
             disabled={disabled}
-            value={draft.anthropicWorkspaceId ?? ""}
+            value={workspaceDraft.anthropicWorkspaceId ?? ""}
             onChange={(event) =>
-              onChange({ ...draft, anthropicWorkspaceId: event.target.value })
+              onChange({
+                ...workspaceDraft,
+                anthropicWorkspaceId: event.target.value,
+              })
             }
           />
         )}
       </div>
+      {draft.provider === "azure_foundry" && (
+        <AzureFoundryFields
+          draft={draft}
+          disabled={disabled}
+          onChange={onChange}
+        />
+      )}
       {editable &&
         draft.apiKey.trim().length > 0 &&
         !KEY_FORMATS[draft.provider].test(draft.apiKey.trim()) && (
@@ -307,7 +328,7 @@ function AIProviderRow({
             {t("keyFormatHint", { provider: PROVIDER_LABELS[draft.provider] })}
           </p>
         )}
-      {editable && dirty && (
+      {(editable || draft.provider === "azure_foundry") && dirty && (
         <p className="text-muted-foreground text-xs">
           {common("unsavedChanges")}
         </p>

@@ -1,5 +1,23 @@
 # @stll/ui
 
+## 0.103.0
+
+### Minor Changes
+
+- [#10091](https://github.com/stella/stella/pull/10091) [`a6083d7`](https://github.com/stella/stella/commit/a6083d7eae73d29131c943d587c467d11eedc8cf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Tabs take `size="sm"` for compact rows, and the compact search field now matches the height of the row it sits in. List lines align with their neighbours in right-to-left layouts.
+
+## 0.102.0
+
+### Minor Changes
+
+- [#10028](https://github.com/stella/stella/pull/10028) [`4c073a3`](https://github.com/stella/stella/commit/4c073a38c885544d116c3cfa1ed8d048117001db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A toast's action now runs once and closes its toast, with focus moving on as it does when the toast is dismissed. A toast that reports a running job can keep itself open with `action.resultReportedInToast`, and the caller writes the action's result into the same toast. Toast options no longer take `actionProps`: pass `action: { label, onClick }`, or `action: undefined` to clear one.
+
+## 0.101.0
+
+### Minor Changes
+
+- [#10019](https://github.com/stella/stella/pull/10019) [`09bac4c`](https://github.com/stella/stella/commit/09bac4ca89d724d2c741d34321b3b5ac5e1a2902) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Form` takes `layout="sections"` for a form around a dialog's or sheet's header, panel and footer (no space between them, and the body shrinks so it scrolls), and `layout="inline"` wraps onto the next line when the width runs out. `Field` takes the `layout` (`stack`, `inline`) and `density` (`default`, `snug`) that `FieldFace` already had, from the same classes, and `FormFace` in `@stll/ui/control-face` draws a pending form's box from the form's own classes. `className` on `Form` and `Field` is a string that only places them. `formVariants` is no longer exported from `@stll/ui`, `@stll/ui/form` or `@stll/ui/components/form`.
+
 ## 0.100.1
 
 ### Patch Changes

@@ -17,6 +17,7 @@ import type {
 } from "@stll/ai-catalog";
 
 import type { UsageServiceTier } from "@/api/db/schema";
+import type { AzureFoundryDeployment } from "@/api/lib/azure-foundry";
 
 export type DataRegion = "eu" | "global" | "ch";
 export type AIRequestServiceTier = UsageServiceTier;
@@ -117,9 +118,19 @@ type AzureFoundryOrgAIProviderConfig = {
   provider: "azure_foundry";
   /** Decrypted API key. */
   apiKey: string;
-  /** Normalized Azure AI Foundry baseURL, without the trailing `/v1`. */
+  /**
+   * The resource endpoint, `https://<resource host>/openai`. Configs saved
+   * before endpoints were reduced to their resource may hold a project path;
+   * read it through `azureFoundryConfigState`, which normalizes it again.
+   */
   baseURL: string;
-  apiVersion?: string | undefined;
+  /**
+   * Deployments that answered a call on their family's API when the config
+   * was saved: their names are the model ids the organization picks from.
+   * Absent on configs saved before deployments were validated (read them
+   * through `azureFoundryConfigState`).
+   */
+  deployments?: AzureFoundryDeployment[] | undefined;
 };
 
 type HuggingFaceOrgAIProviderConfig = {
@@ -160,6 +171,16 @@ const normalizeOrgAIProviderConfig = (
 ): OrgAIProviderConfig => {
   switch (config.provider) {
     case "azure_foundry":
+      // An explicit branch: an `apiVersion` an older config stored is not
+      // carried over, because every request sends `v1`.
+      return {
+        provider: config.provider,
+        apiKey: config.apiKey,
+        baseURL: config.baseURL,
+        ...(config.deployments === undefined
+          ? {}
+          : { deployments: config.deployments }),
+      };
     case "huggingface":
       return config;
     case "google":

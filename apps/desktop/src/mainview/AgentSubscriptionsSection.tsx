@@ -33,6 +33,7 @@ import {
 } from "./harness-install-status";
 import type { HarnessStatus, ManagedHarness } from "./harness-install-status";
 import { HarnessInstallLine } from "./HarnessInstallLine";
+import { reportMainSubscriptionFailure } from "./main-telemetry";
 import { useNativeStatusMemory } from "./native-status-memory";
 
 /** The coding agents' group, or one agent's card. */
@@ -491,7 +492,8 @@ export const useNativeStatus = <T,>({
       handler: () => {
         void refresh();
       },
-      onError: () => {
+      onError: (rejection) => {
+        reportMainSubscriptionFailure(rejection);
         setStatus(null);
       },
       onSubscribed: () => {

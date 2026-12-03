@@ -24,9 +24,10 @@ export const tanStackCacheControl = (
 };
 
 /**
- * How each shipped adapter's provider caches a prompt, and what Stella sets for
- * it. A new adapter fails typecheck here until it states its mechanism, and a
- * provider with none carries the written reason (`waiver`).
+ * How each catalog provider's adapter caches a prompt, and what Stella sets
+ * for it. A new adapter fails typecheck here until it states its mechanism, and
+ * a provider with none carries the written reason (`waiver`). Deployment
+ * families state theirs in `AZURE_FOUNDRY_FAMILY_RUNTIME`.
  *
  * - `breakpoints`: the provider caches up to a `cache_control` marker. Stella
  *   marks the end of the system prompt's static and organization layers and
@@ -86,15 +87,18 @@ export const PROVIDER_PROMPT_CACHING = {
   },
 } as const satisfies Record<TanStackAIProvider, ProviderPromptCaching>;
 
-/** Whether requests to `modelId` on `provider` carry cache markers. */
+/**
+ * Whether requests to `modelId` carry cache markers, given how its provider
+ * caches (`PROVIDER_PROMPT_CACHING`, or a deployment family's own row in
+ * `AZURE_FOUNDRY_FAMILY_RUNTIME`).
+ */
 export const promptCachingUsesBreakpoints = ({
+  caching,
   modelId,
-  provider,
 }: {
+  caching: ProviderPromptCaching;
   modelId: string;
-  provider: TanStackAIProvider;
 }): boolean => {
-  const caching: ProviderPromptCaching = PROVIDER_PROMPT_CACHING[provider];
   switch (caching.mechanism) {
     case "breakpoints":
       return true;

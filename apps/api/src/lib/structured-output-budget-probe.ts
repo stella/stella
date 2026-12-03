@@ -124,14 +124,10 @@ export type BudgetEdgeSchema = {
  * `checkStructuredOutputBudget` below); it just is not this probe's binding
  * constraint today.
  */
-export const buildBudgetEdgeSchema = ({
-  provider,
-  modelId,
-}: StructuredOutputTarget): BudgetEdgeSchema => {
-  const { provider: compiler, budget } = resolveStructuredOutputBudget({
-    provider,
-    modelId,
-  });
+export const buildBudgetEdgeSchema = (
+  target: StructuredOutputTarget,
+): BudgetEdgeSchema => {
+  const { provider: compiler, budget } = resolveStructuredOutputBudget(target);
   const byteCeiling =
     budget.basis === "placeholder"
       ? Math.min(budget.maxSchemaBytes, PLACEHOLDER_BUDGET_PROBE_MAX_BYTES)
@@ -151,11 +147,10 @@ export const buildBudgetEdgeSchema = ({
     const wireSchema = structuredOutputWireJsonSchema({
       mock: false,
       outputSchema,
-      provider,
+      provider: target.provider,
     });
     const check = checkStructuredOutputBudget({
-      provider,
-      modelId,
+      ...target,
       schema: wireSchema,
     });
     if (Result.isError(check)) {

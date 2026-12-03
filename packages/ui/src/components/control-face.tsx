@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
 
-import { ChevronDownIcon, ChevronsUpDownIcon } from "../icons";
+import { ChevronDownIcon, ChevronsUpDownIcon, SearchIcon } from "../icons";
 import { CONTROL_SIZE } from "../lib/control-size";
 import type { ControlSize } from "../lib/control-size";
 import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
@@ -31,6 +31,11 @@ import {
 } from "./input-control";
 import { LABEL_VARIANT_CLASS_NAME } from "./label-classes";
 import {
+  SEARCH_FIELD_FACE_BOX_CLASS,
+  SEARCH_FIELD_FACE_LINE_CLASS,
+} from "./search-field-classes";
+import type { SearchFieldFaceSize } from "./search-field-classes";
+import {
   SELECT_TRIGGER_ICON_CLASS_NAME,
   SELECT_TRIGGER_SIZE_CLASS_NAMES,
   SELECT_VALUE_CLASS_NAME,
@@ -41,7 +46,9 @@ import {
   TABS_LIST_BASE_CLASS,
   TABS_LIST_DEFAULT_CLASS,
   TABS_TAB_CLASS,
+  TABS_TAB_SIZE_CLASS,
 } from "./tabs-classes";
+import type { TabsSize } from "./tabs-classes";
 import {
   CHECKBOX_CLASS_NAME,
   SWITCH_ROOT_CLASS_NAME,
@@ -187,6 +194,31 @@ export const InputFace = ({
       {children}
     </span>
   </span>
+);
+
+/**
+ * A search field's face: the box, the magnifier and the placeholder, at the
+ * same size as the `SearchField` it stands in for.
+ */
+export const SearchFieldFace = ({
+  children,
+  className,
+  size = "default",
+}: {
+  /** The placeholder line, as the field shows it while empty. */
+  children?: ReactNode;
+  /** Classes for the box (its share of the row). */
+  className?: string | undefined;
+  size?: SearchFieldFaceSize;
+}) => (
+  <InputFace
+    className={cn(SEARCH_FIELD_FACE_BOX_CLASS[size], className)}
+    fieldClassName={SEARCH_FIELD_FACE_LINE_CLASS[size]}
+    icon={<SearchIcon />}
+    size={size}
+  >
+    {children}
+  </InputFace>
 );
 
 type SelectTriggerFaceProps = {
@@ -441,12 +473,15 @@ export const FieldDescriptionFace = ({
  */
 export const TabsFace = ({
   activeIndex = 0,
+  size = "default",
   tabs,
 }: {
   /** The tabs in order, each with its label (or a bar). */
   tabs: readonly { key: string; label: ReactNode }[];
   /** Which tab is open when the strip mounts. */
   activeIndex?: number | undefined;
+  /** The live strip's size (`TabsList`'s `size`). */
+  size?: TabsSize | undefined;
 }) => (
   <span
     aria-hidden="true"
@@ -462,6 +497,7 @@ export const TabsFace = ({
       <span
         className={cn(
           TABS_TAB_CLASS,
+          TABS_TAB_SIZE_CLASS[size],
           index === activeIndex && "text-foreground",
         )}
         key={tab.key}

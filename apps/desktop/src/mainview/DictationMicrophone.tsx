@@ -22,6 +22,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import type { DesktopTelemetryWindow } from "../telemetry/desktop-telemetry";
@@ -155,8 +156,8 @@ export const DictationMicrophoneChoice = ({
     if (!testing) {
       return undefined;
     }
-    const onError = () => {
-      reportChoiceFailure(telemetryWindow);
+    const onError = (rejection: unknown) => {
+      reportChoiceFailure(telemetryWindow, rejection);
     };
     const stopLevels = subscribeDesktopEvent<unknown>({
       event: MICROPHONE_LEVEL_EVENT,
@@ -399,10 +400,14 @@ const runCommand = async (
   return true;
 };
 
-const reportChoiceFailure = (window: DesktopTelemetryWindow) => {
+const reportChoiceFailure = (
+  window: DesktopTelemetryWindow,
+  rejection?: unknown,
+) => {
   reportDesktopError({
     code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
     operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+    ...rejectionReason(rejection),
     window,
   });
 };

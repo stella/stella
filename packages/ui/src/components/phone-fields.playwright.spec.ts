@@ -126,8 +126,15 @@ test.describe("on a coarse pointer at a phone's width", () => {
         };
       });
     const row = search.outer;
-    // The field stands clear of the row's borders, at the buttons' scale.
-    expect(height(fieldBox)).toBeLessThanOrEqual(36);
+    // The field is drawn at the height of the row's buttons and stands clear
+    // of the row's borders.
+    const button = await page.getByTestId("toolbar-button").boundingBox();
+    expect(button).not.toBeNull();
+    if (button !== null) {
+      expect(Math.abs(height(fieldBox) - button.height)).toBeLessThanOrEqual(
+        0.5,
+      );
+    }
     expect(fieldBox.top - row.top).toBeGreaterThanOrEqual(4);
     expect(row.bottom - fieldBox.bottom).toBeGreaterThanOrEqual(4);
     expect(Math.abs(middle(fieldBox) - middle(row))).toBeLessThanOrEqual(
@@ -158,7 +165,7 @@ test.describe("on a coarse pointer at a phone's width", () => {
     expect(overflow).toEqual({ page: 0, row: 0 });
 
     // A tap just above or just below the drawn field still reaches it: its
-    // touch area is 44px tall (6px each side of the 32px field), though it
+    // touch area is 44px tall (8px each side of the 28px field), though it
     // draws at the row's control height.
     const input = page.getByTestId("toolbar-search");
     const centreX = (fieldBox.left + fieldBox.right) / 2;
@@ -170,5 +177,37 @@ test.describe("on a coarse pointer at a phone's width", () => {
       await page.touchscreen.tap(centreX, y);
       await expect(input).toBeFocused();
     }
+
+    // Filled, the field shows its clear action inside the same line: it
+    // keeps the row's control height and its clear stays reachable.
+    await input.fill("lease");
+    const clear = page.getByRole("button", { name: "Clear filter" });
+    await expect(clear).toBeVisible();
+    const filled = await page
+      .getByTestId("toolbar-search")
+      .evaluate((element) => {
+        const group = element.closest('[data-slot="input-group"]');
+        if (group === null) {
+          throw new TypeError("the toolbar search has no group");
+        }
+        const rect = group.getBoundingClientRect();
+        return {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: rect.left,
+          right: rect.right,
+        };
+      });
+    expect(Math.abs(height(filled) - height(fieldBox))).toBeLessThanOrEqual(
+      0.5,
+    );
+    const clearBox = await clear.boundingBox();
+    expect(clearBox).not.toBeNull();
+    if (clearBox !== null) {
+      expect(clearBox.y).toBeGreaterThanOrEqual(filled.top);
+      expect(clearBox.y + clearBox.height).toBeLessThanOrEqual(filled.bottom);
+    }
+    await clear.tap();
+    await expect(input).toHaveValue("");
   });
 });
