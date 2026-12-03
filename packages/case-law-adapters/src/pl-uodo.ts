@@ -2429,6 +2429,7 @@ const countPlUodoRecords = async (
         classifyPlUodoRow(row).type !== "skipped" &&
         plUodoListingIdentity(row).type === "document",
     );
+  // parser-output-unchanged: [pl-uodo] the source total now states its basis; no decision it builds changes.
   // Counted from the listing it reads itself: the portal states no total.
   return sourceTotalListed(ingested.length);
 };
