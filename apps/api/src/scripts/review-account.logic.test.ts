@@ -869,7 +869,7 @@ describe("review account password rules", () => {
       expect(result.code).toBe(1);
       expect(result.out).toEqual([]);
       expect(result.err.join("")).toContain(
-        '"code":"password-control-character"',
+        '"code":"password-forbidden-character"',
       );
       expect(result.transcript).not.toContain(password);
       expect(steps).toEqual([]);
@@ -896,7 +896,7 @@ describe("review account password rules", () => {
         },
       });
       expect(Result.isError(read) && read.error.code).toBe(
-        "password-control-character",
+        "password-forbidden-character",
       );
       expect(prompts).toEqual([...expectedPrompts]);
 
@@ -904,7 +904,7 @@ describe("review account password rules", () => {
       const result = await runCommand({ argv: ["set-password"], input, store });
       expect(result.code).toBe(1);
       expect(result.err.join("")).toContain(
-        '"code":"password-control-character"',
+        '"code":"password-forbidden-character"',
       );
       expect(writes).toEqual([]);
       expect(audits).toEqual([]);
@@ -933,7 +933,7 @@ describe("review account password rules", () => {
       expect(result.code).toBe(1);
       expect(result.out).toEqual([]);
       expect(result.err.join("")).toContain(
-        '"code":"password-control-character"',
+        '"code":"password-forbidden-character"',
       );
       expect(result.transcript).not.toContain(password);
       expect(steps).toEqual([]);
@@ -956,7 +956,7 @@ describe("review account password rules", () => {
       const result = await runCommand({ argv: ["set-password"], input, store });
       expect(result.code).toBe(1);
       expect(result.err.join("")).toContain(
-        '"code":"password-control-character"',
+        '"code":"password-forbidden-character"',
       );
       expect(result.transcript).not.toContain(password);
       expect(steps).toEqual([]);
@@ -980,7 +980,7 @@ describe("review account password rules", () => {
       store,
     });
     expect(Result.isError(result) && result.error.code).toBe(
-      "password-control-character",
+      "password-forbidden-character",
     );
     expect(steps).toEqual([]);
     expect(writes).toEqual([]);
@@ -997,7 +997,7 @@ describe("review account password rules", () => {
         store,
       });
       expect(Result.isError(result) && result.error.code).toBe(
-        "password-control-character",
+        "password-forbidden-character",
       );
       expect(steps).toEqual([]);
       expect(writes).toEqual([]);

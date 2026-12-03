@@ -12,11 +12,15 @@
  * mode, so Backspace or an arrow key is stored rather than applied),
  * invisible formatting characters and leading or trailing whitespace. Then,
  * in one transaction, it stores the password through Better Auth's password
- * hashing, ends the account's browser sessions (OAuth grants stay), deletes
+ * hashing, deletes the account's session rows (OAuth grants stay), deletes
  * outstanding reset tokens and emailed codes, and records an audit event in
- * the review organization. On a terminal
+ * the review organization. A browser holding a signed session cookie cache
+ * is still accepted until that cache expires, at most
+ * `SESSION_COOKIE_CACHE_MAX_AGE_SECONDS` (`lib/auth.ts`) later. On a terminal
  * each entry is prompted for without echo; a pipe supplies both lines. Only
- * fixed outcome words and counts are printed.
+ * fixed outcome words and counts are printed: `sessionsRevoked` is the number
+ * of unexpired session rows deleted, `verificationsRevoked` the number of
+ * reset tokens and codes deleted.
  */
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 

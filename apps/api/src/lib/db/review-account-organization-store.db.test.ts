@@ -550,6 +550,55 @@ describe("review account provisioning store", () => {
     ).toBe(true);
   });
 
+  test("a failed audit write on a first password leaves no credential account", async () => {
+    const failing = await createAuthStore({ failAuditWrite: true });
+    const { config, issueCredentials, passwordEvents, credentialState } =
+      await provisionWithCredentials(failing.store, failing.context);
+    await issueCredentials();
+    const before = await credentialState();
+    // No credential account yet, so the password is linked, not updated.
+    expect(before.hash).toEqual([]);
+    expect(before.sessions).toHaveLength(2);
+    expect(before.verifications).toBe(2);
+
+    const failed = setReviewAccountPassword({
+      config,
+      demoEmail: undefined,
+      password: "review store fixture password",
+      store: failing.store,
+    });
+    expect(await rejectionOf(failed)).toHaveProperty(
+      "message",
+      "audit write failed",
+    );
+    expect(await credentialState()).toEqual(before);
+    expect(await passwordEvents()).toEqual([]);
+  });
+
+  test("refuses to record a password set outside the adapter transaction", async () => {
+    const { context, store } = await createAuthStore({
+      failAuditWrite: false,
+    });
+    const { organizationId, passwordEvents } = await provisionWithCredentials(
+      store,
+      context,
+    );
+    const { recordPasswordSet } = bindOrganizations();
+    expect(
+      await rejectionOf(
+        recordPasswordSet({
+          organizationId,
+          sessionsRevoked: 0,
+          verificationsRevoked: 0,
+        }),
+      ),
+    ).toHaveProperty(
+      "message",
+      "Expected to run inside a Better Auth adapter transaction",
+    );
+    expect(await passwordEvents()).toEqual([]);
+  });
+
   test("refuses an enrolled account and one that belongs elsewhere, writing nothing", async () => {
     const store = createStore();
     for (const shape of ["two-factor", "other-organization"] as const) {

@@ -39,7 +39,7 @@ export class ReviewAccountCommandError extends TaggedError(
     | "account-missing"
     | "password-too-short"
     | "password-too-long"
-    | "password-control-character"
+    | "password-forbidden-character"
     | "password-edge-whitespace"
     | "password-mismatch"
     | "password-unreadable";
@@ -488,8 +488,8 @@ const checkNoControlCharacter = (
 ): Result<void, ReviewAccountCommandError> =>
   CONTROL_OR_FORMAT_CHARACTER.test(entry)
     ? refuse(
-        "password-control-character",
-        "The password contained a control or invisible formatting character, such as Backspace or an arrow key (which this prompt stores instead of applying) or a zero-width space. Enter it again without editing, or paste it without invisible characters.",
+        "password-forbidden-character",
+        "The password contained a control or invisible formatting character, such as Backspace or an arrow key (which this prompt stores instead of applying), a zero-width space, or a byte order mark at the start of a file. Enter it again without editing, or paste it without invisible characters.",
       )
     : Result.ok();
 
