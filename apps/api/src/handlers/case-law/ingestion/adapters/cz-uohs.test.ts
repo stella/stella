@@ -42,7 +42,11 @@ import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
-const buildCzUohsDecision = guardParser(uncheckedBuildCzUohsDecision);
+const buildCzUohsAssembly = guardParser(uncheckedBuildCzUohsDecision);
+/** A record whose every document read completed. */
+const buildCzUohsDecision = async (
+  ...args: Parameters<typeof uncheckedBuildCzUohsDecision>
+) => (await buildCzUohsAssembly(...args)).unwrap();
 const parseCzUohsDocument = guardParser(uncheckedParseCzUohsDocumentPdf);
 const testFetchState = createTestFetch();
 
@@ -129,7 +133,7 @@ describe("ÚOHS JSON-LD", () => {
 
   test("keeps a decision from an unknown department with no collection", async () => {
     testFetchState.set(
-      asFetchMock(async () => new Response("unavailable", { status: 500 })),
+      asFetchMock(async () => new Response("not found", { status: 404 })),
     );
     const unknown = (await records())[3]!;
     const decision = await buildCzUohsDecision(unknown);
@@ -581,7 +585,7 @@ describe("ÚOHS JSON-LD", () => {
 
   test("the date of legal force is not the decision date", async () => {
     testFetchState.set(
-      asFetchMock(async () => new Response("unavailable", { status: 500 })),
+      asFetchMock(async () => new Response("not found", { status: 404 })),
     );
     const record = (await records())[0]!;
     const decision = await buildCzUohsDecision(record);
@@ -782,24 +786,14 @@ describe("ÚOHS JSON-LD", () => {
     );
   });
 
-  test("keeps an unreadable PDF as typed text absence and continues", async () => {
+  test("keeps a document the office answers is not found as a typed absence, stored whole", async () => {
     testFetchState.set(
-      asFetchMock(async () => new Response("unavailable", { status: 500 })),
+      asFetchMock(async () => new Response("not found", { status: 404 })),
     );
     const decision = await buildCzUohsDecision((await records())[0]!);
-    expect(decision.textFields.summary).toEqual({
-      type: "absent",
-      reason: "parse_failed",
-    });
-    expect(decision.isListingOnly).toBe(true);
+    expect(decision.isListingOnly).toBeUndefined();
     expect(decision.metadata["readOutcome"]).toEqual(
-      expect.objectContaining({ type: "unavailable", scope: "document" }),
-    );
-    expect(decision.metadata["documentExtraction"]).toEqual(
-      expect.objectContaining({
-        type: "failed",
-        failures: [expect.objectContaining({ type: "fetch-failed" })],
-      }),
+      expect.objectContaining({ type: "absent" }),
     );
   });
 
@@ -1057,6 +1051,120 @@ describe("ÚOHS JSON-LD", () => {
     });
   });
 
+  describe("a document read that does not complete", () => {
+    const LISTING_URL = "https://uohs.gov.cz/opendata/rozhodnuti.jsonld";
+    const listed = () => parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING);
+    const withDocument = () =>
+      listed().find(({ dokument }) => dokument.length > 0) ??
+      panic("the synthetic listing names a document");
+    const pdf = czUohsSyntheticPdf();
+    const failures = {
+      "a body that fails to decode": () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start: (controller) => {
+              controller.enqueue(pdf.subarray(0, 8));
+            },
+            pull: (controller) => {
+              controller.error(new TypeError("Decompression error: ZlibError"));
+            },
+          }),
+        ),
+      "a body shorter than its stated length": () =>
+        new Response(pdf.subarray(0, -10), {
+          headers: { "Content-Length": String(pdf.length) },
+        }),
+      "a server error": () => new Response("unavailable", { status: 503 }),
+    } as const;
+    const documentsFailWith = (failure: () => Response) => {
+      const requested: string[] = [];
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = input instanceof Request ? input.url : String(input);
+          requested.push(url);
+          return url === LISTING_URL
+            ? Response.json(CZ_UOHS_SYNTHETIC_LISTING)
+            : failure();
+        }),
+      );
+      return requested;
+    };
+
+    for (const [name, failure] of Object.entries(failures)) {
+      test(`${name} leaves the record unread for the pipeline to hold and retry, never stored as its text or absence`, async () => {
+        documentsFailWith(failure);
+        const page = (
+          await czUohsAdapter.fetchPage(null, {}, undefined)
+        ).unwrap();
+        const record = withDocument();
+        expect(
+          page.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
+        ).not.toContain(record.iri);
+        expect(page.unreadItems).toHaveLength(1);
+        const [unread] = page.unreadItems ?? [];
+        expect(unread?.outcome.type).toBe("unavailable");
+        expect(unread?.listing.sourceDocumentId).toBe(record.iri);
+        expect(unread?.listing.isListingOnly).toBe(true);
+        expect(unread?.listing.fulltext).toBeUndefined();
+        expect(unread?.listing.textFields.summary).toEqual({
+          type: "absent",
+          reason: "missing_text",
+        });
+        expect(unread?.listing.metadata["documentExtraction"]).toBeUndefined();
+        expect(unread?.listing.metadata["documentAbsence"]).toBeUndefined();
+      });
+
+      test(`${name} parks the record in reconciliation as unavailable`, async () => {
+        documentsFailWith(failure);
+        expect(
+          await czUohsAdapter.reconciliation.buildDecision(withDocument()),
+        ).toEqual({ type: "detail-unavailable" });
+      });
+    }
+
+    test("the record's later documents are not asked for once one read fails", async () => {
+      const record = withDocument();
+      const requested = documentsFailWith(failures["a server error"]);
+      expect(
+        await czUohsAdapter.reconciliation.buildDecision({
+          ...record,
+          dokument: [
+            { typ: "Digitální objekt", url: "https://uohs.gov.cz/first.pdf" },
+            { typ: "Digitální objekt", url: "https://uohs.gov.cz/second.pdf" },
+          ],
+        }),
+      ).toEqual({ type: "detail-unavailable" });
+      expect(requested).toEqual(["https://uohs.gov.cz/first.pdf"]);
+    });
+
+    test("a held row without its documents is listed again until they are read", () => {
+      expect(czUohsAdapter.reconciliation.heldRequiresDetail).toBe(true);
+    });
+  });
+
+  test("the export's walks reserve one request per document on the office's origin, under 4,000 a day", () => {
+    const wholeSource = czUohsAdapter.reconciliation.wholeSource;
+    expect(wholeSource.dailyDocumentRequests).toBe(4000);
+    const record =
+      parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
+      panic("a synthetic record");
+    expect(
+      wholeSource.documentRequestsOf({
+        ...record,
+        dokument: [
+          { typ: "Digitální objekt", url: "https://uohs.gov.cz/first.pdf" },
+          { typ: "Digitální objekt", url: "https://uohs.gov.cz/second.pdf" },
+          {
+            typ: "Digitální objekt",
+            url: "https://elsewhere.example/third.pdf",
+          },
+        ],
+      }),
+    ).toBe(2);
+    expect(wholeSource.documentRequestsOf({ ...record, dokument: [] })).toBe(0);
+    expect(wholeSource.documentRequestsOf("not a record")).toBe(0);
+  });
+
   test("returns a tagged listing error instead of throwing", async () => {
     testFetchState.set(
       asFetchMock(async () => new Response("unavailable", { status: 503 })),
@@ -1078,9 +1186,9 @@ describe("ÚOHS JSON-LD", () => {
 });
 
 /**
- * Records of the office's export as it serves them, in its own order, with
- * the captured documents they link; a document not captured is served as the
- * synthetic text PDF.
+ * Records of the office's export, in its own order. The Word, legacy Word and
+ * RTF documents they link are served from synthetic files of the same
+ * layout; any other document is served as the synthetic text PDF.
  */
 describe("the export as the office serves it", () => {
   const fixtureBytes = async (name: string) =>
@@ -1100,22 +1208,26 @@ describe("the export as the office serves it", () => {
   const recordOf = async (detail: string) =>
     (await excerpt()).find(({ iri }) => detailOf(iri) === detail) ??
     panic(`excerpt record ${detail}`);
-  const CAPTURED_DOCUMENTS: Readonly<Record<string, string>> = {
+  const SYNTHETIC_DOCUMENTS: Readonly<Record<string, string>> = {
     "2025_S0555.docx": "cz-uohs-word-document.docx",
     "2012_R129.doc": "cz-uohs-legacy-word.doc",
   };
+  /** Every address the last `serve` was asked for, in order. */
+  const requested: string[] = [];
   const serve = (listing: () => readonly unknown[]) => {
+    requested.length = 0;
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request) => {
         const url = input instanceof Request ? input.url : String(input);
+        requested.push(url);
         if (url === "https://uohs.gov.cz/opendata/rozhodnuti.jsonld") {
           return Response.json({ rozhodnutí: listing() });
         }
-        const captured = CAPTURED_DOCUMENTS[url.split("/").at(-1) ?? ""];
+        const synthetic = SYNTHETIC_DOCUMENTS[url.split("/").at(-1) ?? ""];
         return new Response(
-          captured === undefined
+          synthetic === undefined
             ? czUohsSyntheticPdf()
-            : await fixtureBytes(captured),
+            : await fixtureBytes(synthetic),
         );
       }),
     );
@@ -1147,10 +1259,16 @@ describe("the export as the office serves it", () => {
     expect(detailsOf(nextDay)).toEqual(["24368", "24613"]);
   });
 
-  test("a version 1 cursor continues after its record, reading none before it again", async () => {
+  test("a version 1 cursor fetches no document: the listing's highest detail number becomes the frontier", async () => {
     const all = await excerpt();
-    serve(() => all);
-    const page = await walk(
+    const publishedLater = new Set(["24613"]);
+    let listing = all.filter(
+      ({ iri }) => !publishedLater.has(detailOf(iri) ?? ""),
+    );
+    serve(() => listing);
+    // The address it names is below records the source already holds in
+    // the new order; none of them is asked for again.
+    const first = await walk(
       JSON.stringify({
         version: 1,
         afterId: (await recordOf("18232")).iri,
@@ -1158,7 +1276,22 @@ describe("the export as the office serves it", () => {
         snapshotId: "former",
       }),
     );
-    expect(detailsOf(page)).toEqual(["23173", "24368", "24613"]);
+    expect(first.decisions).toEqual([]);
+    expect(requested).toEqual([
+      "https://uohs.gov.cz/opendata/rozhodnuti.jsonld",
+    ]);
+    const parked: { version: number; afterId?: string; parkedOn?: string } =
+      JSON.parse(first.nextCursor ?? "null");
+    expect(parked.version).toBe(2);
+    expect(detailOf(parked.afterId)).toBe("24368");
+    expect(parked.parkedOn).toBeDefined();
+
+    // The next day's walk takes only what the office published above it.
+    listing = all;
+    const nextDay = await walk(
+      JSON.stringify({ ...parked, parkedOn: "2000-01-01" }),
+    );
+    expect(detailsOf(nextDay)).toEqual(["24613"]);
   });
 
   test("reads a decision the office published as a Word document", async () => {

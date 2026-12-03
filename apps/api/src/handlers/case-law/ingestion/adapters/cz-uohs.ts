@@ -17,6 +17,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   READER_MISS_STATUS,
   type ReaderMiss,
+  type TextAbsenceReason,
 } from "@stll/api-contract/case-law-text-field";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
@@ -46,11 +47,14 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   IngestionResult,
+  ReconciliationBuildOutcome,
   SourceFieldDisposition,
   StoredRawReparseInput,
   StoredRawReparseValue,
+  UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import type { ReadUnavailableCause } from "@stll/case-law-ingestion-core/read-outcome";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
@@ -109,8 +113,6 @@ import {
   READ_OUTCOME_METADATA_KEY,
   type ReadOutcome,
   type StoredReadOutcome,
-  storedReadUnavailable,
-  UNAVAILABLE_CYCLES_BEFORE_MARKING,
 } from "@/api/lib/errors/read-outcome";
 import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
@@ -125,11 +127,12 @@ const HOST_POLICY = { type: "exact-origin", origins: [ORIGIN] } as const;
 export const CZ_UOHS_PAGE_SIZE = 20;
 const PAGE_SIZE = CZ_UOHS_PAGE_SIZE;
 /**
- * Version 2 walks the export in detail-number order. A version 1 cursor (the
- * former address order) keeps its last record as the frontier: the walk goes
- * on from that record's detail number, and a record below it that the source
- * does not hold is reconciliation's to fetch, never a reason to read every
- * held document again.
+ * Version 2 walks the export in detail-number order. A version 1 cursor names
+ * an address in the former address order, which says nothing about detail
+ * numbers, so none of its fields is kept: the first cycle that reads it takes
+ * the highest detail number in that cycle's listing as the frontier and
+ * fetches no document. Every record below that frontier the source does not
+ * hold is reconciliation's to fetch.
  */
 const CURSOR_VERSION = 2;
 const FORMER_CURSOR_VERSION = 1;
@@ -150,6 +153,11 @@ export const CZ_UOHS_LISTING_TIMEOUT_MS = 90_000;
  * budget at the publisher's one-request-per-second pace.
  */
 const CZ_UOHS_WHOLE_SOURCE_INGEST_BUDGET = 1000;
+/**
+ * Document requests the export's reconciliation walks make in one UTC day: at
+ * the one-a-second gate, about an hour of the office's day.
+ */
+const CZ_UOHS_DAILY_DOCUMENT_REQUESTS = 4000;
 
 /**
  * The pipeline's deadline for one crawl page. A page reads every document of
@@ -195,6 +203,23 @@ const recordSchema = v.looseObject({
   typ_rozhodnutí: statedList(v.string()),
   dokument: statedList(v.looseObject({ typ: v.string(), url: v.string() })),
 });
+
+/**
+ * The document requests building a listed record makes at most: one per
+ * listed file on the office's origin. A payload that is not a record makes
+ * none: its build fails before any request.
+ */
+const czUohsDocumentRequestsOf = (payload: unknown): number => {
+  const parsed = v.safeParse(recordSchema, payload);
+  return parsed.success
+    ? parsed.output.dokument.filter(
+        ({ url }) =>
+          restrictOutboundUrl({ hostPolicy: HOST_POLICY, rawUrl: url }) !==
+          null,
+      ).length
+    : 0;
+};
+
 type CzUohsRecord = v.InferOutput<typeof recordSchema>;
 type CzUohsPublisherRecord = {
   [TField in keyof typeof recordSchema.entries]: CzUohsRecord[TField];
@@ -221,9 +246,8 @@ export const czUohsCollectionOf = (
 };
 
 /**
- * Every read asks for the body as stored, uncompressed: the export's
- * compressed form has been served cut short of its end, and only an
- * uncompressed body can be held to the length the response states.
+ * Every read asks for the body uncompressed, so the bytes read can be held to
+ * the length the response states.
  */
 const IDENTITY_ENCODING = { "Accept-Encoding": "identity" } as const;
 
@@ -979,10 +1003,12 @@ const decisionTypeMetadata = (
 
 type CzUohsDocumentRead =
   | { type: "publisher"; signal: AbortSignal | undefined }
-  | { type: "stored"; documents: ReadonlyMap<string, Uint8Array> };
+  | { type: "stored"; documents: ReadonlyMap<string, Uint8Array> }
+  /** No document is read: the row the listing alone describes. */
+  | { type: "listing" };
 
 type ReadCzUohsDocumentOptions = {
-  input: CzUohsDocumentRead;
+  input: Exclude<CzUohsDocumentRead, { type: "listing" }>;
   part: string;
   url: string;
 };
@@ -1165,10 +1191,19 @@ type AssembleCzUohsDecisionOptions = {
   read: CzUohsDocumentRead;
 };
 
+/**
+ * A record whose document read did not complete. It is never stored as the
+ * record's text or its absence: the crawl hands it to the pipeline as an
+ * unread listed item and reconciliation parks it, and both ask for it again.
+ */
+type CzUohsUnread = { type: "unread"; cause: ReadUnavailableCause };
+
+type CzUohsAssembly = Result<IngestionResult, CzUohsUnread>;
+
 const assembleCzUohsDecision = async ({
   record,
   read,
-}: AssembleCzUohsDecisionOptions): Promise<IngestionResult> => {
+}: AssembleCzUohsDecisionOptions): Promise<CzUohsAssembly> => {
   const collection = czUohsCollectionOf(record);
   const primaryDocumentUrl = record.dokument.at(0)?.url;
   const rawObjectEntries: [
@@ -1181,11 +1216,16 @@ const assembleCzUohsDecision = async ({
   // The document the decision text is read from, with the URL it came from.
   let canonical:
     (CzUohsText & { url: string; headersRead: boolean }) | undefined;
-  for (const [index, document] of record.dokument.entries()) {
+  const documentInput = read.type === "listing" ? undefined : read;
+  const listedDocuments = documentInput === undefined ? [] : record.dokument;
+  for (const [index, document] of listedDocuments.entries()) {
+    if (documentInput === undefined) {
+      break;
+    }
     const part = index === 0 ? "document" : `document-${index}`;
     const documentUrl = document.url;
     const outcome = await readCzUohsDocument({
-      input: read,
+      input: documentInput,
       part,
       url: documentUrl,
     });
@@ -1198,18 +1238,17 @@ const assembleCzUohsDecision = async ({
       });
       continue;
     }
+    // A read that did not complete (a status, a body that would not decode
+    // or fell short of its stated length) says nothing about the record: the
+    // record is unread, and the reads after it are not made.
+    if (outcome.type === "unavailable") {
+      return Result.err({ type: "unread", cause: outcome.cause });
+    }
     if (outcome.type !== "present") {
-      if (outcome.type === "unavailable") {
-        documentReadOutcome = storedReadUnavailable({
-          cause: outcome.cause,
-          scope: "document",
-          consecutiveCycles: UNAVAILABLE_CYCLES_BEFORE_MARKING,
-        });
-      } else if (outcome.type === "refused") {
-        documentReadOutcome = { ...outcome, scope: "document" };
-      } else {
-        documentReadOutcome = outcome;
-      }
+      documentReadOutcome =
+        outcome.type === "refused"
+          ? { ...outcome, scope: "document" }
+          : outcome;
       documentFailures.push({
         index,
         type: "fetch-failed",
@@ -1269,10 +1308,18 @@ const assembleCzUohsDecision = async ({
   // A link to the document points at the file the text was read from; the
   // first listed file only when none of them yielded text.
   const decisionDocumentUrl = canonical?.url ?? primaryDocumentUrl;
+  // Why the summary is absent: not yet read, listed with no file, or read
+  // and not parsed.
+  let textAbsence: TextAbsenceReason = TEXT_ABSENCE_REASON.PARSE_FAILED;
+  if (read.type === "listing") {
+    textAbsence = TEXT_ABSENCE_REASON.MISSING_TEXT;
+  } else if (documentFailures.length === 0 && record.dokument.length === 0) {
+    textAbsence = TEXT_ABSENCE_REASON.NOT_PUBLISHED;
+  }
   const identifiers = czUohsDecisionIdentifiers(record);
   const caseNumber = czUohsFileNumber(record);
   const { decisionDate, decisionType } = czUohsPrintedFacts(fulltext);
-  return plainTextIngestionResult({
+  const decision = plainTextIngestionResult({
     caseNumber,
     caseNumberType: "case-number",
     identifiers,
@@ -1283,18 +1330,12 @@ const assembleCzUohsDecision = async ({
     ...(decisionDate === undefined ? {} : { decisionDate }),
     ...(decisionType === undefined ? {} : { decisionType }),
     ...(fulltext === undefined ? {} : { fulltext }),
-    ...(fulltext === undefined && documentReadOutcome !== undefined
-      ? { isListingOnly: true }
-      : {}),
+    ...(read.type === "listing" ? { isListingOnly: true } : {}),
     sourceUrl: record.iri,
     ...(decisionDocumentUrl === undefined
       ? {}
       : { documentUrl: decisionDocumentUrl }),
-    textFields: absentDecisionTextFields(
-      documentFailures.length === 0 && record.dokument.length === 0
-        ? TEXT_ABSENCE_REASON.NOT_PUBLISHED
-        : TEXT_ABSENCE_REASON.PARSE_FAILED,
-    ),
+    textFields: absentDecisionTextFields(textAbsence),
     metadata: checkedDecisionMetadata({
       subject: record.věc,
       referenceNumber: record.číslo_jednací,
@@ -1347,16 +1388,50 @@ const assembleCzUohsDecision = async ({
     ...(Object.keys(sourceRawObjects).length === 0 ? {} : { sourceRawObjects }),
     sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   });
+  return Result.ok(decision);
 };
 
 export const buildCzUohsDecision = async (
   record: CzUohsRecord,
   signal?: AbortSignal,
-): Promise<IngestionResult> =>
+): Promise<CzUohsAssembly> =>
   await assembleCzUohsDecision({
     record,
     read: { type: "publisher", signal },
   });
+
+/** The row the record's listing alone describes, for an unread record. */
+const czUohsListingRow = async (
+  record: CzUohsRecord,
+): Promise<UnreadListedItem["listing"]> => {
+  const assembled = await assembleCzUohsDecision({
+    record,
+    read: { type: "listing" },
+  });
+  if (Result.isError(assembled)) {
+    return panic("A ÚOHS listing row reads no document");
+  }
+  const decision = assembled.value;
+  return decision.isListingOnly === true &&
+    decision.sourceDocumentId !== undefined
+    ? {
+        ...decision,
+        sourceDocumentId: decision.sourceDocumentId,
+        isListingOnly: true,
+      }
+    : panic("A ÚOHS listing row is keyed and listing-only");
+};
+
+/** The reconciliation outcome of building one listed record. */
+const czUohsBuildOutcome = async (
+  record: CzUohsRecord,
+  signal?: AbortSignal,
+): Promise<ReconciliationBuildOutcome> => {
+  const assembled = await buildCzUohsDecision(record, signal);
+  return Result.isOk(assembled)
+    ? { type: "built", decision: assembled.value }
+    : { type: "detail-unavailable" };
+};
 
 const reparseCzUohsStoredRaw = async (
   stored: StoredRawReparseInput,
@@ -1413,10 +1488,14 @@ const reparseCzUohsStoredRaw = async (
       detail: "the stored record names no document object",
     };
   }
-  const result = await assembleCzUohsDecision({
+  const assembled = await assembleCzUohsDecision({
     record: parsed.output,
     read: { type: "stored", documents },
   });
+  if (Result.isError(assembled)) {
+    return panic("A stored ÚOHS document is always read");
+  }
+  const result = assembled.value;
   // The row is the publisher document (its IRI), which the envelope proved
   // above; a file number an earlier release spelled otherwise (a lowercased
   // lookup key) is that row's older spelling, never another decision.
@@ -1492,19 +1571,24 @@ const cursorSchema = v.variant("version", [
   }),
 ]);
 
+/** A cursor this version writes, or the mark of one the former version wrote. */
+type CzUohsPosition =
+  CzUohsCursor | { readonly version: typeof FORMER_CURSOR_VERSION };
+
 // A cursor this adapter did not write is refused: restarting the walk would
 // silently re-fetch every decision.
-export const parseCzUohsCursor = (
+const parseCzUohsCursor = (
   cursor: string | null,
-): Result<CzUohsCursor, AdapterFetchError> =>
+): Result<CzUohsPosition, AdapterFetchError> =>
   cursor === null
     ? Result.ok({ version: CURSOR_VERSION })
     : Result.try({
-        try: (): CzUohsCursor => {
-          const { afterId, parkedOn, snapshotId } = v.parse(
-            cursorSchema,
-            JSON.parse(cursor),
-          );
+        try: (): CzUohsPosition => {
+          const parsed = v.parse(cursorSchema, JSON.parse(cursor));
+          if (parsed.version === FORMER_CURSOR_VERSION) {
+            return { version: FORMER_CURSOR_VERSION };
+          }
+          const { afterId, parkedOn, snapshotId } = parsed;
           return {
             version: CURSOR_VERSION,
             ...(afterId === undefined ? {} : { afterId }),
@@ -1631,7 +1715,31 @@ export const czUohsAdapter = defineSourceAdapter({
     if (Result.isError(parsedPosition)) {
       return parsedPosition;
     }
-    const position = parsedPosition.value;
+    const parsed = parsedPosition.value;
+    if (parsed.version === FORMER_CURSOR_VERSION) {
+      const listing = await readListing(cursor, signal);
+      if (Result.isError(listing)) {
+        return listing;
+      }
+      // The listing is in walk order, so its last record holds the highest
+      // detail number. Parked from here: the next cycle that asks reads the
+      // export again and takes only what the office published above it.
+      const frontier = listing.value.records.at(-1)?.iri;
+      return Result.ok({
+        decisions: [],
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        nextCursor:
+          frontier === undefined
+            ? cursor
+            : encodeCzUohsCursor({
+                version: CURSOR_VERSION,
+                afterId: frontier,
+                snapshotId: listing.value.snapshotId,
+                parkedOn: todayUtc(),
+              }),
+      });
+    }
+    const position = parsed;
     const encoded = encodeCzUohsCursor(position);
     if (position.parkedOn !== undefined && position.parkedOn >= todayUtc()) {
       return Result.ok({
@@ -1654,13 +1762,23 @@ export const czUohsAdapter = defineSourceAdapter({
     );
     const selected = remaining.slice(0, PAGE_SIZE);
     const decisions: IngestionResult[] = [];
+    const unreadItems: UnreadListedItem[] = [];
     for (const record of selected) {
-      decisions.push(await buildCzUohsDecision(record, signal));
+      const assembled = await buildCzUohsDecision(record, signal);
+      if (Result.isOk(assembled)) {
+        decisions.push(assembled.value);
+      } else {
+        unreadItems.push({
+          listing: await czUohsListingRow(record),
+          outcome: { type: "unavailable", cause: assembled.error.cause },
+        });
+      }
     }
     const lastId = selected.at(-1)?.iri ?? afterId;
     const reachedTip = selected.length < PAGE_SIZE;
     return Result.ok({
       decisions,
+      ...(unreadItems.length === 0 ? {} : { unreadItems }),
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: encodeCzUohsCursor({
         version: CURSOR_VERSION,
@@ -1691,10 +1809,7 @@ export const czUohsAdapter = defineSourceAdapter({
     }
     const parsed = v.safeParse(recordSchema, read.listing);
     return parsed.success
-      ? {
-          type: "built",
-          decision: await buildCzUohsDecision(parsed.output, signal),
-        }
+      ? await czUohsBuildOutcome(parsed.output, signal)
       : {
           type: "incomplete-locator",
           detail: "Stored listing is not a complete ÚOHS record",
@@ -1711,7 +1826,13 @@ export const czUohsAdapter = defineSourceAdapter({
     wholeSource: {
       slice: "all",
       ingestBudget: CZ_UOHS_WHOLE_SOURCE_INGEST_BUDGET,
+      dailyDocumentRequests: CZ_UOHS_DAILY_DOCUMENT_REQUESTS,
+      documentRequestsOf: czUohsDocumentRequestsOf,
     },
+    // A listing-only row is a record whose documents were not read: it is
+    // listed again until they are. A record that lists no document, or whose
+    // documents are refused, absent or unreadable by format, is stored whole.
+    heldRequiresDetail: true,
     revisionOf: (payload) => payload,
     listSlicePage: async ({ slice, page, signal }) => {
       if (slice !== "all" || page !== 0) {
@@ -1734,13 +1855,7 @@ export const czUohsAdapter = defineSourceAdapter({
     },
     buildDecision: async (payload, signal) =>
       isRecord(payload)
-        ? {
-            type: "built",
-            decision: await buildCzUohsDecision(
-              v.parse(recordSchema, payload),
-              signal,
-            ),
-          }
+        ? await czUohsBuildOutcome(v.parse(recordSchema, payload), signal)
         : { type: "unkeyable" },
   },
 });

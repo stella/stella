@@ -28,7 +28,11 @@ import {
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
-const buildCzUohsDecision = guardParser(uncheckedBuildCzUohsDecision);
+const buildCzUohsAssembly = guardParser(uncheckedBuildCzUohsDecision);
+/** A record whose every document read completed. */
+const buildCzUohsDecision = async (
+  ...args: Parameters<typeof uncheckedBuildCzUohsDecision>
+) => (await buildCzUohsAssembly(...args)).unwrap();
 const testFetchState = createTestFetch();
 const reparse = czUohsAdapter.reparseStoredRaw ?? panic("ÚOHS replay required");
 
