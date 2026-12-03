@@ -5,6 +5,14 @@ Remove when pre-interrupt stored approvals are no longer supported.
 Canary: approval-answer-order.test.ts drives the real client, server settlement,
 core tool execution and persisted/reloaded result for approval and denial.
 
+
+
+A rejoin whose stream fails after it attached ends the runs it followed before
+it reports the failure, as the subscription loop does when it fails; otherwise
+the session keeps reporting generation for a run nothing follows.
+Remove when upstream ends a failed joinRun's runs itself.
+Canary: chat-runtime-session-ended.test.ts (the next answer ends its turn).
+
 diff --git a/dist/esm/chat-client.d.ts b/dist/esm/chat-client.d.ts
 --- a/dist/esm/chat-client.d.ts
 +++ b/dist/esm/chat-client.d.ts
@@ -20,7 +28,20 @@ diff --git a/dist/esm/chat-client.d.ts b/dist/esm/chat-client.d.ts
 diff --git a/dist/esm/chat-client.js b/dist/esm/chat-client.js
 --- a/dist/esm/chat-client.js
 +++ b/dist/esm/chat-client.js
-@@ -1887,6 +1887,18 @@
+@@ -1265,7 +1265,11 @@
+ 			} catch (error) {
+ 				const isAbort = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+ 				if (!attached && !isAbort) refused = true;
+-				if (attached && !isAbort) this.reportStreamError(error instanceof Error ? error : new Error(String(error)));
++				if (attached && !isAbort) {
++					// The failed join ends the runs it followed before it reports, as a failed subscription does.
++					if (this.abortController === controller) this.resetSessionGenerating();
++					this.reportStreamError(error instanceof Error ? error : new Error(String(error)));
++				}
+ 			} finally {
+ 				clearTimeout(connectTimer);
+ 				if (!attached && refused && this.tailing && !this.disposed) {
+@@ -1887,6 +1891,18 @@
  		}
  		await this.checkForContinuation();
  	}
