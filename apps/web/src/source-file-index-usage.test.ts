@@ -7,7 +7,11 @@ import {
 } from "@stll/scripts/src/source-file-index";
 import { walk } from "@stll/scripts/src/syntax-tree";
 
+import { guardEnforcesLine } from "../../../scripts/guard-rollouts.ts";
+
 const SOURCE_ROOT = import.meta.dirname;
+// Registered in scripts/guard-rollouts: enforced on changed lines first.
+const SCAN_BUDGET_GUARD = "source-tree-scan-budget";
 const E2E_UNIT_ROOT = path.resolve(SOURCE_ROOT, "../e2e/unit");
 const DIRECT_GLOB = ["new Bun.", "Glob"].join("");
 const DIRECT_DIRECTORY_WALK = ["readdir", "Sync("].join("");
@@ -106,28 +110,44 @@ test("tests that parse a whole source tree declare the shared scan budget", () =
     .map(({ relativePath }) => path.basename(relativePath, ".ts"))
     .filter((module) => module !== SOURCE_INDEX_MODULE);
   expect(scanningHelpers.length).toBeGreaterThan(0);
+  const helperImports = scanningHelpers.map((module) => `/${module}"`);
   const scanners = [
     ...sourceFileIndex(SOURCE_ROOT).map((entry) => ({
       key: entry.relativePath,
+      filePath: entry.filePath,
       sourceText: entry.sourceText,
     })),
     ...sourceFileIndex(E2E_UNIT_ROOT).map((entry) => ({
       key: `e2e/unit/${entry.relativePath}`,
+      filePath: entry.filePath,
       sourceText: entry.sourceText,
     })),
   ].filter(
     ({ key, sourceText }) =>
       /\.test\.tsx?$/u.test(key) &&
       (readsAndParses(sourceText) ||
-        scanningHelpers.some((module) => sourceText.includes(`/${module}"`))),
+        helperImports.some((specifier) => sourceText.includes(specifier))),
   );
   const keys = new Set(scanners.map(({ key }) => key));
+  // A test is held to the budget from the first line that starts its scan.
+  const scanStartLine = (sourceText: string) => {
+    const starts = [...TREE_READS, ...AST_PARSES, ...helperImports]
+      .map((marker) => sourceText.indexOf(marker))
+      .filter((index) => index >= 0);
+    return sourceText.slice(0, Math.min(...starts)).split("\n").length;
+  };
 
   expect(
     scanners
       .filter(
-        ({ key, sourceText }) =>
-          !PREFILTERED_SCANS.has(key) && !sourceText.includes(TREE_SCAN_BUDGET),
+        ({ key, filePath, sourceText }) =>
+          !PREFILTERED_SCANS.has(key) &&
+          !sourceText.includes(TREE_SCAN_BUDGET) &&
+          guardEnforcesLine({
+            guard: SCAN_BUDGET_GUARD,
+            file: filePath,
+            line: scanStartLine(sourceText),
+          }),
       )
       .map(({ key }) => key),
   ).toEqual([]);
