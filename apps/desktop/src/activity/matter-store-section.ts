@@ -115,8 +115,12 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
     return subscribeDesktopEvent({
       event: ACTIVITY_CHANGED_EVENT,
       handler: reloadReported,
-      onError: () =>
-        report(binding.window, DESKTOP_TELEMETRY_OPERATIONS.activitySubscribe),
+      onError: (rejection) =>
+        report(
+          binding.window,
+          DESKTOP_TELEMETRY_OPERATIONS.activitySubscribe,
+          rejection,
+        ),
     });
   }, [binding.window, reloadReported]);
   const save = async (current: StoredState<T>, change: (value: T) => T) => {

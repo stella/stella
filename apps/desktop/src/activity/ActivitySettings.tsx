@@ -234,10 +234,11 @@ function useActivitySettings(
     const stopListening = subscribeDesktopEvent({
       event: ACTIVITY_CHANGED_EVENT,
       handler: read,
-      onError: () => {
+      onError: (rejection) => {
         reportSettingsError(
           DESKTOP_TELEMETRY_OPERATIONS.activitySubscribe,
           DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+          rejection,
         );
       },
       onSubscribed: read,

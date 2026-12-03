@@ -672,10 +672,11 @@ const useActivityDay = (
     const stopListening = subscribeDesktopEvent({
       event: ACTIVITY_CHANGED_EVENT,
       handler: readDay,
-      onError: () => {
+      onError: (rejection) => {
         reportActivityError(
           DESKTOP_TELEMETRY_OPERATIONS.activitySubscribe,
           DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+          rejection,
         );
       },
       onSubscribed: readDay,
