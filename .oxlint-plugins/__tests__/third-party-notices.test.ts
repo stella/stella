@@ -6,6 +6,7 @@ import {
   commentGroups,
   filesystemRepository,
   findThirdPartyClaims,
+  mayHoldProvenanceClaim,
   noticeFilesFor,
   type NoticeRepository,
   type PackageManifest,
@@ -85,6 +86,38 @@ describe("provenance vocabulary", () => {
     expect(projects("Adapted from https://github.com/owner/lint-kit")).toEqual([
       "lint-kit",
     ]);
+  });
+
+  test("each claim takes the link in its own sentence, or the paragraph's only link", () => {
+    expect(
+      projects(
+        "Copied from upstream https://github.com/o/alpha. Copied from upstream https://github.com/o/beta.",
+      ),
+    ).toEqual(["alpha", "beta"]);
+    expect(
+      projects(
+        "Copied from upstream.\nSee https://github.com/o/alpha and https://github.com/o/beta.",
+      ),
+    ).toEqual([null]);
+  });
+
+  test("a blank line ends a paragraph with either line ending", () => {
+    for (const newline of ["\n", "\r\n"]) {
+      expect(
+        projects(
+          `Derived from the stored row.${newline}${newline}Licence: MIT.`,
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  test("the file gate sees a claim wrapped across line comments", () => {
+    expect(
+      mayHoldProvenanceClaim(
+        "// Reset-time derivation adapted\n// from t3code (MIT).",
+      ),
+    ).toBe(true);
+    expect(mayHoldProvenanceClaim("// Nothing ported here.")).toBe(false);
   });
 
   test("a claim with no licence or code host link is not third-party", () => {
@@ -188,6 +221,10 @@ describe("notice files", () => {
     ]);
     expect(shipped(["src/*.ts"])).toEqual([]);
     expect(shipped(["src"])).toEqual(["packages/widgets/src/picker.LICENSE"]);
+    expect(shipped(["src", "!src/picker.LICENSE"])).toEqual([]);
+    expect(shipped(["!src/picker.LICENSE", "src"])).toEqual([
+      "packages/widgets/src/picker.LICENSE",
+    ]);
   });
 
   test("a scoped package name matches its bare name and case is ignored", () => {
@@ -202,6 +239,22 @@ describe("notice files", () => {
         view,
       ),
     ).toEqual([]);
+  });
+
+  test("a bare name inside another scope's package name does not count", () => {
+    const claim = "Adapted from `@scope-a/compose-refs` (MIT).";
+    const check = (notice: string) =>
+      checkThirdPartyNotices(
+        "packages/engine/src/refs.ts",
+        claim,
+        repository({ manifests: [ROOT, ENGINE], notices: { NOTICE: notice } }),
+      );
+    expect(check("@scope-b/compose-refs, MIT.")).toHaveLength(1);
+    expect(check("compose-refs, MIT.")).toEqual([]);
+  });
+
+  test("a directory named like a notice is not read", () => {
+    expect(filesystemRepository(REPOSITORY_ROOT).read("packages")).toBeNull();
   });
 
   test("a name inside a longer word does not count", () => {
@@ -248,37 +301,48 @@ describe("the repository", () => {
   test("every attributed upstream resolves to a notice its package ships", () => {
     const files = repositoryFiles();
     const view = filesystemRepository(REPOSITORY_ROOT);
-    for (const [file, comment] of files) {
+    for (const [file, comment, project] of files) {
+      expect(projects(comment)).toEqual([project]);
       expect(checkThirdPartyNotices(file, comment, view)).toEqual([]);
     }
   });
 });
 
 /** Claims the repository carries today, each with the file that holds it. */
-const repositoryFiles = (): readonly (readonly [string, string])[] => [
+const repositoryFiles = (): readonly (readonly [string, string, string])[] => [
   [
     "packages/agent-engine/src/harness/codex/errors.ts",
     "Reset-time derivation adapted\nfrom t3code (MIT, `codexUsageLimits.ts`).",
+    "t3code",
   ],
   [
     "packages/ui/src/components/hex-color-picker.tsx",
     "Adapted from react-colorful (MIT, Copyright 2020 Vlad Shilov).",
+    "react-colorful",
   ],
   [
     "packages/ui/src/lib/utils.ts",
     "Adapted from `@radix-ui/react-compose-refs` (MIT).",
+    "@radix-ui/react-compose-refs",
   ],
   [
     "packages/text-normalize/src/arabic.ts",
     "Vendored from Lucene's ArabicNormalizer (Apache-2.0).",
+    "Lucene",
   ],
   [
     "packages/legal-morphology/src/slovak.ts",
     "The Slovak-specific suffix information is adapted from stemm-sk, which\nis Copyright (c) 2015 Marek Šuppa and licensed under the MIT License.",
+    "stemm-sk",
   ],
-  ["scripts/oxlint-presets/core.mjs", "Vendored from ultracite 7.12.0 (MIT)."],
+  [
+    "scripts/oxlint-presets/core.mjs",
+    "Vendored from ultracite 7.12.0 (MIT).",
+    "ultracite",
+  ],
   [
     "packages/deadlines/src/holidays.generated.ts",
     "Derived from the holidays package (MIT).",
+    "holidays",
   ],
 ];

@@ -26,7 +26,7 @@
 // Accepted:  `Approach adapted from` t3code (MIT) a design reference
 
 import { eslintCompatPlugin } from "@oxlint/plugins";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
@@ -129,7 +129,20 @@ const PROVENANCE_CLAIM = new RegExp(
   "giu",
 );
 
-const HAS_PROVENANCE_CLAIM = new RegExp(PROVENANCE_CLAIM.source, "iu");
+const MAY_HOLD_PROVENANCE_CLAIM = new RegExp(
+  PROVENANCE_CLAIM.source.replaceAll(
+    String.raw`\s+`,
+    () => String.raw`[\s/*!]+`,
+  ),
+  "iu",
+);
+
+/**
+ * A cheap whole-file gate before comments are grouped. Comment markers may sit
+ * between the words of a claim wrapped across line comments.
+ */
+export const mayHoldProvenanceClaim = (source: string): boolean =>
+  MAY_HOLD_PROVENANCE_CLAIM.test(source);
 
 const DESIGN_SUBJECT = new RegExp(
   `\\b(?:${DESIGN_REFERENCE_SUBJECTS.join("|")})(?:\\s+(?:is|was|are|were))?\\s*$`,
@@ -141,9 +154,10 @@ const LICENCE_IDENTIFIER =
 const LICENCE_PHRASE = /\blicen[cs]ed under\b|\b[\w.-]+-licensed\b/iu;
 const CODE_HOST_REPOSITORY =
   /\bhttps?:\/\/(?:www\.)?(?:github\.com|gitlab\.com|codeberg\.org|bitbucket\.org)\/[\w.-]+\/([\w.-]+?)(?:\.git)?(?=[/#?\s)>,`'"]|\.?$|\.\s)/mu;
+const CODE_HOST_REPOSITORIES = new RegExp(CODE_HOST_REPOSITORY.source, "gmu");
 
-const SENTENCE_END = /[.;!?](?=\s|$)|\n[ \t]*\n/gu;
-const PARAGRAPH_END = /\n[ \t]*\n/gu;
+const SENTENCE_END = /[.;!?](?=\s|$)|\r?\n[ \t]*\r?\n/gu;
+const PARAGRAPH_END = /\r?\n[ \t]*\r?\n/gu;
 
 // --- Detection ---------------------------------------------------------------
 
@@ -152,6 +166,8 @@ export type ThirdPartyClaim = {
   project: string | null;
   /** Offset of the claim's verb in the scanned text. */
   offset: number;
+  /** Offset just past the text the project name was read from. */
+  end: number;
 };
 
 const lastEndBefore = (text: string, pattern: RegExp, offset: number) => {
@@ -223,19 +239,34 @@ export const findThirdPartyClaims = (text: string): ThirdPartyClaim[] => {
     const paragraphStart = lastEndBefore(text, PARAGRAPH_END, offset);
     const paragraphEnd = firstEndFrom(text, PARAGRAPH_END, offset);
     const paragraph = text.slice(paragraphStart, paragraphEnd);
-    const repository = CODE_HOST_REPOSITORY.exec(paragraph)?.[1] ?? null;
+    const linked = new Set(
+      Array.from(paragraph.matchAll(CODE_HOST_REPOSITORIES), (link) => link[1]),
+    );
     if (
       !LICENCE_IDENTIFIER.test(paragraph) &&
       !LICENCE_PHRASE.test(paragraph) &&
-      repository === null
+      linked.size === 0
     ) {
       continue;
     }
-    const source = text.slice(
-      offset + match[0].length,
-      firstEndFrom(text, SENTENCE_END, offset + match[0].length),
-    );
-    claims.push({ offset, project: projectAfter(source, repository) });
+    const sourceStart = offset + match[0].length;
+    const sentenceEnd = firstEndFrom(text, SENTENCE_END, sourceStart);
+    // A link in the claim's own sentence names it; a link elsewhere in the
+    // paragraph does only when it is the paragraph's one repository.
+    const inSentence = CODE_HOST_REPOSITORY.exec(
+      text.slice(sentenceStart, sentenceEnd),
+    )?.[1];
+    const repository =
+      inSentence ??
+      (linked.size === 1 ? (linked.values().next().value ?? null) : null);
+    claims.push({
+      offset,
+      end:
+        inSentence === undefined && repository !== null
+          ? paragraphEnd
+          : sentenceEnd,
+      project: projectAfter(text.slice(sourceStart, sentenceEnd), repository),
+    });
   }
   return claims;
 };
@@ -300,9 +331,18 @@ const ships = (manifest: PackageManifest, file: string): boolean => {
   if (ALWAYS_SHIPPED.test(relative)) {
     return true;
   }
-  return manifest.files.some((entry) =>
-    globPattern(entry.replace(/^\.\//u, "").replace(/\/$/u, "")).test(relative),
-  );
+  // Entries apply in order and a `!` entry excludes, so the last match decides.
+  let shipped = false;
+  for (const entry of manifest.files) {
+    const excluded = entry.startsWith("!");
+    const glob = (excluded ? entry.slice(1) : entry)
+      .replace(/^\.\//u, "")
+      .replace(/\/$/u, "");
+    if (globPattern(glob).test(relative)) {
+      shipped = !excluded;
+    }
+  }
+  return shipped;
 };
 
 /** The notice files that can attribute code in `file`. */
@@ -329,14 +369,19 @@ export const noticeFilesFor = (
   return [...new Set(["NOTICE", ...packaged, ...adjacent])];
 };
 
+// The bare name of a scoped project counts, but not as the tail of another
+// scope's package name.
 const namesProject = (notice: string, project: string): boolean => {
   const names = [project, project.replace(/^@[^/]+\//u, "")];
   return names.some((name) =>
-    new RegExp(`(?<![\\w-])${escapeRegex(name)}(?![\\w-])`, "iu").test(notice),
+    new RegExp(
+      `(?<![\\w-])(?<!@[\\w.-]+/)${escapeRegex(name)}(?![\\w-])`,
+      "iu",
+    ).test(notice),
   );
 };
 
-export type NoticeFailure = { offset: number; message: string };
+export type NoticeFailure = { offset: number; end: number; message: string };
 
 /** Every claim in `text` (a comment in `file`) that no notice backs. */
 export const checkThirdPartyNotices = (
@@ -353,11 +398,12 @@ export const checkThirdPartyNotices = (
     const contents = repository.read(notice);
     return contents === null ? [] : [contents];
   });
-  return claims.flatMap(({ offset, project }): NoticeFailure[] => {
+  return claims.flatMap(({ offset, end, project }): NoticeFailure[] => {
     if (project === null) {
       return [
         {
           offset,
+          end,
           message:
             "This comment says code or data came from a third party but names no project; name it, and name it in a notice file.",
         },
@@ -373,6 +419,7 @@ export const checkThirdPartyNotices = (
     return [
       {
         offset,
+        end,
         message: `\`${project}\` is named as the source of ported code or data, but no notice file names it. Add its licence and copyright to ${where}.`,
       },
     ];
@@ -435,7 +482,12 @@ export const filesystemRepository = (root: string): NoticeRepository => {
     read: (file) => {
       const key = path.join(root, file);
       if (!textCache.has(key)) {
-        textCache.set(key, existsSync(key) ? readFileSync(key, "utf-8") : null);
+        textCache.set(
+          key,
+          existsSync(key) && statSync(key).isFile()
+            ? readFileSync(key, "utf-8")
+            : null,
+        );
       }
       return textCache.get(key) ?? null;
     },
@@ -629,6 +681,18 @@ const repositoryRelative = (filename: string): string => {
 const lineAt = (text: string, offset: number): number =>
   text.slice(0, offset).split("\n").length;
 
+type ClaimLines = { file: string; line: number; lastLine: number };
+
+/**
+ * First-week rollout: only claims this change touched, from the verb through
+ * the project name (scripts/guard-rollouts/third-party-notices.json).
+ */
+const claimTouched = ({ file, line, lastLine }: ClaimLines): boolean =>
+  Array.from({ length: lastLine - line + 1 }, (_, index) => line + index).some(
+    (claimLine) =>
+      guardEnforcesLine({ guard: RULE_NAME, file, line: claimLine }),
+  );
+
 export default eslintCompatPlugin({
   meta: { name: RULE_NAME },
   rules: {
@@ -678,7 +742,7 @@ export default eslintCompatPlugin({
           },
           Program() {
             const source = context.sourceCode.text;
-            if (!HAS_PROVENANCE_CLAIM.test(source)) {
+            if (!mayHoldProvenanceClaim(source)) {
               return;
             }
             const file = repositoryRelative(filename);
@@ -687,18 +751,15 @@ export default eslintCompatPlugin({
               .getAllComments()
               .filter(isSourceComment);
             for (const group of commentGroups(comments, source)) {
-              for (const { offset, message } of checkThirdPartyNotices(
+              for (const { offset, end, message } of checkThirdPartyNotices(
                 file,
                 group.text,
                 repository,
               )) {
-                const line =
-                  lineAt(source, group.start) + lineAt(group.text, offset) - 1;
-                // First-week rollout: only claims on lines this change touched
-                // (scripts/guard-rollouts/third-party-notices.json).
-                if (
-                  !guardEnforcesLine({ guard: RULE_NAME, file: filename, line })
-                ) {
+                const firstLine = lineAt(source, group.start) - 1;
+                const line = firstLine + lineAt(group.text, offset);
+                const lastLine = firstLine + lineAt(group.text, end);
+                if (!claimTouched({ file: filename, line, lastLine })) {
                   continue;
                 }
                 context.report({
