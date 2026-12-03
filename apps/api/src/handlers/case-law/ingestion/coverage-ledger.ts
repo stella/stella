@@ -162,12 +162,18 @@ export const documentRequestsLeft = ({
   spent: number | null;
 }): number => Math.max(0, ceiling - (spentDay === day ? (spent ?? 0) : 0));
 
+const spentOn = (day: string) =>
+  sql`(CASE WHEN ${caseLawCoverageSlices.documentRequestDay} = ${day}::date THEN coalesce(${caseLawCoverageSlices.documentRequests}, 0) ELSE 0 END)`;
+
 /**
  * Reserve `cost` document requests on the slice's ledger row for `day`,
  * before they are made. One statement, so two walks can never both take the
  * last of the allowance. False when the day's remainder cannot cover it, or
  * when the slice has no ledger row yet: its first walk records the row, and
  * the next one spends.
+ *
+ * An item that alone needs more than the ceiling is charged the whole of an
+ * untouched day: refused for good, it would keep its slice owed forever.
  */
 export const reserveWholeSourceDocumentRequests = async (
   scopedDb: ScopedDb,
@@ -179,7 +185,8 @@ export const reserveWholeSourceDocumentRequests = async (
     sourceId,
   }: WholeSourceRequestDay & { cost: number },
 ): Promise<boolean> => {
-  const spentToday = sql`(CASE WHEN ${caseLawCoverageSlices.documentRequestDay} = ${day}::date THEN coalesce(${caseLawCoverageSlices.documentRequests}, 0) ELSE 0 END)`;
+  const charge = Math.min(cost, ceiling);
+  const spentToday = spentOn(day);
   const reserved = await scopedDb(
     async (tx) =>
       // audit: skip — crawl bookkeeping, not a user action
@@ -187,13 +194,13 @@ export const reserveWholeSourceDocumentRequests = async (
         .update(caseLawCoverageSlices)
         .set({
           documentRequestDay: day,
-          documentRequests: sql`${spentToday} + ${cost}`,
+          documentRequests: sql`${spentToday} + ${charge}`,
         })
         .where(
           and(
             eq(caseLawCoverageSlices.sourceId, sourceId),
             eq(caseLawCoverageSlices.slice, slice),
-            sql`${spentToday} + ${cost} <= ${ceiling}`,
+            sql`${spentToday} + ${charge} <= ${ceiling}`,
           ),
         )
         .returning({ slice: caseLawCoverageSlices.slice }),
@@ -202,8 +209,40 @@ export const reserveWholeSourceDocumentRequests = async (
 };
 
 /**
- * Spend the rest of the day's allowance: a backlog walk that stored nothing
- * is not due again before the next UTC day.
+ * Charge requests already made to `day`, whatever is left of it. A build that
+ * started before UTC midnight and asked across it counts on both days, so
+ * neither day is under-counted.
+ */
+export const chargeWholeSourceDocumentRequests = async (
+  scopedDb: ScopedDb,
+  {
+    cost,
+    day,
+    slice,
+    sourceId,
+  }: Omit<WholeSourceRequestDay, "ceiling"> & { cost: number },
+): Promise<void> => {
+  await scopedDb(async (tx) => {
+    // audit: skip — crawl bookkeeping, not a user action
+    await tx
+      .update(caseLawCoverageSlices)
+      .set({
+        documentRequestDay: day,
+        documentRequests: sql`${spentOn(day)} + ${cost}`,
+      })
+      .where(
+        and(
+          eq(caseLawCoverageSlices.sourceId, sourceId),
+          eq(caseLawCoverageSlices.slice, slice),
+        ),
+      );
+  });
+};
+
+/**
+ * Spend the rest of the day's allowance. Once the day cannot cover the next
+ * item, or a backlog walk stored nothing, the slice asks for no document and
+ * takes no turn to ask before the next UTC day.
  */
 export const closeWholeSourceRequestDay = async (
   scopedDb: ScopedDb,
@@ -213,7 +252,10 @@ export const closeWholeSourceRequestDay = async (
     // audit: skip — crawl bookkeeping, not a user action
     await tx
       .update(caseLawCoverageSlices)
-      .set({ documentRequestDay: day, documentRequests: ceiling })
+      .set({
+        documentRequestDay: day,
+        documentRequests: sql`greatest(${spentOn(day)}, ${ceiling})`,
+      })
       .where(
         and(
           eq(caseLawCoverageSlices.sourceId, sourceId),

@@ -48,6 +48,7 @@ import {
 } from "@/api/db/schema";
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import { reserveWholeSourceDocumentRequests } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
@@ -723,17 +724,30 @@ test("a whole-source slice that owes decisions is walked next, under its own dec
   expect(builds).toHaveLength(2);
 });
 
-test("a whole-source slice spends at most its declared document requests in a UTC day", async () => {
-  // Each listed item costs two requests and the day allows three: the tip
-  // walk reserves the first item's two and cannot cover the second. The
-  // backlog arm still sees the slice owed and one request left, walks it, is
-  // refused the reservation before any request, and, having stored nothing,
-  // spends the rest of the day; after that the slice is not walked again.
-  const sourceId = await seedSource();
-  const wholeSourceSlice = day(0);
+const wholeSourceSpend = async (
+  sourceId: SafeId<"caseLawSource">,
+  slice: string,
+) =>
+  (
+    await db
+      .select({
+        day: caseLawCoverageSlices.documentRequestDay,
+        requests: caseLawCoverageSlices.documentRequests,
+      })
+      .from(caseLawCoverageSlices)
+      .where(
+        and(
+          eq(caseLawCoverageSlices.sourceId, sourceId),
+          eq(caseLawCoverageSlices.slice, slice),
+        ),
+      )
+  ).at(0);
+
+/** A whole-source tip slice owing two items, and the tip's other slice fresh. */
+const seedOwingTip = async (sourceId: SafeId<"caseLawSource">) => {
   await seedSlice({
     sourceId,
-    slice: wholeSourceSlice,
+    slice: day(0),
     reported: 2,
     collected: 0,
     checkedAt: addUtcDays(NOW, -2),
@@ -745,35 +759,29 @@ test("a whole-source slice spends at most its declared document requests in a UT
     collected: 0,
     checkedAt: NOW,
   });
+};
+
+test("a whole-source slice spends at most its declared document requests in a UTC day", async () => {
+  // Each listed item costs two requests and the day allows three: the walk
+  // reserves the first item's two, cannot cover the second, and spends the
+  // rest of the day rather than leave one request that no item fits. The
+  // slice is not walked again that day.
+  const sourceId = await seedSource();
+  await seedOwingTip(sourceId);
   const reconciliation: SourceReconciliation = {
     ...stubReconciliation,
     wholeSource: {
-      slice: wholeSourceSlice,
+      slice: day(0),
       ingestBudget: 50,
       dailyDocumentRequests: 3,
       documentRequestsOf: () => 2,
     },
   };
-  const spent = async () =>
-    (
-      await db
-        .select({
-          day: caseLawCoverageSlices.documentRequestDay,
-          requests: caseLawCoverageSlices.documentRequests,
-        })
-        .from(caseLawCoverageSlices)
-        .where(
-          and(
-            eq(caseLawCoverageSlices.sourceId, sourceId),
-            eq(caseLawCoverageSlices.slice, wholeSourceSlice),
-          ),
-        )
-    ).at(0);
 
   expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
     type: "worked",
     summary: {
-      slice: wholeSourceSlice,
+      slice: day(0),
       reason: SLICE_WALK_REASON.TIP,
       keyable: 2,
       parked: 1,
@@ -781,48 +789,76 @@ test("a whole-source slice spends at most its declared document requests in a UT
     },
   });
   expect(builds).toHaveLength(1);
-  expect(await spent()).toEqual({ day: toUtcDateString(NOW), requests: 2 });
-
-  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
-    type: "worked",
-    summary: {
-      slice: wholeSourceSlice,
-      reason: SLICE_WALK_REASON.BACKLOG,
-      written: 0,
-      deferred: 1,
-    },
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: toUtcDateString(NOW),
+    requests: 3,
   });
-  expect(builds).toHaveLength(1);
-  expect(await spent()).toEqual({ day: toUtcDateString(NOW), requests: 3 });
 
   // Whatever else the source owes (the stub lists the same items on every
   // slice the sweep reaches), the spent slice is not walked again today.
   expect(await runUnitWith({ sourceId, reconciliation })).not.toMatchObject({
     type: "worked",
-    summary: { slice: wholeSourceSlice },
+    summary: { slice: day(0) },
   });
 });
 
-test("a walk that crosses UTC midnight charges its later requests to the new day", async () => {
-  // The day allows two requests and each item costs two. The walk starts a
-  // millisecond before midnight and each answer takes a second, so its first
-  // item spends the old day and its second is the new day's first.
+test("a backlog walk that stores nothing is not due again before the next UTC day", async () => {
+  // The day has room for a hundred requests; the walk's one item is parked
+  // and the other deferred by the count budget, so it stored nothing. Without
+  // the rule the slice, still owed one item, would be walked again at once.
   const sourceId = await seedSource();
-  const wholeSourceSlice = day(0);
   await seedSlice({
     sourceId,
-    slice: wholeSourceSlice,
+    slice: OWED_SLICE,
     reported: 2,
-    collected: 0,
-    checkedAt: addUtcDays(NOW, -2),
-  });
-  await seedSlice({
-    sourceId,
-    slice: day(-1),
-    reported: 0,
     collected: 0,
     checkedAt: NOW,
   });
+  for (const offset of [0, -1]) {
+    await seedSlice({
+      sourceId,
+      slice: day(offset),
+      reported: 0,
+      collected: 0,
+      checkedAt: NOW,
+    });
+  }
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    wholeSource: {
+      slice: OWED_SLICE,
+      ingestBudget: 1,
+      dailyDocumentRequests: 100,
+      documentRequestsOf: () => 1,
+    },
+  };
+
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: OWED_SLICE,
+      reason: SLICE_WALK_REASON.BACKLOG,
+      written: 0,
+      parked: 1,
+      deferred: 1,
+    },
+  });
+  expect(await wholeSourceSpend(sourceId, OWED_SLICE)).toEqual({
+    day: toUtcDateString(NOW),
+    requests: 100,
+  });
+  expect(await runUnitWith({ sourceId, reconciliation })).not.toMatchObject({
+    type: "worked",
+    summary: { slice: OWED_SLICE },
+  });
+});
+
+test("a build whose requests run past UTC midnight counts on the new day too", async () => {
+  // The first item's two requests are reserved a millisecond before midnight
+  // and answered after it, so they also count on the new day. The second
+  // item would make that day four of three, and is not fetched.
+  const sourceId = await seedSource();
+  await seedOwingTip(sourceId);
   let atMs = Date.parse(`${toUtcDateString(NOW)}T23:59:59.999Z`);
   const outcome = await runUnitWith({
     sourceId,
@@ -830,9 +866,9 @@ test("a walk that crosses UTC midnight charges its later requests to the new day
     reconciliation: {
       ...stubReconciliation,
       wholeSource: {
-        slice: wholeSourceSlice,
+        slice: day(0),
         ingestBudget: 50,
-        dailyDocumentRequests: 2,
+        dailyDocumentRequests: 3,
         documentRequestsOf: () => 2,
       },
       buildDecision: async (payload) => {
@@ -845,25 +881,66 @@ test("a walk that crosses UTC midnight charges its later requests to the new day
 
   expect(outcome).toMatchObject({
     type: "worked",
-    summary: { slice: wholeSourceSlice, deferred: 0 },
+    summary: { slice: day(0), deferred: 1 },
   });
-  expect(builds).toHaveLength(2);
+  expect(builds).toHaveLength(1);
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: toUtcDateString(addUtcDays(NOW, 1)),
+    requests: 3,
+  });
+});
+
+test("an item that alone needs more than the daily ceiling is charged an untouched day", async () => {
+  // Refused for good, it would keep its slice owed forever.
+  const sourceId = await seedSource();
+  await seedOwingTip(sourceId);
+  const request = {
+    ceiling: 4,
+    cost: 9,
+    day: toUtcDateString(NOW),
+    slice: day(0),
+    sourceId,
+  };
+  expect(await reserveWholeSourceDocumentRequests(scopedDb, request)).toBe(
+    true,
+  );
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: toUtcDateString(NOW),
+    requests: 4,
+  });
   expect(
-    (
-      await db
-        .select({
-          day: caseLawCoverageSlices.documentRequestDay,
-          requests: caseLawCoverageSlices.documentRequests,
-        })
-        .from(caseLawCoverageSlices)
-        .where(
-          and(
-            eq(caseLawCoverageSlices.sourceId, sourceId),
-            eq(caseLawCoverageSlices.slice, wholeSourceSlice),
-          ),
-        )
-    ).at(0),
-  ).toEqual({ day: toUtcDateString(addUtcDays(NOW, 1)), requests: 2 });
+    await reserveWholeSourceDocumentRequests(scopedDb, { ...request, cost: 1 }),
+  ).toBe(false);
+});
+
+test("a whole-source slice cannot be declared beside the textless held recheck", async () => {
+  // The recheck builds from a stored row, which states no listing payload
+  // to count requests from.
+  const sourceId = await seedSource();
+  const rejected = await rejectionOf(
+    runUnitWith({
+      sourceId,
+      reconciliation: {
+        ...stubReconciliation,
+        wholeSource: {
+          slice: day(0),
+          ingestBudget: 50,
+          dailyDocumentRequests: 4,
+          documentRequestsOf: () => 1,
+        },
+        textlessHeldRecheck: {
+          metadataKey: "documentAbsence",
+          values: ["unread"],
+          minimumAgeDays: 7,
+          perWorkUnitLimit: 1,
+          buildDecisionFromStored: async () =>
+            await Promise.resolve({ type: "detail-unavailable" }),
+        },
+      },
+    }),
+  );
+  expect(String(rejected)).toContain("textless held recheck");
+  expect(builds).toEqual([]);
 });
 
 /**
@@ -1209,6 +1286,14 @@ test("a parked retry of a whole-source item spends the same daily allowance, and
     type: "worked",
     summary: { unit: "parked-retries" },
   });
+
+  // The next UTC day the item still due is asked for first, beside the one
+  // whose backoff has run by then.
+  const nextDay = addUtcDays(NOW, 1);
+  expect(
+    await runUnitWith({ sourceId, reconciliation, now: () => nextDay }),
+  ).toMatchObject({ type: "worked", summary: { unit: "parked-retries" } });
+  expect(builds.at(1)).toEqual(LISTING_ITEMS[1]);
 });
 
 test("a walk leaves unchanged tracked payloads to the retry path", async () => {
