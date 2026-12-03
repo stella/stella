@@ -24,7 +24,6 @@ import {
   caseLawReconciliationItems,
   caseLawSources,
   RECONCILIATION_ITEM_STATUS,
-  RECONCILIATION_ITEM_STATUSES,
   RECONCILIATION_MAX_REVIVALS,
 } from "@/api/db/schema";
 import type { ReconciliationItemStatus } from "@/api/db/schema";
@@ -813,12 +812,17 @@ export const countTrackedReconciliationItems = async (
   scopedDb: ScopedDb,
   { sourceId, slice }: { sourceId: SafeId<"caseLawSource">; slice: string },
 ): Promise<TrackedReconciliationItemCounts> => {
-  const rows = await scopedDb(
+  const countOf = (status: ReconciliationItemStatus) =>
+    sql<number>`count(*) filter (where ${caseLawReconciliationItems.status} = ${status})`.mapWith(
+      Number,
+    );
+  // One aggregate row, whatever the slice holds.
+  const [counts] = await scopedDb(
     async (tx) =>
       await tx
         .select({
-          status: caseLawReconciliationItems.status,
-          total: count(),
+          parked: countOf(RECONCILIATION_ITEM_STATUS.PARKED),
+          terminal: countOf(RECONCILIATION_ITEM_STATUS.TERMINAL),
         })
         .from(caseLawReconciliationItems)
         .where(
@@ -827,14 +831,10 @@ export const countTrackedReconciliationItems = async (
             eq(caseLawReconciliationItems.slice, slice),
           ),
         )
-        .groupBy(caseLawReconciliationItems.status)
-        .limit(RECONCILIATION_ITEM_STATUSES.length),
+        .limit(1),
   );
-  const byStatus = new Map(rows.map(({ status, total }) => [status, total]));
-  return {
-    parked: byStatus.get(RECONCILIATION_ITEM_STATUS.PARKED) ?? 0,
-    terminal: byStatus.get(RECONCILIATION_ITEM_STATUS.TERMINAL) ?? 0,
-  };
+  // An aggregate with no GROUP BY answers with one row, even over no items.
+  return counts ?? panic("A slice's tracked item counts returned no row");
 };
 
 export type ReconciliationItemListing = {
