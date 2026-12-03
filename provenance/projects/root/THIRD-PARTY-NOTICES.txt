@@ -212,6 +212,7 @@ Project: root
 - temporal-polyfill 1.0.8 — MIT
 - tldts 7.5.4 — MIT
 - tsrs 7.1.0-beta.tsrs5 — Apache-2.0
+- unicode-segmenter 0.14.4 — MIT
 - unified 11.0.5 — MIT
 - uniwind 1.14.0 — MIT
 - uqr 0.1.3 — MIT

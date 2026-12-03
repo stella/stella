@@ -258,6 +258,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-files.ts",
     "scripts/prepare-mcp-apps.ts",
     "packages/html/src/*",
+    "apps/api/src/lib/business-registries/court-proceedings.ts",
     "apps/api/src/lib/imports/external-ref-limits.ts",
     "apps/api/src/lib/imports/external-ref.ts",
     "apps/api/src/lib/imports/upsert-by-external-id.ts",

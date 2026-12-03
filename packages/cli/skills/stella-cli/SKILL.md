@@ -140,6 +140,7 @@ requires (request it at `stella auth login --scopes`).
 | matter | `stella matter delete` | matters_write | destructive (needs `--yes` off a TTY) |
 | matter | `stella matter link-contact` | matters_write | destructive (needs `--yes` off a TTY) |
 | matter | `stella matter list` | read | paginated |
+| matter | `stella matter lookup-court-proceeding` | read |  |
 | matter | `stella matter remove-member` | matters_write | destructive (needs `--yes` off a TTY) |
 | matter | `stella matter save` | matters_write | destructive (needs `--yes` off a TTY) |
 | organization | `stella organization create` | organization_create |  |
@@ -338,6 +339,8 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --contact-id, --role (opposing_party|opposing_counsel|co_counsel|witness|expert_witness|third_party|judge|mediator|other), --matter-contact-id
 - `stella matter list`
   - optional: --matter-id, --status (active|all)
+- `stella matter lookup-court-proceeding` — no flags; pass `--input` with source
+  - source: type="cz-infosoud": court:string, file_number:string; type="cz-isir": file_number:string. Example: `--input '{"source":{"type":"cz-isir","file_number":"x"}}'`
 - `stella matter remove-member`
   - `--matter-id` — Matter ID (string)
   - `--user-id` — Matter member ID (string)

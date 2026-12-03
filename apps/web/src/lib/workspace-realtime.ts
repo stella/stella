@@ -466,6 +466,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
+  importInfoSoudAgenda: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "POST",
+        route: "/workspaces/:workspaceId/infosoud/import-agenda",
+      },
+    ],
+    resources: [RESOURCE_TYPE.ENTITY],
+  },
   renameEntity: {
     writes: [
       {

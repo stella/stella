@@ -389,6 +389,7 @@
       "SidebarTrigger",
       "Skeleton",
       "SortableHead",
+      "Sparkline",
       "StellaMark",
       "StellaWordmarkLatin",
       "TABLE_FIRST_LINE",
@@ -1035,6 +1036,7 @@
       "COMPOSER_TEXT_REGION_MAX_HEIGHT_CLASS",
       "DOC_FLOAT_SURFACE_CLASS"
     ],
+    "./contact-mark": ["ContactMark"],
     "./context-menu": ["ContextMenu", "ContextMenuActionItems"],
     "./control-face": [
       "ButtonFace",
@@ -1947,6 +1949,7 @@
       "useSidebarLayout"
     ],
     "./skeleton": ["InlineSkeleton", "Skeleton"],
+    "./sparkline": ["Sparkline"],
     "./split-button": ["SplitButton"],
     "./status-mark": ["StatusMark"],
     "./stella-mark": ["StellaMark"],
@@ -2204,6 +2207,7 @@
     "ComposerFrame.ring": ["anonymized", "attention", "focus", "none"],
     "ComposerFrame.stature": ["compact", "large"],
     "ComposerFrame.surface": ["document", "page"],
+    "ContactMark.type": ["organization", "person"],
     "CourtBadge.size": ["default", "inline", "prose"],
     "CourtBadge.weight": ["dashed", "outline", "solid", "tinted"],
     "DatePickerPopover.layer": [

@@ -17,6 +17,7 @@ import { MAX_MAINTENANCE_WRITER_WAIT_MS } from "./online-maintenance-writer-wind
 import type { OnlineMigrationConnection } from "./online-migration-connection";
 import {
   ONLINE_MIGRATION_REPAIRS,
+  onlineMaintenanceExitCode,
   runSelectedOnlineMaintenance,
 } from "./online-migrations";
 
@@ -531,7 +532,9 @@ describe.skipIf(!runPostgresMaintenanceTests)(
         });
         expect(outcome).toMatchObject({
           type: "deferred-busy",
+          step: "writer-window",
           reason: "sweep-not-paused",
+          completed: ["baseline", "corpus_index_projection_revisions_pkey"],
         });
         const after = await sizes(owner);
         expect(after.indexes.at(0)?.oid).not.toEqual(before.indexes.at(0)?.oid);
@@ -547,6 +550,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
         ).toMatchObject({
           type: "deferred-busy",
           step: "free-storage",
+          completed: ["baseline"],
         });
         expect(await sizes(owner)).toEqual(before);
       });
@@ -597,6 +601,76 @@ describe.skipIf(!runPostgresMaintenanceTests)(
         expect(after.indexes).toHaveLength(2);
         expect(after.indexes.every(({ valid }) => valid)).toBe(true);
         expect(after.indexes.at(0)?.oid).not.toBe(original.oid);
+      });
+    });
+
+    test("a statement timeout inside the writer window defers the unit", async () => {
+      await withFixture(async ({ run }) => {
+        let timedOut = false;
+        const outcome = await run(undefined, {
+          beforeQuery: async (query, connection) => {
+            if (timedOut || !query.includes("AS signature")) {
+              return;
+            }
+            timedOut = true;
+            // Outlasts the window's own statement backstop.
+            await connection.query("SELECT pg_sleep(2)");
+          },
+        });
+        expect(timedOut).toBe(true);
+        expect(outcome).toMatchObject({
+          type: "deferred-busy",
+          step: "baseline",
+          reason: "writer-window-expired",
+          completed: [],
+        });
+        expect(onlineMaintenanceExitCode(outcome)).toBe(75);
+        expect(await run()).toMatchObject({ type: "done" });
+      });
+    });
+
+    test("a statement cancelled by request inside the writer window fails the step", async () => {
+      await withFixture(async ({ owner, run }) => {
+        const marker = "SELECT pg_sleep(5) /* writer-window-cancel */";
+        let cancelled = false;
+        const outcome = await run(undefined, {
+          beforeQuery: async (query, connection) => {
+            if (cancelled || !query.includes("AS signature")) {
+              return;
+            }
+            cancelled = true;
+            // The window's statement and transaction budgets would end this
+            // first; lift the statement one so only the request cancels it.
+            await connection.execute("SET LOCAL statement_timeout = '0'");
+            // Await both together: the cancelled statement can reject while
+            // the poll that cancelled it is still returning.
+            await Promise.all([
+              connection.query(marker),
+              waitForExternalState({
+                timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+                description: "the sleeping statement was cancelled by request",
+                read: async () =>
+                  (
+                    await owner<{ cancelled: boolean }[]>`
+                      SELECT COALESCE(bool_or(pg_cancel_backend(pid)), false) AS cancelled
+                      FROM pg_stat_activity
+                      WHERE query = ${marker} AND state = 'active'
+                    `
+                  ).at(0)?.cancelled,
+              }),
+            ]);
+          },
+        });
+        expect(cancelled).toBe(true);
+        expect(outcome).toMatchObject({
+          type: "failed-step",
+          step: "baseline",
+        });
+        expect(
+          outcome.type === "failed-step" &&
+            isPgError(outcome.cause, PG_ERROR.QUERY_CANCELED),
+        ).toBe(true);
+        expect(onlineMaintenanceExitCode(outcome)).toBe(1);
       });
     });
 

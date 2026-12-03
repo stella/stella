@@ -1,12 +1,12 @@
 import { Err, Ok, panic, Result } from "better-result";
-import { expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import pathApi from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   decodeProvisionSelectionWire,
@@ -1947,8 +1947,11 @@ test("imported EU schema transforms cannot change known wire data during decodin
   }
 });
 
-const workBoundaryBlob = async (spaces: number, evidenceVariants: number) => {
-  const smallName = `A${" ".repeat(evidenceVariants)}B`;
+const GAP_DIVISOR = 8;
+
+const workBoundaryBlob = async (units: number, evidenceVariants: number) => {
+  const prefix = `A${" ".repeat(evidenceVariants)}`;
+  const smallName = `${prefix}B`;
   const f = await fixture([
     { field: "body", pieceId: "work-boundary", text: smallName },
   ]);
@@ -1984,15 +1987,18 @@ const workBoundaryBlob = async (spaces: number, evidenceVariants: number) => {
   if (target?.identity.type !== "date-window") {
     panic("Expected date-window target");
   }
-  const fullName = `A${" ".repeat(spaces)}B`;
+  const gap = " ".repeat(Math.floor(units / GAP_DIVISOR));
+  const tail = `B${"x".repeat(units - gap.length)}`;
+  const fullName = prefix + gap + tail;
   blob.strings[target.identity.printedName] = fullName;
   const piece = blob.pieces.at(0) ?? panic("Missing piece");
   piece.utf16Length = fullName.length;
   const lastSpan =
     blob.spans.find((span) => blob.strings.at(span[3]) === "B") ??
     panic("Missing last quote");
-  lastSpan[1] = fullName.length - 1;
+  lastSpan[1] += gap.length;
   lastSpan[2] = fullName.length;
+  blob.strings[lastSpan[3]] = tail;
   const actual = await fixture([
     { field: "body", pieceId: "work-boundary", text: fullName },
   ]);
@@ -2014,42 +2020,115 @@ const inputFor = (
   coverage: blob.coverage,
   coordinates,
 });
-const assertExactWireCapCells = async () => {
-  for (const normalize of [false, true]) {
-    const text = normalize ? printed : "X";
-    const f = await fixture([{ field: "body", pieceId: "0", text }]);
-    if (normalize) {
-      const occurrence = f.occurrence(0, 0, text.length);
-      const target = occurrence.targets.at(0) ?? panic("Missing target");
-      if (target.path.type !== "eu") {
-        panic("Missing EU path");
+type BlobAdmissionCase = {
+  writer: DecisionReferenceBlob;
+  coordinates: ReferenceBlobInput["coordinates"];
+  wire: string;
+  expected: "accepted" | "oversized";
+};
+
+const testBlobAdmission = (
+  name: string,
+  prepare: () => Promise<BlobAdmissionCase>,
+) =>
+  describe(name, () => {
+    let prepared: Promise<BlobAdmissionCase> | undefined;
+    const admission = async () => await (prepared ??= prepare());
+    test("creation observes the boundary", async () => {
+      const { writer, coordinates, wire, expected } = await admission();
+      const created = await createDecisionReferenceBlob(
+        inputFor(writer, coordinates),
+      );
+      expect(created.isOk() ? "accepted" : created.error.reason).toBe(expected);
+      if (created.isOk()) {
+        expect(valueOf(canonicalReferenceJson(created.value))).toBe(wire);
       }
-      target.path.reference.letter = "é";
-      f.input.occurrences.push(occurrence);
-    } else {
-      f.input.strings = [];
-      f.input.identities = [];
-    }
-    const baseline = await built(f.input);
-    const pieceId = baseline.pieces.at(0)?.id;
-    if (!normalize) {
-      expect(pieceId).toBe(0);
-    }
-    expect(
-      pieceId === undefined ? undefined : baseline.strings.at(pieceId),
-    ).toBe("0");
-    expect(baseline.pieces.at(0)?.utf16Length).toBe(text.length);
-    // Keep the padding after every existing interned value; readers check order.
-    const paddingPrefix = "\uffff";
-    expect(baseline.strings.every((value) => value < paddingPrefix)).toBe(true);
-    const seed = {
-      ...baseline,
-      strings: [...baseline.strings, `${paddingPrefix}z`],
-    };
-    const overhead =
-      new TextEncoder().encode(valueOf(canonicalReferenceJson(seed))).length -
-      1;
-    for (const delta of [-1, 0, 1]) {
+    });
+    test("encoding observes the boundary", async () => {
+      const { writer, wire, expected } = await admission();
+      const encoded = await encodeDecisionReferenceBlob(writer);
+      expect(encoded.isOk() ? "accepted" : encoded.error.reason).toBe(expected);
+      if (encoded.isOk()) {
+        expect(encoded.value.canonicalJson).toBe(wire);
+      }
+    });
+    test.each(["structural", "coordinate-verified"] as const)(
+      "the %s reader observes the boundary",
+      async (mode) => {
+        const { coordinates, wire, expected } = await admission();
+        const result = await decodeDecisionReferenceBlob(
+          wire,
+          mode === "structural" ? undefined : coordinates,
+        );
+        expect(result.isOk() ? "accepted" : result.error.reason).toBe(expected);
+      },
+    );
+  });
+
+for (const { expected, delta } of [
+  { expected: "accepted", delta: -4096 },
+  { expected: "oversized", delta: 4096 },
+] as const) {
+  testBlobAdmission(`charged-work boundary (${expected})`, async () => {
+    // The full name and shared tail contribute three scans, minus two for the
+    // gap missing from the tail. Each distinct fragment list adds two scans
+    // and a gap reservation. Omitting gap reservations changes admission.
+    const variants = 48;
+    const boundary = Math.floor(
+      (REFERENCE_BLOB_LIMITS.workUnits * GAP_DIVISOR) /
+        ((3 + 2 * variants) * GAP_DIVISOR + variants - 2),
+    );
+    const { blob, coordinates } = await workBoundaryBlob(
+      boundary + delta,
+      variants,
+    );
+    const wire = valueOf(canonicalReferenceJson(blob));
+    expect(new TextEncoder().encode(wire).length).toBeLessThan(
+      REFERENCE_BLOB_MAX_BYTES / 8,
+    );
+    return { writer: blob, coordinates, wire, expected };
+  });
+}
+
+for (const normalize of [false, true]) {
+  const mode = normalize ? "with normalization" : "with canonical input";
+  for (const delta of [-1, 0, 1]) {
+    testBlobAdmission(`exact wire cap ${mode} (offset ${delta})`, async () => {
+      const text = normalize ? printed : "X";
+      const f = await fixture([{ field: "body", pieceId: "0", text }]);
+      if (normalize) {
+        const occurrence = f.occurrence(0, 0, text.length);
+        const target = occurrence.targets.at(0) ?? panic("Missing target");
+        if (target.path.type !== "eu") {
+          panic("Missing EU path");
+        }
+        target.path.reference.letter = "é";
+        f.input.occurrences.push(occurrence);
+      } else {
+        f.input.strings = [];
+        f.input.identities = [];
+      }
+      const baseline = await built(f.input);
+      const pieceId = baseline.pieces.at(0)?.id;
+      if (!normalize) {
+        expect(pieceId).toBe(0);
+      }
+      expect(
+        pieceId === undefined ? undefined : baseline.strings.at(pieceId),
+      ).toBe("0");
+      expect(baseline.pieces.at(0)?.utf16Length).toBe(text.length);
+      // Keep the padding after every existing interned value; readers check order.
+      const paddingPrefix = "\uffff";
+      expect(baseline.strings.every((value) => value < paddingPrefix)).toBe(
+        true,
+      );
+      const seed = {
+        ...baseline,
+        strings: [...baseline.strings, `${paddingPrefix}z`],
+      };
+      const overhead =
+        new TextEncoder().encode(valueOf(canonicalReferenceJson(seed))).length -
+        1;
       const blob = {
         ...seed,
         strings: [
@@ -2092,112 +2171,15 @@ const assertExactWireCapCells = async () => {
           valueOf(canonicalReferenceJson({ letter: "é" })),
         );
       }
-      const created = await createDecisionReferenceBlob(
-        inputFor(writer, f.coordinates),
-      );
-      const encoded = await encodeDecisionReferenceBlob(writer);
-      const structural = await decodeDecisionReferenceBlob(wire);
-      const verified = await decodeDecisionReferenceBlob(wire, f.coordinates);
-      const expected = delta <= 0 ? "accepted" : "oversized";
-      expect(
-        [created, encoded, structural, verified].map((result) =>
-          result.isOk() ? "accepted" : result.error.reason,
-        ),
-      ).toEqual([expected, expected, expected, expected]);
-      if (created.isOk() && encoded.isOk()) {
-        expect(valueOf(canonicalReferenceJson(created.value))).toBe(wire);
-        expect(encoded.value.canonicalJson).toBe(wire);
-      }
-    }
+      return {
+        writer,
+        coordinates: f.coordinates,
+        wire,
+        expected: delta <= 0 ? "accepted" : "oversized",
+      };
+    });
   }
-};
-
-// timeout: The 12 MiB fixture exercises several bounded serialization and validation passes.
-test("writer and both reader modes reserve the same source work at the name boundary", async () => {
-  const { blob, coordinates } = await workBoundaryBlob(12 * 1024 * 1024, 4);
-  const encoded = await encodeDecisionReferenceBlob(blob);
-  expect(encoded.isErr() ? encoded.error.reason : null).toBe("oversized");
-  const canonical = valueOf(canonicalReferenceJson(blob));
-  for (const actual of [undefined, coordinates]) {
-    const decoded = await decodeDecisionReferenceBlob(canonical, actual);
-    expect(decoded.isErr() ? decoded.error.reason : null).toBe("oversized");
-  }
-}, 30_000);
-
-// timeout: The property steps multi-megabyte models across the work boundary in all four modes.
-test(
-  "creation encoding and both readers agree across the charged-work boundary",
-  async () => {
-    await assertProperty(
-      "creation encoding and both readers agree across the charged-work boundary",
-      fc.asyncProperty(
-        fc.integer({ min: 1, max: 4 }),
-        fc.integer({ min: -4096, max: 4096 }),
-        async (variants, jitter) => {
-          // One string scan plus matching and two reserved source passes per
-          // evidence variant determine the large-name boundary; fixed overhead
-          // falls within the one-MiB steps on either side.
-          const boundary = Math.floor(
-            REFERENCE_BLOB_LIMITS.workUnits / (1 + 3 * variants),
-          );
-          let accepted = false;
-          let refused = false;
-          for (const step of [-2, -1, 0, 1]) {
-            const spaces = boundary + step * 1024 * 1024 + jitter;
-            const { blob, coordinates } = await workBoundaryBlob(
-              spaces,
-              variants,
-            );
-            const canonical = canonicalReferenceJson(blob);
-            if (canonical.isErr()) {
-              expect(canonical.error.reason).toBe("oversized");
-            }
-            // Oversized cases still exercise decoder admission on actual bytes.
-            const wire = canonical.isOk()
-              ? canonical.value
-              : JSON.stringify(blob);
-            const created = await createDecisionReferenceBlob(
-              inputFor(blob, coordinates),
-            );
-            const encoded = await encodeDecisionReferenceBlob(blob);
-            const structural = await decodeDecisionReferenceBlob(wire);
-            const verified = await decodeDecisionReferenceBlob(
-              wire,
-              coordinates,
-            );
-            const outcomes = [created, encoded, structural, verified].map(
-              (result) => (result.isOk() ? "accepted" : result.error.reason),
-            );
-            const answer = encoded.isOk() ? "accepted" : "oversized";
-            expect(outcomes).toEqual([answer, answer, answer, answer]);
-            accepted ||= encoded.isOk();
-            refused ||= encoded.isErr();
-            if (created.isOk() && encoded.isOk()) {
-              expect(valueOf(canonicalReferenceJson(created.value))).toBe(
-                encoded.value.canonicalJson,
-              );
-            }
-          }
-          expect(accepted).toBe(true);
-          expect(refused).toBe(true);
-          // This pinned generated cell exercises exact byte-cap boundaries too.
-          if (variants === 1 && jitter === 0) {
-            await assertExactWireCapCells();
-          }
-        },
-      ),
-      {
-        numRuns: 3,
-        examples: [
-          [1, 0],
-          [2, 0],
-          [4, 0],
-        ],
-      },
-    );
-  },
-  propertyTestTimeout(60_000),
-);
+}
 
 test("calendar dates reject nonexistent days at every reference date boundary without normalization", async () => {
   const f = await dateWindowFixture();

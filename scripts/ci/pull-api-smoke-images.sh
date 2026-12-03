@@ -1,4 +1,3 @@
 #!/usr/bin/env bash
-set -eo pipefail
-bash .workflow-tooling/scripts/retry.sh docker pull "$POSTGRES_IMAGE"
-bash .workflow-tooling/scripts/retry.sh docker pull "$REDIS_IMAGE"
+set -euo pipefail
+bun .workflow-tooling/scripts/ci-service-images.ts --pull-inventory postgres redis >> "$GITHUB_ENV"

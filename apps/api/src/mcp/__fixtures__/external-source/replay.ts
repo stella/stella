@@ -16,6 +16,7 @@ type ReplayOptions<T> = {
   sourceUrl: string;
   contentType: string;
   operation: () => Promise<T>;
+  expectedRequests?: number;
 };
 
 // Registry clients own decoding and normalization. Replay their transport only;
@@ -25,6 +26,7 @@ export const replay = async <T>({
   sourceUrl,
   contentType,
   operation,
+  expectedRequests = 1,
 }: ReplayOptions<T>): Promise<T> => {
   const originalFetch = globalThis.fetch;
   let requests = 0;
@@ -44,8 +46,8 @@ export const replay = async <T>({
   const installation = installTestFetch(fixtureFetch);
   try {
     const result = await operation();
-    if (requests !== 1) {
-      return panic(`Expected one fixture replay request, received ${requests}`);
+    if (requests !== expectedRequests) {
+      return panic(`Expected ${expectedRequests} fixture replay requests, received ${requests}`);
     }
     return result;
   } finally {
