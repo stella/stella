@@ -930,14 +930,25 @@ const StickyUserTurn = ({
   // stable while the inner pinned chrome becomes compact. The box pins only
   // once all of it but the pinned slice has scrolled away, so the bubble
   // sits flush on the answer instead of over an empty band.
+  // Also re-measured when an edit opens or closes: an edit can end while the
+  // turn is scrolled past its header, which pins in the same commit, and the
+  // pinned box only reports the height it was given. Its in-flow height is
+  // read with the pinned styling lifted for that synchronous read, before
+  // paint, so nothing flickers.
   useLayoutSyncEffect(() => {
     const turn = turnRef.current;
     const header = stickyHeaderRef.current;
     if (!turn || !header) {
       return;
     }
-    publishStickyUserHeaderLayout(turn, header.offsetHeight);
-  }, [headerMessage.id]);
+    const stuck = header.dataset["stuck"];
+    header.dataset["stuck"] = "false";
+    const naturalHeight = header.offsetHeight;
+    if (stuck !== undefined) {
+      header.dataset["stuck"] = stuck;
+    }
+    publishStickyUserHeaderLayout(turn, naturalHeight);
+  }, [headerMessage.id, messageEdit.editing]);
 
   useExternalSyncEffect(() => {
     const turn = turnRef.current;
