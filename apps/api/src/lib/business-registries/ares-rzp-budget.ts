@@ -9,8 +9,9 @@ import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
 import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
 
 const MINUTE_MS = 60_000;
-// ARES allows 500 requests per minute across all its services. Allocate
-// 100 to the optional endpoint, leaving capacity for base lookups and search.
+// ARES allows 500 requests per minute across all its services. Optional RŽP
+// enrichment takes at most 100 of them; user-initiated base lookups and search
+// are not capped here.
 const RZP_REQUESTS_PER_MINUTE = 100;
 const RZP_QUOTA_KEY = "business-registry:ares:rzp";
 const RZP_QUOTA_FAILURE = failureSink({

@@ -450,6 +450,7 @@ const AresGovernance = ({ company }: { company: AresCompany }) => (
   </div>
 );
 
+// Register vocabulary, like DETAIL_LABELS: stays Czech in every UI language.
 const ARES_LICENCE_STATUS_LABELS = {
   active: "Aktivní",
   ended: "Zaniklá",
