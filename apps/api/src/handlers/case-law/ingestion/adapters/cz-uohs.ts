@@ -14,6 +14,10 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import {
+  READER_MISS_STATUS,
+  type ReaderMiss,
+} from "@stll/api-contract/case-law-text-field";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisherBytes,
@@ -24,7 +28,6 @@ import { adapterCatch } from "@stll/case-law-adapters/utils";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
-  ADAPTER_TIMEOUT,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
@@ -35,8 +38,8 @@ import {
   readStoredRawListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   SOURCE_TOTAL_PROBE_FAILURE,
+  sourceTotalListed,
   sourceTotalProbeFailed,
-  sourceTotalRead,
   STORED_RAW_REPARSE_REJECTION,
   STORED_RAW_REPLAY_STATUS,
   storedSourceSurface,
@@ -113,6 +116,7 @@ import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
 import { isRecord } from "@/api/lib/type-guards";
+import { zipListsEntry } from "@/api/lib/zip-central-directory";
 
 const LISTING_URL = "https://uohs.gov.cz/opendata/rozhodnuti.jsonld";
 const ORIGIN = "https://uohs.gov.cz";
@@ -122,14 +126,30 @@ export const CZ_UOHS_PAGE_SIZE = 20;
 const PAGE_SIZE = CZ_UOHS_PAGE_SIZE;
 /**
  * Version 2 walks the export in detail-number order. A version 1 cursor (the
- * former address order) is read as a walk not yet started, once: its
- * frontier names a position in an order this walk no longer follows.
+ * former address order) keeps its last record as the frontier: the walk goes
+ * on from that record's detail number, and a record below it that the source
+ * does not hold is reconciliation's to fetch, never a reason to read every
+ * held document again.
  */
 const CURSOR_VERSION = 2;
 const FORMER_CURSOR_VERSION = 1;
 
 /** Ceiling for one decision document read. */
 export const CZ_UOHS_DOCUMENT_TIMEOUT_MS = 120_000;
+
+/**
+ * Ceiling for one read of the export, uncompressed. The whole holding is one
+ * document of some 35 MB that arrives in tens of seconds; the shared listing
+ * deadline is sized for one page of a paged listing.
+ */
+export const CZ_UOHS_LISTING_TIMEOUT_MS = 90_000;
+
+/**
+ * Decisions one reconciliation walk of the whole export ingests. Each is one
+ * gated document read, so a walk stays inside the engine's half-hour ingest
+ * budget at the publisher's one-request-per-second pace.
+ */
+const CZ_UOHS_WHOLE_SOURCE_INGEST_BUDGET = 1000;
 
 /**
  * The pipeline's deadline for one crawl page. A page reads every document of
@@ -200,14 +220,24 @@ export const czUohsCollectionOf = (
   return values.length === 1 ? values.at(0) : undefined;
 };
 
+/**
+ * Every read asks for the body as stored, uncompressed: the export's
+ * compressed form has been served cut short of its end, and only an
+ * uncompressed body can be held to the length the response states.
+ */
+const IDENTITY_ENCODING = { "Accept-Encoding": "identity" } as const;
+
 const publisherReadOptions = (
   stage: "listing" | "document",
   signal?: AbortSignal,
 ) => ({
   adapterKey: ADAPTER_KEYS.CZ_UOHS,
   fetchStage: stage,
+  headers: IDENTITY_ENCODING,
   timeoutMs:
-    stage === "document" ? CZ_UOHS_DOCUMENT_TIMEOUT_MS : ADAPTER_TIMEOUT.LIST,
+    stage === "document"
+      ? CZ_UOHS_DOCUMENT_TIMEOUT_MS
+      : CZ_UOHS_LISTING_TIMEOUT_MS,
   signal,
   redirect: "error" as const,
 });
@@ -496,7 +526,7 @@ export const CZ_UOHS_DOCUMENT_FORMAT = {
   RTF: "application/rtf",
   /** The legacy binary Word format; no reader in the repository reads it. */
   DOC: "application/msword",
-  /** Bytes no signature names; still offered to the PDF reader. */
+  /** Bytes no signature names: stored as served and read by no reader. */
   UNKNOWN: "application/octet-stream",
 } as const;
 
@@ -514,6 +544,15 @@ const OLE2_SIGNATURE = [
 ] as const;
 // A PDF header may follow up to a kilobyte of other bytes.
 const PDF_HEADER_SPAN = 1024;
+/** The part every Word package holds its body in; a ZIP without it is not Word. */
+const WORD_DOCUMENT_PART = "word/document.xml";
+
+/**
+ * The largest RTF file read. The reader is synchronous and holds the worker
+ * for about a second at this size; the office's RTF decisions are a small
+ * fraction of it. A larger file is stored and its read is a typed failure.
+ */
+export const CZ_UOHS_RTF_MAX_BYTES = 16 * 1024 * 1024;
 
 export const czUohsDocumentFormatOf = (
   bytes: Uint8Array,
@@ -522,7 +561,9 @@ export const czUohsDocumentFormatOf = (
     return CZ_UOHS_DOCUMENT_FORMAT.RTF;
   }
   if (startsWithBytes(bytes, ZIP_SIGNATURE)) {
-    return CZ_UOHS_DOCUMENT_FORMAT.DOCX;
+    return zipListsEntry(bytes, WORD_DOCUMENT_PART)
+      ? CZ_UOHS_DOCUMENT_FORMAT.DOCX
+      : CZ_UOHS_DOCUMENT_FORMAT.UNKNOWN;
   }
   if (startsWithBytes(bytes, OLE2_SIGNATURE)) {
     return CZ_UOHS_DOCUMENT_FORMAT.DOC;
@@ -535,9 +576,15 @@ export const czUohsDocumentFormatOf = (
     : CZ_UOHS_DOCUMENT_FORMAT.UNKNOWN;
 };
 
-/** What reading one decision file established. */
+/**
+ * What reading one decision file established. `headersRead` says whether the
+ * text includes the page headers: a PDF page carries them in its text, the
+ * Word and RTF readers read the body and its notes only.
+ */
 type CzUohsDocumentText =
-  { type: "read"; value: CzUohsText } | { type: "unsupported" };
+  | { type: "read"; value: CzUohsText; headersRead: boolean }
+  | { type: "unsupported" }
+  | { type: "over-ceiling"; maxBytes: number };
 
 const readCzUohsDocumentText = async (
   bytes: Uint8Array,
@@ -545,13 +592,23 @@ const readCzUohsDocumentText = async (
 ): Promise<CzUohsDocumentText> => {
   switch (format) {
     case CZ_UOHS_DOCUMENT_FORMAT.PDF:
-    case CZ_UOHS_DOCUMENT_FORMAT.UNKNOWN:
-      return { type: "read", value: await readCzUohsPdf(bytes) };
+      return {
+        type: "read",
+        value: await readCzUohsPdf(bytes),
+        headersRead: true,
+      };
     case CZ_UOHS_DOCUMENT_FORMAT.RTF:
-      return { type: "read", value: readCzUohsFolio(readRtf(bytes)) };
+      return bytes.length > CZ_UOHS_RTF_MAX_BYTES
+        ? { type: "over-ceiling", maxBytes: CZ_UOHS_RTF_MAX_BYTES }
+        : {
+            type: "read",
+            value: readCzUohsFolio(readRtf(bytes)),
+            headersRead: false,
+          };
     case CZ_UOHS_DOCUMENT_FORMAT.DOCX:
       return {
         type: "read",
+        headersRead: false,
         value: readCzUohsFolio(
           await parseScannedDocx(
             publisherDocument({
@@ -565,6 +622,7 @@ const readCzUohsDocumentText = async (
         ),
       };
     case CZ_UOHS_DOCUMENT_FORMAT.DOC:
+    case CZ_UOHS_DOCUMENT_FORMAT.UNKNOWN:
       return { type: "unsupported" };
     default:
       format satisfies never;
@@ -792,6 +850,11 @@ export const parseCzUohsDocument = async (
   if (document.type === "unsupported") {
     return panic(`No reader reads a ÚOHS document in ${format}`);
   }
+  if (document.type === "over-ceiling") {
+    return panic(
+      `ÚOHS evidence file over the ${document.maxBytes}-byte ceiling`,
+    );
+  }
   const read = document.value;
   return czUohsDocumentAst({
     ...identity,
@@ -876,34 +939,43 @@ export const czUohsLetterheadDate = (text: string): string | undefined => {
 };
 
 /**
- * How the decision date was established: read from the document, stated as
- * not published by a document that carries none, or unknown while the
- * document is unread.
+ * The reader's own miss, bound to the parser that missed. Nothing in the
+ * export says a decision carries no date or no printed title, so a text this
+ * reader found neither in is never stated as the office publishing none.
+ */
+const readerMissOf = (read: { headersRead: boolean }): ReaderMiss => ({
+  status: READER_MISS_STATUS,
+  parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.CZ_UOHS],
+  headersRead: read.headersRead,
+});
+
+/**
+ * How the decision date was established: read from the document, missed by
+ * the reader of a document it read, or unknown while no document is read.
  */
 const decisionDateMetadata = (
   decisionDate: string | undefined,
-  documentRead: boolean,
+  read: { headersRead: boolean } | undefined,
 ) => {
   if (decisionDate !== undefined) {
     return { decisionDateSource: CZ_UOHS_DECISION_DATE_SOURCE };
   }
-  if (!documentRead) {
-    return {};
-  }
-  return { decisionDateAvailability: { status: "not-published-by-source" } };
+  return read === undefined
+    ? {}
+    : { decisionDateAvailability: readerMissOf(read) };
 };
 
 /**
- * The export names the type only by a code-list address, so a decision whose
- * text prints no title states its type in no words; the absence is typed.
+ * The export names the type only by a code-list address, kept in metadata;
+ * a read text with no printed title is the reader's miss, typed as such.
  */
 const decisionTypeMetadata = (
   decisionType: string | undefined,
-  documentRead: boolean,
+  read: { headersRead: boolean } | undefined,
 ) =>
-  decisionType !== undefined || !documentRead
+  decisionType !== undefined || read === undefined
     ? {}
-    : { decisionTypeAvailability: { status: "not-published-by-source" } };
+    : { decisionTypeAvailability: readerMissOf(read) };
 
 type CzUohsDocumentRead =
   | { type: "publisher"; signal: AbortSignal | undefined }
@@ -1031,7 +1103,7 @@ type CzUohsDocumentFailure =
     };
 
 type CzUohsFileRead =
-  | { type: "read"; text: CzUohsText }
+  | { type: "read"; text: CzUohsText; headersRead: boolean }
   | { type: "failed"; failure: CzUohsDocumentFailure };
 
 /** One stored file read by the reader for its format. */
@@ -1057,6 +1129,17 @@ const readCzUohsFile = async ({
     };
   }
   const document = extracted.value;
+  if (document.type === "over-ceiling") {
+    return {
+      type: "failed",
+      failure: {
+        index,
+        type: "parse-failed",
+        reason: `RTF file over the ${document.maxBytes}-byte reading ceiling`,
+        url,
+      },
+    };
+  }
   if (document.type === "unsupported") {
     // Stored as served: a later reader for the format re-reads it from the
     // stored object.
@@ -1070,7 +1153,11 @@ const readCzUohsFile = async ({
         type: "failed",
         failure: { index, type: "parse-failed", reason: "empty-text", url },
       }
-    : { type: "read", text: document.value };
+    : {
+        type: "read",
+        text: document.value,
+        headersRead: document.headersRead,
+      };
 };
 
 type AssembleCzUohsDecisionOptions = {
@@ -1092,7 +1179,8 @@ const assembleCzUohsDecision = async ({
   const documentFailures: CzUohsDocumentFailure[] = [];
   let documentReadOutcome: StoredReadOutcome | undefined;
   // The document the decision text is read from, with the URL it came from.
-  let canonical: (CzUohsText & { url: string }) | undefined;
+  let canonical:
+    (CzUohsText & { url: string; headersRead: boolean }) | undefined;
   for (const [index, document] of record.dokument.entries()) {
     const part = index === 0 ? "document" : `document-${index}`;
     const documentUrl = document.url;
@@ -1156,7 +1244,11 @@ const assembleCzUohsDecision = async ({
     } else {
       // The first successfully parsed document in publisher order is the
       // canonical decision text; every document is still retained below.
-      canonical ??= { ...file.text, url: documentUrl };
+      canonical ??= {
+        ...file.text,
+        url: documentUrl,
+        headersRead: file.headersRead,
+      };
     }
   }
   const sourceRawObjects = Object.fromEntries(rawObjectEntries);
@@ -1212,8 +1304,8 @@ const assembleCzUohsDecision = async ({
       collection: collection ?? null,
       // An authority decision carries no ECLI, and the export states none.
       ecliAvailability: { status: "not_published" },
-      ...decisionDateMetadata(decisionDate, fulltext !== undefined),
-      ...decisionTypeMetadata(decisionType, fulltext !== undefined),
+      ...decisionDateMetadata(decisionDate, canonical),
+      ...decisionTypeMetadata(decisionType, canonical),
       ...legalForceDateMetadata(record.datum_právní_moci),
       proceedingTypes: record.typ_řízení,
       decisionTypes: record.typ_rozhodnutí,
@@ -1310,7 +1402,10 @@ const reparseCzUohsStoredRaw = async (
     }
     documents.set(part, bytes);
   }
-  if (documents.size === 0) {
+  // A record whose listing names no document is whole in its listing: it
+  // rebuilds from the listing alone, as ingestion built it. One that names
+  // documents and has none stored is not.
+  if (documents.size === 0 && parsed.output.dokument.length > 0) {
     return {
       type: "rejected",
       rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
@@ -1406,11 +1501,10 @@ export const parseCzUohsCursor = (
     ? Result.ok({ version: CURSOR_VERSION })
     : Result.try({
         try: (): CzUohsCursor => {
-          const parsed = v.parse(cursorSchema, JSON.parse(cursor));
-          if (parsed.version === FORMER_CURSOR_VERSION) {
-            return { version: CURSOR_VERSION };
-          }
-          const { afterId, parkedOn, snapshotId } = parsed;
+          const { afterId, parkedOn, snapshotId } = v.parse(
+            cursorSchema,
+            JSON.parse(cursor),
+          );
           return {
             version: CURSOR_VERSION,
             ...(afterId === undefined ? {} : { afterId }),
@@ -1579,7 +1673,7 @@ export const czUohsAdapter = defineSourceAdapter({
   getTotalCount: async (signal) => {
     const listing = await readListing(null, signal);
     if (Result.isOk(listing)) {
-      return sourceTotalRead(listing.value.records.length);
+      return sourceTotalListed(listing.value.records.length);
     }
     return listing.error.httpStatus === undefined
       ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
@@ -1614,7 +1708,10 @@ export const czUohsAdapter = defineSourceAdapter({
     nextSlice: () => null,
     previousSlice: () => null,
     tipWindowDays: 1,
-    wholeSourceSlice: "all",
+    wholeSource: {
+      slice: "all",
+      ingestBudget: CZ_UOHS_WHOLE_SOURCE_INGEST_BUDGET,
+    },
     revisionOf: (payload) => payload,
     listSlicePage: async ({ slice, page, signal }) => {
       if (slice !== "all" || page !== 0) {

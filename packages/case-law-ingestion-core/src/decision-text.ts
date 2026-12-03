@@ -180,6 +180,8 @@ const ECLI_ABSENCE_REASON_BY_STATUS = {
 const DECISION_DATE_ABSENCE_REASON_BY_STATUS = {
   published: undefined,
   "not-published-by-source": TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+  // The reader missed it: the source may well print it.
+  "not-found-by-reader": TEXT_ABSENCE_REASON.PARSE_FAILED,
 } as const satisfies Record<
   DecisionDateAvailability["status"],
   TextAbsenceReason | undefined
@@ -188,6 +190,8 @@ const DECISION_DATE_ABSENCE_REASON_BY_STATUS = {
 const DECISION_TYPE_ABSENCE_REASON_BY_STATUS = {
   published: undefined,
   "not-published-by-source": TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+  // The reader missed it: the source may well print it.
+  "not-found-by-reader": TEXT_ABSENCE_REASON.PARSE_FAILED,
 } as const satisfies Record<
   DecisionTypeAvailability["status"],
   TextAbsenceReason | undefined
