@@ -7,6 +7,11 @@ import * as v from "valibot";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { normalizePersistedChatMessageContent } from "@/api/handlers/chat/chat-message-parts";
 import { renderChatMessagesForCompaction } from "@/api/handlers/chat/compaction";
+import {
+  admitsChatToolCopy,
+  readChatToolCopyProjection,
+} from "@/api/handlers/chat/tools/chat-tool-copies";
+import type { ReadChatToolCopies } from "@/api/handlers/chat/tools/chat-tool-copies";
 import { pastChatScopeSql } from "@/api/handlers/chat/tools/past-chat-tools";
 import type { PastChatScope } from "@/api/handlers/chat/tools/past-chat-tools";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
@@ -17,6 +22,7 @@ import type {
   PersistedChatMessageContent,
 } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import {
   type ChatRefRegistry,
   createChatRefRegistry,
@@ -118,6 +124,8 @@ type CreateChatHistoryToolsProps = {
   organizationId: SafeId<"organization">;
   /** Another chat's message expands only when that chat is in this scope. */
   pastChatScope: PastChatScope;
+  /** Withdrawal status of the decisions the rows name; tests pass their own reader. */
+  readCopies?: ReadChatToolCopies | undefined;
   refRegistry: ChatRefRegistry;
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
@@ -125,11 +133,13 @@ type CreateChatHistoryToolsProps = {
 };
 
 type ChatHistorySearchRow = {
+  content: PersistedChatMessageContent;
   createdAt: Date;
   excerpt: string;
   messageId: SafeId<"chatMessage">;
   role: ChatMessageRole;
   revision: number;
+  subjectDecisionId: SafeId<"caseLawDecision"> | null;
 };
 
 type ChatHistoryExpansionRow = {
@@ -139,6 +149,7 @@ type ChatHistoryExpansionRow = {
   id: SafeId<"chatMessage">;
   role: ChatMessageRole;
   revision: number;
+  subjectDecisionId: SafeId<"caseLawDecision"> | null;
   threadId: SafeId<"chatThread">;
   threadWorkspaceId: SafeId<"workspace"> | null;
 };
@@ -187,10 +198,94 @@ const readForeignChatRefs = async ({
   );
 };
 
+type ReadExpansionWindowOptions = {
+  safeDb: SafeDb;
+  messageId: SafeId<"chatMessage">;
+  before: number | undefined;
+  after: number | undefined;
+  userId: SafeId<"user">;
+  organizationId: SafeId<"organization">;
+  threadId: SafeId<"chatThread">;
+  pastChatScope: PastChatScope;
+  excludeMessageSql: (messageIdSql: SQL) => SQL;
+};
+
+/** The target message and its neighbours, in a chat this one may expand. */
+const readExpansionWindow = async ({
+  safeDb,
+  messageId: persistedMessageId,
+  before,
+  after,
+  userId,
+  organizationId,
+  threadId,
+  pastChatScope,
+  excludeMessageSql,
+}: ReadExpansionWindowOptions) =>
+  await safeDb((tx) =>
+    tx.execute<ChatHistoryExpansionRow>(sql`
+      WITH target AS (
+        SELECT
+          m.id,
+          m.thread_id,
+          m.created_at,
+          t.workspace_id AS thread_workspace_id,
+          t.data_workspace_ids,
+          t.subject_decision_id
+        FROM chat_messages m
+        JOIN chat_threads t ON t.id = m.thread_id
+        WHERE m.id = ${persistedMessageId}
+          AND t.user_id = ${userId}
+          AND t.organization_id = ${organizationId}
+          AND (t.id = ${threadId} OR (TRUE ${pastChatScopeSql(pastChatScope)}))
+        LIMIT 1
+      ),
+      window_rows AS (
+        (
+          SELECT m.id, m.role, m.content, m.created_at, m.revision
+          FROM chat_messages m, target t
+          WHERE m.thread_id = t.thread_id
+            ${excludeMessageSql(sql`m.id`)}
+            AND (m.created_at, m.id) < (t.created_at, t.id)
+          ORDER BY m.created_at DESC, m.id DESC
+          LIMIT ${before}
+        )
+        UNION ALL
+        SELECT m.id, m.role, m.content, m.created_at, m.revision
+        FROM chat_messages m, target t
+        WHERE m.id = t.id
+          ${excludeMessageSql(sql`m.id`)}
+        UNION ALL
+        (
+          SELECT m.id, m.role, m.content, m.created_at, m.revision
+          FROM chat_messages m, target t
+          WHERE m.thread_id = t.thread_id
+            ${excludeMessageSql(sql`m.id`)}
+            AND (m.created_at, m.id) > (t.created_at, t.id)
+          ORDER BY m.created_at ASC, m.id ASC
+          LIMIT ${after}
+        )
+      )
+      SELECT
+        w.id,
+        w.role,
+        w.content,
+        w.revision,
+        w.created_at AS "createdAt",
+        t.thread_id AS "threadId",
+        t.subject_decision_id AS "subjectDecisionId",
+        t.thread_workspace_id AS "threadWorkspaceId",
+        t.data_workspace_ids AS "dataWorkspaceIds"
+      FROM window_rows w, target t
+      ORDER BY w.created_at ASC, w.id ASC
+    `),
+  );
+
 export const createChatHistoryTools = ({
   excludedMessageIds = [],
   organizationId,
   pastChatScope,
+  readCopies = readWithdrawnCopyProjection,
   refRegistry,
   safeDb,
   threadId,
@@ -234,6 +329,8 @@ export const createChatHistoryTools = ({
           d.message_id AS "messageId",
           d.role,
           m.revision,
+          m.content,
+          t.subject_decision_id AS "subjectDecisionId",
           ts_headline(
             'simple',
             left(d.searchable_text, 2000),
@@ -243,6 +340,7 @@ export const createChatHistoryTools = ({
           d.created_at AS "createdAt"
         FROM chat_message_search_documents d
         JOIN chat_messages m ON m.id = d.message_id
+        JOIN chat_threads t ON t.id = d.thread_id
         WHERE d.thread_id = ${threadId}
           AND d.tsv @@ ${tsQuery}
           ${excludeMessageSql(sql`d.message_id`)}
@@ -261,20 +359,22 @@ export const createChatHistoryTools = ({
         );
       }
 
+      const read = await readChatToolCopyProjection({
+        readCopies,
+        rows: result.value,
+        subjectDecisionIds: result.value.map((row) => row.subjectDecisionId),
+        message: "Failed to search chat history.",
+      });
+      if (Result.isError(read)) {
+        return raiseChatToolError(read.error);
+      }
+      const projection = read.value;
+
       return {
         query: normalizedQuery,
-        results: result.value.map((row) => ({
-          messageId: row.messageId,
-          role: row.role,
-          revision: row.revision,
-          edited: row.revision > 0,
-          // Persisted text carries stable mention hrefs with raw tenant
-          // UUIDs; hand-written history tools bypass the registry adapter's
-          // hydration, so rewrite them into chat refs here before the text
-          // reaches the model.
-          excerpt: refRegistry.hydrateAssistantTextRefs(row.excerpt),
-          createdAt: row.createdAt.toISOString(),
-        })),
+        results: result.value
+          .filter((row) => admitsChatToolCopy(projection, row))
+          .map((row) => toSearchResult(row, refRegistry)),
       };
     }),
     [EXPAND_CHAT_HISTORY_TOOL_NAME]: toolDefinition({
@@ -291,63 +391,17 @@ export const createChatHistoryTools = ({
         };
       }
 
-      const persistedMessageId = brandPersistedChatMessageId(messageId);
-      const result = await safeDb((tx) =>
-        tx.execute<ChatHistoryExpansionRow>(sql`
-        WITH target AS (
-          SELECT
-            m.id,
-            m.thread_id,
-            m.created_at,
-            t.workspace_id AS thread_workspace_id,
-            t.data_workspace_ids
-          FROM chat_messages m
-          JOIN chat_threads t ON t.id = m.thread_id
-          WHERE m.id = ${persistedMessageId}
-            AND t.user_id = ${userId}
-            AND t.organization_id = ${organizationId}
-            AND (t.id = ${threadId} OR (TRUE ${pastChatScopeSql(pastChatScope)}))
-          LIMIT 1
-        ),
-        window_rows AS (
-          (
-            SELECT m.id, m.role, m.content, m.created_at, m.revision
-            FROM chat_messages m, target t
-            WHERE m.thread_id = t.thread_id
-              ${excludeMessageSql(sql`m.id`)}
-              AND (m.created_at, m.id) < (t.created_at, t.id)
-            ORDER BY m.created_at DESC, m.id DESC
-            LIMIT ${before}
-          )
-          UNION ALL
-          SELECT m.id, m.role, m.content, m.created_at, m.revision
-          FROM chat_messages m, target t
-          WHERE m.id = t.id
-            ${excludeMessageSql(sql`m.id`)}
-          UNION ALL
-          (
-            SELECT m.id, m.role, m.content, m.created_at, m.revision
-            FROM chat_messages m, target t
-            WHERE m.thread_id = t.thread_id
-              ${excludeMessageSql(sql`m.id`)}
-              AND (m.created_at, m.id) > (t.created_at, t.id)
-            ORDER BY m.created_at ASC, m.id ASC
-            LIMIT ${after}
-          )
-        )
-        SELECT
-          w.id,
-          w.role,
-          w.content,
-          w.revision,
-          w.created_at AS "createdAt",
-          t.thread_id AS "threadId",
-          t.thread_workspace_id AS "threadWorkspaceId",
-          t.data_workspace_ids AS "dataWorkspaceIds"
-        FROM window_rows w, target t
-        ORDER BY w.created_at ASC, w.id ASC
-      `),
-      );
+      const result = await readExpansionWindow({
+        safeDb,
+        messageId: brandPersistedChatMessageId(messageId),
+        before,
+        after,
+        userId,
+        organizationId,
+        threadId,
+        pastChatScope,
+        excludeMessageSql,
+      });
 
       if (Result.isError(result)) {
         return raiseChatToolError(
@@ -385,11 +439,28 @@ export const createChatHistoryTools = ({
               to: refRegistry,
             };
 
+      // The same masking as the thread's own message pages: an assistant or
+      // tool copy naming a withdrawn decision expands as the marker only.
+      const read = await readChatToolCopyProjection({
+        readCopies,
+        rows: result.value,
+        subjectDecisionIds: [target?.subjectDecisionId ?? null],
+        message: "Failed to expand chat history.",
+      });
+      if (Result.isError(read)) {
+        return raiseChatToolError(read.error);
+      }
+      const projection = read.value;
+
       return {
         targetMessageId: messageId,
         messages: result.value.map((row) => {
           const rendered = renderChatMessagesForCompaction(
-            [persistedRowToChatMessage(row)],
+            [
+              persistedRowToChatMessage(
+                projection.chat(row, row.subjectDecisionId),
+              ),
+            ],
             respellForeignRefs({ foreignRefs }),
           );
           return {
@@ -407,6 +478,21 @@ export const createChatHistoryTools = ({
     }),
   };
 };
+
+const toSearchResult = (
+  row: ChatHistorySearchRow,
+  refRegistry: ChatRefRegistry,
+) => ({
+  messageId: row.messageId,
+  role: row.role,
+  revision: row.revision,
+  edited: row.revision > 0,
+  // Persisted text carries stable mention hrefs with raw tenant UUIDs;
+  // hand-written history tools bypass the registry adapter's hydration, so
+  // rewrite them into chat refs here before the text reaches the model.
+  excerpt: refRegistry.hydrateAssistantTextRefs(row.excerpt),
+  createdAt: row.createdAt.toISOString(),
+});
 
 const persistedRowToChatMessage = (
   row: ChatHistoryExpansionRow,

@@ -4,9 +4,15 @@ import type { SQL } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { createTestClock } from "@stll/test-kit";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatMessages, chatThreads } from "@/api/db/schema";
+import {
+  caseLawDecisions,
+  caseLawSources,
+  chatMessages,
+  chatThreads,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { createChatHistoryTools } from "@/api/handlers/chat/tools/chat-history-tools";
@@ -17,7 +23,7 @@ import {
   SEARCH_PAST_CHATS_TOOL_NAME,
 } from "@/api/handlers/chat/tools/past-chat-tools";
 import type { PastChatScope } from "@/api/handlers/chat/tools/past-chat-tools";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   type ChatRefRegistry,
@@ -28,6 +34,7 @@ import {
   type ChatRefBinding,
 } from "@/api/lib/chat/ref-token";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createTestWithdrawalCopyReader } from "@/api/tests/helpers/withdrawn-copy-reader";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -164,10 +171,13 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+const readCopies = createTestWithdrawalCopyReader(() => testDb);
+
 const toolsFor = (scope: PastChatScope) => {
   const refRegistry = createChatRefRegistry();
   const tools = createPastChatTools({
     organizationId: ids.orgA,
+    readCopies,
     refRegistry,
     safeDb,
     scope,
@@ -206,6 +216,7 @@ const expandFor = async ({
   const expandTool = createChatHistoryTools({
     organizationId: ids.orgA,
     pastChatScope: scope,
+    readCopies,
     refRegistry,
     safeDb,
     threadId: current.threadId,
@@ -412,5 +423,164 @@ describe("past-chat search", () => {
     expect(expanded.messageIds?.at(0)).toBe(codeModeChat.userMessageId);
     expect(userContent).not.toMatch(/\bent_[0-9]+\b/u);
     expect(userContent).toContain("(unavailable reference)");
+  });
+});
+
+const SUBJECT_TERM = "receiptclause";
+const subjectClock = createTestClock();
+
+const seedDecision = async ({ redacted }: { redacted: boolean }) => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const decisionId = createSafeId<"caseLawDecision">();
+  await testDb.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: `past-chat-subject-${sourceId}`,
+    name: "Past chat subject source",
+  });
+  await testDb.insert(caseLawDecisions).values({
+    id: decisionId,
+    sourceId,
+    caseNumber: `past-chat-subject-${decisionId}`,
+    court: "Synthetic court",
+    country: "CZE",
+    language: "en",
+    redactedAt: redacted ? new Date(subjectClock.now()) : null,
+  });
+  return decisionId;
+};
+
+const seedMessage = async ({
+  threadId,
+  role,
+  text,
+  createdAt,
+}: {
+  threadId: SafeId<"chatThread">;
+  role: "user" | "assistant";
+  text: string;
+  createdAt: Date;
+}) => {
+  const messageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+  await testDb.insert(chatMessages).values({
+    id: messageId,
+    threadId,
+    userId: ids.userA1,
+    workspaceId: null,
+    role,
+    content: toPersistedChatMessageContentV3({
+      data: [{ type: "text", content: text }],
+    }),
+    createdAt,
+  });
+  await testDb.execute(sql`
+    INSERT INTO chat_message_search_documents (
+      message_id, thread_id, role, searchable_text, tsv, created_at
+    ) VALUES (
+      ${messageId}, ${threadId}, ${role}, ${text},
+      to_tsvector('simple', unaccent(arabic_normalize(${text}))),
+      ${createdAt}
+    )
+  `);
+  return messageId;
+};
+
+/** A chat about one decision: the user's question and the assistant's quote. */
+const seedSubjectChat = async (
+  subjectDecisionId: SafeId<"caseLawDecision">,
+) => {
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  await testDb.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    title: `Generated title on the ${SUBJECT_TERM}`,
+    titleSource: "ai",
+    workspaceId: null,
+    subjectDecisionId,
+  });
+  seededThreadIds.push(threadId);
+  const question = await seedMessage({
+    threadId,
+    role: "user",
+    text: `What does the ${SUBJECT_TERM} say?`,
+    createdAt: new Date(subjectClock.now() - 60_000),
+  });
+  const answer = await seedMessage({
+    threadId,
+    role: "assistant",
+    text: `The court held that the ${SUBJECT_TERM} binds the buyer.`,
+    createdAt: new Date(subjectClock.now()),
+  });
+  return { threadId, question, answer };
+};
+
+describe("chat history tools and decisions no longer published", () => {
+  const searchHistory = async (threadId: SafeId<"chatThread">) => {
+    const tool = createChatHistoryTools({
+      organizationId: ids.orgA,
+      pastChatScope: ALL_CHATS_SCOPE,
+      readCopies,
+      refRegistry: createChatRefRegistry(),
+      safeDb,
+      threadId,
+      userId: ids.userA1,
+    })["search-chat-history"];
+    const output = await tool.execute?.(
+      { query: SUBJECT_TERM, limit: 10 },
+      asTestRaw<Parameters<NonNullable<typeof tool.execute>>[1]>({}),
+    );
+    return output?.results ?? [];
+  };
+
+  const searchPast = async () => {
+    const { tools } = toolsFor(ALL_CHATS_SCOPE);
+    const tool = tools[SEARCH_ALL_PAST_CHATS_TOOL_NAME];
+    const output = await tool.execute?.(
+      { query: SUBJECT_TERM, limit: 10 },
+      asTestRaw<Parameters<NonNullable<typeof tool.execute>>[1]>({}),
+    );
+    return output?.results ?? [];
+  };
+
+  test("a chat about a published decision is searched and expanded in full", async () => {
+    const chat = await seedSubjectChat(await seedDecision({ redacted: false }));
+
+    expect(
+      (await searchHistory(chat.threadId)).map((hit) => hit.messageId),
+    ).toEqual(expect.arrayContaining([chat.question, chat.answer]));
+    const past = (await searchPast()).filter(
+      (hit) => hit.threadId === chat.threadId,
+    );
+    expect(past.map((hit) => hit.messageId)).toEqual(
+      expect.arrayContaining([chat.question, chat.answer]),
+    );
+    expect(past.at(0)?.threadTitle).toContain(SUBJECT_TERM);
+    const expanded = await expandFor({
+      messageId: chat.answer,
+      scope: ALL_CHATS_SCOPE,
+    });
+    expect(expanded.contents.join("\n")).toContain("binds the buyer");
+  });
+
+  test("a chat about a decision no longer published keeps only the user's words", async () => {
+    const chat = await seedSubjectChat(await seedDecision({ redacted: true }));
+
+    const history = await searchHistory(chat.threadId);
+    expect(history.map((hit) => hit.messageId)).toEqual([chat.question]);
+    expect(JSON.stringify(history)).not.toContain("binds the buyer");
+
+    const past = (await searchPast()).filter(
+      (hit) => hit.threadId === chat.threadId,
+    );
+    expect(past.map((hit) => hit.messageId)).toEqual([chat.question]);
+    expect(past.at(0)?.threadTitle).not.toContain(SUBJECT_TERM);
+
+    const expanded = await expandFor({
+      messageId: chat.answer,
+      scope: ALL_CHATS_SCOPE,
+    });
+    expect(expanded.messageIds).toEqual([chat.question, chat.answer]);
+    expect(expanded.contents.at(0)).toContain(SUBJECT_TERM);
+    expect(expanded.contents.join("\n")).not.toContain("binds the buyer");
   });
 });

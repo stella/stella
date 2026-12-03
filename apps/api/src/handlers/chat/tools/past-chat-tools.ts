@@ -5,9 +5,17 @@ import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import {
+  admitsChatToolCopy,
+  readChatToolCopyProjection,
+} from "@/api/handlers/chat/tools/chat-tool-copies";
+import type { ReadChatToolCopies } from "@/api/handlers/chat/tools/chat-tool-copies";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import type { ChatMessageRole } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
+import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
+import { decodeRawThreadArtefactProvenance } from "@/api/lib/chat/artefact-provenance";
 import {
   type ChatRefRegistry,
   neutralizeChatRefTokens,
@@ -104,19 +112,25 @@ const searchPastChatsOutputSchema = v.strictObject({
 });
 
 type PastChatSearchRow = {
+  content: unknown;
   createdAt: Date;
   dataWorkspaceIds: SafeId<"workspace">[];
   excerpt: string;
+  generation_provenance: unknown;
   messageId: SafeId<"chatMessage">;
   role: ChatMessageRole;
   revision: number;
+  subjectDecisionId: SafeId<"caseLawDecision"> | null;
   threadId: SafeId<"chatThread">;
   threadTitle: string;
+  threadTitleSource: string;
   workspaceId: SafeId<"workspace"> | null;
 };
 
 type CreatePastChatToolsProps = {
   organizationId: SafeId<"organization">;
+  /** Withdrawal status of the decisions the rows name; tests pass their own reader. */
+  readCopies?: ReadChatToolCopies | undefined;
   refRegistry: ChatRefRegistry;
   safeDb: SafeDb;
   scope: PastChatScope;
@@ -148,8 +162,30 @@ export const pastChatScopeSql = (scope: PastChatScope): SQL => {
   }
 };
 
+/**
+ * A generated title that names a withdrawn decision reads as the marker, as
+ * in the thread list; a title the user wrote stays.
+ */
+const pastChatTitle = (
+  projection: WithdrawnCopyProjection,
+  row: PastChatSearchRow,
+): string => {
+  const provenance = decodeRawThreadArtefactProvenance(row).unwrap(
+    "Failed to search past chats.",
+  );
+  return (
+    projection.threadTitleMarker({
+      title: row.threadTitle,
+      titleSource: row.threadTitleSource,
+      subjectDecisionId: row.subjectDecisionId,
+      ...provenance,
+    }) ?? row.threadTitle
+  );
+};
+
 export const createPastChatTools = ({
   organizationId,
+  readCopies = readWithdrawnCopyProjection,
   refRegistry,
   safeDb,
   scope,
@@ -192,10 +228,14 @@ export const createPastChatTools = ({
           d.message_id AS "messageId",
           d.thread_id AS "threadId",
           t.title AS "threadTitle",
+          t.title_source AS "threadTitleSource",
+          t.generation_provenance,
+          t.subject_decision_id AS "subjectDecisionId",
           t.workspace_id AS "workspaceId",
           t.data_workspace_ids AS "dataWorkspaceIds",
           d.role,
           m.revision,
+          m.content,
           ts_headline(
             'simple',
             left(d.searchable_text, 2000),
@@ -216,37 +256,47 @@ export const createPastChatTools = ({
       `),
     );
     const rows = result.unwrap("Failed to search past chats.");
+    const projection = (
+      await readChatToolCopyProjection({
+        readCopies,
+        rows,
+        subjectDecisionIds: rows.map((row) => row.subjectDecisionId),
+        message: "Failed to search past chats.",
+      })
+    ).unwrap("Failed to search past chats.");
 
     return {
       query: normalizedQuery,
       scope: searchScope.type,
       hint,
-      results: rows.map((row) => {
-        // Registering every matter the source chat embeds folds them into
-        // this thread's data scope at turn end, so copied content cannot
-        // outlive the user's access to its matter.
-        for (const workspaceId of row.dataWorkspaceIds) {
-          refRegistry.toMatterRef(workspaceId);
-        }
-        return {
-          threadId: row.threadId,
-          threadTitle: row.threadTitle,
-          matterRef:
-            row.workspaceId === null
-              ? null
-              : refRegistry.toMatterRef(row.workspaceId),
-          messageId: row.messageId,
-          role: row.role,
-          revision: row.revision,
-          edited: row.revision > 0,
-          // Another chat's raw refs name nothing here; its excerpt shows them
-          // neutrally (expand-chat-history spells them as this chat's refs).
-          excerpt: refRegistry.hydrateAssistantTextRefs(
-            neutralizeChatRefTokens(row.excerpt),
-          ),
-          createdAt: row.createdAt.toISOString(),
-        };
-      }),
+      results: rows
+        .filter((row) => admitsChatToolCopy(projection, row))
+        .map((row) => {
+          // Registering every matter the source chat embeds folds them into
+          // this thread's data scope at turn end, so copied content cannot
+          // outlive the user's access to its matter.
+          for (const workspaceId of row.dataWorkspaceIds) {
+            refRegistry.toMatterRef(workspaceId);
+          }
+          return {
+            threadId: row.threadId,
+            threadTitle: pastChatTitle(projection, row),
+            matterRef:
+              row.workspaceId === null
+                ? null
+                : refRegistry.toMatterRef(row.workspaceId),
+            messageId: row.messageId,
+            role: row.role,
+            revision: row.revision,
+            edited: row.revision > 0,
+            // Another chat's raw refs name nothing here; its excerpt shows them
+            // neutrally (expand-chat-history spells them as this chat's refs).
+            excerpt: refRegistry.hydrateAssistantTextRefs(
+              neutralizeChatRefTokens(row.excerpt),
+            ),
+            createdAt: row.createdAt.toISOString(),
+          };
+        }),
     };
   };
 
