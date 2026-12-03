@@ -782,6 +782,7 @@
     "sendErrorAgentRunsDisabled": "Les exécutions de l’agent ne sont pas disponibles ici. Contactez l’administrateur de l’espace de travail.",
     "sendErrorAnonymizationBlocked": "stella n’a pas pu anonymiser une pièce jointe, donc rien n’a été envoyé. Retirez le fichier ou envoyez ce message sans anonymisation.",
     "sendErrorAttachmentNoText": "Un fichier joint ne contient aucun texte que stella puisse lire. Retirez-le ou joignez un autre fichier.",
+    "sendErrorAttachmentUnreadable": "Une pièce jointe n’a pas pu être lue. Le fichier a peut-être été déplacé ou modifié après avoir été joint. Retirez le fichier, joignez-le à nouveau, puis envoyez le message.",
     "sendErrorAttachmentUnsupported": "Ce type de fichier ne peut pas être joint à une conversation. Joignez un autre fichier.",
     "sendErrorConnectionFailed": "La connexion à la conversation a échoué. Vérifiez votre connexion et réessayez.",
     "sendErrorContinuationRejected": "La conversation n’a pas pu continuer. Envoyez un nouveau message pour recommencer.",

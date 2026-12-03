@@ -782,6 +782,7 @@
     "sendErrorAgentRunsDisabled": "Aģenta izpildes šeit nav pieejamas. Sazinieties ar darba telpas administratoru.",
     "sendErrorAnonymizationBlocked": "stella nevarēja anonimizēt vienu pielikumu, tāpēc nekas netika nosūtīts. Noņemiet failu vai nosūtiet šo ziņu bez anonimizācijas.",
     "sendErrorAttachmentNoText": "Pievienotajā failā nav teksta, ko stella varētu izlasīt. Noņemiet to vai pievienojiet citu failu.",
+    "sendErrorAttachmentUnreadable": "Vienu pielikumu neizdevās nolasīt. Iespējams, fails pēc pievienošanas tika pārvietots vai mainīts. Noņemiet failu, pievienojiet to vēlreiz un pēc tam nosūtiet ziņu.",
     "sendErrorAttachmentUnsupported": "Šāda veida failu nevar pievienot tērzēšanai. Pievienojiet citu failu.",
     "sendErrorConnectionFailed": "Neizdevās izveidot savienojumu ar tērzēšanu. Pārbaudiet savienojumu un mēģiniet vēlreiz.",
     "sendErrorContinuationRejected": "Tērzēšanu neizdevās turpināt. Nosūtiet jaunu ziņojumu, lai sāktu no jauna.",

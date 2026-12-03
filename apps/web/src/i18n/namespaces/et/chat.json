@@ -782,6 +782,7 @@
     "sendErrorAgentRunsDisabled": "Agendi käivitused pole siin saadaval. Võta ühendust töökoha administraatoriga.",
     "sendErrorAnonymizationBlocked": "stella ei saanud üht manust anonüümida, seega midagi ei saadetud. Eemalda fail või saada see sõnum anonüümimiseta.",
     "sendErrorAttachmentNoText": "Manustatud failis pole teksti, mida stella lugeda saaks. Eemalda see või lisa mõni teine fail.",
+    "sendErrorAttachmentUnreadable": "Üht manust ei õnnestunud lugeda. Võib-olla teisaldati või muudeti faili pärast lisamist. Eemaldage fail, lisage see uuesti ja saatke seejärel sõnum.",
     "sendErrorAttachmentUnsupported": "Seda failitüüpi ei saa vestlusele lisada. Lisa mõni teine fail.",
     "sendErrorConnectionFailed": "Vestlusega ühenduse loomine ebaõnnestus. Kontrollige ühendust ja proovige uuesti.",
     "sendErrorContinuationRejected": "Vestlust ei saanud jätkata. Uuesti alustamiseks saatke uus sõnum.",

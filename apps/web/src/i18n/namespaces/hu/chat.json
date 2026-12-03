@@ -782,6 +782,7 @@
     "sendErrorAgentRunsDisabled": "Az ügynökfuttatások itt nem érhetők el. Forduljon a munkaterület adminisztrátorához.",
     "sendErrorAnonymizationBlocked": "A stella nem tudta anonimizálni az egyik mellékletet, ezért semmi sem lett elküldve. Távolítsa el a fájlt, vagy küldje el az üzenetet anonimizálás nélkül.",
     "sendErrorAttachmentNoText": "Az egyik csatolt fájl nem tartalmaz olyan szöveget, amelyet a stella el tud olvasni. Távolítsa el, vagy csatoljon másik fájlt.",
+    "sendErrorAttachmentUnreadable": "Az egyik mellékletet nem sikerült beolvasni. Lehet, hogy a fájlt a csatolás után áthelyezték vagy módosították. Távolítsa el a fájlt, csatolja újra, majd küldje el az üzenetet.",
     "sendErrorAttachmentUnsupported": "Ez a fájltípus nem csatolható csevegéshez. Csatoljon másik fájlt.",
     "sendErrorConnectionFailed": "Nem sikerült kapcsolódni a csevegéshez. Ellenőrizze a kapcsolatot, és próbálja újra.",
     "sendErrorContinuationRejected": "A csevegést nem sikerült folytatni. Az újrakezdéshez küldjön új üzenetet.",

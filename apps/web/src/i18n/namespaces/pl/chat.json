@@ -782,6 +782,7 @@
     "sendErrorAgentRunsDisabled": "Uruchomienia agenta nie są tu dostępne. Skontaktuj się z administratorem obszaru roboczego.",
     "sendErrorAnonymizationBlocked": "stella nie mogła zanonimizować jednego załącznika, więc nic nie wysłano. Usuń plik albo wyślij tę wiadomość bez anonimizacji.",
     "sendErrorAttachmentNoText": "Załączony plik nie zawiera tekstu, który stella potrafi odczytać. Usuń go lub załącz inny plik.",
+    "sendErrorAttachmentUnreadable": "Nie udało się odczytać jednego załącznika. Plik mógł zostać przeniesiony lub zmieniony po załączeniu. Usuń plik, załącz go ponownie, a następnie wyślij wiadomość.",
     "sendErrorAttachmentUnsupported": "Tego typu pliku nie można załączyć do czatu. Załącz inny plik.",
     "sendErrorConnectionFailed": "Nie udało się połączyć z czatem. Sprawdź połączenie i spróbuj ponownie.",
     "sendErrorContinuationRejected": "Nie udało się kontynuować czatu. Wyślij nową wiadomość, aby zacząć od nowa.",
