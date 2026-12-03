@@ -3715,9 +3715,9 @@
   },
   {
     "file": "apps/api/src/scripts/better-auth-migration-audit-command.ts",
-    "fingerprint": "fc0f0097cd1ab3f2ca6229c95a53ce6b468bb40137d87ce8a48882666d9c9f4a",
+    "fingerprint": "9f08625205fa5f5b401ee7f52f0944c0a9020e9dcbbddb5632a38719607c7685",
     "count": 1,
-    "reason": "Move the migration audit command out of its entry so the backfill imports it without importing an entrypoint; the transaction and count are unchanged."
+    "reason": "The audit command keeps its single read-only audit transaction, now in a helper shared with the restored-copy audit."
   },
   {
     "file": "apps/api/src/scripts/case-law-source-total.ts",
