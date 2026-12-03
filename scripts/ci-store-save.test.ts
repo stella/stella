@@ -1,11 +1,18 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
 import {
   CACHE_SAVE_WORKER_FILE,
+  createSaveMonitor,
   createSaveProgress,
   runCacheSave,
 } from "./ci-store-save";
@@ -83,10 +90,9 @@ const runFixture = async (source: string) => {
         TEMP: inheritedTemp,
         TMP: inheritedTemp,
       },
-      progress: createSaveProgress(Date.now()),
+      progress: createSaveProgress(0),
+      now: () => 0,
       executable: node,
-      stallMs: 1000,
-      pollMs: 25,
     });
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -112,10 +118,9 @@ test("the downloaded cache worker runs as an ES module without a package.json", 
         entry,
         directory,
         env: process.env,
-        progress: createSaveProgress(Date.now()),
+        progress: createSaveProgress(0),
+        now: () => 0,
         executable: node,
-        stallMs: 1000,
-        pollMs: 25,
       }),
     ).toBe("saved");
     expect(readFileSync(path.join(directory, "esm-executed"), "utf-8")).toBe(
@@ -140,67 +145,70 @@ test("only increasing byte counters reset stall time, independently of total dur
   expect(progress.stalled(602_100, 1000)).toBe(true);
 });
 
+const STALL_MS = 1000;
+
 test.each(["cache.tzst", "cache.tar"])(
-  "%s growth under os.tmpdir keeps silent compression alive beyond the stall interval",
-  async (filename) => {
-    expect(
-      await runFixture(`
-    const fs = require('node:fs');
-    const path = require('node:path');
-    const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'archive-'));
-    const archive = path.join(directory, ${JSON.stringify(filename)});
-    let ticks = 0;
-    const timer = setInterval(() => {
-      fs.appendFileSync(archive, 'payload');
-      if (++ticks === 8) {
-        clearInterval(timer);
-        console.log('Cache saved with key: fixture');
+  "%s growth resets the stall window and unchanged bytes let it expire",
+  (filename) => {
+    const directory = mkdtempSync(path.join(tmpdir(), "cache-save-archive-"));
+    try {
+      const archive = path.join(directory, "archive", filename);
+      mkdirSync(path.dirname(archive));
+      let now = 0;
+      const monitor = createSaveMonitor({
+        directory,
+        progress: createSaveProgress(now),
+        now: () => now,
+      });
+      for (const payload of ["one", "one-two", "one-two-three"]) {
+        now += STALL_MS - 1;
+        writeFileSync(archive, payload);
+        expect(monitor.stalled(STALL_MS)).toBe(false);
       }
-    }, 200);
-  `),
-    ).toBe("saved");
+      now += STALL_MS;
+      expect(monitor.stalled(STALL_MS)).toBe(true);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
   },
 );
 
-test.each(["cache.tzst", "cache.tar"])(
-  "%s under os.tmpdir is stopped when archive growth stalls",
-  async (filename) => {
-    expect(
-      await runFixture(`
-    const fs = require('node:fs');
-    const path = require('node:path');
-    const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'archive-'));
-    fs.writeFileSync(path.join(directory, ${JSON.stringify(filename)}), 'payload');
-    setInterval(() => {}, 200);
-  `),
-    ).toBe("stalled");
-  },
-);
-
-test("upload bytes reset the watchdog even when progress lines arrive in separate chunks", async () => {
-  expect(
-    await runFixture(`
-    let ticks = 0;
-    const timer = setInterval(() => {
-      process.stdout.write('Sent ');
-      setTimeout(() => {
-        process.stdout.write(String(++ticks) + ' of 8\\n');
-        if (ticks === 8) {
-          clearInterval(timer);
-          console.log('Cache saved with key: fixture');
-        }
-      }, 20);
-    }, 150);
-  `),
-  ).toBe("saved");
+test("upload byte progress carries across chunks and repeated counters do not extend the deadline", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "cache-save-upload-"));
+  try {
+    let now = 0;
+    const monitor = createSaveMonitor({
+      directory,
+      progress: createSaveProgress(now),
+      now: () => now,
+    });
+    for (const bytes of [1, 2, 3]) {
+      now += STALL_MS - 1;
+      monitor.output("Sent ");
+      monitor.output(`${bytes} of 8\n`);
+      expect(monitor.stalled(STALL_MS)).toBe(false);
+    }
+    now += STALL_MS;
+    monitor.output("Sent 3 of 8\n");
+    expect(monitor.stalled(STALL_MS)).toBe(true);
+    monitor.output("Cache saved with key: fixture\n");
+    expect(monitor.outcome()).toBe("saved");
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
 });
 
-test("a stalled fake save is killed at the watchdog bound without failing", async () => {
-  expect(
-    await runFixture(
-      `setInterval(() => console.log('Sent 0 of 100 (0%)'), 100)`,
-    ),
-  ).toBe("stalled");
+test("the Node worker uses the watched archive root even when it inherits another temp directory", async () => {
+  const result = await runFixture(`
+    const {realpathSync} = require('node:fs');
+    const {tmpdir} = require('node:os');
+    if (realpathSync(tmpdir()) !== realpathSync(process.cwd())) {
+      process.exitCode = 1;
+    } else {
+      console.log('Cache saved with key: fixture');
+    }
+  `);
+  expect(result).toBe("saved");
 });
 
 test("cache-tool failures and warning-only exits remain distinct from a committed save", async () => {
@@ -210,41 +218,93 @@ test("cache-tool failures and warning-only exits remain distinct from a committe
   ).toBe("warning");
 });
 
+const killCompressor = (pid: number) => {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch (error) {
+    if (!(
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ESRCH"
+    )) {
+      throw error;
+    }
+  }
+};
+
 test("a stalled Unix save kills its compressor descendants too", async () => {
   if (process.platform === "win32") {
     return;
   }
   const directory = mkdtempSync(path.join(tmpdir(), "cache-save-tree-"));
   const entry = path.join(directory, "worker.cjs");
+  const compressor = `
+    const server = require('node:net').createServer();
+    server.listen(0, '127.0.0.1', () => console.log('compressor-ready ' + process.pid));
+  `;
+  // The compressor keeps the supervisor's output pipe open if the supervisor
+  // kills only its immediate child. It has no dependency on that child's stdin.
   writeFileSync(
     entry,
     `
     const {spawn} = require('node:child_process');
-    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio:'ignore'});
-    require('node:fs').writeFileSync('compressor-pid', String(child.pid));
-    setInterval(() => {}, 1000);
+    spawn(process.execPath, ['-e', ${JSON.stringify(compressor)}], {
+      stdio: ['ignore', 'inherit', 'inherit'],
+    });
   `,
   );
+  const ready = Promise.withResolvers<number>();
+  const deadline = AbortSignal.timeout(4500);
+  const deadlineReached = Promise.withResolvers<never>();
+  const expire = () => deadlineReached.reject(deadline.reason);
+  deadline.addEventListener("abort", expire, { once: true });
+  let now = 0;
+  let poll: () => void = () => undefined;
+  let compressorPid: number | undefined;
+  let output = "";
+  const worker = { closed: false };
+  const run = runCacheSave({
+    entry,
+    directory,
+    env: process.env,
+    progress: createSaveProgress(now),
+    executable: node,
+    stallMs: STALL_MS,
+    now: () => now,
+    scheduleInterval: (callback) => {
+      poll = callback;
+      return () => {
+        poll = () => undefined;
+      };
+    },
+    reportOutput: (chunk) => {
+      output += chunk.toString();
+      const pid = /compressor-ready (\d+)\n/u.exec(output)?.[1];
+      if (pid !== undefined && compressorPid === undefined) {
+        compressorPid = Number(pid);
+        ready.resolve(compressorPid);
+      }
+    },
+  }).then((result) => {
+    worker.closed = true;
+    return result;
+  });
   try {
     expect(
-      await runCacheSave({
-        entry,
-        directory,
-        env: process.env,
-        progress: createSaveProgress(Date.now()),
-        executable: node,
-        stallMs: 1000,
-        pollMs: 25,
-      }),
-    ).toBe("stalled");
-    const pid = Number(
-      readFileSync(path.join(directory, "compressor-pid"), "utf-8"),
-    );
-    // A killed child can remain a zombie until its parent is reaped. It cannot
-    // continue CPU work or retain the cache upload/compression pipeline.
-    const status = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)]);
-    expect(new TextDecoder().decode(status.stdout).trim()).toMatch(/^Z|^$/u);
+      await Promise.race([ready.promise, run, deadlineReached.promise]),
+    ).toBeNumber();
+    now = STALL_MS;
+    poll();
+    expect(await Promise.race([run, deadlineReached.promise])).toBe("stalled");
   } finally {
+    deadline.removeEventListener("abort", expire);
+    if (!worker.closed) {
+      now = STALL_MS;
+      poll();
+      if (compressorPid !== undefined) {
+        killCompressor(compressorPid);
+      }
+    }
     rmSync(directory, { recursive: true, force: true });
   }
 });

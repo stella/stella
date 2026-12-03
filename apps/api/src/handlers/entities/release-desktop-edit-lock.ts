@@ -17,6 +17,7 @@ import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { broadcastSessionEvent } from "@/api/lib/sse";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

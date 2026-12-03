@@ -18,6 +18,7 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
   new Set([
     "src/db/case-law-polarity-kind.postgres.test.ts",
     "src/db/contacts-rls-maintenance.postgres.test.ts",
+    "src/db/corpus-projection-revision-space-maintenance.postgres.test.ts",
     "src/db/data-export-owner-policy.postgres.test.ts",
     "src/db/entity-feature-gate-maintenance.postgres.test.ts",
     "src/db/entity-feature-search-budget.postgres.test.ts",

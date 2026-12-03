@@ -15,6 +15,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Delete one person, role, or fallback rate line from a firm or client " +

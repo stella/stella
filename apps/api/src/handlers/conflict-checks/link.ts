@@ -9,6 +9,7 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Link a conflict check to the matter it was run for. Only the check's " +

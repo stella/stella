@@ -12,6 +12,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const paramsSchema = v.object({ styleSetId: resourceIdSchema("styleSet") });
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete an organization style set and the stored package file " +

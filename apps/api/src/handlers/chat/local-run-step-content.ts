@@ -33,6 +33,7 @@ const byteCount = (maximum: number) =>
   );
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "What one step of a run on your computer produced (a command's output, " +

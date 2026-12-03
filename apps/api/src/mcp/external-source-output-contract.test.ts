@@ -9,10 +9,15 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import { toSafeId } from "@/api/lib/branded-types";
 import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
 import {
+  INFO_SOUD_LOOKUP_ARGS,
+  replayInfoSoudClient,
+} from "@/api/mcp/__fixtures__/external-source/infosoud-replay";
+import {
   replay,
   replayCounterpartyCheck,
   replayRegistryLookup,
 } from "@/api/mcp/__fixtures__/external-source/replay";
+import { handleCourtProceedingTool } from "@/api/mcp/court-proceeding-tool";
 import { RESEARCH_ADMIN_TOOL_HANDLERS } from "@/api/mcp/research-admin-tools";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
@@ -79,6 +84,27 @@ type SourceFixture = {
 
 // The handler marker derives this union: a new external read cannot omit fixtures.
 // Registry captures use synthetic identities while retaining provider shapes.
+const infoSoudContext = () => {
+  const scopedDb = asTestRaw<Parameters<typeof toSafeDbMock>[0]>(() =>
+    panic("InfoSoud lookup must not reach the database"),
+  );
+  return authorizedMcpContextForTest({
+    accessibleWorkspaceIds: [],
+    accessibleWorkspaceIdSet: new Set(),
+    accessibleWorkspaceStatusById: new Map(),
+    accessibleWorkspaces: [],
+    grantedScopes: [],
+    memberRole: "owner",
+    organizationId: toSafeId<"organization">("org_fixture"),
+    userId: toSafeId<"user">("user_fixture"),
+    userEmail: "fixture@example.test",
+    recordAuditEvent: async () => panic("InfoSoud lookup does not mutate data"),
+    safeDb: toSafeDbMock(scopedDb),
+    scopedDb,
+    thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
+  });
+};
+
 const fixtures = {
   search_boe_legislation: [
     { file: "boe-search.json", capture: "recorded", replay: replayBoeSearch },
@@ -89,6 +115,44 @@ const fixtures = {
       capture: "synthetic",
       replay: async (body) =>
         await replayRegistryLookup(body, grantThirdPartyOutboundPermit()),
+    },
+  ],
+  lookup_court_proceeding: [
+    {
+      file: "infosoud-case.json",
+      capture: "recorded",
+      replay: async (body) => {
+        const { client } = replayInfoSoudClient(body);
+        const result = await handleCourtProceedingTool(
+          { args: INFO_SOUD_LOOKUP_ARGS, context: infoSoudContext() },
+          { infoSoudClient: client },
+        );
+        if (isMcpEgressPlan(result) || result.status !== "success") {
+          return panic("InfoSoud fixture did not return a successful lookup");
+        }
+        const { proceeding } = result.data;
+        if (proceeding.source !== "cz-infosoud") {
+          return panic("InfoSoud fixture returned a different source");
+        }
+        expect(proceeding).toMatchObject({
+          caseMark: "30 CDO 161/2024",
+          courtCode: "NS",
+          eventCount: 4,
+          hearings: [],
+        });
+        expect(
+          proceeding.events.map(({ caseMark, isRelatedCase }) => ({
+            caseMark,
+            isRelatedCase,
+          })),
+        ).toEqual(
+          Array.from({ length: 4 }, () => ({
+            caseMark: "30 CDO 161/2024 NSJIMBM",
+            isRelatedCase: false,
+          })),
+        );
+        return result.data;
+      },
     },
   ],
   check_counterparty: [
@@ -127,6 +191,76 @@ describe("external-source output contracts", () => {
         ).toBe(true);
       }
     }
+  });
+
+  test("ISIR uses the file number to return a proceeding without debtor data", async () => {
+    const body = await Bun.file(
+      new URL(
+        "../../../../packages/business-registries/src/entity-checks/__fixtures__/isir-file-found.xml",
+        import.meta.url,
+      ),
+    ).text();
+    const response = await replay({
+      body,
+      sourceUrl: "https://isir.justice.cz:8443/isir_cuzk_ws/IsirWsCuzkService",
+      contentType: "text/xml; charset=utf-8",
+      expectedRequests: 2,
+      operation: async () =>
+        await handleCourtProceedingTool({
+          args: {
+            source: {
+              type: "cz-isir",
+              file_number: "25 INS 10525/2016",
+              court: "KSOS",
+            },
+          },
+          context: infoSoudContext(),
+        }),
+    });
+    expect(response).toEqual({
+      status: "success",
+      data: {
+        proceeding: {
+          source: "cz-isir",
+          fileNumber: "25 INS 10525/2016",
+          court: "Krajský soud v Ostravě",
+          courtCode: "KSOS",
+          phase: "ongoing",
+          stateCode: "REORGANIZ",
+          insolvencyDeclaredOn: "2016-05-09",
+          insolvencyEndedOn: null,
+          sourceDataAsOf: "2026-12-02T09:26:35.000Z",
+          sourceUrl:
+            "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=F2B4471781CF4A688CF3104C85385B85",
+        },
+      },
+    });
+  });
+
+  test("invalid InfoSoud file numbers are refused before any upstream request", async () => {
+    const { client, requests } = replayInfoSoudClient("");
+    const context = infoSoudContext();
+    for (const file_number of [
+      "30 Cdo 161/2024 NS",
+      "30 Cdo 161/24",
+      "30 Cdo 161/0000",
+    ]) {
+      const result = await handleCourtProceedingTool(
+        {
+          args: { source: { ...INFO_SOUD_LOOKUP_ARGS.source, file_number } },
+          context,
+        },
+        { infoSoudClient: client },
+      );
+      expect(result).toMatchObject({
+        status: "error",
+        error: {
+          code: "validation_error",
+          issues: [expect.objectContaining({ path: "source.file_number" })],
+        },
+      });
+    }
+    expect(requests).toEqual([]);
   });
 
   for (const [toolName, recordings] of Object.entries(fixtures)) {

@@ -10,16 +10,22 @@ import type { RouterToPath } from "@/lib/types";
 type BreadcrumbLinkProps = {
   to: RouterToPath;
   onClick?: () => void;
+  /**
+   * The route's page is open only without search params: a view its search
+   * opens follows as a deeper crumb, so this one links back.
+   */
+  activeWithoutSearch?: boolean;
 };
 
 export const BreadcrumbLink = ({
   to,
   onClick,
+  activeWithoutSearch = false,
   children,
 }: PropsWithChildren<BreadcrumbLinkProps>) => (
   <BreadcrumbItem>
     <Link
-      activeOptions={{ exact: true, includeSearch: false }}
+      activeOptions={{ exact: true, includeSearch: activeWithoutSearch }}
       activeProps={{ className: "text-foreground font-semibold" }}
       className="hover:text-foreground max-w-64 min-w-6 py-0.5"
       onClick={onClick}

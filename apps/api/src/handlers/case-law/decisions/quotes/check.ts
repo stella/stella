@@ -37,6 +37,7 @@ const QUOTE_DECISION_UNREADABLE = failureSink({
 });
 
 const verifyQuotationConfig = {
+  effect: "read",
   description:
     "Check whether a quotation occurs word for word in one stored decision. Answers with its exact occurrences, the closest passage and differences for an altered quote, or that the text cannot be verified.",
   contract: "patch",

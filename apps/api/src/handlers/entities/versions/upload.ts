@@ -30,6 +30,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

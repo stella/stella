@@ -23,6 +23,7 @@ import {
 } from "@/api/lib/signals/read";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Snooze an inbox signal until a later time; it returns to the open feed " +

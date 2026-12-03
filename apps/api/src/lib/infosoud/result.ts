@@ -1,4 +1,11 @@
-import { getEventLabel, resolveCourtCodeAlias } from "@stll/infosoud";
+import * as v from "valibot";
+
+import {
+  classifyCourtCode,
+  getEventLabel,
+  parseInfoSoudDate,
+  resolveCourtCodeAlias,
+} from "@stll/infosoud";
 import type {
   CaseEvent,
   CaseSearchResult,
@@ -17,69 +24,64 @@ type CaseMark = {
   rocnik: number;
 };
 
-type InfoSoudDisplayValue = string | number | boolean | Date | null | undefined;
+const nullableText = v.nullable(v.string());
+const nullableBoolean = v.nullable(v.boolean());
 
-export type InfoSoudLookupResult = {
-  caseMark: string;
-  court: string;
-  courtCode: string;
-  eventCount: number;
-  events: {
-    cancelled: boolean;
-    caseMark: string;
-    courtCode: string;
-    date: string | null;
-    isRelatedCase: boolean;
-    label: string;
-    order: number;
-    type: string;
-  }[];
-  eventsTruncated: boolean;
-  hearings: {
-    cancelled: boolean | null;
-    date: string | null;
-    hearingType: string | null;
-    judge: string | null;
-    private: boolean | null;
-    result: string | null;
-    room: string | null;
-    scheduledAt: string | null;
-    time: string | null;
-  }[];
-  hearingsTruncated: boolean;
-  parentCourt: string | null;
-  relatedCases: {
-    caseMark: string;
-    courtCode: string;
-  }[];
-  relatedCasesTruncated: boolean;
-  status: string | null;
-  statusDate: string | null;
-  validTo: string | null;
-};
+export const INFO_SOUD_LOOKUP_OUTPUT = v.strictObject({
+  caseMark: v.string(),
+  court: v.string(),
+  courtCode: v.string(),
+  eventCount: v.number(),
+  events: v.pipe(
+    v.array(
+      v.strictObject({
+        cancelled: v.boolean(),
+        caseMark: v.string(),
+        courtCode: v.string(),
+        date: nullableText,
+        isRelatedCase: v.boolean(),
+        label: v.string(),
+        order: v.number(),
+        type: v.string(),
+      }),
+    ),
+    v.maxLength(LIMITS.infoSoudEventsMax),
+  ),
+  eventsTruncated: v.boolean(),
+  hearings: v.pipe(
+    v.array(
+      v.strictObject({
+        cancelled: nullableBoolean,
+        date: nullableText,
+        hearingType: nullableText,
+        judge: nullableText,
+        private: nullableBoolean,
+        result: nullableText,
+        room: nullableText,
+        scheduledAt: nullableText,
+        time: nullableText,
+      }),
+    ),
+    v.maxLength(LIMITS.infoSoudHearingsMax),
+  ),
+  hearingsTruncated: v.boolean(),
+  parentCourt: nullableText,
+  relatedCases: v.pipe(
+    v.array(
+      v.strictObject({
+        caseMark: v.string(),
+        courtCode: v.string(),
+      }),
+    ),
+    v.maxLength(LIMITS.infoSoudRelatedCasesMax),
+  ),
+  relatedCasesTruncated: v.boolean(),
+  status: nullableText,
+  statusDate: nullableText,
+  validTo: nullableText,
+});
 
-const toInfoSoudDisplayValue = (value: InfoSoudDisplayValue): string | null => {
-  if (value === null || value === undefined || value === "") {
-    return null;
-  }
-
-  if (value instanceof Date) {
-    return value.toISOString().slice(0, 10);
-  }
-
-  return String(value);
-};
-
-const joinInfoSoudDisplayValues = (
-  values: InfoSoudDisplayValue[],
-): string | null => {
-  const text = values
-    .map(toInfoSoudDisplayValue)
-    .filter((value) => value !== null)
-    .join(" ");
-
-  return text || null;
-};
+type InfoSoudLookupResult = v.InferOutput<typeof INFO_SOUD_LOOKUP_OUTPUT>;
 
 const formatCaseMark = ({
   bcVec,
@@ -95,8 +97,12 @@ const isSameCaseMark = (
   event: Pick<CaseEvent, "znackaId">,
   primaryCourtCode: string | null,
 ): boolean =>
-  event.znackaId.cisloSenatu === result.cislo &&
-  event.znackaId.druhVeci === result.druh &&
+  // Supreme Court events can omit the senate even when the proceeding supplies it.
+  (event.znackaId.cisloSenatu === result.cislo ||
+    (event.znackaId.cisloSenatu === 0 &&
+      result.typOrganizace.toLowerCase() === "ns" &&
+      classifyCourtCode(event.znackaId.organizace) === "NS")) &&
+  event.znackaId.druhVeci.toUpperCase() === result.druh.toUpperCase() &&
   event.znackaId.bcVec === result.bcVec &&
   event.znackaId.rocnik === result.rocnik &&
   (primaryCourtCode === null || event.znackaId.organizace === primaryCourtCode);
@@ -117,16 +123,23 @@ const mapCaseEvent = (
   result: CaseSearchResult,
   event: CaseEvent,
   primaryCourtCode: string | null,
-): InfoSoudLookupResult["events"][number] => ({
-  cancelled: event.zruseno,
-  caseMark: formatCaseMark(event.znackaId),
-  courtCode: event.znackaId.organizace,
-  date: toInfoSoudDisplayValue(event.datum),
-  isRelatedCase: !isSameCaseMark(result, event, primaryCourtCode),
-  label: getEventLabel(event.udalost) ?? event.udalost,
-  order: event.poradi,
-  type: event.udalost,
-});
+): InfoSoudLookupResult["events"][number] => {
+  const isRelatedCase = !isSameCaseMark(result, event, primaryCourtCode);
+  return {
+    cancelled: event.zruseno,
+    caseMark: formatCaseMark(
+      isRelatedCase
+        ? event.znackaId
+        : { ...event.znackaId, cisloSenatu: result.cislo },
+    ),
+    courtCode: event.znackaId.organizace,
+    date: parseInfoSoudDate(event.datum).isoDate,
+    isRelatedCase,
+    label: getEventLabel(event.udalost) ?? event.udalost,
+    order: event.poradi,
+    type: event.udalost,
+  };
+};
 
 const mapRelatedCase = (
   relatedCase: RelatedCase,
@@ -139,13 +152,13 @@ const mapHearing = (
   hearing: HearingEvent,
 ): InfoSoudLookupResult["hearings"][number] => ({
   cancelled: hearing.jednaniZruseno,
-  date: toInfoSoudDisplayValue(hearing.datum),
+  date: parseInfoSoudDate(hearing.datum).isoDate,
   hearingType: hearing.druhJednani,
   private: hearing.neverejneJednani,
   result: hearing.vysledek,
   room: hearing.jednaciSin,
-  scheduledAt: joinInfoSoudDisplayValues([hearing.datum, hearing.cas]),
-  time: toInfoSoudDisplayValue(hearing.cas),
+  scheduledAt: [hearing.datum, hearing.cas].filter(Boolean).join(" ") || null,
+  time: hearing.cas || null,
   judge: hearing.resitel,
 });
 
@@ -183,7 +196,7 @@ export const mapInfoSoudResult = ({
     relatedCasesTruncated:
       caseResult.navazneVeci.length > LIMITS.infoSoudRelatedCasesMax,
     status: caseResult.stav,
-    statusDate: toInfoSoudDisplayValue(caseResult.stavDatum),
-    validTo: toInfoSoudDisplayValue(caseResult.platneK),
+    statusDate: parseInfoSoudDate(caseResult.stavDatum).isoDate,
+    validTo: caseResult.platneK || null,
   };
 };

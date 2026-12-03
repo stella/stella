@@ -3,9 +3,9 @@ import type { MessagePart, UIMessage } from "@tanstack/ai-client";
 import type { ThinkingPart } from "@tanstack/ai/client";
 
 import type {
+  OrganizationAIProvider,
   ReasoningEffort,
   ReasoningProvenance,
-  TanStackAIProvider,
 } from "@stll/ai-catalog";
 import type { AIErrorKind } from "@stll/api-contract";
 import type { ActionAdmissionRefusal } from "@stll/api-contract/action-admission";
@@ -211,7 +211,7 @@ export type ChatMessageMetadata = {
   /** Model that owns an assistant turn, including its approval resumes. */
   turnModel?:
     | {
-        provider: TanStackAIProvider;
+        provider: OrganizationAIProvider;
         model: string;
         reasoningEffort?: ReasoningEffort;
       }

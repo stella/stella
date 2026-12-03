@@ -177,16 +177,13 @@ export const notifyUserError = <Cause>(
   if (isCancellation(error)) {
     return false;
   }
-  if (notifyStepUp(error)) {
-    return false;
-  }
-  if (notifySsoSignInRequired(error)) {
-    if (toastId !== undefined) {
-      stellaToast.close(toastId);
-    }
-    return false;
-  }
-  if (notifySessionExpired(error)) {
+  // A sign-in notice replaces the caller's progress toast, so none is left
+  // waiting on work that stopped.
+  if (
+    notifyStepUp(error) ||
+    notifySsoSignInRequired(error) ||
+    notifySessionExpired(error)
+  ) {
     if (toastId !== undefined) {
       stellaToast.close(toastId);
     }

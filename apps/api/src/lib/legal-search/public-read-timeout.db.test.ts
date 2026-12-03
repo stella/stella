@@ -34,6 +34,7 @@ if (!databaseUrl || !runPostgresTests) {
   describe("public read statement timeout against PostgreSQL", () => {
     const readBudget = createSafeBoundedPublicHandler(
       {
+        effect: "read",
         contract: "patch",
         accountAccess: ACCOUNT_ACCESS.sandbox,
         mcp: { type: "internal", reason: "public_indexing" },

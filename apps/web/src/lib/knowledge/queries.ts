@@ -1,4 +1,5 @@
 import {
+  hashKey,
   infiniteQueryOptions,
   type QueryClient,
   queryOptions,
@@ -51,6 +52,13 @@ type TemplatesPageKey = {
 
 type FlowsPageKey = {
   limit: number;
+};
+
+/** The clauses page's filter: one category (or the uncategorized ones), and
+ *  the search. */
+export type ClauseListFilter = {
+  categoryId: string | null;
+  search: string;
 };
 
 type ClausesListKey = {
@@ -253,6 +261,15 @@ export const knowledgeKeys = {
       ...knowledgeKeys.clauses.all(organizationId),
       clauseId,
       "detail",
+    ],
+    /** The clauses page's list, page after page, for one filter. */
+    pages: (
+      organizationId: string,
+      { categoryId, search }: ClauseListFilter,
+    ) => [
+      ...knowledgeKeys.clauses.all(organizationId),
+      "pages",
+      { categoryId, search },
     ],
   },
   clauseCategories: {
@@ -666,6 +683,55 @@ export const clausesOptions = (
     },
     staleTime: STALE_TIME.FIVE.MINUTES,
   });
+
+/** How many clauses one page of the clauses page's list holds. */
+const CLAUSE_LIST_PAGE_LIMIT = 50;
+
+/**
+ * The clauses page's list: every page read so far under one query, so a
+ * refresh (after any clause write) reads the pages again in order and the
+ * list never holds a page from before it beside one from after.
+ */
+export const clauseListOptions = (
+  organizationId: string,
+  filter: ClauseListFilter,
+) =>
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: knowledgeKeys.clauses.pages(organizationId, filter),
+      queryFn: async ({ pageParam, signal }) => {
+        const query: {
+          categoryId?: SafeId<"clauseCategory">;
+          uncategorized?: boolean;
+          q?: string;
+          cursor?: string;
+          limit: number;
+        } = { limit: CLAUSE_LIST_PAGE_LIMIT };
+        if (filter.categoryId === "uncategorized") {
+          query.uncategorized = true;
+        } else if (filter.categoryId !== null) {
+          query.categoryId = toSafeId<"clauseCategory">(filter.categoryId);
+        }
+        if (filter.search !== "") {
+          query.q = filter.search;
+        }
+        if (pageParam !== "") {
+          query.cursor = pageParam;
+        }
+        return unwrapApiResponse(
+          await api.clauses.get({ query, fetch: { signal } }),
+        );
+      },
+      // The first page starts at no cursor.
+      initialPageParam: "",
+      getNextPageParam: (page) => page.nextCursor,
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CLAUSE],
+      scope: { type: "organization", organizationId },
+    },
+  );
 
 export const clauseDetailOptions = (organizationId: string, clauseId: string) =>
   queryOptions({
@@ -1102,6 +1168,52 @@ export const mcpConnectionsOptions = (organizationId: string, userId: string) =>
 export type McpConnectionsResponse = Awaited<
   ReturnType<NonNullable<ReturnType<typeof mcpConnectionsOptions>["queryFn"]>>
 >;
+
+/**
+ * After any clause write (a rename, an edit, a new language or category, a
+ * variant, a delete): every clause read goes stale, the library and the
+ * list as much as the detail, whether or not the detail closes. A deleted
+ * clause's own detail is left alone, so its open view does not refetch into
+ * a 404 on its way out.
+ */
+export const invalidateClauses = async (
+  queryClient: QueryClient,
+  organizationId: string,
+  { deleted }: { deleted?: string | undefined } = {},
+) => {
+  const deletedDetail =
+    deleted === undefined
+      ? null
+      : hashKey(knowledgeKeys.clauses.detail(organizationId, deleted));
+  await queryClient.invalidateQueries({
+    queryKey: knowledgeKeys.clauses.all(organizationId),
+    predicate: (query) =>
+      deletedDetail === null || hashKey(query.queryKey) !== deletedDetail,
+  });
+};
+
+/**
+ * After a body save (each autosave among them): the detail reads again, and
+ * the collections only go stale. The body is nothing a list draws, but the
+ * save moves the clause's last change, which the library shows and orders
+ * by; a list reads again when it is next shown or refreshed, not on every
+ * keystroke's save while it is hidden.
+ */
+export const invalidateClauseBody = async (
+  queryClient: QueryClient,
+  organizationId: string,
+  clauseId: string,
+) => {
+  await Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: knowledgeKeys.clauses.detail(organizationId, clauseId),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: knowledgeKeys.clauses.all(organizationId),
+      refetchType: "none",
+    }),
+  ]);
+};
 
 /** Clause publications and link edits refresh both schema discovery and slot previews. */
 export const invalidateTemplateClauseSources = async (

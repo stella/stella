@@ -7,6 +7,7 @@ import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { buildLineDiffSegments } from "@/api/lib/text-diff";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   contentDelivery: {
     type: "none",

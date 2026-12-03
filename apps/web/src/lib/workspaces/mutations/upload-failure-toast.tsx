@@ -42,12 +42,13 @@ export const showUploadFailureToast = ({
       <UploadFailureDescription failures={failures} labels={labels} />
     ),
     timeout: 0,
-    actionProps:
+    action:
       retryableCount === 0
         ? undefined
         : {
-            children: labels.retryFailed(retryableCount),
+            label: labels.retryFailed(retryableCount),
             onClick: onRetry,
+            resultReportedInToast: true as const,
           },
   };
   if (type === "error") {

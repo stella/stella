@@ -405,6 +405,7 @@ export const deleteEntitiesHandler = async function* ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete documents, folders, or tasks from one matter, together " +

@@ -6,7 +6,10 @@ import { drizzle } from "drizzle-orm/pglite";
 import { DEFAULT_SEARCH_EXCERPT } from "@stll/api-contract/search";
 import { euProvisionAnchor } from "@stll/legal-atlas/eu-provision-citations";
 import { provisionCitationProfileFor } from "@stll/legal-atlas/provision-citation-profiles";
-import { renderProvisionAnchor } from "@stll/legal-atlas/provision-citation-resolve";
+import {
+  checkProvisionPath,
+  renderProvisionAnchor,
+} from "@stll/legal-atlas/provision-citation-resolve";
 
 import {
   caseLawDecisions,
@@ -598,7 +601,7 @@ test("a level the citation leaves out stays a wildcard while the read seeks the 
       ...levels,
     };
     // The grammar's own anchor minter, as the agent tool passes it.
-    const provision =
+    const filter =
       jurisdiction === "EU"
         ? caseLawProvisionFilterOf({
             jurisdiction,
@@ -610,8 +613,15 @@ test("a level the citation leaves out stays a wildcard while the read seeks the 
         : caseLawProvisionFilterOf({
             work,
             path,
-            anchorOf: (named) => renderProvisionAnchor(czech, named),
+            // A renderer takes a path the profile's check passed.
+            anchorOf: (named) => {
+              const anchor = checkProvisionPath(czech, named).andThen(
+                (checkedPath) => renderProvisionAnchor(czech, checkedPath),
+              );
+              return anchor.isOk() ? anchor.value : null;
+            },
           });
+    const provision = filter ?? panic("expected a filter for the cited path");
     return await withPublicLawReaderRole(db, async (roleTx) => {
       // SAFETY: the role transaction supplies the select surface the read uses.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction

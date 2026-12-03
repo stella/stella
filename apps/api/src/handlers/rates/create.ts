@@ -136,6 +136,7 @@ export const createRateTableInTx = async ({
 
 const createRateTable = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     idempotency: { type: "replay" },
     description:

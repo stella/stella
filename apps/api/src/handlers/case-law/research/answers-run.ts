@@ -23,6 +23,7 @@ import { createRootSafeDb } from "@/api/lib/root-scoped-db";
 import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const config = {
+  effect: "write",
   contract: "patch",
   access: "write",
   description:

@@ -12,6 +12,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
 
 const config = {
+  effect: "write",
   featureAccess: { type: "required", featureId: AI_MEMORY_FEATURE_ID },
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,

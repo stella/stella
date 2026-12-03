@@ -1678,7 +1678,14 @@ export const TOOLING_ENV_KEYS = new Set([
   "CI_MIRROR_MAX_NEW_BYTES",
   "CI_PLAYWRIGHT_IMAGE",
   "POSTGRES_IMAGE",
+  "POSTGRES_CLEAN_IMAGE",
+  "DEV_SEED_POSTGRES_IMAGE",
+  "DEV_SEED_RUSTFS_IMAGE",
+  "GOTENBERG_IMAGE",
   "REDIS_IMAGE",
+  "REDIS_PORT",
+  "REDIS_HEALTH_INTERVAL",
+  "VALKEY_IMAGE",
   // The merge group's base revision.
   "BRIDGE_BASE_SHA",
   "MERGE_GROUP_BASE_SHA",
@@ -1994,6 +2001,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "REPOSITORY",
   // Main PR-depth status publisher inputs.
   "RESULTS",
+  // Route tests append the declared reads they proved read only to this file.
+  "ROUTE_EFFECT_PROOF_FILE",
   "RETRY_ATTEMPTS",
   "RETRY_DELAYS_SECONDS",
   // scripts/retry.sh: `warning` for callers that tolerate the failure.

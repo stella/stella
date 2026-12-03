@@ -24,6 +24,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 
 const refineSearchEndpoint = createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -72,6 +73,7 @@ const refineSearchEndpoint = createSafeRootHandler(
 
 const summarizeSearchEndpoint = createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     permissions: { chat: ["create"], workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -126,6 +128,7 @@ const summarizeSearchEndpoint = createSafeRootHandler(
 
 const searchSummaryChatEndpoint = createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     permissions: { chat: ["create"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,

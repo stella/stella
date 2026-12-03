@@ -6,6 +6,7 @@ import {
   AGENT_HARNESSES,
   type AgentHarness,
 } from "@stll/api-contract/agent-harness";
+import type { AIRanOn } from "@stll/api-contract/ai-execution";
 import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
@@ -670,6 +671,12 @@ export const generateCustomerText = async (
     execution: cloudRecord(options, decided.reason),
   };
 };
+
+/** Where an action's answer came from, as its response tells the member. */
+export const ranOnOf = (execution: AIExecutionRecord): AIRanOn =>
+  execution.target === "desktop"
+    ? { target: "desktop", harness: execution.harness }
+    : { target: "cloud" };
 
 export type CustomerObjectResult<TOutput> = {
   object: TOutput;

@@ -141,3 +141,31 @@ describe("TabsTab focus ring", () => {
     );
   });
 });
+
+describe("TabsList size", () => {
+  const tabOpenTags = (markup: string) =>
+    markup.match(/<button[^>]*role="tab"[^>]*>/gu) ?? [];
+
+  test("gives every tab the default height when no size is set", () => {
+    const tags = tabOpenTags(readTabList(renderStrip()).content);
+
+    expect(tags).toHaveLength(TAB_LABELS.length);
+    for (const tag of tags) {
+      expect(tag).toMatch(/\bsm:h-8\b/u);
+      expect(tag).not.toMatch(/\bsm:h-6\b/u);
+    }
+  });
+
+  test("gives every tab the toolbar height under size sm", () => {
+    const { content, openTag } = readTabList(renderStrip({ size: "sm" }));
+    const tags = tabOpenTags(content);
+
+    expect(openTag).toContain('data-size="sm"');
+    expect(tags).toHaveLength(TAB_LABELS.length);
+    for (const tag of tags) {
+      expect(tag).toMatch(/\bsm:h-6\b/u);
+      expect(tag).toMatch(/\bsm:text-xs\b/u);
+      expect(tag).not.toMatch(/\bsm:h-8\b/u);
+    }
+  });
+});

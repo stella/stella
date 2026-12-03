@@ -58,6 +58,7 @@ const renderPane = async (native: {
   draftPolicy?: "account" | "managedOff";
   browserTitlesManaged?: boolean;
   rulePreviewDates?: string[];
+  reviewRuleIds?: string[];
   apps?: { identifier: string; name: string }[];
 }) => {
   mockIPC(
@@ -77,6 +78,7 @@ const renderPane = async (native: {
                 matterId,
               },
             ],
+            reviewRuleIds: native.reviewRuleIds ?? [],
           };
         }
         if (command === "time_entry_resolve_rule_matters") {
@@ -186,6 +188,18 @@ test("editing a rule previews the selected day before a save", async () => {
   await findByText(messages.matterRulePreviewEmpty);
   expect(queryByText(messages.matterRulePreviewNew)).toBeNull();
   expect(rulePreviewDates).toEqual([SETTINGS.date]);
+  expect(queryByText(messages.matterRuleReview)).toBeNull();
+});
+
+test("a rule the native side flags asks for review and keeps its value", async () => {
+  const { findByRole, findByText } = await renderPane({
+    readable: true,
+    rulePreviewDates: [],
+    reviewRuleIds: ["lease"],
+  });
+  await findByText(messages.matterRuleReview);
+  const input = await findByRole("textbox", { name: messages.matterRuleValue });
+  expect(input).toHaveProperty("value", "Renewal notes");
 });
 
 test("a read that succeeds clears the error an earlier read left", async () => {

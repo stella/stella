@@ -32,6 +32,8 @@ import {
   listChatHistoryItems,
   mergeGroupedChatThreadPages,
 } from "@/features/chat/queries";
+import { ChatThreadSharedOwnerMark } from "@/features/chat/thread-shares/chat-thread-person";
+import { readerAccessOf } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { detached } from "@/lib/detached";
@@ -205,6 +207,9 @@ export const ChatSwitcher = ({ threadId }: ChatSwitcherProps) => {
               ) : null}
               {chats.map((chat) => {
                 const isCurrent = chat.id === threadId;
+                // A chat shared with the reader shows who shared it, as its
+                // row in the chat list does.
+                const reader = readerAccessOf(chat.access);
                 return (
                   <CommandItem
                     aria-current={isCurrent ? "page" : undefined}
@@ -212,6 +217,9 @@ export const ChatSwitcher = ({ threadId }: ChatSwitcherProps) => {
                     onClick={() => switchToChat(chat)}
                     value={chat.id}
                   >
+                    {reader === null ? null : (
+                      <ChatThreadSharedOwnerMark owner={reader.owner} />
+                    )}
                     <TruncatedText render={<BidiText as="span" />}>
                       {isPlaceholderThreadTitle(chat.title)
                         ? t("chat.newChat")

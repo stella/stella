@@ -94,7 +94,10 @@ const BUILT_IN_CHAT_TOOL_DISPLAY = {
   fill_template: { category: "artifact", label: "fill_template" },
   find_text: { category: "research", label: "find_text" },
   get_document_outline: { category: "research", label: "get_document_outline" },
-  infosoud_lookup_case: { category: "research", label: "infosoud_lookup_case" },
+  lookup_court_proceeding: {
+    category: "research",
+    label: "lookup_court_proceeding",
+  },
   link_matter_contact: { category: "mutation", label: "link_matter_contact" },
   list_connectable_connectors: {
     category: "research",
@@ -498,7 +501,7 @@ const RESEARCH_TOOL_READ_AREA = {
   fetch_url: "web",
   find_text: "openDocument",
   get_document_outline: "openDocument",
-  infosoud_lookup_case: "registers",
+  lookup_court_proceeding: "registers",
   list_connectable_connectors: null,
   list_stories: "openDocument",
   list_templates: "other",

@@ -12,6 +12,7 @@ const deleteTemplateCategoryParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Delete one category from the organization's template category tree. No " +

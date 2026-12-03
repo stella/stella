@@ -27,6 +27,7 @@ const optionalCapped = (maxLength: number) =>
   v.exactOptional(v.pipe(v.string(), v.maxLength(maxLength)));
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
   description:

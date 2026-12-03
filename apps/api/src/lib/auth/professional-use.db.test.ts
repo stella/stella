@@ -634,7 +634,9 @@ describe("professional-use acceptance", () => {
       routes: [
         ...routes({
           "/product": {
-            GET: defineEndpoint.member({}, () => ({ served: true })),
+            GET: defineEndpoint.member({ effect: "read" }, () => ({
+              served: true,
+            })),
           },
         }),
         ...meRoute,

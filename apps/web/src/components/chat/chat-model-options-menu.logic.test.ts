@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { BYOK_MODEL_OPTIONS, getModelDisplayMetadata } from "@stll/ai-catalog";
+import {
+  BYOK_MODEL_OPTIONS,
+  getModelDisplayMetadata,
+  RECOMMENDED_CHAT_MODELS,
+} from "@stll/ai-catalog";
 import type { BYOKProvider } from "@stll/ai-catalog";
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -300,6 +304,39 @@ describe("model picker split", () => {
 });
 
 describe("the real catalogue", () => {
+  test("an Azure deployment named like a curated model is not recommended for it", () => {
+    const curatedId = RECOMMENDED_CHAT_MODELS[0];
+    const curated = getModelDisplayMetadata(curatedId);
+    if (curated === null) {
+      throw new Error("curated model without display metadata");
+    }
+    const catalogue = {
+      displayName: curated.displayName,
+      iconProvider: curated.iconProvider,
+      provider: curated.iconProvider,
+      value: `${curated.iconProvider}::${curatedId}`,
+    };
+    const deployment = {
+      displayName: curatedId,
+      iconProvider: "azure_foundry",
+      provider: "azure_foundry",
+      value: `azure_foundry::${curatedId}`,
+    };
+    const result = getModelPickerView({
+      benchmarks: [],
+      options: [catalogue, deployment],
+      query: "",
+      selectedValue: null,
+    });
+    expect(result).toEqual({
+      type: "split",
+      recommended: [
+        { option: catalogue, recommendation: "current", tradeoff: null },
+      ],
+      others: [{ option: deployment, recommendation: null, tradeoff: null }],
+    });
+  });
+
   test("recommends the curated list for an organization with every direct provider", () => {
     // Every provider that serves only its own models (no aggregators).
     const options = Object.entries(BYOK_MODEL_OPTIONS).flatMap(

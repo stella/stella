@@ -57,7 +57,7 @@ export const ReasonField = ({
           onSubmit(trimmed);
         }}
       >
-        <Field className="w-full gap-1.5" invalid={missing}>
+        <Field className="w-full" invalid={missing}>
           <FieldLabel>{label}</FieldLabel>
           <Textarea
             autoFocus

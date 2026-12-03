@@ -163,6 +163,7 @@ export const readEntityByIdHandler = async function* ({
 };
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Read one document, folder, or task in a matter: its kind, name, current " +

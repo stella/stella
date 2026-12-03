@@ -56,7 +56,7 @@ export const DocumentNamingSection = ({
 
   return (
     <section className="border-b px-3 py-2">
-      <Field className="gap-1">
+      <Field density="snug">
         <div className="flex items-center gap-2">
           <Checkbox
             checked={workspaceView.items.documentNamingEnabled}

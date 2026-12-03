@@ -10,6 +10,8 @@
 
 import * as v from "valibot";
 
+import { ownedResult } from "@stll/api-contract/ai-execution";
+
 const nullableString = v.nullable(v.string());
 
 const workspacesResponseSchema = v.object({
@@ -59,7 +61,7 @@ const entityResponseSchema = v.object({
   ),
 });
 
-const askEmailResponseSchema = v.object({
+const askEmailResponseSchema = ownedResult({
   answer: v.string(),
   sources: v.array(
     v.object({

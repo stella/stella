@@ -7,6 +7,7 @@ import {
   DatePickerPopover,
   type DatePickerPopoverProps,
 } from "./date-picker-popover";
+import { fieldBoxClassName } from "./field-classes";
 
 type DateRangeFilterProps = Omit<
   DatePickerPopoverProps,
@@ -64,7 +65,7 @@ const DateRangeFilter = ({
         className,
       )}
     >
-      <div className="flex min-w-0 flex-col gap-1.5">
+      <div className={cn(fieldBoxClassName({}), "min-w-0")}>
         <span
           id={`${id}-from-label`}
           className="text-muted-foreground text-xs font-medium"
@@ -97,7 +98,7 @@ const DateRangeFilter = ({
           }}
         />
       </div>
-      <div className="flex min-w-0 flex-col gap-1.5">
+      <div className={cn(fieldBoxClassName({}), "min-w-0")}>
         <span
           id={`${id}-to-label`}
           className="text-muted-foreground text-xs font-medium"

@@ -2036,7 +2036,7 @@ test("stored web discovery, description and effective fill declarations agree fo
           "/templates/discover": {
             POST: {
               access: "public",
-              config: { body: discoverEndpoint.config.body },
+              config: { effect: "write", body: discoverEndpoint.config.body },
               run: async ({ ctx, readBody }) =>
                 await discoverEndpoint.handler(
                   createTestHandlerContext<

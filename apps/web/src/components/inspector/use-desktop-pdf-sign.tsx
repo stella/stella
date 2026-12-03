@@ -100,7 +100,52 @@ const startRefusalKey = (cause: unknown) => {
 };
 
 /** Replaces the waiting toast's Cancel action once the exchange settles. */
-const NO_ACTION = { actionProps: undefined } as const;
+const NO_ACTION = { action: undefined } as const;
+
+type WaitingCancelOptions = {
+  cancel: () => Promise<void>;
+  failureMessage: string;
+  isSettled: () => boolean;
+  label: string;
+  toastId: string;
+};
+
+/**
+ * Asks to cancel; a request that fails while the session still waits puts
+ * Cancel back on the waiting toast.
+ */
+async function cancelOrReoffer(options: WaitingCancelOptions) {
+  const result = await Result.tryPromise({
+    try: options.cancel,
+    catch: (error) => error,
+  });
+  if (result.isOk()) {
+    return;
+  }
+  if (!options.isSettled()) {
+    stellaToast.update(options.toastId, {
+      action: waitingCancelAction(options),
+    });
+  }
+  notifyUserError(result.error, options.failureMessage);
+}
+
+/**
+ * The waiting toast's Cancel. The session's outcome is written into the same
+ * toast, so it stays open.
+ */
+function waitingCancelAction(options: WaitingCancelOptions) {
+  return {
+    label: options.label,
+    onClick: () => {
+      detachedUserAction(cancelOrReoffer(options), {
+        context: "use-desktop-pdf-sign.cancel",
+        failureMessage: options.failureMessage,
+      });
+    },
+    resultReportedInToast: true as const,
+  };
+}
 
 type TextWithActionProps = {
   actionLabel: string;
@@ -158,13 +203,12 @@ export const useDesktopPdfSign = ({
     });
   };
 
-  const retryAction = (request: PdfSignRequest, toastId: string) => ({
+  const retryAction = (request: PdfSignRequest) => ({
     label: t("common.retry"),
     onClick: () => {
       if (request.authority?.() === false) {
         return;
       }
-      stellaToast.close(toastId);
       detachedUserAction(sign(request), {
         context: "use-desktop-pdf-sign.retry",
         failureMessage: t("errors.actionFailed"),
@@ -294,17 +338,17 @@ export const useDesktopPdfSign = ({
     if (isRevoked()) {
       return;
     }
+    // Set once the watcher has the session's outcome; it then owns the toast.
+    const watch = { settled: false };
     launchPdfSigningDeepLink(started.value.deepLinkUrl);
     stellaToast.update(toastId, {
-      action: {
+      action: waitingCancelAction({
+        cancel,
+        failureMessage: t("errors.actionFailed"),
+        isSettled: () => watch.settled,
         label: t("common.cancel"),
-        onClick: () => {
-          detachedUserAction(cancel(), {
-            context: "use-desktop-pdf-sign.cancel",
-            failureMessage: t("errors.actionFailed"),
-          });
-        },
-      },
+        toastId,
+      }),
       description: (
         <TextWithAction
           actionLabel={t("workspaces.files.pdfSigning.notOpeningConnect")}
@@ -323,6 +367,7 @@ export const useDesktopPdfSign = ({
           expiresAt: started.value.expiresAt,
         }),
     );
+    watch.settled = true;
 
     if (Result.isError(watched)) {
       getAnalytics().captureError(watched.error.cause, {
@@ -399,10 +444,7 @@ export const useDesktopPdfSign = ({
       }
       case "expired": {
         notifyExpired({
-          retry: retryAction(
-            { authority, cancelAuthority, stamp, target },
-            toastId,
-          ),
+          retry: retryAction({ authority, cancelAuthority, stamp, target }),
           stage: outcome.stage,
           toastId,
         });

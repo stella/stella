@@ -77,7 +77,7 @@ const PLAYBOOK_ROW_KEYS = ["a", "b", "c", "d", "e", "f"];
 
 /** The ready-made playbook cards while they load. */
 export const PlaybookStarterCardsPending = () => (
-  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
     {STARTER_KEYS.map((key) => (
       <Skeleton className="h-44 rounded-xl" key={key} />
     ))}

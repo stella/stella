@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/workflow/route-playbooks";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Run every applicable playbook over a matter in one pass and materialize " +

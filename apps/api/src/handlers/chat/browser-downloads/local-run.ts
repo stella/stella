@@ -56,6 +56,7 @@ export const createFileLocalRunBrowserDownload = (
 ) =>
   createSafeTokenHandler(
     {
+      effect: "write",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       contentDelivery: {

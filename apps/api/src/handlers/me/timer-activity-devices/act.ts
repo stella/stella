@@ -17,6 +17,7 @@ import type { TimerActivityActor } from "@/api/lib/push/timer-activity-actions";
 import { createRootMembershipSafeDb } from "@/api/lib/root-scoped-db";
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "native_device" },

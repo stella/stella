@@ -1997,10 +1997,12 @@
         "API_TEST_ARTIFACT_DIR",
         "API_TEST_LANES",
         "API_TEST_TIMINGS_DIR",
-        "API_TEST_DURATIONS_FILE"
+        "API_TEST_DURATIONS_FILE",
+        "ROUTE_EFFECT_PROOF_FILE"
       ],
       "inputs": [
         "$TURBO_ROOT$/packages/html/src/email.ts",
+        "$TURBO_ROOT$/packages/business-registries/src/entity-checks/__fixtures__/isir-file-found.xml",
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",
         "$TURBO_ROOT$/scripts/shared-test-postgres.sh",
@@ -2113,6 +2115,7 @@
         "docs/activity-data-map.gen.md",
         "$TURBO_ROOT$/apps/desktop/src/activity/preview-apps.json",
         "$TURBO_ROOT$/apps/desktop/src/activity/password-managers.json",
+        "$TURBO_ROOT$/apps/desktop/src/activity/detail-scrub.json",
         "src/clipboard/clipboard-types.ts",
         "src/mainview/settings-pages.ts",
         "$TURBO_ROOT$/packages/agent-engine/src/sidecar/protocol.fixtures.json",
@@ -2189,6 +2192,7 @@
         "$TURBO_ROOT$/docker/postgres/**",
         "$TURBO_ROOT$/.claude/mcp/package.json",
         "$TURBO_ROOT$/.github/workflows/**",
+        "$TURBO_ROOT$/.github/ci-test-services.yml",
         "$TURBO_ROOT$/.github/ci-job-classification-decisions/**",
         "$TURBO_ROOT$/.github/ci-job-classification-sources.json",
         "$TURBO_ROOT$/.github/actions/**",

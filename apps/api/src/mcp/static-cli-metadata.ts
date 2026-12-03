@@ -71,6 +71,10 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       command: ["contact", "lookup-registry"],
       scope: "read",
     },
+    lookup_court_proceeding: {
+      command: ["matter", "lookup-court-proceeding"],
+      scope: "read",
+    },
     check_counterparty: {
       command: ["contact", "check-counterparty"],
       scope: "read",

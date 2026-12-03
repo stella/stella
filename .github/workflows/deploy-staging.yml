@@ -520,6 +520,7 @@ jobs:
           sparse-checkout: |
             scripts/docker-login-action.ts
             scripts/ci-service-images.ts
+            scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
             packages/portable-path/src/index.ts
@@ -620,13 +621,33 @@ jobs:
         run: |
           echo "release-ref=main-${SHA:0:7}" >>"$GITHUB_OUTPUT"
 
+      - name: Checkout web image workflow tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workflow-tooling
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/build-web-image
+            scripts/docker-login-action.ts
+            scripts/ci-service-images.ts
+            scripts/registry-retry.ts
+            scripts/ci-service-images.json
+            packages/scripts/src/child-exit-status.ts
+            packages/portable-path/src/index.ts
+            scripts/render-web-build-args.sh
+            scripts/validate-previous-web-image.sh
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
+
       - name: Build and publish web image
         id: build
         timeout-minutes: 45
-        uses: ./.github/actions/build-web-image
+        uses: ./.workflow-tooling/.github/actions/build-web-image
         with:
           release-ref: ${{ steps.ref.outputs.release-ref }}
           release-sha: ${{ needs.resolve.outputs.sha }}
+          tooling-path: .workflow-tooling
           target-environment: staging
           posthog-key: ${{ secrets.VITE_POSTHOG_KEY }}
           posthog-cli-api-key: ${{ secrets.POSTHOG_CLI_API_KEY }}
@@ -941,9 +962,15 @@ jobs:
           path: .quarantine-tooling
           persist-credentials: false
           sparse-checkout: |
+            .github/actions/docker-login/action.yml
+            .github/actions/docker-login/main.mjs
+            .github/actions/docker-login/post.mjs
             .github/actions/flaky-test-quarantine/action.yml
             .github/actions/flaky-test-quarantine/main.mjs
             .github/actions/flaky-test-quarantine/post.mjs
+            packages/scripts/src/child-exit-status.ts
+            scripts/docker-login-action.ts
+            scripts/registry-retry.ts
             scripts/flaky-test-quarantine-action.ts
             scripts/flaky-test-quarantine-preload.ts
             scripts/flaky-test-quarantine.json
@@ -959,6 +986,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/quarantine-tooling"
           cp -R "$GITHUB_WORKSPACE/.quarantine-tooling/.github" "$RUNNER_TEMP/quarantine-tooling/.github"
+          cp -R "$GITHUB_WORKSPACE/.quarantine-tooling/packages" "$RUNNER_TEMP/quarantine-tooling/packages"
           cp -R "$GITHUB_WORKSPACE/.quarantine-tooling/scripts" "$RUNNER_TEMP/quarantine-tooling/scripts"
 
       - name: Checkout deployed source
@@ -1016,7 +1044,7 @@ jobs:
         if: ${{ !cancelled() && steps.smoke-deps.conclusion == 'success' && github.event.pull_request.head.repo.fork != true && github.token != '' }}
         timeout-minutes: 2
         continue-on-error: true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: ./.quarantine-tooling/.github/actions/docker-login
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

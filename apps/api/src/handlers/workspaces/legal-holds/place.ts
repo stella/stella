@@ -9,6 +9,7 @@ import { legalHoldViewer } from "@/api/lib/workspaces/legal-holds/projection";
 
 const placeMatterLegalHold = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Place a legal hold on a matter. Requires explicit human approval and a reason. Active holds prevent deletion.",

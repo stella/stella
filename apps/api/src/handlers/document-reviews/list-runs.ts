@@ -103,6 +103,7 @@ const runHistoryCursorCondition = (
 };
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "List review runs for one document in a matter, newest first with cursor pagination.",

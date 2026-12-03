@@ -11,6 +11,7 @@ const updateClauseCategoryParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Rename or re-describe one clause category, move it under a different " +

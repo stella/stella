@@ -61,6 +61,7 @@ const discoveryMetadataSchema = v.object({
 });
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   cache: DISCOVERY_METADATA_CACHE_POLICY,
   // Any origin may read it; the answer carries its own CORS headers.

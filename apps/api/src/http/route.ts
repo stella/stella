@@ -41,8 +41,27 @@ export type ResponseSchemas = Readonly<Partial<Record<number, AnySchema>>>;
  */
 type WireSchema<TInput> = StandardSchemaV1<TInput, unknown>;
 
+/**
+ * What a route does to stored state, declared by the route rather than read
+ * off its HTTP method: a `POST` search is a read, and a scaling or budget
+ * census that sorted routes by method would file it as a write.
+ *
+ * - `read`: answers from stored state and changes none of it, and is proven
+ *   to: no write in its config, no metering, admission, model call or account
+ *   deletion reached, and a read-only run in a route test
+ *   (`route-effect-probe.ts`) or the request work gate. The HTTP method is no
+ *   evidence: an unproven `GET` is `unverified`.
+ * - `write`: may change stored state.
+ * - `unverified`: neither proven a read nor known to write. Growth censuses
+ *   measure it as a read; anything about safety treats it as a write.
+ */
+const ROUTE_EFFECTS = ["read", "write", "unverified"] as const;
+
+export type RouteEffect = (typeof ROUTE_EFFECTS)[number];
+
 /** How a route reads and checks its input and answer. */
 export type RouteConfig = {
+  readonly effect: RouteEffect;
   readonly params?: WireSchema<Readonly<Record<string, string>>>;
   readonly query?: WireSchema<HttpStringInput>;
   readonly body?: AnySchema;

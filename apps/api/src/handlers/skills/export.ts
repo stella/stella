@@ -30,6 +30,7 @@ import { callerDownloadSource } from "@/api/lib/s3-presign";
 const SKILL_EXPORT_URL_TTL_SECONDS = 300;
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: { type: "audited" },
   description:

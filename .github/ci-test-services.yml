@@ -1,0 +1,61 @@
+name: stella-ci-services
+
+services:
+  postgres: &postgres
+    image: ${POSTGRES_IMAGE:-unused}
+    environment:
+      POSTGRES_USER: stella_owner
+      POSTGRES_PASSWORD: stella
+      POSTGRES_DB: stella
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "stella_owner", "-d", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-clean:
+    <<: *postgres
+    image: ${POSTGRES_CLEAN_IMAGE:-unused}
+    ports:
+      - "127.0.0.1:5433:5432"
+
+  dev_seed_postgres:
+    <<: *postgres
+    image: ${DEV_SEED_POSTGRES_IMAGE:-unused}
+    ports:
+      - "127.0.0.1:5433:5432"
+
+  redis:
+    image: ${REDIS_IMAGE:-unused}
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: ${REDIS_HEALTH_INTERVAL:-5s}
+      timeout: ${REDIS_HEALTH_INTERVAL:-5s}
+      retries: 10
+
+  valkey:
+    image: ${VALKEY_IMAGE:-unused}
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+  dev_seed_rustfs:
+    image: ${DEV_SEED_RUSTFS_IMAGE:-unused}
+    environment:
+      RUSTFS_ACCESS_KEY: stella-rustfs-dev
+      RUSTFS_SECRET_KEY: stella-rustfs-dev-secret
+    ports:
+      - "127.0.0.1:9000:9000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

@@ -868,7 +868,21 @@
       "wasNamed": "auparavant {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Impossible de charger la liste des juridictions.",
+      "description": "Recherchez une procédure dans le registre des juridictions tchèques. Les informations du registre s’affichent en tchèque.",
+      "events": "Événements enregistrés",
+      "fileNumber": "Référence de l’affaire",
+      "fileNumberExample": "p. ex. 21 C 123/2024",
+      "hearings": "Audiences",
+      "importAndTrack": "Importer et suivre",
+      "importFailed": "Impossible d’importer les audiences et événements. Réessayez.",
+      "imported": "Ajouts : {created}. Déjà dans le dossier client : {skipped}.",
+      "lookupFailed": "La recherche a échoué. Vérifiez le numéro de dossier et réessayez.",
+      "lookupRequired": "Sélectionnez une juridiction et saisissez la référence de l’affaire.",
+      "notFound": "Aucun dossier ne correspond à ce numéro dans cette juridiction.",
+      "relatedCases": "Affaires liées",
+      "title": "InfoSoud",
+      "trackingDescription": "Ajoutez les audiences et événements au dossier client et suivez leur évolution dans InfoSoud."
     },
     "justification": "Justification :",
     "kanban": {
@@ -1424,7 +1438,10 @@
         "week": "Semaine"
       },
       "useTemplate": "Utiliser le préréglage…",
-      "viewSettings": "Paramètres de la vue"
+      "viewSettings": "Paramètres de la vue",
+      "viewSettingsFiltersActive": "Paramètres de la vue, filtres actifs",
+      "viewSettingsFiltersAndSortActive": "Paramètres de la vue, filtres et tri actifs",
+      "viewSettingsSortActive": "Paramètres de la vue, tri actif"
     },
     "visibility": {
       "adminsAndAssigned": "Administrateurs et personnes affectées",

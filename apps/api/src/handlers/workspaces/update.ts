@@ -88,6 +88,7 @@ const updateWorkspaceBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Change a matter: its name, client, reference, billing reference, the " +

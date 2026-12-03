@@ -8,6 +8,8 @@ import {
 } from "@/hooks/assist-turns.logic";
 import type { MailSnapshot } from "@/types";
 
+const CLOUD = { target: "cloud" } as const;
+
 const SNAPSHOT: MailSnapshot = {
   attachments: [],
   bcc: [],
@@ -77,7 +79,12 @@ describe("createAssistTurns", () => {
     expect(sent).toHaveLength(1);
     expect(turns()).toHaveLength(1);
 
-    await settle(0, { sources: [], text: "A summary.", type: "ready" });
+    await settle(0, {
+      sources: [],
+      text: "A summary.",
+      ranOn: CLOUD,
+      type: "ready",
+    });
     expect(turns().at(0)?.state.type).toBe("ready");
 
     assist.ask(SUMMARY);
@@ -138,10 +145,16 @@ describe("createAssistTurns", () => {
     expect(turns()).toHaveLength(1);
     expect(turns().at(0)?.state.type).toBe("loading");
 
-    await settle(1, { sources: [], text: "The director.", type: "ready" });
+    await settle(1, {
+      sources: [],
+      text: "The director.",
+      ranOn: CLOUD,
+      type: "ready",
+    });
     expect(turns().at(0)?.state).toEqual({
       sources: [],
       text: "The director.",
+      ranOn: CLOUD,
       type: "ready",
     });
   });

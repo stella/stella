@@ -868,7 +868,21 @@
       "wasNamed": "varem {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Kohtute nimekirja ei õnnestunud laadida.",
+      "description": "Otsi menetlust Tšehhi kohturegistrist. Registri andmed kuvatakse tšehhi keeles.",
+      "events": "Registreeritud sündmused",
+      "fileNumber": "Kohtuasja number",
+      "fileNumberExample": "nt 21 C 123/2024",
+      "hearings": "Kohtuistungid",
+      "importAndTrack": "Impordi ja jälgi",
+      "importFailed": "Tähtaegu ja sündmusi ei õnnestunud importida. Proovi uuesti.",
+      "imported": "Lisatud: {created}. Juba toimikus: {skipped}.",
+      "lookupFailed": "Kohtuasja otsing ebaõnnestus. Kontrolli kohtuasja numbrit ja proovi uuesti.",
+      "lookupRequired": "Vali kohus ja sisesta kohtuasja number.",
+      "notFound": "Valitud kohtus ei leitud selle numbriga kohtuasja.",
+      "relatedCases": "Seotud kohtuasjad",
+      "title": "InfoSoud",
+      "trackingDescription": "Lisa registris olevad istungid ja sündmused sellesse toimikusse ning jälgi muudatusi InfoSoudi kaudu."
     },
     "justification": "Põhjendus:",
     "kanban": {
@@ -1424,7 +1438,10 @@
         "week": "Nädal"
       },
       "useTemplate": "Kasuta eelseadet…",
-      "viewSettings": "Vaate seaded"
+      "viewSettings": "Vaate seaded",
+      "viewSettingsFiltersActive": "Vaate seaded, filtrid on aktiivsed",
+      "viewSettingsFiltersAndSortActive": "Vaate seaded, filtrid ja sortimine on aktiivsed",
+      "viewSettingsSortActive": "Vaate seaded, sortimine on aktiivne"
     },
     "visibility": {
       "adminsAndAssigned": "Administraatorid ja määratud",

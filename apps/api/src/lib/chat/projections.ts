@@ -35,6 +35,7 @@ import {
   ENTITY_CHECK_NOT_COVERED_REASONS,
   ENTITY_CHECK_SUBJECT_TYPES,
   ENTITY_CHECK_UNAVAILABLE_REASONS,
+  PL_VAT_STATUSES,
 } from "@stll/business-registries/entity-checks";
 import { TEMPLATE_WARNING_CODES } from "@stll/docx-engine/template-warnings";
 import { DECISION_PARAGRAPH_NUMBERING } from "@stll/legal-ast/court-paragraph-number";
@@ -46,6 +47,7 @@ import {
   SANCTIONS_COMPANY_ID_COUNTRIES,
   SANCTIONS_COMPANY_REGISTRIES,
 } from "@/api/lib/business-registries/sanctions-check-vocabulary";
+import { SK_TAX_CHECK_KINDS } from "@/api/lib/business-registries/sk-tax-check";
 import type { CITATION_TREATMENTS } from "@/api/lib/case-law/citation-vocabulary";
 import {
   CENSUS_VERDICTS,
@@ -2497,8 +2499,36 @@ const czVatPayerRecordProjection = v.strictObject({
   ),
 });
 
+const skVatRecordProjection = v.strictObject({
+  type: v.literal("vat"),
+  registrationType: v.string(),
+  registeredOn: v.nullable(v.string()),
+  payerSince: v.nullable(v.string()),
+});
+const skTaxReliabilityProjection = v.strictObject({
+  type: v.literal("reliability"),
+  grade: v.string(),
+});
+const skVatCancellationProjection = v.strictObject({
+  type: v.literal("vat-cancellation"),
+  publishedOn: v.nullable(v.string()),
+  groundsYear: v.nullable(v.string()),
+});
+const skTaxArrearsProjection = v.strictObject({
+  type: v.literal("arrears"),
+  amountEur: v.string(),
+});
+const skTaxRecordProjection = v.optional(
+  v.nullable(v.union([skVatRecordProjection, skTaxReliabilityProjection])),
+);
+const plVatStatusRecordProjection = v.strictObject({
+  publisherRequestId: v.string(),
+  requestedDate: v.string(),
+  vatStatus: v.picklist(PL_VAT_STATUSES),
+});
+
 const entityCheckOutcomeEntries = {
-  kind: v.picklist(ENTITY_CHECK_KINDS),
+  kind: v.picklist([...ENTITY_CHECK_KINDS, ...SK_TAX_CHECK_KINDS]),
   source: entityCheckSourceProjection,
   subject: entityCheckSubjectProjection,
 };
@@ -2609,6 +2639,7 @@ const sanctionsCheckProjection = v.strictObject({
   checkedAt: v.string(),
   cutoff: v.number(),
   lists: v.array(sanctionsListOutcomeProjection),
+  coverageNote: v.optional(v.string()),
 });
 
 /**
@@ -2626,6 +2657,8 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
       record: v.nullable(czVatPayerRecordProjection),
+      skTaxRecord: skTaxRecordProjection,
+      vatRegistration: v.optional(plVatStatusRecordProjection),
     }),
   ),
   projectionBranch(
@@ -2635,10 +2668,17 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
       findings: v.array(
-        v.union([czInsolvencyFindingProjection, czVatFindingProjection]),
+        v.union([
+          czInsolvencyFindingProjection,
+          czVatFindingProjection,
+          skTaxReliabilityProjection,
+          skVatCancellationProjection,
+          skTaxArrearsProjection,
+        ]),
       ),
       totalMatches: v.number(),
       record: v.nullable(czVatPayerRecordProjection),
+      skTaxRecord: skTaxRecordProjection,
     }),
   ),
   projectionBranch(
@@ -2647,6 +2687,7 @@ export const CHECK_COUNTERPARTY_PROJECTION = v.variant("status", [
       ...entityCheckOutcomeEntries,
       checkedAt: v.string(),
       sourceDataAsOf: v.nullable(v.string()),
+      vatRegistration: v.optional(plVatStatusRecordProjection),
     }),
   ),
   projectionBranch(

@@ -18,7 +18,7 @@ const server = serveForTest(
     routes: routes({
       "/correspondence": {
         PATCH: defineEndpoint.public(
-          { body: updateCorrespondence.config.body },
+          { effect: "write", body: updateCorrespondence.config.body },
           ({ body }) => body,
         ),
       },

@@ -12,6 +12,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   contentDelivery: {
     type: "none",

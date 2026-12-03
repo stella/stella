@@ -694,6 +694,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("plain-button-placement-only.fixture.tsx", [
     "plain-button-placement-only/plain-button-placement-only",
   ]),
+  fixtureRuleOverride("form-layout-owner.fixture.tsx", [
+    "form-layout-owner/form-layout-owner",
+  ]),
   fixtureRuleOverride("disabled-switch-needs-reason.fixture.tsx", [
     "disabled-switch-needs-reason/disabled-switch-needs-reason",
   ]),
@@ -829,6 +832,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-same-fixture-member-oracle.fixture.ts", [
     "no-same-fixture-member-oracle/no-same-fixture-member-oracle",
+  ]),
+  fixtureRuleOverride("test-timing.fixture.tsx", [
+    "test-timing/no-ci-fixture-delay",
   ]),
   fixtureRuleOverride("test-timing.fixture.ts", [
     "test-timing/no-real-time-wait",
@@ -970,6 +976,7 @@ const fixtureRuleOverrides = [
     "result-boundary/no-throw-outside-boundary",
     "result-boundary/no-try-catch-outside-boundary",
     "result-boundary/no-rejected-result-error",
+    "result-boundary/no-wrapped-rejection-type-test",
   ]),
 ];
 
@@ -1977,12 +1984,14 @@ const config = defineConfig({
     "confine-server-reads/confine-server-reads": "error",
     "no-direct-matter-glyph/no-direct-matter-glyph": "error",
     "no-unowned-icon/no-unowned-icon": "error",
+    "form-layout-owner/form-layout-owner": "error",
     "no-direct-entity-glyph/no-direct-entity-glyph": "error",
     "no-direct-lucide-import/no-direct-lucide-import": "error",
     "no-raw-property-assert/no-raw-property-assert": "error",
     "no-raw-user-avatar-primitive/no-raw-user-avatar-primitive": "error",
     "no-shadowed-user-name-helpers/no-shadowed-user-name-helpers": "error",
     "no-hand-rolled-user-identity/no-hand-rolled-user-identity": "error",
+    "no-hand-rolled-contact-mark/no-hand-rolled-contact-mark": "error",
     "no-hand-rolled-reference-chip/no-hand-rolled-reference-chip": "error",
     "no-unpaired-playbook-verdict/no-unpaired-playbook-verdict": "error",
     "require-relative-time-helpers/require-relative-time-helpers": "error",
@@ -2211,6 +2220,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-date-input.ts",
     "./.oxlint-plugins/no-native-ui.ts",
     "./.oxlint-plugins/plain-button-placement-only.ts",
+    "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
     "./.oxlint-plugins/no-checkbox-in-settings-row.ts",
     "./.oxlint-plugins/require-entity-actions-row.ts",
@@ -2288,6 +2298,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-user-avatar-primitive.ts",
     "./.oxlint-plugins/no-shadowed-user-name-helpers.ts",
     "./.oxlint-plugins/no-hand-rolled-user-identity.ts",
+    "./.oxlint-plugins/no-hand-rolled-contact-mark.ts",
     "./.oxlint-plugins/no-hand-rolled-reference-chip.ts",
     "./.oxlint-plugins/no-unpaired-playbook-verdict.ts",
     "./.oxlint-plugins/require-relative-time-helpers.ts",
@@ -2466,6 +2477,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-global-fetch-replacement.ts",
     "./.oxlint-plugins/no-shared-checkout-mutation.ts",
     "./.oxlint-plugins/no-centered-scroll-column.ts",
+    "./.oxlint-plugins/responsive-grid-base-columns.ts",
     "./.oxlint-plugins/inspector-header-title.ts",
     "./.oxlint-plugins/no-raw-overflow-scroll.ts",
     "./.oxlint-plugins/no-control-beside-textbox.ts",
@@ -2981,6 +2993,12 @@ const config = defineConfig({
         "test-timing/no-real-time-wait": "error",
         "test-timing/no-polling-loop": "error",
         "test-timing/no-file-existence-wait": "error",
+      },
+    },
+    {
+      files: ["scripts/ci-*.test.ts"],
+      rules: {
+        "test-timing/no-ci-fixture-delay": "error",
       },
     },
     {
@@ -4531,6 +4549,21 @@ const config = defineConfig({
       ],
       rules: {
         "no-centered-scroll-column/no-centered-scroll-column": "error",
+      },
+    },
+    {
+      // A grid that sets its columns only from a breakpoint leaves the phone
+      // one implicit `auto` column, which content that does not wrap widens
+      // past the screen; it names its narrow columns too (`grid-cols-1`).
+      files: [
+        "apps/web/src/**/*.{ts,tsx}",
+        "apps/desktop/src/**/*.{ts,tsx}",
+        "packages/ui/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/responsive-grid-base-columns.fixture.tsx",
+      ],
+      excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
+      rules: {
+        "responsive-grid-base-columns/responsive-grid-base-columns": "error",
       },
     },
     {
@@ -8221,6 +8254,18 @@ const config = defineConfig({
       files: ["apps/web/src/**/*.{ts,tsx}"],
       rules: {
         "result-boundary/no-rejected-result-error": "error",
+      },
+    },
+    {
+      // better-result boundary lint, part 1c: `Result.try(fn)` and
+      // `Result.tryPromise(fn)` without a `catch` mapper wrap every failure
+      // in `UnhandledException`, so a type test on that error never matches
+      // what the callback threw. Test the cause instead, or map the failure.
+      // Every file in scope, tests and scripts included: none is a boundary
+      // for this.
+      files: ["apps/api/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
+      rules: {
+        "result-boundary/no-wrapped-rejection-type-test": "error",
       },
     },
     {

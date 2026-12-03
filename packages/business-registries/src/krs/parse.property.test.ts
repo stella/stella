@@ -194,6 +194,7 @@ test(
       odpis: {
         naglowekA: {
           rejestr: "RejS",
+          numerKRS: "0000006865",
           dataRejestracjiWKRS: "01.01.2020",
           dataOstatniegoWpisu: "01.01.2026",
         },
@@ -245,11 +246,14 @@ test(
         },
       },
     } satisfies KrsLookupResponse;
-    for (const payload of [fixture, supplemental]) {
+    for (const { payload, register } of [
+      { payload: fixture, register: "RejP" },
+      { payload: supplemental, register: "RejS" },
+    ] as const) {
       const baseline = await expectRegistryResponse(payload, async () =>
         lookupByKrsNumber("0000006865", {
           observer: "unobserved",
-          register: "RejP",
+          register,
         }),
       );
       expect(baseline?.krsNumber).toBe("0000006865");
@@ -257,7 +261,7 @@ test(
         const parsed = await expectRegistryResponse(mutated, async () =>
           lookupByKrsNumber("0000006865", {
             observer: "unobserved",
-            register: "RejP",
+            register,
           }),
         );
         if (!parsed) {

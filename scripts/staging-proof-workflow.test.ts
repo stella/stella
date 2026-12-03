@@ -686,6 +686,11 @@ test("quarantine tooling survives a deployed checkout without the action", () =>
           path.join(tooling, ".github/actions/flaky-test-quarantine", entry),
         ),
       ).toBeGreaterThan(1);
+      expect(
+        assertPreservedImports(
+          path.join(tooling, ".github/actions/docker-login", entry),
+        ),
+      ).toBeGreaterThan(1);
     }
     const configured = Bun.spawnSync(
       [

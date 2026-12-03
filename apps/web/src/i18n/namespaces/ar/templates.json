@@ -70,6 +70,7 @@
     "noLinkedClauses": "لا توجد بنود مرتبطة",
     "noResults": "لا توجد بنود بعد",
     "noVariants": "لا توجد صيغ",
+    "notFound": "هذا البند لم يعد موجودًا.",
     "outdatedVersion": "يتوفّر تحديث",
     "overrideNotRenderedWarning": "لم يُستخدم بديل البند {clauseName}: موضعه لا يظهر في هذا المستند.",
     "renameSlot": "إعادة تسمية الخانة",

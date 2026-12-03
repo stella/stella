@@ -22,7 +22,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { BuildingIcon, KeyRoundIcon, MailIcon } from "@stll/ui/icons";
+import { KeyRoundIcon, MailIcon, SsoIcon } from "@stll/ui/icons";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@stll/ui/input-otp";
 import { ListItemMedia } from "@stll/ui/list";
 import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
@@ -529,7 +529,7 @@ const SsoIdentityTile = ({
     <SignInMethodTile
       mark={
         identity.brand === null ? (
-          <BuildingIcon aria-hidden="true" className="size-4" />
+          <SsoIcon aria-hidden="true" className="size-4" />
         ) : (
           <SsoBrandMark brand={identity.brand} />
         )

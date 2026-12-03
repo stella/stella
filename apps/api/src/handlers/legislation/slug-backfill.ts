@@ -1,13 +1,13 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, asc, gt, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { createStatuteSlug } from "@stll/api-contract/statute-route";
-
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { legislationDocuments } from "@/api/db/schema";
+import { resolveLegislationAddressesTx } from "@/api/handlers/legislation/address-owner";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
@@ -19,6 +19,9 @@ class StatuteSlugPageError extends TaggedError("StatuteSlugPageError")<{
 
 type BackfillRow = {
   id: SafeId<"legislationDocument">;
+  sourceId: SafeId<"legislationSource">;
+  country: string;
+  language: string;
   eli: string;
   title: string;
 };
@@ -52,6 +55,9 @@ const readPage = async ({
     tx
       .select({
         id: legislationDocuments.id,
+        sourceId: legislationDocuments.sourceId,
+        country: legislationDocuments.country,
+        language: legislationDocuments.language,
         eli: legislationDocuments.eli,
         title: legislationDocuments.title,
       })
@@ -69,38 +75,43 @@ const readPage = async ({
  */
 const writePage = async (
   db: ScopedDb,
-  assignments: readonly SlugAssignment[],
-): Promise<number> => {
-  const valuesPayload = JSON.stringify(
-    assignments.map(({ id, slug }) => ({ id, slug })),
-  );
-
-  const result = await db((tx) =>
-    // audit: skip — backfills a derived public slug, not user-facing state
-    tx.execute(sql`
-      UPDATE ${legislationDocuments} AS d
-      SET slug = v.slug
-      FROM jsonb_to_recordset(${valuesPayload}::text::jsonb) AS v(id uuid, slug varchar)
-      WHERE d.id = v.id AND d.slug IS NULL
-      RETURNING d.id
-    `),
-  );
-  return executedRows(result).length;
-};
-
-const planPage = (rows: readonly BackfillRow[]) => {
-  const assignments: SlugAssignment[] = [];
-  let skipped = 0;
-  for (const row of rows) {
-    const slug = createStatuteSlug({ eli: row.eli, title: row.title });
-    if (slug === null) {
-      skipped += 1;
-      continue;
+  rows: readonly BackfillRow[],
+): Promise<{ written: number; skipped: number }> =>
+  await db(async (tx) => {
+    const addresses = await resolveLegislationAddressesTx(
+      tx,
+      rows.map((row) => ({
+        ...row,
+        existingAddress: null,
+      })),
+    );
+    const assignments: SlugAssignment[] = [];
+    for (const [index, row] of rows.entries()) {
+      const address = addresses[index];
+      if (address === undefined) {
+        panic("Legislation address assignment is missing");
+      }
+      if (address.slug !== null) {
+        assignments.push({ id: row.id, slug: address.slug });
+      }
     }
-    assignments.push({ id: row.id, slug });
-  }
-  return { assignments, skipped };
-};
+    if (assignments.length === 0) {
+      return { written: 0, skipped: rows.length };
+    }
+    const valuesPayload = JSON.stringify(assignments);
+    // audit: skip — backfills a derived public slug, not user-facing state
+    const result = await tx.execute(sql`
+    UPDATE ${legislationDocuments} AS d
+    SET slug = v.slug
+    FROM jsonb_to_recordset(${valuesPayload}::text::jsonb) AS v(id uuid, slug varchar)
+    WHERE d.id = v.id AND d.slug IS NULL
+    RETURNING d.id
+  `);
+    return {
+      written: executedRows(result).length,
+      skipped: rows.length - assignments.length,
+    };
+  });
 
 /**
  * One bounded page; a tx-bound db callback keeps writes and the caller's
@@ -111,20 +122,18 @@ export const backfillStatuteSlugsPage = async (
   options: StatuteSlugBackfillPageOptions,
 ) => {
   const rows = await readPage(options);
-  const { assignments, skipped } = planPage(rows);
+  let skipped = 0;
   let failed = 0;
   let written = 0;
-  if (assignments.length > 0) {
+  if (rows.length > 0) {
     const write = await Result.tryPromise({
       try: async () =>
         await options.db(
           async (tx) =>
-            await tx.transaction(
+            await withAggregateSavepoint(
+              tx,
               async (savepoint) =>
-                await writePage(
-                  async (work) => await work(savepoint),
-                  assignments,
-                ),
+                await writePage(async (work) => await work(savepoint), rows),
             ),
         ),
       catch: (cause: unknown) => cause,
@@ -144,12 +153,13 @@ export const backfillStatuteSlugsPage = async (
         handlerErrorContext("legislation.backfillSlugs.write", {
           after: options.after ?? "start",
           step: "backfillStatuteSlugs",
-          failed: String(assignments.length),
+          failed: String(rows.length),
         }),
       );
-      failed = assignments.length;
+      failed = rows.length;
     } else {
-      written = write.value;
+      written = write.value.written;
+      skipped = write.value.skipped;
     }
   }
   return Result.ok({

@@ -193,6 +193,7 @@ const readInvoiceLineDraft = async (
 
 const createInvoiceLine = createSafeHandler(
   {
+    effect: "write",
     moneyResponse: invoiceLineMoneyResponse,
     contract: "patch",
     idempotency: { type: "replay" },

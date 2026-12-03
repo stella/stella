@@ -58,6 +58,7 @@ const INITIAL_ROW_STATES: RowStateMap = {
   openrouter: { status: "idle" },
   mistral: { status: "idle" },
   bedrock: { status: "idle" },
+  azure_foundry: { status: "idle" },
 };
 
 export const AIStep = ({
@@ -220,6 +221,9 @@ export const AIStep = ({
       bedrock: stillPresent.has("bedrock")
         ? current.bedrock
         : { status: "idle" },
+      azure_foundry: stillPresent.has("azure_foundry")
+        ? current.azure_foundry
+        : { status: "idle" },
     };
     const resetProviders = new Map<
       keyof RowStateMap,
@@ -265,7 +269,8 @@ export const AIStep = ({
           The provider editor's own buttons are type="button", so a
           key/save keypress never triggers this submit. */}
       <Form
-        className="contents"
+        className="flex-1"
+        layout="sections"
         onSubmit={(e) => {
           e.preventDefault();
           if (canContinue) {

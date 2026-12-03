@@ -41,6 +41,7 @@ const rewriteSkillResourceBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "skills.rewrite-resource" },
   description:

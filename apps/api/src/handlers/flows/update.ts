@@ -16,6 +16,7 @@ import { syncFlowScheduleTrigger } from "@/api/lib/flows/sync-flow-schedule-trig
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "updatedAt",

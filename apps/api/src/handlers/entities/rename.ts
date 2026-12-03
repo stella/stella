@@ -13,6 +13,7 @@ const renameEntityBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Rename one document, folder, or task in a matter. For a document the " +

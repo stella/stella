@@ -31,6 +31,7 @@ const bodySchema = v.object({
 // Answers whether the upload that follows would fit, so it asks for the grant
 // that upload spends rather than the baseline every role holds.
 const config = {
+  effect: "unverified",
   contract: "patch",
   permissions: { entity: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

@@ -421,6 +421,18 @@ const isSuggestionPluginActive = (state: EditorState): boolean =>
 const isUsableEditor = (editor: Editor | null | undefined): editor is Editor =>
   editor !== null && editor !== undefined && !editor.isDestroyed;
 
+/**
+ * Focus the composer at the end of its text now. tiptap's `focus` command
+ * moves focus on the next frame; a key pressed before then lands on the page
+ * and is lost, as one typed while a new chat moves to its own page was.
+ */
+const focusEditorAtEnd = (editor: Editor) => {
+  // `false` when the view is not mounted yet; there is nothing to focus then.
+  if (editor.commands.focus("end")) {
+    editor.view.focus();
+  }
+};
+
 const noEditorSubscription = () => undefined;
 
 const isSelectionAtStart = ({ selection }: EditorState) =>
@@ -819,6 +831,9 @@ export const useChatEditor = ({
   // the incoming thread was authored under the previous thread's set, so it
   // counts as external and gets restored into the editor.
   const editorAuthoredDocsRef = useRef<WeakSet<JSONContent> | null>(null);
+  // The stored draft doc the binding commit took into the editor (the empty
+  // sentinel for none), consumed by the passive sync's next run.
+  const draftTakenAtBindingRef = useRef<JSONContent | null>(null);
   const isNavigatingHistoryRef = useRef(false);
   const draftStartedThreadKeyRef = useRef<string | null>(null);
   const sentMessageHistoryHtmlRef = useRef<readonly string[]>([]);
@@ -902,11 +917,12 @@ export const useChatEditor = ({
     }
     const storedDraft =
       useChatDraftStore.getState().draftsByThreadKey[targetThreadKey] ?? null;
-    // `attachmentsRef` mirrors the CURRENTLY bound thread. A thread-switch
+    // `attachmentsRef` mirrors the thread this render binds. A thread-switch
     // flush persists the PREVIOUS thread's doc after the ref has already
     // moved on, so it must keep that thread's stored attachments instead of
-    // borrowing the incoming thread's.
-    const isCurrentThread = targetThreadKey === committedThreadKeyRef.current;
+    // borrowing the incoming thread's. The debounced call always runs the
+    // latest render's closure, so `threadKey` is the incoming thread here.
+    const isCurrentThread = targetThreadKey === threadKey;
     // Returns null for no-op updates whose document already matches the
     // stored draft, so an update burst that ends where it started writes
     // nothing.
@@ -924,9 +940,9 @@ export const useChatEditor = ({
     // never reverts the editor to it. `nextDraft.doc` is the exact object
     // the store will hand back as `draftDoc`, so identity membership is
     // reliable. Skip the mark when this is a thread-switch flush persisting
-    // the PREVIOUS thread's doc: the authored set was already reset for the
-    // incoming thread, and the outgoing draft must count as external so it
-    // restores into the editor when the user switches back.
+    // the PREVIOUS thread's doc: the authored set is reset for the incoming
+    // thread, and the outgoing draft must count as external so it restores
+    // into the editor when the user switches back.
     if (isCurrentThread) {
       getOrCreateWeakSet(editorAuthoredDocsRef).add(nextDraft.doc);
     }
@@ -941,7 +957,11 @@ export const useChatEditor = ({
   // Flush a pending mirror write when the composer rebinds to another thread
   // (the debounced call still carries the previous thread's editor + key) and
   // on unmount, so a draft typed within the debounce window is never lost.
-  useExternalSyncEffect(
+  // It runs in the commit that rebinds or removes this composer, before that
+  // commit's layout effects take the bound thread's draft (below), in this
+  // composer or in one mounted in the same commit: a new chat's first send
+  // moves to the chat's own page, whose composer takes every key typed here.
+  useLayoutSyncEffect(
     () => () => {
       debouncedPersistEditorDraft.flush();
     },
@@ -1332,6 +1352,23 @@ export const useChatEditor = ({
     // Only apply genuinely external drafts (thread switch, restore, mention
     // inserted while inactive); the draft-echo transaction meta keeps the
     // resulting `onUpdate` out of the persist path.
+    // The draft the binding commit already took (below) is not news to the
+    // editor: keys pressed since that commit must not be replaced by it, as
+    // the first "A" of a message typed while a new chat opened its page was.
+    const takenAtBinding = draftTakenAtBindingRef.current;
+    draftTakenAtBindingRef.current = null;
+    if (draftDoc === takenAtBinding) {
+      return undefined;
+    }
+    // A run that closed over a draft the store no longer holds is stale (a
+    // composer it replaced flushed its keys in the commit that mounted this
+    // one): the render that read the newer draft runs this again.
+    if (
+      (useChatDraftStore.getState().draftsByThreadKey[threadKey]?.doc ??
+        EMPTY_CHAT_DRAFT_DOC) !== draftDoc
+    ) {
+      return undefined;
+    }
     if (
       !shouldApplyStoredDraftToEditor({
         draftDoc,
@@ -1356,13 +1393,54 @@ export const useChatEditor = ({
     pastedTextAttachmentsRef.current =
       editor.state.doc.attrs[PASTED_TEXT_ATTACHMENTS_ATTR];
     return undefined;
-  }, [draftDoc, editor]);
+  }, [draftDoc, editor, threadKey]);
+
+  // The editor takes the thread's stored draft in the commit that binds it,
+  // before any key can reach it. A composer of the same thread unmounted in
+  // that commit (a new chat's first send moving to the chat's own page) has
+  // flushed what was typed into it by now. The draft read here counts as
+  // the editor's own, so the passive sync above never replaces keys typed
+  // after it with it.
+  useLayoutSyncEffect(() => {
+    if (!isUsableEditor(editor)) {
+      return;
+    }
+    const stored =
+      useChatDraftStore.getState().draftsByThreadKey[threadKey] ?? null;
+    const storedDoc = stored?.doc ?? EMPTY_CHAT_DRAFT_DOC;
+    const storedAttachments = stored?.attachments ?? EMPTY_ATTACHMENTS;
+    draftTakenAtBindingRef.current = storedDoc;
+    // No stored draft stays external beyond that: a draft cleared elsewhere
+    // later still clears this composer.
+    if (stored !== null) {
+      getOrCreateWeakSet(editorAuthoredDocsRef).add(storedDoc);
+    }
+    if (areDraftDocsEqual(editor.getJSON(), storedDoc)) {
+      return;
+    }
+    const hadFocus = editor.view.hasFocus();
+    attachmentsRef.current = storedAttachments;
+    applyDraftDocToEditor(editor, {
+      ...storedDoc,
+      attrs: {
+        ...storedDoc.attrs,
+        [PASTED_TEXT_ATTACHMENTS_ATTR]: storedAttachments.filter(
+          (attachment) => attachment.type === "pasted_text",
+        ),
+      },
+    });
+    pastedTextAttachmentsRef.current =
+      editor.state.doc.attrs[PASTED_TEXT_ATTACHMENTS_ATTR];
+    if (hadFocus) {
+      focusEditorAtEnd(editor);
+    }
+  }, [editor, threadKey]);
 
   const focus = useCallback(() => {
     if (!isUsableEditor(editor)) {
       return;
     }
-    editor.commands.focus("end");
+    focusEditorAtEnd(editor);
   }, [editor]);
 
   const blur = useCallback(() => {

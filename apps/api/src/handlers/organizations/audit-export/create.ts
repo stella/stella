@@ -17,6 +17,7 @@ const ORGANIZATION_AUDIT_EXPORT_ENQUEUE_FAILED = failureSink({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Request an archive of the active organization's whole audit log for yourself, recommended before deleting the organization. An archive still building, or ready and holding every entry, is returned as it is. Owners only.",

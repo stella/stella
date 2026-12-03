@@ -9,6 +9,7 @@ import { registerPushDevice } from "@/api/lib/push/push-devices";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Register the device the stella mobile app runs on for push alerts, or " +

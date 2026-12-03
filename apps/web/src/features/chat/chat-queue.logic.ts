@@ -146,9 +146,10 @@ export const composerDraftOfParts = (
 
 /**
  * The text a running turn can be handed for a message of `parts`: text alone,
- * sent raw (a steer hands the text to the computer's harness as is), and no
- * longer than the steer takes. `null` for any other message, which only goes
- * as a message of its own.
+ * sent raw (a turn on the computer is never anonymized), and no longer than
+ * the steer takes. It is the composer's HTML, as a send carries it; the API
+ * reads it as it reads a sent message before the turn is handed it. `null`
+ * for any other message, which only goes as a message of its own.
  */
 const steerableTextOfParts = ({
   parts,

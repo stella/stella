@@ -1039,6 +1039,7 @@ export const sendFinalizedInvoice = async (
 const transitionInvoiceHandler = (rateSource: VatRateSource) =>
   createSafeHandler(
     {
+      effect: "write",
       contract: "patch",
       description:
         "Move an invoice through finalize, send, void, or revert_to_draft; " +

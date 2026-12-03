@@ -18,6 +18,7 @@ import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   // Whoever may send a chat turn may see where it can run; the answer
   // describes only the member's own computers.

@@ -51,14 +51,17 @@ const WINDOW_MS = 1000;
 
 /** A public route answering with `answer()`. */
 const answering = (answer: () => unknown) =>
-  defineEndpoint.public({}, () => answer());
+  defineEndpoint.public({ effect: "read" }, () => answer());
 
 const failing = (message: string) =>
-  defineEndpoint.public({}, () => {
+  defineEndpoint.public({ effect: "read" }, () => {
     throw new TypeError(message);
   });
 
-const NAMED_BODY = { body: v.object({ name: v.string() }) };
+const NAMED_BODY = {
+  effect: "write",
+  body: v.object({ name: v.string() }),
+} as const;
 
 /**
  * Serve `table` on a real `Bun.serve` with the limiters as app-wide stages,

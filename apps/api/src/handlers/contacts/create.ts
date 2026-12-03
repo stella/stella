@@ -293,6 +293,7 @@ export const createContactHandler = async function* ({
 
 const createContact = createSafeRootHandler(
   {
+    effect: "write",
     moneyResponse: contactMoneyResponse,
     contract: "patch",
     idempotency: { type: "replay" },

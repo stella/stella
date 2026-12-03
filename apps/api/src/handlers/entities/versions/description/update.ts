@@ -17,6 +17,7 @@ const bodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Set or clear the free-text description on one version of a document, up " +

@@ -109,6 +109,7 @@ export const deleteEntityLinkHandler = async function* ({
 
 const deleteEntityLink = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Remove one link between a task and another document, folder, or task, " +

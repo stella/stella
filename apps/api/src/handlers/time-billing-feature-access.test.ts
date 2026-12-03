@@ -506,7 +506,7 @@ describe("time billing admission census", () => {
           {
             "/": {
               POST: defineEndpoint.public(
-                { body: v.object({ required: v.string() }) },
+                { effect: "write", body: v.object({ required: v.string() }) },
                 () => {
                   executions += 1;
                   return "served";
@@ -561,7 +561,11 @@ describe("time billing admission census", () => {
       [401, undefined, 404],
     ] as const) {
       const route = routes(
-        { "/": { POST: defineEndpoint.public({}, () => "served") } },
+        {
+          "/": {
+            POST: defineEndpoint.public({ effect: "read" }, () => "served"),
+          },
+        },
         {
           middleware: [
             featureAccessGate(FEATURE_ID, {

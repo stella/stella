@@ -54,7 +54,10 @@ describe("reviewed invoice management admission", () => {
       stage === billing
         ? { kind: "deployment-feature", flag: "FEATURE_TIME_BILLING" }
         : { kind: "feature-access", featureId: "invoice-links" };
-    const config = { permissions: { invoice: ["update"] } };
+    const config = {
+      effect: "read" as const,
+      permissions: { invoice: ["update"] },
+    };
     const definition = {
       access: "workspace",
       config,
@@ -1619,7 +1622,7 @@ describe("checkCapabilityRouteGates", () => {
     gates.get(middleware) ?? { kind: "other" };
 
   const definition = (): RouteDefinition => ({
-    config: {},
+    config: { effect: "read" },
     access: "member",
     run: async () => await Promise.resolve(null),
   });

@@ -91,6 +91,7 @@ const RuleRow = ({
   date,
   names,
   matter,
+  review,
   onSave,
   onDelete,
 }: {
@@ -99,6 +100,9 @@ const RuleRow = ({
   date: string;
   names: MatterNames;
   matter: string | null;
+  /** The rule names a credential or account number, which recorded details
+   * no longer show: it is never changed for the member, only flagged. */
+  review: boolean;
   onSave: (value: string) => void;
   onDelete: () => void;
 }) => {
@@ -122,8 +126,14 @@ const RuleRow = ({
           {t("matterRuleFiles", { matter })}
         </p>
       )}
+      {review ? (
+        <p className="text-destructive text-xs text-pretty">
+          {t("matterRuleReview")}
+        </p>
+      ) : null}
       <Form
-        className="flex flex-wrap items-center gap-2"
+        density="compact"
+        layout="inline"
         onSubmit={(event) => {
           event.preventDefault();
           if (changed) {
@@ -135,17 +145,20 @@ const RuleRow = ({
           aria-describedby={invalidSite ? errorId : undefined}
           aria-invalid={invalidSite}
           aria-label={t("matterRuleValue")}
-          className="min-w-0 flex-1"
+          className="min-w-0 grow basis-48"
           onChange={(event) => setValue(event.target.value)}
           value={value}
         />
-        <Button type="submit" variant="outline">
-          {tClipboard("save")}
-        </Button>
-        <Button onClick={onDelete} type="button" variant="ghost">
-          <Trash2Icon aria-hidden="true" />
-          {t("matterRuleDelete")}
-        </Button>
+        {/* The actions wrap together, below the value when it needs the row. */}
+        <div className="flex gap-2">
+          <Button type="submit" variant="outline">
+            {tClipboard("save")}
+          </Button>
+          <Button onClick={onDelete} type="button" variant="ghost">
+            <Trash2Icon aria-hidden="true" />
+            {t("matterRuleDelete")}
+          </Button>
+        </div>
       </Form>
       {invalidSite ? (
         <p className="text-destructive text-xs" id={errorId}>
@@ -170,7 +183,10 @@ const RuleRow = ({
 export const MatterRulesSettings = ({ date }: { date: string }) => {
   const t = useTranslations("activity");
   const { state, saveFailed, update, retry } = useMatterRules();
-  const rules = state.type === "ready" ? state.value : [];
+  const rules = state.type === "ready" ? state.value.rules : [];
+  const reviewRuleIds = new Set(
+    state.type === "ready" ? state.value.reviewRuleIds : [],
+  );
   const { names, retry: retryNames } = useRuleMatterNames(rules);
   const matterLabel = (matterId: string) => {
     if (names.type !== "ready") {
@@ -239,11 +255,15 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
               rules={rules}
               matter={matterLabel(rule.matterId)}
               onDelete={() =>
-                update((current) => current.filter(({ id }) => id !== rule.id))
+                update((current) => ({
+                  ...current,
+                  rules: current.rules.filter(({ id }) => id !== rule.id),
+                }))
               }
               onSave={(value) =>
-                update((current) =>
-                  current.map((saved) =>
+                update((current) => ({
+                  ...current,
+                  rules: current.rules.map((saved) =>
                     saved.id === rule.id
                       ? {
                           id: saved.id,
@@ -254,8 +274,9 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
                         }
                       : saved,
                   ),
-                )
+                }))
               }
+              review={reviewRuleIds.has(rule.id)}
               rule={rule}
             />
           ))}
