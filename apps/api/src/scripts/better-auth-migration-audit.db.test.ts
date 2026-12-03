@@ -870,6 +870,16 @@ test("restored-copy audit passes a post-cutover database and names each broken i
       ]);
       await transaction.execute(sql`
         UPDATE oauth_client
+           SET client_discovery_id = ''
+         WHERE client_id = ${discoveredClientId}
+      `);
+      const emptyDiscoveryId = await audit();
+      expect(failedCheckNames(emptyDiscoveryId)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.OAUTH_CLIENTS_CLASSIFIED,
+        BETTER_AUTH_AUDIT_CHECKS.OAUTH_POLICY_VALID,
+      ]);
+      await transaction.execute(sql`
+        UPDATE oauth_client
            SET client_discovery_id = 'cimd'
          WHERE client_id = ${discoveredClientId}
       `);
@@ -924,6 +934,25 @@ test("restored-copy audit passes a post-cutover database and names each broken i
          WHERE identifier = ${resourceId}
       `);
 
+      // Still scoped in form, but no longer to the caller's organization.
+      await transaction.execute(sql`
+        ALTER POLICY auth_member_select ON member
+          USING (organization_id IS NOT NULL)
+      `);
+      const widenedScopedPolicy = await audit();
+      expect(failedCheckNames(widenedScopedPolicy)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.AUTH_ACCESS_BOUNDARIES,
+      ]);
+      await transaction.execute(sql`
+        ALTER POLICY auth_member_select ON member
+          USING (
+            organization_id = (
+              SELECT current_setting('app.organization_id', true)
+            )
+          )
+      `);
+      expect((await audit()).status).toBe("passed");
+
       await transaction.execute(sql`GRANT SELECT ON oauth_resource TO stella`);
       const widenedAccess = await audit();
       expect(failedCheckNames(widenedAccess)).toEqual([
@@ -939,6 +968,17 @@ test("restored-copy audit passes a post-cutover database and names each broken i
       const missingIdentityIndex = await audit();
       expect(failedCheckNames(missingIdentityIndex)).toEqual([
         BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_IDENTITY_CONSTRAINTS,
+      ]);
+
+      // A column the later checks read is missing: the audit reports the
+      // final schema as incomplete rather than ending on a query error.
+      await transaction.execute(
+        sql`ALTER TABLE oauth_client DROP COLUMN client_discovery_id`,
+      );
+      const missingFinalColumn = await audit();
+      expect(missingFinalColumn.status).toBe("failed");
+      expect(failedCheckNames(missingFinalColumn)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.FINAL_SCHEMA_COMPLETE,
       ]);
 
       transaction.rollback();

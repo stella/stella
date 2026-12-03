@@ -276,26 +276,64 @@ export const persistBetterAuthAuditBaseline = async (
   return Result.ok(undefined);
 };
 
+const insecureDatabaseConnection = () =>
+  Result.err(
+    new BetterAuthAuditCommandError({
+      code: "invalid-arguments",
+      message: "Better Auth audit requires a secure database connection",
+    }),
+  );
+
+/** The migration phases connect wherever the API's own settings point. */
+const resolveMigrationPhaseDatabaseUrl = (): Result<
+  string,
+  BetterAuthAuditCommandError
+> => {
+  const databaseUrl = resolveDatabaseUrl();
+  return databaseUrl && hasSecureDatabaseTransport(databaseUrl)
+    ? Result.ok(databaseUrl)
+    : insecureDatabaseConnection();
+};
+
+/**
+ * The restored-copy audit connects only to the URL it is handed. It never
+ * assembles one from DB_HOST and the other parts, which name the live
+ * database rather than the restored copy.
+ */
+export const resolveRestoredCopyDatabaseUrl = (
+  env: NodeJS.ProcessEnv = process.env,
+): Result<string, BetterAuthAuditCommandError> => {
+  const databaseUrl = env["DATABASE_URL"];
+  if (databaseUrl === undefined || databaseUrl === "") {
+    return Result.err(
+      new BetterAuthAuditCommandError({
+        code: "invalid-arguments",
+        message:
+          "The restored-copy audit reads DATABASE_URL only; set it to the restored copy's connection URL",
+      }),
+    );
+  }
+  const secure = Result.try(() => hasSecureDatabaseTransport(databaseUrl));
+  return Result.isOk(secure) && secure.value
+    ? Result.ok(databaseUrl)
+    : insecureDatabaseConnection();
+};
+
 /**
  * Run one audit inside a read-only, repeatable-read transaction on its own
  * single connection, so every check reads the same snapshot.
  */
 const runInReadOnlyAuditTransaction = async <T>(
+  databaseUrl: Result<string, BetterAuthAuditCommandError>,
   audit: (
     database: BetterAuthAuditDatabase,
   ) => Promise<Result<T, BetterAuthAuditError>>,
 ): Promise<Result<T, BetterAuthAuditCommandError | BetterAuthAuditError>> => {
-  const databaseUrl = resolveDatabaseUrl();
-  if (!databaseUrl || !hasSecureDatabaseTransport(databaseUrl)) {
-    return Result.err(
-      new BetterAuthAuditCommandError({
-        code: "invalid-arguments",
-        message: "Better Auth audit requires a secure database connection",
-      }),
-    );
+  if (Result.isError(databaseUrl)) {
+    return databaseUrl;
   }
 
-  const client = createSqlClient({ url: databaseUrl, max: 1 });
+  const client = createSqlClient({ url: databaseUrl.value, max: 1 });
   const database = createDatabase({ client });
   const executed = await Result.tryPromise({
     try: async () =>
@@ -350,6 +388,7 @@ const run = async (
   const command = parsed.value;
   if (command.mode === BETTER_AUTH_AUDIT_MODES.RESTORED_COPY) {
     const audited = await runInReadOnlyAuditTransaction(
+      resolveRestoredCopyDatabaseUrl(),
       runBetterAuthRestoredCopyAudit,
     );
     return Result.isError(audited)
@@ -381,6 +420,7 @@ const run = async (
     command.oauthBaseUrl,
   );
   const executed = await runInReadOnlyAuditTransaction(
+    resolveMigrationPhaseDatabaseUrl(),
     async (database) =>
       await runBetterAuthMigrationAudit({
         baseline,

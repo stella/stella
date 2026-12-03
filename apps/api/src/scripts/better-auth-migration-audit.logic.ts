@@ -21,6 +21,7 @@ import type { Sha256Hasher } from "@stll/sha256/types";
 
 import { authSchema, SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import ROLE_POLICY_CENSUS from "@/api/lib/db/role-policy-census.json" with { type: "json" };
 import { escapeLike } from "@/api/lib/escape-like";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -1768,6 +1769,21 @@ const foreignKeysValidatedStatement = (
   `;
 };
 
+/**
+ * The maintained census entry for a policy: its pg-deparsed USING and WITH
+ * CHECK text, kept in step with the migrated schema by the role privilege
+ * census test. A policy the census does not list has no reviewed predicate.
+ */
+const censusPolicyPredicates = (tableName: string, policyName: string) => {
+  const entry = ROLE_POLICY_CENSUS.find(
+    ({ policy, schema, table }) =>
+      schema === "public" && table === tableName && policy === policyName,
+  );
+  return entry === undefined
+    ? { listed: false, using: null, withCheck: null }
+    : { listed: true, using: entry.using, withCheck: entry.withCheck };
+};
+
 const accessBoundariesStatement = (includeFutureTables: boolean) => {
   const policies: readonly AuthAccessPolicy[] = Object.values(
     AUTH_ACCESS_POLICY,
@@ -1780,21 +1796,32 @@ const accessBoundariesStatement = (includeFutureTables: boolean) => {
   );
   const expectedPolicies = policies.flatMap(
     ({ policies: policyRules, tableName }) =>
-      policyRules.map(
-        ({ command, name, predicate }) =>
-          sql`(
+      policyRules.map(({ command, name, predicate }) => {
+        const census = censusPolicyPredicates(tableName, name);
+        return sql`(
           ${tableName}::text,
           ${name}::text,
           ${command}::text,
-          ${predicate}::text
-        )`,
-      ),
+          ${predicate}::text,
+          ${census.listed}::boolean,
+          ${census.using}::text,
+          ${census.withCheck}::text
+        )`;
+      }),
   );
   return sql`
     WITH expected_tables(table_name, access) AS (
       VALUES ${sql.join(expectedTables, sql`, `)}
     ),
-    expected_policies(table_name, policy_name, command, predicate) AS (
+    expected_policies(
+      table_name,
+      policy_name,
+      command,
+      predicate,
+      census_listed,
+      census_using,
+      census_with_check
+    ) AS (
       VALUES ${sql.join(expectedPolicies, sql`, `)}
     )
     SELECT
@@ -1820,6 +1847,12 @@ const accessBoundariesStatement = (includeFutureTables: boolean) => {
               AND policy.permissive = 'PERMISSIVE'
               AND policy.cmd = expected.command
               AND policy.roles = ARRAY['stella']::name[]
+              -- The exact reviewed predicate: a scoped policy widened to
+              -- any other non-trivial expression no longer matches.
+              AND expected.census_listed
+              AND policy.qual IS NOT DISTINCT FROM expected.census_using
+              AND policy.with_check IS NOT DISTINCT FROM
+                    expected.census_with_check
               AND CASE expected.predicate
                     WHEN 'deny' THEN
                       policy.qual = 'false' AND policy.with_check = 'false'
@@ -2052,10 +2085,11 @@ const oauthClientsClassifiedStatement = oauthClientsClassifiedWhere(
 );
 
 // The provider stores no application type for a client whose metadata
-// document omits it, and only for such a client (one with a discovery id).
+// document omits it, and only for such a client (one with a discovery id; an
+// empty id is none, as in readStoredApplicationType).
 const liveOAuthClientsClassifiedStatement = oauthClientsClassifiedWhere(
   sql`application_type NOT IN ('web', 'native')
-      OR (application_type IS NULL AND client_discovery_id IS NULL)`,
+      OR (application_type IS NULL AND NULLIF(client_discovery_id, '') IS NULL)`,
 );
 
 const oauthResourceReferencesStatement = sql`
@@ -2694,9 +2728,16 @@ const POST_MIGRATION_CONSTRAINTS_CHECK: NamedAuditStatement = [
   postMigrationConstraintsStatement,
 ];
 
-/** Every column of the final 1.7 schema. */
+// The restored copy also reads the SSO generation each account names.
+const RESTORED_COPY_COLUMNS = {
+  ...POST_MIGRATION_COLUMNS,
+  account: [...POST_MIGRATION_COLUMNS.account, "sso_provider_id"],
+} as const satisfies Record<string, readonly string[]>;
+
+/** Every column of the final 1.7 schema that a mode reads. */
 const finalSchemaCheck = async (
   database: BetterAuthAuditDatabase,
+  requiredColumnsByTable: Readonly<Record<string, readonly string[]>>,
 ): Promise<Result<BetterAuthAuditCheck, BetterAuthAuditError>> => {
   const columns = await columnInventory(database);
   if (Result.isError(columns)) {
@@ -2705,7 +2746,7 @@ const finalSchemaCheck = async (
   return Result.ok(
     check(
       BETTER_AUTH_AUDIT_CHECKS.FINAL_SCHEMA_COMPLETE,
-      Object.entries(POST_MIGRATION_COLUMNS).every(
+      Object.entries(requiredColumnsByTable).every(
         ([tableName, requiredColumns]) =>
           requiredColumns.every((column) =>
             columns.value.has(`${tableName}.${column}`),
@@ -2745,6 +2786,17 @@ export const runBetterAuthRestoredCopyAudit = async (
     return schemaComplete;
   }
   if (!schemaComplete.value) {
+    return Result.ok(report(mode, checks));
+  }
+  // The checks below read final-schema columns (an account's SSO generation,
+  // a client's discovery id), so a missing one reports here instead of
+  // ending the run on a query error.
+  const finalSchema = await finalSchemaCheck(database, RESTORED_COPY_COLUMNS);
+  if (Result.isError(finalSchema)) {
+    return finalSchema;
+  }
+  checks.push(finalSchema.value);
+  if (finalSchema.value.status === "failed") {
     return Result.ok(report(mode, checks));
   }
 
@@ -2790,11 +2842,6 @@ export const runBetterAuthRestoredCopyAudit = async (
     check(BETTER_AUTH_AUDIT_CHECKS.OAUTH_POLICY_VALID, oauthPolicy.value.valid),
   );
 
-  const finalSchema = await finalSchemaCheck(database);
-  if (Result.isError(finalSchema)) {
-    return finalSchema;
-  }
-  checks.push(finalSchema.value);
   const constraintsEvaluated = await evaluateBooleanChecks(
     database,
     [POST_MIGRATION_CONSTRAINTS_CHECK],
@@ -2999,7 +3046,10 @@ export const runBetterAuthMigrationAudit = async ({
   }
 
   if (mode === BETTER_AUTH_AUDIT_MODES.POST_MIGRATION) {
-    const finalSchema = await finalSchemaCheck(database);
+    const finalSchema = await finalSchemaCheck(
+      database,
+      POST_MIGRATION_COLUMNS,
+    );
     if (Result.isError(finalSchema)) {
       return finalSchema;
     }
