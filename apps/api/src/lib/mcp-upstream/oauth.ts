@@ -3,6 +3,7 @@ import { getDomain } from "tldts";
 import * as v from "valibot";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
+import { classifyFailure } from "@stll/errors";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -871,16 +872,19 @@ const registrationFailure = (
         cause: error,
       });
     }
-    return new HandlerError({
-      status: 502,
-      code: "internal_error",
-      message: "Failed to register stella with MCP authorization server",
-      cause: new McpDiscoveryError({
-        message: "The registration request was rejected as invalid",
-        reason: blame.error,
-        cause: error,
+    return classifyFailure(
+      new HandlerError({
+        status: 502,
+        code: "internal_error",
+        message: "Failed to register stella with MCP authorization server",
+        cause: new McpDiscoveryError({
+          message: "The registration request was rejected as invalid",
+          reason: blame.error,
+          cause: error,
+        }),
       }),
-    });
+      "provider_request_rejected",
+    );
   }
   return new HandlerError({
     status: 502,

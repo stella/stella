@@ -661,7 +661,7 @@ describe("a third party's answer at its OAuth endpoints", () => {
       });
       expect(
         gradeFailure(readEvidence(result.error), OAUTH_SINK),
-      ).toMatchObject({ grade: "defect" });
+      ).toMatchObject({ reason: "provider_request_rejected", grade: "defect" });
     });
   }
 
