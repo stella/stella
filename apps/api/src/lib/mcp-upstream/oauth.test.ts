@@ -643,7 +643,7 @@ describe("a third party's answer at its OAuth endpoints", () => {
     "invalid_redirect_uri",
     "invalid_client_metadata",
   ] as const) {
-    test(`a registration rejected as ${invalidRequest} stays a failure that names it`, async () => {
+    test(`a registration rejected as ${invalidRequest} is reported as a fault that names it`, async () => {
       const result = await register(
         400,
         JSON.stringify({ error: invalidRequest, error_description: "x" }),
@@ -654,14 +654,14 @@ describe("a third party's answer at its OAuth endpoints", () => {
       expect({
         status: result.error.status,
         code: result.error.code,
-      }).toEqual({ status: 502, code: "upstream_unavailable" });
+      }).toEqual({ status: 502, code: "internal_error" });
       expect(result.error.cause).toMatchObject({
         _tag: "McpDiscoveryError",
         reason: invalidRequest,
       });
       expect(
         gradeFailure(readEvidence(result.error), OAUTH_SINK),
-      ).toMatchObject({ reason: "upstream_unavailable", grade: "transient" });
+      ).toMatchObject({ grade: "defect" });
     });
   }
 

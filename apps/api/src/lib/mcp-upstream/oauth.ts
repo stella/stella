@@ -848,9 +848,9 @@ const registrationErrorBlame = (
  * configures the connector or its authorization server can change it, so it is
  * a refusal rather than an outage. An error that faults the request stella
  * built (its redirect URI or client metadata) is not the connector's
- * configuration: it keeps the endpoint failure code and records the error it
- * names. A retry-later status and every other failure keep the endpoint
- * failure code too.
+ * configuration but a fault here: an internal failure that records the error
+ * it names. A retry-later status and every other failure keep the endpoint
+ * failure code.
  */
 const registrationFailure = (
   error: McpDiscoveryError,
@@ -873,7 +873,7 @@ const registrationFailure = (
     }
     return new HandlerError({
       status: 502,
-      code: oauthEndpointFailureCode(cause),
+      code: "internal_error",
       message: "Failed to register stella with MCP authorization server",
       cause: new McpDiscoveryError({
         message: "The registration request was rejected as invalid",
