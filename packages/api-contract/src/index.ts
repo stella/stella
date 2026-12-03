@@ -29,6 +29,7 @@ export {
   SKILL_PACKAGE_FILE_EXTENSIONS,
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+  SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
   SKILL_REF_HREF_PREFIX,
   SKILL_RESOURCE_PATH_PATTERN,
   SKILL_RESOURCE_REFUSAL_CODE,
@@ -38,6 +39,7 @@ export type {
   ChatSkillContextNeed,
   ChatSkillDocument,
   SkillDraftNameKind,
+  SkillProposalReviewRefusal,
 } from "./agent-skills";
 export { AI_ERROR_KINDS, AI_FAILURE_CODES, isAIFailureCode } from "./ai-errors";
 export type { AIErrorKind, AIFailureCode } from "./ai-errors";

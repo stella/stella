@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { useLatestCallback } from "@stll/ui/effects";
+import { stellaToast } from "@stll/ui/toast";
 
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -15,6 +16,7 @@ import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
 
 import { createSerializedSaver } from "./serialized-save";
+import { proposalReviewRefusalNoticeKey } from "./skill-history.logic";
 import type { SkillProposalStatus } from "./skill-history.logic";
 
 // The comment endpoint stores the quoted source alongside the offsets so the
@@ -45,16 +47,24 @@ type ReviewProposalInput = {
   allowStale?: boolean;
 };
 
+/** What a review decision, or a review that lost a race, may have changed. */
+const reviewedProposalKeys = (
+  { organizationId, skillId, userId }: SkillHistoryActionsOptions,
+  proposalId: string,
+) => [
+  knowledgeKeys.skills.proposals(organizationId, userId, skillId),
+  knowledgeKeys.skills.proposal(organizationId, userId, skillId, proposalId),
+  knowledgeKeys.skills.revisions(organizationId, userId, skillId),
+  knowledgeKeys.skills.detail(organizationId, userId, skillId),
+];
+
 /**
  * Every write the skill history surface makes: comments, proposals, and the
  * proposal body/summary autosave. Each one invalidates the query keys it
  * invalidates and reports failures as a toast, so callers stay declarative.
  */
-export const useSkillHistoryActions = ({
-  organizationId,
-  skillId,
-  userId,
-}: SkillHistoryActionsOptions) => {
+export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
+  const { organizationId, skillId, userId } = options;
   const t = useTranslations();
   const queryClient = useQueryClient();
 
@@ -193,21 +203,21 @@ export const useSkillHistoryActions = ({
     const response = await skill
       .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
       .review.post({ decision, allowStale });
-    if (response.error) {
+    const notice = response.error
+      ? proposalReviewRefusalNoticeKey(toAPIError(response.error).code)
+      : null;
+    if (response.error && notice === null) {
       report(response.error);
       return false;
     }
-    invalidateProposals();
-    invalidate(
-      knowledgeKeys.skills.proposal(
-        organizationId,
-        userId,
-        skillId,
-        proposalId,
-      ),
-    );
-    invalidate(knowledgeKeys.skills.revisions(organizationId, userId, skillId));
-    invalidate(knowledgeKeys.skills.detail(organizationId, userId, skillId));
+    for (const queryKey of reviewedProposalKeys(options, proposalId)) {
+      invalidate(queryKey);
+    }
+    // A lost race: the refetch shows what changed, so the reviewer decides again.
+    if (notice !== null) {
+      stellaToast.add({ title: t(notice), type: "info" });
+      return false;
+    }
     return true;
   };
 

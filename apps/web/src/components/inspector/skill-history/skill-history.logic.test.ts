@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } from "@stll/api-contract";
+
 import {
   isOpenProposalStatus,
   isReviewableProposalStatus,
+  proposalReviewRefusalNoticeKey,
   skillEditAccess,
 } from "./skill-history.logic";
 
@@ -93,5 +96,29 @@ describe("proposal review decisions", () => {
   test("a draft is open but cannot be decided yet", () => {
     expect(isOpenProposalStatus("draft")).toBe(true);
     expect(isReviewableProposalStatus("draft")).toBe(false);
+  });
+
+  test("a review that lost a race names what changed", () => {
+    expect(
+      proposalReviewRefusalNoticeKey(
+        SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
+      ),
+    ).toBe("skillHistory.reviewAlreadyDecided");
+    expect(
+      proposalReviewRefusalNoticeKey(
+        SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+      ),
+    ).toBe("skillHistory.reviewBaseChanged");
+    expect(
+      proposalReviewRefusalNoticeKey(
+        SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.notSubmitted,
+      ),
+    ).toBe("skillHistory.reviewNotSubmitted");
+  });
+
+  test("any other review failure has no race notice", () => {
+    for (const code of [undefined, "forbidden", "not_found", "toString"]) {
+      expect(proposalReviewRefusalNoticeKey(code)).toBeNull();
+    }
   });
 });

@@ -1,5 +1,10 @@
 import { panic } from "better-result";
 
+import {
+  SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
+  type SkillProposalReviewRefusal,
+} from "@stll/api-contract";
+
 import type { SkillResourceOrigin } from "@/components/inspector/inspector-store-types";
 import type { TranslationKey } from "@/i18n/types";
 import type {
@@ -56,6 +61,32 @@ export const isOpenProposalStatus = (status: SkillProposalStatus): boolean =>
 export const isReviewableProposalStatus = (
   status: SkillProposalStatus,
 ): boolean => status === "proposed";
+
+const PROPOSAL_REVIEW_REFUSAL_NOTICE_KEY = {
+  [SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided]:
+    "skillHistory.reviewAlreadyDecided",
+  [SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged]:
+    "skillHistory.reviewBaseChanged",
+  [SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.notSubmitted]:
+    "skillHistory.reviewNotSubmitted",
+} as const satisfies Record<SkillProposalReviewRefusal, TranslationKey>;
+
+const isProposalReviewRefusal = (
+  code: string,
+): code is SkillProposalReviewRefusal =>
+  Object.hasOwn(PROPOSAL_REVIEW_REFUSAL_NOTICE_KEY, code);
+
+/**
+ * The notice for a review the API refused because the proposal or the skill
+ * moved on since the reviewer loaded it, or `null` for any other failure. A
+ * refetch shows what changed, so the reviewer can decide again.
+ */
+export const proposalReviewRefusalNoticeKey = (
+  code: string | undefined,
+): TranslationKey | null =>
+  code !== undefined && isProposalReviewRefusal(code)
+    ? PROPOSAL_REVIEW_REFUSAL_NOTICE_KEY[code]
+    : null;
 
 // Bodies that ship with the product are replaced wholesale on update, so the
 // API refuses proposals against them.

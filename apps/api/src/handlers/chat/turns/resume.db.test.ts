@@ -460,6 +460,7 @@ describe("chat turn resume", () => {
         failure: {
           code: 400,
           message: "Chat run log offset is beyond the stored tail",
+          refusal: undefined,
         },
       });
     }
