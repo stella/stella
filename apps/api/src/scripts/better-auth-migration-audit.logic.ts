@@ -2146,9 +2146,6 @@ const finalAccountConstraintsStatement = sql`
     AND ${uniqueIndexExists("account", ["issuer", "account_id"])} AS "passed"
 `;
 
-// Better Auth 1.7.3 retracted `account.issuer`: accounts written since carry
-// none, and one external identity is keyed by (provider_id, account_id), the
-// pair the library links accounts by.
 // Every account belongs to a provider the app signs in with today: a
 // password, a social provider, or an SSO provider generation. An SSO account
 // names its generation and keeps it after the provider row is removed, so the
@@ -2171,6 +2168,9 @@ const accountProvidersCurrentStatement = sql`
   ) AS "passed"
 `;
 
+// Better Auth 1.7.3 retracted `account.issuer`: accounts written since carry
+// none, and one external identity is keyed by (provider_id, account_id), the
+// pair the library links accounts by.
 const accountIdentityConstraintsStatement = sql`
   SELECT ${uniqueIndexExists("account", ["provider_id", "account_id"])} AS "passed"
 `;
