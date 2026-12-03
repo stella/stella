@@ -95,6 +95,9 @@ const TIMEOUT_FIXTURE_SINK = failureSink({
   expected: [],
 });
 
+const MCP_SEARCH_INDEX_UNAVAILABLE_EVENT = "mcp.search_index_unavailable";
+const ORIGIN_INDEX_UNAVAILABLE_EVENT = "legal_search.index_unavailable";
+
 const testFetchState = createTestFetch();
 
 /**
@@ -425,8 +428,48 @@ describe("search_index_unavailable", () => {
         expect(result.isError).toBe(true);
         expect(payloadOf(result)).toEqual(EXPECTED_ENVELOPE);
       });
+
+      test(`${tool.toolName} (${tool.mode}) observes the outage once, at its origin`, async () => {
+        const logs = installRecordingLogger();
+        try {
+          await handleMcpToolCall({
+            args: tool.args,
+            context: contextWithoutServingGeneration(),
+            mode: tool.mode,
+            toolName: tool.toolName,
+          });
+
+          const sinks = logs.records.map(({ message }) => message);
+          expect(sinks).not.toContain(MCP_SEARCH_INDEX_UNAVAILABLE_EVENT);
+          expect(sinks).toContain(ORIGIN_INDEX_UNAVAILABLE_EVENT);
+        } finally {
+          logs.restore();
+        }
+      });
     }
   });
+
+  for (const tool of INDEX_BACKED_TOOLS) {
+    test(`${tool.toolName} (${tool.mode}) observes a thrown refusal at the MCP boundary`, async () => {
+      const logs = installRecordingLogger();
+      try {
+        await handleMcpToolCall({
+          args: tool.args,
+          context: createContext(),
+          mode: tool.mode,
+          toolName: tool.toolName,
+        });
+
+        expect(
+          logs.records.filter(
+            ({ message }) => message === MCP_SEARCH_INDEX_UNAVAILABLE_EVENT,
+          ),
+        ).toHaveLength(1);
+      } finally {
+        logs.restore();
+      }
+    });
+  }
 
   test("every MCP source that reaches the search index is in the table", () => {
     const directory = new URL(".", import.meta.url);

@@ -17,7 +17,7 @@ import {
   SEARCH_CALL_OUTCOME,
   type SearchCallOutcome,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
-import { unwrapStatus } from "@/api/http/status";
+import { HttpStatusResponse, unwrapStatus } from "@/api/http/status";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
@@ -615,16 +615,21 @@ const SEARCH_INDEX_UNAVAILABLE_SINK = failureSink({
  * by the public-law search index answers it the same way, whichever path the
  * refusal took to the boundary (a thrown handler error, a failed `Result`, a
  * safe handler's 503 body): the stable code to branch on, the cause in the
- * message, and a retry, because the arguments did not cause it. The cause
- * is still observed, so an index that stays away is seen.
+ * message, and a retry, because the arguments did not cause it.
+ *
+ * A thrown or failed refusal is observed here, so an index that stays away
+ * is seen. A 503 body is not: `searchIndexUnavailableResponse` observed its
+ * cause where it built the body, and the body itself carries none.
  */
 export const searchIndexUnavailableResult = (
   error: unknown,
 ): InternalToolErrorResult => {
-  observeFailure(error, {
-    sink: SEARCH_INDEX_UNAVAILABLE_SINK,
-    ctx: { source: "mcp" },
-  });
+  if (!(error instanceof HttpStatusResponse)) {
+    observeFailure(error, {
+      sink: SEARCH_INDEX_UNAVAILABLE_SINK,
+      ctx: { source: "mcp" },
+    });
+  }
   return structuredErrorResult({
     code: SEARCH_INDEX_UNAVAILABLE_CODE,
     message: SEARCH_INDEX_UNAVAILABLE_MESSAGE,
