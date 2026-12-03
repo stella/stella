@@ -1283,12 +1283,12 @@ export type SourceSliceWalk = {
    * place ahead of it. `ingestBudget` is at most the engine's
    * `MAX_SLICE_INGEST_BUDGET`.
    *
-   * The publisher's day is bounded separately, in requests: every walk of
-   * the slice reserves `documentRequestsOf(payload)` against
-   * `dailyDocumentRequests` before it builds an item, and stops when the
-   * UTC day's remainder cannot cover the next one. A backlog walk that
-   * stores nothing spends the rest of the day's allowance, so it is not
-   * walked again before the next UTC day.
+   * The publisher's day is bounded separately, in requests: every build of
+   * one of the slice's items, by a walk or by a parked retry, first reserves
+   * `documentRequestsOf(payload)` against `dailyDocumentRequests` for the UTC
+   * day of the request, and none is made once the remainder cannot cover it.
+   * A backlog walk that stores nothing spends the rest of the day's
+   * allowance, so it is not walked again before the next UTC day.
    */
   wholeSource?: WholeSourceSlice | undefined;
 };

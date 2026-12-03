@@ -1282,9 +1282,16 @@ const hasDueParkedItems = async (
   scopedDb: ScopedDb,
   sourceId: SafeId<"caseLawSource">,
   now: Date,
+  exceptSlice: string | undefined,
 ): Promise<boolean> =>
-  (await selectDueReconciliationItems(scopedDb, { sourceId, now, limit: 1 }))
-    .length > 0;
+  (
+    await selectDueReconciliationItems(scopedDb, {
+      sourceId,
+      now,
+      limit: 1,
+      exceptSlice,
+    })
+  ).length > 0;
 
 type Processed = Awaited<ReturnType<typeof processDecision>>;
 
@@ -1709,7 +1716,6 @@ const walkSlice = async ({
     reconciliation.wholeSource?.slice === slice
       ? reconciliation.wholeSource
       : undefined;
-  const requestDay = utcDayOf(now());
   for (const [index, item] of fillable.entries()) {
     signal?.throwIfAborted();
     if (index > 0) {
@@ -1729,10 +1735,12 @@ const walkSlice = async ({
       if (cost > 0) {
         await lease.beforeDatabaseMark();
         // db-await-in-loop: one reservation per paced publisher fetch, charged before the request
+        // The day of the request, not of the walk: a walk that crosses UTC
+        // midnight charges what it asks after it to the new day.
         const reserved = await reserveWholeSourceDocumentRequests(scopedDb, {
           ceiling: wholeSource.dailyDocumentRequests,
           cost,
-          day: requestDay,
+          day: utcDayOf(now()),
           slice,
           sourceId,
         });
@@ -1798,7 +1806,7 @@ const walkSlice = async ({
     await lease.beforeDatabaseMark();
     await closeWholeSourceRequestDay(scopedDb, {
       ceiling: wholeSource.dailyDocumentRequests,
-      day: requestDay,
+      day: utcDayOf(now()),
       slice,
       sourceId,
     });
@@ -2007,6 +2015,11 @@ type RetryParkedOptions = {
   sleep: (ms: number) => Promise<void>;
   sourceId: SafeId<"caseLawSource">;
   signal?: AbortSignal | undefined;
+  /**
+   * The whole-source slice when its UTC day has no document requests left:
+   * its due items wait, still due, for the next day.
+   */
+  spentWholeSourceSlice: string | undefined;
 };
 
 /**
@@ -2027,12 +2040,14 @@ const retryParkedItems = async ({
   sleep,
   sourceId,
   signal,
+  spentWholeSourceSlice,
 }: RetryParkedOptions): Promise<ReconciliationUnitSummary> => {
   const summary = emptySummary("parked-retries");
   const due = await selectDueReconciliationItems(scopedDb, {
     sourceId,
     now: now(),
     limit: PARKED_RETRY_BATCH,
+    exceptSlice: spentWholeSourceSlice,
   });
   summary.keyable = due.length;
 
@@ -2080,6 +2095,10 @@ const retryParkedItems = async ({
     SourceReconciliation["buildDecision"]
   >();
   let fetched = 0;
+  // A retry of a whole-source item spends the same daily allowance its walks
+  // do; once the day is spent, the slice's remaining items stay due.
+  const wholeSource = reconciliation.wholeSource;
+  let wholeSourceSpent = false;
   for (const [index, item] of outstanding.entries()) {
     signal?.throwIfAborted();
     if (fetched > 0) {
@@ -2091,6 +2110,29 @@ const retryParkedItems = async ({
     if (now().getTime() >= ingestEndsAtMs) {
       summary.deferred += outstanding.length - index;
       break;
+    }
+    if (wholeSource?.slice === item.slice) {
+      if (wholeSourceSpent) {
+        summary.deferred += 1;
+        continue;
+      }
+      const cost = wholeSource.documentRequestsOf(item.payload);
+      if (cost > 0) {
+        await lease.beforeDatabaseMark();
+        // db-await-in-loop: one reservation per paced publisher fetch, charged before the request
+        const reserved = await reserveWholeSourceDocumentRequests(scopedDb, {
+          ceiling: wholeSource.dailyDocumentRequests,
+          cost,
+          day: utcDayOf(now()),
+          slice: item.slice,
+          sourceId,
+        });
+        if (!reserved) {
+          wholeSourceSpent = true;
+          summary.deferred += 1;
+          continue;
+        }
+      }
     }
     let buildDecision = sliceBuilders.get(item.slice);
     if (buildDecision === undefined) {
@@ -2136,6 +2178,7 @@ type ExecuteReconciliationUnitOptions = Pick<
   reconciliation: SourceReconciliation;
   sliceIngestBudget: number;
   sliceRetries: SliceRetrySchedule;
+  spentWholeSourceSlice: string | undefined;
   unit: ReconciliationWorkUnit;
 };
 
@@ -2152,6 +2195,7 @@ const executeReconciliationUnit = async ({
   sliceRetries,
   sleep,
   sourceId,
+  spentWholeSourceSlice,
   unit,
   signal,
 }: ExecuteReconciliationUnitOptions): Promise<ReconciliationUnitOutcome> => {
@@ -2178,6 +2222,7 @@ const executeReconciliationUnit = async ({
               sleep,
               sourceId,
               signal,
+              spentWholeSourceSlice,
             }),
           };
         case "textless-detail-rechecks":
@@ -2376,6 +2421,25 @@ export const runReconciliationWorkUnit = async ({
   }
   const heldSlices = [...sliceRetries.keys()];
 
+  // Read first: a whole-source slice whose day is spent, or that has no
+  // ledger row to reserve on yet, keeps its due parked items waiting, so the
+  // parked arm does not take turns it cannot spend.
+  const wholeSource = reconciliation.wholeSource;
+  const wholeSourceLedger =
+    wholeSource === undefined
+      ? null
+      : await selectWholeSourceLedger(scopedDb, {
+          day: utcDayOf(startedAt),
+          sourceId,
+          slice: wholeSource.slice,
+          wholeSource,
+        });
+  const spentWholeSourceSlice =
+    wholeSource !== undefined &&
+    (wholeSourceLedger === null || wholeSourceLedger.documentRequestsLeft === 0)
+      ? wholeSource.slice
+      : undefined;
+
   const [
     tipCheckedAt,
     shortRows,
@@ -2384,7 +2448,6 @@ export const runReconciliationWorkUnit = async ({
     recheckCandidate,
     failedCandidate,
     dueTextlessHeldRechecks,
-    wholeSourceLedger,
   ] = await Promise.all([
     selectTipCheckedAt(scopedDb, sourceId, tipSlices),
     selectStaleShortSlices(scopedDb, {
@@ -2394,7 +2457,7 @@ export const runReconciliationWorkUnit = async ({
       fromSlice,
     }),
     selectOldestLedgerSlice(scopedDb, { sourceId, fromSlice }),
-    hasDueParkedItems(scopedDb, sourceId, startedAt),
+    hasDueParkedItems(scopedDb, sourceId, startedAt, spentWholeSourceSlice),
     // Asked every turn rather than only once the higher priorities come up
     // empty: idle is the steady state of a surveyed source, so the branch
     // that skipped it would almost never be taken, and one more bounded read
@@ -2413,14 +2476,6 @@ export const runReconciliationWorkUnit = async ({
           sourceId,
           now: startedAt,
           recheck: reconciliation.textlessHeldRecheck,
-        }),
-    reconciliation.wholeSource === undefined
-      ? Promise.resolve(null)
-      : selectWholeSourceLedger(scopedDb, {
-          day: utcDayOf(startedAt),
-          sourceId,
-          slice: reconciliation.wholeSource.slice,
-          wholeSource: reconciliation.wholeSource,
         }),
   ]);
   if (isSignalAborted(signal)) {
@@ -2506,6 +2561,7 @@ export const runReconciliationWorkUnit = async ({
         sliceRetries,
         sleep,
         sourceId,
+        spentWholeSourceSlice,
         unit,
       }),
     catch: (error) => error,

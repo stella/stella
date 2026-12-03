@@ -803,6 +803,69 @@ test("a whole-source slice spends at most its declared document requests in a UT
   });
 });
 
+test("a walk that crosses UTC midnight charges its later requests to the new day", async () => {
+  // The day allows two requests and each item costs two. The walk starts a
+  // millisecond before midnight and each answer takes a second, so its first
+  // item spends the old day and its second is the new day's first.
+  const sourceId = await seedSource();
+  const wholeSourceSlice = day(0);
+  await seedSlice({
+    sourceId,
+    slice: wholeSourceSlice,
+    reported: 2,
+    collected: 0,
+    checkedAt: addUtcDays(NOW, -2),
+  });
+  await seedSlice({
+    sourceId,
+    slice: day(-1),
+    reported: 0,
+    collected: 0,
+    checkedAt: NOW,
+  });
+  let atMs = Date.parse(`${toUtcDateString(NOW)}T23:59:59.999Z`);
+  const outcome = await runUnitWith({
+    sourceId,
+    now: () => new Date(atMs),
+    reconciliation: {
+      ...stubReconciliation,
+      wholeSource: {
+        slice: wholeSourceSlice,
+        ingestBudget: 50,
+        dailyDocumentRequests: 2,
+        documentRequestsOf: () => 2,
+      },
+      buildDecision: async (payload) => {
+        builds.push(payload);
+        atMs += 1000;
+        return await Promise.resolve({ type: "detail-unavailable" });
+      },
+    },
+  });
+
+  expect(outcome).toMatchObject({
+    type: "worked",
+    summary: { slice: wholeSourceSlice, deferred: 0 },
+  });
+  expect(builds).toHaveLength(2);
+  expect(
+    (
+      await db
+        .select({
+          day: caseLawCoverageSlices.documentRequestDay,
+          requests: caseLawCoverageSlices.documentRequests,
+        })
+        .from(caseLawCoverageSlices)
+        .where(
+          and(
+            eq(caseLawCoverageSlices.sourceId, sourceId),
+            eq(caseLawCoverageSlices.slice, wholeSourceSlice),
+          ),
+        )
+    ).at(0),
+  ).toEqual({ day: toUtcDateString(addUtcDays(NOW, 1)), requests: 2 });
+});
+
 /**
  * A clock the publisher moves: the unit's budget is wall-clock, and only a
  * publisher that takes time to answer can exhaust it. Each response ages the
@@ -1088,6 +1151,65 @@ const seedItem = async (
     payload: row.payload ?? {},
   });
 };
+
+test("a parked retry of a whole-source item spends the same daily allowance, and a spent day leaves it due", async () => {
+  // Two due parked items of one request each, with one request left today:
+  // the retry builds the first and cannot reserve the second, which stays
+  // due. The next turn sees the day spent and gives the parked arm no turn.
+  const sourceId = await seedSource();
+  await seedFreshTip(sourceId);
+  await seedSlice({
+    sourceId,
+    slice: OWED_SLICE,
+    reported: 2,
+    collected: 0,
+    checkedAt: NOW,
+  });
+  const atSlice = and(
+    eq(caseLawCoverageSlices.sourceId, sourceId),
+    eq(caseLawCoverageSlices.slice, OWED_SLICE),
+  );
+  await db
+    .update(caseLawCoverageSlices)
+    .set({ documentRequestDay: toUtcDateString(NOW), documentRequests: 3 })
+    .where(atSlice);
+  for (const [index, identityKey] of DOCUMENT_KEYS.entries()) {
+    await seedItem(sourceId, identityKey, {
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      attempts: 1,
+      payload: LISTING_ITEMS[index],
+      nextAttemptAt: addUtcDays(NOW, -1),
+    });
+  }
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    wholeSource: {
+      slice: OWED_SLICE,
+      ingestBudget: 50,
+      dailyDocumentRequests: 4,
+      documentRequestsOf: () => 1,
+    },
+  };
+
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", deferred: 1 },
+  });
+  expect(builds).toHaveLength(1);
+  expect(
+    (
+      await db
+        .select({ requests: caseLawCoverageSlices.documentRequests })
+        .from(caseLawCoverageSlices)
+        .where(atSlice)
+    ).at(0)?.requests,
+  ).toBe(4);
+
+  expect(await runUnitWith({ sourceId, reconciliation })).not.toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
+});
 
 test("a walk leaves unchanged tracked payloads to the retry path", async () => {
   // The widening backoff is the whole reason a park exists. A tip slice is

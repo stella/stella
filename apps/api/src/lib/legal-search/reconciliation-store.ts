@@ -12,7 +12,7 @@ import { panic } from "better-result";
  * Every read is bounded and scoped to one source. Nothing here contacts a
  * publisher; the payload is stored verbatim so a retry needs no listing walk.
  */
-import { and, count, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, lte, ne, sql } from "drizzle-orm";
 
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { ReconciliationBuildOutcome } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -472,12 +472,14 @@ export type SelectDueReconciliationItemsInput = {
   sourceId: SafeId<"caseLawSource">;
   now: Date;
   limit: number;
+  /** A slice whose items may not be fetched now; they stay due. */
+  exceptSlice?: string | undefined;
 };
 
 /** Parked items whose next attempt has come due, oldest due first. */
 export const selectDueReconciliationItems = async (
   scopedDb: ScopedDb,
-  { sourceId, now, limit }: SelectDueReconciliationItemsInput,
+  { sourceId, now, limit, exceptSlice }: SelectDueReconciliationItemsInput,
 ): Promise<ParkedReconciliationItem[]> =>
   await scopedDb(
     async (tx) =>
@@ -500,6 +502,9 @@ export const selectDueReconciliationItems = async (
             ),
             // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- both sides are millisecond-precision JS Dates this module wrote and reads; a retry due within a microsecond of the cutoff simply comes due on the next turn
             lte(caseLawReconciliationItems.nextAttemptAt, now),
+            exceptSlice === undefined
+              ? undefined
+              : ne(caseLawReconciliationItems.slice, exceptSlice),
           ),
         )
         .orderBy(caseLawReconciliationItems.nextAttemptAt)
