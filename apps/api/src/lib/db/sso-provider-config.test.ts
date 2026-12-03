@@ -205,10 +205,10 @@ const VALID_SAML = {
 };
 
 describe("stored OIDC configuration", () => {
-  test("reads and writes exactly what the key-by-key admission did", () => {
+  test("reads and writes exactly what the key-by-key OIDC admission did", () => {
     const seen = new Set<string>();
     assertProperty(
-      "sso oidc config parse agrees with the legacy admission",
+      "reads and writes exactly what the key-by-key OIDC admission did",
       fc.property(storedText(VALID_OIDC), (json) => {
         const readRefusal = legacy.oidcRead(json);
         if (readRefusal !== undefined) {
@@ -357,10 +357,10 @@ describe("stored OIDC configuration", () => {
 });
 
 describe("stored SAML configuration", () => {
-  test("reads and writes exactly what the key-by-key admission did", () => {
+  test("reads and writes exactly what the key-by-key SAML admission did", () => {
     const seen = new Set<string>();
     assertProperty(
-      "sso saml config parse agrees with the legacy admission",
+      "reads and writes exactly what the key-by-key SAML admission did",
       fc.property(storedText(VALID_SAML), (json) => {
         const readRefusal = legacy.samlRead(json);
         const writeRefusal = legacy.samlWrite(json);
