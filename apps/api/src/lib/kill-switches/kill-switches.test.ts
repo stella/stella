@@ -240,7 +240,7 @@ describe("kill switch at an AI endpoint", () => {
   // through the HTTP layer so the refusal is read off the wire.
   const improvePromptRoute: RouteDefinition = {
     access: "public",
-    config: {},
+    config: { effect: "read" },
     run: async ({ ctx: { set } }) =>
       await improvePrompt.handler(
         asTestRaw({

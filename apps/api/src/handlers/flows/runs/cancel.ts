@@ -7,6 +7,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { cancelFlowRun } from "@/api/lib/flows/flow-executor";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Cancel a flow run that is still in progress in a matter, returning the " +

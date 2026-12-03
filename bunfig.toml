@@ -90,9 +90,6 @@ minimumReleaseAgeExcludes = [
   # Taken early for the transcribe-cpp 0.5.1 speech engine in the desktop
   # Cargo.lock (vocabulary for Parakeet); -sys and -types ship with it and
   # are required by it.
-  "cargo:transcribe-cpp", # quarantine-expires: 2026-12-02T08:02:16.245Z
-  "cargo:transcribe-cpp-sys", # quarantine-expires: 2026-12-02T08:01:19.419Z
-  "cargo:transcribe-cpp-types", # quarantine-expires: 2026-12-02T08:00:17.542Z
 ]
 
 [fmt]

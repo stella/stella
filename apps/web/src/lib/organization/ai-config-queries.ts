@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import type { TanStackAIProvider } from "@stll/ai-catalog";
+import type { OrganizationAIProvider } from "@stll/ai-catalog";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 
@@ -19,7 +19,9 @@ export const aiConfigKeys = {
   defaultsPreview: ({
     organizationId,
     providers,
-  }: OrganizationAIConfigKey & { providers: readonly TanStackAIProvider[] }) =>
+  }: OrganizationAIConfigKey & {
+    providers: readonly OrganizationAIProvider[];
+  }) =>
     ["organization-ai-defaults-preview", organizationId, providers] as const,
   availabilityRoot: ["organization-ai-availability"] as const,
   byOrganization: ({ organizationId }: OrganizationAIConfigKey) => [
@@ -61,7 +63,7 @@ export const aiConfigOptions = ({ organizationId }: AIConfigOptionsInput) =>
 
 type AIDefaultsPreviewOptionsInput = QueryOptionsInput<
   OrganizationAIConfigKey & {
-    providers: readonly TanStackAIProvider[];
+    providers: readonly OrganizationAIProvider[];
   }
 >;
 

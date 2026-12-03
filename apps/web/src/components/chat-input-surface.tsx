@@ -7,7 +7,7 @@ import { useTranslations } from "use-intl";
 
 import { CHAT_MEMBER_SEND_ACTION } from "@stll/api-contract/chat-send-intent";
 import { ComposerFrame } from "@stll/ui/composer-frame";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useLayoutSyncEffect } from "@stll/ui/effects";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -260,7 +260,10 @@ export const ChatInputSurface = ({
     submitDisabled,
   });
 
-  useExternalSyncEffect(() => {
+  // In the commit that mounts the composer, before the browser can hand a
+  // key to anything: a new chat's first send replaces the new-chat composer
+  // with the chat page's own while the member may still be typing.
+  useLayoutSyncEffect(() => {
     if (!autoFocus) {
       return;
     }

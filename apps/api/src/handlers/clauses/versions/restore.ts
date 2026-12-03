@@ -27,6 +27,7 @@ const restoreClauseVersionParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Restore a stored clause version by copying its body onto the clause as " +

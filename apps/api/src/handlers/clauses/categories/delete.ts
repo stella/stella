@@ -11,6 +11,7 @@ const deleteClauseCategoryParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Delete one category from the organization's clause library taxonomy. No " +

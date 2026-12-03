@@ -10,6 +10,7 @@ import {
   TRANSACTION_DEADLINE,
 } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { runOutsideRouteEffect } from "@/api/http/route-effect-probe";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import {
   featureAccessSnapshotFromAuthorization,
@@ -292,11 +293,22 @@ export const createDesktopCredentialAuthorizers = ({
     });
   };
 
+  // The credential's own bookkeeping (key use, the proof receipt that stops
+  // a replay, an expired connection's cleanup) is not the route's effect.
   return {
     authorizeDesktopAccount: async (request: Request) =>
-      await authorizeDesktopCredential(request, DESKTOP_ACCOUNT_PERMISSION),
+      await runOutsideRouteEffect(
+        async () =>
+          await authorizeDesktopCredential(request, DESKTOP_ACCOUNT_PERMISSION),
+      ),
     authorizeDesktopRegistry: async (request: Request) =>
-      await authorizeDesktopCredential(request, DESKTOP_REGISTRY_PERMISSION),
+      await runOutsideRouteEffect(
+        async () =>
+          await authorizeDesktopCredential(
+            request,
+            DESKTOP_REGISTRY_PERMISSION,
+          ),
+      ),
   };
 };
 

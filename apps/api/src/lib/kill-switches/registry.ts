@@ -237,6 +237,7 @@ export const ACTION_KIND_KILL_SWITCH = {
   "versions.summarize": "version-summaries",
   "properties.suggest-prompt": "workflows",
   "properties.preview": "workflows",
+  "cells.translate": "workflows",
   "search.refine": "search-assist",
   "search.summarize": "search-assist",
   "email.summarize": "email-assist",

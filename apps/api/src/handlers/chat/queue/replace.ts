@@ -27,6 +27,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const config = {
+  effect: "write",
   // `send` is the one field and is replaced whole; `revision` is checked
   // against the stored one under the thread lock, as billing drafts check
   // theirs.

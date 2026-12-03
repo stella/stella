@@ -7,6 +7,8 @@ import { UI_LOCALES } from "@stll/locales";
 
 import { renderEmail } from "../render/render";
 import { ICON_URL } from "./_shared";
+import * as AccountSecurityAlert from "./account-security-alert";
+import { subject as accountSecurityAlertSubject } from "./account-security-alert-subject";
 import * as BetterAuthOTP from "./better-auth-otp";
 import { subject as otpSubject } from "./better-auth-otp-subject";
 import * as InvoiceLink from "./invoice-link";
@@ -42,6 +44,11 @@ const OTP_TYPES = [
   "forget-password",
   "change-email",
   "delete-account",
+  "two-factor-enable",
+  "two-factor-disable",
+  "two-factor-get-totp-uri",
+  "two-factor-generate-backup-codes",
+  "unlink-account",
 ] as const;
 
 // use-intl reports missing messages and malformed interpolation through
@@ -96,6 +103,47 @@ describe("OTP email", () => {
   test("subject is present for every locale", () => {
     for (const lang of LOCALES) {
       expect(otpSubject(lang).length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("account security alert email", () => {
+  const events: readonly AccountSecurityAlert.SecurityAlertEvent[] = [
+    { type: "two-factor-enabled" },
+    { type: "two-factor-disabled" },
+    { type: "two-factor-backup-codes-regenerated" },
+    { type: "sign-in-method-unlinked" },
+    {
+      type: "organization-role-elevated",
+      organizationName: "Northbridge Legal LLP",
+      role: "owner",
+    },
+    {
+      type: "organization-role-elevated",
+      organizationName: "Northbridge Legal LLP",
+      role: "admin",
+    },
+  ];
+
+  test("renders every security alert event in every locale with zero intl errors", () => {
+    const securityUrl = "https://app.stella.test/settings/account/security";
+    for (const lang of LOCALES) {
+      for (const event of events) {
+        const html = renderHtml(
+          <AccountSecurityAlert.Email
+            event={event}
+            lang={lang}
+            securityUrl={securityUrl}
+            time="Dec 2, 2026, 10:00 AM UTC"
+          />,
+        );
+        expect(html).toContain(`href="${securityUrl}"`);
+        expect(html).toContain("Dec 2, 2026, 10:00 AM UTC");
+        expect(accountSecurityAlertSubject(event, lang).length).toBeGreaterThan(
+          0,
+        );
+        expectNoIntlErrors();
+      }
     }
   });
 });

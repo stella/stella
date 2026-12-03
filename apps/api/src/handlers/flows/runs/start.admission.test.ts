@@ -120,7 +120,7 @@ describe("manual flow start admission response", () => {
         // through the HTTP layer so the refusal is read off the wire.
         const flowStart: RouteDefinition = {
           access: "public",
-          config: {},
+          config: { effect: "read" },
           run: async ({ ctx: { set, request } }) =>
             await startFlowRunHandler.handler(
               asTestRaw({

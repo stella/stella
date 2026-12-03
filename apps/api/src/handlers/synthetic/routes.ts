@@ -82,6 +82,7 @@ const createSyntheticSessionHandler = ({
   // The key travels in a header; the body is never read.
   return defineEndpoint.public(
     {
+      effect: "write",
       bodyMode: "none",
       aggregateMutation: {
         type: "independent",

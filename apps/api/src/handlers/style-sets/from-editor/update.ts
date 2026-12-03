@@ -19,6 +19,7 @@ import {
 
 const paramsSchema = v.object({ styleSetId: resourceIdSchema("styleSet") });
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

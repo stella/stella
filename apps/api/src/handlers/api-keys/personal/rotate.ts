@@ -12,6 +12,7 @@ import {
 
 // permissions-exempt: Members rotate only their own keys, bounded by their live role.
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

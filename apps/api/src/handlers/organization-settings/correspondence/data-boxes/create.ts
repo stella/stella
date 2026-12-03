@@ -14,6 +14,7 @@ import {
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   realtime: organizationResourceSetUpdates(RESOURCE_TYPE.ORGANIZATION),
   description: `Add one of the organization's own data-box IDs (at most ${ORGANIZATION_DATA_BOX_LIMIT}; stored lowercase). Filed data-box messages derive their direction from this inventory on every read: organization sender is outgoing, organization recipient incoming, otherwise incoming with directionBasis unknown. Adding an existing ID leaves the inventory unchanged.`,

@@ -3,10 +3,7 @@
 //!
 //! Ported from screenpipe's crates/screenpipe-a11y/src/incognito/titles.rs at commit 892199f7 (MIT, see NOTICE).
 //! Ported from screenpipe's crates/screenpipe-a11y/src/tree/macos.rs at commit 892199f7 (MIT, see NOTICE).
-use crate::{
-  activity::{ActivityDetailsAccess, MAX_DETAIL_BYTES},
-  foreground_app::{self, ForegroundApp},
-};
+use crate::{activity::ActivityDetailsAccess, foreground_app::ForegroundApp};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CapturedWindowPrivacy {
@@ -283,16 +280,17 @@ pub(crate) fn sanitized_details(
   WindowDetails {
     privacy: CapturedWindowPrivacy::Ordinary,
     // Kept in the comparable form, so a changed unread count or unsaved
-    // marker neither splits the segment nor is stored.
+    // marker neither splits the segment nor is stored, then scrubbed of
+    // credentials and account numbers before the storage limit, so none is
+    // cut into a part that no longer reads as one.
     window_title: title.as_deref().and_then(|value| {
-      foreground_app::bounded_metadata(
-        &crate::activity_titles::normalized_title(owner, value),
-        MAX_DETAIL_BYTES,
-      )
+      crate::activity_scrub::kept_title(&crate::activity_titles::normalized_title(
+        owner, value,
+      ))
     }),
     document: document
       .as_deref()
-      .and_then(|value| foreground_app::bounded_metadata(value, MAX_DETAIL_BYTES)),
+      .and_then(crate::activity_scrub::kept_document),
     browser_host: None,
   }
 }
@@ -445,6 +443,7 @@ pub fn open_accessibility_settings() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::activity::MAX_DETAIL_BYTES;
 
   fn private(owner: WindowOwner, title: &str) -> bool {
     sanitized_details(owner, Some(title.into()), Some("/private.docx".into()))
@@ -653,6 +652,32 @@ mod tests {
         assert!(is_browser(identifier, name), "{identifier}");
       }
     }
+  }
+
+  #[test]
+  fn details_are_scrubbed_after_cleanup_and_before_the_cap() {
+    // The number straddles the cap: the cap alone would keep its first part.
+    let padding = "ž".repeat(250);
+    let title = format!("{padding} RČ 855210/1239.docx - Word");
+    assert!(title.find("855210").unwrap() < MAX_DETAIL_BYTES);
+    let details = sanitized_details(
+      WindowOwner::Word,
+      Some(title),
+      Some("/Spisy/2024-017 Dvořáková/Plna_moc_rc_855210-1239.docx".into()),
+    );
+    let kept = details.window_title.unwrap();
+    assert!(kept.len() <= MAX_DETAIL_BYTES);
+    assert!(kept.starts_with(&format!("{padding} RČ [")), "{kept}");
+    assert!(!kept.contains("8552"), "{kept}");
+    assert_eq!(
+      details.document.as_deref(),
+      Some("/Spisy/2024-017 Dvořáková/Plna_moc_rc_[redacted].docx")
+    );
+    // The private-window check reads the raw caption first.
+    assert!(private(
+      WindowOwner::Browser,
+      "RČ 855210/1239 - Google Chrome (Anonymní režim)"
+    ));
   }
 
   #[test]

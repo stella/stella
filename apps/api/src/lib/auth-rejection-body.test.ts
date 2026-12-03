@@ -17,6 +17,7 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000000";
 
 const permissionConfig = {
+  effect: "read",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   permissions: { workspace: ["read"] },
@@ -44,7 +45,9 @@ const server = serveForTest(
       ...routes(
         {
           "/protected": {
-            GET: defineEndpoint.session({}, () => ({ ok: true })),
+            GET: defineEndpoint.session({ effect: "read" }, () => ({
+              ok: true,
+            })),
           },
         },
         { prefix: "/session" },
@@ -52,7 +55,9 @@ const server = serveForTest(
       ...routes(
         {
           "/protected": {
-            GET: defineEndpoint.member({}, () => ({ ok: true })),
+            GET: defineEndpoint.member({ effect: "read" }, () => ({
+              ok: true,
+            })),
           },
         },
         { prefix: "/member" },
@@ -64,7 +69,9 @@ const server = serveForTest(
       ...routes(
         {
           "/workspaces/:workspaceId": {
-            GET: defineEndpoint.workspace({}, () => ({ ok: true })),
+            GET: defineEndpoint.workspace({ effect: "read" }, () => ({
+              ok: true,
+            })),
           },
         },
         { prefix: "/workspace" },

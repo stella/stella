@@ -11,6 +11,7 @@ import {
 } from "@/api/lib/fields/write-field";
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

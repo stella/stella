@@ -107,7 +107,7 @@ describe("the review card", () => {
     ).toMatchObject({ type: "ask", device: { id: "phone" } });
   });
 
-  test("shows a confirmed sign-in collapsed, so it can be undone", () => {
+  test("shows nothing for a sign-in already confirmed", () => {
     const confirmed = signedInDevices(SESSIONS, [
       {
         id: "phone",
@@ -122,7 +122,7 @@ describe("the review card", () => {
         devices: confirmed,
         outcome: { type: "undecided" },
       }),
-    ).toMatchObject({ type: "confirmed" });
+    ).toEqual({ type: "none" });
   });
 
   test("remembers a device it signed out after the list drops it", () => {

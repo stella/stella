@@ -407,6 +407,11 @@ export type ChatLocalRunSteerSource = v.InferOutput<
 export const chatLocalRunSteerRequestSchema = v.strictObject({
   /** The message's id (a queued one's own), so a repeat steers once. */
   inputId: v.pipe(v.string(), v.uuid()),
+  /**
+   * The message as a send carries its text (a web composer's HTML): the API
+   * reads it as it reads a sent message, and the turn is handed what it
+   * reads as.
+   */
   text: v.pipe(
     v.string(),
     v.minLength(1),

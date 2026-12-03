@@ -16,6 +16,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 
 const config = {
+  effect: "write",
   contract: "patch",
   // Whoever may send a chat turn may let it work in their own folder.
   permissions: { chat: ["create"] },

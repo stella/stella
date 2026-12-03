@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 
 import { useMatches } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -13,11 +14,13 @@ import {
 import { cn } from "@stll/ui/utils";
 
 import { declaredBreadcrumbs } from "@/components/breadcrumbs/app-breadcrumbs.logic";
+import type { DeclaredBreadcrumb } from "@/components/breadcrumbs/app-breadcrumbs.logic";
 import { ChatBreadcrumb } from "@/components/breadcrumbs/chat-breadcrumb";
 import { ClausesBreadcrumb } from "@/components/breadcrumbs/clauses-breadcrumb";
 import { ContactBreadcrumb } from "@/components/breadcrumbs/contact-breadcrumb";
 import { PdfBreadcrumb } from "@/components/breadcrumbs/pdf-breadcrumb";
 import { PlaybooksBreadcrumb } from "@/components/breadcrumbs/playbooks-breadcrumb";
+import { SearchViewBreadcrumb } from "@/components/breadcrumbs/search-view-breadcrumb";
 import { BreadcrumbLink } from "@/components/breadcrumbs/shared";
 import {
   SkillBreadcrumb,
@@ -26,7 +29,6 @@ import {
 import { TemplatesBreadcrumb } from "@/components/breadcrumbs/templates-breadcrumb";
 import { WorkspaceBreadcrumb } from "@/components/breadcrumbs/workspace-breadcrumb";
 import { getTranslator } from "@/i18n/i18n-store";
-import type { RouteBreadcrumb } from "@/routes/-route-presentation";
 
 /*
  * On a phone the header actions leave the trail too little room, so every
@@ -58,15 +60,19 @@ export const AppBreadcrumbs = () => {
   const t = getTranslator();
   const matches = useMatches();
 
-  const breadcrumbs = declaredBreadcrumbs(matches).map(
-    ({ decision, key }) =>
+  const declared = declaredBreadcrumbs(matches);
+  const breadcrumbs = declared.map(
+    ({ decision, key }, index) =>
       [
         key,
-        renderBreadcrumb(
+        renderBreadcrumb({
           decision,
-          matches.at(-1)?.params ?? {},
-          decision.type === "label" ? t(decision.labelKey) : undefined,
-        ),
+          params: matches.at(-1)?.params ?? {},
+          translatedLabel:
+            decision.type === "label" ? t(decision.labelKey) : undefined,
+          beforeSearchView:
+            declared.at(index + 1)?.decision.type === "search-view",
+        }),
       ] as const,
   );
 
@@ -88,45 +94,81 @@ export const AppBreadcrumbs = () => {
   );
 };
 
-function renderBreadcrumb(
-  decision: Exclude<RouteBreadcrumb, { type: "inherit" } | { type: "none" }>,
-  params: Record<string, string | undefined>,
-  translatedLabel: string | undefined,
-) {
-  if (decision.type === "label") {
-    return <BreadcrumbLink to={decision.to}>{translatedLabel}</BreadcrumbLink>;
-  }
-  if (decision.type === "entity") {
-    if (decision.entity === "pdf") {
-      return <PdfBreadcrumb />;
-    }
-    if (decision.entity === "matter" && params["workspaceId"]) {
-      return <WorkspaceBreadcrumb workspaceId={params["workspaceId"]} />;
-    }
-    if (decision.entity === "contact" && params["contactId"]) {
-      return <ContactBreadcrumb contactId={params["contactId"]} />;
-    }
-    if (decision.entity === "chat" && params["threadId"]) {
+function renderBreadcrumb({
+  beforeSearchView,
+  decision,
+  params,
+  translatedLabel,
+}: {
+  decision: DeclaredBreadcrumb;
+  params: Record<string, string | undefined>;
+  translatedLabel: string | undefined;
+  /** The next crumb is a view this route's search opened. */
+  beforeSearchView: boolean;
+}) {
+  switch (decision.type) {
+    case "label":
       return (
+        <BreadcrumbLink activeWithoutSearch={beforeSearchView} to={decision.to}>
+          {translatedLabel}
+        </BreadcrumbLink>
+      );
+    case "search-view":
+      return <SearchViewBreadcrumb view={decision.view} />;
+    case "entity":
+      return renderEntityBreadcrumb(decision.entity, params);
+    case "knowledge-detail":
+      return renderKnowledgeDetailBreadcrumb(decision.detail);
+    default:
+      decision satisfies never;
+      return panic("Unhandled breadcrumb decision");
+  }
+}
+
+function renderEntityBreadcrumb(
+  entity: Extract<DeclaredBreadcrumb, { type: "entity" }>["entity"],
+  params: Record<string, string | undefined>,
+) {
+  switch (entity) {
+    case "pdf":
+      return <PdfBreadcrumb />;
+    case "matter":
+      return params["workspaceId"] ? (
+        <WorkspaceBreadcrumb workspaceId={params["workspaceId"]} />
+      ) : null;
+    case "contact":
+      return params["contactId"] ? (
+        <ContactBreadcrumb contactId={params["contactId"]} />
+      ) : null;
+    case "chat":
+      return params["threadId"] ? (
         <ChatBreadcrumb
           threadId={params["threadId"]}
           workspaceId={params["workspaceId"]}
         />
-      );
-    }
-    return null;
+      ) : null;
+    default:
+      entity satisfies never;
+      return panic("Unhandled entity breadcrumb");
   }
-  if (decision.detail === "clauses") {
-    return <ClausesBreadcrumb />;
+}
+
+function renderKnowledgeDetailBreadcrumb(
+  detail: Extract<DeclaredBreadcrumb, { type: "knowledge-detail" }>["detail"],
+) {
+  switch (detail) {
+    case "clauses":
+      return <ClausesBreadcrumb />;
+    case "playbooks":
+      return <PlaybooksBreadcrumb />;
+    case "skill":
+      return <SkillBreadcrumb />;
+    case "tool":
+      return <ToolBreadcrumb />;
+    case "templates":
+      return <TemplatesBreadcrumb />;
+    default:
+      detail satisfies never;
+      return panic("Unhandled knowledge detail breadcrumb");
   }
-  if (decision.detail === "playbooks") {
-    return <PlaybooksBreadcrumb />;
-  }
-  if (decision.detail === "skill") {
-    return <SkillBreadcrumb />;
-  }
-  if (decision.detail === "tool") {
-    return <ToolBreadcrumb />;
-  }
-  return <TemplatesBreadcrumb />;
 }

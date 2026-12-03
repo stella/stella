@@ -3,6 +3,7 @@ import { UnhandledException } from "better-result";
 import { isAIFailureCode } from "@stll/api-contract";
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
 
+import { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
 import {
   APIError,
   isDisplayableAPIError,
@@ -64,6 +65,7 @@ export const userErrorFromThrown = (
   if (
     AuthClientError.is(error) ||
     UploadFileSizeError.is(error) ||
+    ChatAttachmentReadError.is(error) ||
     (ClientOperationError.is(error) && isUserSafeClientOperation(error.action))
   ) {
     return error.message;

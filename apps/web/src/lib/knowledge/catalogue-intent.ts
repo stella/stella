@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { knowledgeItemLinkSchema } from "@stll/api-contract/domain-schemas";
+
 import { routeSearchSchema } from "@/route-search-params";
 
 /**
@@ -33,6 +35,8 @@ export const playbooksIntentSearchSchema = routeSearchSchema({
     ),
     undefined,
   ),
+  /** A playbook to open on load, or `new` to start one. */
+  playbook: v.fallback(v.optional(knowledgeItemLinkSchema), undefined),
 });
 
 /** The playbooks page, offering the ready-made playbook again. */

@@ -21,18 +21,24 @@ import { routes } from "@/api/http/route";
 import { status } from "@/api/http/status";
 import { defineEndpoint } from "@/api/lib/endpoints";
 
-const openAiAppsChallenge = defineEndpoint.public({}, () => {
-  const token = env.OPENAI_APPS_CHALLENGE_TOKEN;
-  if (!token) {
-    return status(404);
-  }
-  return new Response(token, {
-    headers: { "content-type": "text/plain; charset=utf-8" },
-  });
-});
+const openAiAppsChallenge = defineEndpoint.public(
+  { effect: "unverified" },
+  () => {
+    const token = env.OPENAI_APPS_CHALLENGE_TOKEN;
+    if (!token) {
+      return status(404);
+    }
+    return new Response(token, {
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
+  },
+);
 
 const favicon = defineEndpoint.public(
-  { cache: { kind: "public", maxAge: 86_400, swr: 604_800 } },
+  {
+    effect: "unverified",
+    cache: { kind: "public", maxAge: 86_400, swr: 604_800 },
+  },
   () =>
     new Response(Bun.file(stellaIconPath), {
       headers: {

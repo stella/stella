@@ -19,6 +19,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "chat.table-chart" },
   requiresUsage: { actionType: "chat", modelTask: "short-text" },

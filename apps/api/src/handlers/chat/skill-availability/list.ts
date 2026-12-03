@@ -32,6 +32,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { loadWebSearchProvidersForOrg } from "@/api/lib/web-search/load-org-keys";
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: {
     type: "none",

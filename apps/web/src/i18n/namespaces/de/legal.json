@@ -804,6 +804,55 @@
       "accountLine": "Mit einem kostenlosen Konto verwalten Sie die eigenen Vorlagen, Klauseln und Playbooks Ihrer Organisation.",
       "withAccount": "Mit kostenlosem Konto"
     },
+    "library": {
+      "draft": "Entwurf",
+      "integrations": {
+        "description": "{count, plural, =0 {Noch nichts verbunden, verwaltet unter Tools} one {# verbunden, verwaltet unter Tools} other {# verbunden, verwaltet unter Tools}}",
+        "title": "Integrationen"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Freigegebene Formulierungen zur Wiederverwendung in Entwürfen",
+          "empty": "Speichern Sie freigegebene Formulierungen als erste Klausel",
+          "item": "Klausel",
+          "loadFailed": "Klauseln konnten nicht geladen werden."
+        },
+        "playbooks": {
+          "description": "Positionen, an denen eine Vertragsprüfung misst",
+          "empty": "Halten Sie Ihre Positionen zu einem Vertragstyp fest, um ein Playbook anzulegen",
+          "emptyAction": "Neues Playbook",
+          "item": "Playbook",
+          "loadFailed": "Playbooks konnten nicht geladen werden."
+        },
+        "skills": {
+          "description": "Schritte, denen der Assistent bei einer wiederkehrenden Aufgabe folgt",
+          "empty": "Beschreiben Sie eine Aufgabe einmal, um Ihren ersten Skill anzulegen",
+          "emptyAction": "Neuer Skill",
+          "item": "Skill",
+          "loadFailed": "Skills konnten nicht geladen werden."
+        },
+        "styles": {
+          "description": "So werden Entwürfe und Exporte formatiert",
+          "empty": "Importieren Sie eine .docx-Datei, um ihre Formatierung in ein Stilset zu übernehmen",
+          "item": "Stilset",
+          "loadFailed": "Stilsets konnten nicht geladen werden.",
+          "title": "Stilsets"
+        },
+        "templates": {
+          "description": "Dokumente, die Sie aus einer Akte ausfüllen",
+          "empty": "Laden Sie eine .docx-Datei hoch, um Ihre erste Vorlage anzulegen",
+          "emptyAction": "Hochladen",
+          "item": "Vorlage",
+          "loadFailed": "Vorlagen konnten nicht geladen werden."
+        }
+      },
+      "new": "Neu",
+      "newLabel": "Neues Element",
+      "noMatches": "Nichts in der Bibliothek passt zu „{query}“",
+      "searchPlaceholder": "Bibliothek durchsuchen",
+      "templateDetail": "{fields, plural, one {# Feld} other {# Felder}} · {uses, plural, =0 {noch nicht verwendet} one {einmal verwendet} other {#-mal verwendet}}",
+      "viewAll": "Alle {count} anzeigen"
+    },
     "mcp": {
       "addAndConnect": "Hinzufügen und verbinden",
       "addServer": "Server hinzufügen",

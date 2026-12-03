@@ -15,10 +15,12 @@ import {
   legislationDocuments,
   legislationSources,
 } from "@/api/db/schema";
+import { readAmendmentAddresses } from "@/api/handlers/legislation/amendment-addresses";
 import {
   statuteCitationCaseCount,
   statuteCitationCountStateJoin,
 } from "@/api/handlers/legislation/citation-count";
+import { readerOwnedLegislationSlug } from "@/api/handlers/legislation/reader-address";
 import {
   projectStatuteAmendments,
   projectStatuteReader,
@@ -76,7 +78,7 @@ export const readPublicLegislationHandler = async (
           ...versionTextColumns,
           sourceId: legislationDocuments.sourceId,
           eli: legislationDocuments.eli,
-          slug: legislationDocuments.slug,
+          slug: readerOwnedLegislationSlug(legislationDocuments),
           title: legislationDocuments.title,
           country: legislationDocuments.country,
           language: legislationDocuments.language,
@@ -140,7 +142,12 @@ export const readPublicLegislationHandler = async (
       limit: LEGISLATION_AMENDMENT_PAGE_MAX,
       effectiveAfter: todayFor(legalDayTimeZone(country)).toString(),
     });
-    return projectStatuteAmendments({ page, snapshot });
+    const addresses = await readAmendmentAddresses(
+      tx,
+      page.items.map((row) => row.amendingEli),
+      document.language,
+    );
+    return projectStatuteAmendments({ page, snapshot, addresses });
   });
 
   const {
@@ -177,6 +184,7 @@ export const readPublicLegislationHandler = async (
 };
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Read one legislation document from the stella corpus by id: its ELI, " +

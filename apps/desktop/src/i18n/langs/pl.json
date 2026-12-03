@@ -238,6 +238,7 @@
     "matterRulePreviewProtected": "Istniejące przypisania i wpisy czasu pozostają bez zmian",
     "matterRulePreviewRemoved": "Czas, którego ta reguła już nie przypisuje",
     "matterRulePreviewTitle": "Podgląd dla dnia {date}",
+    "matterRuleReview": "Ta reguła zawiera hasło, token dostępu albo numer konta, numer karty lub numer PESEL, których stella już nie rejestruje, więc niczego już nie przypisuje. Zmień ją lub usuń.",
     "matterRuleValue": "Szukany tekst",
     "matterRulesDescription": "Przyjęte przez Ciebie reguły przypisują pasującą aktywność do sprawy. One oraz to, czego stella uczy się z Twoich potwierdzonych wpisów, pozostają na tym komputerze.",
     "matterRulesEmpty": "Brak reguł. Gdy dwa razy potwierdzisz to samo okno lub folder w jednej sprawie, stella zaproponuje regułę.",

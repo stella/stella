@@ -24,6 +24,7 @@ import { tResolveDocxSuggestionBody } from "./schemas";
  */
 const resolveDocxSuggestion = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Record a decision on one pending redline suggestion: accepted (with " +

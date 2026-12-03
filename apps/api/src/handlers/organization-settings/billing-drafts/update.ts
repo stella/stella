@@ -195,6 +195,7 @@ const responseSchema = v.strictObject({
 });
 
 const config = {
+  effect: "write",
   // Each field sent replaces only its own value (the mode, one client's
   // guideline set, that client's format); absent fields stay unchanged.
   contract: "patch",

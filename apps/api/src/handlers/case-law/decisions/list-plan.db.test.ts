@@ -231,9 +231,11 @@ const FILTER_ACCESS = {
       /COALESCE\(decision_date, '-infinity'::date\) <= '2020-01-20'::date/u,
   },
   decisionType: {
-    type: "walk-filter",
+    // One ordered range of the type index per key of the kind
+    // (`list-decision-type-plan.db.test.ts` holds every key to its range).
+    type: "index-probe",
     query: { country: "CZE", decisionType: "rozsudek" },
-    reason: "a canonical kind folded from the stated type; no index holds it",
+    indexCond: /lower\(\(decision_type\)::text\) = 'rozsudek'::text/u,
   },
   language: {
     type: "walk-range",

@@ -173,13 +173,12 @@ compose_files=(-f "$repo_root/docker-compose.yml" -f "$runtime_dir/compose.json"
 
 prepare_dependencies() {
   set -euo pipefail
-  bun "$tooling/scripts/ci-service-images.ts" --compose "$repo_root/docker-compose.yml" > "$runtime_dir/compose.json"
+  bun "$tooling/scripts/ci-service-images.ts" --pull-compose "$repo_root/docker-compose.yml" rustfs gotenberg rustfs-setup > "$runtime_dir/compose.json"
   # Releases refuse the development example credentials in strict runtime
   # mode, so this run's object store gets its own.
   bun -e 'const [access, secret] = [crypto.randomUUID(), crypto.randomUUID()].map((id) => id.replaceAll("-", "")); console.log(JSON.stringify({ services: { rustfs: { environment: { RUSTFS_ACCESS_KEY: access, RUSTFS_SECRET_KEY: secret } }, "rustfs-setup": { environment: { AWS_ACCESS_KEY_ID: access, AWS_SECRET_ACCESS_KEY: secret } } } }))' > "$runtime_dir/credentials.json"
-  bash "$tooling/scripts/retry.sh" docker compose "${compose_files[@]}" -p "$compose_project" --profile dev pull rustfs gotenberg rustfs-setup
-  docker compose "${compose_files[@]}" -p "$compose_project" --profile dev up -d --wait --wait-timeout 60 rustfs gotenberg
-  docker compose "${compose_files[@]}" -p "$compose_project" --profile dev run --rm --no-deps rustfs-setup
+  docker compose "${compose_files[@]}" -p "$compose_project" --profile dev up --pull never -d --wait --wait-timeout 60 rustfs gotenberg
+  docker compose "${compose_files[@]}" -p "$compose_project" --profile dev run --pull never --rm --no-deps rustfs-setup
   # Derive credentials from the service definition instead of a second catalog.
   docker compose "${compose_files[@]}" -p "$compose_project" --profile dev config --format json > "$runtime_dir/services.json"
   bun "$tooling/scripts/ci-service-images.ts" --pull "$repo_root/apps/api/Dockerfile"

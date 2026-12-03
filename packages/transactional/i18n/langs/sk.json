@@ -57,7 +57,11 @@
     "preview": "Použite tento kód na overenie vašej identity",
     "signIn": "Použite tento kód na prihlásenie do svojho účtu stella.",
     "subject": "Váš overovací kód stella",
-    "twoFactorManage": "Použite tento kód na potvrdenie zmien v nastaveniach dvojfaktorového overenia."
+    "twoFactorDisable": "Tento kód použite na vypnutie dvojfaktorového overovania pre účet stella.",
+    "twoFactorEnable": "Tento kód použite na zapnutie dvojfaktorového overovania pre účet stella.",
+    "twoFactorGenerateBackupCodes": "Tento kód použite na vygenerovanie nových záložných kódov pre účet stella.",
+    "twoFactorGetTotpUri": "Tento kód použite na zobrazenie kľúča na nastavenie overovacej aplikácie.",
+    "unlinkAccount": "Tento kód použite na odstránenie spôsobu prihlásenia z účtu stella."
   },
   "pushAlert": {
     "announcement": "Vaša organizácia zverejnila oznámenie",
@@ -79,5 +83,40 @@
     "failedPreview": "Export vášho reportu sa nepodarilo dokončiť",
     "failedSubject": "Export vášho reportu sa nepodarilo dokončiť",
     "privacy": "Tento e-mail neobsahuje obsah reportu ani názvy súborov."
+  },
+  "securityAlert": {
+    "action": "Skontrolovať nastavenia zabezpečenia",
+    "actionNote": "Tlačidlo otvorí Nastavenia › Zabezpečenie.",
+    "guidance": "Ak ste túto zmenu vykonali vy, nemusíte nič robiť. Ak nie, otvorte aplikáciu stella a ihneď skontrolujte nastavenia zabezpečenia.",
+    "organizationRoleElevated": {
+      "body": "Vaša rola v organizácii {organizationName} bola zmenená na {role, select, owner {vlastník} other {správca}}.",
+      "heading": "Rola v organizácii aktualizovaná",
+      "preview": "Vaša rola v organizácii {organizationName} je teraz {role, select, owner {vlastník} other {správca}}",
+      "subject": "Vaša rola v organizácii {organizationName} bola aktualizovaná"
+    },
+    "signInMethodUnlinked": {
+      "body": "Z vášho účtu stella bol odstránený spôsob prihlásenia.",
+      "heading": "Spôsob prihlásenia odstránený",
+      "preview": "Z vášho účtu stella bol odstránený spôsob prihlásenia",
+      "subject": "Spôsob prihlásenia bol odstránený z účtu stella"
+    },
+    "twoFactorBackupCodesRegenerated": {
+      "body": "Pre váš účet stella boli vygenerované nové záložné kódy. Predchádzajúce nepoužité záložné kódy už neplatia.",
+      "heading": "Vygenerované nové záložné kódy",
+      "preview": "Pre váš účet stella boli vygenerované nové záložné kódy",
+      "subject": "Nové záložné kódy pre účet stella"
+    },
+    "twoFactorDisabled": {
+      "body": "Pre váš účet stella bolo vypnuté dvojfaktorové overovanie.",
+      "heading": "Dvojfaktorové overovanie vypnuté",
+      "preview": "Pre váš účet stella bolo vypnuté dvojfaktorové overovanie",
+      "subject": "Dvojfaktorové overovanie pre účet stella bolo vypnuté"
+    },
+    "twoFactorEnabled": {
+      "body": "Pre váš účet stella bolo nastavené alebo aktualizované dvojfaktorové overovanie.",
+      "heading": "Dvojfaktorové overovanie zapnuté",
+      "preview": "Pre váš účet stella bolo zapnuté dvojfaktorové overovanie",
+      "subject": "Dvojfaktorové overovanie pre účet stella bolo zapnuté"
+    }
   }
 }

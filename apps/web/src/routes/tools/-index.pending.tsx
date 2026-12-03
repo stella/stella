@@ -4,13 +4,13 @@ import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace, InputFace } from "@stll/ui/control-face";
 import {
-  Building2Icon,
+  AnonymizationIcon,
+  BusinessRegistryIcon,
   CaseLawIcon,
   FileOutputIcon,
   FileSearchIcon,
   type LucideIcon,
   PlusIcon,
-  ShieldCheckIcon,
   SlidersHorizontalIcon,
 } from "@stll/ui/icons";
 import { Prose } from "@stll/ui/prose";
@@ -35,10 +35,10 @@ const PUBLIC_TOOLS_TASK_CLASS =
 
 const TASK_ICON = {
   "prepare-documents": FileOutputIcon,
-  "protect-client-data": ShieldCheckIcon,
+  "protect-client-data": AnonymizationIcon,
   "research-precedents": CaseLawIcon,
   "review-agreements": FileSearchIcon,
-  "verify-organizations": Building2Icon,
+  "verify-organizations": BusinessRegistryIcon,
 } as const satisfies Record<PublicToolTask, LucideIcon>;
 
 const GROUP_LABEL_KEY = {
@@ -173,7 +173,7 @@ export function CatalogueGroupShell({
           />
         </Prose>
       </div>
-      <div className="grid gap-3 md:grid-cols-2">{children}</div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{children}</div>
     </section>
   );
 }

@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { normalizeBrowserHost } from "@stll/api-contract/desktop-billing-drafts";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import detailScrub from "./detail-scrub.json" with { type: "json" };
 import { hostMatchesDomain } from "./host-matching";
 
 /**
@@ -226,10 +227,15 @@ export const decayedWeight = (
   nowMs: number,
 ) => weight * 0.5 ** (Math.max(0, nowMs - atMs) / LEARNED_HALF_LIFE_MS);
 
+/** What stands where a credential or account number was scrubbed
+ * (`detail_scrub.rs`): it names no matter. */
+const PLACEHOLDER_TOKENS = new Set(matchTokens(detailScrub.placeholder));
+
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const isDistinctiveToken = (token: string) =>
   Array.from(graphemes.segment(token)).length >= MIN_TOKEN_GRAPHEMES &&
-  token.length <= MATTER_LEARNING_LIMITS.token;
+  token.length <= MATTER_LEARNING_LIMITS.token &&
+  !PLACEHOLDER_TOKENS.has(token);
 
 /** The tokens learning reads from some evidence: the title's words and the
  * document path's folder and file names, each once. The app is left out:

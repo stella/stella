@@ -1,6 +1,10 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
+import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
+import { BidiText } from "@stll/ui/bidi-text";
 import { BreadcrumbItem, BreadcrumbPage } from "@stll/ui/breadcrumb";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { shouldFetchChatThreadTitle } from "@/components/breadcrumbs/chat-breadcrumb.logic";
 import { ChatSwitcher } from "@/components/breadcrumbs/chat-switcher";
@@ -12,6 +16,7 @@ import {
   groupedChatThreadsOptions,
   mergeGroupedChatThreadPages,
 } from "@/features/chat/queries";
+import { readerAccessOf } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
@@ -122,10 +127,9 @@ export const ChatBreadcrumb = ({
           switches to another chat, as the matter crumb's does. */}
       <BreadcrumbItem className="me-1 min-w-0 flex-1">
         <BreadcrumbPage className="flex min-w-0 items-center">
-          <ChatTitleRename
+          <ChatBreadcrumbTitle
+            access={groupedThread?.access ?? threadData?.access}
             hasMessages={hasMessages}
-            editClassName="w-full"
-            ownsRenameCommand
             threadRef={threadRef}
             title={currentTitle}
             usedAnonymization={usedAnonymization}
@@ -137,10 +141,54 @@ export const ChatBreadcrumb = ({
   );
 };
 
+type ChatBreadcrumbTitleProps = Pick<
+  Parameters<typeof ChatTitleRename>[0],
+  "hasMessages" | "threadRef" | "title" | "usedAnonymization"
+> & {
+  /** How the reader reaches the chat; unknown until a read says. */
+  access: ChatThreadAccess | undefined;
+};
+
+/**
+ * The chat's title in the trail: the owner's rename affordance, or for a
+ * reader of a shared chat its plain title, since only the owner renames it.
+ * Until a read says otherwise the chat is the reader's own: a draft has no
+ * row yet, and the lists hold every chat shared with the reader.
+ */
+const ChatBreadcrumbTitle = ({
+  access,
+  hasMessages,
+  threadRef,
+  title,
+  usedAnonymization,
+}: ChatBreadcrumbTitleProps) => {
+  const t = useTranslations();
+  if (access === undefined || readerAccessOf(access) === null) {
+    return (
+      <ChatTitleRename
+        hasMessages={hasMessages}
+        editClassName="w-full"
+        ownsRenameCommand
+        threadRef={threadRef}
+        title={title}
+        usedAnonymization={usedAnonymization}
+      />
+    );
+  }
+  return (
+    <TruncatedText
+      className="text-sm font-medium"
+      render={<BidiText as="span" />}
+    >
+      {title === "" ? t("chat.newChat") : title}
+    </TruncatedText>
+  );
+};
+
 type GroupedThreadsPages = Parameters<typeof mergeGroupedChatThreadPages>[0];
 type ThreadTitleSummary = Pick<
   ReturnType<typeof mergeGroupedChatThreadPages>["global"][number],
-  "title" | "usedAnonymization"
+  "access" | "title" | "usedAnonymization"
 >;
 
 const selectThreadTitleSummary = (
@@ -151,6 +199,7 @@ const selectThreadTitleSummary = (
   const globalMatch = global.find((thread) => thread.id === threadId);
   if (globalMatch) {
     return {
+      access: globalMatch.access,
       title: globalMatch.title,
       usedAnonymization: globalMatch.usedAnonymization,
     };
@@ -159,6 +208,7 @@ const selectThreadTitleSummary = (
     const match = workspace.threads.find((thread) => thread.id === threadId);
     if (match) {
       return {
+        access: match.access,
         title: match.title,
         usedAnonymization: match.usedAnonymization,
       };

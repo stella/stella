@@ -57,7 +57,11 @@
     "preview": "Utilisez ce code pour vérifier votre identité",
     "signIn": "Utilisez ce code pour vous connecter à votre compte stella.",
     "subject": "Votre code de vérification stella",
-    "twoFactorManage": "Utilisez ce code pour confirmer les modifications apportées aux paramètres de votre authentification à deux facteurs."
+    "twoFactorDisable": "Utilisez ce code pour désactiver l'authentification à deux facteurs sur votre compte stella.",
+    "twoFactorEnable": "Utilisez ce code pour activer l'authentification à deux facteurs sur votre compte stella.",
+    "twoFactorGenerateBackupCodes": "Utilisez ce code pour générer de nouveaux codes de secours pour votre compte stella.",
+    "twoFactorGetTotpUri": "Utilisez ce code pour afficher la clé de configuration de votre application d'authentification.",
+    "unlinkAccount": "Utilisez ce code pour supprimer une méthode de connexion de votre compte stella."
   },
   "pushAlert": {
     "announcement": "Votre organisation a publié une annonce",
@@ -79,5 +83,40 @@
     "failedPreview": "L’export de votre rapport n’a pas pu être terminé",
     "failedSubject": "L’export de votre rapport n’a pas pu être terminé",
     "privacy": "Cet e-mail ne contient aucun contenu du rapport ni nom de fichier."
+  },
+  "securityAlert": {
+    "action": "Vérifier les paramètres de sécurité",
+    "actionNote": "Le bouton ouvre Paramètres › Sécurité.",
+    "guidance": "Si vous êtes à l'origine de cette modification, aucune action n'est requise. Dans le cas contraire, ouvrez stella et vérifiez immédiatement vos paramètres de sécurité.",
+    "organizationRoleElevated": {
+      "body": "Votre rôle dans {organizationName} a été modifié en {role, select, owner {propriétaire} other {administrateur}}.",
+      "heading": "Rôle dans l'organisation mis à jour",
+      "preview": "Votre rôle dans {organizationName} est désormais {role, select, owner {propriétaire} other {administrateur}}",
+      "subject": "Votre rôle dans {organizationName} a été mis à jour"
+    },
+    "signInMethodUnlinked": {
+      "body": "Une méthode de connexion a été supprimée de votre compte stella.",
+      "heading": "Méthode de connexion supprimée",
+      "preview": "Une méthode de connexion a été supprimée de votre compte stella",
+      "subject": "Méthode de connexion supprimée de votre compte stella"
+    },
+    "twoFactorBackupCodesRegenerated": {
+      "body": "De nouveaux codes de secours ont été générés pour votre compte stella. Les anciens codes non utilisés ne sont plus valides.",
+      "heading": "Nouveaux codes de secours générés",
+      "preview": "De nouveaux codes de secours ont été générés pour votre compte stella",
+      "subject": "Nouveaux codes de secours générés pour votre compte stella"
+    },
+    "twoFactorDisabled": {
+      "body": "L'authentification à deux facteurs a été désactivée sur votre compte stella.",
+      "heading": "Authentification à deux facteurs désactivée",
+      "preview": "L'authentification à deux facteurs a été désactivée sur votre compte stella",
+      "subject": "Authentification à deux facteurs désactivée sur votre compte stella"
+    },
+    "twoFactorEnabled": {
+      "body": "L'authentification à deux facteurs a été configurée ou mise à jour sur votre compte stella.",
+      "heading": "Authentification à deux facteurs activée",
+      "preview": "L'authentification à deux facteurs a été activée sur votre compte stella",
+      "subject": "Authentification à deux facteurs activée sur votre compte stella"
+    }
   }
 }

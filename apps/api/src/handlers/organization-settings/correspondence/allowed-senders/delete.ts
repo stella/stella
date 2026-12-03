@@ -13,6 +13,7 @@ const paramsSchema = v.object({
   senderId: resourceIdSchema("correspondenceAllowedSender"),
 });
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Revoke an approved shared mailbox sender while retaining its approval history.",

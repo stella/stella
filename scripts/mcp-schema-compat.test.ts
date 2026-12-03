@@ -365,3 +365,113 @@ describe("schema structure and output constraints", () => {
     expect(schemaBreaks("output", previous, tightened)).toEqual([]);
   });
 });
+
+describe("agent input normalization compatibility", () => {
+  const keyword = "x-stella-agent-input";
+  const extensionPath = `/${keyword}`;
+  const admittedPath = `${extensionPath}/country/admitted`;
+  const field = (normalization: unknown) => ({
+    ...stringSchema,
+    [keyword]: normalization,
+  });
+  const country = (admitted: string[]) => ({
+    kind: "country",
+    country: { spelling: "alpha-2", tool: "check_counterparty", admitted },
+  });
+  const released = field(country(["CZ", "SK"]));
+  const expanded = field(country(["GB", "SK", "CZ"]));
+
+  test("accepts additive input hints and rejects removing a released country", () => {
+    expect(schemaBreaks("input", released, expanded)).toEqual([]);
+    expect(schemaBreaks("input", expanded, released)).toEqual([
+      { path: admittedPath, rule: "input-constraint-tightened" },
+    ]);
+    expect(
+      schemaBreaks("input", released, field(country(["CZ", "GB"]))),
+    ).toEqual([{ path: admittedPath, rule: "input-constraint-tightened" }]);
+  });
+
+  test("mirrors the country hint relation for outputs", () => {
+    expect(schemaBreaks("output", expanded, released)).toEqual([]);
+    expect(schemaBreaks("output", released, expanded)).toEqual([
+      { path: admittedPath, rule: "output-constraint-relaxed" },
+    ]);
+  });
+
+  test("keeps unchanged hint sets compatible regardless of order", () => {
+    const reordered = field(country(["SK", "CZ"]));
+    expect(schemaBreaks("input", released, reordered)).toEqual([]);
+    expect(schemaBreaks("output", released, reordered)).toEqual([]);
+  });
+
+  test("rejects unknown keys inside the extension and the country settings", () => {
+    const cases = [
+      { ...country(["CZ", "SK", "GB"]), futureMode: "convert" },
+      {
+        ...country(["CZ", "SK", "GB"]),
+        country: {
+          ...country(["CZ", "SK", "GB"]).country,
+          aliasPolicy: "strict",
+        },
+      },
+    ];
+    for (const normalization of cases) {
+      expect(schemaBreaks("input", released, field(normalization))).toEqual([
+        { path: extensionPath, rule: "unsupported-schema-keyword-changed" },
+      ]);
+      expect(schemaBreaks("output", field(normalization), released)).toEqual([
+        { path: extensionPath, rule: "unsupported-schema-keyword-changed" },
+      ]);
+    }
+  });
+
+  test("rejects changes to the interpreter and its options in either direction", () => {
+    const cases = [
+      [{ kind: "boolean" }, { kind: "enum" }],
+      [
+        { kind: "date", bound: "start" },
+        { kind: "date", bound: "end" },
+      ],
+      [{ kind: "number", range: "clamp" }, { kind: "number" }],
+      [
+        { kind: "date", locale: "en-GB" },
+        { kind: "date", locale: "cs-CZ" },
+      ],
+      [
+        { kind: "date", invalidValueDisposition: "handler-owned" },
+        { kind: "date" },
+      ],
+      [
+        country(["GB"]),
+        {
+          kind: "country",
+          country: {
+            spelling: "alpha-3",
+            tool: "check_counterparty",
+            admitted: ["GBR"],
+          },
+        },
+      ],
+      [
+        country(["GB"]),
+        {
+          kind: "country",
+          country: {
+            spelling: "alpha-2",
+            tool: "lookup_business_registry",
+            admitted: ["GB"],
+          },
+        },
+      ],
+    ];
+    for (const [previous, current] of cases) {
+      for (const direction of ["input", "output"] as const) {
+        expect(
+          schemaBreaks(direction, field(previous), field(current)),
+        ).toEqual([
+          { path: extensionPath, rule: "unsupported-schema-keyword-changed" },
+        ]);
+      }
+    }
+  });
+});

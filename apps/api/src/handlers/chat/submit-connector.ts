@@ -32,6 +32,7 @@ import { approvedMcpAuthorizationReview } from "@/api/lib/mcp-upstream/authoriza
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

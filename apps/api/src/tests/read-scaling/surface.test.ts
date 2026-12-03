@@ -4,19 +4,55 @@ import {
   apiScalingSurface,
   mcpScalingSurface,
   parseScalingLedger,
+  parseTypedScalingLedger,
+  rehomedBaseEntries,
   scalingCoverageViolations,
   withNewWriteRoutes,
 } from "./surface";
 
+const route = (method: string, path: string, effect: "read" | "write") => ({
+  method,
+  path,
+  definition: { config: { effect } },
+});
+
 describe("scaling coverage census", () => {
-  test("a newly mounted GET or mutation requires a measurement or reason", () => {
+  test("a route's declared effect, not its method, files it", () => {
+    expect(
+      apiScalingSurface([
+        route("POST", "/v1/search", "read"),
+        route("GET", "/v1/runner", "write"),
+        route("GET", "/health", "read"),
+      ]),
+    ).toEqual({ reads: ["POST /v1/search"], writes: ["GET /v1/runner"] });
+  });
+
+  test("a base entry moves to the section its surface's effect selects", () => {
+    expect(
+      rehomedBaseEntries({
+        base: [
+          "pendingWriteHarness:POST /v1/search",
+          "unmeasuredReads:GET /v1/rows",
+          "pendingWriteHarness:DELETE /v1/gone",
+        ],
+        reads: ["POST /v1/search", "GET /v1/rows"],
+        writes: [],
+      }),
+    ).toEqual([
+      "unmeasuredReads:POST /v1/search",
+      "unmeasuredReads:GET /v1/rows",
+      "pendingWriteHarness:DELETE /v1/gone",
+    ]);
+  });
+
+  test("a newly mounted read or write requires a measurement or reason", () => {
     // Route table rows as the HTTP core lists them.
-    const original = [{ method: "GET", path: "/v1/rows" }];
+    const original = [route("GET", "/v1/rows", "read")];
     const measured = apiScalingSurface(original).reads;
     const mutated = [
       ...original,
-      { method: "GET", path: "/v1/rows/:id" },
-      { method: "POST", path: "/v1/rows" },
+      route("GET", "/v1/rows/:id", "read"),
+      route("POST", "/v1/rows", "write"),
     ];
     const surface = apiScalingSurface(mutated);
     expect(measured).toEqual(["GET /v1/rows"]);
@@ -70,27 +106,40 @@ describe("scaling coverage census", () => {
     ).toEqual(["unmeasured: inspect"]);
   });
 
-  test("ledger membership includes the section and rejects unreasoned entries", () => {
+  test("ledger membership includes the section and every reason is typed for it", () => {
     expect(
       parseScalingLedger(
         JSON.stringify({
           unmeasuredReads: [
-            { id: "GET /v1/rows", reason: "Requires a paginated read fixture" },
+            { id: "GET /v1/rows", reason: { type: "awaits-read-scenario" } },
           ],
           pendingWriteHarness: [],
         }),
         "fixture",
       ),
     ).toEqual(["unmeasuredReads:GET /v1/rows"]);
-    expect(() =>
-      parseScalingLedger(
-        JSON.stringify({
-          unmeasuredReads: [{ id: "GET /v1/rows", reason: "" }],
-          pendingWriteHarness: [],
-        }),
-        "fixture",
-      ),
-    ).toThrow("must contain reasoned");
+    for (const ledger of [
+      // Prose is not a reason the census can check.
+      {
+        unmeasuredReads: [{ id: "GET /v1/rows", reason: "pending fixture" }],
+        pendingWriteHarness: [],
+      },
+      // A read section entry cannot claim to await the write harness.
+      {
+        unmeasuredReads: [
+          { id: "GET /v1/rows", reason: { type: "awaits-write-harness" } },
+        ],
+        pendingWriteHarness: [],
+      },
+      {
+        unmeasuredReads: [],
+        pendingWriteHarness: [{ id: "POST /v1/rows" }],
+      },
+    ]) {
+      expect(() => parseTypedScalingLedger(ledger, "fixture")).toThrow(
+        "typed reason of their section",
+      );
+    }
   });
 
   test("a write route added with its reason may enter the pending write harness", () => {
@@ -101,16 +150,6 @@ describe("scaling coverage census", () => {
     ];
     const writes = ["POST /v1/rows", "POST /v1/rows/apply"];
     expect(withNewWriteRoutes({ base, current, writes })).toEqual(current);
-    // The same route without a reason is refused before any allowance.
-    expect(() =>
-      parseScalingLedger(
-        JSON.stringify({
-          unmeasuredReads: [],
-          pendingWriteHarness: [{ id: "POST /v1/rows/apply", reason: "" }],
-        }),
-        "fixture",
-      ),
-    ).toThrow("must contain reasoned");
   });
 
   test("new read exemptions and entries for no mounted write stay new", () => {

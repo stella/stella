@@ -24,25 +24,44 @@ describe("Outlook AI input boundary", () => {
   });
 });
 
+const ON_COMPUTER = { target: "desktop", harness: "codex" } as const;
+
 describe("Outlook AI responses", () => {
   test("a summary response carries its text", () => {
     const parsed = parseOutlookAISummaryResponse({
       summary: "- Deadline 5 May",
+      ranOn: ON_COMPUTER,
     });
 
     expect(parsed.success && parsed.output).toEqual({
       summary: "- Deadline 5 May",
+      ranOn: ON_COMPUTER,
     });
-    expect(parseOutlookAISummaryResponse({ draft: "Hi" }).success).toBe(false);
+    expect(
+      parseOutlookAISummaryResponse({ draft: "Hi", ranOn: ON_COMPUTER })
+        .success,
+    ).toBe(false);
+    // Every answer says where it ran.
+    expect(parseOutlookAISummaryResponse({ summary: "Hi" }).success).toBe(
+      false,
+    );
   });
 
   test("a draft response carries its text", () => {
-    const parsed = parseOutlookAIDraftResponse({ draft: "Dear Ms Novak," });
+    const parsed = parseOutlookAIDraftResponse({
+      draft: "Dear Ms Novak,",
+      ranOn: { target: "cloud" },
+    });
 
     expect(parsed.success && parsed.output).toEqual({
       draft: "Dear Ms Novak,",
+      ranOn: { target: "cloud" },
     });
-    expect(parseOutlookAIDraftResponse({ summary: "Hi" }).success).toBe(false);
+    expect(
+      parseOutlookAIDraftResponse({ summary: "Hi", ranOn: { target: "cloud" } })
+        .success,
+    ).toBe(false);
+    expect(parseOutlookAIDraftResponse({ draft: "Hi" }).success).toBe(false);
   });
 
   test("an answer carries its text and the documents it cites", () => {
@@ -57,6 +76,7 @@ describe("Outlook AI responses", () => {
           title: "SPA v2",
         },
       ],
+      ranOn: ON_COMPUTER,
     };
     const parsed = parseOutlookAIAskResponse(response);
 
@@ -66,6 +86,7 @@ describe("Outlook AI responses", () => {
       parseOutlookAIAskResponse({
         answer: "Hi",
         sources: [{ ...response.sources[0], number: 0 }],
+        ranOn: ON_COMPUTER,
       }).success,
     ).toBe(false);
   });

@@ -14,6 +14,7 @@ import { deleteReaderAnnotationRows } from "@/api/lib/legal-search/reader-annota
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   realtime: noResourceSetUpdates(
     "Claim comments refresh through the claim's own comment query; no listed resource set changes",

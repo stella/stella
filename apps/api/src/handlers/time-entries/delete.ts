@@ -259,6 +259,7 @@ export const deleteTimeEntryHandler = async function* ({
 
 const deleteTimeEntryById = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Delete a time entry. A draft entry is permanently deleted; an " +

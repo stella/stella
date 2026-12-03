@@ -12,9 +12,9 @@ import type {
 } from "@stll/api-contract/legal-reader-annotations";
 import { Button } from "@stll/ui/button";
 import {
-  Building2Icon,
   HighlighterIcon,
   LockIcon,
+  SharedWithOrganizationIcon,
   StrikethroughIcon,
   UnderlineIcon,
   WavesIcon,
@@ -175,7 +175,7 @@ export const MarkVisibilityToggle = ({
       }
     >
       {shared ? (
-        <Building2Icon className="size-3.5" />
+        <SharedWithOrganizationIcon className="size-3.5" />
       ) : (
         <LockIcon className="size-3.5" />
       )}

@@ -24,6 +24,7 @@ const bodySchema = v.strictObject({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Delete words from the organization's dictation list by id. Ids not in " +

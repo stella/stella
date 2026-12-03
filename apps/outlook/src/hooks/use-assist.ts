@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Result } from "better-result";
 
+import type { AIRanOn } from "@stll/api-contract/ai-execution";
 import {
   parseOutlookAIDraftResponse,
   parseOutlookAISummaryResponse,
@@ -33,7 +34,11 @@ const request = async ({
   kind,
   snapshot,
   workspaceId,
-}: AssistRequest): Promise<{ sources: AskEmailSource[]; text: string }> => {
+}: AssistRequest): Promise<{
+  sources: AskEmailSource[];
+  text: string;
+  ranOn: AIRanOn;
+}> => {
   if (kind === "summary") {
     const response = await requestOutlookApi({
       body: buildAISummaryRequest({ text: snapshot.bodyText }),
@@ -42,7 +47,7 @@ const request = async ({
       path: "/ai/summarize",
       timeoutMs: AI_REQUEST_TIMEOUT_MS,
     });
-    return { sources: [], text: response.summary };
+    return { sources: [], text: response.summary, ranOn: response.ranOn };
   }
   if (kind === "draft") {
     const response = await requestOutlookApi({
@@ -52,7 +57,7 @@ const request = async ({
       path: "/ai/draft-email",
       timeoutMs: AI_REQUEST_TIMEOUT_MS,
     });
-    return { sources: [], text: response.draft };
+    return { sources: [], text: response.draft, ranOn: response.ranOn };
   }
   const response = await requestOutlookApi({
     body: buildAIAskRequest({ question: instruction, snapshot, workspaceId }),
@@ -61,7 +66,11 @@ const request = async ({
     path: "/ai/ask-email",
     timeoutMs: AI_REQUEST_TIMEOUT_MS,
   });
-  return { sources: response.sources, text: response.answer };
+  return {
+    sources: response.sources,
+    text: response.answer,
+    ranOn: response.ranOn,
+  };
 };
 
 /**
@@ -93,6 +102,7 @@ export const useAssist = (errorFallback: string) => {
         return {
           sources: result.value.sources,
           text: result.value.text,
+          ranOn: result.value.ranOn,
           type: "ready",
         };
       },

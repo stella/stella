@@ -238,6 +238,7 @@
     "matterRulePreviewProtected": "Olemasolevad määrangud ja ajakanded jäävad samaks",
     "matterRulePreviewRemoved": "Aeg, mida see reegel enam ei määra",
     "matterRulePreviewTitle": "Kuupäeva {date} eelvaade",
+    "matterRuleReview": "See reegel sisaldab parooli, juurdepääsuvõtit, konto- või kaardinumbrit või isikukoodi, mida stella enam ei salvesta, seega ei lisa see enam midagi toimikusse. Muutke või kustutage see.",
     "matterRuleValue": "Otsitav tekst",
     "matterRulesDescription": "Teie heaks kiidetud reeglid lisavad sobiva tegevuse toimikusse. Need ja see, mida stella teie kinnitatud kirjetest õpib, jäävad sellesse arvutisse.",
     "matterRulesEmpty": "Reegleid veel pole. Kui kinnitate sama akna või kausta kaks korda ühe toimiku alla, pakub stella reegli välja.",

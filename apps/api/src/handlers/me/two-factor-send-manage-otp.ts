@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import * as v from "valibot";
 
 import {
   ACCOUNT_ACCESS,
@@ -6,12 +7,24 @@ import {
 } from "@/api/lib/api-handlers";
 import type { SessionHandlerConfig } from "@/api/lib/api-handlers";
 import { sendManageOtp } from "@/api/lib/auth/confirmation-email";
+import { TWO_FACTOR_MANAGE_OTP_PURPOSE } from "@/api/lib/confirmation-otp";
 import { getUserEmailAndTwoFactorEnabled } from "@/api/lib/two-factor";
 
+const twoFactorSendManageOtpBody = v.object({
+  action: v.picklist([
+    "enable",
+    "disable",
+    "get-totp-uri",
+    "generate-backup-codes",
+  ]),
+});
+
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "account_lifecycle" },
+  body: twoFactorSendManageOtpBody,
 } satisfies SessionHandlerConfig;
 
 export default createSafeSessionHandler(config, async function* (ctx) {
@@ -27,7 +40,7 @@ export default createSafeSessionHandler(config, async function* (ctx) {
 
   const sent = yield* Result.await(
     sendManageOtp({
-      purpose: "two-factor-manage",
+      purpose: TWO_FACTOR_MANAGE_OTP_PURPOSE[ctx.body.action],
       email: emailStr,
       request,
     }),

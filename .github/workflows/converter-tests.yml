@@ -10,6 +10,10 @@ on:
     paths:
       - ".github/workflows/converter-tests.yml"
       - "scripts/ci-service-images.json"
+      - "scripts/ci-service-images.ts"
+      - "scripts/docker-login-action.ts"
+      - "scripts/registry-retry.ts"
+      - ".github/actions/docker-login/**"
       - "docker-compose.yml"
       - "apps/api/src/lib/files/gotenberg.ts"
       - "apps/api/src/lib/files/conversion-content.ts"
@@ -45,6 +49,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      packages: read
 
     steps:
       - name: Checkout
@@ -66,14 +71,30 @@ jobs:
           # the real npm token to dependency lifecycle scripts.
           NPM_TOKEN: ""
 
-      # The image is read from the service inventory, the one place the
-      # converter pin is declared for CI.
+      - name: Log in to the CI image mirror
+        id: registry
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        continue-on-error: true
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Pull the pinned converter image
+        timeout-minutes: 5
+        env:
+          CI_IMAGE_MIRROR_ENABLED: ${{ steps.registry.outcome == 'success' }}
+        run: bun scripts/ci-service-images.ts --pull-large-inventory gotenberg >> "$GITHUB_ENV"
+
+      - name: Log out of the CI image mirror
+        if: always() && steps.registry.outcome == 'success'
+        run: docker logout ghcr.io
+
       - name: Start the converter
         timeout-minutes: 5
         run: |
-          image=$(jq -r '.[] | select(.name == "gotenberg") | .source' scripts/ci-service-images.json)
-          test -n "$image"
-          docker run --detach --name converter --publish 127.0.0.1:3000:3000 "$image"
+          docker run --pull=never --detach --name converter --publish 127.0.0.1:3000:3000 "$GOTENBERG_IMAGE"
           for _ in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:3000/health >/dev/null; then
               exit 0

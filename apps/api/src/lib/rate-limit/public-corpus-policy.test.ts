@@ -59,7 +59,7 @@ const servedCorpusRoutes = (): RouteEntry[] => {
 
 const fixture: RouteDefinition = {
   access: "public",
-  config: {},
+  config: { effect: "read" },
   run: async () => "ok",
 };
 
@@ -171,7 +171,9 @@ describe("public corpus admission policy", () => {
       const route = mountedRouteOf(key);
       const request = new Request(
         `http://localhost${route.path.replace(/:[^/]+/gu, "fixture")}`,
-        { method: route.method },
+        {
+          method: route.method,
+        },
       );
       const budget = runPublicReadRequest(
         { request, route: route.path },

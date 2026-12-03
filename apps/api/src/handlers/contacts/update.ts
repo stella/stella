@@ -363,6 +363,7 @@ export const updateContactHandler = async function* ({
 
 const updateContactById = createSafeRootHandler(
   {
+    effect: "write",
     contract: "replace",
     precondition: {
       type: "deferred",

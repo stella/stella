@@ -18,10 +18,13 @@ import { status } from "@/api/http/status";
 import { defineEndpoint } from "@/api/lib/endpoints";
 
 /** The manifest's preflight: any origin may read the skill manifest. */
-const manifestPreflight = defineEndpoint.public({ cors: "own" }, ({ set }) => {
-  set.headers = { ...set.headers, ...AGENT_AUTH_MANIFEST_HEADERS };
-  return status(204);
-});
+const manifestPreflight = defineEndpoint.public(
+  { effect: "unverified", cors: "own" },
+  ({ set }) => {
+    set.headers = { ...set.headers, ...AGENT_AUTH_MANIFEST_HEADERS };
+    return status(204);
+  },
+);
 
 /**
  * Pre-auth agent-auth surface: the skill manifest plus the registration,

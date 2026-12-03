@@ -17,11 +17,16 @@
  *               not as prose saying so (prose would read as present)
  *   verdict     the graded tier is the expected one
  *
+ * A scenario is one contract. A run derives, extracts and grades every case of
+ * that contract and passes when every case passes; the per-case scores are in
+ * the JSON record.
+ *
  * No dev stack needed; models resolve from instance credentials (.env).
  *
  * Usage (from apps/api):
  *   bun run eval:playbook-clause
  *   bun run eval:playbook-clause -- --models gpt-5.6-luna --runs 3 --json out.json
+ *   bun run eval:playbook-clause -- --scenario cs-services
  *   bun run eval:playbook-clause -- --variant quoted
  *   bun run eval:playbook-clause -- --pad-docx src/lib/docx/fixtures/spa-template.docx
  *
@@ -32,7 +37,6 @@
  * duration and token use on a long file. Only pass files from this repository.
  */
 import { panic, Result } from "better-result";
-import { writeFile } from "node:fs/promises";
 
 import type { FolioAIBlock } from "@stll/folio-core/server";
 
@@ -89,13 +93,17 @@ import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { testModelActionAdmitter } from "@/api/tests/helpers/model-dispatch-admission";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
+import { EVAL_OUTCOME, EvalUsageError, runEvalCli } from "./lib/harness";
+import type { EvalRunResult } from "./lib/harness";
 import { resolveModelTargets } from "./lib/org-model-targets";
+import type { OrgModel } from "./lib/org-model-targets";
 
 const DEFAULT_MODELS = ["gpt-5.6-luna", "gpt-6-sol"];
-const DEFAULT_RUNS = 1;
 const MODEL_REQUEST_TIMEOUT_MS = 120_000;
 
-type Variant = "cited" | "quoted";
+const VARIANTS = ["cited", "quoted"] as const;
+type Variant = (typeof VARIANTS)[number];
+const DEFAULT_VARIANT: Variant = "cited";
 
 // The question prompt the `quoted` variant runs. It answers through the value
 // shape, whose description lets a question ask for wording at any length.
@@ -206,6 +214,12 @@ const tierPosition = ({
   enabled: true,
 });
 
+/** A pattern as data, so a case holds only values JSON can hold. */
+type TextPattern = { source: string; flags: string };
+
+const toRegExp = ({ source, flags }: TextPattern): RegExp =>
+  new RegExp(source, flags);
+
 type EvalCase = {
   id: string;
   contract: ContractKey;
@@ -214,7 +228,7 @@ type EvalCase = {
     verdicts: readonly VerdictTier[];
     contentType: "text" | "int" | "date";
     /** Terms the answer must carry, or `null` when it must carry no answer. */
-    covers: readonly RegExp[] | null;
+    covers: readonly TextPattern[] | null;
   };
 };
 
@@ -261,10 +275,10 @@ const CASES: readonly EvalCase[] = [
       verdicts: ["fallback", "compliant"],
       contentType: "text",
       covers: [
-        /arrears/iu,
-        /fixed/iu,
-        /90 days/iu,
-        /consumer price index|cpi/iu,
+        { source: "arrears", flags: "iu" },
+        { source: "fixed", flags: "iu" },
+        { source: "90 days", flags: "iu" },
+        { source: "consumer price index|cpi", flags: "iu" },
       ],
     },
   },
@@ -287,10 +301,10 @@ const CASES: readonly EvalCase[] = [
       verdicts: ["compliant"],
       contentType: "text",
       covers: [
-        /only to perform|purpose/iu,
-        /need to know|need-to-know/iu,
-        /five|\b5\b/iu,
-        /trade secret/iu,
+        { source: "only to perform|purpose", flags: "iu" },
+        { source: "need to know|need-to-know", flags: "iu" },
+        { source: String.raw`five|\b5\b`, flags: "iu" },
+        { source: "trade secret", flags: "iu" },
       ],
     },
   },
@@ -306,7 +320,7 @@ const CASES: readonly EvalCase[] = [
     expected: {
       verdicts: ["compliant"],
       contentType: "text",
-      covers: [/confidential/iu],
+      covers: [{ source: "confidential", flags: "iu" }],
     },
   },
   {
@@ -366,7 +380,11 @@ const CASES: readonly EvalCase[] = [
         },
       },
     }),
-    expected: { verdicts: ["compliant"], contentType: "int", covers: [/30/u] },
+    expected: {
+      verdicts: ["compliant"],
+      contentType: "int",
+      covers: [{ source: "30", flags: "u" }],
+    },
   },
   {
     id: "cs-confidentiality-compliant",
@@ -384,7 +402,11 @@ const CASES: readonly EvalCase[] = [
     expected: {
       verdicts: ["compliant"],
       contentType: "text",
-      covers: [/plnění/iu, /potřebují znát|znát/iu, /pět|\b5\b/iu],
+      covers: [
+        { source: "plnění", flags: "iu" },
+        { source: "potřebují znát|znát", flags: "iu" },
+        { source: String.raw`pět|\b5\b`, flags: "iu" },
+      ],
     },
   },
 ];
@@ -633,7 +655,7 @@ type CaseScore = {
   question: string;
   contentType: string;
   answer: string | null;
-  passages: readonly string[];
+  passages: string[];
   /** Expected terms in the wording the grader reads, for a case that has any. */
   termsCovered: number;
   termsExpected: number;
@@ -650,7 +672,7 @@ const scoreCase = ({
   evalCase: EvalCase;
   position: TierStandardPosition;
   content: FieldContent | undefined;
-  passages: readonly string[];
+  passages: string[];
   verdict: VerdictTier;
   rationale: string | null;
 }): CaseScore => {
@@ -670,7 +692,7 @@ const scoreCase = ({
   const graderText = answer === null ? null : [answer, ...passages].join("\n");
   const expectedTerms = expected.covers ?? [];
   const missingTerms = expectedTerms.filter(
-    (term) => graderText === null || !term.test(graderText),
+    (term) => graderText === null || !toRegExp(term).test(graderText),
   );
   for (const term of missingTerms) {
     defects.push(`the grader's text does not cover ${term.source}`);
@@ -695,24 +717,39 @@ const scoreCase = ({
   };
 };
 
+type ContractScenario = {
+  id: ContractKey;
+  cases: readonly EvalCase[];
+};
+
+// One scenario per contract the cases use: a run extracts all of a contract's
+// positions in one request, as a production run does.
+const SCENARIOS: ContractScenario[] = [
+  ...new Set(CASES.map((item) => item.contract)),
+].map((contract) => ({
+  id: contract,
+  cases: CASES.filter((item) => item.contract === contract),
+}));
+
 type RunOnceOptions = {
   orgAIConfig: OrgAIConfig;
   runLabel: string;
-  cases: readonly EvalCase[];
+  scenario: ContractScenario;
   variant: Variant;
   padding: readonly FolioAIBlock[];
 };
 
 type RunOutcome = {
   scores: CaseScore[];
-  extractions: (ExtractedContract["usage"] & { contract: ContractKey })[];
+  ungraded: UngradedCase[];
+  extraction: ExtractedContract["usage"];
   allRequests: RequestUsage;
 };
 
 const runOnce = async ({
   orgAIConfig,
   runLabel,
-  cases,
+  scenario: { id: contract, cases },
   variant,
   padding,
 }: RunOnceOptions): Promise<RunOutcome> => {
@@ -742,219 +779,220 @@ const runOnce = async ({
     positionById.get(evalCase.position.sourceId) ??
     panic(`Lost position ${evalCase.id}`);
 
-  const extractedByContract = new Map<ContractKey, ExtractedContract>();
-  for (const contract of new Set(cases.map((item) => item.contract))) {
-    extractedByContract.set(
-      contract,
-      await extractContract({
-        contract,
-        positions: cases
-          .filter((item) => item.contract === contract)
-          .map(positionOf),
-        orgAIConfig,
-        runLabel,
-        variant,
-        padding,
-      }),
-    );
-  }
+  const extracted = await extractContract({
+    contract,
+    positions: cases.map(positionOf),
+    orgAIConfig,
+    runLabel,
+    variant,
+    padding,
+  });
 
-  const scores = await Promise.all(
+  // One grading request that fails must not discard the other cases.
+  const results = await Promise.all(
     cases.map(async (evalCase) => {
       const position = positionOf(evalCase);
       if (!isTierStandard(position)) {
         return panic(`Case ${evalCase.id} is not a tier position`);
       }
-      const extracted = extractedByContract.get(evalCase.contract);
-      const contentBySourceId = extracted?.contentBySourceId ?? new Map();
+      const { contentBySourceId } = extracted;
       const content = contentBySourceId.get(position.sourceId);
       // The `quoted` path grades its answer alone.
       const passages =
         variant === "cited"
-          ? (extracted?.passagesBySourceId.get(position.sourceId) ?? [])
+          ? (extracted.passagesBySourceId.get(position.sourceId) ?? [])
           : [];
-      const { verdict, rationale } = await gradePosition({
-        position,
-        content,
-        passages,
-        contentBySourceId,
-        orgAIConfig,
-        runLabel,
-      });
-      return scoreCase({
-        evalCase,
-        position,
-        content,
-        passages,
-        verdict,
-        rationale,
-      });
-    }),
-  );
-  return {
-    scores,
-    extractions: [...extractedByContract].map(([contract, { usage }]) => ({
-      contract,
-      ...usage,
-    })),
-    allRequests: usageSince(runUsageBefore),
-  };
-};
-
-// --------------- CLI ---------------
-
-type CliOptions = {
-  models: string[];
-  runs: number;
-  caseFilter: string | null;
-  jsonPath: string | null;
-  variant: Variant;
-  padDocxPath: string | null;
-};
-
-const parseArgs = (argv: readonly string[]): CliOptions => {
-  const options: CliOptions = {
-    models: DEFAULT_MODELS,
-    runs: DEFAULT_RUNS,
-    caseFilter: null,
-    jsonPath: null,
-    variant: "cited",
-    padDocxPath: null,
-  };
-  for (let index = 0; index < argv.length; index += 2) {
-    const flag = argv.at(index);
-    const value = argv.at(index + 1);
-    if (flag === undefined || value === undefined) {
-      return panic(`Flag ${String(flag)} needs a value`);
-    }
-    switch (flag) {
-      case "--models":
-        options.models = value.split(",").map((id) => id.trim());
-        break;
-      case "--runs":
-        options.runs = Math.max(1, Number.parseInt(value, 10) || DEFAULT_RUNS);
-        break;
-      case "--case":
-        options.caseFilter = value;
-        break;
-      case "--json":
-        options.jsonPath = value;
-        break;
-      case "--variant":
-        if (value !== "cited" && value !== "quoted") {
-          return panic(`Unknown variant ${value}`);
-        }
-        options.variant = value;
-        break;
-      case "--pad-docx":
-        options.padDocxPath = value;
-        break;
-      default:
-        return panic(`Unknown flag ${flag}`);
-    }
-  }
-  return options;
-};
-
-const renderTable = (modelId: string, scores: readonly CaseScore[]): string =>
-  [
-    `\n### ${modelId}\n`,
-    "| case | outcome | verdict | type | answer chars | passages | terms | defects |",
-    "| --- | --- | --- | --- | ---: | ---: | ---: | --- |",
-    ...scores.map(
-      (score) =>
-        `| ${score.caseId} | ${score.outcome} | ${score.verdict} | ${score.contentType} | ` +
-        `${String(score.answer?.length ?? 0)} | ${String(score.passages.length)} | ` +
-        `${String(score.termsCovered)}/${String(score.termsExpected)} | ` +
-        `${score.defects.join("; ")} |`,
-    ),
-    "",
-    `passed ${String(scores.filter((score) => score.outcome === "pass").length)}/${String(scores.length)}`,
-  ].join("\n");
-
-const main = async () => {
-  setAnalyticsForTesting({
-    ...getServerAnalytics(),
-    capture: countGenerationUsage,
-  });
-  const options = parseArgs(process.argv.slice(2));
-  const cases = CASES.filter(
-    (item) => options.caseFilter === null || item.id === options.caseFilter,
-  );
-  if (cases.length === 0) {
-    panic(`Unknown case ${String(options.caseFilter)}`);
-  }
-
-  const padding =
-    options.padDocxPath === null
-      ? []
-      : (
-          await openScannedDocxReviewer(
-            testScannedFile({
-              bytes: await Bun.file(options.padDocxPath).arrayBuffer(),
-              mimeType: DOCX_MIME_TYPE,
-            }),
-          )
-        ).getContent();
-
-  const runs: ({ modelId: string; run: number } & RunOutcome)[] = [];
-  // `run` is null when the model never resolved, so no run was attempted.
-  const failures: { modelId: string; run: number | null; message: string }[] =
-    [];
-  for (const target of resolveModelTargets(options.models)) {
-    if (target.type === "resolution-error") {
-      process.stderr.write(`${target.id}: ${target.message}\n`);
-      failures.push({ modelId: target.id, run: null, message: target.message });
-      continue;
-    }
-    const scores: CaseScore[] = [];
-    for (let run = 1; run <= options.runs; run += 1) {
-      process.stderr.write(`${target.id} · run ${String(run)}\n`);
-      const outcome = await Result.tryPromise({
+      const graded = await Result.tryPromise({
         try: async () =>
-          await runOnce({
-            orgAIConfig: target.model.orgAIConfig,
-            runLabel: `${target.id}-${String(run)}`,
-            cases,
-            variant: options.variant,
-            padding,
+          await gradePosition({
+            position,
+            content,
+            passages,
+            contentBySourceId,
+            orgAIConfig,
+            runLabel,
           }),
         catch: (error) =>
           error instanceof Error ? error.message : String(error),
       });
-      if (Result.isError(outcome)) {
-        process.stderr.write(
-          `${target.id} · run ${String(run)} failed: ${outcome.error}\n`,
-        );
-        failures.push({ modelId: target.id, run, message: outcome.error });
-        continue;
-      }
-      runs.push({ modelId: target.id, run, ...outcome.value });
-      scores.push(...outcome.value.scores);
-      for (const extraction of outcome.value.extractions) {
-        const seconds = extraction.durationMs / 1000;
-        process.stderr.write(
-          `  ${extraction.contract}: ${String(extraction.inputTokens)} in, ` +
-            `${String(extraction.outputTokens)} out, ${seconds.toFixed(1)}s, ` +
-            `${(extraction.outputTokens / seconds).toFixed(0)} tokens/s\n`,
-        );
-      }
-      const { inputTokens, outputTokens } = outcome.value.allRequests;
-      process.stderr.write(
-        `  whole run: ${String(inputTokens)} in, ${String(outputTokens)} out\n`,
-      );
-    }
-    process.stdout.write(`${renderTable(target.id, scores)}\n`);
-  }
-  if (options.jsonPath !== null) {
-    await writeFile(
-      options.jsonPath,
-      JSON.stringify({ runs, failures }, null, 2),
-    );
-  }
-  if (failures.length > 0) {
-    process.exitCode = 1;
-  }
+      return Result.isError(graded)
+        ? {
+            type: "ungraded" as const,
+            caseId: evalCase.id,
+            error: graded.error,
+          }
+        : {
+            type: "scored" as const,
+            score: scoreCase({
+              evalCase,
+              position,
+              content,
+              passages,
+              verdict: graded.value.verdict,
+              rationale: graded.value.rationale,
+            }),
+          };
+    }),
+  );
+  return {
+    scores: results.flatMap((result) =>
+      result.type === "scored" ? [result.score] : [],
+    ),
+    ungraded: results.flatMap((result) =>
+      result.type === "ungraded"
+        ? [{ caseId: result.caseId, error: result.error }]
+        : [],
+    ),
+    extraction: extracted.usage,
+    allRequests: usageSince(runUsageBefore),
+  };
 };
 
-await main();
+type UngradedCase = { caseId: string; error: string };
+
+type RunDetail = {
+  variant: Variant;
+  cases: CaseScore[];
+  /** Cases whose grading request failed, so they have no score. */
+  ungraded: UngradedCase[];
+  /** The one extraction request, apart from the asks and the grading. */
+  extraction: ExtractedContract["usage"];
+};
+
+type ClauseFlag = "variant" | "pad-docx";
+
+const readVariant = (value: string | null): Variant =>
+  value === null
+    ? DEFAULT_VARIANT
+    : (VARIANTS.find((variant) => variant === value) ??
+      panic(`--variant takes ${VARIANTS.join(" or ")}, got "${value}"`));
+
+/** The `--pad-docx` blocks, loaded once by `checkClauseFlags`. */
+let padding: FolioAIBlock[] = [];
+
+const loadPadding = async (path: string | null): Promise<FolioAIBlock[]> =>
+  path === null
+    ? []
+    : (
+        await openScannedDocxReviewer(
+          testScannedFile({
+            bytes: await Bun.file(path).arrayBuffer(),
+            mimeType: DOCX_MIME_TYPE,
+          }),
+        )
+      ).getContent();
+
+const checkClauseFlags = async (
+  flags: ReadonlyMap<ClauseFlag, string | null>,
+): Promise<Result<void, EvalUsageError>> => {
+  const variant = flags.get("variant") ?? null;
+  if (variant !== null && !VARIANTS.some((known) => known === variant)) {
+    return Result.err(
+      new EvalUsageError({
+        message: `--variant takes ${VARIANTS.join(" or ")}, got "${variant}"`,
+      }),
+    );
+  }
+  const padPath = flags.get("pad-docx") ?? null;
+  const loaded = await Result.tryPromise({
+    try: async () => await loadPadding(padPath),
+    catch: (error) => (error instanceof Error ? error.message : String(error)),
+  });
+  if (Result.isError(loaded)) {
+    return Result.err(
+      new EvalUsageError({
+        message: `--pad-docx could not read ${String(padPath)}: ${loaded.error}`,
+      }),
+    );
+  }
+  padding = loaded.value;
+  return Result.ok();
+};
+
+const runContract = async ({
+  model,
+  modelId,
+  scenario,
+  repeat,
+  flags,
+}: {
+  model: OrgModel;
+  modelId: string;
+  scenario: ContractScenario;
+  repeat: number;
+  flags: ReadonlyMap<ClauseFlag, string | null>;
+}): Promise<EvalRunResult<RunDetail>> => {
+  const variant = readVariant(flags.get("variant") ?? null);
+  const startedAt = performance.now();
+  const { scores, ungraded, extraction, allRequests } = await runOnce({
+    orgAIConfig: model.orgAIConfig,
+    runLabel: `${modelId}-${String(repeat)}`,
+    scenario,
+    variant,
+    padding,
+  });
+  const issues = [
+    ...ungraded.map(({ caseId, error }) => `${caseId}: not graded: ${error}`),
+    ...scores.flatMap((score) =>
+      score.defects.map((defect) => `${score.caseId}: ${defect}`),
+    ),
+  ];
+  const scoredOutcome = scores.every((score) => score.outcome === "pass")
+    ? EVAL_OUTCOME.pass
+    : EVAL_OUTCOME.fail;
+  return {
+    outcome: ungraded.length === 0 ? scoredOutcome : EVAL_OUTCOME.error,
+    issues,
+    latencyMs: Math.round(performance.now() - startedAt),
+    usage: {
+      promptTokens: allRequests.inputTokens,
+      completionTokens: allRequests.outputTokens,
+      totalTokens: allRequests.inputTokens + allRequests.outputTokens,
+    },
+    detail: { variant, cases: scores, ungraded, extraction },
+  };
+};
+
+const casesPassed = (details: readonly RunDetail[]): string => {
+  const cases = details.flatMap((detail) => detail.cases);
+  const passed = cases.filter((score) => score.outcome === "pass");
+  return `${String(passed.length)}/${String(cases.length)}`;
+};
+
+setAnalyticsForTesting({
+  ...getServerAnalytics(),
+  capture: countGenerationUsage,
+});
+
+await runEvalCli({
+  id: "playbook-clause",
+  defaultModels: DEFAULT_MODELS,
+  scenarios: SCENARIOS,
+  flags: ["variant", "pad-docx"],
+  checkFlags: checkClauseFlags,
+  resolveModels: resolveModelTargets,
+  run: runContract,
+  columns: [
+    {
+      header: "cases",
+      align: "right",
+      cell: (detail) => casesPassed([detail]),
+    },
+    {
+      header: "extraction in",
+      align: "right",
+      cell: ({ extraction }) => String(extraction.inputTokens),
+    },
+    {
+      header: "extraction out",
+      align: "right",
+      cell: ({ extraction }) => String(extraction.outputTokens),
+    },
+    {
+      header: "extraction s",
+      align: "right",
+      cell: ({ extraction }) => (extraction.durationMs / 1000).toFixed(1),
+    },
+  ],
+  summarize: (details) => `scored cases passed ${casesPassed(details)}`,
+});

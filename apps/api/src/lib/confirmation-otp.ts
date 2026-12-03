@@ -18,12 +18,43 @@ import type { HandlerErrorCode } from "@/api/lib/errors/tagged-errors";
 import { checkSessionCredentialIssuer } from "@/api/lib/synthetic-principal/credential-policy";
 
 /**
+ * Maps each two-factor management action to its own confirmation OTP purpose
+ * so a code issued for one operation (e.g. enabling 2FA or viewing backup
+ * codes) cannot be replayed against another (e.g. disabling 2FA).
+ */
+export const TWO_FACTOR_MANAGE_OTP_PURPOSE = {
+  enable: "two-factor-enable",
+  disable: "two-factor-disable",
+  "get-totp-uri": "two-factor-get-totp-uri",
+  "generate-backup-codes": "two-factor-generate-backup-codes",
+} as const;
+
+type TwoFactorManageAction = keyof typeof TWO_FACTOR_MANAGE_OTP_PURPOSE;
+
+export type TwoFactorManageOtpPurpose =
+  (typeof TWO_FACTOR_MANAGE_OTP_PURPOSE)[TwoFactorManageAction];
+
+export const TWO_FACTOR_MANAGE_PATH_OTP_PURPOSE = {
+  "/two-factor/enable": TWO_FACTOR_MANAGE_OTP_PURPOSE.enable,
+  "/two-factor/disable": TWO_FACTOR_MANAGE_OTP_PURPOSE.disable,
+  "/two-factor/get-totp-uri": TWO_FACTOR_MANAGE_OTP_PURPOSE["get-totp-uri"],
+  "/two-factor/generate-backup-codes":
+    TWO_FACTOR_MANAGE_OTP_PURPOSE["generate-backup-codes"],
+} as const satisfies Record<
+  `/two-factor/${TwoFactorManageAction}`,
+  TwoFactorManageOtpPurpose
+>;
+
+export type TwoFactorManagePath =
+  keyof typeof TWO_FACTOR_MANAGE_PATH_OTP_PURPOSE;
+
+/**
  * Discriminates which flow a confirmation OTP belongs to. Scopes the
  * verification-table identifier (`${purpose}:${email}`) so codes issued for
  * different flows never collide, even for the same email.
  */
 type ConfirmationOtpPurpose =
-  "delete-account" | "two-factor-manage" | "unlink-account";
+  "delete-account" | "unlink-account" | TwoFactorManageOtpPurpose;
 
 const CONFIRMATION_OTP_EXPIRY_MS = 5 * 60 * 1000;
 

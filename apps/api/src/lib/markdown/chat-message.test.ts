@@ -7,12 +7,20 @@ import { assertProperty } from "@stll/property-testing";
 import { toSafeId } from "@/api/lib/branded-types";
 import { normalizeChatMessageHtml } from "@/api/lib/markdown/chat-message";
 
+/** The normalizer, its text compared as the plain string it is. */
+const normalize = (
+  html: string,
+  accessibleWorkspaceIds: readonly string[],
+): Omit<ReturnType<typeof normalizeChatMessageHtml>, "text"> & {
+  text: string;
+} => normalizeChatMessageHtml(html, accessibleWorkspaceIds);
+
 describe("chat message markdown serializer", () => {
   test("serializes workspace mentions to stella markdown links", () => {
     const html =
       '<p>Open <entity-mention data-id="ws_123" data-label="Alpha Matter" data-category="workspace"></entity-mention>.</p>';
 
-    expect(normalizeChatMessageHtml(html, ["ws_123"]).text).toBe(
+    expect(normalize(html, ["ws_123"]).text).toBe(
       "Open [Alpha Matter](#stella-workspace=ws_123).",
     );
   });
@@ -21,7 +29,7 @@ describe("chat message markdown serializer", () => {
     const html =
       '<p>Check <entity-mention data-id="ent_123" data-label="Retention Memo" data-category="entity" data-source-workspace-id="ws_123"></entity-mention>.</p>';
 
-    expect(normalizeChatMessageHtml(html, ["ws_123"]).text).toBe(
+    expect(normalize(html, ["ws_123"]).text).toBe(
       "Check [Retention Memo](#stella-entity=ws_123:ent_123).",
     );
   });
@@ -30,7 +38,7 @@ describe("chat message markdown serializer", () => {
     const html =
       '<p>Viz <entity-mention data-id="decision)final" data-label="28 Cdo 5171/2008" data-category="decision"></entity-mention>.</p>';
 
-    expect(normalizeChatMessageHtml(html, [])).toEqual({
+    expect(normalize(html, [])).toEqual({
       sourceScopes: [],
       mentions: [],
       text: "Viz [28 Cdo 5171/2008](#stella-decision=decision%29final).",
@@ -41,7 +49,7 @@ describe("chat message markdown serializer", () => {
     const html =
       '<p>Check <entity-mention data-id="ent_123" data-label="Retention Memo" data-category="entity" data-source-workspace-id="ws_123"></entity-mention>.</p>';
 
-    expect(normalizeChatMessageHtml(html, ["ws_123"])).toEqual({
+    expect(normalize(html, ["ws_123"])).toEqual({
       sourceScopes: [],
       mentions: [
         {
@@ -63,7 +71,7 @@ describe("chat message markdown serializer", () => {
     const html =
       '<p>Ask <entity-mention data-id="case_law:CZE" data-label="Case law · Czechia" data-category="corpus"></entity-mention> about leases.</p>';
 
-    expect(normalizeChatMessageHtml(html, [])).toEqual({
+    expect(normalize(html, [])).toEqual({
       sourceScopes: [{ kind: "corpus", corpus: "case_law", country: "CZE" }],
       mentions: [],
       text: "Ask [Case law · Czechia](#stella-corpus=case_law:CZE) about leases.",
@@ -74,7 +82,7 @@ describe("chat message markdown serializer", () => {
     for (const id of ["case_law:XXX", "statutes:CZE", "case_law:CZE:extra"]) {
       const html = `<p>Ask <entity-mention data-id="${id}" data-label="Case law" data-category="corpus"></entity-mention>.</p>`;
 
-      expect(normalizeChatMessageHtml(html, [])).toEqual({
+      expect(normalize(html, [])).toEqual({
         sourceScopes: [],
         mentions: [],
         text: "Ask Case law.",
@@ -87,9 +95,7 @@ describe("chat message markdown serializer", () => {
       `<entity-mention data-id="${id}" data-label="${id}" data-category="corpus"></entity-mention>`;
     const html = `<p>${chip("case_law:CZE")} ${chip("legislation:CZE")} ${chip("case_law:CZE")} <entity-mention data-id="ws_123" data-label="Alpha" data-category="workspace"></entity-mention></p>`;
 
-    const { mentions, sourceScopes } = normalizeChatMessageHtml(html, [
-      "ws_123",
-    ]);
+    const { mentions, sourceScopes } = normalize(html, ["ws_123"]);
 
     expect(sourceScopes).toEqual([
       { kind: "corpus", corpus: "case_law", country: "CZE" },
@@ -102,7 +108,7 @@ describe("chat message markdown serializer", () => {
     const html =
       '<p>Check <entity-mention data-id="ares" data-label="ARES" data-category="registry"></entity-mention> and <entity-mention data-id="global-legal-search" data-label="Global Legal Search" data-category="connector"></entity-mention> and <entity-mention data-id="ares" data-label="ARES" data-category="registry"></entity-mention>.</p>';
 
-    expect(normalizeChatMessageHtml(html, [])).toEqual({
+    expect(normalize(html, [])).toEqual({
       mentions: [],
       sourceScopes: [
         { kind: "registry", registry: "ares" },
@@ -120,7 +126,7 @@ describe("chat message markdown serializer", () => {
   ])("unwraps a %s chip whose id %p names no source", (category, id) => {
     const html = `<p>Ask <entity-mention data-id="${id}" data-label="Source" data-category="${category}"></entity-mention>.</p>`;
 
-    expect(normalizeChatMessageHtml(html, [])).toEqual({
+    expect(normalize(html, [])).toEqual({
       mentions: [],
       sourceScopes: [],
       text: "Ask Source.",
@@ -131,7 +137,7 @@ describe("chat message markdown serializer", () => {
     const html =
       '<p>Hello<script>alert(1)</script><a href="javascript:alert(1)">bad</a><a href="https://example.com">good</a></p>';
 
-    const markdown = normalizeChatMessageHtml(html, []).text;
+    const markdown = normalize(html, []).text;
 
     expect(markdown).not.toContain("script");
     // oxlint-disable-next-line no-script-url -- asserting the unsafe scheme was stripped
@@ -143,7 +149,7 @@ describe("chat message markdown serializer", () => {
     const html =
       '<p>Use <a href="#stella-skill-ref=due-diligence">Due Diligence</a>.</p>';
 
-    expect(normalizeChatMessageHtml(html, []).text).toBe(
+    expect(normalize(html, []).text).toBe(
       "Use [Due Diligence](#stella-skill-ref=due-diligence).",
     );
   });
@@ -152,7 +158,7 @@ describe("chat message markdown serializer", () => {
     const html =
       '<p>In <entity-mention data-id="ws_bad" data-label="Secret" data-category="workspace"></entity-mention> and <entity-mention data-id="ws_ok" data-label="OK WS" data-category="workspace"></entity-mention>.</p>';
 
-    const { mentions, text } = normalizeChatMessageHtml(html, ["ws_ok"]);
+    const { mentions, text } = normalize(html, ["ws_ok"]);
 
     expect(mentions).toEqual([
       {
@@ -172,7 +178,7 @@ describe("chat message markdown serializer", () => {
     const html =
       '<p><entity-mention data-id="ent_1" data-label="Doc A" data-category="entity" data-source-workspace-id="ws_bad"></entity-mention> and <entity-mention data-id="ent_2" data-label="Doc B" data-category="entity" data-source-workspace-id="ws_ok"></entity-mention>.</p>';
 
-    const { mentions, text } = normalizeChatMessageHtml(html, ["ws_ok"]);
+    const { mentions, text } = normalize(html, ["ws_ok"]);
 
     expect(mentions).toEqual([
       {
@@ -203,7 +209,7 @@ describe("chat message markdown serializer", () => {
           `<p><entity-mention data-id="${firstEntityId}" data-label="Entity 1" data-category="entity" data-source-workspace-id="${firstWorkspaceId}"></entity-mention>` +
           ` and <entity-mention data-id="${secondEntityId}" data-label="Entity 2" data-category="entity" data-source-workspace-id="${secondWorkspaceId}"></entity-mention>.</p>`;
 
-        const { mentions } = normalizeChatMessageHtml(html, [
+        const { mentions } = normalize(html, [
           firstWorkspaceId,
           secondWorkspaceId,
         ]);

@@ -75,7 +75,7 @@ export const CorrespondenceSection = ({
     className={cn(
       "rounded-lg border p-4",
       layout === "stack" && "space-y-3",
-      layout === "fields" && "grid gap-4 sm:grid-cols-2",
+      layout === "fields" && "grid grid-cols-1 gap-4 sm:grid-cols-2",
     )}
   >
     {children}

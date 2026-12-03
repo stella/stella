@@ -11,6 +11,7 @@ const listVariantsParamsSchema = v.object({
 });
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "List one clause's variants in sort order, each with its label, body, " +

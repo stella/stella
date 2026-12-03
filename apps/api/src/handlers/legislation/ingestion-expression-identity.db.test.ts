@@ -3,16 +3,31 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import {
+  createStatutePath,
+  createStatuteRouteParams,
+  extractStatuteDocumentIdFromRouteParam,
+  parseStatutePath,
+} from "@stll/api-contract/statute-route";
+import { sha256Hex } from "@stll/sha256/bun";
+
 import type { ScopedDb } from "@/api/db/safe-db";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import { resolveLegislationAddressesTx } from "@/api/handlers/legislation/address-owner";
+import { readAmendmentAddresses } from "@/api/handlers/legislation/amendment-addresses";
+import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
+import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import {
   LEGISLATION_WRITER_CONTRACT,
   processLegislationDocument,
+  runLegislationIngestion,
 } from "@/api/handlers/legislation/ingestion";
 import type {
   LegislationCorpusDependencies,
   ProcessLegislationResult,
 } from "@/api/handlers/legislation/ingestion";
+import { backfillStatuteSlugsPage } from "@/api/handlers/legislation/slug-backfill";
+import { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import { toSafeId } from "@/api/lib/branded-types";
 import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
 import type {
@@ -23,7 +38,10 @@ import type {
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  createTestPglite,
+  withPublicLawReaderRole,
+} from "@/api/tests/pglite-test-db";
 
 /**
  * The writer finds a version by the publisher's id, adopts a row written
@@ -96,6 +114,35 @@ const store = async (
     return panic(`expected a stored version, got ${result.type}`);
   }
   return result;
+};
+
+const countryNoteContaining = (
+  publisherIdentity: string | null,
+  requestedCountry: string,
+): unknown =>
+  expect.objectContaining({
+    type: "country-disagreement",
+    entries: expect.objectContaining({
+      [JSON.stringify(publisherIdentity)]: expect.objectContaining({
+        requestedCountry,
+        publisherIdentity,
+        firstRefusedAt: expect.any(String),
+        lastRefusedAt: expect.any(String),
+      }),
+    }),
+    overflow: false,
+    overflowObservationCount: 0,
+  });
+
+const countryEntryOf = (value: unknown, publisherIdentity: string | null) => {
+  if (!isRecord(value) || !isRecord(value["entries"])) {
+    panic("country observation fixture map missing");
+  }
+  const entry = value["entries"][JSON.stringify(publisherIdentity)];
+  if (!isRecord(entry)) {
+    panic("country observation fixture identity missing");
+  }
+  return entry;
 };
 
 const rowsOf = async (act: string) =>
@@ -199,7 +246,1305 @@ afterAll(async () => {
   await client.close();
 });
 
+const readAddress = async ({
+  slug,
+  asOf,
+  country = "CZE",
+}: {
+  slug: string;
+  asOf?: string;
+  country?: "CZE" | "SVK";
+}) =>
+  await readStatuteBySlugHandler({
+    legislationDb: async (read) =>
+      await withPublicLawReaderRole(
+        db,
+        async (tx) => await read(asTestRaw(tx)),
+      ),
+    params: { slug },
+    query: { country, ...(asOf === undefined ? {} : { asOf }) },
+  });
+
 describe("legislation writer identity", () => {
+  test("title fills keep a Work's existing address across later expressions", async () => {
+    const act = "2040/501";
+    const firstInput: LegislationDocumentInput = {
+      ...version({
+        act,
+        validFrom: "2024-01-01",
+        end: { type: "exclusive", on: "2025-01-01" },
+        title: "",
+      }),
+      fulltext: "§ 1 A published rule.",
+      metadata: {
+        versionIri: iriOf(act, "2024-01-01"),
+        titleEvidence: {
+          source: "none",
+          text: "",
+          reason: "source-title-unavailable",
+        },
+      },
+    };
+    const first = await store(firstInput);
+    const oldAddress = { slug: "501-2040-sb", asOf: "2024-06-01" };
+    expect(await readAddress(oldAddress)).toMatchObject({ id: first.id });
+    const filled = await store({
+      ...firstInput,
+      title: "A published title",
+      metadata: { versionIri: iriOf(act, "2024-01-01") },
+    });
+    expect(await readAddress(oldAddress)).toMatchObject({
+      id: first.id,
+      title: "A published title",
+    });
+    const next = await store(
+      version({
+        act,
+        validFrom: "2025-01-01",
+        title: "A later published title",
+      }),
+    );
+    expect(await readAddress(oldAddress)).toMatchObject({ id: first.id });
+    expect(
+      await readAddress({ slug: oldAddress.slug, asOf: "2025-06-01" }),
+    ).toMatchObject({ id: next.id });
+    expect(await readAddress({ slug: oldAddress.slug })).toMatchObject({
+      id: next.id,
+    });
+    expect(filled.id).toBe(first.id);
+    expect(filled.skipped).toBe(false);
+    const rows = await db
+      .select({ id: legislationDocuments.id, slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.eli, `eli/cz/sb/${act}`))
+      .orderBy(asc(legislationDocuments.versionValidFrom));
+    expect(rows).toEqual([
+      { id: first.id, slug: "501-2040-sb" },
+      { id: next.id, slug: "501-2040-sb" },
+    ]);
+  });
+
+  test("a Slovak citation address survives a title fill and a new expression", async () => {
+    const act = "2040/503";
+    const eli = "https://example.test/eli/sk/zz/2040/503";
+    const firstInput: LegislationDocumentInput = {
+      ...version({
+        act,
+        validFrom: "2024-01-01",
+        end: { type: "exclusive", on: "2025-01-01" },
+        title: "",
+      }),
+      eli,
+      country: "SVK",
+      language: "sk",
+      metadata: {
+        versionIri: iriOf(act, "2024-01-01"),
+        titleEvidence: {
+          source: "none",
+          text: "",
+          reason: "source-title-unavailable",
+        },
+      },
+    };
+    const first = await store(firstInput);
+    const address = {
+      slug: "503-2040-zz",
+      asOf: "2024-06-01",
+      country: "SVK",
+    } as const;
+    expect(await readAddress(address)).toMatchObject({ id: first.id });
+    await store({
+      ...firstInput,
+      title: "Oznámenie o zverejnení údajov",
+      metadata: { versionIri: iriOf(act, "2024-01-01") },
+    });
+    expect(await readAddress(address)).toMatchObject({
+      id: first.id,
+      title: "Oznámenie o zverejnení údajov",
+    });
+    const next = await store({
+      ...version({ act, validFrom: "2025-01-01", title: "Nové oznámenie" }),
+      eli,
+      country: "SVK",
+      language: "sk",
+    });
+    expect(await readAddress(address)).toMatchObject({ id: first.id });
+    expect(await readAddress({ ...address, asOf: "2025-06-01" })).toMatchObject(
+      { id: next.id, slug: address.slug },
+    );
+  });
+
+  test("refreshing every expression preserves all previously published slugs", async () => {
+    const act = "2040/502";
+    const firstInput = version({
+      act,
+      validFrom: "2024-01-01",
+      end: { type: "exclusive", on: "2025-01-01" },
+      title: "First name",
+    });
+    const nextInput = version({
+      act,
+      validFrom: "2025-01-01",
+      title: "Second name",
+    });
+    const first = await store(firstInput);
+    const next = await store(nextInput);
+    // Existing corpora may already expose different names for one Work.
+    await db
+      .update(legislationDocuments)
+      .set({ slug: "502-2040-sb-second-name" })
+      .where(eq(legislationDocuments.id, next.id));
+    const firstAddress = {
+      slug: "502-2040-sb-first-name",
+      asOf: "2024-06-01",
+    };
+    const nextAddress = {
+      slug: "502-2040-sb-second-name",
+      asOf: "2025-06-01",
+    };
+    expect(await readAddress(firstAddress)).toMatchObject({ id: first.id });
+    expect(await readAddress(nextAddress)).toMatchObject({ id: next.id });
+    await store({ ...firstInput, title: "Corrected first name" });
+    await store({ ...nextInput, title: "Corrected second name" });
+    expect(await readAddress(firstAddress)).toMatchObject({
+      id: first.id,
+      title: "Corrected first name",
+    });
+    expect(await readAddress(nextAddress)).toMatchObject({
+      id: next.id,
+      title: "Corrected second name",
+    });
+    const rows = await db
+      .select({ id: legislationDocuments.id, slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.eli, `eli/cz/sb/${act}`))
+      .orderBy(asc(legislationDocuments.versionValidFrom));
+    expect(rows).toEqual([
+      { id: first.id, slug: "502-2040-sb-first-name" },
+      { id: next.id, slug: "502-2040-sb-second-name" },
+    ]);
+  });
+
+  test("a new Work publishes at a stable distinct address while the incumbent keeps its segment", async () => {
+    const input = version({
+      act: "2040/504",
+      validFrom: "2024-01-01",
+      title: "Shared title",
+    });
+    const first = await store(input);
+    const other = {
+      ...input,
+      eli: "https://example.test/other/eli/cz/sb/2040/504",
+    };
+    const reported = spyOn(logger, "info");
+    let second: Extract<ProcessLegislationResult, { type: "stored" }>;
+    try {
+      second = await store(other);
+      expect(reported).toHaveBeenCalledWith("legislation.addresses.chosen", {
+        discriminated: 1,
+        legacyShared: 0,
+        choices: [
+          {
+            type: "discriminated",
+            work: {
+              sourceId: other.sourceId,
+              eli: other.eli,
+              language: other.language,
+            },
+            candidateAddress: {
+              country: "CZE",
+              slug: "504-2040-sb-shared-title",
+            },
+            address: {
+              country: "CZE",
+              slug: expect.stringMatching(
+                /^504-2040-sb-shared-title-work-[a-f0-9]{64}$/u,
+              ),
+            },
+          },
+        ],
+      });
+    } finally {
+      reported.mockRestore();
+    }
+    const [stored] = await db
+      .select({ slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.id, second.id));
+    if (stored?.slug === undefined || stored.slug === null) {
+      panic("The new Work needs a readable stored address");
+    }
+    expect(stored.slug).toMatch(
+      /^504-2040-sb-shared-title-work-[a-f0-9]{64}$/u,
+    );
+    expect(await readAddress({ slug: stored.slug })).toMatchObject({
+      id: second.id,
+    });
+    expect((await store({ ...other, title: "A later stated title" })).id).toBe(
+      second.id,
+    );
+    expect(await readAddress({ slug: stored.slug })).toMatchObject({
+      id: second.id,
+    });
+    expect(
+      await readAddress({ slug: "504-2040-sb-shared-title" }),
+    ).toMatchObject({ id: first.id });
+  });
+
+  test("a legacy shared address retains the established ORDER BY eli,id LIMIT1 incumbent", async () => {
+    const first = await store(
+      version({
+        act: "2040/505",
+        validFrom: "2024-01-01",
+        title: "First owner",
+      }),
+    );
+    const second = await store(
+      version({
+        act: "2040/506",
+        validFrom: "2024-01-01",
+        title: "Second owner",
+      }),
+    );
+    await db
+      .update(legislationDocuments)
+      .set({ slug: "505-2040-sb-first-owner" })
+      .where(eq(legislationDocuments.id, second.id));
+    expect(
+      await readAddress({ slug: "505-2040-sb-first-owner" }),
+    ).toMatchObject({ id: first.id });
+    expect(first.id).not.toBe(second.id);
+  });
+
+  test("equal-ELI legacy owners retain the established ascending id tie-break", async () => {
+    const input = version({
+      act: "2040/524",
+      validFrom: "2024-01-01",
+      title: "Established language",
+    });
+    const first = await store(input);
+    const other = await store({
+      ...input,
+      language: "en",
+      title: "Another language",
+    });
+    const slug = "524-2040-sb-established-language";
+    await db
+      .update(legislationDocuments)
+      .set({ slug })
+      .where(eq(legislationDocuments.id, other.id));
+    const incumbent = first.id < other.id ? first.id : other.id;
+    expect(await readAddress({ slug })).toMatchObject({ id: incumbent });
+    expect(await readAddress({ slug, asOf: "2024-06-01" })).toMatchObject({
+      id: incumbent,
+    });
+  });
+
+  test("a new expression in another country allocates without claiming a retained pair", async () => {
+    const act = "2040/7000";
+    const input = version({
+      act,
+      validFrom: "2024-01-01",
+      title: "Established",
+    });
+    const original = await store(input);
+    const foreign = await store({
+      ...input,
+      country: "SVK",
+      eli: `https://example.test/other/${input.eli}`,
+      expression: { publisherId: `${NAMESPACE}:country-owner-new-expression` },
+    });
+    const base = "7000-2040-sb-established";
+    const target = version({
+      act,
+      validFrom: "2025-01-01",
+      title: "Established",
+    });
+    const changed = await store({
+      ...target,
+      country: "SVK",
+      rawHash: "country-new-expression",
+    });
+    const slug = `${base}-work-${sha256Hex(JSON.stringify([SOURCE_ID, input.eli, input.language]))}`;
+    expect(await readAddress({ country: "SVK", slug: base })).toMatchObject({
+      id: foreign.id,
+    });
+    expect(await readAddress({ country: "SVK", slug })).toMatchObject({
+      id: changed.id,
+    });
+    expect(
+      await readAddress({ country: "CZE", slug: base, asOf: "2024-06-01" }),
+    ).toMatchObject({ id: original.id });
+    const [inherited] = await scopedDb(
+      async (tx) =>
+        await resolveLegislationAddressesTx(tx, [
+          {
+            ...input,
+            country: "SVK",
+            title: "Later title",
+            existingAddress: null,
+          },
+        ]),
+    );
+    expect(inherited).toEqual({ slug, outcome: "inherited" });
+  });
+
+  test.each(["publisher", "legacy"] as const)(
+    "a country-changing %s refresh keeps its established fields and records a typed note",
+    async (identity) => {
+      const act = identity === "publisher" ? "2040/7001" : "2040/7002";
+      const input = version({
+        act,
+        validFrom: "2024-01-01",
+        title: "Established",
+        withId: identity === "publisher",
+      });
+      const original = await store(input);
+      const before = await db
+        .select()
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.id, original.id));
+      let rawWrites = 0;
+      expect(
+        await processLegislationDocument(
+          {
+            ...version({
+              act,
+              validFrom: "2024-01-01",
+              title: "Changed title",
+            }),
+            country: "SVK",
+            rawHash: "country-correction",
+            sourceRaw: "rejected country payload",
+          },
+          scopedDb,
+          {
+            corpus,
+            writeSourceRaw: async () => {
+              rawWrites += 1;
+              return "legislation/raw/refused-country-fixture";
+            },
+          },
+        ).then((result) =>
+          result.type === "country-refresh-refused" ? result.error : undefined,
+        ),
+      ).toMatchObject({
+        _tag: "LegislationCountryChangeRefused",
+        documentId: original.id,
+        storedCountry: "CZE",
+        requestedCountry: "SVK",
+      });
+      expect(rawWrites).toBe(0);
+      expect(
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, original.id)),
+      ).toEqual(
+        before.map((row) => ({
+          ...row,
+          metadata: {
+            ...row.metadata,
+            countryDisagreement: countryNoteContaining(
+              `${NAMESPACE}:${iriOf(act, "2024-01-01")}`,
+              "SVK",
+            ),
+          },
+        })),
+      );
+      expect(
+        await readAddress({
+          country: "CZE",
+          slug: `${identity === "publisher" ? "7001" : "7002"}-2040-sb-established`,
+        }),
+      ).toMatchObject({ id: original.id });
+    },
+  );
+
+  test.each(["publisher", "legacy"] as const)(
+    "a country change between %s observation and the locked write is refused",
+    async (identity) => {
+      const input = version({
+        act: identity === "publisher" ? "2040/7003" : "2040/7006",
+        validFrom: "2024-01-01",
+        withId: identity === "publisher",
+        title: "Established",
+      });
+      const original = await store(input);
+      let repaired: (typeof legislationDocuments.$inferSelect)[] = [];
+      expect(
+        await processLegislationDocument(
+          {
+            ...input,
+            expression: {
+              publisherId: `${NAMESPACE}:${iriOf(identity === "publisher" ? "2040/7003" : "2040/7006", "2024-01-01")}`,
+            },
+            title: "Changed title",
+            rawHash: "country-race",
+            sourceRaw: "retained test payload",
+          },
+          scopedDb,
+          {
+            corpus,
+            writeSourceRaw: async () => {
+              // A separate deliberate correction commits after the initial read.
+              await db
+                .update(legislationDocuments)
+                .set({ country: "SVK" })
+                .where(eq(legislationDocuments.id, original.id));
+              repaired = await db
+                .select()
+                .from(legislationDocuments)
+                .where(eq(legislationDocuments.id, original.id));
+              expect(repaired.at(0)?.publisherExpressionId).toBe(
+                `${NAMESPACE}:${iriOf(identity === "publisher" ? "2040/7003" : "2040/7006", "2024-01-01")}`,
+              );
+              return "legislation/raw/country-race-fixture";
+            },
+          },
+        ).then((result) =>
+          result.type === "country-refresh-refused" ? result.error : undefined,
+        ),
+      ).toMatchObject({
+        _tag: "LegislationCountryChangeRefused",
+        documentId: original.id,
+        storedCountry: "SVK",
+        requestedCountry: "CZE",
+      });
+      expect(
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, original.id)),
+      ).toEqual(
+        repaired.map((row) => ({
+          ...row,
+          metadata: {
+            ...row.metadata,
+            countryDisagreement: countryNoteContaining(
+              `${NAMESPACE}:${iriOf(identity === "publisher" ? "2040/7003" : "2040/7006", "2024-01-01")}`,
+              "CZE",
+            ),
+          },
+        })),
+      );
+      expect(
+        await readAddress({
+          country: "SVK",
+          slug: `${identity === "publisher" ? "7003" : "7006"}-2040-sb-established`,
+        }),
+      ).toMatchObject({ id: original.id });
+    },
+  );
+
+  test.each([
+    {
+      act: "2040/7007",
+      storedCountry: "CZE",
+      requestedCountry: "cze",
+      expectedCountry: "CZE",
+    },
+    {
+      act: "2040/7008",
+      storedCountry: "cze",
+      requestedCountry: "CZE",
+      expectedCountry: "cze",
+    },
+    {
+      act: "2040/7009",
+      storedCountry: "",
+      requestedCountry: "cze",
+      expectedCountry: "CZE",
+    },
+  ])(
+    "country normalization retains an established pair or fills an empty country: $act",
+    async ({ act, storedCountry, requestedCountry, expectedCountry }) => {
+      const input = version({
+        act,
+        validFrom: "2024-01-01",
+        title: "Established",
+      });
+      const original = await store(input);
+      await db
+        .update(legislationDocuments)
+        .set({ country: storedCountry })
+        .where(eq(legislationDocuments.id, original.id));
+      const before = (
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, original.id))
+      ).at(0);
+      const refreshed = await store({
+        ...input,
+        country: requestedCountry,
+        title: storedCountry === "" ? input.title : "Refreshed",
+        rawHash: storedCountry === "" ? input.rawHash : `normalized-${act}`,
+      });
+      const after = (
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, original.id))
+      ).at(0);
+      expect(refreshed.id).toBe(original.id);
+      expect(after?.country).toBe(expectedCountry);
+      if (storedCountry !== "") {
+        expect(after?.slug).toBe(before?.slug);
+      }
+      expect(after?.title).toBe(
+        storedCountry === "" ? input.title : "Refreshed",
+      );
+    },
+  );
+
+  test("publisher-keyed historical country observations survive matching refreshes", async () => {
+    const first = version({ act: "2040/7010", validFrom: "2024-01-01" });
+    const second = version({ act: "2040/7011", validFrom: "2024-01-01" });
+    const firstRow = await store(first);
+    const secondRow = await store(second);
+    const result = await runLegislationIngestion({
+      source: { id: SOURCE_ID, syncCursor: null },
+      scopedDb,
+      signal: new AbortController().signal,
+      maxPages: 1,
+      adapter: {
+        key: NAMESPACE,
+        name: "Durable refusal fixture",
+        minRequestIntervalMs: 0,
+        outboundHostPolicy: {
+          type: "exact-origin",
+          origins: ["https://example.test"],
+        },
+        fetchPage: async () =>
+          Result.ok({
+            documents: [
+              { ...first, country: "SVK" },
+              { ...second, country: "SVK" },
+            ],
+            nextCursor: "durable-next",
+            coverage: { slice: "durable", reported: 2, collected: 2 },
+          }),
+        getTotalCount: async () => ({ type: "count", total: 2 }),
+        reconciliation: { type: "unsupported", reason: "synthetic fixture" },
+      },
+    });
+    expect(result).toMatchObject({
+      countryRefreshRefused: 2,
+      nextCursor: "durable-next",
+      coverage: [{ slice: "durable", reported: 2, collected: 2 }],
+    });
+    const read = async (id: typeof firstRow.id) =>
+      (
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, id))
+      ).at(0);
+    const firstNoted = await read(firstRow.id);
+    const secondNoted = await read(secondRow.id);
+    expect(firstNoted?.metadata?.["countryDisagreement"]).toEqual(
+      countryNoteContaining(first.expression?.publisherId ?? null, "SVK"),
+    );
+    expect(secondNoted?.metadata?.["countryDisagreement"]).toEqual(
+      countryNoteContaining(second.expression?.publisherId ?? null, "SVK"),
+    );
+    const repeated = await processLegislationDocument(
+      { ...first, country: "SVK" },
+      scopedDb,
+      { corpus },
+    );
+    expect(repeated.type).toBe("country-refresh-refused");
+    const again = await read(firstRow.id);
+    const originalEntry = countryEntryOf(
+      firstNoted?.metadata?.["countryDisagreement"],
+      first.expression?.publisherId ?? null,
+    );
+    const repeatedEntry = countryEntryOf(
+      again?.metadata?.["countryDisagreement"],
+      first.expression?.publisherId ?? null,
+    );
+    expect(repeatedEntry["firstRefusedAt"]).toBe(
+      originalEntry["firstRefusedAt"],
+    );
+    expect(repeatedEntry).toEqual({
+      ...originalEntry,
+      lastRefusedAt: expect.any(String),
+    });
+    await store({
+      ...first,
+      title: "Refreshed history",
+      rawHash: "refresh-with-history",
+    });
+    const refreshed = await read(firstRow.id);
+    expect(refreshed?.metadata?.["countryDisagreement"]).toEqual(
+      again?.metadata?.["countryDisagreement"],
+    );
+    expect(refreshed?.country).toBe(firstNoted?.country);
+    expect(refreshed?.slug).toBe(firstNoted?.slug);
+    expect(
+      (await read(secondRow.id))?.metadata?.["countryDisagreement"],
+    ).toEqual(secondNoted?.metadata?.["countryDisagreement"]);
+  });
+
+  test("one unclaimed legacy row keeps B and D history and bounds overflow observations", async () => {
+    const input = {
+      ...version({ act: "2040/7012", validFrom: "2024-01-01", withId: false }),
+      metadata: {},
+    };
+    const original = await store(input);
+    const observe = async (index: number) =>
+      await processLegislationDocument(
+        {
+          ...input,
+          country: "SVK",
+          expression: { publisherId: `${NAMESPACE}:country-cap-${index}` },
+        },
+        scopedDb,
+        { corpus },
+      );
+    const read = async () =>
+      (
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, original.id))
+      ).at(0);
+    expect((await observe(0)).type).toBe("country-refresh-refused");
+    const first = countryEntryOf(
+      (await read())?.metadata?.["countryDisagreement"],
+      `${NAMESPACE}:country-cap-0`,
+    );
+    expect((await observe(1)).type).toBe("country-refresh-refused");
+    expect((await observe(2)).type).toBe("country-refresh-refused");
+    expect((await observe(3)).type).toBe("country-refresh-refused");
+    expect((await observe(4)).type).toBe("country-refresh-refused");
+    expect((await observe(5)).type).toBe("country-refresh-refused");
+    expect((await observe(6)).type).toBe("country-refresh-refused");
+    expect((await observe(7)).type).toBe("country-refresh-refused");
+    const full = (await read())?.metadata?.["countryDisagreement"];
+    if (!isRecord(full) || !isRecord(full["entries"])) {
+      panic("bounded fixture map missing");
+    }
+    expect(Object.keys(full["entries"])).toHaveLength(8);
+    expect(full).toMatchObject({
+      overflow: false,
+      overflowObservationCount: 0,
+    });
+    expect(
+      countryEntryOf(full, `${NAMESPACE}:country-cap-0`)["firstRefusedAt"],
+    ).toBe(first["firstRefusedAt"]);
+    expect(
+      countryEntryOf(full, `${NAMESPACE}:country-cap-1`)["publisherIdentity"],
+    ).toBe(`${NAMESPACE}:country-cap-1`);
+    await observe(8);
+    const overflow = (await read())?.metadata?.["countryDisagreement"];
+    if (!isRecord(overflow) || !isRecord(overflow["entries"])) {
+      panic("overflow fixture map missing");
+    }
+    expect(Object.keys(overflow["entries"])).toEqual(
+      Object.keys(full["entries"]),
+    );
+    expect(overflow).toMatchObject({
+      overflow: true,
+      overflowObservationCount: 1,
+    });
+    await observe(0);
+    const repeated = (await read())?.metadata?.["countryDisagreement"];
+    expect(repeated).toMatchObject({
+      overflow: true,
+      overflowObservationCount: 1,
+    });
+    expect(
+      countryEntryOf(repeated, `${NAMESPACE}:country-cap-0`)["firstRefusedAt"],
+    ).toBe(first["firstRefusedAt"]);
+    await observe(8);
+    expect((await read())?.metadata?.["countryDisagreement"]).toMatchObject({
+      overflow: true,
+      overflowObservationCount: 2,
+    });
+    const beforeAgreement = (await read())?.metadata?.["countryDisagreement"];
+    await store({
+      ...input,
+      expression: { publisherId: `${NAMESPACE}:country-cap-1` },
+      rawHash: "agreeing-legacy",
+    });
+    expect((await read())?.metadata?.["countryDisagreement"]).toEqual(
+      beforeAgreement,
+    );
+    expect((await read())?.publisherExpressionId).toBe(
+      `${NAMESPACE}:country-cap-1`,
+    );
+  });
+
+  test("inheritance selects the requested country's address even when another country has a newer expression", async () => {
+    const input = version({
+      act: "2040/7004",
+      validFrom: "2024-01-01",
+      title: "Earlier title",
+    });
+    const first = await store(input);
+    const otherCountry = await store({
+      ...version({
+        act: "2040/7004",
+        validFrom: "2025-01-01",
+        title: "Other country",
+      }),
+      country: "SVK",
+    });
+    // Seed distinct stored addresses independently of the allocator under test.
+    await db
+      .update(legislationDocuments)
+      .set({ slug: "7004-2040-sb-other-country" })
+      .where(eq(legislationDocuments.id, otherCountry.id));
+    const [address] = await scopedDb(
+      async (tx) =>
+        await resolveLegislationAddressesTx(tx, [
+          { ...input, title: "Later title", existingAddress: null },
+        ]),
+    );
+    expect(address).toEqual({
+      slug: "7004-2040-sb-earlier-title",
+      outcome: "inherited",
+    });
+    expect(
+      await readAddress({
+        slug: "7004-2040-sb-earlier-title",
+        asOf: "2024-06-01",
+      }),
+    ).toMatchObject({ id: first.id });
+  });
+
+  test("one backfill page allocates and inherits separate country pairs of the same Work", async () => {
+    const input = version({
+      act: "2040/7005",
+      validFrom: "2024-01-01",
+      title: "Czech title",
+    });
+    await store(input);
+    const slovak = {
+      ...version({
+        act: "2040/7005",
+        validFrom: "2025-01-01",
+        title: "Slovak title",
+      }),
+      country: "SVK",
+    };
+    await store(slovak);
+    await db
+      .update(legislationDocuments)
+      .set({ slug: null })
+      .where(eq(legislationDocuments.eli, input.eli));
+    await backfillStatuteSlugsPage({ db: scopedDb, after: null, size: 500 });
+    const rows = await db
+      .select({
+        country: legislationDocuments.country,
+        slug: legislationDocuments.slug,
+      })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.eli, input.eli))
+      .orderBy(asc(legislationDocuments.country));
+    expect(rows).toEqual([
+      { country: "CZE", slug: "7005-2040-sb-czech-title" },
+      { country: "SVK", slug: "7005-2040-sb-slovak-title" },
+    ]);
+    const requests = [input, slovak].map((item) => ({
+      ...item,
+      title: "Changed title",
+      existingAddress: null,
+    }));
+    for (const ordered of [requests, requests.toReversed()]) {
+      const addresses = await scopedDb(
+        async (tx) => await resolveLegislationAddressesTx(tx, ordered),
+      );
+      expect(addresses).toEqual(
+        ordered.map((item) => ({
+          slug:
+            item.country === "CZE"
+              ? "7005-2040-sb-czech-title"
+              : "7005-2040-sb-slovak-title",
+          outcome: "inherited",
+        })),
+      );
+    }
+  });
+
+  test("a new expression inherits an established legacy-shared Work address without changing its reader incumbent", async () => {
+    const first = await store(
+      version({
+        act: "2040/514",
+        validFrom: "2024-01-01",
+        title: "Established owner",
+      }),
+    );
+    const otherInput = version({
+      act: "2040/515",
+      validFrom: "2024-01-01",
+      title: "Another owner",
+    });
+    const other = await store(otherInput);
+    const slug = "514-2040-sb-established-owner";
+    await db
+      .update(legislationDocuments)
+      .set({ slug })
+      .where(eq(legislationDocuments.id, other.id));
+    const [assignment] = await scopedDb(
+      async (tx) =>
+        await resolveLegislationAddressesTx(tx, [
+          { ...otherInput, existingAddress: null },
+        ]),
+    );
+    expect(assignment).toEqual({ slug, outcome: "inherited-legacy-shared" });
+    const next = await store(
+      version({
+        act: "2040/515",
+        validFrom: "2025-01-01",
+        title: "Later stated title",
+      }),
+    );
+    const rows = await db
+      .select({ id: legislationDocuments.id, slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.eli, otherInput.eli))
+      .orderBy(asc(legislationDocuments.versionValidFrom));
+    expect(rows).toEqual([
+      { id: other.id, slug },
+      { id: next.id, slug },
+    ]);
+    expect(await readAddress({ slug })).toMatchObject({ id: first.id });
+    expect(await readAddress({ slug, asOf: "2025-06-01" })).toMatchObject({
+      id: first.id,
+    });
+  });
+
+  for (const reverse of [false, true]) {
+    test(`a literal reserved title cannot claim another Work's derived address (${reverse ? "literal first" : "collision first"})`, async () => {
+      const act = reverse ? "2040/521" : "2040/520";
+      const input = version({
+        act,
+        validFrom: "2024-01-01",
+        title: "Shared title",
+      });
+      const first = await store(input);
+      const other = {
+        ...input,
+        eli: `https://example.test/other/eli/cz/sb/${act}`,
+      };
+      const number = reverse ? "521" : "520";
+      const base = `${number}-2040-sb-shared-title`;
+      const digest = sha256Hex(
+        JSON.stringify([SOURCE_ID, other.eli, other.language]),
+      );
+      const derived = `${base}-work-${digest}`;
+      const literal = {
+        ...input,
+        eli: `https://example.test/third/eli/cz/sb/${act}`,
+        title: `Shared title work ${digest}`,
+      };
+      const literalAddress = `${derived}-work-${sha256Hex(JSON.stringify([SOURCE_ID, literal.eli, literal.language]))}`;
+      const ordered = reverse ? [literal, other] : [other, literal];
+      for (const observation of ordered) {
+        await store(observation);
+      }
+      const second = await store({ ...other, title: "Later stated title" });
+      const third = await store({ ...literal, title: "Later literal title" });
+      expect(await readAddress({ slug: base })).toMatchObject({ id: first.id });
+      expect(await readAddress({ slug: derived })).toMatchObject({
+        id: second.id,
+        slug: derived,
+      });
+      expect(await readAddress({ slug: literalAddress })).toMatchObject({
+        id: third.id,
+        slug: literalAddress,
+      });
+    });
+  }
+
+  test("new Works sharing a batch base have the same canonical winner in either input order", async () => {
+    const input = version({
+      act: "2040/534",
+      validFrom: "2024-01-01",
+      title: "Shared batch title",
+    });
+    const other = {
+      ...input,
+      eli: "https://example.test/other/eli/cz/sb/2040/534",
+    };
+    const expectedOther = `534-2040-sb-shared-batch-title-work-${sha256Hex(JSON.stringify([SOURCE_ID, other.eli, other.language]))}`;
+    for (const inputs of [
+      [input, other],
+      [other, input],
+    ]) {
+      const result = await scopedDb(
+        async (tx) =>
+          await resolveLegislationAddressesTx(
+            tx,
+            inputs.map((item) => ({ ...item, existingAddress: null })),
+          ),
+      );
+      const byEli = new Map(
+        inputs.map((item, index) => [item.eli, result[index]?.slug]),
+      );
+      expect(byEli.get(input.eli)).toBe("534-2040-sb-shared-batch-title");
+      expect(byEli.get(other.eli)).toBe(expectedOther);
+    }
+  });
+
+  test("an unaddressed Work with multiple historical titles chooses consistently in either page order", async () => {
+    const input = version({
+      act: "2040/536",
+      validFrom: "2024-01-01",
+      title: "Alpha stated title",
+    });
+    const later = { ...input, title: "Zulu stated title" };
+    for (const inputs of [
+      [input, later],
+      [later, input],
+    ]) {
+      const addresses = await scopedDb(
+        async (tx) =>
+          await resolveLegislationAddressesTx(
+            tx,
+            inputs.map((item) => ({ ...item, existingAddress: null })),
+          ),
+      );
+      expect(addresses.map((item) => item.slug)).toEqual([
+        "536-2040-sb-alpha-stated-title",
+        "536-2040-sb-alpha-stated-title",
+      ]);
+    }
+  });
+
+  test("a maximum-length base is shortened before the complete identity suffix", async () => {
+    const input = version({
+      act: "2040/535",
+      validFrom: "2024-01-01",
+      title: "a".repeat(400),
+    });
+    await store(input);
+    const other = {
+      ...input,
+      eli: "https://example.test/other/eli/cz/sb/2040/535",
+    };
+    const stored = await store(other);
+    const [row] = await db
+      .select({ slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.id, stored.id));
+    if (row?.slug === undefined || row.slug === null) {
+      panic("A derived address must be stored");
+    }
+    expect(row.slug).toHaveLength(256);
+    expect(
+      row.slug.endsWith(
+        `-work-${sha256Hex(JSON.stringify([SOURCE_ID, other.eli, other.language]))}`,
+      ),
+    ).toBe(true);
+    expect(await readAddress({ slug: row.slug })).toMatchObject({
+      id: stored.id,
+    });
+  });
+
+  test("one backfill page assigns a colliding Work and an unrelated Work", async () => {
+    const input = version({
+      act: "2040/522",
+      validFrom: "2024-01-01",
+      title: "Shared title",
+    });
+    const first = await store(input);
+    const other = await store({
+      ...input,
+      eli: "https://example.test/other/eli/cz/sb/2040/522",
+    });
+    const unrelated = await store(
+      version({
+        act: "2040/523",
+        validFrom: "2024-01-01",
+        title: "Separate title",
+      }),
+    );
+    await db
+      .update(legislationDocuments)
+      .set({ slug: null })
+      .where(sql`${legislationDocuments.id} IN (${other.id}, ${unrelated.id})`);
+    const page = await backfillStatuteSlugsPage({
+      db: scopedDb,
+      after: null,
+      size: 100,
+    });
+    expect(page.unwrap()).toMatchObject({ written: 2, failed: 0 });
+    expect(
+      await readAddress({ slug: "522-2040-sb-shared-title" }),
+    ).toMatchObject({ id: first.id });
+    expect(
+      await readAddress({ slug: "523-2040-sb-separate-title" }),
+    ).toMatchObject({ id: unrelated.id });
+    const [stored] = await db
+      .select({ slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.id, other.id));
+    if (stored?.slug === undefined || stored.slug === null) {
+      panic("Backfill address missing");
+    }
+    expect(await readAddress({ slug: stored.slug })).toMatchObject({
+      id: other.id,
+    });
+  });
+
+  test("null-slug backfill inherits an existing Work address", async () => {
+    const first = await store(
+      version({
+        act: "2040/507",
+        validFrom: "2024-01-01",
+        title: "Original owner",
+      }),
+    );
+    const second = await store(
+      version({
+        act: "2040/507",
+        validFrom: "2025-01-01",
+        title: "Later title",
+      }),
+    );
+    await db
+      .update(legislationDocuments)
+      .set({ slug: null })
+      .where(eq(legislationDocuments.id, second.id));
+    const page = await backfillStatuteSlugsPage({
+      db: scopedDb,
+      after: null,
+      size: 100,
+    });
+    expect(page.unwrap()).toMatchObject({ written: 1, failed: 0 });
+    expect(
+      await readAddress({ slug: "507-2040-sb-original-owner" }),
+    ).toMatchObject({ id: second.id });
+    expect(
+      await readAddress({
+        slug: "507-2040-sb-original-owner",
+        asOf: "2024-06-01",
+      }),
+    ).toMatchObject({ id: first.id });
+  });
+
+  test("new expressions inherit the current sitemap owner while legacy aliases stay open", async () => {
+    const first = await store(
+      version({
+        act: "2040/508",
+        validFrom: "2024-01-01",
+        title: "First name",
+      }),
+    );
+    const second = await store(
+      version({
+        act: "2040/508",
+        validFrom: "2025-01-01",
+        title: "Second name",
+      }),
+    );
+    await db
+      .update(legislationDocuments)
+      .set({ slug: "508-2040-sb-second-name" })
+      .where(eq(legislationDocuments.id, second.id));
+    const third = await store(
+      version({
+        act: "2040/508",
+        validFrom: "2026-01-01",
+        title: "Third name",
+      }),
+    );
+    for (const slug of ["508-2040-sb-first-name", "508-2040-sb-second-name"]) {
+      expect(await readAddress({ slug })).toMatchObject({
+        id: third.id,
+        slug: "508-2040-sb-second-name",
+      });
+      expect(await readAddress({ slug, asOf: "2024-06-01" })).toMatchObject({
+        id: first.id,
+      });
+    }
+  });
+
+  test.each(["CZE", "SVK"] as const)(
+    "a %s amendment ID address remains self-canonical for the non-incumbent Work",
+    async (country) => {
+      const countrySegment = country === "CZE" ? "cz/sb" : "sk/zz";
+      const act = country === "CZE" ? "2040/530" : "2040/531";
+      const nextAct = country === "CZE" ? "2040/532" : "2040/533";
+      const input = {
+        ...version({ act, validFrom: "2024-01-01", title: "Established Work" }),
+        country,
+        language: country === "CZE" ? "cs" : "sk",
+        eli: `eli/${countrySegment}/${act}`,
+      };
+      const incumbent = await store(input);
+      const otherInput = {
+        ...version({
+          act: nextAct,
+          validFrom: "2024-01-01",
+          title: "Referenced Work",
+        }),
+        country,
+        language: input.language,
+        eli: `eli/${countrySegment}/${nextAct}`,
+      };
+      const other = await store(otherInput);
+      const [stored] = await db
+        .select({ slug: legislationDocuments.slug })
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.id, incumbent.id));
+      if (stored?.slug === undefined || stored.slug === null) {
+        panic("Incumbent fixture needs a stored address");
+      }
+      await db
+        .update(legislationDocuments)
+        .set({ slug: stored.slug })
+        .where(eq(legislationDocuments.id, other.id));
+      const readDb: Parameters<typeof readPublicLegislationHandler>[1] = async (
+        read,
+      ) =>
+        await withPublicLawReaderRole(
+          db,
+          async (tx) => await read(asTestRaw(tx)),
+        );
+      const addresses = await withPublicLawReaderRole(
+        db,
+        async (tx) =>
+          await readAmendmentAddresses(
+            asTestRaw(tx),
+            [otherInput.eli],
+            input.language,
+          ),
+      );
+      const href = addresses.get(otherInput.eli);
+      if (href === undefined) {
+        panic("Amendment fixture needs an address");
+      }
+      const route = parseStatutePath(href);
+      if (route === null) {
+        panic("Amendment address must parse as a real route");
+      }
+      const documentId = extractStatuteDocumentIdFromRouteParam(route.slug);
+      if (documentId === null) {
+        panic("A non-incumbent Work requires its id route");
+      }
+      const addressed = await readPublicLegislationHandler(
+        toSafeId<"legislationDocument">(documentId),
+        readDb,
+        "pages",
+      );
+      if (!("id" in addressed)) {
+        panic("Amendment id address must read its document");
+      }
+      expect(addressed).toMatchObject({ id: other.id, slug: null });
+      const canonical = createStatutePath(
+        createStatuteRouteParams({
+          country: addressed.country,
+          documentId: addressed.id,
+          eli: addressed.eli,
+          slug: addressed.slug,
+          version: null,
+        }),
+      );
+      expect(href).toBe(canonical); // The shared web canonical planner has no redirect to the incumbent's slug.
+      const canonicalRoute = parseStatutePath(canonical);
+      if (canonicalRoute === null) {
+        panic("Canonical id address must parse");
+      }
+      const canonicalId = extractStatuteDocumentIdFromRouteParam(
+        canonicalRoute.slug,
+      );
+      if (canonicalId === null) {
+        panic("Canonical address must retain its document identity");
+      }
+      expect(
+        await readPublicLegislationHandler(
+          toSafeId<"legislationDocument">(canonicalId),
+          readDb,
+          "pages",
+        ),
+      ).toMatchObject({ id: other.id, slug: null });
+      expect(await readAddress({ slug: stored.slug, country })).toMatchObject({
+        id: incumbent.id,
+        slug: stored.slug,
+      });
+      const versions = await listStatuteVersionsHandler({
+        documentId: other.id,
+        query: {},
+        legislationDb: readDb,
+        surface: "pages",
+      });
+      if (!("items" in versions)) {
+        panic("The referenced Work needs a version listing");
+      }
+      expect(versions.items).toMatchObject([
+        { id: other.id, slug: null, isDefault: true },
+      ]);
+      const rawRows = await db
+        .select({
+          id: legislationDocuments.id,
+          slug: legislationDocuments.slug,
+        })
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.id, other.id));
+      expect(rawRows).toEqual([{ id: other.id, slug: stored.slug }]);
+    },
+  );
+  test("an amendment ELI resolves to the stored named address", async () => {
+    const stored = await store(
+      version({
+        act: "2040/510",
+        validFrom: "2024-01-01",
+        title: "Amending title",
+      }),
+    );
+    const addresses = await withPublicLawReaderRole(
+      db,
+      async (tx) =>
+        await readAmendmentAddresses(
+          asTestRaw(tx),
+          ["eli/cz/sb/2040/510", "/eli/cz/sb/2040/510"],
+          "cs",
+        ),
+    );
+    for (const identifier of ["eli/cz/sb/2040/510", "/eli/cz/sb/2040/510"]) {
+      expect(addresses.get(identifier)).toBe(
+        "/law/cze/statutes/510-2040-sb-amending-title",
+      );
+    }
+    expect(
+      await readAddress({ slug: "510-2040-sb-amending-title" }),
+    ).toMatchObject({ id: stored.id });
+    expect(addresses.has("eli/cz/sb/2040/999")).toBe(false);
+  });
+
+  test("concurrent expressions reuse the address already owned by their Work", async () => {
+    await store(
+      version({
+        act: "2040/509",
+        validFrom: "2024-01-01",
+        title: "Original owner",
+      }),
+    );
+    const inputs = ["2025-01-01", "2026-01-01"].map((validFrom) =>
+      version({ act: "2040/509", validFrom, title: `Title ${validFrom}` }),
+    );
+    const stored = await Promise.all(
+      inputs.map(async (input) => await store(input)),
+    );
+    expect(
+      await readAddress({
+        slug: "509-2040-sb-original-owner",
+        asOf: "2026-06-01",
+      }),
+    ).toMatchObject({ id: stored[1]?.id });
+    expect(
+      await db
+        .selectDistinct({ slug: legislationDocuments.slug })
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.eli, "eli/cz/sb/2040/509")),
+    ).toEqual([{ slug: "509-2040-sb-original-owner" }]);
+  });
+
   test("a row stored without an id is adopted in place and keeps its UUID", async () => {
     const legacy = await store(
       version({ act: "2012/89", validFrom: "2025-07-01", withId: false }),

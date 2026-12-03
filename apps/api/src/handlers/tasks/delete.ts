@@ -18,6 +18,7 @@ const deleteTaskParamsSchema = workspaceParams({
  */
 const deleteTask = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Permanently delete one task from its matter, together with its " +

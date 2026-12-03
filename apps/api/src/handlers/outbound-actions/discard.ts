@@ -12,6 +12,7 @@ import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionScopedCount } from "@/api/lib/db/transitions";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { integration: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

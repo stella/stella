@@ -26,7 +26,6 @@ import {
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
-import { workspaceIsVisible } from "@stll/api-contract/workspace-status";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -311,7 +310,10 @@ import {
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { CONTENT_DELIVERY_AUDIT_ACTION } from "@/api/lib/audited-download";
-import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
+import {
+  type AccessibleWorkspace,
+  usableWorkspaceIds,
+} from "@/api/lib/auth/accessible-workspace";
 import { loadFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import type { ServerStartedChatTurn } from "@/api/lib/auth/member-caller";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -456,6 +458,7 @@ const normalizeOptionalArray = <T>(value: T[] | undefined): T[] => {
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",
@@ -468,19 +471,6 @@ const config = {
   body: agUiSendMessageBodySchema,
   requiresUsage: { actionType: "chat", laneRouting: true },
 } satisfies HandlerConfig;
-
-/** IDs of workspaces the chat may touch; deleting workspaces are excluded. */
-const usableWorkspaceIds = (
-  workspaces: readonly AccessibleWorkspace[],
-): AccessibleWorkspace["id"][] => {
-  const ids: AccessibleWorkspace["id"][] = [];
-  for (const workspace of workspaces) {
-    if (workspaceIsVisible(workspace.status)) {
-      ids.push(workspace.id);
-    }
-  }
-  return ids;
-};
 
 /**
  * One warning for a send that carried context its thread does not run with: a

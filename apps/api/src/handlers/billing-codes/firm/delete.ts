@@ -12,6 +12,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete one firm-wide billing code. Time entries already " +

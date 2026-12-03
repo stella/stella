@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 
-import { ButtonFace, InputFace, LabelFace } from "@stll/ui/control-face";
+import {
+  ButtonFace,
+  FormFace,
+  InputFace,
+  LabelFace,
+} from "@stll/ui/control-face";
 
 import { PendingText } from "@/components/pending-text";
 
@@ -35,7 +40,7 @@ export const OrganizationStepPending = () => (
         <PendingText id="onboarding.orgSubtitle" barClassName="w-52" />
       }
     />
-    <div className="mt-8 flex w-full flex-1 flex-col gap-4">
+    <FormFace className="mt-8 flex-1">
       <div className="flex flex-col items-start gap-2">
         <LabelFace>
           <PendingText id="onboarding.orgNameLabel" barClassName="w-24" />
@@ -49,6 +54,6 @@ export const OrganizationStepPending = () => (
           <PendingText id="onboarding.enterTeamName" barClassName="w-28" />
         </ButtonFace>
       </OrganizationStepFooter>
-    </div>
+    </FormFace>
   </>
 );

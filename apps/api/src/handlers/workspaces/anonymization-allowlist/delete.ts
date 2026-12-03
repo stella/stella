@@ -9,6 +9,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Remove one anonymization allowlist entry from a matter, so the term it " +

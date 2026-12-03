@@ -1,13 +1,9 @@
-import {
-  panic,
-  Result,
-  TaggedError,
-  type TaggedErrorClass,
-} from "better-result";
+import { panic, Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
 import { validate as validateCzDic } from "@stll/stdnum/cz/dic";
 import { validate as validateCzIco } from "@stll/stdnum/cz/ico";
+import { validate as validatePlNip } from "@stll/stdnum/pl/nip";
 
 import type { RegistryRequestObservation } from "../shared/request-observer.js";
 import { checkCzInsolvency, CZ_INSOLVENCY_SOURCE } from "./cz-insolvency.js";
@@ -20,7 +16,8 @@ import type {
   CzVatPayerRecord,
   CzVatReliabilityFinding,
 } from "./cz-vat-reliability.js";
-import { nowInstant } from "./result.js";
+import { checkPlVatStatus, PL_VAT_STATUS_SOURCE } from "./pl-vat-status.js";
+import { EntityCheckInputError, nowInstant } from "./result.js";
 import type {
   CheckedEntityCheckSubject,
   EntityCheckCancelledError,
@@ -35,6 +32,7 @@ import type {
 export const ENTITY_CHECK_KINDS = [
   "cz-insolvency",
   "cz-vat-reliability",
+  "pl-vat-status",
 ] as const;
 
 export type EntityCheckKind = (typeof ENTITY_CHECK_KINDS)[number];
@@ -42,11 +40,13 @@ export type EntityCheckKind = (typeof ENTITY_CHECK_KINDS)[number];
 type EntityCheckFindings = {
   "cz-insolvency": CzInsolvencyFinding;
   "cz-vat-reliability": CzVatReliabilityFinding;
+  "pl-vat-status": never;
 };
 
 type EntityCheckRecords = {
   "cz-insolvency": null;
   "cz-vat-reliability": CzVatPayerRecord;
+  "pl-vat-status": null;
 };
 
 type EntityCheckResultOf<TKind extends EntityCheckKind> = EntityCheckOutcome<
@@ -60,7 +60,7 @@ export type EntityCheckResult = {
 }[EntityCheckKind];
 
 type EntityCheckDescriptor = {
-  country: "CZ";
+  country: "CZ" | "PL";
   source: EntityCheckSource;
   subjectTypes: readonly [EntityCheckSubjectType, ...EntityCheckSubjectType[]];
   /**
@@ -83,15 +83,13 @@ const ENTITY_CHECKS = {
     subjectTypes: ["tax-id", "company-id"],
     companyId: "derive-tax-id",
   },
+  "pl-vat-status": {
+    country: "PL",
+    source: PL_VAT_STATUS_SOURCE,
+    subjectTypes: ["tax-id"],
+    companyId: "as-is",
+  },
 } as const satisfies Record<EntityCheckKind, EntityCheckDescriptor>;
-
-/** Rejected before any request: the subject cannot be sent to the source. */
-const EntityCheckInputErrorBase: TaggedErrorClass<"EntityCheckInputError"> =
-  TaggedError("EntityCheckInputError");
-
-export class EntityCheckInputError extends EntityCheckInputErrorBase<{
-  message: string;
-}> {}
 
 type InputResult<T> = Result<T, EntityCheckInputError>;
 
@@ -136,15 +134,15 @@ const COMPANY_ID_NORMALIZERS = {
       ? Result.ok(result.compact)
       : invalidInput("Company ID must be a valid Czech IČO (8 digits)");
   },
-} as const satisfies Record<
-  EntityCheckDescriptor["country"],
-  (value: string) => InputResult<string>
->;
+} as const satisfies Record<"CZ", (value: string) => InputResult<string>>;
 
 const normalizeCompanyId = (
   country: EntityCheckDescriptor["country"],
   value: string,
-): InputResult<string> => COMPANY_ID_NORMALIZERS[country](value);
+): InputResult<string> =>
+  country === "CZ"
+    ? COMPANY_ID_NORMALIZERS[country](value)
+    : invalidInput("The Polish VAT status check requires a NIP");
 
 // A tax ID in its prefixed form, e.g. CZ45274649. One entry per country, as
 // for company IDs.
@@ -156,6 +154,12 @@ const TAX_ID_NORMALIZERS = {
       : invalidInput(
           "Tax ID must be a valid Czech DIČ (CZ followed by 8 to 10 digits)",
         );
+  },
+  PL: (value) => {
+    const result = validatePlNip(value.trim().replace(/^PL/iu, ""));
+    return result.valid
+      ? Result.ok(result.compact)
+      : invalidInput("Tax ID must be a valid Polish NIP (10 digits)");
   },
 } as const satisfies Record<
   EntityCheckDescriptor["country"],
@@ -235,7 +239,7 @@ type SettleOptions<TKind extends EntityCheckKind, TFinding, TRecord> = {
   subject: EntityCheckSubject;
   signal: AbortSignal | undefined;
   observer: RegistryRequestObservation;
-  query: (
+  readPublisher: (
     subject: CheckedEntityCheckSubject,
     signal: AbortSignal | undefined,
     observer: RegistryRequestObservation,
@@ -250,7 +254,7 @@ const settle = async <TKind extends EntityCheckKind, TFinding, TRecord>({
   subject,
   signal,
   observer,
-  query,
+  readPublisher,
 }: SettleOptions<TKind, TFinding, TRecord>): Promise<
   Result<EntityCheckOutcome<TKind, TFinding, TRecord>, EntityCheckError>
 > => {
@@ -272,7 +276,7 @@ const settle = async <TKind extends EntityCheckKind, TFinding, TRecord>({
   }
   const checked = normalized.value;
   const checkedAt = nowInstant();
-  const answer = await query(checked, signal, observer);
+  const answer = await readPublisher(checked, signal, observer);
   if (answer.isErr()) {
     const error = answer.error;
     switch (error._tag) {
@@ -307,6 +311,9 @@ const settle = async <TKind extends EntityCheckKind, TFinding, TRecord>({
         checkedAt,
         sourceDataAsOf: value.sourceDataAsOf,
         record: value.record,
+        ...(value.vatRegistration === undefined
+          ? {}
+          : { vatRegistration: value.vatRegistration }),
       } satisfies EntityCheckOutcome<TKind, TFinding, TRecord>);
     }
     case "found": {
@@ -340,6 +347,9 @@ const settle = async <TKind extends EntityCheckKind, TFinding, TRecord>({
         subject: checked,
         checkedAt,
         sourceDataAsOf: value.sourceDataAsOf,
+        ...(value.vatRegistration === undefined
+          ? {}
+          : { vatRegistration: value.vatRegistration }),
       } satisfies EntityCheckOutcome<TKind, TFinding, TRecord>);
     }
     default: {
@@ -353,6 +363,7 @@ type EntityCheckRunner = (
   subject: EntityCheckSubject,
   signal: AbortSignal | undefined,
   observer: RegistryRequestObservation,
+  options: Pick<RunEntityCheckOptions, "asOf" | "reserveRequest">,
 ) => Promise<Result<EntityCheckResult, EntityCheckError>>;
 
 // One runner per kind; a new kind fails to compile until it names its source.
@@ -363,7 +374,7 @@ const ENTITY_CHECK_RUNNERS = {
       subject,
       signal,
       observer,
-      query: checkCzInsolvency,
+      readPublisher: checkCzInsolvency,
     }),
   "cz-vat-reliability": async (subject, signal, observer) =>
     await settle({
@@ -371,7 +382,31 @@ const ENTITY_CHECK_RUNNERS = {
       subject,
       signal,
       observer,
-      query: checkCzVatReliability,
+      readPublisher: checkCzVatReliability,
+    }),
+  "pl-vat-status": async (
+    subject,
+    signal,
+    observer,
+    { asOf, reserveRequest },
+  ) =>
+    await settle({
+      kind: "pl-vat-status",
+      subject,
+      signal,
+      observer,
+      readPublisher: async (checked, requestSignal, requestObserver) => {
+        if (checked.type !== "tax-id") {
+          return panic("The Polish VAT status check requires a tax ID");
+        }
+        return await checkPlVatStatus({
+          nip: checked.value,
+          asOf,
+          signal: requestSignal,
+          observer: requestObserver,
+          reserveRequest,
+        });
+      },
     }),
 } as const satisfies Record<EntityCheckKind, EntityCheckRunner>;
 
@@ -380,6 +415,8 @@ type RunEntityCheckOptions = {
   kind: EntityCheckKind;
   subject: EntityCheckSubject;
   signal?: AbortSignal | undefined;
+  asOf?: string | undefined;
+  reserveRequest?: ((signal?: AbortSignal) => Promise<boolean>) | undefined;
 };
 
 /**
@@ -392,6 +429,32 @@ export const runEntityCheck = async ({
   subject,
   signal,
   observer,
+  asOf,
+  reserveRequest,
 }: RunEntityCheckOptions): Promise<
   Result<EntityCheckResult, EntityCheckError>
-> => await ENTITY_CHECK_RUNNERS[kind](subject, signal, observer);
+> => {
+  if (asOf !== undefined) {
+    if (kind !== "pl-vat-status") {
+      return invalidInput("An as-of date is supported only by pl-vat-status");
+    }
+    const date = /^\d{4}-\d{2}-\d{2}$/u.test(asOf)
+      ? Result.try(() => Temporal.PlainDate.from(asOf)).unwrapOr(null)
+      : null;
+    if (
+      date === null ||
+      Temporal.PlainDate.compare(
+        date,
+        Temporal.Now.plainDateISO("Europe/Warsaw"),
+      ) > 0
+    ) {
+      return invalidInput(
+        "Use a valid as-of date (YYYY-MM-DD) through today in Poland",
+      );
+    }
+  }
+  return await ENTITY_CHECK_RUNNERS[kind](subject, signal, observer, {
+    asOf,
+    reserveRequest,
+  });
+};

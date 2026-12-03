@@ -56,6 +56,7 @@ const constructedRefusal: PublicCountryUnavailable = {
 
 const refusing = createSafeBoundedPublicHandler(
   {
+    effect: "read",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "health_infra" },

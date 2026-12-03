@@ -265,7 +265,7 @@ export const ManualTimeEntryForm = ({
     >
       <fieldset className="flex min-w-0 flex-col gap-4" disabled={pending}>
         {leading}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <Label id={`${fieldId}-date-label`} htmlFor={`${fieldId}-date`}>
               {tCommon("date")}

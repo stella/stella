@@ -20,7 +20,7 @@ import {
 } from "@/lib/auth-client";
 import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { emailSchema, schemaFormOptions, toFormErrors } from "@/lib/schema";
 
 import { SIGN_IN_CREDENTIAL_INPUT_SIZE } from "./sign-in-panel-face.pending";
@@ -143,6 +143,11 @@ export const PasswordSignInForm = ({
         });
 
         if (error) {
+          // Refused credentials are answered in place; there is nothing to report.
+          if (error.code === INVALID_SIGN_IN_CODE) {
+            notifyUserProblem(t("auth.invalidEmailOrPassword"));
+            return;
+          }
           analytics.captureError(toAuthClientError(error), {
             fingerprintKey: "PasswordSignInForm.onSubmit:failure",
             scope: {
@@ -151,12 +156,7 @@ export const PasswordSignInForm = ({
             },
           });
           if (error.status !== HTTP_TOO_MANY_REQUESTS) {
-            notifyUserError(
-              toAuthClientError(error),
-              error.code === INVALID_SIGN_IN_CODE
-                ? t("auth.invalidEmailOrPassword")
-                : t("errors.actionFailed"),
-            );
+            notifyUserError(toAuthClientError(error), t("errors.actionFailed"));
           }
           return;
         }

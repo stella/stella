@@ -35,6 +35,7 @@ const querySchema = v.object({
   cursor: v.optional(paginationCursorSchema()),
 });
 const config = {
+  effect: "unverified",
   contract: "patch",
   featureAccess: { type: "required", featureId: LEGAL_LISTS_FEATURE_ID },
   description:

@@ -1012,14 +1012,30 @@ describe("outbound request authority", () => {
   });
 
   test("issued identities reach request validation", async () => {
-    for (const request of requests) {
-      const result = await request({
-        addresses: [],
-        maxBytes: 1024,
-        permit: grantThirdPartyOutboundPermit(),
-        timeoutMs: HAPPY_PATH_TIMEOUT_MS,
-        url: new URL("file:///fixture"),
-      });
+    const options = {
+      maxBytes: 1024,
+      permit: grantThirdPartyOutboundPermit(),
+      url: new URL("file:///fixture"),
+    };
+    const {
+      safeOutboundFetchStreamWithHeadersTimeout,
+      ...numericTimeoutRequests
+    } = outboundPermitContract;
+    const results = await Promise.all([
+      ...Object.values(numericTimeoutRequests).map(
+        async (request) =>
+          await request({
+            ...options,
+            addresses: [],
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          }),
+      ),
+      safeOutboundFetchStreamWithHeadersTimeout({
+        ...options,
+        timeout: { type: "headers", ms: HAPPY_PATH_TIMEOUT_MS },
+      }),
+    ]);
+    for (const result of results) {
       expect(result.isErr()).toBe(true);
       if (result.isErr()) {
         expect(result.error.message).toMatch(

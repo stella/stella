@@ -25,6 +25,7 @@ import { CONTACT_TYPES, type ContactType } from "@stll/api-contract";
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { ContactMark } from "@stll/ui/contact-mark";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
@@ -492,11 +493,7 @@ const ContactCell = ({
         />
       );
     case "icon":
-      return contact.type === "person" ? (
-        <UserIcon className="text-muted-foreground size-4" />
-      ) : (
-        <BuildingIcon className="text-muted-foreground size-4" />
-      );
+      return <ContactMark name={contact.displayName} type={contact.type} />;
     case "name":
       return (
         <ContactNameLink
@@ -1019,7 +1016,7 @@ const CreateContactDialog = ({
             setAresBillingAddress(null);
             extraction.reset();
           }}
-          className="gap-0"
+          layout="sections"
           errors={formErrors}
           onSubmit={(e) => {
             e.preventDefault();

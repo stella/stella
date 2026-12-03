@@ -30,7 +30,12 @@ export type ProvisionReference = {
   unit: ProvisionUnit;
 };
 
-const designatorSchema = v.pipe(
+/**
+ * One provision designator (`2`, `2a`, `ch`, `IV`): non-empty, well-formed
+ * text without control or format characters, normalised to NFC. Every
+ * provision path shape reuses this rule.
+ */
+export const provisionDesignatorSchema = v.pipe(
   v.string(),
   v.minLength(1),
   v.check(
@@ -41,14 +46,14 @@ const designatorSchema = v.pipe(
 );
 
 export const provisionReferenceSchema = v.object({
-  letter: v.nullable(designatorSchema),
+  letter: v.nullable(provisionDesignatorSchema),
   openEnded: v.boolean(),
-  point: v.nullable(designatorSchema),
+  point: v.nullable(provisionDesignatorSchema),
   // Zero is a number a code can use (`28 C.F.R. § 0.85`); each grammar's
   // normalizer holds its own lower bound.
   section: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  sectionSuffix: v.nullable(designatorSchema),
-  sentence: v.nullable(designatorSchema),
-  subsection: v.nullable(designatorSchema),
+  sectionSuffix: v.nullable(provisionDesignatorSchema),
+  sentence: v.nullable(provisionDesignatorSchema),
+  subsection: v.nullable(provisionDesignatorSchema),
   unit: v.picklist(["article", "section"]),
 }) satisfies v.GenericSchema<ProvisionReference>;

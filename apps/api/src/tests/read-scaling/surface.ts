@@ -1,31 +1,83 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
-const LedgerEntrySchema = v.object({
-  id: v.pipe(v.string(), v.minLength(1)),
-  reason: v.pipe(v.string(), v.trim(), v.minLength(12)),
-});
-const ScalingLedgerSchema = v.object({
-  unmeasuredReads: v.array(LedgerEntrySchema),
-  pendingWriteHarness: v.array(LedgerEntrySchema),
+const LedgerIdSchema = v.pipe(v.string(), v.minLength(1));
+
+/**
+ * Why a surface is not measured yet, as a claim the census checks rather
+ * than prose: the claim holds while the entry's section holds it.
+ *
+ * - `awaits-read-scenario`: the surface declares a read and no read scenario
+ *   measures it (an entry for a measured or a write surface fails).
+ * - `awaits-write-harness`: the surface declares a write and no scenario
+ *   measures it; `note` records what is already known about its work.
+ */
+const ScalingLedgerSchema = v.strictObject({
+  unmeasuredReads: v.array(
+    v.strictObject({
+      id: LedgerIdSchema,
+      reason: v.strictObject({ type: v.literal("awaits-read-scenario") }),
+    }),
+  ),
+  pendingWriteHarness: v.array(
+    v.strictObject({
+      id: LedgerIdSchema,
+      reason: v.strictObject({
+        type: v.literal("awaits-write-harness"),
+        note: v.optional(v.pipe(v.string(), v.trim(), v.minLength(12))),
+      }),
+    }),
+  ),
 });
 
+export type ScalingLedger = v.InferOutput<typeof ScalingLedgerSchema>;
+
+/** The current ledger, every entry's reason typed for its section. */
+export const parseTypedScalingLedger = (
+  value: unknown,
+  label: string,
+): ScalingLedger => {
+  const parsed = v.safeParse(ScalingLedgerSchema, value);
+  return parsed.success
+    ? parsed.output
+    : panic(`${label} entries must carry the typed reason of their section`);
+};
+
+/** Membership needs ids only, so a base written before typed reasons parses. */
+const ScalingLedgerMembershipSchema = v.object({
+  unmeasuredReads: v.array(v.object({ id: LedgerIdSchema })),
+  pendingWriteHarness: v.array(v.object({ id: LedgerIdSchema })),
+});
+
+/**
+ * A mounted route as the census reads it: the effect its definition
+ * declares, never its HTTP method. A `POST` search is a read.
+ */
+type ScalingRoute = {
+  method: string;
+  path: string;
+  definition: { config: { effect: "read" | "write" | "unverified" } };
+};
+
 /** Membership comes from the mounted router, including prefixes and plugins. */
-export const apiScalingSurface = (
-  routes: readonly { method: string; path: string }[],
-) => {
-  const routesById = new Map(
+export const apiScalingSurface = (routes: readonly ScalingRoute[]) => {
+  const effectById = new Map(
     routes
       .filter(({ path }) => path === "/v1" || path.startsWith("/v1/"))
-      .map(({ method, path }) => [`${method} ${path}`, method]),
+      .map(({ method, path, definition }) => [
+        `${method} ${path}`,
+        definition.config.effect,
+      ]),
   );
   return {
-    reads: [...routesById]
-      .filter(([, method]) => method === "GET")
+    // An unverified route may be a read, so its growth is measured as one;
+    // only a declared write waits for the write harness.
+    reads: [...effectById]
+      .filter(([, effect]) => effect !== "write")
       .map(([id]) => id)
       .toSorted(),
-    writes: [...routesById]
-      .filter(([, method]) => !["GET", "HEAD", "OPTIONS"].includes(method))
+    writes: [...effectById]
+      .filter(([, effect]) => effect === "write")
       .map(([id]) => id)
       .toSorted(),
   };
@@ -48,7 +100,7 @@ export const mcpScalingSurface = (
 type ScalingCoverageOptions = {
   surface: readonly string[];
   measured: readonly string[];
-  exemptions: readonly { id: string; reason: string }[];
+  exemptions: readonly { id: string }[];
 };
 export const scalingCoverageViolations = ({
   surface,
@@ -65,10 +117,9 @@ export const scalingCoverageViolations = ({
     ...measured
       .filter((id) => !existing.has(id))
       .map((id) => `stale scenario: ${id}`),
-    ...exemptions.flatMap(({ id, reason }) => [
+    ...exemptions.flatMap(({ id }) => [
       ...(!existing.has(id) ? [`stale exemption: ${id}`] : []),
       ...(measuredIds.has(id) ? [`remove measured exemption: ${id}`] : []),
-      ...(reason.trim().length < 12 ? [`exemption needs a reason: ${id}`] : []),
     ]),
     ...(exemptIds.size !== exemptions.length ? ["duplicate exemptions"] : []),
     ...(measuredIds.size !== measured.length ? ["duplicate scenarios"] : []),
@@ -77,7 +128,7 @@ export const scalingCoverageViolations = ({
 
 /** Prefix the sections so moving an entry cannot renew its allowance. */
 export const parseScalingLedger = (text: string, label: string): string[] => {
-  const parsed = v.safeParse(ScalingLedgerSchema, JSON.parse(text));
+  const parsed = v.safeParse(ScalingLedgerMembershipSchema, JSON.parse(text));
   if (!parsed.success) {
     return panic(
       `${label} must contain reasoned read and write ledger sections`,
@@ -117,4 +168,34 @@ export const withNewWriteRoutes = ({
     ...base,
     ...current.filter((entry) => !known.has(entry) && pendingWrites.has(entry)),
   ];
+};
+
+type RehomedBaseEntriesOptions = {
+  /** The ledger entries on the base, section-prefixed. */
+  base: readonly string[];
+  /** The mounted surfaces each section now holds, by declared effect. */
+  reads: readonly string[];
+  writes: readonly string[];
+};
+
+/**
+ * Base entries filed in the section the surface's declared effect now
+ * selects. A base filed surfaces by HTTP method, so a `POST` read sat among
+ * the writes; moving it to the reads renews nothing, while an entry for a
+ * surface the change adds still counts as new.
+ */
+export const rehomedBaseEntries = ({
+  base,
+  reads,
+  writes,
+}: RehomedBaseEntriesOptions): string[] => {
+  const readIds = new Set(reads);
+  const writeIds = new Set(writes);
+  return base.map((entry) => {
+    const id = entry.slice(entry.indexOf(":") + 1);
+    if (readIds.has(id)) {
+      return `unmeasuredReads:${id}`;
+    }
+    return writeIds.has(id) ? `pendingWriteHarness:${id}` : entry;
+  });
 };

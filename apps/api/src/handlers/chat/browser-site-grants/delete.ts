@@ -11,6 +11,7 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { pushSiteGrantsToRuns } from "@/api/lib/desktop-runner/site-grants";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

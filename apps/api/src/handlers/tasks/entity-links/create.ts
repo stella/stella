@@ -177,6 +177,7 @@ export const createEntityLinkHandler = async function* ({
 
 const createEntityLink = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     idempotency: { type: "replay" },
     description:

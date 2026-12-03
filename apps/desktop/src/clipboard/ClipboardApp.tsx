@@ -55,7 +55,7 @@ import { Form } from "@stll/ui/form";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  Building2Icon,
+  BusinessRegistryIcon,
   ChevronsUpDownIcon,
   CircleHelpIcon,
   ClipboardIcon,
@@ -136,6 +136,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
@@ -279,7 +280,7 @@ const CLIPBOARD_NO_GROUP_DROP_ID = "__no_group__";
 // the icon is the affordance for the arrow keys that switch it.
 const CLIPBOARD_SCOPE_PRESENTATION = {
   clips: { icon: ClipboardIcon, label: "clips" },
-  registry: { icon: Building2Icon, label: "externalRegistry" },
+  registry: { icon: BusinessRegistryIcon, label: "externalRegistry" },
 } as const satisfies Record<
   ClipboardSearchScope,
   { icon: LucideIcon; label: "clips" | "externalRegistry" }
@@ -971,7 +972,7 @@ const DialogShell = ({
         viewportClassName="grid-rows-[1fr_auto_1fr] px-5 py-3"
       >
         <Form
-          className="min-h-0 gap-0"
+          layout="sections"
           onSubmit={(event) => {
             event.preventDefault();
             onSubmit();
@@ -1329,10 +1330,11 @@ const ClipboardContextMenu = ({
   );
 };
 
-function reportShortcutReadFailure() {
+function reportShortcutReadFailure(rejection?: unknown) {
   reportDesktopError({
     code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
     operation: DESKTOP_TELEMETRY_OPERATIONS.shortcutUpdate,
+    ...rejectionReason(rejection),
     window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
   });
 }
@@ -1674,7 +1676,9 @@ const ClipboardApp = () => {
   const t = useTranslations("clipboard");
   const locale = useLocale();
   const tTranscribe = useTranslations("transcribe");
-  const dictationAvailability = useDictationAvailability();
+  const dictationAvailability = useDictationAvailability(
+    DESKTOP_TELEMETRY_WINDOWS.clipboard,
+  );
   const railDirection = isUiLocale(locale)
     ? getUiLocaleDirection(locale)
     : "ltr";
@@ -1915,10 +1919,11 @@ const ClipboardApp = () => {
             setError({ message: errorReadHistory, source: "read" });
           });
       },
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistorySubscribe,
+          ...rejectionReason(rejection),
           window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
         });
         setError({ message: errorReadHistory, source: "read" });
@@ -2353,10 +2358,11 @@ const ClipboardApp = () => {
           }
           handleWindowSession(payload);
         },
-        onError: () => {
+        onError: (rejection) => {
           reportDesktopError({
             code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
             operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardWindowHide,
+            ...rejectionReason(rejection),
             window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
           });
           setError({ message: t("errorUpdateHistory"), source: "operation" });
@@ -3161,7 +3167,10 @@ const ClipboardApp = () => {
                           applyScope({ next: "registry", focusSearch: true })
                         }
                       >
-                        <Building2Icon aria-hidden="true" className="size-4" />
+                        <BusinessRegistryIcon
+                          aria-hidden="true"
+                          className="size-4"
+                        />
                         <span className="min-w-0 wrap-break-word">
                           {t("noResultsSearchRegistries", {
                             query: filterQuery,

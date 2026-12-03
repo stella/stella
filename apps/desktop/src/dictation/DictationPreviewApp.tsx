@@ -12,6 +12,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 
@@ -76,10 +77,14 @@ const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   isCancelPrompt(value.cancel);
 
 /** Fixed codes only: the panel never reports what it shows. */
-const reportPreviewFailure = (code: "invokeFailed" | "invalidResponse") => {
+const reportPreviewFailure = (
+  code: "invokeFailed" | "invalidResponse",
+  rejection?: unknown,
+) => {
   reportDesktopError({
     code: DESKTOP_TELEMETRY_ERROR_CODES[code],
     operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+    ...rejectionReason(rejection),
     window: DESKTOP_TELEMETRY_WINDOWS.main,
   });
 };
@@ -118,8 +123,8 @@ const DictationPreviewApp = () => {
       handler: () => {
         void refresh();
       },
-      onError: () => {
-        reportPreviewFailure("invokeFailed");
+      onError: (rejection) => {
+        reportPreviewFailure("invokeFailed", rejection);
       },
       // Read again once the listener is live: a change emitted before then
       // is in the snapshot.

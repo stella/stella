@@ -308,7 +308,9 @@ const serveProbe = (body: v.GenericSchema): TestServer =>
     createHttpApp({
       middleware: [errorBoundary],
       routes: routes({
-        "/probe": { POST: defineEndpoint.public({ body }, () => "ok") },
+        "/probe": {
+          POST: defineEndpoint.public({ effect: "read", body }, () => "ok"),
+        },
       }),
     }),
   );

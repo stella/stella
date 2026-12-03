@@ -344,6 +344,7 @@ const readAncestorRelation = async ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Move one document, folder, or task into another folder of the same " +

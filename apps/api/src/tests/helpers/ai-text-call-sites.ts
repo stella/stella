@@ -38,6 +38,7 @@ import type {
   TextCallSiteDriver,
   TextGenerationOutcome,
 } from "@/api/tests/helpers/ai-text-replay";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import type { ProviderWireCassette } from "@/api/tests/helpers/provider-wire-cassette";
 import { wireOrgAIConfig } from "@/api/tests/helpers/provider-wire-contract";
@@ -393,6 +394,7 @@ const emailSummaryDriver = textCallSiteDriver({
         traceId: "ai-text-replay",
       }),
       abortSignal: new AbortController().signal,
+      completion: cloudOnlyCompletionDeps(),
     });
     if (Result.isError(result)) {
       return { type: "failed", status: result.error.status };
@@ -403,7 +405,7 @@ const emailSummaryDriver = textCallSiteDriver({
     );
     return expected.type === "success" && expected.text === undefined
       ? { type: "text" }
-      : { type: "text", text: result.value };
+      : { type: "text", text: result.value.text };
   },
   answerFor: (expected): EmailAnswer => {
     switch (expected.type) {

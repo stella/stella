@@ -26,6 +26,7 @@ const invoiceParamsSchema = workspaceParams({
 
 const deleteInvoice = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Delete a draft invoice and return every time entry and expense on it to " +

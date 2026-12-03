@@ -32,6 +32,7 @@ const abortParamsSchema = workspaceParams({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Abandon an upload reserved by uploads.create, discarding the staged " +

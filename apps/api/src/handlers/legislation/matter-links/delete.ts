@@ -13,6 +13,7 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { workspaceResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Unlink one statute provision from a matter without changing the legislation corpus.",

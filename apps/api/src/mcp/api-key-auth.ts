@@ -6,6 +6,7 @@ import * as v from "valibot";
 
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
+import { runOutsideRouteEffect } from "@/api/http/route-effect-probe";
 import { getAuth, resolveCredentialMemberAuthorization } from "@/api/lib/auth";
 import type { VerifyApiKey } from "@/api/lib/auth/api-key-endpoints";
 import {
@@ -143,14 +144,18 @@ const resolvePresentedMachineApiKey = async (
 ): Promise<MachineApiKeyCredential> => {
   const verification =
     metering === "metered"
-      ? await (verifyApiKey ?? getAuth().api.verifyApiKey)({
-          body: {
-            // Scoping to this configuration means a key minted under any other
-            // configuration fails here rather than being accepted as a machine key.
-            configId: MACHINE_API_KEY_CONFIG_ID,
-            key: credential,
-          },
-        })
+      ? // The key's own use bookkeeping, not the route's effect.
+        await runOutsideRouteEffect(
+          async () =>
+            await (verifyApiKey ?? getAuth().api.verifyApiKey)({
+              body: {
+                // Scoping to this configuration means a key minted under any other
+                // configuration fails here rather than being accepted as a machine key.
+                configId: MACHINE_API_KEY_CONFIG_ID,
+                key: credential,
+              },
+            }),
+        )
       : {
           valid: true,
           error: null,

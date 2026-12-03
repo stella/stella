@@ -63,9 +63,9 @@ export const isExpiredCredentialsError = (error: unknown): boolean => {
   return message?.toLowerCase().includes(EXPIRED_CREDENTIAL_MESSAGE) === true;
 };
 
-/** Explicit deadline ownership is reserved for the scheduled replayer. */
+/** Deadline-owned refreshes must resolve cancellable, explicit credentials. */
 export type S3CredentialRefreshOptions = {
-  mode: "replay-strict";
+  mode: "replay-strict" | "maintenance-strict";
   signal: AbortSignal;
 };
 

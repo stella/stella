@@ -563,7 +563,7 @@ export const ImportCandidateCard = ({
         </Button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {fields.map((field) =>
           field === "type" ? (
             <Field key={field}>

@@ -56,8 +56,17 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             const expectedRows = scenario.kind === "database-page" ? 10 : 1;
             expect(at10.rows).toBe(expectedRows);
             expect(at200.rows).toBe(expectedRows);
-            expect(at10.statements).toBeGreaterThan(0);
-            expect(at10.transactionRoundTrips).toBeGreaterThan(0);
+            if (scenario.kind === "external-read") {
+              for (const result of [at10, at200]) {
+                expect(result.statements).toBe(0);
+                expect(result.transactionRoundTrips).toBe(0);
+              }
+              expect(at10).toMatchObject({ requests: 4 });
+              expect(at200).toEqual(at10);
+            } else {
+              expect(at10.statements).toBeGreaterThan(0);
+              expect(at10.transactionRoundTrips).toBeGreaterThan(0);
+            }
             expect(
               readScalingViolations({ small: at10, large: at200 }),
             ).toEqual([]);

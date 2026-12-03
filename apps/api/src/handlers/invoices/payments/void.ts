@@ -19,6 +19,7 @@ const paymentParamsSchema = workspaceParams({
 
 const voidInvoicePaymentHandler = createSafeHandler(
   {
+    effect: "write",
     moneyResponse: invoicePaymentMoneyResponse,
     contract: "patch",
     description:

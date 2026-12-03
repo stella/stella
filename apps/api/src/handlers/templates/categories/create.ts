@@ -10,6 +10,7 @@ import {
 } from "../categories";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Create a category in the organization's template category tree, " +

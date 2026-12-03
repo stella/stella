@@ -9,6 +9,7 @@ import type { BuiltInChatToolPolicyKindByName } from "@stll/api-contract";
  */
 export const RAW_MODE_ONLY_CHAT_TOOL_NAMES = [
   "counterparty_check",
+  "lookup_court_proceeding",
   "review_folder_consistency",
   "request_secret",
   "use_connector_secret",
@@ -17,7 +18,11 @@ export const RAW_MODE_ONLY_CHAT_TOOL_NAMES = [
 export type RawModeOnlyChatToolName =
   (typeof RAW_MODE_ONLY_CHAT_TOOL_NAMES)[number];
 
-const RAW_MODE_ONLY = new Set<string>(RAW_MODE_ONLY_CHAT_TOOL_NAMES);
+const RAW_MODE_ONLY = new Set<string>([
+  ...RAW_MODE_ONLY_CHAT_TOOL_NAMES,
+  // Stored turns can contain the former name even after registration changes.
+  "infosoud_lookup_case",
+]);
 
 export const isRawModeOnlyChatTool = (name: string): boolean =>
   RAW_MODE_ONLY.has(name);

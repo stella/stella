@@ -17,6 +17,7 @@ const fromStarterBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Create or reopen the organization's playbook from a bundled starter, " +

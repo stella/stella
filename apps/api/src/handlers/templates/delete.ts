@@ -106,6 +106,7 @@ export const deleteTemplateHandler = async function* ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Permanently delete an organization template with its version history, its " +

@@ -19,6 +19,7 @@ import { isRequiredViewLayout } from "@/api/lib/views";
 import { parseStoredViewLayout } from "@/api/lib/views-schema";
 
 const config = {
+  effect: "write",
   contract: "patch",
   featureAccess: AVT_LAYOUT_FEATURE_ACCESS,
   description:

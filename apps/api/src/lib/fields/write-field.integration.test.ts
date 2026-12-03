@@ -546,6 +546,47 @@ describe("writing a field value", () => {
     );
   });
 
+  test("refuses a write whose expected field row was replaced meanwhile", async () => {
+    await writeOverRest(restPropertyId, "Harbrook Marine Ltd");
+    const fieldIdNow = async () => {
+      const [row] = await db
+        .select({ id: fields.id })
+        .from(fields)
+        .where(eq(fields.propertyId, restPropertyId));
+      return row?.id ?? panic("the cell has no field row");
+    };
+    const read = await fieldIdNow();
+    await writeOverRest(restPropertyId, "Harbrook Marine plc");
+    const writeExpecting = async (expectedFieldId: SafeId<"field">) =>
+      await Result.gen(() =>
+        writeFieldValue({
+          safeDb: safeDb(),
+          authority: editor,
+          workspaceId,
+          userId: userId(),
+          recordAuditEvent: recorder(),
+          entityId,
+          propertyId: restPropertyId,
+          content: textContent("Harbrook Marine AG"),
+          expectedFieldId,
+          flushSearchRepairs: false,
+        }),
+      );
+
+    const stale = await writeExpecting(read);
+    expect(Result.isError(stale) && stale.error).toMatchObject({
+      status: 409,
+    });
+    expect((await cellState(restPropertyId)).field).toEqual({
+      content: textContent("Harbrook Marine plc"),
+    });
+
+    expect(Result.isOk(await writeExpecting(await fieldIdNow()))).toBe(true);
+    expect((await cellState(restPropertyId)).field).toEqual({
+      content: textContent("Harbrook Marine AG"),
+    });
+  });
+
   test("a cell no run settled records no override", async () => {
     await writeOverRest(restPropertyId, "Typed by hand");
     await writeOverRest(restPropertyId, "Typed again");

@@ -1,0 +1,36 @@
+{
+  "redirect": {
+    "sourceUrl": "https://publications.europa.eu/resource/cellar/5980acd6-b5e4-11ee-b164-01aa75ed71a1.0011.05",
+    "capturedAt": "2026-12-02T11:05:15Z",
+    "capture": "recorded",
+    "status": 303,
+    "headers": {
+      "Location": "http://publications.europa.eu/resource/cellar/5980acd6-b5e4-11ee-b164-01aa75ed71a1.0011.05/DOC_1"
+    }
+  },
+  "refusal": {
+    "sourceUrl": "https://publications.europa.eu/resource/cellar/5980acd6-b5e4-11ee-b164-01aa75ed71a1.0011.05",
+    "capture": "synthetic-status",
+    "preparedAt": "2026-12-02",
+    "status": 429,
+    "headers": {
+      "Retry-After": "90"
+    }
+  },
+  "transient": {
+    "sourceUrl": "https://publications.europa.eu/resource/cellar/5980acd6-b5e4-11ee-b164-01aa75ed71a1.0011.05",
+    "capture": "synthetic-status",
+    "preparedAt": "2026-12-02",
+    "status": 503,
+    "headers": {
+      "Retry-After": "120"
+    }
+  },
+  "serverError": {
+    "sourceUrl": "https://publications.europa.eu/resource/cellar/5980acd6-b5e4-11ee-b164-01aa75ed71a1.0011.05",
+    "capture": "synthetic-status",
+    "preparedAt": "2026-12-02",
+    "status": 503,
+    "headers": {}
+  }
+}

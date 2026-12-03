@@ -20,6 +20,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 const LOCAL_STOP_SETTLE_WAIT_MS = 10_000;
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Stop a turn of one of your chat threads. Idempotent: the answer is the " +

@@ -123,7 +123,7 @@ export const TimeEntryNarrativeField = ({
 
     onChange(requestResult.value.narrative);
     const { ranOn } = requestResult.value;
-    setPolishedOn(ranOn?.target === "desktop" ? ranOn.harness : null);
+    setPolishedOn(ranOn.target === "desktop" ? ranOn.harness : null);
   };
 
   return (

@@ -368,10 +368,16 @@ const createBudgetApp = () => {
         [
           routes({
             "/law/statutes/search": {
-              GET: defineEndpoint.public({}, () => ({ items: [] })),
+              GET: defineEndpoint.public({ effect: "read" }, () => ({
+                items: [],
+              })),
             },
-            "/law/statutes": { GET: defineEndpoint.public({}, () => "browse") },
-            "/other": { GET: defineEndpoint.public({}, () => "ordinary") },
+            "/law/statutes": {
+              GET: defineEndpoint.public({ effect: "read" }, () => "browse"),
+            },
+            "/other": {
+              GET: defineEndpoint.public({ effect: "read" }, () => "ordinary"),
+            },
           }),
         ],
         { prefix: STELLA_API_VERSION_PREFIX, middleware: composition },
