@@ -1020,9 +1020,12 @@ const StickyUserTurn = ({
           // it (z-auto). The page-level stacking order (see chat-thread-page)
           // keeps the floating composer above the whole transcript, so this
           // must NOT climb high enough to overlay it. `z-10` is the ceiling.
-          "group/sticky sticky z-10",
-          // Scrolls in flow until only the pinned slice is left in view.
-          "top-[calc(var(--sticky-user-header-stick-at,0px)*-1)]",
+          "group/sticky z-10",
+          // Scrolls in flow until only the pinned slice is left in view. An
+          // open edit scrolls away whole instead of leaving its last slice
+          // stuck over the answer.
+          !messageEdit.editing &&
+            "sticky top-[calc(var(--sticky-user-header-stick-at,0px)*-1)]",
           // Preserve the natural in-flow height while pinned. The compact
           // chrome below owns its own paint, so the transparent remainder
           // neither hides nor intercepts the answer scrolling underneath.
