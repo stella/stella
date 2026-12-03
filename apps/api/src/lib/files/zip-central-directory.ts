@@ -27,7 +27,12 @@ export const readZipCentralDirectory = (
   const lowest = Math.max(0, bytes.length - EOCD_MAX_DISTANCE);
   let eocd = -1;
   for (let at = bytes.length - EOCD_BYTES; at >= lowest; at -= 1) {
-    if (view.getUint32(at, true) === EOCD_SIGNATURE) {
+    // The signature can also sit inside the archive comment. The end record
+    // is the one whose own comment reaches exactly to the last byte.
+    if (
+      view.getUint32(at, true) === EOCD_SIGNATURE &&
+      at + EOCD_BYTES + view.getUint16(at + 20, true) === bytes.length
+    ) {
       eocd = at;
       break;
     }
@@ -36,11 +41,18 @@ export const readZipCentralDirectory = (
     return null;
   }
   const entryCount = view.getUint16(eocd + 10, true);
-  let cursor = view.getUint32(eocd + 16, true);
+  const directoryStart = view.getUint32(eocd + 16, true);
+  // Every entry lies inside the directory the end record declares, which
+  // itself ends before that record.
+  const directoryEnd = directoryStart + view.getUint32(eocd + 12, true);
+  if (directoryEnd > eocd) {
+    return null;
+  }
+  let cursor = directoryStart;
   const entries: ZipCentralEntry[] = [];
   for (let index = 0; index < entryCount; index += 1) {
     if (
-      cursor + CENTRAL_HEADER_BYTES > bytes.length ||
+      cursor + CENTRAL_HEADER_BYTES > directoryEnd ||
       view.getUint32(cursor, true) !== CENTRAL_SIGNATURE
     ) {
       return null;
@@ -48,6 +60,12 @@ export const readZipCentralDirectory = (
     const nameLength = view.getUint16(cursor + 28, true);
     const extraLength = view.getUint16(cursor + 30, true);
     const commentLength = view.getUint16(cursor + 32, true);
+    if (
+      cursor + CENTRAL_HEADER_BYTES + nameLength + extraLength + commentLength >
+      directoryEnd
+    ) {
+      return null;
+    }
     entries.push({
       name: bytes.subarray(
         cursor + CENTRAL_HEADER_BYTES,
