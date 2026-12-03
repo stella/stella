@@ -50,6 +50,18 @@ describe("the committed global holiday table", () => {
     );
   });
 
+  test("was exported by the holidays version the exporter pins", async () => {
+    const exporter = await readFile(
+      new URL("../scripts/export-holidays.py", import.meta.url),
+      "utf-8",
+    );
+    const pins = [
+      ...exporter.matchAll(/^# dependencies = \["holidays==([^"]+)"\]$/gmu),
+    ].map((match) => match[1]);
+    const { provenance } = validateHolidayInputs(await readHolidayInputFiles());
+    expect(pins).toEqual([provenance.holidays.version]);
+  });
+
   test("has data for every covered jurisdiction-year and every verified bound", () => {
     for (const jurisdiction of HOLIDAY_JURISDICTION_CODES) {
       const { firstYear, lastYear } = HOLIDAY_COVERAGE[jurisdiction];
