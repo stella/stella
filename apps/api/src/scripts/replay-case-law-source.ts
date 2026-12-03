@@ -187,6 +187,8 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
               outcome: row.outcome,
               rejection: row.rejection ?? null,
               detail: row.detail ?? null,
+              // What a dry run's write would change: flags and lengths only.
+              fieldPreview: row.fieldPreview ?? null,
             })}\n`,
           );
         };

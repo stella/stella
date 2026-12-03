@@ -957,9 +957,14 @@ describe("replay of a source", () => {
     const previewRun = async ({
       heldInCorpus,
       corpus,
+      textKey = HELD_TEXT_KEY,
+      reparsedText = "The held text.",
     }: {
       heldInCorpus: boolean;
       corpus?: CaseLawCorpusDependencies;
+      textKey?: string | null;
+      /** `null`: the re-parse carries no text. */
+      reparsedText?: string | null;
     }) => {
       const sourceId = await createSource();
       const id = createSafeId<"caseLawDecision">();
@@ -979,7 +984,7 @@ describe("replay of a source", () => {
           ...(heldInCorpus
             ? {
                 contentHash: "held-content-hash",
-                textS3Key: HELD_TEXT_KEY,
+                textS3Key: textKey,
                 corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
               }
             : { fulltext: HELD_TEXT }),
@@ -1001,7 +1006,7 @@ describe("replay of a source", () => {
               ),
               rawHash: "new-hash-7",
               documentAst: EMPTY_AST,
-              fulltext: "The held text.",
+              ...(reparsedText === null ? {} : { fulltext: reparsedText }),
               decisionDate: "2021-03-04",
               documentUrl: "https://publisher.example/documents/second.pdf",
             }),
@@ -1059,6 +1064,31 @@ describe("replay of a source", () => {
         }),
       ).toEqual([SHORTENED]);
       expect(reads).toEqual([HELD_TEXT_KEY]);
+    });
+
+    test("a stored payload whose text it cannot locate is unread, not empty", async () => {
+      expect(await previewRun({ heldInCorpus: true, textKey: null })).toEqual([
+        {
+          decisionDateChanged: true,
+          documentUrlChanged: true,
+          text: {
+            type: "stored-unreadable",
+            reparsedLength: "The held text.".length,
+          },
+        },
+      ]);
+    });
+
+    test("a re-parse that carries no document keeps the held one, as the write does", async () => {
+      expect(
+        await previewRun({ heldInCorpus: false, reparsedText: null }),
+      ).toEqual([
+        {
+          decisionDateChanged: true,
+          documentUrlChanged: true,
+          text: { type: "held-document-kept" },
+        },
+      ]);
     });
 
     test("says so when the held text cannot be read back, and compares nothing", async () => {

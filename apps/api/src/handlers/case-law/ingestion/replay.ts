@@ -72,6 +72,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   corpusCarriesDocument,
   namesEmptyCorpusPayload,
+  rowHoldsDocumentFor,
 } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -839,7 +840,9 @@ export type ReplayFieldPreview = {
         reparsedLength: number;
       }
     /** The held text could not be read back, so it was not compared. */
-    | { type: "stored-unreadable"; reparsedLength: number };
+    | { type: "stored-unreadable"; reparsedLength: number }
+    /** The re-parse carries no document, so the write keeps the held one. */
+    | { type: "held-document-kept" };
 };
 
 /** Content-free terminal result for a receipt at one parser generation. */
@@ -1332,12 +1335,20 @@ const replayWouldChangeRow = async ({
   );
 };
 
+/** What the row holds, read in one statement so its parts agree. */
+type HeldPayload = {
+  holdsDocument: boolean;
+  /** `undefined` when the stored text could not be read back. */
+  text: string | null | undefined;
+};
+
 /**
  * The text the row holds, read the way the write would find it: from object
  * storage when the content hash names a stored payload, from the row's own
- * column otherwise. `undefined` when the stored copy cannot be read back.
+ * column otherwise. A payload the hash names but whose text cannot be reached
+ * is unread, never empty.
  */
-const readHeldText = async ({
+const readHeldPayload = async ({
   corpus,
   row,
   scopedDb,
@@ -1349,25 +1360,30 @@ const readHeldText = async ({
   scopedDb: ScopedDb;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
-}): Promise<string | null | undefined> => {
+}): Promise<HeldPayload> => {
   const stored = (
     await scopedDb((tx) =>
       tx
         .select({
+          contentHash: caseLawDecisions.contentHash,
           fulltext: caseLawDecisions.fulltext,
           textS3Key: caseLawDecisions.textS3Key,
+          holdsDocument: rowHoldsDocumentFor(caseLawDecisions),
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, row.id))
         .limit(1),
     )
   ).at(0);
-  if (row.contentHash === null || namesEmptyCorpusPayload(row.contentHash)) {
-    return stored?.fulltext ?? null;
+  if (stored === undefined) {
+    return { holdsDocument: false, text: undefined };
   }
-  const textS3Key = stored?.textS3Key ?? null;
+  const { contentHash, fulltext, holdsDocument, textS3Key } = stored;
+  if (contentHash === null || namesEmptyCorpusPayload(contentHash)) {
+    return { holdsDocument, text: fulltext };
+  }
   if (textS3Key === null) {
-    return null;
+    return { holdsDocument, text: fulltext ?? undefined };
   }
   const read = await Result.tryPromise(
     async () =>
@@ -1382,14 +1398,16 @@ const readHeldText = async ({
       }),
   );
   signal?.throwIfAborted();
-  return Result.isOk(read) ? read.value : undefined;
+  return { holdsDocument, text: Result.isOk(read) ? read.value : undefined };
 };
 
 /**
  * What writing this re-parse would change, for a dry run's preview.
  *
  * The date and document are read as {@link describedColumnsChanged} reads
- * them: an unstated field leaves the column as it is.
+ * them: an unstated field leaves the column as it is. A re-parse that carries
+ * no document over a row that holds one keeps the held document, as the
+ * write does.
  */
 const previewReplayFields = async ({
   corpus,
@@ -1422,7 +1440,7 @@ const previewReplayFields = async ({
     result.decisionDate === undefined && input.decisionDate !== undefined
       ? null
       : result.decisionDate;
-  const heldText = await readHeldText({
+  const held = await readHeldPayload({
     corpus,
     row,
     scopedDb,
@@ -1435,17 +1453,37 @@ const previewReplayFields = async ({
     documentUrlChanged:
       result.documentUrl !== undefined &&
       result.documentUrl !== row.documentUrl,
-    text:
-      heldText === undefined
-        ? { type: "stored-unreadable", reparsedLength: reparsedText.length }
-        : {
-            type: "compared",
-            changed: (heldText ?? "") !== reparsedText,
-            shorter: reparsedText.length < (heldText ?? "").length,
-            storedLength: (heldText ?? "").length,
-            reparsedLength: reparsedText.length,
-          },
+    text: textPreviewOf({
+      held,
+      incomingCarriesDocument: payloadCarriesDocument(canonical.value),
+      reparsedText,
+    }),
   });
+};
+
+const textPreviewOf = ({
+  held,
+  incomingCarriesDocument,
+  reparsedText,
+}: {
+  held: HeldPayload;
+  incomingCarriesDocument: boolean;
+  reparsedText: string;
+}): ReplayFieldPreview["text"] => {
+  if (!incomingCarriesDocument && held.holdsDocument) {
+    return { type: "held-document-kept" };
+  }
+  if (held.text === undefined) {
+    return { type: "stored-unreadable", reparsedLength: reparsedText.length };
+  }
+  const heldText = held.text ?? "";
+  return {
+    type: "compared",
+    changed: heldText !== reparsedText,
+    shorter: reparsedText.length < heldText.length,
+    storedLength: heldText.length,
+    reparsedLength: reparsedText.length,
+  };
 };
 
 type ProvedReplayInputOptions = Pick<
