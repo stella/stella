@@ -314,24 +314,6 @@ describe("Better Auth migration audit command", () => {
     const rendered = renderBetterAuthAuditReport(report);
 
     expect(JSON.parse(rendered)).toEqual(report);
-    expect(
-      JSON.parse(
-        renderBetterAuthAuditReport({
-          checks: [
-            {
-              name: BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_ISSUERS_TRUSTED,
-              status: "failed",
-            },
-          ],
-          mode: BETTER_AUTH_AUDIT_MODES.RESTORED_COPY,
-          status: "failed",
-        }),
-      ),
-    ).toEqual({
-      checks: [{ name: "account-issuers-trusted", status: "failed" }],
-      mode: "restored-copy",
-      status: "failed",
-    });
     for (const forbidden of [
       "person@example.invalid",
       "client-secret-sentinel",

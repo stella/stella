@@ -5,6 +5,7 @@ import { account, oauthClient, session, user } from "@/api/db/auth-schema";
 import {
   BETTER_AUTH_AUDIT_CHECKS,
   BETTER_AUTH_AUDIT_MODES,
+  renderBetterAuthAuditReport,
   runBetterAuthMigrationAudit,
   runBetterAuthRestoredCopyAudit,
 } from "@/api/scripts/better-auth-migration-audit.logic";
@@ -681,6 +682,7 @@ test("restored-copy audit passes a post-cutover database and names each broken i
       const microsoftIssuer =
         "https://login.microsoftonline.com/3a893563-0d4e-4309-9a31-b6e4e9f64479/v2.0";
       const clientId = `audit-restored-client-${suffix}`;
+      const discoveredClientId = `https://restored-${suffix}.example.invalid/client.json`;
       const resourceId = TEST_OAUTH_RESOURCES[0].identifier;
       await transaction.insert(user).values({
         id: userId,
@@ -718,9 +720,26 @@ test("restored-copy audit passes a post-cutover database and names each broken i
           ARRAY['stella:read']::text[]
         )
       `);
+      // A client from a metadata document that omits `application_type`: the
+      // provider stores it with its discovery id and no application type.
+      await transaction.insert(oauthClient).values({
+        id: `audit-restored-discovered-row-${suffix}`,
+        clientId: discoveredClientId,
+        public: true,
+        redirectUris: [`https://restored-${suffix}.example.invalid/discovered`],
+        tokenEndpointAuthMethod: "none",
+        type: null,
+      });
+      await transaction.execute(sql`
+        UPDATE oauth_client
+           SET application_type = NULL, client_discovery_id = 'cimd'
+         WHERE client_id = ${discoveredClientId}
+      `);
       await transaction.execute(sql`
         INSERT INTO oauth_client_resource (id, client_id, resource_id)
-        VALUES (${`audit-restored-link-${suffix}`}, ${clientId}, ${resourceId})
+        VALUES
+          (${`audit-restored-link-${suffix}`}, ${clientId}, ${resourceId}),
+          (${`audit-restored-discovered-link-${suffix}`}, ${discoveredClientId}, ${resourceId})
       `);
 
       const auditDatabase = {
@@ -775,6 +794,58 @@ test("restored-copy audit passes a post-cutover database and names each broken i
       await transaction.execute(sql`
         UPDATE account SET user_id = ${userId} WHERE id = ${microsoftRowId}
       `);
+
+      // Only a discovered client may be stored without an application type.
+      await transaction.execute(sql`
+        UPDATE oauth_client
+           SET client_discovery_id = NULL
+         WHERE client_id = ${discoveredClientId}
+      `);
+      const untypedClient = await audit();
+      expect(failedCheckNames(untypedClient)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.OAUTH_CLIENTS_CLASSIFIED,
+        BETTER_AUTH_AUDIT_CHECKS.OAUTH_POLICY_VALID,
+      ]);
+      await transaction.execute(sql`
+        UPDATE oauth_client
+           SET client_discovery_id = 'cimd'
+         WHERE client_id = ${discoveredClientId}
+      `);
+
+      // A malformed row fails the policy check by name; the audit still
+      // completes and reports, rather than aborting as a query error.
+      await transaction.execute(sql`
+        UPDATE oauth_resource
+           SET allowed_scopes = NULL
+         WHERE identifier = ${resourceId}
+      `);
+      const malformedResource = await audit();
+      expect(failedCheckNames(malformedResource)).toEqual([
+        BETTER_AUTH_AUDIT_CHECKS.OAUTH_POLICY_VALID,
+      ]);
+      // What the command prints: check names and statuses, never row values.
+      const rendered = renderBetterAuthAuditReport(malformedResource);
+      const printed: unknown = JSON.parse(rendered);
+      expect(printed).toMatchObject({
+        mode: BETTER_AUTH_AUDIT_MODES.RESTORED_COPY,
+        status: "failed",
+      });
+      for (const printedCheck of malformedResource.checks) {
+        expect(Object.keys(printedCheck).toSorted()).toEqual([
+          "name",
+          "status",
+        ]);
+      }
+      for (const rowValue of [
+        suffix,
+        userId,
+        clientId,
+        discoveredClientId,
+        resourceId,
+        microsoftIssuer,
+      ]) {
+        expect(rendered).not.toContain(rowValue);
+      }
 
       await transaction.execute(sql`
         UPDATE oauth_resource

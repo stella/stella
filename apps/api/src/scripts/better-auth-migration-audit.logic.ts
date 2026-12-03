@@ -1505,7 +1505,43 @@ const readProjectedOAuthPolicy = async (
   } satisfies OAuthPolicyProjection);
 };
 
-const readActualOAuthPolicy = async (database: BetterAuthAuditDatabase) => {
+/**
+ * How the actual-policy census reads rows. The cutover phases reviewed every
+ * row's shape, so a malformed row there is a query error. A restored copy of
+ * the live database reads clients the way the provider does (a client from a
+ * client metadata document may omit its application type), and a malformed
+ * row fails the policy check instead of aborting the audit.
+ */
+const OAUTH_POLICY_READINGS = {
+  CUTOVER: "cutover",
+  RESTORED_COPY: "restored-copy",
+} as const;
+
+type OAuthPolicyReading =
+  (typeof OAUTH_POLICY_READINGS)[keyof typeof OAUTH_POLICY_READINGS];
+
+/**
+ * A stored client's application type. The provider stores none for a client
+ * whose metadata document omits it; elsewhere a missing type is malformed.
+ */
+const readStoredApplicationType = (
+  row: Record<string, unknown>,
+  reading: OAuthPolicyReading,
+) =>
+  reading === OAUTH_POLICY_READINGS.RESTORED_COPY &&
+  row["applicationType"] === null &&
+  typeof row["clientDiscoveryId"] === "string" &&
+  row["clientDiscoveryId"] !== ""
+    ? readOAuthApplicationType(row)
+    : requiredString(row["applicationType"]);
+
+const readActualOAuthPolicy = async (
+  database: BetterAuthAuditDatabase,
+  reading: OAuthPolicyReading,
+) => {
+  const malformedRowsFailPolicy =
+    reading === OAUTH_POLICY_READINGS.RESTORED_COPY;
+  let rowsWellFormed = true;
   const resourceRows = await queryRows(
     database,
     sql`
@@ -1525,6 +1561,10 @@ const readActualOAuthPolicy = async (database: BetterAuthAuditDatabase) => {
       ? requiredStringArray(row["allowedScopes"])
       : null;
     if (identifier === null || name === null || allowedScopes === null) {
+      if (malformedRowsFailPolicy) {
+        rowsWellFormed = false;
+        continue;
+      }
       return Result.err(
         new BetterAuthAuditError({
           code: "database-query-failed",
@@ -1542,37 +1582,26 @@ const readActualOAuthPolicy = async (database: BetterAuthAuditDatabase) => {
   const readNextPage = async (): Promise<
     Result<void, BetterAuthAuditError>
   > => {
-    const statement =
-      after === null
-        ? sql`
-            SELECT client.client_id AS "clientId",
-                   client.application_type AS "applicationType",
-                   client.client_credentials_scopes AS "clientCredentialsScopes",
-                   ARRAY(
-                     SELECT link.resource_id
-                       FROM oauth_client_resource link
-                      WHERE link.client_id = client.client_id
-                      ORDER BY link.resource_id
-                   ) AS "resourceIdentifiers"
-              FROM oauth_client client
-             ORDER BY client.client_id
-             LIMIT ${OAUTH_POLICY_PAGE_SIZE}
-          `
-        : sql`
-            SELECT client.client_id AS "clientId",
-                   client.application_type AS "applicationType",
-                   client.client_credentials_scopes AS "clientCredentialsScopes",
-                   ARRAY(
-                     SELECT link.resource_id
-                       FROM oauth_client_resource link
-                      WHERE link.client_id = client.client_id
-                      ORDER BY link.resource_id
-                   ) AS "resourceIdentifiers"
-              FROM oauth_client client
-             WHERE client.client_id > ${after}
-             ORDER BY client.client_id
-             LIMIT ${OAUTH_POLICY_PAGE_SIZE}
-          `;
+    const statement = sql`
+      SELECT client.client_id AS "clientId",
+             client.application_type AS "applicationType",
+             ${
+               malformedRowsFailPolicy
+                 ? sql`client.client_discovery_id AS "clientDiscoveryId",`
+                 : sql``
+             }
+             client.client_credentials_scopes AS "clientCredentialsScopes",
+             ARRAY(
+               SELECT link.resource_id
+                 FROM oauth_client_resource link
+                WHERE link.client_id = client.client_id
+                ORDER BY link.resource_id
+             ) AS "resourceIdentifiers"
+        FROM oauth_client client
+       ${after === null ? sql`` : sql`WHERE client.client_id > ${after}`}
+       ORDER BY client.client_id
+       LIMIT ${OAUTH_POLICY_PAGE_SIZE}
+    `;
     const queried = await queryRows(database, statement);
     if (Result.isError(queried)) {
       return Result.err(queried.error);
@@ -1580,7 +1609,7 @@ const readActualOAuthPolicy = async (database: BetterAuthAuditDatabase) => {
     for (const row of queried.value) {
       const clientId = isRecord(row) ? requiredString(row["clientId"]) : null;
       const applicationType = isRecord(row)
-        ? requiredString(row["applicationType"])
+        ? readStoredApplicationType(row, reading)
         : null;
       const clientCredentialsScopes = isRecord(row)
         ? requiredStringArray(row["clientCredentialsScopes"])
@@ -1594,13 +1623,22 @@ const readActualOAuthPolicy = async (database: BetterAuthAuditDatabase) => {
         clientCredentialsScopes === null ||
         resourceIdentifiers === null
       ) {
-        return Result.err(
-          new BetterAuthAuditError({
-            code: "database-query-failed",
-            message:
-              "Better Auth OAuth client policy census returned invalid data",
-          }),
-        );
+        if (!malformedRowsFailPolicy) {
+          return Result.err(
+            new BetterAuthAuditError({
+              code: "database-query-failed",
+              message:
+                "Better Auth OAuth client policy census returned invalid data",
+            }),
+          );
+        }
+        rowsWellFormed = false;
+        if (clientId === null) {
+          // No cursor to continue from; the policy has already failed.
+          return Result.ok(undefined);
+        }
+        after = clientId;
+        continue;
       }
       valid &&=
         (applicationType === "native" || applicationType === "web") &&
@@ -1630,7 +1668,7 @@ const readActualOAuthPolicy = async (database: BetterAuthAuditDatabase) => {
     clientCount: clientCount.toString(),
     digest: initialized.hasher.digest("hex"),
     resourceCount: initialized.resourceCount.toString(),
-    valid,
+    valid: valid && rowsWellFormed,
   } satisfies OAuthPolicyProjection);
 };
 
@@ -1992,16 +2030,26 @@ const oauthClientResourceLinksStatement = sql`
   ) AS "passed"
 `;
 
-const oauthClientsClassifiedStatement = sql`
+const oauthClientsClassifiedWhere = (unclassifiedType: SQL) => sql`
   SELECT NOT EXISTS (
     SELECT 1
       FROM oauth_client
-     WHERE application_type NOT IN ('web', 'native')
-        OR application_type IS NULL
+     WHERE ${unclassifiedType}
         OR client_credentials_scopes IS NULL
         OR token_endpoint_auth_method IS NULL
   ) AS "passed"
 `;
+
+const oauthClientsClassifiedStatement = oauthClientsClassifiedWhere(
+  sql`application_type NOT IN ('web', 'native') OR application_type IS NULL`,
+);
+
+// The provider stores no application type for a client whose metadata
+// document omits it, and only for such a client (one with a discovery id).
+const liveOAuthClientsClassifiedStatement = oauthClientsClassifiedWhere(
+  sql`application_type NOT IN ('web', 'native')
+      OR (application_type IS NULL AND client_discovery_id IS NULL)`,
+);
 
 const oauthResourceReferencesStatement = sql`
   SELECT NOT EXISTS (
@@ -2595,14 +2643,16 @@ const ACCOUNT_ISSUER_CHECK_STATEMENTS: readonly NamedAuditStatement[] = [
   ],
 ];
 
-const OAUTH_RESOURCE_CHECK_STATEMENTS: readonly NamedAuditStatement[] = [
+const oauthResourceCheckStatements = (
+  clientsClassifiedStatement: SQL,
+): readonly NamedAuditStatement[] => [
   [
     BETTER_AUTH_AUDIT_CHECKS.OAUTH_CLIENT_RESOURCE_LINKS,
     oauthClientResourceLinksStatement,
   ],
   [
     BETTER_AUTH_AUDIT_CHECKS.OAUTH_CLIENTS_CLASSIFIED,
-    oauthClientsClassifiedStatement,
+    clientsClassifiedStatement,
   ],
   [
     BETTER_AUTH_AUDIT_CHECKS.OAUTH_RESOURCE_REFERENCES,
@@ -2688,7 +2738,7 @@ export const runBetterAuthRestoredCopyAudit = async (
         BETTER_AUTH_AUDIT_CHECKS.ACCOUNT_IDENTITY_CONSTRAINTS,
         accountIdentityConstraintsStatement,
       ],
-      ...OAUTH_RESOURCE_CHECK_STATEMENTS,
+      ...oauthResourceCheckStatements(liveOAuthClientsClassifiedStatement),
     ],
     checks,
   );
@@ -2696,7 +2746,10 @@ export const runBetterAuthRestoredCopyAudit = async (
     return statementsEvaluated;
   }
 
-  const oauthPolicy = await readActualOAuthPolicy(database);
+  const oauthPolicy = await readActualOAuthPolicy(
+    database,
+    OAUTH_POLICY_READINGS.RESTORED_COPY,
+  );
   if (Result.isError(oauthPolicy)) {
     return oauthPolicy;
   }
@@ -2876,7 +2929,10 @@ export const runBetterAuthMigrationAudit = async ({
             baseline.accountIdentityProjection.rowCount,
       ),
     );
-    const actualOAuthPolicy = await readActualOAuthPolicy(database);
+    const actualOAuthPolicy = await readActualOAuthPolicy(
+      database,
+      OAUTH_POLICY_READINGS.CUTOVER,
+    );
     if (Result.isError(actualOAuthPolicy)) {
       return actualOAuthPolicy;
     }
@@ -2898,7 +2954,10 @@ export const runBetterAuthMigrationAudit = async ({
   if (mode !== BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION) {
     const postBackfillChecksEvaluated = await evaluateBooleanChecks(
       database,
-      [...ACCOUNT_ISSUER_CHECK_STATEMENTS, ...OAUTH_RESOURCE_CHECK_STATEMENTS],
+      [
+        ...ACCOUNT_ISSUER_CHECK_STATEMENTS,
+        ...oauthResourceCheckStatements(oauthClientsClassifiedStatement),
+      ],
       checks,
     );
     if (Result.isError(postBackfillChecksEvaluated)) {
