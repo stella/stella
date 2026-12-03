@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
 
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { DatePickerPopover } from "./date-picker-popover";
 
 const noop = () => undefined;
@@ -45,7 +46,9 @@ describe("DatePickerPopover trigger", () => {
 
     expect(inline).not.toContain("border-input");
     expect(field).toContain("border-input");
-    expect(field).toContain("pointer-coarse:after:min-h-11");
+    for (const reach of TOUCH_TARGET_CLASS.split(" ")) {
+      expect(field).toContain(reach);
+    }
   });
 
   test("date-time mode shows the time in the locale's own format", () => {

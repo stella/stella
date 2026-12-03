@@ -794,7 +794,12 @@ const applyCachedLookupRenderings = (
     const raw = preview.get(field.path);
     // The entered value is always a plain string (the registry number);
     // anything else is a previous substitution and needs no lookup.
-    if (lookup === undefined || typeof raw !== "string") {
+    // A prepared ORSR format is resolved when the document is filled.
+    if (
+      lookup === undefined ||
+      lookup.registry === "orsr" ||
+      typeof raw !== "string"
+    ) {
       continue;
     }
     const number = normalizeLookupNumber(raw);

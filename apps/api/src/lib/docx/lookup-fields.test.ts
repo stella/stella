@@ -8,7 +8,10 @@ import {
 } from "@stll/business-registries/default-formats";
 import type { EdgarCompany } from "@stll/business-registries/edgar";
 import { KrsValidationError } from "@stll/business-registries/krs";
-import type { OrsrCompany } from "@stll/business-registries/orsr";
+import {
+  type OrsrCompany,
+  OrsrSourceRefusedError,
+} from "@stll/business-registries/orsr";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { patchXmlPart } from "@stll/docx-engine/rich-patch";
 import { mergeManifestWithDiscovery } from "@stll/docx-engine/template-manifest";
@@ -1168,6 +1171,27 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
     expect(outcome).toEqual({
       type: "error",
       message: "KRS number must be 10 digits",
+    });
+  });
+
+  test("preserves typed ORSR refusal for an explicit format preview", async () => {
+    const resolver = createDispatchLookupResolver({
+      observer: "unobserved",
+      permit,
+      dispatch: {
+        ...BUSINESS_REGISTRY_DISPATCH,
+        orsr: {
+          ...BUSINESS_REGISTRY_DISPATCH.orsr,
+          lookup: () => {
+            throw new OrsrSourceRefusedError(403);
+          },
+        },
+      },
+    });
+    const outcome = await resolver({ registry: "orsr", query: "31333532" });
+    expect(outcome).toMatchObject({
+      type: "error",
+      upstreamFailure: { code: "upstream_unavailable", retryable: false },
     });
   });
 

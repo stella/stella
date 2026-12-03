@@ -529,6 +529,7 @@
       "matterStewardHandoverRequired": "Ja lietu redz tikai piešķirtie cilvēki, tai jāpaliek piešķirtam vismaz vienam komandas dalībniekam. Vispirms kādu piešķiriet.",
       "matterVisibilityWideningUnconfirmed": "Šīs izmaiņas padarīs lietu redzamu vairāk cilvēkiem. Apstipriniet tās un mēģiniet vēlreiz.",
       "mcpAuthorizationApprovalRequired": "Lai varētu izveidot savienojumu, administratoram šis savienotājs ir jāapstiprina.",
+      "mcpOAuthRegistrationRefused": "Šī savienotāja pakalpojums atteicās reģistrēt lietotni stella. Lūdziet administratoram pārbaudīt šo savienotāju.",
       "notOrganizationMember": "Jūs neesat šīs organizācijas dalībnieks.",
       "organizationDataBoxLimitReached": "Šī organizācija ir sasniegusi datu pastkastu limitu. Pirms jaunas pievienošanas noņemiet vienu datu pastkasti.",
       "organizationDataBoxesChanged": "Organizācijas datu pastkastes pa to laiku ir mainījušās. Pārlādējiet lapu un mēģiniet vēlreiz.",
