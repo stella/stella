@@ -595,6 +595,48 @@ test("a settled slice is touched out of the window so the one behind it is reach
   expect(listed.map(({ slice }) => slice)).toEqual([OWED_SLICE, OWED_SLICE]);
 });
 
+test("a walk of the slice that lists the whole source records its total", async () => {
+  // One source names the tip slice as its whole holding, the other names a
+  // slice this unit does not walk; both walk the tip.
+  const readTotal = async (sourceId: SafeId<"caseLawSource">) =>
+    (
+      await db
+        .select({
+          total: caseLawSources.reportedTotal,
+          origin: caseLawSources.reportedTotalOrigin,
+        })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, sourceId))
+    ).at(0);
+  const walkTip = async (wholeSourceSlice: string) => {
+    const sourceId = await seedSource();
+    const summary = await runReconciliationWorkUnit({
+      adapterKey: `reconciliation-${sourceId}`,
+      sourceId,
+      reconciliation: { ...stubReconciliation, wholeSourceSlice },
+      reparseStoredRaw: undefined,
+      scopedDb,
+      now: () => NOW,
+      fetchDelayMs: 0,
+      sleep: async () => {
+        await Promise.resolve();
+      },
+      sliceRetries: new Map(),
+    });
+    expect(summary).toMatchObject({
+      type: "worked",
+      summary: { slice: day(0), reason: SLICE_WALK_REASON.TIP },
+    });
+    return await readTotal(sourceId);
+  };
+
+  expect(await walkTip(day(0))).toEqual({
+    total: LISTING_ITEMS.length,
+    origin: "listing-census",
+  });
+  expect(await walkTip(OWED_SLICE)).toEqual({ total: null, origin: null });
+});
+
 test("a walk ingests no more than the unit's slice budget and defers the rest", async () => {
   // Two listed misses, a budget of one: the walk fetches one and records the
   // other as deferred, so the slice stays short and is selected again.

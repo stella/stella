@@ -65,6 +65,7 @@ import {
   caseLawDecisionSupplements,
   caseLawSources,
   RECONCILIATION_ITEM_STATUS,
+  SOURCE_TOTAL_ORIGIN,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
@@ -103,6 +104,7 @@ import {
   SLICE_LISTING_PASSES,
   SLICE_LISTING_PROOF,
 } from "@/api/handlers/case-law/ingestion/slice-listing";
+import { setSourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
 import type { SafeId } from "@/api/lib/branded-types";
 import { censusScope } from "@/api/lib/case-law/completeness-census";
 import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
@@ -1681,6 +1683,18 @@ const walkSlice = async ({
       collected: summary.heldBefore + summary.written,
     },
   });
+  // A slice that lists everything the publisher holds states its total: the
+  // reported total follows the listing on every walk of it.
+  if (reconciliation.wholeSourceSlice === slice && summary.keyable > 0) {
+    await lease.beforeDatabaseMark();
+    await setSourceReportedTotal({
+      scopedDb,
+      adapterKey,
+      total: summary.keyable,
+      asOf: now(),
+      origin: SOURCE_TOTAL_ORIGIN.LISTING_CENSUS,
+    });
+  }
   await lease.beforeDatabaseMark();
   await recordCompletenessCensus(scopedDb, {
     adapterKey,

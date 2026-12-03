@@ -1576,6 +1576,7 @@ export const czUohsAdapter = defineSourceAdapter({
     nextSlice: () => null,
     previousSlice: () => null,
     tipWindowDays: 1,
+    wholeSourceSlice: "all",
     revisionOf: (payload) => payload,
     listSlicePage: async ({ slice, page, signal }) => {
       if (slice !== "all" || page !== 0) {

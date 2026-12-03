@@ -1271,6 +1271,14 @@ export type SourceSliceWalk = {
   previousSlice: (slice: string) => string | null;
   /** Slices near the tip that get re-walked on a fast cadence. */
   tipWindowDays: number;
+  /**
+   * The slice whose listing is everything the publisher holds, where the
+   * publisher serves its whole holding in one listing. A completed walk of
+   * it records the source's reported total from the identities it listed,
+   * so the total follows the publisher on every walk rather than waiting for
+   * the periodic count.
+   */
+  wholeSourceSlice?: string | undefined;
 };
 
 /** See `SourceReconciliation.heldWithoutDocument`. */
