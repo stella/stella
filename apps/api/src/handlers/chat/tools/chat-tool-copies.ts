@@ -49,12 +49,14 @@ export const DECISION_ID_PATTERN =
   "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 
 /**
- * Every identifier the hit's search document names, for a search over
- * `chat_message_search_documents d`. The excerpt is cut from that document,
- * which is refreshed after a message's content changes and so can still hold
- * the earlier text; the cut can also end inside a link, leaving an id the
- * reader no longer recognises. Judged as a whole, the document admits a hit
- * only when everything it names may be shown.
+ * Every decision identifier found in the hit's search document, for a
+ * search over `chat_message_search_documents d`. The excerpt is cut from
+ * that document, which is refreshed after a message's content changes and so
+ * can still hold the earlier text; the cut can also end inside a link,
+ * leaving an identifier the reader no longer recognises. A hit is admitted
+ * only when no identifier found here names a decision that may not be shown.
+ * Like the rest of the copy projection, this recognises a decision by its
+ * identifier, not by its case number or citation text.
  */
 export const indexedDecisionIdsSql = (): SQL<string[]> =>
   sql<
