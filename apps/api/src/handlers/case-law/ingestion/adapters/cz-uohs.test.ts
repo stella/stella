@@ -1012,8 +1012,8 @@ describe("the export as the office serves it", () => {
     (await excerpt()).find(({ iri }) => detailOf(iri) === detail) ??
     panic(`excerpt record ${detail}`);
   const CAPTURED_DOCUMENTS: Readonly<Record<string, string>> = {
-    "2025_S0555.docx": "cz-uohs-2025-S0555.docx",
-    "2012_R129.doc": "cz-uohs-2012-R129.doc",
+    "2025_S0555.docx": "cz-uohs-word-document.docx",
+    "2012_R129.doc": "cz-uohs-legacy-word.doc",
   };
   const serve = (listing: () => readonly unknown[]) => {
     testFetchState.set(
@@ -1100,7 +1100,7 @@ describe("the export as the office serves it", () => {
     expect(decision.fulltext).toBeUndefined();
     expect(decision.isListingOnly).toBeUndefined();
     expect(decision.sourceRawObjects?.["document"]).toEqual({
-      bytes: await fixtureBytes("cz-uohs-2012-R129.doc"),
+      bytes: await fixtureBytes("cz-uohs-legacy-word.doc"),
       contentType: "application/msword",
     });
     expect(JSON.stringify(decision.metadata["documentAbsence"])).toBe(
@@ -1138,8 +1138,8 @@ describe("the export as the office serves it", () => {
 
   test("reads a decision the office published as an RTF document", async () => {
     const ast = await parseCzUohsDocument(
-      await fixtureBytes("cz-uohs-2015-R85.rtf"),
-      { caseNumber: "R85/2015", sourceUrl: "cz-uohs-2015-R85.rtf" },
+      await fixtureBytes("cz-uohs-footnoted.rtf"),
+      { caseNumber: "footnoted", sourceUrl: "cz-uohs-footnoted.rtf" },
     );
     const text = ast.blocks.map(({ plainText }) => plainText).join("\n");
     expect(text).toContain("Úřad pro ochranu hospodářské soutěže");
