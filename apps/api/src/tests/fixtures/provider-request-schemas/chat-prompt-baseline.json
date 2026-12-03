@@ -92,6 +92,10 @@
       {
         "reason": "create-document states what the draft check asks of the answer",
         "tokens": 38194
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 38857
       }
     ],
     "anthropic/extended": [
@@ -186,6 +190,10 @@
       {
         "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
         "tokens": 38864
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 39347
       }
     ],
     "bedrock/default": [
@@ -276,6 +284,10 @@
       {
         "reason": "create-document states what the draft check asks of the answer",
         "tokens": 38460
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 39123
       }
     ],
     "bedrock/extended": [
@@ -366,6 +378,10 @@
       {
         "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
         "tokens": 39128
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 39611
       }
     ],
     "google/default": [
@@ -452,6 +468,10 @@
       {
         "reason": "create-document states what the draft check asks of the answer",
         "tokens": 37176
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 37838
       }
     ],
     "google/extended": [
@@ -534,6 +554,10 @@
       {
         "reason": "create-document states what the draft check asks of the answer",
         "tokens": 37653
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 38316
       }
     ],
     "mistral/default": [
@@ -624,6 +648,10 @@
       {
         "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
         "tokens": 40005
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40488
       }
     ],
     "mistral/extended": [
@@ -714,6 +742,10 @@
       {
         "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
         "tokens": 40531
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 41014
       }
     ],
     "openai/default": [
@@ -804,6 +836,10 @@
       {
         "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
         "tokens": 39576
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40059
       }
     ],
     "openai/extended": [
@@ -894,6 +930,10 @@
       {
         "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
         "tokens": 40091
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40574
       }
     ],
     "openrouter-anthropic/default": [
@@ -984,6 +1024,10 @@
       {
         "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
         "tokens": 39939
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40421
       }
     ],
     "openrouter-anthropic/extended": [
@@ -1074,6 +1118,10 @@
       {
         "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
         "tokens": 40450
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40933
       }
     ],
     "openrouter/default": [
@@ -1164,6 +1212,10 @@
       {
         "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
         "tokens": 39939
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40421
       }
     ],
     "openrouter/extended": [
@@ -1254,6 +1306,10 @@
       {
         "reason": "Advertise Polish VAT, KRS full details, and the Polish sanctions coverage boundary alongside Slovak tax checks.",
         "tokens": 40450
+      },
+      {
+        "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
+        "tokens": 40933
       }
     ]
   },

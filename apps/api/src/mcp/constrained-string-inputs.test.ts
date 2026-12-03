@@ -69,6 +69,14 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
   ConstrainedInputPath,
   string
 > = new Map([
+  [
+    "lookup_court_proceeding.source.court",
+    "accepts a source-specific court code or name; the registry resolves its vocabulary",
+  ],
+  [
+    "lookup_court_proceeding.source.file_number",
+    "source-specific docket grammars are owned by the InfoSoud and ISIR parsers",
+  ],
   // A provision path level from the citation resolver; the filter
   // canonicalises each value, so the bound limits size, not spelling.
   [

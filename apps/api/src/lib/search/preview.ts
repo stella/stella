@@ -11,6 +11,7 @@ import { publicCaseLawDecisionJoin } from "@/api/lib/case-law/search-sql";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { decodeRawThreadArtefactProvenance } from "@/api/lib/chat/artefact-provenance";
 import type { ArtefactProvenanceDecodeError } from "@/api/lib/chat/artefact-provenance";
+import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { LIMITS } from "@/api/lib/limits";
 import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-search-generation";
 import { normalizeSearchableChatMessageContent } from "@/api/lib/search/chat-search-text";
@@ -573,17 +574,18 @@ type CaseLawDecisionTextSource = {
  * makes; the corpus module loads on first use, so the search routes do not
  * pull the object-storage graph in for every other result type.
  */
-const readCaseLawDecisionText = async ({
-  id,
-  fulltext,
-  textS3Key,
-  contentHash,
-}: CaseLawDecisionTextSource): Promise<string | null> => {
-  if (
-    corpusStorageMode === "off" ||
-    textS3Key === null ||
-    contentHash === null
-  ) {
+export const readCaseLawDecisionText = async (
+  { id, fulltext, textS3Key, contentHash }: CaseLawDecisionTextSource,
+  {
+    storageMode = corpusStorageMode,
+    readStoredText,
+  }: {
+    storageMode?: CorpusStorageMode;
+    /** The stored text object's read; the corpus reader when omitted. */
+    readStoredText?: (textS3Key: string) => Promise<string>;
+  } = {},
+): Promise<string | null> => {
+  if (storageMode === "off" || textS3Key === null || contentHash === null) {
     return fulltext;
   }
   const [{ readCorpusText }, { readCorpusPayloadOrFallback }] =
@@ -595,8 +597,10 @@ const readCaseLawDecisionText = async ({
     documentId: id,
     key: textS3Key,
     step: "searchPreview.decisionText",
-    read: async () => await readCorpusText(textS3Key),
+    read: async () => await (readStoredText ?? readCorpusText)(textS3Key),
     fallback: () => fulltext,
+    // The hit's heading still previews when the store does not serve the text.
+    whenUnserved: "absent",
   });
 };
 

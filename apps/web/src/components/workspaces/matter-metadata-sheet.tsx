@@ -29,6 +29,7 @@ import { cn } from "@stll/ui/utils";
 
 import { MatterNumberHint } from "@/components/matter-number-hint";
 import { DocumentNamingSection } from "@/components/workspaces/document-naming-section";
+import { InfoSoudSection } from "@/components/workspaces/infosoud-section";
 import { LeadSection } from "@/components/workspaces/lead-section";
 import { MATTER_INFO_ICON_SLOT_CLASS } from "@/components/workspaces/matter-info-layout";
 import { MembersSection } from "@/components/workspaces/members-section";
@@ -406,14 +407,7 @@ const MatterMetadataForm = ({
           </p>
         </section>
 
-        {/* InfoSoud */}
-        {/* Add with proper localization support for CS-only customers.
-                The component is wired and works, but the surface (CZ court
-                IDs, sp. zn. labels, etc.) is Czech-only by design — we hide it
-                from the UX until we have a locale gate that only shows it to CS
-                users or surfaces an EN explainer for non-CS users. */}
-        {/* <InfoSoudSection active workspaceId={workspaceId} /> */}
-        {/* <Separator /> */}
+        <InfoSoudSection workspaceId={workspaceId} />
 
         {/* Lead */}
         <LeadSection workspaceId={workspaceId} />
