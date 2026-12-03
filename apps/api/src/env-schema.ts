@@ -108,6 +108,44 @@ const originVerifyValue = v.pipe(
   v.check((value) => !value.includes(","), "must be a single value"),
 );
 
+const SENDER_HEADER_CONTROL_CHAR_RE = /[\r\n\0]/u;
+const senderMailboxEmailSchema = v.pipe(v.string(), v.email());
+
+/**
+ * Extracts a single bare email address from either `user@example.com` or
+ * `Display Name <user@example.com>`, returning `null` if the input contains
+ * header control characters or does not hold a valid single mailbox.
+ */
+export const extractSenderMailboxAddress = (
+  fromAddress: string,
+): string | null => {
+  if (SENDER_HEADER_CONTROL_CHAR_RE.test(fromAddress)) {
+    return null;
+  }
+  const trimmed = fromAddress.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  let candidate = trimmed;
+  if (trimmed.includes("<") || trimmed.includes(">")) {
+    const start = trimmed.indexOf("<");
+    const lastStart = trimmed.lastIndexOf("<");
+    const end = trimmed.indexOf(">");
+    if (
+      start === -1 ||
+      start !== lastStart ||
+      end !== trimmed.length - 1 ||
+      end <= start + 1
+    ) {
+      return null;
+    }
+    candidate = trimmed.slice(start + 1, end).trim();
+  }
+  return v.safeParse(senderMailboxEmailSchema, candidate).success
+    ? candidate
+    : null;
+};
+
 export const envApiServerSchema = {
   DEPLOY_ENVIRONMENT: envBaseServerSchema.DEPLOY_ENVIRONMENT,
   ...rateLimitBudgetEnvSchema,
@@ -397,6 +435,18 @@ export const envApiServerSchema = {
   SMTP_USERNAME: v.optional(v.string()),
   SMTP_PASSWORD: v.optional(v.string()),
   TRANSACTIONAL_EMAIL_FROM: v.optional(v.string()),
+  /** Optional dedicated sender address (e.g. a security-mail subdomain) for OTPs and security alerts; falls back to TRANSACTIONAL_EMAIL_FROM. */
+  SECURITY_EMAIL_FROM: v.optional(
+    v.pipe(
+      v.string(),
+      v.check(
+        (value) =>
+          value.trim().length === 0 ||
+          extractSenderMailboxAddress(value) !== null,
+        "SECURITY_EMAIL_FROM must be a valid single email address or Display Name <email@domain>",
+      ),
+    ),
+  ),
   /** Destination address for maintainer feedback email. */
   FEEDBACK_EMAIL_TO: v.optional(v.pipe(v.string(), v.email())),
   /**
