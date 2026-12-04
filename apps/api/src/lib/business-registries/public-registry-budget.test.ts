@@ -53,9 +53,9 @@ test("a missing or invalid Retry-After applies the default cooldown", async () =
 
 test("an absent stored deadline uses the unpaced Retry-After", async () => {
   const controls = publicRegistryRequestControls("gleif", {
-    tryReserve: () => Promise.resolve(true),
-    readCooldown: () => Promise.resolve(null),
-    defer: () => Promise.resolve(null),
+    tryReserve: async () => await Promise.resolve(true),
+    readCooldown: async () => await Promise.resolve(null),
+    defer: async () => await Promise.resolve(null),
   });
   const unpaced = publicRegistryRequestControls("gleif", "unpaced");
 
