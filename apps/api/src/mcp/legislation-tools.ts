@@ -376,9 +376,8 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "window, `pendingChanges` (publisher-stated future or undated effects), " +
       "`versions` (the newest page of the work's consolidations, with `amendedBy` effects), " +
       "`outline` (its heading anchors, the input read_statute_provisions " +
-      "takes) on page 1, plus its plain text. Later pages omit outline and " +
-      "versions; pass the " +
-      "returned nextCursor back as cursor to read more. A source that bars " +
+      "takes) on page 1, plus its plain text. Later pages (nextCursor) omit " +
+      "outline and versions. A source that bars " +
       "AI use of its wording still answers with metadata, versions and " +
       "outline, and `textWithheldReason` in place of the text. " +
       "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
