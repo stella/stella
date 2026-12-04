@@ -78,9 +78,6 @@ test("a real pipeline deadline admits one exact count and persists its pair", as
             return await admit({ deadline, phase });
           }
           admissions += 1;
-          if (deadline === undefined) {
-            return panic("Pipeline omitted its real cycle deadline");
-          }
           expect(deadline.expiresAt).toBeGreaterThanOrEqual(
             startedAt + budgetMs,
           );
