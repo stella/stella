@@ -304,6 +304,7 @@ const replayerFor = async (
   }
   const replay = async () => {
     const run = await replayCaseLawSource({
+      fieldPreview: false,
       adapter,
       scopedDb,
       sourceId: row.sourceId,

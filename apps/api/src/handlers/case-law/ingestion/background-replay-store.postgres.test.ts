@@ -1083,6 +1083,7 @@ if (!databaseUrl || !enabled) {
               .applied,
           ).toBe(1);
           const fixedPoint = await replayCaseLawSource({
+            fieldPreview: false,
             adapter,
             scopedDb,
             sourceId: source.id,

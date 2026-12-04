@@ -98,22 +98,81 @@ type ObserveDecisionOptions = {
   heldDecisionAttachment?: HeldDecisionAttachment<string> | null;
 };
 
-/**
- * Sanitize the adapter's observation and name the publisher identities that
- * may already own it. Logs a stated date the row cannot carry.
- */
-export const observeDecision = ({
-  metadataUrlSchema,
-  input,
-  sourceId,
-  heldDecisionAttachment,
-}: ObserveDecisionOptions): Result<
-  ObservedDecision,
+type ObserveDecisionError =
   | StoredCorpusValidationError
   | DecisionCourtIdentityError
   | DecisionCourtUnrecognizedError
-  | PlainTextError
-> => {
+  | PlainTextError;
+
+/**
+ * Sanitize the adapter's observation and name the publisher identities that
+ * may already own it. Logs a docket it could not keep as stated and a stated
+ * date the row cannot carry.
+ */
+export const observeDecision = ({
+  sourceId,
+  ...options
+}: ObserveDecisionOptions): Result<ObservedDecision, ObserveDecisionError> =>
+  readObservedDecision({
+    ...options,
+    // Logged as soon as the observation is read, so a decision whose
+    // identity then fails still says what it was given.
+    report: (observed) =>
+      reportObservation({ input: options.input, observed, sourceId }),
+  });
+
+/** The docket and date an observation could not keep as stated. */
+const reportObservation = ({
+  input,
+  observed,
+  sourceId,
+}: {
+  input: IngestionResult;
+  observed: IngestionResult;
+  sourceId: SafeId<"caseLawSource">;
+}) => {
+  const docket = observedDocketOf(input);
+  if (docket.type !== "kept") {
+    // The row is written either way; the event is the flag an operator
+    // counts and samples by source.
+    logger.warn(DECISION_DOCKET_NOT_CANONICAL, {
+      sourceId,
+      country: input.country,
+      outcome: docket.type,
+      caseNumber: input.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH),
+      ...(docket.type === "unparsed"
+        ? {}
+        : { canonical: docket.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH) }),
+    });
+  }
+  const rejectedDecisionDate =
+    observed.decisionDate === undefined ? input.decisionDate : undefined;
+  if (rejectedDecisionDate !== undefined) {
+    logger.warn(DECISION_DATE_OUT_OF_BOUNDS, {
+      sourceId,
+      caseNumber: observed.caseNumber,
+      decisionDate: rejectedDecisionDate.slice(
+        0,
+        MAX_LOGGED_DECISION_DATE_LENGTH,
+      ),
+    });
+  }
+};
+
+/**
+ * The observation exactly as {@link observeDecision} makes it; logged only
+ * through `report`: a dry run reads it quietly to say what the write would
+ * store.
+ */
+export const readObservedDecision = ({
+  metadataUrlSchema,
+  input,
+  heldDecisionAttachment,
+  report,
+}: Omit<ObserveDecisionOptions, "sourceId"> & {
+  /** Told the observation as soon as it is read, before its identity is. */
+  report?: (observed: IngestionResult) => void;
+}): Result<ObservedDecision, ObserveDecisionError> => {
   const sanitized = sanitizeResult(input, metadataUrlSchema);
   if (sanitized.isErr()) {
     return sanitized;
@@ -165,20 +224,8 @@ export const observeDecision = ({
       ? {}
       : { metadata: { ...sanitized.value.metadata, court: printed } }),
   };
+  report?.(observed);
   const docket = observedDocketOf(input);
-  if (docket.type !== "kept") {
-    // The row is written either way; the event is the flag an operator
-    // counts and samples by source.
-    logger.warn(DECISION_DOCKET_NOT_CANONICAL, {
-      sourceId,
-      country: input.country,
-      outcome: docket.type,
-      caseNumber: input.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH),
-      ...(docket.type === "unparsed"
-        ? {}
-        : { canonical: docket.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH) }),
-    });
-  }
   const legacyCaseNumbers = [
     ...new Set([
       observed.caseNumber,
@@ -192,16 +239,6 @@ export const observeDecision = ({
   ];
   const rejectedDecisionDate =
     observed.decisionDate === undefined ? input.decisionDate : undefined;
-  if (rejectedDecisionDate !== undefined) {
-    logger.warn(DECISION_DATE_OUT_OF_BOUNDS, {
-      sourceId,
-      caseNumber: observed.caseNumber,
-      decisionDate: rejectedDecisionDate.slice(
-        0,
-        MAX_LOGGED_DECISION_DATE_LENGTH,
-      ),
-    });
-  }
   // The column needs all three states an observation can carry, and an
   // update omits an undefined field: a usable date is written, a stated but
   // unusable one clears the column rather than leaving in place the value it
@@ -381,7 +418,7 @@ const findEcliIdentityCandidatesTx = async (
     : { type: "one", decisionId: row.id };
 };
 
-const findIdentityRowTx = async (
+export const findIdentityRowTx = async (
   tx: Transaction,
   decisionId: SafeId<"caseLawDecision">,
 ) =>
@@ -999,19 +1036,12 @@ export const resolveDecisionIdentityTx = async (
   }
   const decisionId = claimedDecisionId ?? existing?.id ?? proposedDecisionId;
   const existingIdentity = existing?.sourceDocumentId ?? undefined;
-  const incomingSupersedesExisting =
-    observed.sourceDocumentId !== undefined &&
-    (ecliIdentity.type === "adopted" ||
-      existing?.sourceDocumentId === null ||
-      existing?.sourceDocumentId === observed.sourceDocumentId ||
-      (existingIdentity !== undefined &&
-        (observed.sourceDocumentIdAliases?.includes(existingIdentity) ===
-          true ||
-          observed.sourceDocumentIdRepairAliases?.includes(existingIdentity) ===
-            true)));
-  const persistedSourceDocumentId = incomingSupersedesExisting
-    ? observed.sourceDocumentId
-    : (existingIdentity ?? observed.sourceDocumentId);
+  const { incomingSupersedesExisting, persistedSourceDocumentId } =
+    persistedSourceDocumentIdOf({
+      observed,
+      existing,
+      adoptedByEcli: ecliIdentity.type === "adopted",
+    });
 
   if (
     existing &&
@@ -1102,6 +1132,43 @@ export const resolveDecisionIdentityTx = async (
     persistedSourceDocumentId,
     composition,
     ecliIdentity,
+  };
+};
+
+/**
+ * The publisher document id a write stores for a decision: the observed one
+ * when it supersedes the row's own, otherwise the row's own.
+ */
+export const persistedSourceDocumentIdOf = ({
+  observed,
+  existing,
+  adoptedByEcli,
+}: {
+  observed: Pick<
+    IngestionResult,
+    | "sourceDocumentId"
+    | "sourceDocumentIdAliases"
+    | "sourceDocumentIdRepairAliases"
+  >;
+  existing: { sourceDocumentId: string | null } | undefined;
+  adoptedByEcli: boolean;
+}) => {
+  const existingIdentity = existing?.sourceDocumentId ?? undefined;
+  const incomingSupersedesExisting =
+    observed.sourceDocumentId !== undefined &&
+    (adoptedByEcli ||
+      existing?.sourceDocumentId === null ||
+      existing?.sourceDocumentId === observed.sourceDocumentId ||
+      (existingIdentity !== undefined &&
+        (observed.sourceDocumentIdAliases?.includes(existingIdentity) ===
+          true ||
+          observed.sourceDocumentIdRepairAliases?.includes(existingIdentity) ===
+            true)));
+  return {
+    incomingSupersedesExisting,
+    persistedSourceDocumentId: incomingSupersedesExisting
+      ? observed.sourceDocumentId
+      : (existingIdentity ?? observed.sourceDocumentId),
   };
 };
 

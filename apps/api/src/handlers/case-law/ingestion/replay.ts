@@ -5,6 +5,7 @@ import {
   desc,
   eq,
   gt,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -16,6 +17,13 @@ import {
 } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
+import {
+  DECISION_TEXT_ABSENCE_METADATA_KEY,
+  DECISION_TEXT_ABSENCE_VERSION_METADATA_KEY,
+  DECISION_TEXT_FIELD,
+  DECISION_TEXT_FIELD_KEYS,
+  type DecisionTextFieldKey,
+} from "@stll/api-contract/case-law-text-field";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   STORED_RAW_REPARSE_REJECTION,
@@ -36,10 +44,14 @@ import {
 } from "@stll/case-law-ingestion-core/parser-reparse-scopes";
 import type { ParserReparseScope } from "@stll/case-law-ingestion-core/parser-reparse-scopes";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
+import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawReplayBatches,
   caseLawReplayBlocked,
@@ -47,8 +59,32 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
-import { caseLawCanonicalPayload } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
+import {
+  caseLawCanonicalPayload,
+  isRefreshComparedColumn,
+  storedColumnsDiffer,
+} from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
+import type { RefreshComparedColumn } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import {
+  classifyObservation,
+  partialObservationMetadata,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import {
+  findIdentityRowTx,
+  persistedSourceDocumentIdOf,
+  readObservedDecision,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import {
+  planDecisionPayload,
+  planDecisionProjection,
+  readPreservedPayload,
+  reusedCitationScopeEnvelopeOf,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import {
+  describeDecisionRow,
+  identifiersRewritten,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
 import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
@@ -57,6 +93,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
   createSourceContractResolver,
+  type SourceContract,
   type SourceContractResolver,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -72,6 +109,7 @@ import {
 } from "@/api/handlers/case-law/withdraw-document";
 import type { WithdrawCaseLawDecisionDocumentOutcome } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
+import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
 import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
@@ -88,14 +126,15 @@ import type {
   CorpusPackBatch,
   CorpusPackBatchOutcomes,
 } from "@/api/lib/legal-search/corpus-pack-batch";
-import { corpusContentHash } from "@/api/lib/legal-search/corpus-storage";
-import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
-import { decisionReplayIdentity } from "@/api/lib/legal-search/decision-language-identity";
-import { parsePrimaryReferenceType } from "@/api/lib/legal-search/decision-primary-reference";
 import {
-  sanitizeResult,
-  storedCaseNumberOf,
-} from "@/api/lib/legal-search/ingestion-normalization";
+  corpusContentHash,
+  readCorpusAst,
+  readCorpusSections,
+  readCorpusText,
+} from "@/api/lib/legal-search/corpus-storage";
+import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
+import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { decisionReplayIdentity } from "@/api/lib/legal-search/decision-language-identity";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 /**
  * Re-parse decisions a source already ingested, from the raw payload stored
@@ -182,7 +221,14 @@ export type ReplayDecisionRow = {
   sourceRawS3Key: string;
   sourceRawContentType: string | null;
   corpusMirrorStatus: (typeof CASE_LAW_CORPUS_MIRROR_STATUS)[keyof typeof CASE_LAW_CORPUS_MIRROR_STATUS];
+  /** The identifier rows it holds, read once for its whole page. */
+  identifiers: HeldIdentifier[];
 };
+
+/** One stored identifier row, as the writer compares it with its own. */
+type HeldIdentifier = NonNullable<
+  Parameters<typeof identifiersRewritten>[1]
+>["identifiers"][number];
 
 /**
  * What a run does with a row whose re-parse yields no document.
@@ -680,12 +726,47 @@ export const buildReplayPageQuery = (
 export const selectReplayPage = async ({
   scopedDb,
   ...options
-}: SelectReplayPageOptions): Promise<ReplayDecisionRow[]> => {
-  const rows = await scopedDb((tx) => buildReplayPageQuery(tx, options));
-  return rows.filter(
-    (row): row is ReplayDecisionRow => row.sourceRawS3Key !== null,
-  );
-};
+}: SelectReplayPageOptions): Promise<ReplayDecisionRow[]> =>
+  await scopedDb(async (tx) => {
+    const rows = (await buildReplayPageQuery(tx, options)).flatMap((row) =>
+      row.sourceRawS3Key === null
+        ? []
+        : [{ ...row, sourceRawS3Key: row.sourceRawS3Key }],
+    );
+    if (rows.length === 0) {
+      return [];
+    }
+    // One read for the page: whether a write would rewrite a row's
+    // identifiers is part of whether it would change the row at all.
+    const identifiers = await tx
+      .select({
+        decisionId: caseLawDecisionIdentifiers.decisionId,
+        type: caseLawDecisionIdentifiers.type,
+        normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
+        value: caseLawDecisionIdentifiers.value,
+        declaredAt: caseLawDecisionIdentifiers.declaredAt,
+        independentClaims: caseLawDecisionIdentifiers.independentClaims,
+      })
+      .from(caseLawDecisionIdentifiers)
+      .where(
+        inArray(
+          caseLawDecisionIdentifiers.decisionId,
+          rows.map(({ id }) => id),
+        ),
+      );
+    // Every row holds a list, empty until its rows are added.
+    const held = new Map<string, HeldIdentifier[]>(
+      rows.map(({ id }) => [id, []]),
+    );
+    for (const { decisionId, ...identifier } of identifiers) {
+      held.get(decisionId)?.push(identifier);
+    }
+    return rows.map((row) => ({
+      ...row,
+      identifiers:
+        held.get(row.id) ?? panic("A page row's identifier list is missing"),
+    }));
+  });
 
 /**
  * Existence only: no aggregate, full-row projection, or corpus walk. One
@@ -806,6 +887,61 @@ export const replayCapability = (adapter: SourceAdapter): ReplayCapability =>
     ? { type: "unsupported", adapterKey: adapter.key }
     : { type: "supported", reparse: adapter.reparseStoredRaw };
 
+/**
+ * What a write may change that replay does not compare, so a dry run's
+ * `unchanged` is never "nothing would change":
+ *
+ * - `host-identifier-claims`: the host claims on the identifier rows;
+ * - `judge-rows`: the decision's judge rows;
+ * - `corpus-object-pointers`: the corpus object keys, with their upload
+ *   reservations and the cleanup of replaced objects, when the stored
+ *   content hash already matches;
+ * - `inline-payload-columns`: in-row text, sections and tree the write
+ *   clears under corpus storage, when the content hash already matches;
+ * - `docket-family-key`: the derived docket family key;
+ * - `fallback-identity-aliases`: the fallback identity alias rows;
+ * - `source-identity-reservations`: the publisher document ids reserved
+ *   for the decision;
+ * - `review-rows`: the decision's review rows, the review extraction
+ *   version stamped on the decision, and the reconciliation's audit records;
+ * - `citation-graph-rows`: the citation rows drawn from the document and
+ *   those pointing at it, their resolution, and the arrival work they
+ *   queue, when its content hash already matches;
+ * - `provenance`: the parser stamp, the parsed-input proof and the
+ *   observation watermark, which the input proof answers for on a write and
+ *   a dry run does not consult;
+ * - `raw-source-storage`: how the publisher's raw bytes are held: the
+ *   in-row copy the write clears, the raw content type it fills, a legacy
+ *   raw key it moves, the source hash version it restamps, and the sweep
+ *   jobs that erase raw copies it no longer needs;
+ * - `supplement-rows`: the supplements composed into the decision: the
+ *   merged marker the write restamps on each, the ones it detaches when the
+ *   document leaves them out, the raw copies it moves to the decision's own
+ *   storage (or clears when the copy is gone), and standalone supplement
+ *   rows it absorbs and withdraws;
+ * - `search-projection-state`: the search index's desired state for the
+ *   decision and its projection epoch, which the write repairs when they
+ *   drifted, on every path;
+ * - `anchor-redirects`: where an anchor the replaced document dropped now
+ *   points, and the redirect chains rewritten to follow it.
+ */
+export const REPLAY_NOT_COMPARED = [
+  "host-identifier-claims",
+  "judge-rows",
+  "corpus-object-pointers",
+  "inline-payload-columns",
+  "docket-family-key",
+  "fallback-identity-aliases",
+  "source-identity-reservations",
+  "review-rows",
+  "citation-graph-rows",
+  "provenance",
+  "raw-source-storage",
+  "supplement-rows",
+  "search-projection-state",
+  "anchor-redirects",
+] as const;
+
 export type ReplayRowReport = {
   id: SafeId<"caseLawDecision">;
   caseNumber: string;
@@ -816,7 +952,118 @@ export type ReplayRowReport = {
   /** Present on `rejected`, `retryable` and `missing-payload`. */
   detail?: string | undefined;
   rejection?: StoredRawReparseRejection | undefined;
+  /** Present on a dry run's `would-apply`: what the write would change. */
+  fieldPreview?: ReplayFieldPreview | undefined;
+  /** Present on every dry-run row, whatever its outcome. */
+  notCompared?: typeof REPLAY_NOT_COMPARED | undefined;
 };
+
+/**
+ * A column the write describes and compares with the stored row: which ones
+ * is the writer's projection ({@link describeDecisionRow}), never a list here.
+ */
+type ReplayChangedColumn = RefreshComparedColumn;
+
+/** One part of a held or would-be document, as counts. */
+export type ReplayDocumentSide = {
+  /** UTF-16 code units; `none` when the side holds no text. */
+  text:
+    | { type: "none" }
+    | { type: "read"; length: number }
+    | { type: "unreadable" };
+  /** The document tree's top-level blocks; `none` when it holds no usable tree. */
+  tree:
+    | { type: "none" }
+    | { type: "read"; blocks: number }
+    | { type: "unreadable" };
+  sections: { type: "read"; count: number } | { type: "unreadable" };
+};
+
+/** How the write would leave one of the row's stated text fields. */
+type ReplayTextFieldChange =
+  /** The re-parse states what the row holds. */
+  | "unchanged"
+  /** The re-parse states something else, and the write keeps the held one. */
+  | "kept"
+  /** The write replaces what the row holds. */
+  | "replaced";
+
+/**
+ * What a dry run's write would change in the row, field by field.
+ *
+ * Content-free: flags, names and counts only. Every reason the replay found
+ * for writing the row is here, so a row that would apply is never
+ * unexplained. `row-changed` when the row moved after the walk read it: its
+ * parts would describe two versions, so none is given.
+ */
+export type ReplayFieldPreview =
+  | { type: "row-changed" }
+  | {
+      type: "previewed";
+      /**
+       * A less detailed observation: no described column or source hash is
+       * written; a read outcome it carries is (`metadataChanged`).
+       */
+      keepsExistingDetail: boolean;
+      /** The row's corpus mirror is not settled, which the write settles. */
+      mirrorPending: boolean;
+      /** The publisher hash, or a refresh marker in the metadata, differs. */
+      sourceChanged: boolean;
+      /** The metadata the write stores differs from the row's, text fields included. */
+      metadataChanged: boolean;
+      /** A stated text field, or why one is absent, would be written differently. */
+      textFieldsChanged: boolean;
+      /** The stored payload differs from the re-parsed one. */
+      payloadChanged: boolean;
+      caseNumberChanged: boolean;
+      courtChanged: boolean;
+      decisionDateChanged: boolean;
+      documentUrlChanged: boolean;
+      identifiersChanged: boolean;
+      /**
+       * The described columns that change other than those flagged above.
+       * A changed language or country is never here: replay's identity check
+       * rejects the row before.
+       */
+      otherColumnsChanged: ReplayChangedColumn[];
+      textFields: Record<DecisionTextFieldKey, ReplayTextFieldChange>;
+      document: {
+        /**
+         * The write keeps the row's settled document: the re-parse carries
+         * none, or it is less detailed than the row. False for a pending
+         * mirror, whose payload the write settles (unchanged when the held
+         * one is valid).
+         */
+        keptByWrite: boolean;
+        before: ReplayDocumentSide;
+        after: ReplayDocumentSide;
+        /** Null when either side's text could not be read. */
+        textChanged: boolean | null;
+        textShorter: boolean | null;
+        /**
+         * The row holds a document tree and the write would leave none; null
+         * when the held tree could not be read.
+         */
+        treeLost: boolean | null;
+      };
+    };
+
+/**
+ * One line of an operator run's results file: the row's outcome and, for a
+ * dry run's `would-apply`, what the write would change. Flags, names and
+ * counts only, never text.
+ */
+export const replayResultLine = (row: ReplayRowReport): string =>
+  `${JSON.stringify({
+    id: row.id,
+    caseNumber: row.caseNumber,
+    language: row.language,
+    outcome: row.outcome,
+    rejection: row.rejection ?? null,
+    detail: row.detail ?? null,
+    fieldPreview: row.fieldPreview ?? null,
+    ...(row.notCompared === undefined ? {} : { notCompared: row.notCompared }),
+  })}\n`;
 
 /** Content-free terminal result for a receipt at one parser generation. */
 export type ReplayRowResult = {
@@ -1012,6 +1259,11 @@ type ReplayRowOptions = {
   sourceId: SafeId<"caseLawSource">;
   /** Present only when the run writes; a dry run holds no lease. */
   sourceLease: CaseLawSourceIngestionLease | null;
+  /**
+   * Whether a dry run's `would-apply` rows say what the write would change.
+   * Its reads are paid only when set, and never by a run that writes.
+   */
+  fieldPreview: boolean;
   rejectionPolicy: ReplayRejectionPolicy;
   /** Test seam, threaded to the withdrawal's corpus-object delete. */
   withdraw: WithdrawDocument;
@@ -1211,109 +1463,641 @@ export const parsedOutputRequiresWrite = (
   parsedHash: string,
 ): boolean => storedHash !== parsedHash;
 
-/**
- * Whether the write would change a described column the row holds.
- *
- * Read as the write stores them: an unstated field leaves the column as it
- * is, and a stated date the sanitizer rejects clears it.
- */
-const describedColumnsChanged = ({
-  input,
-  result,
-  row,
-}: {
-  input: IngestionResult;
+/** Why a replay would write its row, read the way the writer reads it. */
+type ReplayRowChange = {
+  mirrorPending: boolean;
+  keepsExistingDetail: boolean;
+  keepsStoredDocument: boolean;
+  /** The described columns the write would change. */
+  columns: ReplayChangedColumn[];
+  /** The metadata the write stores differs from the row's. */
+  metadataChanged: boolean;
+  /** Whether the write would rewrite the identifier rows it holds. */
+  identifiersChanged: boolean;
+  sourceChanged: boolean;
+  textFieldsChanged: boolean;
+  payloadChanged: boolean;
+};
+
+/** The change, and the observation and payload the write would store. */
+type ReplayRowReading = {
+  change: ReplayRowChange;
   result: IngestionResult;
-  row: ReplayDecisionRow;
-}): boolean => {
-  const decisionDate =
-    result.decisionDate === undefined && input.decisionDate !== undefined
-      ? null
-      : result.decisionDate;
-  const described = [
-    [row.court, result.court],
-    [row.ecli, result.ecli],
-    [row.decisionDate, decisionDate],
-    [row.decisionType, result.decisionType],
-    [row.sourceUrl, result.sourceUrl],
-    [row.documentUrl, result.documentUrl],
-  ] as const;
-  return described.some(
-    ([stored, incoming]) => incoming !== undefined && incoming !== stored,
-  );
+  payload: CorpusPayload;
+};
+
+/** A reading that names no change. */
+const unchangedRow = (): ReplayRowChange => ({
+  mirrorPending: false,
+  keepsExistingDetail: false,
+  keepsStoredDocument: false,
+  columns: [],
+  metadataChanged: false,
+  identifiersChanged: false,
+  sourceChanged: false,
+  textFieldsChanged: false,
+  payloadChanged: false,
+});
+
+const rowChangeApplies = ({
+  columns,
+  identifiersChanged,
+  metadataChanged,
+  mirrorPending,
+  payloadChanged,
+  sourceChanged,
+  textFieldsChanged,
+}: ReplayRowChange): boolean =>
+  mirrorPending ||
+  columns.length > 0 ||
+  metadataChanged ||
+  identifiersChanged ||
+  sourceChanged ||
+  textFieldsChanged ||
+  payloadChanged;
+
+/** The metadata keys the stated text fields are written under. */
+const TEXT_FIELD_METADATA_KEYS: readonly string[] = [
+  ...DECISION_TEXT_FIELD_KEYS,
+  DECISION_TEXT_ABSENCE_METADATA_KEY,
+  DECISION_TEXT_ABSENCE_VERSION_METADATA_KEY,
+];
+
+/**
+ * How the write would leave each stated text field, by the writer's own
+ * rule: a field the re-parse failed to read keeps the held one.
+ */
+const textFieldChanges = ({
+  heldMetadata,
+  keepsExistingDetail,
+  result,
+}: {
+  heldMetadata: Record<string, unknown> | null;
+  keepsExistingDetail: boolean;
+  result: IngestionResult;
+}): {
+  fields: Record<DecisionTextFieldKey, ReplayTextFieldChange>;
+  /** A stated field, or why one is absent, would be written differently. */
+  changed: boolean;
+} => {
+  const held = heldMetadata ?? {};
+  const stated = preserveStoredTextAfterParseFailure({
+    incomingMetadata: result.metadata,
+    storedMetadata: null,
+    textFields: result.textFields,
+  });
+  const written = keepsExistingDetail
+    ? held
+    : preserveStoredTextAfterParseFailure({
+        incomingMetadata: result.metadata,
+        storedMetadata: heldMetadata,
+        textFields: result.textFields,
+      });
+  const changeOf = (key: DecisionTextFieldKey): ReplayTextFieldChange => {
+    if (!Bun.deepEquals(written[key], held[key])) {
+      return "replaced";
+    }
+    return Bun.deepEquals(stated[key], held[key]) ? "unchanged" : "kept";
+  };
+  return {
+    fields: {
+      [DECISION_TEXT_FIELD.ABSTRACT]: changeOf(DECISION_TEXT_FIELD.ABSTRACT),
+      [DECISION_TEXT_FIELD.HEADNOTE]: changeOf(DECISION_TEXT_FIELD.HEADNOTE),
+      [DECISION_TEXT_FIELD.LEGAL_SENTENCE]: changeOf(
+        DECISION_TEXT_FIELD.LEGAL_SENTENCE,
+      ),
+      [DECISION_TEXT_FIELD.SUMMARY]: changeOf(DECISION_TEXT_FIELD.SUMMARY),
+    },
+    changed: TEXT_FIELD_METADATA_KEYS.some(
+      (key) => !Bun.deepEquals(written[key], held[key]),
+    ),
+  };
 };
 
 /**
- * Whether replaying this result would change what the row holds.
+ * What replaying this observation would change in the row, and why: the one
+ * reading the decision to write and a dry run's preview both take.
  *
- * The source-side refresh check and sanitized canonical payload are compared
- * independently. A parser-version difference alone does not change output;
- * an identical payload may still need a parsed-input provenance write.
+ * Read through the writer's own steps. The observation is the writer's
+ * (`readObservedDecision`: the court and docket as stored, the date rule),
+ * composed with the row's supplements as the writer composes it, and shaped
+ * by the writer's `classifyObservation`. An observation less detailed than
+ * the row writes none of its described columns or source hash, only the read
+ * outcome it carries into the metadata; one that carries no document over a
+ * row that holds one keeps that document.
  *
+ * - every column the write describes, and the metadata it stores, from the
+ *   writer's own projection (`planDecisionProjection`, `describeDecisionRow`)
+ *   compared with the stored row by the writer's own comparison; the parser
+ *   stamp is provenance, which the input proof answers for (a row the writer
+ *   only moves the watermark of is never proved, so it is read again on each
+ *   run and reads unchanged);
+ * - the identifier rows the write would rewrite;
  * - the source-side refresh check the pipeline itself applies, which covers
- *   the publisher's hash and the ingestion metadata (keywords included);
+ *   the publisher's hash and the refresh markers in the metadata;
  * - the canonical payload's content hash, which is what a restructure moves
- *   while the flattened text stays identical — the case a source-hash
- *   comparison alone would report as unchanged and never apply;
+ *   while the flattened text stays identical: the case a source-hash
+ *   comparison alone would report as unchanged and never apply.
+ *
+ * Unless `explain` is set, it stops at the first reason: a write needs one,
+ * and only a dry run's preview names them all.
  */
-const replayWouldChangeRow = async ({
+const readReplayRowChange = async ({
+  corpus,
+  explain,
+  heldDecisionAttachment,
   metadataUrlSchema,
+  reparsed,
   row,
-  result: input,
   scopedDb,
+  sourceId,
 }: {
+  corpus: CaseLawCorpusDependencies;
+  explain: boolean;
+  /** The source's attachment declaration, as the writer reads it. */
+  heldDecisionAttachment: SourceContract["heldDecisionAttachment"];
   metadataUrlSchema?: unknown;
+  reparsed: IngestionResult;
   row: ReplayDecisionRow;
-  result: IngestionResult;
   scopedDb: ScopedDb;
-}): Promise<Result<boolean, unknown>> => {
-  const normalized = sanitizeResult(input, metadataUrlSchema);
-  if (normalized.isErr()) {
-    return normalized;
-  }
-  const result = normalized.value;
-  const canonical = caseLawCanonicalPayload(result);
-  if (canonical.isErr()) {
-    return canonical;
-  }
-  const payload = canonical.value;
-  if (row.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING) {
-    return Result.ok(true);
-  }
-  // Derived from the payload like the text is, so a parser that reads the
-  // reference or its kind differently changes the row. Read as the write
-  // stores it, so a replay of an unchanged payload reaches a fixed point.
-  if (
-    row.caseNumber !== storedCaseNumberOf(result) ||
-    row.caseNumberType !== parsePrimaryReferenceType(result.caseNumberType)
-  ) {
-    return Result.ok(true);
-  }
-  if (describedColumnsChanged({ input, result, row })) {
-    return Result.ok(true);
-  }
-  const sourceChanged = !shouldSkipRefresh({
-    existingMetadata: row.metadata,
-    existingSourceHash: row.sourceHash,
-    incomingMetadata: result.metadata,
-    incomingRawHash: result.rawHash,
+  sourceId: SafeId<"caseLawSource">;
+}): Promise<Result<ReplayRowReading, unknown>> => {
+  const observation = readObservedDecision({
+    heldDecisionAttachment,
+    metadataUrlSchema,
+    input: reparsed,
   });
-  if (sourceChanged) {
-    return Result.ok(true);
+  if (Result.isError(observation)) {
+    return observation;
+  }
+  const { observed, persistedDecisionDate, storageIdentity } =
+    observation.value;
+  // The row holds the document its supplements were composed into, which
+  // is what the write would store again.
+  const composed = await composeWithStoredSupplements({
+    metadataUrlSchema,
+    scopedDb,
+    sourceId,
+    decisionId: row.id,
+    observation: observed,
+  });
+  // The row as the writer reads it, without the lock its write takes.
+  const existing = await scopedDb(
+    async (tx) => await findIdentityRowTx(tx, row.id),
+  );
+  const mirrorPending =
+    row.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING;
+  const shape =
+    existing === undefined
+      ? undefined
+      : classifyObservation({ result: composed, existing });
+  // A row removed since the page was read has nothing left a write could
+  // change; a less detailed observation of a settled row only moves its
+  // watermark and writes the partial observation's own metadata. Either
+  // way the write leaves the document as it is, and settles the row before
+  // it would plan a projection, so neither does the reading.
+  if (
+    existing === undefined ||
+    shape === undefined ||
+    (shape.preservesExistingDetail && !mirrorPending)
+  ) {
+    const canonical = caseLawCanonicalPayload(composed);
+    if (canonical.isErr()) {
+      return canonical;
+    }
+    const partialMetadata =
+      existing === undefined ? undefined : partialObservationMetadata(composed);
+    return Result.ok({
+      change: {
+        ...unchangedRow(),
+        keepsExistingDetail: existing !== undefined,
+        keepsStoredDocument: true,
+        metadataChanged:
+          partialMetadata !== undefined &&
+          (await storedMetadataDiffers({
+            id: row.id,
+            metadata: partialMetadata,
+            scopedDb,
+          })),
+      },
+      result: composed,
+      payload: canonical.value,
+    });
+  }
+  // What the write stores, planned by the writer's own projection.
+  const projected = planDecisionProjection({
+    metadataUrlSchema,
+    result: composed,
+    sourceId,
+  });
+  if (Result.isError(projected)) {
+    return projected;
+  }
+  const projection = projected.value;
+  const result = projection.preparedResult;
+  const keepsExistingDetail = shape.preservesExistingDetail;
+  const preserved = await readPreservedPayload({
+    existing,
+    incomingCarriesDocument: shape.incomingCarriesDocument,
+    scopedDb,
+  });
+  if (preserved.isErr()) {
+    return preserved;
+  }
+  const { preserveStoredDocument, pendingMirrorPayload } = preserved.value;
+  // The payload the write stores, and its recording columns, by the
+  // writer's own payload projection: a pending mirror's own payload, as
+  // repaired, and the extraction warnings among them.
+  const planned = planDecisionPayload({
+    result,
+    existing,
+    decisionId: row.id,
+    corpus,
+    preserveStoredDocument,
+    pendingMirrorPayload,
+    sourceId,
+  });
+  if (planned.isErr()) {
+    return planned;
+  }
+  const { corpusPayload, extractionWarnings } = planned.value;
+  const payload: CorpusPayload = {
+    text: corpusPayload.text,
+    sections: corpusPayload.sections,
+    ast: corpusPayload.ast,
+  };
+  const change: ReplayRowChange = {
+    mirrorPending,
+    keepsExistingDetail,
+    // The write's own condition for leaving the held document in place.
+    keepsStoredDocument:
+      preserveStoredDocument && pendingMirrorPayload === null,
+    columns: [],
+    metadataChanged: false,
+    // A less detailed observation leaves the identity as it is.
+    identifiersChanged:
+      !keepsExistingDetail &&
+      identifiersRewritten(projection, { identifiers: row.identifiers }),
+    sourceChanged:
+      !keepsExistingDetail &&
+      !shouldSkipRefresh({
+        existingMetadata: row.metadata,
+        existingSourceHash: row.sourceHash,
+        incomingMetadata: result.metadata,
+        incomingRawHash: result.rawHash,
+      }),
+    textFieldsChanged: textFieldChanges({
+      heldMetadata: row.metadata,
+      keepsExistingDetail,
+      result,
+    }).changed,
+    payloadChanged: false,
+  };
+  if (!explain && rowChangeApplies(change)) {
+    return Result.ok({ change, result, payload });
+  }
+  const described = describeDecisionRow({
+    write: {
+      result,
+      persistedSourceDocumentId: persistedSourceDocumentIdOf({
+        observed,
+        existing,
+        adoptedByEcli: false,
+      }).persistedSourceDocumentId,
+      persistedDecisionDate,
+      storageIdentity,
+      shape,
+      plan: {
+        docketColumns: projection.docketColumns,
+        languageGroupKey: projection.languageGroupKey,
+        pendingMirrorPayload,
+        preparedMetadata: projection.preparedMetadata,
+        reusedCitationScopeEnvelope: reusedCitationScopeEnvelopeOf({
+          existing,
+          incomingCarriesDocument: shape.incomingCarriesDocument,
+        }),
+      },
+    },
+    existing,
+    // Only read where the observation carries no document, which is the
+    // one place the write asks whether the row holds one.
+    replacedState: {
+      metadata: existing.metadata,
+      holdsDocument: preserveStoredDocument,
+    },
+  });
+  const differences = await describedRowDifferences({
+    columns: {
+      ...described.columns,
+      // Recorded with the payload, and written whatever else the write does.
+      ...(extractionWarnings === undefined ? {} : { extractionWarnings }),
+    },
+    comparedMetadata: described.comparedMetadata,
+    id: row.id,
+    scopedDb,
+  });
+  change.columns = differences.columns;
+  change.metadataChanged = differences.metadata;
+  if (!explain && rowChangeApplies(change)) {
+    return Result.ok({ change, result, payload });
   }
   // The stored hash answers what reading the stored payload back would.
-  if (row.contentHash !== null) {
-    return Result.ok(
-      parsedOutputRequiresWrite(row.contentHash, corpusContentHash(payload)),
-    );
-  }
-  return Result.ok(
-    !(await storedPayloadMatches({
-      payload,
-      row,
-      scopedDb,
-    })),
+  change.payloadChanged =
+    !change.keepsStoredDocument &&
+    (row.contentHash === null
+      ? !(await storedPayloadMatches({ payload, row, scopedDb }))
+      : parsedOutputRequiresWrite(row.contentHash, corpusContentHash(payload)));
+  return Result.ok({ change, result, payload });
+};
+
+/**
+ * Which of the columns a write describes, and whether its metadata, differ
+ * from the stored row: the writer's own comparison, asked in one read.
+ */
+const describedRowDifferences = async ({
+  columns,
+  comparedMetadata,
+  id,
+  scopedDb,
+}: {
+  columns: Record<string, unknown>;
+  comparedMetadata: SQL;
+  id: SafeId<"caseLawDecision">;
+  scopedDb: ScopedDb;
+}): Promise<{ columns: ReplayChangedColumn[]; metadata: boolean }> => {
+  const differs = storedColumnsDiffer(columns);
+  const [stored] = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({
+          // One answer per described column, under the column's own name.
+          ...differs,
+          [METADATA_DIFFERS]: sql<boolean>`${caseLawDecisions.metadata} IS DISTINCT FROM ${comparedMetadata}`,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, id))
+        .limit(1),
   );
+  // A row removed meanwhile has nothing left a write could change.
+  if (stored === undefined) {
+    return { columns: [], metadata: false };
+  }
+  const answers: Record<string, unknown> = stored;
+  return {
+    columns: Object.keys(differs).flatMap((column) => {
+      if (!isRefreshComparedColumn(column)) {
+        return panic(`Replay cannot name column ${column}`);
+      }
+      return answers[column] === true ? [column] : [];
+    }),
+    metadata: answers[METADATA_DIFFERS] === true,
+  };
+};
+
+/** The diff read's metadata answer: a name no column of the row has. */
+const METADATA_DIFFERS = "metadata differs";
+
+/** Whether the stored metadata differs from this value, as SQL over the row. */
+const storedMetadataDiffers = async ({
+  id,
+  metadata,
+  scopedDb,
+}: {
+  id: SafeId<"caseLawDecision">;
+  metadata: SQL;
+  scopedDb: ScopedDb;
+}): Promise<boolean> => {
+  const [stored] = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({
+          differs: sql<boolean>`${caseLawDecisions.metadata} IS DISTINCT FROM ${metadata}`,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, id))
+        .limit(1),
+  );
+  return stored?.differs === true;
+};
+
+/** A part of the held document: its value, or that it could not be read. */
+type HeldPart<T> = { type: "read"; value: T } | { type: "unreadable" };
+
+type HeldRow = {
+  metadata: Record<string, unknown> | null;
+  text: HeldPart<string | null>;
+  sections: HeldPart<DecisionSection[] | null>;
+  tree: HeldPart<DocumentAst | EmptyAst | null>;
+};
+
+/**
+ * The row as the walk read it, or null when it has moved since: read under
+ * the walk's update token, so a write that lands after the walk's page read
+ * fails the token and the preview never mixes versions.
+ * Each payload part is read where the row keeps it: from object storage
+ * when its pointer is set, from the row's own column otherwise.
+ */
+const readHeldRow = async ({
+  corpus,
+  row,
+  scopedDb,
+  signal,
+  s3Policy,
+}: {
+  corpus: CaseLawCorpusDependencies;
+  row: ReplayDecisionRow;
+  scopedDb: ScopedDb;
+  signal?: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
+}): Promise<HeldRow | null> => {
+  const stored = await scopedDb(async (tx) => {
+    const [held] = await tx
+      .select({
+        metadata: caseLawDecisions.metadata,
+        fulltext: caseLawDecisions.fulltext,
+        sections: caseLawDecisions.sections,
+        documentAst: caseLawDecisions.documentAst,
+        textS3Key: caseLawDecisions.textS3Key,
+        normalizedS3Key: caseLawDecisions.normalizedS3Key,
+        astS3Key: caseLawDecisions.astS3Key,
+      })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          eq(caseLawDecisions.id, row.id),
+          timestampMatchesCasToken(caseLawDecisions.updatedAt, row.updateToken),
+        ),
+      )
+      .limit(1);
+    return held ?? null;
+  });
+  if (stored === null) {
+    return null;
+  }
+  const seams = {
+    ...corpus.readBytes,
+    ...(signal === undefined ? {} : { signal }),
+    ...(s3Policy === undefined ? {} : { s3Policy }),
+    readTombstones: async (
+      locations: Parameters<ReturnType<typeof corpusTombstoneReaderForTx>>[0],
+    ) =>
+      await scopedDb(
+        async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
+      ),
+  };
+  const part = async <T>(
+    key: string | null,
+    column: T,
+    read: (key: string) => Promise<T>,
+  ): Promise<HeldPart<T>> => {
+    if (key === null) {
+      return { type: "read", value: column };
+    }
+    const value = await Result.tryPromise(async () => await read(key));
+    signal?.throwIfAborted();
+    return Result.isOk(value)
+      ? { type: "read", value: value.value }
+      : { type: "unreadable" };
+  };
+  return {
+    metadata: stored.metadata,
+    text: await part(
+      stored.textS3Key,
+      stored.fulltext,
+      async (key) => await readCorpusText(key, seams),
+    ),
+    sections: await part(
+      stored.normalizedS3Key,
+      stored.sections,
+      async (key) => await readCorpusSections(key, seams),
+    ),
+    tree: await part(
+      stored.astS3Key,
+      stored.documentAst,
+      async (key) =>
+        await readCorpusAst(key, { ...seams, report: { documentId: row.id } }),
+    ),
+  };
+};
+
+const textSideOf = (text: HeldRow["text"]): ReplayDocumentSide["text"] => {
+  if (text.type === "unreadable") {
+    return text;
+  }
+  const value = text.value ?? "";
+  return value === ""
+    ? { type: "none" }
+    : { type: "read", length: value.length };
+};
+
+const treeSideOf = (tree: HeldRow["tree"]): ReplayDocumentSide["tree"] => {
+  if (tree.type === "unreadable") {
+    return tree;
+  }
+  return hasUsableAst(tree.value)
+    ? { type: "read", blocks: tree.value.blocks.length }
+    : { type: "none" };
+};
+
+const documentSideOf = ({
+  sections,
+  text,
+  tree,
+}: Pick<HeldRow, "sections" | "text" | "tree">): ReplayDocumentSide => ({
+  text: textSideOf(text),
+  tree: treeSideOf(tree),
+  sections:
+    sections.type === "unreadable"
+      ? sections
+      : { type: "read", count: sections.value?.length ?? 0 },
+});
+
+const NAMED_COLUMNS: ReadonlySet<ReplayChangedColumn> = new Set([
+  "caseNumber",
+  "court",
+  "decisionDate",
+  "documentUrl",
+]);
+
+/**
+ * What the write would change, for a dry run's preview: the reasons the
+ * replay found, and the held row against what the write would leave in it.
+ * Only a dry run reads this; a write never does.
+ */
+const previewReplayFields = async ({
+  corpus,
+  reading: { change, payload, result },
+  row,
+  scopedDb,
+  signal,
+  s3Policy,
+}: {
+  corpus: CaseLawCorpusDependencies;
+  reading: ReplayRowReading;
+  row: ReplayDecisionRow;
+  scopedDb: ScopedDb;
+  signal?: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
+}): Promise<ReplayFieldPreview> => {
+  const held = await readHeldRow({
+    corpus,
+    row,
+    scopedDb,
+    ...(signal === undefined ? {} : { signal }),
+    ...(s3Policy === undefined ? {} : { s3Policy }),
+  });
+  if (held === null) {
+    return { type: "row-changed" };
+  }
+  const before = documentSideOf(held);
+  const after = change.keepsStoredDocument
+    ? before
+    : documentSideOf({
+        text: { type: "read", value: payload.text },
+        sections: { type: "read", value: payload.sections },
+        tree: { type: "read", value: payload.ast },
+      });
+  const heldText = held.text.type === "read" ? (held.text.value ?? "") : null;
+  const writtenText = change.keepsStoredDocument
+    ? heldText
+    : (payload.text ?? "");
+  const textCompared = heldText !== null && writtenText !== null;
+  return {
+    type: "previewed",
+    keepsExistingDetail: change.keepsExistingDetail,
+    mirrorPending: change.mirrorPending,
+    sourceChanged: change.sourceChanged,
+    metadataChanged: change.metadataChanged,
+    textFieldsChanged: change.textFieldsChanged,
+    payloadChanged: change.payloadChanged,
+    caseNumberChanged: change.columns.includes("caseNumber"),
+    courtChanged: change.columns.includes("court"),
+    decisionDateChanged: change.columns.includes("decisionDate"),
+    documentUrlChanged: change.columns.includes("documentUrl"),
+    identifiersChanged: change.identifiersChanged,
+    otherColumnsChanged: change.columns.filter(
+      (column) => !NAMED_COLUMNS.has(column),
+    ),
+    textFields: textFieldChanges({
+      heldMetadata: held.metadata,
+      keepsExistingDetail: change.keepsExistingDetail,
+      result,
+    }).fields,
+    document: {
+      keptByWrite: change.keepsStoredDocument,
+      before,
+      after,
+      textChanged: textCompared ? heldText !== writtenText : null,
+      textShorter:
+        heldText === null || writtenText === null
+          ? null
+          : writtenText.length < heldText.length,
+      treeLost:
+        before.tree.type === "unreadable"
+          ? null
+          : before.tree.type === "read" && after.tree.type === "none",
+    },
+  };
 };
 
 type ProvedReplayInputOptions = Pick<
@@ -1364,6 +2148,33 @@ const alreadyProvedReplayInput = async ({
   );
 };
 
+/** Whether the row is still the version the walk read. */
+const rowStillAsWalked = async ({
+  row,
+  scopedDb,
+}: {
+  row: ReplayDecisionRow;
+  scopedDb: ScopedDb;
+}): Promise<boolean> => {
+  const [still] = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({ id: caseLawDecisions.id })
+        .from(caseLawDecisions)
+        .where(
+          and(
+            eq(caseLawDecisions.id, row.id),
+            timestampMatchesCasToken(
+              caseLawDecisions.updatedAt,
+              row.updateToken,
+            ),
+          ),
+        )
+        .limit(1),
+  );
+  return still !== undefined;
+};
+
 /**
  * Apply one re-parsed result, or say what applying it would do.
  *
@@ -1383,6 +2194,7 @@ const replayRow = async ({
   scopedDb,
   sourceId,
   sourceLease,
+  fieldPreview,
   withdraw,
   corpus,
   corpusBatch,
@@ -1445,25 +2257,37 @@ const replayRow = async ({
     });
   }
 
-  const planned = await replayWouldChangeRow({
+  // Only a dry run previews, and only when its caller asked: a write, and
+  // the inspection that precedes one, pay for no reading beyond the first
+  // reason to write.
+  const previews = fieldPreview && sourceLease === null;
+  const { heldDecisionAttachment } = await resolveSourceContract(sourceId);
+  const reading = await readReplayRowChange({
+    corpus,
+    explain: previews,
+    heldDecisionAttachment,
     metadataUrlSchema,
+    reparsed: reparsed.result,
     row,
-    // The row holds the document its supplements were composed into, which
-    // is what the write would store again.
-    result: await composeWithStoredSupplements({
-      metadataUrlSchema,
-      scopedDb,
-      sourceId,
-      decisionId: row.id,
-      observation: reparsed.result,
-    }),
     scopedDb,
+    sourceId,
   });
-
-  if (planned.isErr()) {
-    return planned;
+  if (reading.isErr()) {
+    return reading;
   }
-  const changed = planned.value;
+  const changed = rowChangeApplies(reading.value.change);
+  // A dry run's reading reads the page snapshot and the live row; a row
+  // written in between would mix two versions in its answer. Said so,
+  // rather than reported as one. A write's proof checks the same token.
+  if (sourceLease === null && !(await rowStillAsWalked({ row, scopedDb }))) {
+    return Result.ok({
+      ...base,
+      outcome: changed
+        ? REPLAY_ROW_OUTCOME.WOULD_APPLY
+        : REPLAY_ROW_OUTCOME.UNCHANGED,
+      fieldPreview: { type: "row-changed" },
+    });
+  }
 
   if (
     !changed &&
@@ -1487,7 +2311,22 @@ const replayRow = async ({
     decisionId: row.id,
   } as const satisfies ReplayWriteCandidate;
   if (sourceLease === null) {
-    return Result.ok({ ...base, outcome: candidate.outcome });
+    return Result.ok({
+      ...base,
+      outcome: candidate.outcome,
+      ...(previews
+        ? {
+            fieldPreview: await previewReplayFields({
+              corpus,
+              reading: reading.value,
+              row,
+              scopedDb,
+              ...(signal === undefined ? {} : { signal }),
+              ...(s3Policy === undefined ? {} : { s3Policy }),
+            }),
+          }
+        : {}),
+    });
   }
   const written = await writeReplayCandidate({
     ...(signal === undefined ? {} : { signal }),
@@ -1610,6 +2449,7 @@ type ReplayOneRowOptions = {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   sourceLease: CaseLawSourceIngestionLease | null;
+  fieldPreview: boolean;
   withdraw: WithdrawDocument;
 };
 
@@ -1633,6 +2473,7 @@ const replayOneRow = async ({
   scopedDb,
   sourceId,
   sourceLease,
+  fieldPreview,
   withdraw,
   corpus,
   corpusBatch,
@@ -1712,6 +2553,7 @@ const replayOneRow = async ({
           scopedDb,
           sourceId,
           sourceLease,
+          fieldPreview,
           withdraw,
           corpus,
           corpusBatch,
@@ -1924,6 +2766,11 @@ export type ReplayCaseLawSourceOptions = {
   expectedRawS3Key?: string;
   /** Held for a writing run; null for a dry run, which writes nothing. */
   sourceLease: CaseLawSourceIngestionLease | null;
+  /**
+   * Whether a dry run's `would-apply` rows say what the write would change.
+   * Stated by every caller; a run that writes never pays for it.
+   */
+  fieldPreview: boolean;
   bound: ReplayVisitBound;
   pageSize: number;
   after?: SafeId<"caseLawDecision"> | null;
@@ -1992,6 +2839,30 @@ const boundaryBelongsToScope = async ({
 };
 
 /**
+ * List a problem row while its outcome has listing room. False only for a
+ * problem left unlisted, which the report counts instead.
+ */
+const listProblem = ({
+  listedProblems,
+  problems,
+  report,
+}: {
+  listedProblems: ReturnType<typeof emptyOutcomeCounts>;
+  problems: ReplayRowReport[];
+  report: ReplayRowReport;
+}): boolean => {
+  if (REPLAY_OUTCOME_DISPOSITION[report.outcome] !== "problem") {
+    return true;
+  }
+  if (listedProblems[report.outcome] >= REPLAY_LISTED_PROBLEMS_PER_OUTCOME) {
+    return false;
+  }
+  listedProblems[report.outcome] += 1;
+  problems.push(report);
+  return true;
+};
+
+/**
  * Walk a source's replayable decisions, oldest first, one at a time.
  *
  * An adapter that cannot re-parse a stored payload returns `unsupported`
@@ -2014,6 +2885,7 @@ export const replayCaseLawSource = async ({
   readStoredRaw,
   expectedRawS3Key,
   sourceLease,
+  fieldPreview,
   bound,
   pageSize,
   after = null,
@@ -2100,6 +2972,7 @@ export const replayCaseLawSource = async ({
             scopedDb,
             sourceId,
             sourceLease,
+            fieldPreview,
             withdraw,
             corpus,
             corpusBatch,
@@ -2146,7 +3019,12 @@ export const replayCaseLawSource = async ({
     if (attempted === undefined) {
       return { type: "complete" };
     }
-    const { row, report: rowReport } = attempted;
+    const { row } = attempted;
+    // A dry run states, on every row, what its outcome does not cover.
+    const rowReport =
+      sourceLease === null
+        ? { ...attempted.report, notCompared: REPLAY_NOT_COMPARED }
+        : attempted.report;
     await onRow?.({ row, report: rowReport });
 
     visited += 1;
@@ -2155,15 +3033,8 @@ export const replayCaseLawSource = async ({
     if (rowReport.rejection !== undefined) {
       rejections[rowReport.rejection] += 1;
     }
-    if (REPLAY_OUTCOME_DISPOSITION[rowReport.outcome] === "problem") {
-      if (
-        listedProblems[rowReport.outcome] < REPLAY_LISTED_PROBLEMS_PER_OUTCOME
-      ) {
-        listedProblems[rowReport.outcome] += 1;
-        problems.push(rowReport);
-      } else {
-        omittedProblems += 1;
-      }
+    if (!listProblem({ listedProblems, problems, report: rowReport })) {
+      omittedProblems += 1;
     }
     cursor = row.id;
 

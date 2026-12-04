@@ -73,7 +73,8 @@ export type ObservationShape = {
 
 type ClassifyObservationOptions = {
   result: IngestionResult;
-  existing: ExistingDecision | undefined;
+  /** The stored row, as far as its shape decides: what its metadata says. */
+  existing: Pick<ExistingDecision, "metadata"> | undefined;
 };
 
 export const classifyObservation = ({
@@ -187,6 +188,18 @@ const unchangedReadOutcomeMetadata = (
 };
 
 /**
+ * The metadata a partial observation writes on a settled row: an unread
+ * item's typed outcome, and otherwise nothing. The one owner of that write:
+ * the watermark advance stores it, and replay compares it.
+ */
+export const partialObservationMetadata = (result: IngestionResult) => {
+  const unreadOutcome = unreadOutcomeOf(result);
+  return unreadOutcome === undefined
+    ? undefined
+    : recordReadOutcome(unreadOutcome);
+};
+
+/**
  * Advance only the observation watermark of a row a partial observation
  * reached, while the row's corpus mirror is settled. An observation of an
  * unread item also records its typed outcome under one metadata key; the
@@ -205,15 +218,11 @@ const advancePartialObservationWatermark = async ({
       family: "case_law",
       entityId: existing.id,
     });
-    const unreadOutcome = unreadOutcomeOf(result);
     const write = replayWrite(caseLawDecisions, {
       sourceObservedAt: observedAt,
       sourceObservationOrder: observationOrder,
       sourceObservationHash: result.rawHash,
-      metadata:
-        unreadOutcome === undefined
-          ? undefined
-          : recordReadOutcome(unreadOutcome),
+      metadata: partialObservationMetadata(result),
       updatedAt: sql`${caseLawDecisions.updatedAt}`,
     });
     // audit: skip — background case-law observation watermark; public data
