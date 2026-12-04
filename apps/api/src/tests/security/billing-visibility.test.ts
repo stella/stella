@@ -339,7 +339,7 @@ test("money permissions preserve operation grants and require both credential re
   ).toBe(true);
   for (const args of [
     { matter_id: "00000000-0000-4000-8000-000000000001" },
-    { ids: ["00000000-0000-4000-8000-000000000002"], detail: "full" },
+    { ids: ["00000000-0000-4000-8000-000000000002"], detail: "full" as const },
   ]) {
     expect(
       await mcpToolHandler(
