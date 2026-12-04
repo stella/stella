@@ -394,7 +394,7 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
               "template_id",
               "matter_id",
               "idempotency_key",
-              "entity_id",
+              "document_id",
               "name",
               "values",
               "completion_mode",
@@ -402,7 +402,7 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
             required: [
               "template_id",
               "matter_id",
-              "entity_id",
+              "document_id",
               "idempotency_key",
               "values",
             ],

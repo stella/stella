@@ -10,6 +10,10 @@ import { createFeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { MCP_DEFAULT_RESOURCE_SCOPES, type McpMode } from "@/api/mcp/constants";
 import type { McpRequestResources } from "@/api/mcp/context";
 import {
+  withDeprecatedInputAliasSchema,
+  withDeprecatedOutputAliasSchema,
+} from "@/api/mcp/deprecated-aliases";
+import {
   hiddenMcpDescriptorIds,
   scopeMcpDescriptorProse,
   scopeSchemaAnnotations,
@@ -128,12 +132,18 @@ const uncachedShape = (
         name,
         mode,
       )?.outputSchema;
+      // The wire lists each replaced name beside its replacement.
       return {
         description: scopeMcpDescriptorProse(description, hidden),
-        inputSchema: { ...scope(inputSchema), type: "object" },
+        inputSchema: {
+          ...scope(withDeprecatedInputAliasSchema(name, inputSchema)),
+          type: "object",
+        },
         name,
         outputSchema:
-          outputSchema === undefined ? undefined : scope(outputSchema),
+          outputSchema === undefined
+            ? undefined
+            : scope(withDeprecatedOutputAliasSchema(name, outputSchema)),
       };
     }),
   );

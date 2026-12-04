@@ -458,7 +458,7 @@ export const RESULT_BOUNDARY_GLOBS = [
   "packages/fetch/src/index.ts",
   // The publisher HTTP boundary keeps the fetch-compatible rejection contract;
   // adapters convert its typed failures to Result at their ingestion boundary.
-  "packages/case-law-adapters/src/retry.ts",
+  "packages/case-law-ingestion-core/src/publisher-retry.ts",
   // Moved from apps/api/src/handlers/case-law/ingestion/adapters/; internal
   // pagination/fetch helpers throw AdapterFetchError before converting to
   // Result at the adapter boundary.

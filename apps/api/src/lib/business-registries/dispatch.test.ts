@@ -46,6 +46,7 @@ import {
   getRegistryHandlerByCountry,
   isBusinessRegistryNativeToolDeployAvailable,
   NO_REGISTRY_WEB_SEARCH,
+  registryConfigurationRequired,
   type RegistryHandler,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
@@ -583,9 +584,55 @@ describe("Companies House hit address", () => {
 });
 
 describe("Companies House full lookup", () => {
+  test("without a credential, each credentialed register answers configuration required before any request", async () => {
+    testState.deleteEnv("COMPANIES_HOUSE_API_KEY");
+    testState.deleteEnv("INEGI_DENUE_API_TOKEN");
+    testState.deleteEnv("EDGAR_USER_AGENT");
+    let requests = 0;
+    const original = globalThis.fetch;
+    testFetchState.set(
+      Object.assign(
+        async () => {
+          requests += 1;
+          return new Response(null, { status: 500 });
+        },
+        { preconnect: original.preconnect },
+      ),
+    );
+    try {
+      const cases = [
+        ["companies-house", "99000001", "standard"],
+        ["companies-house", "99000001", "full"],
+        ["companies-house", "Hallowby Trading", undefined],
+        ["denue", "9999999", undefined],
+        ["denue", "restaurante", undefined],
+        ["edgar", "9999999999", undefined],
+      ] as const;
+      for (const [registry, query, detail] of cases) {
+        const answer = await executeRegistryLookup({
+          loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+          observer: "unobserved",
+          permit,
+          handler: BUSINESS_REGISTRY_DISPATCH[registry],
+          query,
+          detail,
+        });
+        expect(answer).toEqual(registryConfigurationRequired(registry));
+        expect(answer).toMatchObject({
+          status: 428,
+          code: "registry_configuration_required",
+          hint: expect.stringContaining("organization settings"),
+        });
+      }
+      expect(requests).toBe(0);
+    } finally {
+      testFetchState.restore();
+    }
+  });
+
   test("keeps the profile when individual sections are empty, unavailable or outside coverage", async () => {
     testState.setEnv("COMPANIES_HOUSE_API_KEY", "instance-key");
-    const companyNumber = "00445790";
+    const companyNumber = "SL099001";
     const original = globalThis.fetch;
     const profileRequests: (string | null)[] = [];
     const profileFetch = async (
@@ -594,10 +641,10 @@ describe("Companies House full lookup", () => {
     ) => {
       profileRequests.push(new Headers(init?.headers).get("Authorization"));
       return Response.json({
-        company_name: "TESCO PLC",
+        company_name: "HALLOWBY TRADING LP",
         company_number: companyNumber,
         company_status: "active",
-        type: "plc",
+        type: "scottish-partnership",
       });
     };
     testFetchState.set(
@@ -658,7 +705,7 @@ describe("Companies House full lookup", () => {
           detail: "full",
         }),
       );
-      expect(full?.name).toBe("TESCO PLC");
+      expect(full?.name).toBe("HALLOWBY TRADING LP");
       expect(full?.details).toMatchObject({
         full: {
           officers: { status: "not-registered" },

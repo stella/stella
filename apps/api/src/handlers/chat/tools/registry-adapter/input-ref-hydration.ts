@@ -1,5 +1,11 @@
 import { panic, Result } from "better-result";
 
+import {
+  MCP_ALIAS_ARRAY_ITEMS,
+  mcpDeprecatedAliasesFor,
+  resolveDeprecatedInputAliases,
+} from "@stll/api-contract/mcp-deprecated-aliases";
+
 import type {
   ChatRefRegistry,
   EntityTarget,
@@ -201,6 +207,34 @@ export const resolveRegistryToolInputRefs = ({
   return resolved;
 };
 
+/** An alias row's input location in the ref path syntax, `items[].document_id`. */
+const aliasLocation = (within: readonly string[], name: string): string => {
+  let path = "";
+  for (const segment of [...within, name]) {
+    if (segment === MCP_ALIAS_ARRAY_ITEMS || path === "") {
+      path = `${path}${segment}`;
+    } else {
+      path = `${path}.${segment}`;
+    }
+  }
+  return path;
+};
+
+/**
+ * A stored value's location under the input name it has now. A location
+ * recorded before an input was renamed names the earlier input, and the
+ * value it describes is read under the current one.
+ */
+const currentInputLocation = (toolName: string, location: string): string => {
+  const pattern = location.replaceAll(/\[\d+\]/gu, () => MCP_ALIAS_ARRAY_ITEMS);
+  const alias = mcpDeprecatedAliasesFor(toolName, "input").find(
+    ({ old, within }) => aliasLocation(within, old) === pattern,
+  );
+  return alias === undefined
+    ? location
+    : `${location.slice(0, -alias.old.length)}${alias.new}`;
+};
+
 export const hydrateRegistryToolInputRefs = ({
   entityContexts = [],
   input,
@@ -209,19 +243,36 @@ export const hydrateRegistryToolInputRefs = ({
   toolName,
   unresolvedInputRefs = [],
 }: HydrateRegistryToolInputRefsProps): unknown => {
-  const inputRefs = INPUT_REFS_BY_TOOL.get(toolName);
-  if (inputRefs === undefined || !isRecord(input)) {
+  if (!isRecord(input)) {
     return input;
   }
+  // A call stored before an input was renamed carries the name it was made
+  // with. It is read under the current name, by the rule the MCP path
+  // applies, so its refs are found where they are declared now; a call that
+  // states both names with different values stays as stored.
+  const current = resolveDeprecatedInputAliases(toolName, input);
+  const named = current.ok ? current.value : input;
+  const inputRefs = INPUT_REFS_BY_TOOL.get(toolName);
+  if (inputRefs === undefined) {
+    return named;
+  }
+  // The unresolved refs stored with that call name its locations the same
+  // way, so they are moved with the values they describe.
+  const unresolvedAtCurrentNames = current.ok
+    ? unresolvedInputRefs.map((context) => ({
+        ...context,
+        param: currentInputLocation(toolName, context.param),
+      }))
+    : unresolvedInputRefs;
 
-  const matterWorkspaceId = findMatterWorkspaceId({ input, inputRefs });
-  let hydrated = input;
+  const matterWorkspaceId = findMatterWorkspaceId({ input: named, inputRefs });
+  let hydrated = named;
   for (const { kind, param } of inputRefs) {
     hydrated = mapInputRefLeaves({
       input: hydrated,
       path: param,
       mapLeaf: (value, location) => {
-        const unresolvedInputRef = unresolvedInputRefs.find(
+        const unresolvedInputRef = unresolvedAtCurrentNames.find(
           (context) => context.param === location,
         );
         if (unresolvedInputRef !== undefined) {

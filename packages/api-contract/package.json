@@ -50,6 +50,7 @@
     "./outlook-ai": "./src/outlook-ai.ts",
     "./http-input": "./src/http-input.ts",
     "./mcp-capability-executors": "./src/mcp-capability-executors.ts",
+    "./mcp-deprecated-aliases": "./src/mcp-deprecated-aliases.ts",
     "./mcp-tool-name": "./src/mcp-tool-name.ts",
     "./own-key": "./src/own-key.ts",
     "./mcp-tool-names": "./src/mcp-tool-names.gen.ts",

@@ -994,7 +994,6 @@
         "@stll/time": "0.4.3",
         "better-result": "catalog:",
         "hyparquet": "^1.33.1",
-        "slimdom": "^4.3.5",
         "valibot": "catalog:",
       },
       "devDependencies": {
@@ -1014,12 +1013,15 @@
         "@stll/concurrency": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/fetch": "workspace:*",
+        "@stll/html": "workspace:*",
         "@stll/legal-ast": "workspace:*",
         "@stll/legal-atlas": "workspace:*",
+        "@stll/mojibake": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/time": "0.4.3",
         "better-result": "catalog:",
         "entities": "^9.0.0",
+        "slimdom": "^4.3.5",
         "valibot": "catalog:",
       },
       "devDependencies": {

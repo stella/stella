@@ -853,7 +853,7 @@ describe("MCP anonymization canary corpus", () => {
       const context = buildContext({ tx });
 
       const response = await STELLA_TOOL_HANDLERS.read_content_across_matters({
-        args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+        args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
         context,
       });
       const result = await finalize(context, response);
@@ -1024,7 +1024,7 @@ describe("MCP anonymization canary corpus", () => {
 
       const response = await DOCUMENT_TOOL_HANDLERS.read_document({
         args: {
-          entity_id: "00000000-0000-4000-8000-0000000e0001",
+          document_id: "00000000-0000-4000-8000-0000000e0001",
           include_versions: true,
         },
         context,
@@ -1084,7 +1084,7 @@ describe("MCP anonymization canary corpus", () => {
 
       const response = await DOCUMENT_TOOL_HANDLERS.read_document({
         args: {
-          entity_id: "00000000-0000-4000-8000-0000000e0001",
+          document_id: "00000000-0000-4000-8000-0000000e0001",
           version_id: "00000000-0000-4000-8000-000000030001",
         },
         context,

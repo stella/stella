@@ -88,7 +88,7 @@ export const COURT_PROCEEDING_OUTPUT = v.strictObject({
       insolvencyDeclaredOn: v.nullable(v.string()),
       insolvencyEndedOn: v.nullable(v.string()),
       sourceDataAsOf: v.nullable(v.string()),
-      sourceUrl: v.nullable(v.string()),
+      source_url: v.nullable(v.string()),
     }),
   ]),
 });

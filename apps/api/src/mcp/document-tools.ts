@@ -219,7 +219,7 @@ const UPLOAD_DOCUMENT_VERSION_TOOL_DEFINITION = defineValibotMcpTool({
   },
   description:
     "Upload an attached host file as a new version of an existing document. " +
-    "Pass entity_id and file. Use open_document_version_upload only when the " +
+    "Pass document_id and file. Use open_document_version_upload only when the " +
     "host cannot supply MCP file parameters. The upload uses stella's standard " +
     "presigned, checksum-verified, scanned, and audited file-version pipeline.",
   inputSchema: UPLOAD_DOCUMENT_VERSION_INPUT_SCHEMA,
@@ -317,8 +317,7 @@ const listDocumentsArgsSchema = nullAsAbsent(
         ),
       ),
       cursor: cursorInput({
-        description:
-          "Opaque cursor from a previous list_documents call to fetch the next page",
+        description: "nextCursor from the previous page",
       }),
     }),
     // parent_id scopes to a folder's children, so it is meaningless in flat mode
@@ -465,7 +464,7 @@ const decodeVersionsPageCursor = (
 const readDocumentArgsSchema = nullAsAbsent(
   v.pipe(
     v.strictObject({
-      entity_id: uuidInputSchema("Document entity ID"),
+      document_id: uuidInputSchema("Document ID"),
       version_id: v.optional(
         uuidInputSchema(
           "Return this version's metadata and field values instead of the current version",
@@ -1066,7 +1065,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     return validationErrorResult(parsed.issues);
   }
 
-  const entityId = brandPersistedEntityId(parsed.output.entity_id);
+  const entityId = brandPersistedEntityId(parsed.output.document_id);
   const owner = await resolveEntityWorkspace({ context, entityId });
   if (owner.status !== "ok") {
     return documentEntityNotAvailable(owner);
@@ -1227,7 +1226,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     ...(versionHistory
       ? {
           versions: versionHistory.versions,
-          versionsNextCursor: versionHistory.nextCursor,
+          nextVersionsCursor: versionHistory.nextCursor,
         }
       : {}),
   });
@@ -1248,8 +1247,8 @@ const saveDocumentArgsSchema = nullAsAbsent(
   v.pipe(
     v.strictObject({
       ...fileDeliverySaveInput,
-      entity_id: v.optional(
-        uuidInputSchema("Document entity ID to update; omit to create"),
+      document_id: v.optional(
+        uuidInputSchema("Document ID to update; omit to create"),
       ),
       matter_id: v.optional(
         uuidInputSchema(
@@ -1310,21 +1309,21 @@ const saveDocumentArgsSchema = nullAsAbsent(
         ),
       ),
     }),
-    // Creating (no entity_id) requires matter_id and name.
+    // Creating (no document_id) requires matter_id and name.
     v.forward(
       v.partialCheck(
-        [["entity_id"], ["matter_id"]],
-        ({ entity_id, matter_id }) =>
-          entity_id !== undefined || matter_id !== undefined,
+        [["document_id"], ["matter_id"]],
+        ({ document_id, matter_id }) =>
+          document_id !== undefined || matter_id !== undefined,
         "matter_id is required to create a document",
       ),
       ["matter_id"],
     ),
     v.forward(
       v.partialCheck(
-        [["entity_id"], ["name"], ["download_url"]],
-        ({ entity_id, name, download_url }) =>
-          entity_id !== undefined ||
+        [["document_id"], ["name"], ["download_url"]],
+        ({ document_id, name, download_url }) =>
+          document_id !== undefined ||
           name !== undefined ||
           download_url !== undefined,
         "name is required to create an empty document",
@@ -1333,11 +1332,11 @@ const saveDocumentArgsSchema = nullAsAbsent(
     ),
     v.forward(
       v.partialCheck(
-        [["entity_id"], ["kind"], ["download_url"]],
-        ({ entity_id, kind, download_url }) =>
+        [["document_id"], ["kind"], ["download_url"]],
+        ({ document_id, kind, download_url }) =>
           download_url === undefined ||
-          (entity_id === undefined && kind !== "folder"),
-        "download_url creates a document in matter_id. Omit entity_id and use document kind.",
+          (document_id === undefined && kind !== "folder"),
+        "download_url creates a document in matter_id. Omit document_id and use document kind.",
       ),
       ["download_url"],
     ),
@@ -1345,17 +1344,18 @@ const saveDocumentArgsSchema = nullAsAbsent(
     // update.
     v.forward(
       v.partialCheck(
-        [["entity_id"], ["matter_id"]],
-        ({ entity_id, matter_id }) =>
-          entity_id === undefined || matter_id === undefined,
+        [["document_id"], ["matter_id"]],
+        ({ document_id, matter_id }) =>
+          document_id === undefined || matter_id === undefined,
         "matter_id applies only when creating; omit it when updating a document",
       ),
       ["matter_id"],
     ),
     v.forward(
       v.partialCheck(
-        [["entity_id"], ["kind"]],
-        ({ entity_id, kind }) => entity_id === undefined || kind === undefined,
+        [["document_id"], ["kind"]],
+        ({ document_id, kind }) =>
+          document_id === undefined || kind === undefined,
         "kind applies only when creating a document",
       ),
       ["kind"],
@@ -1363,25 +1363,25 @@ const saveDocumentArgsSchema = nullAsAbsent(
     // move_to_root, version_id, label, and description are all update-only edits.
     v.partialCheck(
       [
-        ["entity_id"],
+        ["document_id"],
         ["move_to_root"],
         ["version_id"],
         ["label"],
         ["description"],
       ],
-      ({ entity_id, move_to_root, version_id, label, description }) =>
-        entity_id !== undefined ||
+      ({ document_id, move_to_root, version_id, label, description }) =>
+        document_id !== undefined ||
         (move_to_root === undefined &&
           version_id === undefined &&
           label === undefined &&
           description === undefined),
-      "move_to_root, version_id, label, and description apply to an existing document; pass entity_id",
+      "move_to_root, version_id, label, and description apply to an existing document; pass document_id",
     ),
     // An update must request at least one mutation; an empty update is a no-op the
     // caller almost certainly did not intend.
     v.partialCheck(
       [
-        ["entity_id"],
+        ["document_id"],
         ["name"],
         ["parent_id"],
         ["move_to_root"],
@@ -1390,7 +1390,7 @@ const saveDocumentArgsSchema = nullAsAbsent(
         ["description"],
       ],
       (input) => {
-        if (input.entity_id === undefined) {
+        if (input.document_id === undefined) {
           return true;
         }
         const wantsRename = input.name !== undefined;
@@ -1699,7 +1699,7 @@ const applyVersionAnnotations = async ({
 };
 
 // Update branch of save_document: rename/move/annotate an existing document.
-// Reused from the former update_document tool; the caller guarantees entity_id
+// Reused from the former update_document tool; the caller guarantees document_id
 // is present.
 const updateDocumentEntity = async ({
   context,
@@ -1720,7 +1720,7 @@ const updateDocumentEntity = async ({
   const wantsMove =
     input.parent_id !== undefined || input.move_to_root === true;
 
-  const entityId = brandPersistedEntityId(input.entity_id ?? "");
+  const entityId = brandPersistedEntityId(input.document_id ?? "");
   const owner = await resolveEntityWorkspace({ context, entityId });
   if (owner.status !== "ok") {
     return documentEntityNotAvailable(owner);
@@ -1820,8 +1820,8 @@ const handleSaveDocumentTool: TypedMcpToolHandler<
   }
   const input = parsed.output;
 
-  // Omit entity_id to create; pass it to update.
-  if (input.entity_id === undefined) {
+  // Omit document_id to create; pass it to update.
+  if (input.document_id === undefined) {
     return await createDocumentEntity({ context, input });
   }
   return await updateDocumentEntity({ context, input });
@@ -1840,7 +1840,7 @@ const handleUploadDocumentVersionTool: TypedMcpToolHandler<
 
   const target = await resolveDocumentWriteTarget({
     context,
-    entityId: parsed.output.entity_id,
+    entityId: parsed.output.document_id,
   });
   if (target.status === "error") {
     return target.response;
@@ -1867,7 +1867,7 @@ const handleOpenDocumentVersionUploadTool: TypedMcpToolHandler<
 
   const target = await resolveDocumentWriteTarget({
     context,
-    entityId: parsed.output.entity_id,
+    entityId: parsed.output.document_id,
   });
   if (target.status === "error") {
     return target.response;
@@ -1884,7 +1884,7 @@ const handleOpenDocumentVersionUploadTool: TypedMcpToolHandler<
 
 const deleteDocumentArgsSchema = nullAsAbsent(
   v.strictObject({
-    entity_id: uuidInputSchema("Document entity ID to delete"),
+    document_id: uuidInputSchema("Document ID to delete"),
     version_id: v.optional(
       uuidInputSchema("Delete only this version instead of the whole document"),
     ),
@@ -1908,7 +1908,7 @@ const handleDeleteDocumentTool: TypedMcpToolHandler<
     return validationErrorResult(parsed.issues);
   }
 
-  const entityId = brandPersistedEntityId(parsed.output.entity_id);
+  const entityId = brandPersistedEntityId(parsed.output.document_id);
   const owner = await resolveEntityWorkspace({ context, entityId });
   if (owner.status !== "ok") {
     return documentEntityNotAvailable(owner);
@@ -1984,8 +1984,7 @@ const listPropertiesArgsSchema = nullAsAbsent(
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous list_properties call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );
@@ -2146,7 +2145,7 @@ const setFieldValueContentSchema = v.variant("type", [
 
 const setFieldValueArgsSchema = nullAsAbsent(
   v.strictObject({
-    entity_id: uuidInputSchema("Document entity ID whose cell to set"),
+    document_id: uuidInputSchema("Document ID whose cell to set"),
     property_id: uuidInputSchema("Property ID, as returned by list_properties"),
     content: v.pipe(
       setFieldValueContentSchema,
@@ -2220,7 +2219,7 @@ const handleSetFieldValueTool: TypedMcpToolHandler<
     return validationErrorResult(parsed.issues);
   }
 
-  const entityId = brandPersistedEntityId(parsed.output.entity_id);
+  const entityId = brandPersistedEntityId(parsed.output.document_id);
   const owner = await resolveEntityWorkspace({ context, entityId });
   if (owner.status !== "ok") {
     return documentEntityNotAvailable(owner);
@@ -2300,8 +2299,8 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "Read a document's metadata and field values by entity ID. By default " +
-      "returns the current version's name, kind, and field/property values. " +
+      "Read a document's metadata and property values by document_id. By default " +
+      "returns the current version's name, kind, and property values. " +
       "The default response also reports contentState and searchIndexState, " +
       "including an actionable remediation or escalation requirement when " +
       "document text processing is required. " +
@@ -2328,15 +2327,15 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Create a document or folder, or update an existing one. Omit entity_id " +
+      "Create a document or folder, or update an existing one. Omit document_id " +
       "to create: pass matter_id and name, optionally a parent_id folder " +
       "and kind ('document' by default, or 'folder'). To file a tool's delivered file, " +
       "pass its downloadUrl as download_url with matter_id and optional parent_id. " +
-      "The delivered filename is used when name is omitted. Pass entity_id to " +
+      "The delivered filename is used when name is omitted. Pass document_id to " +
       "update: set name to rename; parent_id to move it into a folder or " +
       "move_to_root to move it to the matter root; version_id with label " +
       "and/or description to annotate a version. An update needs at least one change. " +
-      "Returns the entity ID.",
+      "Creating returns entityId; updating returns updated.",
     inputSchema: saveDocumentArgsSchema,
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],
@@ -2356,7 +2355,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
       type: "any",
       alternatives: [{ entity: ["create"] }, { entity: ["update"] }],
       reason:
-        "entity_id selects rename, move or version metadata; without it the call creates.",
+        "document_id selects rename, move or version metadata; without it the call creates.",
     },
     anonymized: { exposure: "excluded", reason: "write" },
     name: "save_document",
@@ -2426,7 +2425,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Set a document property cell. Pass entity_id, property_id from " +
+      "Set a document property cell. Pass document_id, property_id from " +
       "list_properties, and content matching the property's type: 'text' string; " +
       "'single-select' string or null; 'multi-select' string array; 'date' ISO value " +
       "or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",

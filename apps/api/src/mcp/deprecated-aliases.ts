@@ -1,0 +1,224 @@
+import type { CallToolResult } from "@modelcontextprotocol/server";
+
+import {
+  MCP_ALIAS_ARRAY_ITEMS,
+  mcpDeprecatedAliasesFor,
+} from "@stll/api-contract/mcp-deprecated-aliases";
+import type { McpDeprecatedAlias } from "@stll/api-contract/mcp-deprecated-aliases";
+
+import { isRecord } from "@/api/lib/type-guards";
+import type {
+  McpToolInputSchema,
+  McpToolOutputSchema,
+} from "@/api/mcp/tool-types";
+
+/**
+ * The server's side of the deprecated names: what the listing declares and
+ * what a result carries. The table, and the rule for an input that arrives
+ * under an old name, live in `@stll/api-contract/mcp-deprecated-aliases`,
+ * where an app reading a call's arguments shares them.
+ */
+
+/** The records a path reaches inside a value, every array item included. */
+const recordsAt = (
+  value: unknown,
+  path: readonly string[],
+): Record<string, unknown>[] => {
+  const [segment, ...rest] = path;
+  if (segment === undefined) {
+    return isRecord(value) ? [value] : [];
+  }
+  if (segment === MCP_ALIAS_ARRAY_ITEMS) {
+    return Array.isArray(value)
+      ? value.flatMap((item: unknown) => recordsAt(item, rest))
+      : [];
+  }
+  return isRecord(value) ? recordsAt(value[segment], rest) : [];
+};
+
+/**
+ * The arguments as a client of the previous release spelled them: each input
+ * under the name it had before the rename. A request identified by its
+ * arguments, such as an idempotent write, compares a receipt stored under
+ * that spelling with a retry sent under the current one. `null` when no
+ * renamed input is present.
+ */
+export const withEarlierInputNames = (
+  toolName: string,
+  args: Record<string, unknown>,
+): Record<string, unknown> | null => {
+  const aliases = mcpDeprecatedAliasesFor(toolName, "input");
+  const earlier: Record<string, unknown> = structuredClone(args);
+  let renamed = false;
+  for (const alias of aliases) {
+    for (const record of recordsAt(earlier, alias.within)) {
+      if (alias.new in record && !(alias.old in record)) {
+        record[alias.old] = record[alias.new];
+        // The record is this call's own clone of the arguments.
+        Reflect.deleteProperty(record, alias.new);
+        renamed = true;
+      }
+    }
+  }
+  return renamed ? earlier : null;
+};
+
+const SCHEMA_BRANCH_KEYWORDS = ["allOf", "anyOf", "oneOf"] as const;
+
+/** The object schemas a path reaches, through union branches and array items. */
+const objectSchemasAt = (
+  schema: unknown,
+  path: readonly string[],
+): Record<string, unknown>[] => {
+  if (!isRecord(schema)) {
+    return [];
+  }
+  const branches = SCHEMA_BRANCH_KEYWORDS.flatMap((keyword) => {
+    const options = schema[keyword];
+    return Array.isArray(options)
+      ? options.flatMap((option: unknown) => objectSchemasAt(option, path))
+      : [];
+  });
+  const [segment, ...rest] = path;
+  if (segment === undefined) {
+    return isRecord(schema["properties"]) ? [schema, ...branches] : branches;
+  }
+  if (segment === MCP_ALIAS_ARRAY_ITEMS) {
+    return [...objectSchemasAt(schema["items"], rest), ...branches];
+  }
+  const properties = schema["properties"];
+  return [
+    ...(isRecord(properties) ? objectSchemasAt(properties[segment], rest) : []),
+    ...branches,
+  ];
+};
+
+/**
+ * A listing is built per request from the same registry objects, so each
+ * schema is widened once. A schema serves one tool and one side.
+ */
+const aliasedInputSchemas = new WeakMap<
+  McpToolInputSchema,
+  McpToolInputSchema
+>();
+const aliasedOutputSchemas = new WeakMap<
+  McpToolOutputSchema,
+  McpToolOutputSchema
+>();
+
+/** One tool's schema with a side's deprecated names declared beside the new ones. */
+const withAliasProperties = <TSchema extends object>(
+  toolName: string,
+  side: McpDeprecatedAlias["side"],
+  schema: TSchema,
+  cache: WeakMap<TSchema, TSchema>,
+): TSchema => {
+  const aliases = mcpDeprecatedAliasesFor(toolName, side);
+  if (aliases.length === 0) {
+    return schema;
+  }
+  const cached = cache.get(schema);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const next = structuredClone(schema);
+  for (const alias of aliases) {
+    for (const node of objectSchemasAt(next, alias.within)) {
+      const properties = node["properties"];
+      if (!isRecord(properties) || alias.old in properties) {
+        continue;
+      }
+      const replacement = properties[alias.new];
+      if (!isRecord(replacement)) {
+        continue;
+      }
+      const required: unknown = node["required"];
+      if (side === "input") {
+        // The old name never declared a tighter value than it does here: the
+        // value is validated under the new name after the move, so the alias
+        // itself states no minimum length a past listing may have lacked.
+        const { minLength: _minLength, ...accepted } = replacement;
+        properties[alias.old] = {
+          ...accepted,
+          description: `Deprecated alias of ${alias.new}.`,
+        };
+        // Either name satisfies a required input, so the listing requires
+        // neither; the call is still refused without one, because the
+        // handler's own schema requires the name the value arrives under.
+        // An `anyOf` of the two requirements would say so on the listing,
+        // but the release comparison reads each branch as a whole object
+        // and reports every other input as removed.
+        if (Array.isArray(required)) {
+          node["required"] = required.filter(
+            (name: unknown) => name !== alias.new,
+          );
+        }
+      } else {
+        properties[alias.old] = replacement;
+        if (Array.isArray(required) && required.includes(alias.new)) {
+          const names: readonly unknown[] = required;
+          node["required"] = [...names, alias.old];
+        }
+      }
+    }
+  }
+  cache.set(schema, next);
+  return next;
+};
+
+/** The advertised input schema, accepting each deprecated name beside its replacement. */
+export const withDeprecatedInputAliasSchema = (
+  toolName: string,
+  inputSchema: McpToolInputSchema,
+): McpToolInputSchema =>
+  withAliasProperties(toolName, "input", inputSchema, aliasedInputSchemas);
+
+/** The advertised output schema, declaring each deprecated key beside its replacement. */
+export const withDeprecatedOutputAliasSchema = (
+  toolName: string,
+  outputSchema: McpToolOutputSchema,
+): McpToolOutputSchema =>
+  withAliasProperties(toolName, "output", outputSchema, aliasedOutputSchemas);
+
+/**
+ * A served result carrying each renamed output value under its deprecated key
+ * as well. Applied to the finished wire result, after the handler's payload
+ * has been validated against its own contract, so the contract stays the new
+ * shape alone.
+ */
+export const withDeprecatedOutputAliases = (
+  toolName: string,
+  result: CallToolResult,
+): CallToolResult => {
+  const aliases = mcpDeprecatedAliasesFor(toolName, "output");
+  if (
+    aliases.length === 0 ||
+    result.isError === true ||
+    !isRecord(result.structuredContent)
+  ) {
+    return result;
+  }
+  const structuredContent: Record<string, unknown> = structuredClone(
+    result.structuredContent,
+  );
+  let changed = false;
+  for (const alias of aliases) {
+    for (const record of recordsAt(structuredContent, alias.within)) {
+      if (alias.new in record && !(alias.old in record)) {
+        record[alias.old] = record[alias.new];
+        changed = true;
+      }
+    }
+  }
+  if (!changed) {
+    return result;
+  }
+  const text = JSON.stringify(structuredContent);
+  return {
+    ...result,
+    content: result.content.map((block, index) =>
+      index === 0 && block.type === "text" ? { ...block, text } : block,
+    ),
+    structuredContent,
+  };
+};

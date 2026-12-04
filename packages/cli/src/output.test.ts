@@ -412,7 +412,7 @@ describe("renderResult: table fitting and flattening", () => {
     const token = `fb1.1800000000000.${"A".repeat(43)}`;
     renderResult({
       plan: buildRenderPlan({
-        payload: { approval_token: token, next_step: "y ".repeat(100) },
+        payload: { approval_token: token, nextStep: "y ".repeat(100) },
         itemsKey: undefined,
         textPath: undefined,
         singleReadActive: true,

@@ -188,6 +188,9 @@ describe("EU maintenance recorded publisher transport", () => {
     const { run, now, signal } = fixture();
     await run(async () => {
       const retryAt = await deferPublisherGate("cellar-eu", 120_000, signal);
+      if (retryAt === null) {
+        expect.unreachable();
+      }
       expect(await publisherStartHold(false, now)).toEqual({
         type: "cooldown-held",
         retryAt,

@@ -11,9 +11,13 @@ import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { resolveDocxEditAuthorName } from "@/api/lib/entity-versions/resolve-docx-edit-author-name";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { handleCompareDocumentsDownloadTool } from "@/api/mcp/document-compare-tool";
+import {
+  COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION,
+  handleCompareDocumentsDownloadTool,
+} from "@/api/mcp/document-compare-tool";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
+import { mcpToolArgs } from "@/api/tests/helpers/mcp-tool-args";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -115,7 +119,7 @@ export const measureCompareDocumentsDownload = async ({
   return await runWithMeasuredQueryCounter(async (counter) => {
     const response = await handleCompareDocumentsDownloadTool(
       {
-        args: {
+        args: mcpToolArgs(COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION, {
           source: {
             type: "versions",
             document_id: versionEntityId,
@@ -124,7 +128,7 @@ export const measureCompareDocumentsDownload = async ({
           },
           base_tracked_changes: "keep",
           target_tracked_changes: "keep",
-        },
+        }),
         context,
       },
       {

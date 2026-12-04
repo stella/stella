@@ -124,8 +124,12 @@ export const publicRegistryRequestControls = (
       try: async () => await slot.defer(cooldownMs),
       catch: (cause) => cause,
     });
-    return deferred.isErr()
-      ? Result.err(budgetUnavailable(deferred.error))
-      : Result.ok(remainingMs(deferred.value));
+    if (deferred.isErr()) {
+      return Result.err(budgetUnavailable(deferred.error));
+    }
+    if (deferred.value === null) {
+      return Result.ok(cooldownMs);
+    }
+    return Result.ok(remainingMs(deferred.value));
   },
 });
