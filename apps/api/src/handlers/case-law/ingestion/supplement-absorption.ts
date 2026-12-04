@@ -57,6 +57,8 @@ import {
   readDecisionAbsorption,
 } from "@/api/lib/case-law/decision-absorption";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import {
@@ -244,6 +246,42 @@ export const rehomeSupplementRaw = async ({
   return Result.ok(undefined);
 };
 
+/** Module-private, so only this module constructs an `AbsorptionWithdrawalEnd`. */
+const ABSORPTION_WITHDRAWAL: unique symbol = Symbol("absorptionWithdrawalEnd");
+
+/**
+ * Lets the documented revert of an absorbed row (the supplement written as a
+ * decision of its own again, `keepSupplementStandalone`) end the withdrawal
+ * the absorption wrote on that row and no other: the instant its record
+ * holds (`OwnWithdrawalEnd` in pipeline/types.ts).
+ */
+export type AbsorptionWithdrawalEnd = {
+  readonly [ABSORPTION_WITHDRAWAL]: true;
+  readonly decisionId: SafeId<"caseLawDecision">;
+  readonly since: TimestampCasToken;
+};
+
+/**
+ * The end of the withdrawal the absorption recorded on this row, or none
+ * when the row carries no absorption record with an instant.
+ */
+export const absorptionWithdrawalEnd = (row: {
+  id: SafeId<"caseLawDecision">;
+  absorption: unknown;
+}): AbsorptionWithdrawalEnd | undefined => {
+  const since = readDecisionAbsorption(row.absorption)?.withdrawnSince;
+  return since === undefined
+    ? undefined
+    : { [ABSORPTION_WITHDRAWAL]: true, decisionId: row.id, since };
+};
+
+/**
+ * How many times an absorption marks the row again when the emptying finds
+ * it changed after the mark, before it leaves the row standing for the next
+ * placement of the supplement to retry.
+ */
+const ABSORPTION_WITHDRAWAL_ATTEMPTS = 3;
+
 export type AbsorbStandaloneSupplementRowOutcome =
   /** No decision row carries the supplement's id: nothing stands beside it. */
   | { type: "absent" }
@@ -277,6 +315,91 @@ type AbsorbStandaloneSupplementRowOptions = {
   /** Test seam; production withdraws through the corpus stores. */
   withdraw?: typeof withdrawCaseLawDecisionDocument;
   eraseRaw?: typeof eraseRawDocument;
+};
+
+type AbsorptionWithdrawal =
+  | { type: "withdrawn"; since: TimestampCasToken }
+  | Extract<
+      AbsorbStandaloneSupplementRowOutcome,
+      { type: "absent" | "superseded" | "withdraw-incomplete" }
+    >;
+
+/**
+ * Withdraw the row's document from the absorption's mark, marking again when
+ * the emptying finds the row changed after the mark, as the erasure does
+ * (`supplement-erasure.ts`). A later observation that took the row over ends
+ * the attempts (`superseded`); so does the attempt limit, which leaves the
+ * row standing (`withdraw-incomplete`) for the supplement's next placement.
+ * Either way the row stays withdrawn: only this absorption's revert ends it.
+ */
+const withdrawFromAbsorptionMark = async ({
+  rowId,
+  reason,
+  observationOrder,
+  scopedDb,
+  withdraw,
+}: {
+  rowId: SafeId<"caseLawDecision">;
+  reason: string;
+  observationOrder: bigint;
+  scopedDb: ScopedDb;
+  withdraw: typeof withdrawCaseLawDecisionDocument;
+}): Promise<Result<AbsorptionWithdrawal, DatabaseError>> => {
+  for (
+    let attempt = 1;
+    attempt <= ABSORPTION_WITHDRAWAL_ATTEMPTS;
+    attempt += 1
+  ) {
+    const owner = (
+      await scopedDb((tx) =>
+        tx
+          .select({
+            sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, rowId))
+          .limit(1),
+      )
+    ).at(0);
+    if (owner === undefined) {
+      return Result.ok({ type: "absent" });
+    }
+    if (!observationStillOwns(owner, observationOrder)) {
+      return Result.ok({ type: "superseded", decisionId: rowId });
+    }
+    const marked: { since: TimestampCasToken | null } = { since: null };
+    const withdrawn = await withdraw({
+      decisionId: rowId,
+      removal: DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED,
+      reason,
+      scopedDb,
+      recordMark: (_tx, { since }) => {
+        marked.since = since;
+      },
+    });
+    if (Result.isError(withdrawn)) {
+      return withdrawn;
+    }
+    switch (withdrawn.value.type) {
+      case "not-found":
+        return Result.ok({ type: "absent" });
+      case "corpus-objects-remain":
+        return Result.ok({ type: "withdraw-incomplete", decisionId: rowId });
+      case "superseded":
+        continue;
+      case "withdrawn":
+        return marked.since === null
+          ? panic("A withdrawal from publication returned without its mark")
+          : Result.ok({ type: "withdrawn", since: marked.since });
+      default: {
+        withdrawn.value satisfies never;
+        return panic(
+          `Unhandled withdrawal: ${JSON.stringify(withdrawn.value)}`,
+        );
+      }
+    }
+  }
+  return Result.ok({ type: "withdraw-incomplete", decisionId: rowId });
 };
 
 export const absorbStandaloneSupplementRow = async ({
@@ -332,31 +455,20 @@ export const absorbStandaloneSupplementRow = async ({
     return Result.ok({ type: "superseded", decisionId: row.id });
   }
 
-  const withdrawn = await withdraw({
-    decisionId: row.id,
-    removal: DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED,
+  const withdrawn = await withdrawFromAbsorptionMark({
+    rowId: row.id,
     reason: `${kind} ${sourceDocumentId} absorbed into decision ${judgmentId}`,
+    observationOrder,
     scopedDb,
+    withdraw,
   });
   if (Result.isError(withdrawn)) {
     return withdrawn;
   }
-  switch (withdrawn.value.type) {
-    case "not-found":
-      return Result.ok({ type: "absent" });
-    case "corpus-objects-remain":
-      return Result.ok({ type: "withdraw-incomplete", decisionId: row.id });
-    // A newer write reached the row before its emptying: the absorption no
-    // longer owns it, as when that write lands before the withdrawal.
-    case "superseded":
-      return Result.ok({ type: "superseded", decisionId: row.id });
-    case "withdrawn":
-      break;
-    default: {
-      withdrawn.value satisfies never;
-      return panic(`Unhandled withdrawal: ${JSON.stringify(withdrawn.value)}`);
-    }
+  if (withdrawn.value.type !== "withdrawn") {
+    return Result.ok(withdrawn.value);
   }
+  const { since } = withdrawn.value;
 
   // Deleted before the pointer is cleared, so a run that stops between the
   // two finds the pointer and deletes again.
@@ -399,7 +511,22 @@ export const absorbStandaloneSupplementRow = async ({
     if (locked === undefined) {
       return "written";
     }
-    if (!observationStillOwns(locked, observationOrder)) {
+    // The row is locked above, so this read is the mark the write lands on.
+    const mark = (
+      await tx
+        .select({
+          withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, row.id))
+        .limit(1)
+    ).at(0);
+    // The record names the withdrawal its revert may end, so it is written
+    // only over the absorption's own mark.
+    if (
+      !observationStillOwns(locked, observationOrder) ||
+      mark?.withdrawn !== since
+    ) {
       return "superseded";
     }
     // audit: skip — background case-law ingestion; public case-law data
@@ -424,7 +551,12 @@ export const absorbStandaloneSupplementRow = async ({
         sourceRawContentType: null,
         metadata: metadataWithDecisionAbsorption(
           metadataMarkedListingOnly(caseLawDecisions.metadata),
-          { decisionId: judgmentId, kind, sourceDocumentId },
+          {
+            decisionId: judgmentId,
+            kind,
+            sourceDocumentId,
+            withdrawnSince: since,
+          },
         ),
       },
       { modifiedAt: { column: caseLawDecisions.updatedAt, value: new Date() } },

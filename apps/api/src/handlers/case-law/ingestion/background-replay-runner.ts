@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { StoredRawReader } from "@stll/case-law-ingestion-core/ingestion-types";
 
@@ -72,7 +72,9 @@ const readReservedReplayInput = async (
           .select({
             id: caseLawDecisions.id,
             parserVersion: caseLawDecisions.parserVersion,
-            redactedAt: caseLawDecisions.redactedAt,
+            // Redacted or withdrawn: either way closed to a replay, which never
+            // puts text back on it (a withdrawal ends only by its owner's rebuild).
+            closed: sql<boolean>`(${caseLawDecisions.redactedAt} IS NOT NULL OR ${caseLawDecisions.textWithdrawnAt} IS NOT NULL)`,
             rawKey: caseLawDecisions.sourceRawS3Key,
             corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
             parsedInputCurrent: parsedReplayInputPredicate(
@@ -183,11 +185,11 @@ export const createBackgroundReplayRunner = ({
       }
       const row = await readReservedReplayInput(rootDb, batch);
       const recovered =
-        row?.redactedAt === null &&
+        row?.closed === false &&
         row.rawKey === expectedRawS3Key &&
         row.parsedInputCurrent &&
         row.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED;
-      if (!row || row.redactedAt !== null || row.rawKey === null || recovered) {
+      if (!row || row.closed || row.rawKey === null || recovered) {
         const report: ReplayRowReport = {
           id: batch.decisionId,
           caseNumber: "",
@@ -197,7 +199,7 @@ export const createBackgroundReplayRunner = ({
             : REPLAY_ROW_OUTCOME.UNCHANGED,
           ...(recovered ? { replayedSourceRawS3Key: expectedRawS3Key } : {}),
         };
-        if (!recovered && row?.redactedAt === null && row.rawKey === null) {
+        if (!recovered && row?.closed === false && row.rawKey === null) {
           report.outcome = REPLAY_ROW_OUTCOME.MISSING_PAYLOAD;
         }
         reports.set(reportKey(batch), report);

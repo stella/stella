@@ -47,7 +47,6 @@ import {
   openGatedTestDatabase,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -212,7 +211,6 @@ if (!databaseUrl || !runPostgresTests) {
       const write = async (court: string, decisionDate: string) => {
         const outcome = (
           await processDecision({
-            publisherRead: TEST_PUBLISHER_READ,
             input: {
               ...decisionAt(court, undefined),
               decisionDate,
@@ -262,7 +260,6 @@ if (!databaseUrl || !runPostgresTests) {
     test("keeps decisions that share a docket across courts", async () => {
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: decisionAt("Okresný súd Prievidza", "g1"),
           observationOrder: 1n,
           sourceId,
@@ -272,7 +269,6 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: decisionAt("Okresný súd Trenčín", "g2"),
           observationOrder: 1n,
           sourceId,
@@ -329,7 +325,6 @@ if (!databaseUrl || !runPostgresTests) {
       for (const observationOrder of [1n, 2n]) {
         (
           await processDecision({
-            publisherRead: TEST_PUBLISHER_READ,
             input: {
               ...input,
               rawHash: `hash-alias-replay-${observationOrder}`,
@@ -477,7 +472,6 @@ if (!databaseUrl || !runPostgresTests) {
       const before = await storedCourts();
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: decisionAt("Okresný súd Prievidza", "g1"),
           observationOrder: 2n,
           sourceId,
@@ -494,7 +488,6 @@ if (!databaseUrl || !runPostgresTests) {
       const decision = decisionAt("Rolling deployment winner", publisherId);
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: decision,
           observationOrder: 1n,
           sourceId,
@@ -525,7 +518,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: decision,
           observationOrder: 2n,
           sourceId,
@@ -562,7 +554,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: decision,
           observationOrder: 1n,
           sourceId,
@@ -572,7 +563,6 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: decision,
           observationOrder: 2n,
           sourceId,
@@ -600,7 +590,6 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: legacy,
           observationOrder: 1n,
           sourceId,
@@ -619,7 +608,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: {
             ...legacy,
             sourceDocumentId: "second-document-under-the-docket",
@@ -641,7 +629,6 @@ if (!databaseUrl || !runPostgresTests) {
       };
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: identified,
           observationOrder: 3n,
           sourceId,
@@ -678,7 +665,6 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: legacy,
           observationOrder: 1n,
           sourceId,
@@ -705,7 +691,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: {
             ...legacy,
             sourceDocumentId: "redacted-publisher-id",
@@ -719,7 +704,6 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: {
             ...legacy,
             sourceDocumentId: "redacted-docket-sibling",
@@ -762,7 +746,6 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: legacy,
           observationOrder: 1n,
           sourceId,
@@ -773,7 +756,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...legacy,
             sourceDocumentId: "contradictory-ecli-publisher-id",
@@ -824,7 +806,6 @@ if (!databaseUrl || !runPostgresTests) {
     ): Promise<{ id: string; sourceDocumentId: string | null }> => {
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt(`Legacy ECLI ${caseNumber}`, undefined),
             caseNumber,
@@ -852,7 +833,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt(`Legacy ECLI ${caseNumber}`, "nalus-record:plenary"),
             caseNumber,
@@ -880,7 +860,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt(
               `Legacy ECLI ${caseNumber}`,
@@ -916,7 +895,6 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: legacy,
           observationOrder: 1n,
           sourceId,
@@ -932,7 +910,6 @@ if (!databaseUrl || !runPostgresTests) {
       const renamedCaseNumber = `${caseNumber}- I.`;
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...legacy,
             caseNumber: renamedCaseNumber,
@@ -972,7 +949,6 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult(cjeuDecision("C-120/78", undefined)),
           observationOrder: 1n,
           sourceId,
@@ -985,7 +961,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...cjeuDecision("120/78", "61978CJ0120:en"),
             legacyCaseNumber: "C-120/78",
@@ -1025,7 +1000,6 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult(
             decision("C-121/78", undefined, "ECLI:EU:C:1979:43"),
           ),
@@ -1039,7 +1013,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decision("121/78", "61978CJ0121:en", "ECLI:EU:C:1979:44"),
             legacyCaseNumber: "C-121/78",
@@ -1065,7 +1038,6 @@ if (!databaseUrl || !runPostgresTests) {
     test("stores a keyed row under its docket without a trailing part marker", async () => {
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt("Trailing marker", "trailing-marker-document"),
             caseNumber: "0T/44/2019- II.",
@@ -1101,7 +1073,6 @@ if (!databaseUrl || !runPostgresTests) {
       const legacyUrl = "https://publisher.test/uncut-docket";
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt("Uncut docket", undefined),
             caseNumber,
@@ -1120,7 +1091,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt("Uncut docket", "uncut-docket-document"),
             caseNumber,
@@ -1149,7 +1119,6 @@ if (!databaseUrl || !runPostgresTests) {
       const legacyUrl = "https://publisher.test/uncut-docket-legacy";
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt("Cut docket sibling", undefined),
             caseNumber: "0T/46/2019",
@@ -1163,7 +1132,6 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt("Uncut docket legacy", undefined),
             caseNumber: uncut,
@@ -1180,7 +1148,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt(
               "Uncut docket legacy",
@@ -1215,7 +1182,6 @@ if (!databaseUrl || !runPostgresTests) {
       const legacyUrl = "https://publisher.test/sibling-ecli-legacy";
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt(`Legacy ECLI ${caseNumber}`, undefined),
             caseNumber,
@@ -1234,7 +1200,6 @@ if (!databaseUrl || !runPostgresTests) {
       // docket: the URL alone must not pull the first decision's row over.
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt(`Legacy ECLI ${caseNumber}`, "nalus-record:second"),
             caseNumber,
@@ -1267,7 +1232,6 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: placeholder,
           observationOrder: 1n,
           sourceId,
@@ -1279,7 +1243,6 @@ if (!databaseUrl || !runPostgresTests) {
       const recoveredCaseNumber = "III.ÚS 81/24";
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...placeholder,
             caseNumber: recoveredCaseNumber,
@@ -1295,7 +1258,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...placeholder,
             caseNumber: "NALUS record 7301",
@@ -1352,7 +1314,6 @@ if (!databaseUrl || !runPostgresTests) {
       const fallback = decisionAt("Publisher alias migration", fallbackId);
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: fallback,
           observationOrder: 1n,
           sourceId,
@@ -1363,7 +1324,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...fallback,
             sourceDocumentId: canonicalId,
@@ -1484,7 +1444,6 @@ if (!databaseUrl || !runPostgresTests) {
         expect(recovered.sourceDocumentIdAliases ?? []).not.toContain(legacyId);
         (
           await processDecision({
-            publisherRead: TEST_PUBLISHER_READ,
             input: {
               ...observation,
               sourceDocumentId: legacyId,
@@ -1524,7 +1483,6 @@ if (!databaseUrl || !runPostgresTests) {
         for (const observationOrder of [2n, 3n]) {
           (
             await processDecision({
-              publisherRead: TEST_PUBLISHER_READ,
               input: observation,
               observationOrder,
               sourceId,
@@ -1536,7 +1494,6 @@ if (!databaseUrl || !runPostgresTests) {
         // A late identity-less listing must still resolve to the recovered row.
         (
           await processDecision({
-            publisherRead: TEST_PUBLISHER_READ,
             input: {
               ...observation,
               sourceDocumentId: legacyId,
@@ -1574,7 +1531,6 @@ if (!databaseUrl || !runPostgresTests) {
       const quarantined = decisionAt("Known repair alias", quarantineId);
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: quarantined,
           observationOrder: 1n,
           sourceId,
@@ -1584,7 +1540,6 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...quarantined,
             sourceDocumentId: recoveredId,
@@ -1599,7 +1554,6 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...decisionAt(
               "Distinct row after repair",
@@ -1620,7 +1574,6 @@ if (!databaseUrl || !runPostgresTests) {
           async (publisherId, index) =>
             (
               await processDecision({
-                publisherRead: TEST_PUBLISHER_READ,
                 input: plainTextIngestionResult({
                   ...decisionAt(`Distinct repair row ${index}`, publisherId),
                   sourceDocumentIdRepairAliases: [unclaimedRepairId],
@@ -1686,7 +1639,6 @@ if (!databaseUrl || !runPostgresTests) {
         for (const quarantineId of quarantineIds) {
           (
             await processDecision({
-              publisherRead: TEST_PUBLISHER_READ,
               input: decisionAt("Ambiguous repair", quarantineId),
               observationOrder: 1n,
               sourceId,
@@ -1712,7 +1664,6 @@ if (!databaseUrl || !runPostgresTests) {
         for (const observationOrder of [2n, 3n]) {
           (
             await processDecision({
-              publisherRead: TEST_PUBLISHER_READ,
               input: {
                 ...decisionAt("Ambiguous repair", canonicalId),
                 sourceDocumentIdRepairAliases: quarantineIds,
@@ -1754,7 +1705,6 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: canonical,
           observationOrder: 1n,
           sourceId,
@@ -1765,7 +1715,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: {
             ...canonical,
             sourceDocumentId: fallbackId,
@@ -1824,7 +1773,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       const outcomes = await Promise.all([
         processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...base,
             sourceDocumentIdAliases: [fallbackId],
@@ -1835,7 +1783,6 @@ if (!databaseUrl || !runPostgresTests) {
           observedAt: new Date("2026-07-31T12:00:00.000Z"),
         }).then((outcome) => outcome.unwrap()),
         processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...base,
             sourceDocumentId: fallbackId,
@@ -1876,7 +1823,6 @@ if (!databaseUrl || !runPostgresTests) {
       const recovered = decisionAt("Recovered detail court", publisherId);
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: recovered,
           observationOrder: 1n,
           sourceId,
@@ -1887,7 +1833,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...recovered,
             fulltext: undefined,
@@ -1946,7 +1891,6 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: partial,
           observationOrder: 1n,
           sourceId,
@@ -1958,7 +1902,6 @@ if (!databaseUrl || !runPostgresTests) {
       const recoveredCaseNumber = "II.ÚS 8801/24";
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...partial,
             caseNumber: recoveredCaseNumber,
@@ -2013,7 +1956,6 @@ if (!databaseUrl || !runPostgresTests) {
       });
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: legacy,
           observationOrder: 1n,
           sourceId,
@@ -2024,7 +1966,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: {
             ...legacy,
             sourceDocumentId: publisherId,
@@ -2043,7 +1984,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: {
             ...legacy,
             sourceDocumentId: publisherId,
@@ -2081,7 +2021,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: newer,
           observationOrder: 2n,
           sourceId,
@@ -2091,7 +2030,6 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: older,
           observationOrder: 1n,
           sourceId,
@@ -2115,7 +2053,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: current,
           observationOrder: 20n,
           sourceId,
@@ -2129,7 +2066,6 @@ if (!databaseUrl || !runPostgresTests) {
       `);
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: current,
           observationOrder: 22n,
           sourceId,
@@ -2139,7 +2075,6 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: decisionAt("Stale observation", publisherId),
           observationOrder: 21n,
           sourceId,
@@ -2175,7 +2110,6 @@ if (!databaseUrl || !runPostgresTests) {
         const initial = decisionAt("Stored detail", publisherId);
         (
           await processDecision({
-            publisherRead: TEST_PUBLISHER_READ,
             input: initial,
             observationOrder: 10n,
             sourceId,
@@ -2200,12 +2134,7 @@ if (!databaseUrl || !runPostgresTests) {
           scopedDb,
           observedAt: new Date("2026-07-31T12:06:01.000Z"),
         };
-        (
-          await processDecision({
-            ...observation,
-            publisherRead: TEST_PUBLISHER_READ,
-          })
-        ).unwrap();
+        (await processDecision(observation)).unwrap();
         const before = await db
           .select({
             version: sql<string>`xmin::text`,
@@ -2222,12 +2151,7 @@ if (!databaseUrl || !runPostgresTests) {
             ),
           );
         expect(before.at(0)?.order).toBe(11n);
-        (
-          await processDecision({
-            ...observation,
-            publisherRead: TEST_PUBLISHER_READ,
-          })
-        ).unwrap();
+        (await processDecision(observation)).unwrap();
         const after = await db
           .select({
             version: sql<string>`xmin::text`,
@@ -2254,7 +2178,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: initial,
           observationOrder: 30n,
           sourceId,
@@ -2285,7 +2208,6 @@ if (!databaseUrl || !runPostgresTests) {
       };
 
       const replay = processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input: initial,
         observationOrder: 32n,
         sourceId,
@@ -2295,7 +2217,6 @@ if (!databaseUrl || !runPostgresTests) {
       await replayHasRead;
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: intervening,
           observationOrder: 31n,
           sourceId,
@@ -2360,7 +2281,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: initial,
           observationOrder: 33n,
           sourceId,
@@ -2391,7 +2311,6 @@ if (!databaseUrl || !runPostgresTests) {
       };
 
       const laterObservation = processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input: parseFailure,
         observationOrder: 35n,
         sourceId,
@@ -2401,7 +2320,6 @@ if (!databaseUrl || !runPostgresTests) {
       await parseFailureHasRead;
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: intervening,
           observationOrder: 34n,
           sourceId,
@@ -2435,7 +2353,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: initial,
           observationOrder: 40n,
           sourceId,
@@ -2467,7 +2384,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       const outcome = (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: initial,
           observationOrder: 41n,
           sourceId,
@@ -2491,7 +2407,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: initial,
           observationOrder: 50n,
           sourceId,
@@ -2523,7 +2438,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       const outcome = (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...initial,
             fulltext: undefined,
@@ -2554,7 +2468,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: authoritative,
           observationOrder: 2n,
           sourceId,
@@ -2564,7 +2477,6 @@ if (!databaseUrl || !runPostgresTests) {
       ).unwrap();
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: clockAheadStale,
           observationOrder: 1n,
           sourceId,
@@ -2588,7 +2500,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       await Promise.all([
         processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: first,
           observationOrder: 1n,
           sourceId,
@@ -2596,7 +2507,6 @@ if (!databaseUrl || !runPostgresTests) {
           observedAt: new Date("2026-07-31T12:00:00.000Z"),
         }).then((outcome) => outcome.unwrap()),
         processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: second,
           observationOrder: 1n,
           sourceId,
@@ -2612,7 +2522,6 @@ if (!databaseUrl || !runPostgresTests) {
       const beforeReplay = [...slugs];
       await Promise.all([
         processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: first,
           observationOrder: 2n,
           sourceId,
@@ -2620,7 +2529,6 @@ if (!databaseUrl || !runPostgresTests) {
           observedAt: new Date("2026-07-31T12:00:01.000Z"),
         }).then((outcome) => outcome.unwrap()),
         processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: second,
           observationOrder: 2n,
           sourceId,
@@ -2653,7 +2561,6 @@ if (!databaseUrl || !runPostgresTests) {
         ["race-a", "race-b"].map(async (publisherId) =>
           (
             await processDecision({
-              publisherRead: TEST_PUBLISHER_READ,
               input: racer(publisherId),
               observationOrder: 1n,
               sourceId,
@@ -2733,7 +2640,6 @@ if (!databaseUrl || !runPostgresTests) {
       // candidate and a taken candidate aborts it, so the write the second
       // writer has to observe is not at any fixed call index.
       const firstWrite = processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input: first,
         observationOrder: 1n,
         sourceId,
@@ -2750,7 +2656,6 @@ if (!databaseUrl || !runPostgresTests) {
         firstWrite,
         firstWriteSettled,
         processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: second,
           observationOrder: 2n,
           sourceId,

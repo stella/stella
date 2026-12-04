@@ -45,7 +45,6 @@ import {
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import { isRecord } from "@/api/lib/type-guards";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -292,7 +291,6 @@ const ingest = async (
   order += 1n;
   const outcome = (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input,
       observationOrder: order,
       sourceId,
@@ -572,7 +570,6 @@ test("a stale equal fingerprint advances its version once without rewriting", as
     return (
       await processDecision(
         {
-          publisherRead: TEST_PUBLISHER_READ,
           input: withDocument(caseNumber, "new-algorithm"),
           observationOrder: order,
           sourceId,
@@ -620,7 +617,6 @@ test("a stale equal hash without stored raw follows the changed path", async () 
   const outcome = (
     await processDecision(
       {
-        publisherRead: TEST_PUBLISHER_READ,
         input: withDocument(caseNumber, rawHash),
         observationOrder: order,
         sourceId,
@@ -663,7 +659,6 @@ test("a stale unequal fingerprint follows the changed path", async () => {
   const outcome = (
     await processDecision(
       {
-        publisherRead: TEST_PUBLISHER_READ,
         input: withDocument(caseNumber, "new-algorithm"),
         observationOrder: order,
         sourceId,
@@ -704,7 +699,6 @@ test("an unavailable stale stored source follows the changed path", async () => 
   const outcome = (
     await processDecision(
       {
-        publisherRead: TEST_PUBLISHER_READ,
         input: withDocument(caseNumber, "new-algorithm"),
         observationOrder: order,
         sourceId,
@@ -745,7 +739,6 @@ test("a forced refresh does not read a stale stored source", async () => {
   const outcome = (
     await processDecision(
       {
-        publisherRead: TEST_PUBLISHER_READ,
         input: withDocument(caseNumber, "new-algorithm"),
         observationOrder: order,
         sourceId,
@@ -789,7 +782,6 @@ test("unchanged fixture bytes recompute a stale fingerprint without rewriting", 
   const outcome = (
     await processDecision(
       {
-        publisherRead: TEST_PUBLISHER_READ,
         input: withDocument(caseNumber, fingerprint),
         observationOrder: order,
         sourceId,
@@ -971,7 +963,6 @@ test("a directory jurisdiction's decision is written with the court id it states
   // defect; nothing is written for it.
   const { courtId: _courtId, ...unresolved } = usa("page-v3");
   const rejection: unknown = await processDecision({
-    publisherRead: TEST_PUBLISHER_READ,
     input: plainTextIngestionResult({
       ...unresolved,
       caseNumber: "No. 20-1",

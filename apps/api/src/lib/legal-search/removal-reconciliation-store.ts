@@ -550,6 +550,20 @@ export const selectDueErasureSources = async ({
         .limit(limit),
   );
 
+/**
+ * An erasure item with a judgment that still carries the withdrawal the
+ * erasure wrote (`recordErasureHolderWithdrawalTx`), until its retry rebuilds
+ * it. Any document written onto such a judgment meanwhile is stored and not
+ * served, so the wait is reported, not silent. A judgment already rebuilt, or
+ * under a later withdrawal, is not this erasure's wait.
+ */
+const withholdsJudgments = sql`EXISTS (
+  SELECT 1
+  FROM jsonb_each_text(coalesce(${caseLawRemovalReconciliationItems.payload} -> 'holderWithdrawals', '{}'::jsonb)) AS held(holder_id, since)
+  JOIN ${caseLawDecisions} ON ${caseLawDecisions.id} = held.holder_id::uuid
+  WHERE ${caseLawDecisions.textWithdrawnAt} = held.since::timestamptz
+)`;
+
 /** The store owns health reads as well as durable retry transitions. */
 export const removalReconciliationCountsQuery = (
   db: Transaction,
@@ -566,13 +580,37 @@ export const removalReconciliationCountsQuery = (
     .from(caseLawRemovalReconciliationItems)
     .where(eq(caseLawRemovalReconciliationItems.sourceId, caseLawSources.id))
     .as("removal_counts");
+  // Only erasure items can hold judgments, and only they read the payload,
+  // so the counts above stay on the index alone.
+  const holds = db
+    .select({
+      erasuresWithholdingJudgments: sql<number>`count(*)::int`.as(
+        "erasures_withholding_judgments",
+      ),
+      nextErasureRetryAt:
+        sql<Date | null>`min(${caseLawRemovalReconciliationItems.nextAttemptAt})`
+          .mapWith(caseLawRemovalReconciliationItems.nextAttemptAt)
+          .as("next_erasure_retry_at"),
+    })
+    .from(caseLawRemovalReconciliationItems)
+    .where(
+      and(
+        eq(caseLawRemovalReconciliationItems.sourceId, caseLawSources.id),
+        eq(caseLawRemovalReconciliationItems.kind, REMOVAL_RETRY_KIND.ERASURE),
+        withholdsJudgments,
+      ),
+    )
+    .as("erasure_holds");
   return db
     .select({
       sourceId: caseLawSources.id,
       pendingRemovals: counts.pendingRemovals,
       unprobeable: counts.unprobeable,
+      erasuresWithholdingJudgments: holds.erasuresWithholdingJudgments,
+      nextErasureRetryAt: holds.nextErasureRetryAt,
     })
     .from(caseLawSources)
     .innerJoinLateral(counts, sql`true`)
+    .innerJoinLateral(holds, sql`true`)
     .where(inArray(caseLawSources.id, sourceIds));
 };

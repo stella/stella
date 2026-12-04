@@ -122,7 +122,7 @@ await runScriptWithErrorOutput(async () => {
       executedRows(
         await execute(sql`
     SELECT id, source_document_id, case_number, source_url, source_raw_s3_key, source_raw_content_type
-    FROM case_law_decisions WHERE id = ${cursor.id}::uuid AND source_id = ${sourceId}::uuid AND redacted_at IS NULL
+    FROM case_law_decisions WHERE id = ${cursor.id}::uuid AND source_id = ${sourceId}::uuid AND redacted_at IS NULL AND text_withdrawn_at IS NULL
   `),
       ),
     );

@@ -161,8 +161,8 @@ export const enqueueCorpusMirror = async ({
                 },
               }),
             );
-            // A withdrawn row holds no payload until a publisher read ends
-            // the withdrawal; that read's own write settles it then.
+            // A withdrawn row holds no payload until its owner's end
+            // (`OwnWithdrawalEnd`); that end's own write settles it then.
             if (
               !winner ||
               winner.redactedAt !== null ||

@@ -80,7 +80,6 @@ import {
 } from "@/api/scripts/link-republished-decisions-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -177,7 +176,6 @@ const observe = async ({
 }: ObserveOptions) =>
   (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: plainTextIngestionResult({
         caseNumber,
         ...(sourceDocumentId === undefined ? {} : { sourceDocumentId }),
@@ -1251,7 +1249,6 @@ describe("moving decisions out of the older layout", () => {
     // What a replay hands the pipeline: the stored envelope, no bytes.
     (
       await processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input: plainTextIngestionResult({
           caseNumber: "VIII. ÚS 1/2026",
           sourceDocumentId: "replayed",

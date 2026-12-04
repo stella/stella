@@ -53,7 +53,8 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 /**
  * Why a decision's document leaves its row. Named apart on purpose: only
  * the first two withdraw the document from publication, and only those set
- * `text_withdrawn_at`, which no write rebuilt from stored bytes may clear.
+ * `text_withdrawn_at`, which only the end its own owner builds may clear
+ * (`OwnWithdrawalEnd` in pipeline/types.ts).
  *
  * - `supplement-erased`: a supplement composed into the decision was
  *   erased (`supplement-erasure.ts`), so the document that composed it is
@@ -109,7 +110,7 @@ type WithdrawInput = {
   recordMark?: (
     tx: WithdrawalTransaction,
     mark: WithdrawalMark,
-  ) => Promise<void>;
+  ) => Promise<void> | void;
   /**
    * Why the document is being taken back, recorded verbatim on the audit
    * row. The caller states it because only the caller knows: the row

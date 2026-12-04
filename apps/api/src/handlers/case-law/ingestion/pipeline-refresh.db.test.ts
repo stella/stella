@@ -50,7 +50,6 @@ import {
 import { zstdCompress } from "@/api/lib/compression";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -267,7 +266,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       const outcome = (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: metadataOnlyResult(caseNumber),
           observationOrder: 1n,
           sourceId,
@@ -334,7 +332,6 @@ if (!databaseUrl || !runPostgresTests) {
 
         (
           await processDecision({
-            publisherRead: TEST_PUBLISHER_READ,
             input: plainTextIngestionResult({
               ...metadataOnlyResult(caseNumber),
               documentDelivery,
@@ -374,7 +371,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: metadataOnlyResult(caseNumber),
           observationOrder: 1n,
           sourceId,
@@ -390,7 +386,6 @@ if (!databaseUrl || !runPostgresTests) {
       const caseNumber = `refresh-inline-new-${suffix}`;
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: inlineResultWithoutDocument(caseNumber),
           observationOrder: 1n,
           sourceId,
@@ -410,7 +405,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...inlineResultWithoutDocument(caseNumber),
             fulltext: STORED_TEXT,
@@ -436,7 +430,6 @@ if (!databaseUrl || !runPostgresTests) {
       const observe = async (observationOrder: bigint) =>
         (
           await processDecision({
-            publisherRead: TEST_PUBLISHER_READ,
             input: plainTextIngestionResult({
               ...inlineResultWithoutDocument(caseNumber),
               rawHash: "hash-before",
@@ -463,7 +456,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: inlineResultWithoutDocument(caseNumber),
           observationOrder: 1n,
           sourceId,
@@ -484,7 +476,6 @@ if (!databaseUrl || !runPostgresTests) {
 
       (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...metadataOnlyResult(caseNumber),
             fulltext: "Rozsudok\n\nOdôvodnenie:\n\nRevidovaný text.",

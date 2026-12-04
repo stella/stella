@@ -46,10 +46,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorption";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // The fold over reasons rows stored as decisions before supplements existed,
@@ -271,6 +271,7 @@ const rows = async (sourceId: SafeId<"caseLawSource">) =>
       fulltext: caseLawDecisions.fulltext,
       citationKey: caseLawDecisions.citationKey,
       metadata: caseLawDecisions.metadata,
+      withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
     })
     .from(caseLawDecisions)
     .where(eq(caseLawDecisions.sourceId, sourceId))
@@ -309,7 +310,6 @@ test("the fold merges every reasons row into the ruling it explains and keeps th
   ]) {
     const seeded = (
       await processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input,
         sourceId,
         scopedDb,
@@ -369,10 +369,13 @@ test("the fold merges every reasons row into the ruling it explains and keeps th
     expect(judgment.fulltext).toContain(text);
     expect(absorbed.fulltext).toBeNull();
     expect(absorbed.citationKey).toBeNull();
+    // The record names the absorption's own withdrawal, which its revert ends.
+    expect(absorbed.withdrawn).not.toBeNull();
     expect(absorbed.metadata?.[ABSORBED_INTO_METADATA_KEY]).toEqual({
       decisionId: judgment.id,
       kind: "reasons",
       sourceDocumentId: String(reasons),
+      withdrawnSince: absorbed.withdrawn,
     });
     expect(await citationsOf(absorbed.id)).toEqual([]);
   }

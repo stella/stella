@@ -55,6 +55,13 @@ type SourceReconciliationStatus = {
   terminal: number;
   pendingRemovals: number;
   unprobeable: number;
+  /**
+   * Erasures holding judgments withdrawn until their retry rebuilds them. A
+   * document written onto such a judgment meanwhile is stored, not served.
+   */
+  erasuresWithholdingJudgments: number;
+  /** When the earliest of those erasures is next retried. */
+  nextErasureRetryAt: string | null;
   lastCheckedAt: string | null;
 };
 
@@ -159,6 +166,8 @@ type SourceAggregate = {
   terminal: number;
   pendingRemovals: number;
   unprobeable: number;
+  erasuresWithholdingJudgments: number;
+  nextErasureRetryAt: string | null;
 };
 
 type SourceAggregates = Map<SafeId<"caseLawSource">, SourceAggregate>;
@@ -178,6 +187,8 @@ const emptyAggregate = (): SourceAggregate => ({
   terminal: 0,
   pendingRemovals: 0,
   unprobeable: 0,
+  erasuresWithholdingJudgments: 0,
+  nextErasureRetryAt: null,
 });
 
 /**
@@ -258,6 +269,8 @@ export const reconciliationCountsQuery = (
       terminal: counts.terminal,
       pendingRemovals: removalCounts.pendingRemovals,
       unprobeable: removalCounts.unprobeable,
+      erasuresWithholdingJudgments: removalCounts.erasuresWithholdingJudgments,
+      nextErasureRetryAt: removalCounts.nextErasureRetryAt,
     })
     .from(caseLawSources)
     .innerJoinLateral(counts, sql`true`)
@@ -445,6 +458,9 @@ const readSourceAggregates = async ({
     aggregate.terminal = row.terminal;
     aggregate.pendingRemovals = row.pendingRemovals;
     aggregate.unprobeable = row.unprobeable;
+    aggregate.erasuresWithholdingJudgments = row.erasuresWithholdingJudgments;
+    aggregate.nextErasureRetryAt =
+      row.nextErasureRetryAt?.toISOString() ?? null;
   }
 
   return aggregates;
@@ -513,6 +529,9 @@ export const getIngestionStatus = async (
               terminal: aggregate.terminal,
               pendingRemovals: aggregate.pendingRemovals,
               unprobeable: aggregate.unprobeable,
+              erasuresWithholdingJudgments:
+                aggregate.erasuresWithholdingJudgments,
+              nextErasureRetryAt: aggregate.nextErasureRetryAt,
               lastCheckedAt: aggregate.lastCheckedAt,
             };
 
@@ -586,7 +605,9 @@ const config = {
     "reports, decisions inserted in the last hour and last day, failures and " +
     "the top error types in the last day, the last ingestion event, and " +
     "standing reconciliation counts (slices surveyed, short slices, parked " +
-    "and terminal items, pending removals and unprobeable identities), and " +
+    "and terminal items, pending removals and unprobeable identities, " +
+    "erasures holding judgments withdrawn until their retry rebuilds them " +
+    "and when the earliest is next retried), and " +
     "whether the source is parked: failing the same way for so long that it " +
     "asks its publisher once a day, since when, and its next attempt. The fleet event total is an estimate from database " +
     "statistics and may lag recent writes. Requires organization audit-log access.",

@@ -18,6 +18,7 @@ import {
   runCitationGraphTransaction,
   tryCitationGraphTransaction,
 } from "@/api/handlers/case-law/citation-graph-transaction";
+import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
@@ -26,7 +27,6 @@ import {
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import {
   type InterleavingToken,
   withInterleaving,
@@ -243,7 +243,6 @@ if (!databaseUrl || !enabled) {
             // db-await-in-loop: seed production writes commit before the actors start
             const seeded = (
               await processDecision({
-                publisherRead: TEST_PUBLISHER_READ,
                 input: input(document, "a".repeat(64)),
                 observationOrder: 1n,
                 sourceId,
@@ -314,10 +313,7 @@ if (!databaseUrl || !enabled) {
             observedAt: new Date("2026-01-02"),
             observationOrder: 2n,
             sourceFingerprintVersion: 0,
-            inputProvenance: {
-              type: "observation",
-              publisherRead: TEST_PUBLISHER_READ,
-            },
+            inputProvenance: { type: "observation" },
             shape: classifyObservation({
               result: observed.observed,
               existing: identity.existing,
@@ -488,8 +484,15 @@ if (!databaseUrl || !enabled) {
                             sourceDocumentId: "standalone",
                             judgmentId: fixture.judgmentId(),
                             observationOrder: 3n,
-                            withdraw: async () =>
-                              Result.ok({ type: "withdrawn" }),
+                            withdraw: async (input) =>
+                              await withdrawCaseLawDecisionDocument({
+                                ...input,
+                                deleteCorpus: async () =>
+                                  await Promise.resolve({
+                                    type: "deleted" as const,
+                                    keys: [],
+                                  }),
+                              }),
                             eraseRaw: async () => Result.ok(undefined),
                           });
                           if (absorbed.isErr()) {

@@ -25,19 +25,13 @@ import type { Transaction } from "@/api/db/types";
 import {
   ECJ_LANGUAGES,
   euEcjAdapter,
+  fetchDecisionsByCelex,
   isValidCelex,
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
-import {
-  processDecision,
-  processRecoveredDecision,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { fetchEcjDecisionsFromPublisher } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
-import type { PublisherReadEvidence } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
-import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
+import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import type { DecisionRecoveryFence } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
@@ -137,12 +131,7 @@ const loadDecisionTx = async (tx: Transaction, receipt: EuCompletionReceipt) =>
         legacyOperation(
           async () =>
             await tx
-              .select({
-                notWithdrawn: euCompletionDecisionNotWithdrawn(),
-                // The row as this attempt saw it, for a write that may only
-                // land on that same row (see `CompletionWrite`).
-                rowFingerprint: decisionRecoveryRowFingerprint(),
-              })
+              .select({ notWithdrawn: euCompletionDecisionNotWithdrawn() })
               .from(caseLawDecisions)
               .where(eq(caseLawDecisions.id, row.id))
               .limit(1),
@@ -179,11 +168,7 @@ const loadDecisionTx = async (tx: Transaction, receipt: EuCompletionReceipt) =>
         }),
       );
     }
-    return Result.ok({
-      row,
-      judges: judges.rows,
-      rowFingerprint: withdrawal.rowFingerprint,
-    });
+    return Result.ok({ row, judges: judges.rows });
   });
 
 type DecisionSnapshot = InferOk<Awaited<ReturnType<typeof loadDecisionTx>>>;
@@ -225,19 +210,8 @@ type CompletionContext = CompletionRunnerOptions &
     state: CompletionPublisherState;
   };
 type CandidateContext = CompletionContext & DecisionSnapshot;
-/**
- * A candidate carries the publisher read evidence only when this attempt
- * read the whole document from the publisher. A FORMEX refresh joins a fresh
- * part to stored ones, and a candidate rebuilt from a saved receipt was read
- * in an earlier attempt: both are written as recovery, fenced on the row.
- */
 type CompletionCandidate =
-  | {
-      type: "candidate";
-      candidate: IngestionResult;
-      target: "formex" | "full";
-      publisherRead: PublisherReadEvidence | null;
-    }
+  | { type: "candidate"; candidate: IngestionResult; target: "formex" | "full" }
   | { type: "unchanged" };
 type RowResult = Result<EuCompletionRowOutcome, unknown>;
 
@@ -361,10 +335,10 @@ const fetchFullCompletionCandidate = async (
         }),
       );
     }
-    const { read: fetched, publisherRead } = yield* Result.await(
+    const fetched = yield* Result.await(
       legacyOperation(
         async () =>
-          await fetchEcjDecisionsFromPublisher({
+          await fetchDecisionsByCelex({
             celexNumbers: [celex],
             languages: [language],
             signal,
@@ -419,7 +393,7 @@ const fetchFullCompletionCandidate = async (
         );
       }
     }
-    return Result.ok({ candidate, publisherRead });
+    return Result.ok(candidate);
   });
 
 const fetchCompletionCandidate = async (
@@ -433,14 +407,13 @@ const fetchCompletionCandidate = async (
         : decodeSourceRawEnvelope(new TextDecoder().decode(raw));
     const hasNotice = parts?.["notice"] !== undefined;
     if (raw === null || !hasNotice) {
-      const { candidate, publisherRead } = yield* Result.await(
+      const candidate = yield* Result.await(
         fetchFullCompletionCandidate({ row, signal, ensure }, raw),
       );
       return Result.ok({
         type: "candidate",
         candidate,
         target: "full",
-        publisherRead,
       } satisfies CompletionCandidate);
     }
     const refreshed = yield* Result.await(
@@ -471,7 +444,6 @@ const fetchCompletionCandidate = async (
           type: "candidate",
           candidate: refreshed.decision,
           target: "formex",
-          publisherRead: null,
         } satisfies CompletionCandidate);
       }
       case "unchanged-already-current":
@@ -584,7 +556,6 @@ const prepareCompletionCandidate = async (
         type: "candidate",
         candidate,
         target: receipt.target ?? panic("Fetched receipt has no target"),
-        publisherRead: null,
       } satisfies CompletionCandidate);
     }
     if (
@@ -901,15 +872,9 @@ const finalizeWrittenCompletion = async (
     return Result.ok({ type: settled } satisfies EuCompletionRowOutcome);
   });
 
-/** How the candidate is written: see `CompletionCandidate`. */
-type CompletionWrite =
-  | { type: "observation"; publisherRead: PublisherReadEvidence }
-  | { type: "recovery"; fence: DecisionRecoveryFence };
-
 const applyCompletionCandidate = async (
   context: CompletionContext,
   candidate: IngestionResult,
-  write: CompletionWrite,
 ): Promise<RowResult> =>
   await Result.gen(async function* () {
     const { ensure, sourceLease, receipt, ingestionDb, signal, raiseFailure } =
@@ -937,33 +902,19 @@ const applyCompletionCandidate = async (
     const written = yield* Result.await(
       legacyOperation(
         async () =>
-          await guardedLease.beforeRemoteEffect(async () => {
-            const options = {
-              input: candidate,
-              sourceId: receipt.sourceId,
-              scopedDb,
-              signal,
-              s3Policy: { mode: "replay-strict", signal },
-              observedAt: new Date(),
-              observationOrder,
-            } as const;
-            switch (write.type) {
-              case "observation":
-                return await processDecision({
-                  ...options,
-                  publisherRead: write.publisherRead,
-                  refresh: DECISION_REFRESH.ALWAYS,
-                });
-              case "recovery":
-                return await processRecoveredDecision({
-                  ...options,
-                  fence: write.fence,
-                });
-              default:
-                write satisfies never;
-                return panic("Unhandled completion write");
-            }
-          }),
+          await guardedLease.beforeRemoteEffect(
+            async () =>
+              await processDecision({
+                input: candidate,
+                sourceId: receipt.sourceId,
+                scopedDb,
+                signal,
+                s3Policy: { mode: "replay-strict", signal },
+                observedAt: new Date(),
+                observationOrder,
+                refresh: DECISION_REFRESH.ALWAYS,
+              }),
+          ),
       ),
     );
     if (written.isErr()) {
@@ -1185,31 +1136,8 @@ const executeCompletionRow = async (
       );
       return Result.ok({ type: "dry-run" } satisfies EuCompletionRowOutcome);
     }
-    let write: CompletionWrite;
-    if (prepared.publisherRead !== null) {
-      write = { type: "observation", publisherRead: prepared.publisherRead };
-    } else if (row.sourceDocumentId === null) {
-      return Result.err(
-        new CompletionReviewRequired({
-          message: "Completion row has no publisher identity to fence on",
-        }),
-      );
-    } else {
-      write = {
-        type: "recovery",
-        fence: {
-          decisionId: row.id,
-          sourceDocumentId: row.sourceDocumentId,
-          sourceHash: row.sourceHash,
-          sourceHashVersion: row.sourceHashVersion,
-          sourceRawS3Key: row.sourceRawS3Key,
-          sourceObservationOrder: row.sourceObservationOrder,
-          rowFingerprint: snapshot.rowFingerprint,
-        },
-      };
-    }
     const applied = yield* Result.await(
-      applyCompletionCandidate(context, protectedResult.candidate, write),
+      applyCompletionCandidate(context, protectedResult.candidate),
     );
     return Result.ok(applied);
   });

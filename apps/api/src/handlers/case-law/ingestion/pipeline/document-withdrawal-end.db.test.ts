@@ -18,7 +18,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
+import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -28,10 +28,10 @@ import { PROCESS_DECISION_STATUS } from "./outcomes";
 import { DECISION_REFRESH } from "./types";
 
 /**
- * A withdrawn document ends only when the publisher's document is read
- * again (`withdraw-document.ts`). An observation without a document, and any
- * input rebuilt from bytes stored earlier, leave the withdrawal in force and
- * write no text.
+ * A withdrawal ends only through the end its own owner builds
+ * (`OwnWithdrawalEnd`). A document from the publisher is stored on the
+ * withdrawn row and not served; an observation without a document, and any
+ * input rebuilt from bytes stored earlier, write no text.
  */
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -88,7 +88,6 @@ const observe = async (
 ) => {
   const result = (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: input(documentId, fulltext),
       sourceId,
       scopedDb,
@@ -108,6 +107,7 @@ const rowOf = async (documentId: string) =>
         id: caseLawDecisions.id,
         fulltext: caseLawDecisions.fulltext,
         sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+        redactedAt: caseLawDecisions.redactedAt,
         textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
       })
       .from(caseLawDecisions)
@@ -166,18 +166,19 @@ afterAll(async () => {
   await client.close();
 });
 
-test("a document read from the publisher ends the withdrawal", async () => {
+test("a publisher document onto a withdrawn row is stored and keeps it withdrawn", async () => {
   await observe("withdrawal-end-1", FIRST_TEXT, 1n);
   await withdraw("withdrawal-end-1");
 
   await observe("withdrawal-end-1", "Nové znění rozhodnutí.", 2n);
 
   const row = await rowOf("withdrawal-end-1");
-  expect(row.textWithdrawnAt).toBeNull();
+  expect(row.textWithdrawnAt).toEqual(WITHDRAWN_AT);
   expect(row.fulltext).toBe("Nové znění rozhodnutí.");
+  expect(decisionTextShown(row)).toBe(false);
 });
 
-test("an unchanged document read from the publisher ends the withdrawal", async () => {
+test("an unchanged publisher document keeps the withdrawal", async () => {
   await observe(
     "withdrawal-end-5",
     FIRST_TEXT,
@@ -195,8 +196,8 @@ test("an unchanged document read from the publisher ends the withdrawal", async 
   );
 
   const row = await rowOf("withdrawal-end-5");
-  expect(row.textWithdrawnAt).toBeNull();
-  expect(row.fulltext).toBe(FIRST_TEXT);
+  expect(row.textWithdrawnAt).toEqual(WITHDRAWN_AT);
+  expect(decisionTextShown(row)).toBe(false);
 });
 
 test("an observation without a document leaves the withdrawal in force", async () => {
@@ -237,14 +238,14 @@ test("replay of a withdrawn row keeps it withdrawn and writes no text", async ()
 test("replay does not visit a withdrawn row", async () => {
   await observe("withdrawal-end-4", FIRST_TEXT, 1n);
   await withdraw("withdrawal-end-4");
-  await observe("withdrawal-end-5", FIRST_TEXT, 1n);
+  await observe("withdrawal-end-6", FIRST_TEXT, 1n);
   await db
     .update(caseLawDecisions)
-    .set({ sourceRawS3Key: `case-law/raw/${sourceId}/withdrawal-end-5` })
-    .where(eq(caseLawDecisions.sourceDocumentId, "withdrawal-end-5"));
+    .set({ sourceRawS3Key: `case-law/raw/${sourceId}/withdrawal-end-6` })
+    .where(eq(caseLawDecisions.sourceDocumentId, "withdrawal-end-6"));
 
   const visited = await replayIds();
 
-  expect(visited).toContain((await rowOf("withdrawal-end-5")).id);
+  expect(visited).toContain((await rowOf("withdrawal-end-6")).id);
   expect(visited).not.toContain((await rowOf("withdrawal-end-4")).id);
 });

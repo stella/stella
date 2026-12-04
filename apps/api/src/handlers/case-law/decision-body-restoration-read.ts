@@ -96,7 +96,9 @@ export const restorationPlanReader = ({
           'rowCount', row_count, 'workStatus', work_status,
           'hasLease', lease_token IS NOT NULL)
           FROM case_law_provision_extractions WHERE decision_id = case_law_decisions.id) AS "provisionState",
-        (${sql.raw(publishedCaseLawDecisionSqlFor("case_law_decisions"))}) AS published,
+        -- Published with its text shown: a withdrawn body is restored only by
+        -- its withdrawal's owner, never planned here.
+        ((${sql.raw(publishedCaseLawDecisionSqlFor("case_law_decisions"))}) AND text_withdrawn_at IS NULL) AS published,
         jsonb_build_object(
           'outgoingCitations', (SELECT count(*)::int FROM case_law_citations WHERE citing_decision_id = case_law_decisions.id),
           'citationReviews', (SELECT count(*)::int FROM case_law_citation_reviews WHERE citing_decision_id = case_law_decisions.id),
@@ -126,6 +128,7 @@ export const restorationPlanReader = ({
         AND court_id = ${entry.classification.attachedCourtId}
         AND id <> ${entry.decisionId}::uuid
         AND redacted_at IS NULL
+        AND text_withdrawn_at IS NULL
       ORDER BY id LIMIT 2
     `);
     return rows.map((row) => v.parse(v.object({ id: v.string() }), row).id);

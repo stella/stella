@@ -11,10 +11,7 @@ import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import { caseLawDecisions, caseLawDecisionSupplements } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { absorbComposedSupplementRows } from "@/api/handlers/case-law/ingestion/pipeline/composed-supplements";
-import {
-  processDecision,
-  processStoredDecision,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -34,6 +31,7 @@ import type {
   SupplementStandaloneReason,
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { absorptionWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import {
   lockSupplementTarget,
   selectRulingsUnder,
@@ -43,6 +41,7 @@ import {
 import type { SupplementTargetKey } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
 import {
   replayWrite,
   replayWriteOutcome,
@@ -469,7 +468,6 @@ export const keepSupplementStandalone = async (
     supplement,
     document,
     observedAt,
-    documentRead,
     nextObservationOrder,
     corpus,
     polarityRules,
@@ -480,7 +478,11 @@ export const keepSupplementStandalone = async (
   const storedType = (
     await scopedDb((tx) =>
       tx
-        .select({ decisionType: caseLawDecisions.decisionType })
+        .select({
+          id: caseLawDecisions.id,
+          decisionType: caseLawDecisions.decisionType,
+          absorption: decisionAbsorptionSql(caseLawDecisions.metadata),
+        })
         .from(caseLawDecisions)
         .where(
           and(
@@ -491,47 +493,28 @@ export const keepSupplementStandalone = async (
         .limit(1),
     )
   ).at(0);
-  const write = {
-    input: supplement.document,
-    sourceId,
-    scopedDb,
-    observedAt,
-    observationOrder: await nextObservationOrder(),
-    corpus,
-    polarityRules,
-  };
-  let written: Awaited<ReturnType<typeof processDecision>>;
-  switch (documentRead.type) {
-    case "publisher":
-      written = await processDecision(
-        {
-          ...write,
-          publisherRead: documentRead.publisherRead,
-          refresh:
-            storedType !== undefined &&
-            storedType.decisionType !== (document.decisionType ?? null)
-              ? DECISION_REFRESH.ALWAYS
-              : DECISION_REFRESH.WHEN_SOURCE_CHANGED,
-        },
-        placement.resolveSourceContract,
-      );
-      break;
-    case "stored":
-      // A fold rebuilt this document from its own row's stored raw: written
-      // onto that row as stored input, which never ends a withdrawal.
-      written = await processStoredDecision(
-        {
-          ...write,
-          decisionId: documentRead.decisionId,
-          sourceRawS3Key: documentRead.sourceRawS3Key,
-        },
-        placement.resolveSourceContract,
-      );
-      break;
-    default:
-      documentRead satisfies never;
-      return panic("Unhandled supplement document read");
-  }
+  // An absorbed row written as a decision again is the absorption's
+  // documented revert, which ends the withdrawal the absorption wrote.
+  const endsWithdrawal =
+    storedType === undefined ? undefined : absorptionWithdrawalEnd(storedType);
+  const written = await processDecision(
+    {
+      input: supplement.document,
+      sourceId,
+      scopedDb,
+      observedAt,
+      observationOrder: await nextObservationOrder(),
+      ...(endsWithdrawal === undefined ? {} : { endsWithdrawal }),
+      refresh:
+        storedType !== undefined &&
+        storedType.decisionType !== (document.decisionType ?? null)
+          ? DECISION_REFRESH.ALWAYS
+          : DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+      corpus,
+      polarityRules,
+    },
+    placement.resolveSourceContract,
+  );
   if (written.isErr()) {
     return written;
   }

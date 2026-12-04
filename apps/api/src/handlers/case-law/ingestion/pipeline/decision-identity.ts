@@ -302,7 +302,7 @@ const IDENTITY_COLUMNS = {
 const IDENTITY_EXTRAS = {
   hasStoredDocument: rowHoldsDocumentFor,
   // The withdrawal the row is under, exactly, so an erasure's rebuild can
-  // tell its own from any other (`withdrawalEndBy`).
+  // tell its own from any other (`OwnWithdrawalEnd`).
   textWithdrawnToken: (table: typeof caseLawDecisions) =>
     timestampCasToken(table.textWithdrawnAt),
 };

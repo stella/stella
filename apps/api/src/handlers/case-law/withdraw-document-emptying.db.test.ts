@@ -26,7 +26,6 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -87,7 +86,6 @@ const observe = async (
 ) => {
   (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: input(documentId, fulltext),
       sourceId,
       scopedDb,
@@ -169,7 +167,7 @@ afterAll(async () => {
   await client.close();
 });
 
-test("a publisher document read between the mark and the emptying is kept", async () => {
+test("a publisher document written between the mark and the emptying is kept and stays withdrawn", async () => {
   const stored = await storedWithObject("emptying-1");
 
   const outcome = await withdrawWith(stored.id, async () => {
@@ -178,8 +176,9 @@ test("a publisher document read between the mark and the emptying is kept", asyn
 
   expect(outcome).toEqual({ type: "superseded" });
   const row = await rowOf("emptying-1");
-  // The read ended the withdrawal, and its document stays on the row.
-  expect(row.textWithdrawnAt).toBeNull();
+  // Its document stays on the row, not served: only the withdrawal's owner
+  // ends it.
+  expect(row.textWithdrawnAt).not.toBeNull();
   expect(row.fulltext).toBe(LATER_TEXT);
 });
 

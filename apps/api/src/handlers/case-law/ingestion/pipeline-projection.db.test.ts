@@ -28,7 +28,6 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -99,7 +98,6 @@ afterAll(async () => {
 test("a settled case-law write advances desired state and dedup replay repairs to a fixed point", async () => {
   (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: input("Nejvyšší správní soud", "publisher-v1"),
       observationOrder: 1n,
       sourceId,
@@ -142,7 +140,6 @@ test("a settled case-law write advances desired state and dedup replay repairs t
   const refreshed = input("Ústavní soud", "publisher-v2");
   (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: refreshed,
       observationOrder: 2n,
       sourceId,
@@ -163,7 +160,6 @@ test("a settled case-law write advances desired state and dedup replay repairs t
 
   (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: refreshed,
       observationOrder: 3n,
       sourceId,

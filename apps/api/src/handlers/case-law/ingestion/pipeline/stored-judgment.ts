@@ -10,13 +10,21 @@ import type {
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { ProcessSupplementOptions } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
+import { withdrawalEndFor } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import type { SafeId } from "@/api/lib/branded-types";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 
 type RebuildStoredJudgmentOptions = {
   judgmentId: SafeId<"caseLawDecision">;
   scopedDb: ScopedDb;
   reparseStoredRaw: ProcessSupplementOptions["reparseStoredRaw"];
   readStoredRaw: StoredRawResultReader;
+  /**
+   * The erasure's end of the withdrawal it wrote on this judgment: only
+   * with it is a withdrawn judgment rebuilt (`OwnWithdrawalEnd`).
+   */
+  endsWithdrawal?: ErasureWithdrawalEnd | undefined;
 };
 
 type RebuiltJudgment =
@@ -35,6 +43,7 @@ export const rebuildStoredJudgment = async ({
   scopedDb,
   reparseStoredRaw,
   readStoredRaw,
+  endsWithdrawal,
 }: RebuildStoredJudgmentOptions): Promise<RebuiltJudgment> => {
   const row = (
     await scopedDb((tx) =>
@@ -52,6 +61,7 @@ export const rebuildStoredJudgment = async ({
           metadata: caseLawDecisions.metadata,
           sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
           sourceRawContentType: caseLawDecisions.sourceRawContentType,
+          withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, judgmentId))
@@ -60,6 +70,15 @@ export const rebuildStoredJudgment = async ({
   ).at(0);
   if (row === undefined) {
     return { type: "unreadable", detail: "the judgment row is gone" };
+  }
+  // A withdrawn judgment is rebuilt only by the owner of its withdrawal,
+  // for the withdrawal it wrote; the write's guard repeats this.
+  const end = withdrawalEndFor(endsWithdrawal, judgmentId);
+  if (
+    row.withdrawn !== null &&
+    (end.type === "none" || end.since !== row.withdrawn)
+  ) {
+    return { type: "unreadable", detail: "the judgment's text is withdrawn" };
   }
   if (row.sourceRawS3Key === null) {
     return { type: "unreadable", detail: "the judgment has no stored payload" };

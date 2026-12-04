@@ -78,7 +78,6 @@ import {
   reviewMayReplaceSql,
 } from "@/api/scripts/apply-reviewed-citation-labels-plan";
 import type { ReviewedCitationLabelEntry } from "@/api/scripts/apply-reviewed-citation-labels-plan";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const connect = (pglite: Awaited<ReturnType<typeof createTestPglite>>) =>
@@ -167,7 +166,6 @@ const ingest = async ({
   });
   const result = (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input,
       sourceId,
       scopedDb,

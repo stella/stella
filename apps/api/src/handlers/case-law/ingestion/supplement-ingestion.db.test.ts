@@ -63,7 +63,9 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorption";
+import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
@@ -81,11 +83,11 @@ import {
 } from "@/api/lib/legal-search/removal-reconciliation-state";
 import {
   persistRemovalOutcomeTx,
+  removalReconciliationCountsQuery,
   selectDueRemovalRetries,
 } from "@/api/lib/legal-search/removal-reconciliation-store";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createIngestionRoleScopedDb,
@@ -117,6 +119,20 @@ const connect = (pglite: Awaited<ReturnType<typeof createTestPglite>>) =>
 
 const scopedDb: ScopedDb = async (callback) =>
   await createIngestionRoleScopedDb(db)(callback);
+
+/** What the source's ingestion health says about erasures withholding judgments. */
+const erasureHoldOf = async (sourceId: SafeId<"caseLawSource">) => {
+  const counts =
+    (
+      await scopedDb(
+        async (tx) => await removalReconciliationCountsQuery(tx, [sourceId]),
+      )
+    ).at(0) ?? panic("Missing the source's removal counts");
+  return {
+    erasures: counts.erasuresWithholdingJudgments,
+    nextRetry: counts.nextErasureRetryAt,
+  };
+};
 
 beforeAll(async () => {
   client = await createTestPglite();
@@ -245,7 +261,6 @@ const ingestDecision = async (
 ) => {
   const outcome = (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input,
       sourceId,
       scopedDb,
@@ -263,7 +278,6 @@ const ingestSupplement = async (
 ) =>
   (
     await processSupplement({
-      documentRead: { type: "publisher", publisherRead: TEST_PUBLISHER_READ },
       supplement,
       sourceId,
       scopedDb,
@@ -307,6 +321,19 @@ const observationOrderOf = async (id: SafeId<"caseLawDecision">) =>
       .where(eq(caseLawDecisions.id, id))
       .limit(1)
   ).at(0)?.order ?? panic(`no observation order for ${id}`);
+
+/** The row's withdrawal from publication, as its instant and exact token. */
+const withdrawalMarkOf = async (id: SafeId<"caseLawDecision">) =>
+  (
+    await db
+      .select({
+        at: caseLawDecisions.textWithdrawnAt,
+        token: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+      })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, id))
+      .limit(1)
+  ).at(0) ?? panic(`no decision ${id}`);
 
 const publishedIds = async (sourceId: SafeId<"caseLawSource">) =>
   (
@@ -391,6 +418,15 @@ const REASONS = saosRow({
   id: 339_001,
   judgmentType: "REASONS",
   judgmentDate: "2018-04-19",
+  body: REASONS_TEXT,
+});
+
+/** The same reasons, corrected to a docket under which no ruling is stored. */
+const UNRULED_REASONS = saosRow({
+  id: 339_001,
+  judgmentType: "REASONS",
+  judgmentDate: "2018-04-19",
+  caseNumber: "III Ca 512/18",
   body: REASONS_TEXT,
 });
 
@@ -489,9 +525,57 @@ describe("reasons published apart from their ruling", () => {
       decisionId: ruling.id,
       kind: "reasons",
       sourceDocumentId: "339001",
+      withdrawnSince: (await withdrawalMarkOf(absorbed.id)).token,
     });
     expect(await citationsOf(absorbed.id)).toEqual([]);
     expect(await publishedIds(fixture.sourceId)).toEqual(["339002"]);
+  });
+
+  test("absorbed, then placed under a docket with no ruling, stand alone again and are shown", async () => {
+    const fixture = await newSource();
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestDecision(fixture, decisionOf(RULING));
+    const absorbed = await decisionBy(fixture.sourceId, "339001");
+    expect((await withdrawalMarkOf(absorbed.id)).at).not.toBeNull();
+
+    const placed = await ingestSupplement(
+      fixture,
+      supplementOf(UNRULED_REASONS),
+    );
+
+    expect(placed).toEqual({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+      disposition: { type: "standalone", reason: "no-judgment" },
+    });
+    const reverted = await decisionBy(fixture.sourceId, "339001");
+    expect(reverted.id).toBe(absorbed.id);
+    expect(reverted.fulltext).toContain(REASONS_TEXT);
+    expect(reverted.metadata?.[ABSORBED_INTO_METADATA_KEY]).toBeUndefined();
+    expect((await withdrawalMarkOf(reverted.id)).at).toBeNull();
+    expect(await publishedIds(fixture.sourceId)).toContain("339001");
+  });
+
+  test("a withdrawal written after their absorption outlasts the absorption's revert", async () => {
+    const fixture = await newSource();
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestDecision(fixture, decisionOf(RULING));
+    const absorbed = await decisionBy(fixture.sourceId, "339001");
+    const absorbedAt =
+      (await withdrawalMarkOf(absorbed.id)).at ??
+      panic("expected the absorption's withdrawal");
+    const later = new Date(absorbedAt.getTime() + 1000);
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: later })
+      .where(eq(caseLawDecisions.id, absorbed.id));
+
+    await ingestSupplement(fixture, supplementOf(UNRULED_REASONS));
+
+    const after = await withdrawalMarkOf(absorbed.id);
+    expect(after.at).toEqual(later);
+    expect(
+      decisionTextShown({ redactedAt: null, textWithdrawnAt: after.at }),
+    ).toBe(false);
   });
 
   test("an unknown publisher role stays unknown in both supplement and standalone metadata", async () => {
@@ -715,6 +799,7 @@ describe("the standalone row of reasons already stored", () => {
       decisionId: ruling.id,
       kind: "reasons",
       sourceDocumentId: "339001",
+      withdrawnSince: (await withdrawalMarkOf(absorbed.id)).token,
     });
     expect(await publishedIds(fixture.sourceId)).toEqual(["339002"]);
   });
@@ -762,10 +847,6 @@ describe("the standalone row of reasons already stored", () => {
     ) =>
       (
         await processSupplement({
-          documentRead: {
-            type: "publisher",
-            publisherRead: TEST_PUBLISHER_READ,
-          },
           supplement: supplementOf(REASONS),
           sourceId: fixture.sourceId,
           scopedDb,
@@ -887,7 +968,6 @@ test("reasons an erasure removes while a correction moves them end the step, and
   let removals = 0;
   const removed = (
     await processSupplement({
-      documentRead: { type: "publisher", publisherRead: TEST_PUBLISHER_READ },
       supplement: corrected,
       sourceId: fixture.sourceId,
       scopedDb,
@@ -966,7 +1046,6 @@ test("reasons a concurrent placement moves while a correction moves them wait fo
   let moves = 0;
   const waited = (
     await processSupplement({
-      documentRead: { type: "publisher", publisherRead: TEST_PUBLISHER_READ },
       supplement: corrected,
       sourceId: fixture.sourceId,
       scopedDb,
@@ -1056,7 +1135,6 @@ test("reasons parked while their ruling is being written are composed by that wr
 
   const outcome = (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: decisionOf(RULING),
       sourceId: fixture.sourceId,
       scopedDb: racingDb,
@@ -1994,6 +2072,11 @@ describe("the reasons' stored payload", () => {
     expect(item.payload.holderWithdrawals).toEqual({
       [ruling.id]: withdrawn,
     });
+    // The ingestion health shows the held ruling and when it is retried.
+    expect(await erasureHoldOf(fixture.sourceId)).toEqual({
+      erasures: 1,
+      nextRetry: expect.any(Date),
+    });
 
     const resumed = await redactCaseLawDecisionWithSupplementHolders({
       decisionId: absorbed.id,
@@ -2012,6 +2095,10 @@ describe("the reasons' stored payload", () => {
     expect(after.textWithdrawn).toBeNull();
     expect(after.fulltext).toContain(RULING_TEXT);
     expect(after.fulltext).not.toContain(REASONS_TEXT);
+    expect(await erasureHoldOf(fixture.sourceId)).toEqual({
+      erasures: 0,
+      nextRetry: null,
+    });
     return undefined;
   });
 
@@ -2086,7 +2173,6 @@ test("a supplement and its standalone decision share one persisted source schema
     await countedDb.transaction(async (tx) => await callback(asTestRaw(tx)));
   const placed = (
     await processSupplement({
-      documentRead: { type: "publisher", publisherRead: TEST_PUBLISHER_READ },
       supplement: supplementOf(REASONS),
       sourceId: fixture.sourceId,
       scopedDb: countedScopedDb,

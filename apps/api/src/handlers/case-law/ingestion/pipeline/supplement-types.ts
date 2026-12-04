@@ -11,7 +11,6 @@ import type {
   PROCESS_DECISION_STATUS,
   SUPPLEMENT_RETRY_REASON,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import type { PublisherReadEvidence } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
 import type { absorbStandaloneSupplementRow } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -99,27 +98,11 @@ export type ProcessSupplementResult =
         | (typeof SUPPLEMENT_RETRY_REASON)[keyof typeof SUPPLEMENT_RETRY_REASON];
     };
 
-/**
- * How a supplement's document reached this placement: read from the
- * publisher in this attempt, or rebuilt from the standalone row's own stored
- * raw (a fold). Only the first is written as an observation; a stored one is
- * written onto its own row as stored input.
- */
-type SupplementDocumentRead =
-  | { type: "publisher"; publisherRead: PublisherReadEvidence }
-  | {
-      type: "stored";
-      decisionId: SafeId<"caseLawDecision">;
-      sourceRawS3Key: string;
-    };
-
 export type ProcessSupplementOptions = {
   supplement: DecisionSupplement;
   sourceId: SafeId<"caseLawSource">;
   scopedDb: ScopedDb;
   observedAt: Date;
-  /** How the supplement's document was read: see `SupplementDocumentRead`. */
-  documentRead: SupplementDocumentRead;
   /**
    * The next observation order on the source's counter, under the lease the
    * caller holds. A supplement writes its judgment again, and possibly in the

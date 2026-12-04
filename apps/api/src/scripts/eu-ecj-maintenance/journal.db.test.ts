@@ -26,7 +26,6 @@ import {
   writtenForTipSettlement,
 } from "@/api/scripts/eu-ecj-maintenance/journal";
 import { runTipWindow } from "@/api/scripts/eu-ecj-maintenance/tip";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -138,7 +137,6 @@ test("settles a committed write after cancellation and records the held skip", a
           leaseToken: lease.leaseToken,
         });
       const heldSeed = await processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input: enDecision,
         sourceId: source.id,
         scopedDb,
@@ -181,7 +179,6 @@ test("settles a committed write after cancellation and records the held skip", a
               const observationOrder = await allocateObservationOrder();
               identifyWrite(observationOrder);
               const written = await processDecision({
-                publisherRead: TEST_PUBLISHER_READ,
                 input: frDecision,
                 sourceId: source.id,
                 scopedDb: fenceCaseLawSourceTransactions(
@@ -276,7 +273,6 @@ test("cannot commit a fixture decision after another writer takes over the sourc
           const attempt = await Result.tryPromise(
             async () =>
               await processDecision({
-                publisherRead: TEST_PUBLISHER_READ,
                 input: decision,
                 sourceId: source.id,
                 scopedDb: fenceCaseLawSourceTransactions(scopedDb, lease),

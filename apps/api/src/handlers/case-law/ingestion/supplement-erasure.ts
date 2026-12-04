@@ -77,11 +77,11 @@ const ERASURE_WITHDRAWAL: unique symbol = Symbol("erasureWithdrawalEnd");
 /**
  * Lets the rebuild of a judgment this erasure withdrew end that withdrawal
  * and no other: the instant it wrote, on that judgment
- * (`withdrawalEndBy` in pipeline/types.ts).
+ * (`OwnWithdrawalEnd` in pipeline/types.ts).
  */
 export type ErasureWithdrawalEnd = {
   readonly [ERASURE_WITHDRAWAL]: true;
-  readonly judgmentId: SafeId<"caseLawDecision">;
+  readonly decisionId: SafeId<"caseLawDecision">;
   readonly since: TimestampCasToken;
 };
 
@@ -341,6 +341,7 @@ const recomposeHolder = async ({
                 scopedDb,
                 reparseStoredRaw,
                 readStoredRaw,
+                endsWithdrawal,
               });
               if (rebuilt.type === "unreadable") {
                 return { type: "withheld" as const, reason: rebuilt.detail };
@@ -514,7 +515,7 @@ export const redactCaseLawDecisionWithSupplementHolders = async ({
               judgmentId: holder.id,
               endsWithdrawal: {
                 [ERASURE_WITHDRAWAL]: true,
-                judgmentId: holder.id,
+                decisionId: holder.id,
                 since,
               },
               sourceId: holder.sourceId,

@@ -126,6 +126,11 @@ export class CompletionApprovalError extends TaggedError(
     | "database";
   cause?: unknown;
 }> {}
+/**
+ * Neither emptied by a corpus withdrawal nor withdrawn from publication: a
+ * decision withdrawn from publication is rebuilt only by its withdrawal's
+ * owner (`OwnWithdrawalEnd`), never completed here.
+ */
 export const euCompletionDecisionNotWithdrawn = (
   decisionId: SQLWrapper = sql`${caseLawDecisions}.${sql.identifier("id")}`,
 ) =>

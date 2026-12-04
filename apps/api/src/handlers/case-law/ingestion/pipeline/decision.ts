@@ -58,7 +58,6 @@ import {
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import type { PublisherReadEvidence } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { sourceFingerprintFromStoredRaw as readSourceFingerprintFromStoredRaw } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
@@ -69,7 +68,7 @@ import {
   DECISION_ROW_WRITE_STATUS,
   FOREIGN_OWNER,
   RECONCILE_CONTENTION,
-  withdrawalEndBy,
+  withdrawalEndFor,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
   AttemptStep,
@@ -84,7 +83,6 @@ import {
   composeDecisionWithSupplements,
   type StoredSupplement,
 } from "@/api/handlers/case-law/ingestion/supplement-composition";
-import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { detached } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -180,11 +178,14 @@ const settleRowWriteStatus = async ({
 /**
  * A row this attempt writes nothing to, before any raw or payload write: a
  * redacted one, or a withdrawn one when the input was rebuilt from stored
- * bytes, since only a document read from the publisher ends a withdrawal.
+ * bytes and carries no end its owner built for that withdrawal. A document
+ * read from the publisher may still be written onto a withdrawn row, which
+ * stays withdrawn (`OwnWithdrawalEnd`).
  */
 const rowClosedToInput = (
   existing: DecisionRowWrite["existing"],
   input: ProcessDecisionAttemptOptions["inputProvenance"],
+  endsWithdrawal: ProcessDecisionAttemptOptions["endsWithdrawal"],
 ): boolean => {
   if (existing === undefined || existing.redactedAt !== null) {
     return existing !== undefined;
@@ -193,16 +194,14 @@ const rowClosedToInput = (
   if (withdrawn === null) {
     return false;
   }
-  const end = withdrawalEndBy(input);
+  const end = withdrawalEndFor(endsWithdrawal, existing.id);
   switch (end.type) {
-    case "publisher":
-      return false;
-    case "erasure-own-mark":
+    case "own-mark":
       // Tokens read in the same database: equal text is the same instant, and
       // any mismatch only closes the row, which the row write's guard repeats.
       return withdrawn !== end.since;
     case "none":
-      return true;
+      return input.type !== "observation";
     default:
       end satisfies never;
       return panic("Unhandled withdrawal end");
@@ -228,6 +227,24 @@ const storedInputMatchesDecision = (
       input satisfies never;
       return panic("Unhandled decision input provenance");
   }
+};
+
+/**
+ * What the existing row makes of this input before anything is written: no
+ * write to a row closed to it, contention for stored or recovered input read
+ * from another row, and `null` when the attempt goes on.
+ */
+const rowRefusesInput = (
+  existing: DecisionRowWrite["existing"],
+  input: ProcessDecisionAttemptOptions["inputProvenance"],
+  endsWithdrawal: ProcessDecisionAttemptOptions["endsWithdrawal"],
+): AttemptStep | null => {
+  if (rowClosedToInput(existing, input, endsWithdrawal)) {
+    return COMPLETE_WITHOUT_DECISION_WRITE;
+  }
+  return storedInputMatchesDecision(input, existing)
+    ? null
+    : RECONCILE_CONTENTION;
 };
 
 /**
@@ -541,6 +558,7 @@ const runDecisionAttempt = async (
     retention,
     statedEcliIdentity,
     inputProvenance,
+    endsWithdrawal,
     judges,
     sourceId,
     scopedDb,
@@ -576,10 +594,10 @@ const runDecisionAttempt = async (
   }
   const { existing, decisionId, composition } = identity;
 
-  if (rowClosedToInput(existing, inputProvenance)) {
-    return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
+  const refused = rowRefusesInput(existing, inputProvenance, endsWithdrawal);
+  if (refused !== null) {
+    return Result.ok(refused);
   }
-
   const composedSupplements =
     composition === null ? [] : composition.supplements;
   const result = composeDecisionWithSupplements({
@@ -588,9 +606,6 @@ const runDecisionAttempt = async (
     metadataUrlSchema,
   });
   const shape = classifyObservation({ result, existing });
-  if (!storedInputMatchesDecision(inputProvenance, existing)) {
-    return Result.ok(RECONCILE_CONTENTION);
-  }
 
   const rawOptions = {
     ...(signal === undefined ? {} : { signal }),
@@ -618,6 +633,7 @@ const runDecisionAttempt = async (
     refresh,
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw,
+    endsWithdrawal,
   });
   if (existingPolicyOutcome !== null) {
     return Result.ok(existingPolicyOutcome);
@@ -700,6 +716,7 @@ const runDecisionAttempt = async (
         observationOrder,
         sourceFingerprintVersion,
         inputProvenance,
+        endsWithdrawal,
         shape,
         plan,
         rawArtifact,
@@ -927,23 +944,14 @@ const processDecisionFromInput = async (
   return attempted;
 };
 
-/**
- * Write a document read from the publisher in this attempt. The evidence is
- * minted only by the publisher read owner (`publisher-read.ts`), so input
- * rebuilt from stored bytes cannot reach this as an observation: it is
- * written through `processStoredDecision` or `processRecoveredDecision`.
- */
 export const processDecision = async (
-  {
-    publisherRead,
-    ...options
-  }: ProcessDecisionOptions & { publisherRead: PublisherReadEvidence },
+  options: ProcessDecisionOptions,
   resolveSourceContract?: SourceContractResolver,
 ): Promise<Result<ProcessResult, unknown>> =>
   await processDecisionFromInput(
     {
       ...options,
-      inputProvenance: { type: "observation", publisherRead },
+      inputProvenance: { type: "observation" },
     },
     resolveSourceContract,
   );
@@ -952,29 +960,17 @@ type ProcessStoredDecisionOptions = Omit<ProcessDecisionOptions, "refresh"> & {
   /** The immutable raw object actually read, not a later decision pointer. */
   sourceRawS3Key: string;
   decisionId: SafeId<"caseLawDecision">;
-  /** A supplement erasure's rebuild of a judgment it withdrew itself. */
-  endsWithdrawal?: ErasureWithdrawalEnd;
 };
 
 export const processStoredDecision = async (
-  {
-    sourceRawS3Key,
-    decisionId,
-    endsWithdrawal,
-    ...options
-  }: ProcessStoredDecisionOptions,
+  { sourceRawS3Key, decisionId, ...options }: ProcessStoredDecisionOptions,
   resolveSourceContract?: SourceContractResolver,
 ): Promise<Result<ProcessResult, unknown>> =>
   await processDecisionFromInput(
     {
       ...options,
       refresh: DECISION_REFRESH.ALWAYS,
-      inputProvenance: {
-        type: "stored",
-        sourceRawS3Key,
-        decisionId,
-        ...(endsWithdrawal === undefined ? {} : { endsWithdrawal }),
-      },
+      inputProvenance: { type: "stored", sourceRawS3Key, decisionId },
     },
     resolveSourceContract,
   );

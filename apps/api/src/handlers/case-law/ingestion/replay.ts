@@ -286,8 +286,8 @@ type SelectReplayPageOptions = {
  * replay from, and text that is shown.
  *
  * A redacted or withdrawn row is excluded because its payload was taken off
- * deliberately and a replay must not put text back on it; only a document
- * read from the publisher ends a withdrawal. A row without a stored key is
+ * deliberately and a replay must not put text back on it; only its owner
+ * ends a withdrawal (`OwnWithdrawalEnd`). A row without a stored key is
  * excluded because there is nothing local to replay from; those rows are
  * counted separately by {@link countReplayability}. Shared by the page query
  * and the end boundary so the two cannot disagree about what the scope holds.

@@ -256,6 +256,7 @@ const selectQuarantineRows = (
         eq(caseLawDecisions.sourceId, sourceId),
         inArray(caseLawDecisions.sourceDocumentId, identities),
         isNull(caseLawDecisions.redactedAt),
+        isNull(caseLawDecisions.textWithdrawnAt),
         scope.quarantinedOnly ? quarantinedWithinScope() : undefined,
       ),
     )
@@ -544,6 +545,7 @@ const readFencedQuarantineScope = async (
           eq(caseLawDecisions.sourceId, options.sourceId),
           inArray(caseLawDecisions.sourceDocumentId, identities),
           isNull(caseLawDecisions.redactedAt),
+          isNull(caseLawDecisions.textWithdrawnAt),
           quarantinedWithinScope(),
         ),
       )

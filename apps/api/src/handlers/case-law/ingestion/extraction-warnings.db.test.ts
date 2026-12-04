@@ -29,7 +29,6 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -86,7 +85,6 @@ if (!databaseUrl || !runPostgresTests) {
       documentAst = EMPTY_AST,
     }: IngestWarningDocumentOptions) => {
       await processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input: plainTextIngestionResult({
           caseNumber: `Warning fixture ${suffix}`,
           sourceDocumentId: "warning-fixture",

@@ -26,7 +26,6 @@ import {
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
 import { isRecord } from "@/api/lib/type-guards";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -76,7 +75,6 @@ test("expansion enrichment preserves its row before post-contract sibling storag
     observationOrder += 1n;
     const outcome = (
       await processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input,
         scopedDb,
         sourceId,
@@ -189,7 +187,6 @@ test.each(["ecli", "sheet-number"] as const)(
     const ingest = async (member?: string) => {
       const outcome = (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: publication(member),
           scopedDb,
           sourceId,
@@ -269,7 +266,6 @@ test.each(["ecli", "sheet-number"] as const)(
     const ingest = async (member?: string) => {
       const outcome = (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: publication(member),
           scopedDb,
           sourceId,
@@ -354,7 +350,6 @@ test("sheet and normalized ECLI aliases enrich one row in both observation order
   const ingest = async (input: ReturnType<typeof publication>) => {
     const result = (
       await processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input,
         sourceId,
         scopedDb,
@@ -443,7 +438,6 @@ test("legacy content proof adopts a corrected weak date on its original row", as
     });
     const result = (
       await processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input,
         sourceId,
         scopedDb,
@@ -505,7 +499,6 @@ test("legacy ECLI spelling changes adopt the original no-ID row", async () => {
     });
     const result = (
       await processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input,
         sourceId,
         scopedDb,
@@ -577,7 +570,6 @@ test("a pre-expansion textless publication receives its document on the original
     });
     const outcome = (
       await processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         sourceId,
         scopedDb,
         corpus,
@@ -668,7 +660,6 @@ test("post-contract overlapping full observations cannot overwrite one textless 
       return (
         await processDecision(
           {
-            publisherRead: TEST_PUBLISHER_READ,
             sourceId,
             scopedDb: actorDb,
             corpus,
@@ -746,7 +737,6 @@ test.each(["ecli", "sheet-number"] as const)(
     const ingest = async (member: string, text: string) => {
       const outcome = (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           sourceId,
           scopedDb,
           corpus,

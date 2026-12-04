@@ -1,5 +1,3 @@
-import { panic } from "better-result";
-
 import type { StatedEcliIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
@@ -12,8 +10,8 @@ import type {
 import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import type { AttachToHeldDecisionOptions } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import type { PublisherReadEvidence } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
 import type { SourceRetention } from "@/api/handlers/case-law/ingestion/retention/retention-sources";
+import type { AbsorptionWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -184,60 +182,46 @@ export type DecisionRecoveryFence = {
   quarantineCaseNumber?: string;
 };
 
-/**
- * A fresh observation or the exact immutable object a stored parse consumed.
- * An observation carries the evidence the publisher read owner minted for
- * this attempt; nothing else builds one.
- */
+/** A fresh observation or the exact immutable object a stored parse consumed. */
 export type DecisionInputProvenance =
-  | { type: "observation"; publisherRead: PublisherReadEvidence }
+  | { type: "observation" }
   | { type: "recovery"; fence: DecisionRecoveryFence }
   | {
       type: "stored";
       sourceRawS3Key: string;
       decisionId: SafeId<"caseLawDecision">;
-      /** Only a supplement erasure constructs this; see `withdrawalEndBy`. */
-      endsWithdrawal?: ErasureWithdrawalEnd;
     };
+
+/**
+ * The end of one withdrawal from publication (`withdraw-document.ts`), built
+ * only by the owner that wrote it and only for the withdrawal it wrote: the
+ * erasure's rebuild of a holding judgment (`supplement-erasure.ts`) and the
+ * revert of an absorbed supplement (`supplement-absorption.ts`), each
+ * matched by the instant its own mark recorded.
+ *
+ * Each kind of withdrawal brings its own end; a document arriving by any
+ * other way, from the publisher or from storage, never ends one.
+ */
+export type OwnWithdrawalEnd = ErasureWithdrawalEnd | AbsorptionWithdrawalEnd;
 
 /** Which withdrawal of the row, if any, this attempt's document may end. */
 export type WithdrawalEnd =
-  /** Any: the document was read from the publisher now. */
-  | { type: "publisher" }
-  /** Only the one written at `since`, by the erasure rebuilding the row. */
-  | { type: "erasure-own-mark"; since: TimestampCasToken }
-  | { type: "none" };
+  /** Only the one its owner wrote at `since`. */
+  { type: "own-mark"; since: TimestampCasToken } | { type: "none" };
 
-/**
- * Which withdrawal this attempt may end. A document read from the publisher
- * ends any (`withdraw-document.ts`). Bytes stored earlier (a replay, a
- * re-parse, a recovery) end none, so they never write onto a withdrawn row,
- * with one exception: a supplement erasure that withdrew a judgment only
- * because its composed text held the erased reasons rebuilds it from its own
- * stored raw without them. The judgment was never withdrawn from publication,
- * so that rebuild may end exactly the withdrawal the erasure wrote (matched
- * by its instant), and no other.
- */
-export const withdrawalEndBy = (
-  provenance: DecisionInputProvenance,
-): WithdrawalEnd => {
-  switch (provenance.type) {
-    case "observation":
-      return { type: "publisher" };
-    case "stored":
-      return provenance.endsWithdrawal?.judgmentId === provenance.decisionId
-        ? { type: "erasure-own-mark", since: provenance.endsWithdrawal.since }
-        : { type: "none" };
-    case "recovery":
-      return { type: "none" };
-    default:
-      provenance satisfies never;
-      return panic("Unhandled decision input provenance");
-  }
-};
+/** The end an attempt carries, for the one row its owner built it for. */
+export const withdrawalEndFor = (
+  end: OwnWithdrawalEnd | undefined,
+  decisionId: SafeId<"caseLawDecision"> | undefined,
+): WithdrawalEnd =>
+  end !== undefined && decisionId !== undefined && end.decisionId === decisionId
+    ? { type: "own-mark", since: end.since }
+    : { type: "none" };
 
 export type ProcessDecisionAttemptOptions = {
   inputProvenance: DecisionInputProvenance;
+  /** Set only by a withdrawal's own owner (`OwnWithdrawalEnd`). */
+  endsWithdrawal?: OwnWithdrawalEnd | undefined;
   rawUploadAdmission?: RawSourceUploadAdmission;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;

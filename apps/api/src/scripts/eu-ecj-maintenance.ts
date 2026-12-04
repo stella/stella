@@ -15,11 +15,11 @@ import {
   type EcjCelexVariant,
   ecjListingIdentity,
   ecjSourceDocumentId,
+  fetchDecisionsByCelex,
   isValidCelex,
   listEcjWindowVariants,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { fetchEcjDecisionsFromPublisher } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { selectHeldIdentityKeys } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
@@ -542,7 +542,7 @@ const runWithHandles = async (
       lease,
       budget,
       async () =>
-        await fetchEcjDecisionsFromPublisher({
+        await fetchDecisionsByCelex({
           celexNumbers: [variant.celex],
           languages: [variant.language],
           signal,
@@ -551,7 +551,7 @@ const runWithHandles = async (
     if (fetched.type === "publisher-server-error") {
       return fetched;
     }
-    const { read: decisions, publisherRead } = fetched.value;
+    const decisions = fetched.value;
     const [decision] = decisions;
     if (decision === undefined) {
       return { type: "unavailable" };
@@ -589,7 +589,6 @@ const runWithHandles = async (
         await processDecision(
           {
             input: decision,
-            publisherRead,
             sourceId,
             scopedDb: fenceCaseLawSourceTransactions(
               ingestionDb,

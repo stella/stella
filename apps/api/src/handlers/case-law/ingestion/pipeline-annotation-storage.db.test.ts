@@ -41,7 +41,6 @@ import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
-import { TEST_PUBLISHER_READ } from "@/api/tests/helpers/publisher-read-evidence";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -138,7 +137,6 @@ test.each(["SVK", "CZE"])(
       await Result.tryPromise({
         try: async () =>
           await processDecision({
-            publisherRead: TEST_PUBLISHER_READ,
             input: plainTextIngestionResult({
               ...input(documentId),
               country,
@@ -357,7 +355,6 @@ test.each([
     const documentId = createSafeId<"caseLawDecision">();
     const outcome = (
       await processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input: input(documentId),
         observationOrder: 1n,
         sourceId,
@@ -437,7 +434,6 @@ test.each([
       const { citationScopes: _scopes, ...withoutScopes } = input(documentId);
       const refreshed = (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: {
             ...withoutScopes,
             rawHash: `raw-${documentId}-refresh`,
@@ -497,7 +493,6 @@ test("a changed document and its replay retain annotations without graph rows", 
   for (const [order, observation] of [first, changed, changed].entries()) {
     const outcome = (
       await processDecision({
-        publisherRead: TEST_PUBLISHER_READ,
         input: observation,
         observationOrder: BigInt(order + 1),
         sourceId,
@@ -551,7 +546,6 @@ test("a metadata-only refresh preserves the stored AST and its scope envelope", 
   const first = input(documentId);
   const initial = (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: first,
       observationOrder: 1n,
       sourceId,
@@ -577,7 +571,6 @@ test("a metadata-only refresh preserves the stored AST and its scope envelope", 
   const { citationScopes: _scopes, ...withoutScopes } = first;
   const refreshed = (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: {
         ...withoutScopes,
         rawHash: `${first.rawHash}-refresh`,
@@ -628,7 +621,6 @@ test("a metadata-only refresh rejects a stored scope whose AST hash is stale", a
   const first = input(documentId);
   (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: first,
       observationOrder: 1n,
       sourceId,
@@ -667,7 +659,6 @@ test("a metadata-only refresh rejects a stored scope whose AST hash is stale", a
 
   const { citationScopes: _scopes, ...withoutScopes } = first;
   const rejection: unknown = await processDecision({
-    publisherRead: TEST_PUBLISHER_READ,
     input: {
       ...withoutScopes,
       rawHash: `${first.rawHash}-refresh`,
@@ -710,7 +701,6 @@ test("a metadata refresh retries when a full document wins before the row lock",
   };
   (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: listing,
       observationOrder: 1n,
       sourceId,
@@ -757,7 +747,6 @@ test("a metadata refresh retries when a full document wins before the row lock",
 
   const refreshed = (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: {
         ...listing,
         rawHash: `${full.rawHash}-refresh`,
@@ -803,7 +792,6 @@ test("a metadata refresh retries when a document wins before the scope read", as
   const first = input(documentId);
   (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: first,
       observationOrder: 1n,
       sourceId,
@@ -857,7 +845,6 @@ test("a metadata refresh retries when a document wins before the scope read", as
   const { citationScopes: _scopes, ...withoutScopes } = first;
   const refreshed = (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: {
         ...withoutScopes,
         rawHash: `${first.rawHash}-refresh`,
@@ -909,7 +896,6 @@ test.each([inlineCorpus, packedCorpus])(
     try {
       const outcome = (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...input(documentId, "Decision text."),
             parserVersion: 37,
@@ -995,7 +981,6 @@ test.each([inlineCorpus, packedCorpus])(
     try {
       const outcome = (
         await processDecision({
-          publisherRead: TEST_PUBLISHER_READ,
           input: plainTextIngestionResult({
             ...input(documentId, "Decision text."),
             documentAst: ast,
@@ -1056,7 +1041,6 @@ test("the pipeline stores a reader-valid AST unchanged apart from stable anchors
   const decision = input(documentId, "Decision text.");
   (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: decision,
       sourceId,
       scopedDb,
@@ -1083,7 +1067,6 @@ test("a pending mirror replay retains readable late head matter", async () => {
   const decision = input(documentId, "Decision text.");
   (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: decision,
       sourceId,
       scopedDb,
@@ -1115,7 +1098,6 @@ test("a pending mirror replay retains readable late head matter", async () => {
     .where(eq(caseLawDecisions.sourceDocumentId, documentId));
   (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: plainTextIngestionResult({
         ...decision,
         rawHash: `refresh-${documentId}`,
@@ -1141,7 +1123,6 @@ test("a pending mirror replay retains readable late head matter", async () => {
   expect(row?.documentAst).toEqual(invalid);
   const refreshed = (
     await processDecision({
-      publisherRead: TEST_PUBLISHER_READ,
       input: plainTextIngestionResult({
         ...decision,
         rawHash: `second-refresh-${documentId}`,

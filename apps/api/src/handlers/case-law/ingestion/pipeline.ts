@@ -46,8 +46,6 @@ import {
   PROCESS_DECISION_STATUS,
   wrappedErrorDetail,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import { fetchPageFromPublisher } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
-import type { PublisherReadEvidence } from "@/api/handlers/case-law/ingestion/pipeline/publisher-read-evidence";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
@@ -91,13 +89,6 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
 import { logger } from "@/api/lib/observability/logger";
 import { pgErrorFields } from "@/api/lib/pg-error";
-
-/** The one source observation a fetched page's records are written under. */
-type PageObservation = {
-  order: bigint;
-  observedAt: Date;
-  publisherRead: PublisherReadEvidence;
-};
 
 type DbSlot = {
   acquire: (signal?: AbortSignal) => Promise<void>;
@@ -405,8 +396,7 @@ const runScopedIngestionPipeline = async ({
           }
           const fetched = await Result.tryPromise({
             try: async () =>
-              await fetchPageFromPublisher(
-                adapter,
+              await adapter.fetchPage(
                 fetchCursor,
                 source.config ?? {},
                 pageSignal,
@@ -435,7 +425,7 @@ const runScopedIngestionPipeline = async ({
               type: "fetch-error",
             } as const;
           }
-          const { read: pageResult, publisherRead } = fetched.value;
+          const pageResult = fetched.value;
           if (Result.isError(pageResult)) {
             return {
               error: pageResult.error,
@@ -452,7 +442,6 @@ const runScopedIngestionPipeline = async ({
               sourceId: source.id,
             }),
             page: pageResult.value,
-            publisherRead,
             type: "fetched",
           } as const;
         }),
@@ -600,7 +589,7 @@ const runScopedIngestionPipeline = async ({
     observation,
   }: {
     decisions: SyncPage["decisions"];
-    observation: PageObservation;
+    observation: { order: bigint; observedAt: Date };
   }): Promise<string | null> => {
     for (const batch of admitPageDecisions(decisions, batchRecordLimit)) {
       if (
@@ -695,7 +684,7 @@ const runScopedIngestionPipeline = async ({
   }: {
     supplements: SyncPage["supplements"];
     halted: string | null;
-    observation: PageObservation;
+    observation: { order: bigint; observedAt: Date };
   }): Promise<string | null> => {
     if (halted !== null || supplements === undefined) {
       return halted;
@@ -717,10 +706,6 @@ const runScopedIngestionPipeline = async ({
                 sourceId: source.id,
                 scopedDb,
                 observedAt: new Date(),
-                documentRead: {
-                  type: "publisher",
-                  publisherRead: observation.publisherRead,
-                },
                 nextObservationOrder,
                 reparseStoredRaw,
                 readStoredRaw: readStoredRawFromS3,
@@ -796,7 +781,7 @@ const runScopedIngestionPipeline = async ({
     observation,
   }: {
     unreadItems: SyncPage["unreadItems"];
-    observation: PageObservation;
+    observation: { order: bigint; observedAt: Date };
   }): Promise<string | null> => {
     if (
       unreadItems === undefined &&
@@ -861,7 +846,7 @@ const runScopedIngestionPipeline = async ({
     observation,
   }: {
     page: SyncPage;
-    observation: PageObservation;
+    observation: { order: bigint; observedAt: Date };
   }): Promise<string | null> => {
     const s3FailuresBefore = s3UploadFailures;
     const halted = await applyPageDecisions({
@@ -902,7 +887,7 @@ const runScopedIngestionPipeline = async ({
     // token can invert two overlapping responses and make an older payload
     // dominate a newer one. The source lease prevents those fetches from
     // overlapping; this durable token orders the resulting database writes.
-    const { observationOrder, page, publisherRead } = observedPage;
+    const { observationOrder, page } = observedPage;
     checkpointObservationOrder = observationOrder;
     publisherAnsweredPages += publisherAnsweredCount(page);
     const observedAt = new Date();
@@ -923,7 +908,7 @@ const runScopedIngestionPipeline = async ({
       // db-await-in-loop: one application pass per page, its decisions and then its supplements, before the cursor moves
       haltReason = await applyPage({
         page,
-        observation: { order: observationOrder, observedAt, publisherRead },
+        observation: { order: observationOrder, observedAt },
       });
 
       const pageInserted = inserted - insertedBefore;

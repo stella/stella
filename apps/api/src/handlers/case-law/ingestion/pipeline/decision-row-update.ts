@@ -43,11 +43,12 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import {
   DECISION_ROW_WRITE_STATUS,
-  withdrawalEndBy,
+  withdrawalEndFor,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
   DecisionInputProvenance,
   DecisionRowWriteStatus,
+  WithdrawalEnd,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberKeysMatch } from "@/api/lib/case-law/case-number-match-key";
@@ -335,37 +336,42 @@ const plannedPayloadFence = ({
 };
 
 /**
- * The row write's part in a withdrawal (`withdraw-document.ts`), by
- * `withdrawalEndBy`: the rows this attempt may write. A document read from
- * the publisher writes any; a supplement erasure's rebuild writes one under
- * no withdrawal or under exactly the one it wrote; any other write built from
- * stored bytes writes only one under no withdrawal, including when the
- * withdrawal came after the attempt read the row.
+ * The row write's part in a withdrawal (`withdraw-document.ts`): the rows
+ * this attempt may write. An attempt carrying its owner's end
+ * (`OwnWithdrawalEnd`) writes one under no withdrawal or under exactly the
+ * one that owner wrote. Otherwise a document read from the publisher writes
+ * any row and a write built from stored bytes only one under no withdrawal,
+ * including when the withdrawal came after the attempt read the row.
  */
-const withdrawalGuard = (provenance: DecisionInputProvenance) => {
-  const end = withdrawalEndBy(provenance);
+const withdrawalGuard = (
+  provenance: DecisionInputProvenance,
+  end: WithdrawalEnd,
+) => {
   switch (end.type) {
-    case "publisher":
-      return undefined;
-    case "erasure-own-mark":
+    case "own-mark":
       return or(
         isNull(caseLawDecisions.textWithdrawnAt),
         timestampMatchesCasToken(caseLawDecisions.textWithdrawnAt, end.since),
       );
     case "none":
-      return isNull(caseLawDecisions.textWithdrawnAt);
+      return provenance.type === "observation"
+        ? undefined
+        : isNull(caseLawDecisions.textWithdrawnAt);
     default:
       end satisfies never;
       return panic("Unhandled withdrawal end");
   }
 };
 
-/** A document an attempt may write ends the withdrawal its guard admitted. */
+/**
+ * Only its owner's end, on a document the attempt writes, ends a withdrawal:
+ * any other write onto a withdrawn row leaves it withdrawn.
+ */
 const withdrawalClear = (
-  provenance: DecisionInputProvenance,
+  end: WithdrawalEnd,
   incomingCarriesDocument: boolean,
 ) =>
-  incomingCarriesDocument && withdrawalEndBy(provenance).type !== "none"
+  incomingCarriesDocument && end.type === "own-mark"
     ? { textWithdrawnAt: null }
     : {};
 
@@ -481,8 +487,9 @@ export const describeRowUpdateTx = async (
     OR ${caseLawDecisions.metadata} IS DISTINCT FROM ${markedMetadata ?? describedMetadataSql}
   )`;
 
+  const withdrawalEnd = withdrawalEndFor(write.endsWithdrawal, existing.id);
   const withdrawalCleared = withdrawalClear(
-    write.inputProvenance,
+    withdrawalEnd,
     incomingCarriesDocument,
   );
   const set = {
@@ -565,7 +572,7 @@ export const describeRowUpdateTx = async (
       : undefined,
     storedObservationPrecedes({ order: observationOrder }),
     isNull(caseLawDecisions.redactedAt),
-    withdrawalGuard(write.inputProvenance),
+    withdrawalGuard(write.inputProvenance, withdrawalEnd),
     corpusPlan.type === "preserve-stored"
       ? eq(
           caseLawDecisions.corpusMirrorStatus,

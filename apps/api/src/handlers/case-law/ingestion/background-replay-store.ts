@@ -160,7 +160,9 @@ const lockReplayDecisionInput = async (
       .select({
         parserVersion: caseLawDecisions.parserVersion,
         sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
-        redactedAt: caseLawDecisions.redactedAt,
+        // Redacted or withdrawn: either way closed to a replay, which never
+        // puts text back on it (a withdrawal ends only by its owner's rebuild).
+        closed: sql<boolean>`(${caseLawDecisions.redactedAt} IS NOT NULL OR ${caseLawDecisions.textWithdrawnAt} IS NOT NULL)`,
         corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
         parsedInputCurrent: parsedReplayInputPredicate(
           batch.targetParserVersion,
@@ -805,7 +807,7 @@ const pendingInTransaction = async (
     row.parserVersionTo < source.currentParserVersion ||
     row.sourceRawS3Key === null ||
     decision === undefined ||
-    decision.redactedAt !== null ||
+    decision.closed ||
     (decision.parserVersion !== null &&
       decision.parserVersion > row.parserVersionTo &&
       !decision.parsedInputCurrent) ||
@@ -1174,7 +1176,7 @@ const reserveBatch = async (
     );
     if (
       current === undefined ||
-      current.redactedAt !== null ||
+      current.closed ||
       current.sourceRawS3Key !== reserved.sourceRawS3Key
     ) {
       await tx
@@ -1250,7 +1252,7 @@ const pickUpBatch = async (
       const decision = await lockReplayDecisionInput(tx, batch);
       // Only this reservation's completely parsed input can recover a write.
       if (
-        decision?.redactedAt === null &&
+        decision?.closed === false &&
         batch.sourceRawS3Key !== null &&
         decision.sourceRawS3Key === batch.sourceRawS3Key &&
         decision.parsedInputCurrent &&
@@ -1547,7 +1549,7 @@ const recordFailure = async (
     } = classifyReplayFailure({ receipt, failure, progress });
     const decision = await lockReplayDecisionInput(tx, batch);
     if (
-      decision?.redactedAt === null &&
+      decision?.closed === false &&
       batch.sourceRawS3Key !== null &&
       decision.sourceRawS3Key === batch.sourceRawS3Key &&
       decision.parsedInputCurrent &&
@@ -1718,7 +1720,7 @@ const checkReplayCompletion = ({
   report,
   decision,
 }: CheckReplayCompletionOptions): CheckedReplayCompletion => {
-  if (decision === undefined || decision.redactedAt !== null) {
+  if (decision === undefined || decision.closed) {
     return { type: "blocked" };
   }
   if (
