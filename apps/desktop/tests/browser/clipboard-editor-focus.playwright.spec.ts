@@ -22,12 +22,15 @@ const EDITOR_CONTEXT = {
   sourceAppVisual: null,
 } satisfies ClipboardEditorContext;
 
-const openEditor = async (page: Page) => {
-  expect(isClipboardEditorContext(EDITOR_CONTEXT)).toBe(true);
+const openEditor = async (
+  page: Page,
+  context: ClipboardEditorContext = EDITOR_CONTEXT,
+) => {
+  expect(isClipboardEditorContext(context)).toBe(true);
   await installTauriIpc(page, {
     windowLabel: "clipboard-editor",
     unhandled: "resolveUndefined",
-    arg: { editorContext: EDITOR_CONTEXT },
+    arg: { editorContext: context },
     handlers: ({ editorContext }) => ({
       clipboard_get_editor_context: () => structuredClone(editorContext),
       get_desktop_appearance: () => "system",
@@ -83,5 +86,31 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(state.caretColor).not.toMatch(/transparent|rgba\(0, 0, 0, 0\)/u);
     // The focus ring is the wrapper's 3px ring shadow.
     expect(state.wrapperBoxShadow).toContain("3px");
+  });
+}
+
+const UNBROKEN_LINE = "x".repeat(2000);
+
+for (const item of [
+  { ...EDITOR_CONTEXT.item, plainText: UNBROKEN_LINE },
+  {
+    ...EDITOR_CONTEXT.item,
+    html: `<pre>${UNBROKEN_LINE}</pre>`,
+    plainText: UNBROKEN_LINE,
+    type: "formattedText",
+  },
+] satisfies ClipboardEditorContext["item"][]) {
+  test(`a long unbroken ${item.type} line wraps instead of scrolling sideways`, async ({
+    page,
+  }) => {
+    await openEditor(page, { ...EDITOR_CONTEXT, item });
+    const text = page.getByRole("textbox", { name: "Clip text" });
+    await expect(text).toContainText(UNBROKEN_LINE);
+
+    const overflow = await text.evaluate((body) => ({
+      clientWidth: body.clientWidth,
+      scrollWidth: body.scrollWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
   });
 }
