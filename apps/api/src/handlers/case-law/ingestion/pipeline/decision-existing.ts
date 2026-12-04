@@ -96,8 +96,9 @@ export const classifyObservation = ({
     OBSERVATION_DETAIL_RANK[storedPartialObservation.detail];
   const preservesExistingDetail =
     existing !== undefined &&
-    ((result.caseNumberIsPlaceholder === true &&
-      !storedPartialObservation.caseNumberIsPlaceholder) ||
+    (result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING ||
+      (result.caseNumberIsPlaceholder === true &&
+        !storedPartialObservation.caseNumberIsPlaceholder) ||
       incomingDetailRank < storedDetailRank);
   return {
     storedPartialObservation,
@@ -191,7 +192,10 @@ const unchangedReadOutcomeMetadata = (
  * the watermark advance stores it, and replay compares it.
  */
 export const partialObservationMetadata = (result: IngestionResult) => {
-  const unreadOutcome = unreadOutcomeOf(result);
+  const unreadOutcome =
+    result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING
+      ? undefined
+      : unreadOutcomeOf(result);
   return unreadOutcome === undefined
     ? undefined
     : recordReadOutcome(unreadOutcome);

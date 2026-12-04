@@ -329,7 +329,7 @@ describe("bounded EU completion orchestration", () => {
         headers: new Headers({ "Retry-After": "259200" }),
         httpStatus: 200,
         isEmpty: () => true,
-        inspect: () => ({ type: "expected-content-missing" }),
+        inspect: () => Result.err({ type: "expected-content-missing" }),
       });
       if (page.isOk()) {
         expect.unreachable();

@@ -57,6 +57,7 @@ import {
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import type { EcjSparqlBinding } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import { protectEcjFormexParts } from "@/api/handlers/case-law/ingestion/eu-completion-protection";
 import {
   classifyObservation,
   resolveExistingDecisionPolicy,
@@ -311,7 +312,7 @@ describe("notice publication outcomes", () => {
   );
 
   test.each([400, 401, 403, 404, 410, 408, 429, 500, 503])(
-    "a Formex HTTP %s permits only terminal reads and later content changes the hash",
+    "Formex HTTP %s retains the stated outcome and later Formex changes the hash",
     async (status) => {
       let formexStatus: number = status;
       testFetchState.set(
@@ -334,7 +335,7 @@ describe("notice publication outcomes", () => {
         }),
       );
       const initial = buildDecision(binding, AbortSignal.timeout(5000));
-      if ([401, 403, 408, 429, 500, 503].includes(status)) {
+      if ([401, 403, 429].includes(status)) {
         const outcome = await Result.tryPromise({
           try: async () => initial,
           catch: (error) => error,
@@ -343,20 +344,21 @@ describe("notice publication outcomes", () => {
         if (!Result.isError(outcome)) {
           throw new TypeError("Expected a Formex fetch failure");
         }
-        expect(outcome.error).toBeInstanceOf(
-          [401, 403, 429].includes(status)
-            ? PublisherRateLimitRefusalError
-            : AdapterFetchError,
-        );
+        expect(outcome.error).toBeInstanceOf(PublisherRateLimitRefusalError);
       } else {
         const incomplete = await initial;
         expect(incomplete?.metadata["formexCelex"]).toBeUndefined();
         const incompleteParts = decodeSourceRawEnvelope(
           incomplete?.sourceRaw ?? "",
         );
-        expect(incompleteParts?.["formex-state"]).toBe(
-          status === 400 ? "formex:refused:400" : "formex:gone",
-        );
+        if ([408, 500, 503].includes(status)) {
+          expect(incompleteParts?.["formex-state"]).toBe("formex:pending");
+          expect(incomplete?.observationDetail).toBe("secondary-pending");
+        } else {
+          expect(incompleteParts?.["formex-state"]).toBe(
+            status === 400 ? "formex:refused:400" : "formex:gone",
+          );
+        }
         formexStatus = 200;
         const complete = await buildDecision(
           binding,
@@ -373,7 +375,7 @@ describe("notice publication outcomes", () => {
         if (replayed.type === "parsed") {
           expect(replayed.result.rawHash).toBe(incomplete.rawHash);
           expect(replayed.result.observationDetail).toBe(
-            [404, 410].includes(status) ? "complete" : "secondary-refused",
+            incomplete.observationDetail,
           );
         }
         const repeated = await buildDecision(
@@ -1250,6 +1252,71 @@ describe("stored Formex refresh", () => {
       status: 429,
       cooldownUntilEpochMs: refusal.cooldownUntilEpochMs,
     });
+  });
+
+  test("a pending Formex part is retried and completed without replacing the main text", async () => {
+    const before = {
+      ...ecjRawParts({
+        binding: { ...binding },
+        html: documentEn,
+        notice: noticeEn,
+        formex: undefined,
+      }),
+      "formex-state": "formex:pending",
+      "formex-pending-cause": JSON.stringify({
+        type: "unavailable",
+        scope: "part",
+        cause: { kind: "status", status: 503 },
+        consecutiveCycles: 1,
+      }),
+    };
+    const prior = refreshStored(before);
+    const stored = {
+      ...prior,
+      metadata: {
+        ...prior.metadata,
+        readOutcome: {
+          type: "unavailable",
+          scope: "part",
+          cause: { kind: "status", status: 503 },
+          consecutiveCycles: 1,
+        },
+      },
+    };
+    expect(
+      await refreshEcjStoredFormex({
+        stored,
+        signal,
+        fetchFormex: async () => new Response(null, { status: 204 }),
+      }),
+    ).toEqual({ type: "retryable-exhausted" });
+    const candidate = await refreshEcjStoredFormex({
+      stored,
+      signal,
+      fetchFormex: async () => response("<JUDGMENT />"),
+    });
+    expect(candidate.type).toBe("refreshed");
+    if (candidate.type !== "refreshed") {
+      expect.unreachable();
+    }
+    const refreshed = decodeSourceRawEnvelope(
+      candidate.decision.sourceRaw ?? "",
+    );
+    expect(refreshed).toEqual({
+      ...before,
+      formex: "<JUDGMENT />",
+      "formex-state": "formex:completed",
+    });
+    expect(candidate.decision.observationDetail).toBe("complete");
+    expect(candidate.decision.isListingOnly).toBeUndefined();
+    expect(candidate.decision.metadata["readOutcome"]).toBeUndefined();
+    expect(
+      protectEcjFormexParts({
+        storedRaw: stored.raw,
+        storedRawContentType: stored.contentType,
+        candidate: candidate.decision,
+      }),
+    ).toEqual({ type: "accepted" });
   });
 
   test("reports a 72-hour refusal from a Formex stand-in with a successful HTTP status", async () => {

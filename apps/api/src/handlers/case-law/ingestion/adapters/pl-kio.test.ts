@@ -14,10 +14,10 @@ import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy"
 import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { ORDERED_DOCUMENT_HOLD_KEY } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { sha256Hex as hashContent } from "@stll/sha256/node";
@@ -1233,7 +1233,7 @@ describe("walking a month", () => {
     },
   );
 
-  test("a statusless attachment failure retains the recorded detail when the successor releases the row", async () => {
+  test("a statusless attachment failure retains the recorded detail in the held listing", async () => {
     const detail = await fixtureText("pl-kio-detail-30308.html");
     const document = await gzFixtureText("pl-kio-content-30308.html.gz");
     await stubPublisher({
@@ -1266,10 +1266,10 @@ describe("walking a month", () => {
       })
     ).unwrap();
     const partial = third.orderedDocumentHold?.listing;
-    expect(third.orderedDocumentHold?.successor?.sourceDocumentId).toBe(
-      "30309",
+    expect(third.orderedDocumentHold?.resumeCursor).toBe("2025-09:1+0");
+    expect(partial?.metadata["presiding"]).toBe(
+      toPlainText("Ewa Sikorska").unwrap(),
     );
-    expect(partial?.metadata["presiding"]).toBe("Ewa Sikorska");
     expect(
       Object.values(decodeSourceRawEnvelope(partial?.sourceRaw ?? "") ?? {}),
     ).toContain(detail);
@@ -1332,113 +1332,12 @@ describe("walking a month", () => {
           consecutiveCycles: Math.min(cycle, 3),
         },
       });
-      expect(hold.successor).toBeUndefined();
+      expect(hold.resumeCursor).toBe("2025-09:1+0");
       config[ORDERED_DOCUMENT_HOLD_KEY] = hold.state;
     }
     expect(
       seen.filter(({ url }) => url.includes("/Home/ContentHtml/")),
-    ).toHaveLength(8);
-  });
-
-  test("a good successor detail with a missing attachment cannot release the held row", async () => {
-    const cursor = "2025-09:0+0";
-    let attachments = 0;
-    await stubPublisher({
-      monthPages: {
-        "1": listingPage(2, [
-          listingRow("30308", "KIO 2845/25", "01-09-2025"),
-          listingRow("30309", "KIO 2846/25", "02-09-2025"),
-        ]),
-      },
-      contentResponse: () =>
-        ++attachments === 4
-          ? new Response(null, { status: 404 })
-          : html("<html><h1>Przerwa techniczna</h1></html>"),
-    });
-    const config: Record<string, unknown> = {};
-    for (const attempt of [1, 2, 3]) {
-      const page = (await plKioAdapter.fetchPage(cursor, config)).unwrap();
-      const hold =
-        page.orderedDocumentHold ?? panic("Expected the earliest held row");
-      expect(hold.state.marker.consecutiveCycles).toBe(attempt);
-      expect(hold.successor).toBeUndefined();
-      expect(page.nextCursor).toBe(cursor);
-      config[ORDERED_DOCUMENT_HOLD_KEY] = hold.state;
-    }
-    expect(attachments).toBe(4);
-  });
-
-  test("a held frontier row pairs with the next month's first complete document when it appears", async () => {
-    const cursor = "2025-09:0+0";
-    const document = await gzFixtureText("pl-kio-content-30308.html.gz");
-    let nextMonthHasRow = false;
-    let attachment = 0;
-    const seen = await stubPublisher({
-      listingResponse: (form) => {
-        if (form.get("Dt") === "01-09-2025 - 30-09-2025") {
-          return html(
-            listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
-          );
-        }
-        return nextMonthHasRow
-          ? html(
-              listingPage(1, [
-                listingRow("30309", "KIO 2846/25", "01-10-2025"),
-              ]),
-            )
-          : html(listingPage(0, []));
-      },
-      contentResponse: () => {
-        attachment++;
-        return nextMonthHasRow && attachment === 5
-          ? html(document)
-          : html("<html><h1>Przerwa techniczna</h1></html>");
-      },
-    });
-    const config: Record<string, unknown> = {};
-    for (let cycle = 0; cycle < 3; cycle++) {
-      const page = (await plKioAdapter.fetchPage(cursor, config)).unwrap();
-      expect(page.nextCursor).toBe(cursor);
-      const hold =
-        page.orderedDocumentHold ?? panic("Expected the held frontier");
-      expect(hold.successor).toBeUndefined();
-      config[ORDERED_DOCUMENT_HOLD_KEY] = hold.state;
-    }
-    expect(listingRequests(seen).map((query) => query.get("Dt"))).toEqual([
-      "01-09-2025 - 30-09-2025",
-      "01-09-2025 - 30-09-2025",
-      "01-09-2025 - 30-09-2025",
-      "01-10-2025 - 31-10-2025",
-    ]);
-    nextMonthHasRow = true;
-    const before = seen.length;
-    const page = (await plKioAdapter.fetchPage(cursor, config)).unwrap();
-    expect(page.unreadItemsHoldCursor).toBe(cursor);
-    expect(page.nextCursor).toBe("2025-10:1+0");
-    const hold = page.orderedDocumentHold ?? panic("Expected the proved pair");
-    expect(hold.successor?.sourceDocumentId).toBe("30309");
-    expect(
-      listingRequests(seen.slice(before)).map((query) => query.get("Dt")),
-    ).toEqual(["01-09-2025 - 30-09-2025", "01-10-2025 - 31-10-2025"]);
-    const decision = withStoredReadOutcome(hold.listing, hold.state.marker);
-    const replay = await plKioAdapter.reparseStoredRaw?.({
-      raw: new TextEncoder().encode(decision.sourceRaw ?? ""),
-      contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-      caseNumber: decision.caseNumber,
-      sourceDocumentId: "30308",
-      language: "pl",
-      court: decision.court,
-      ecli: null,
-      decisionDate: decision.decisionDate ?? null,
-      decisionType: decision.decisionType ?? null,
-      sourceUrl: decision.sourceUrl ?? null,
-      documentUrl: decision.documentUrl ?? null,
-      metadata: {
-        ...decision.metadata,
-        readOutcome: { ...hold.state.marker, consecutiveCycles: 3 },
-      },
-    });
-    expect(replay).toEqual({ type: "parsed", result: decision });
+    ).toHaveLength(5);
   });
 
   test("retains a short ruling attachment carrying a vendor script", async () => {

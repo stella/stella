@@ -147,7 +147,7 @@ export const createNalusFetch =
         // one would be parsed as a search answer.
         redirect: "manual",
         signal: init.signal,
-        timeoutMs: ADAPTER_TIMEOUT.REQUEST,
+        timeout: { type: "total", ms: ADAPTER_TIMEOUT.REQUEST },
       });
     const response =
       init.fetchStage === "listing"

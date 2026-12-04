@@ -18,7 +18,7 @@ export const parsePublisherRetryAfter = (
   // than interpreting malformed delta-seconds as a calendar date.
   let parsed = Number.NaN;
   if (/^\d+$/u.test(value)) {
-    parsed = Number(value) * 1000;
+    parsed = Number.parseInt(value, 10) * 1000;
   } else if (
     /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-[A-Z][a-z]{2}-\d{2} \d{2}:\d{2}:\d{2} GMT|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})$/u.test(
       value,

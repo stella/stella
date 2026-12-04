@@ -59,11 +59,7 @@ import {
 } from "./document-stage-observation";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { isIngestionRecord } from "./internal-helpers";
-import {
-  type HeldDocumentMarker,
-  type OrderedDocumentHold,
-  readHeldDocumentMarker,
-} from "./ordered-document-hold";
+import type { OrderedDocumentHold } from "./ordered-document-hold";
 import type { ObservationDetail } from "./partial-observation";
 import {
   type PlainText,
@@ -73,8 +69,10 @@ import {
   toPlainTextMetadataObject,
 } from "./plain-text";
 import {
+  type HeldDocumentMarker,
   isStoredReadUnavailable,
   READ_OUTCOME_METADATA_KEY,
+  readHeldDocumentMarker,
   type StoredReadOutcome,
   storedReadUnavailable,
   type UnavailablePublisherPageCause,
@@ -1297,6 +1295,8 @@ export type ReconciliationBuildOutcome =
   | {
       type: "built";
       decision: IngestionResult;
+      /** The listed record still exists, but the publisher withdrew its document. */
+      permanentlyUnavailable?: true;
       /**
        * Rows of their own the publisher states on the same page (the court
        * rulings attached to a decision), written after the decision.
@@ -1305,7 +1305,7 @@ export type ReconciliationBuildOutcome =
     }
   | { type: "built-supplement"; supplement: DecisionSupplement }
   | { type: "unkeyable" }
-  | { type: "detail-unavailable" };
+  | { type: "detail-unavailable"; permanentlyUnavailable?: true };
 
 /**
  * How a source's history divides into addressable slices.
@@ -2207,9 +2207,6 @@ export const defineSourceAdapter = <
           }
           if (page.value.orderedDocumentHold !== undefined) {
             await inspectRecord(page.value.orderedDocumentHold.listing);
-            if (page.value.orderedDocumentHold.successor !== undefined) {
-              await inspectRecord(page.value.orderedDocumentHold.successor);
-            }
           }
           if (page.value.unreadItems !== undefined) {
             for (const unread of page.value.unreadItems) {

@@ -79,14 +79,11 @@ import type {
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
-  type DocumentSuccessor,
-  mayProbeAfterDocumentFailure,
-  mayProbeAfterDocumentRefusal,
+  isHeldRefusalDueForCanary,
   orderedDocumentFailure,
   type OrderedDocumentHold,
   type OrderedDocumentHoldState,
   orderedDocumentHoldState,
-  probeOrderedDocument,
   relayHeldDocument,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
@@ -925,13 +922,17 @@ const documentUrlOf = (id: string, kind: PlKioKind | undefined): string =>
   `${ORIGIN}${documentPathOf(id, kind)}`;
 
 type PlKioBuildResult =
-  | { type: "built"; decision: IngestionResult }
+  | { type: "built"; decision: IngestionResult; permanentlyUnavailable?: true }
   /**
    * Kept listing-only and unpublished: the record page is gone although the
    * listing still names the id, the row names no id to ask for, or nothing
    * states the issuing body. Each is quarantined with its reason.
    */
-  | { type: "detail-unavailable"; decision: IngestionResult };
+  | {
+      type: "detail-unavailable";
+      decision: IngestionResult;
+      permanentlyUnavailable?: true;
+    };
 
 type PlKioFetchResult =
   | PlKioBuildResult
@@ -1738,12 +1739,15 @@ export const fetchPlKioDecision = async ({
     timeoutMs: ADAPTER_TIMEOUT.REQUEST,
   });
   if (detailRequested.outcome.type === "absent") {
+    const listing = assemblePlKioDecision({
+      item,
+      detailHtml: undefined,
+      document: { type: "unavailable" },
+    });
     return Result.ok(
-      assemblePlKioDecision({
-        item,
-        detailHtml: undefined,
-        document: { type: "unavailable" },
-      }),
+      listing.type === "detail-unavailable"
+        ? { ...listing, permanentlyUnavailable: true }
+        : listing,
     );
   }
   if (detailRequested.outcome.type === "refused") {
@@ -1802,13 +1806,12 @@ export const fetchPlKioDecision = async ({
     timeoutMs: ADAPTER_TIMEOUT.PAGE,
   });
   if (content.outcome.type === "absent") {
-    return Result.ok(
-      assemblePlKioDecision({
-        item,
-        detailHtml: detailBody,
-        document: { type: "unavailable" },
-      }),
-    );
+    const listing = assemblePlKioDecision({
+      item,
+      detailHtml: detailBody,
+      document: { type: "unavailable" },
+    });
+    return Result.ok({ ...listing, permanentlyUnavailable: true });
   }
   if (
     content.outcome.type === "unavailable" &&
@@ -2024,7 +2027,6 @@ type KioDocumentWalk = {
   aborted: boolean;
   hold?: OrderedDocumentHold;
   heldIndex?: number;
-  probeCursor?: string | undefined;
 };
 
 const readKioRuling = async (
@@ -2052,46 +2054,17 @@ const kioListing = (item: PlKioListingItem): IngestionResult =>
     document: { type: "unavailable" },
   }).decision;
 
-type KioSuccessor = Result<
-  DocumentSuccessor<PlKioListingItem> | undefined,
-  AdapterFetchError
->;
 type WalkKioRowsOptions = {
   rows: readonly PlKioListingItem[];
   cursor: string;
   prior: OrderedDocumentHoldState | undefined;
-  locateAfter: (index: number) => Promise<KioSuccessor>;
   signal?: AbortSignal | undefined;
 };
-
-const probeKioSuccessor = async (
-  hold: OrderedDocumentHold,
-  locate: () => Promise<KioSuccessor>,
-  cursor: string,
-  signal?: AbortSignal,
-) =>
-  await probeOrderedDocument({
-    hold,
-    locate,
-    read: async (item) => {
-      const captured = await readKioRuling(item, cursor, signal);
-      if (captured.type === "item_build_failed") {
-        return Result.ok(undefined);
-      }
-      return captured.value.andThen((built) => {
-        if (built.type === "document-unavailable") {
-          return Result.err(built.error);
-        }
-        return Result.ok(built.type === "built" ? built.decision : undefined);
-      });
-    },
-  });
 
 const buildRows = async ({
   rows,
   cursor,
   prior,
-  locateAfter,
   signal,
 }: WalkKioRowsOptions): Promise<Result<KioDocumentWalk, AdapterFetchError>> => {
   const out: KioDocumentWalk = {
@@ -2105,23 +2078,16 @@ const buildRows = async ({
     }
     const listing = kioListing(item);
     if (
-      mayProbeAfterDocumentRefusal(
+      isHeldRefusalDueForCanary(
         prior,
         listing,
         Temporal.Now.instant().epochMilliseconds,
       )
     ) {
-      const probe = await probeKioSuccessor(
-        { listing, state: prior },
-        async () => await locateAfter(index),
-        cursor,
-        signal,
-      );
       return Result.ok({
         ...out,
-        hold: probe.hold,
+        hold: { listing, state: prior },
         heldIndex: index,
-        probeCursor: probe.nextCursor,
       });
     }
     const captured = await readKioRuling(item, cursor, signal);
@@ -2150,30 +2116,15 @@ const buildRows = async ({
     if (hold === undefined) {
       return Result.err(error);
     }
-    if (!mayProbeAfterDocumentFailure(hold)) {
-      return Result.ok({ ...out, hold, heldIndex: index });
-    }
-    const probe = await probeKioSuccessor(
-      hold,
-      async () => await locateAfter(index),
-      cursor,
-      signal,
-    );
-    return Result.ok({
-      ...out,
-      hold: probe.hold,
-      heldIndex: index,
-      probeCursor: probe.nextCursor,
-    });
+    return Result.ok({ ...out, hold, heldIndex: index });
   }
   return Result.ok(out);
 };
 
-const kioPageRows = ({
-  decisions,
-  itemBuildFailures,
-  hold,
-}: KioDocumentWalk): Pick<
+const kioPageRows = (
+  { decisions, itemBuildFailures, hold, heldIndex }: KioDocumentWalk,
+  position: (index: number) => string,
+): Pick<
   SyncPage,
   "decisions" | "itemBuildFailures" | "orderedDocumentHold"
 > => ({
@@ -2186,29 +2137,12 @@ const kioPageRows = ({
           count: itemBuildFailures,
         },
       }),
-  ...(hold === undefined ? {} : { orderedDocumentHold: hold }),
+  ...(hold === undefined || heldIndex === undefined
+    ? {}
+    : {
+        orderedDocumentHold: { ...hold, resumeCursor: position(heldIndex + 1) },
+      }),
 });
-
-const nextKioListedRow = async ({
-  cursor,
-  offset,
-  month,
-  signal,
-}: {
-  cursor: string;
-  offset: number;
-  month?: string | undefined;
-  signal?: AbortSignal | undefined;
-}): Promise<Result<PlKioListingItem | undefined, AdapterFetchError>> =>
-  (
-    await listPage({
-      cursor,
-      ...(month === undefined ? {} : { range: monthRange(month) }),
-      sort: SORT.DATE_ASC,
-      page: pageOf(offset),
-      signal,
-    })
-  ).map((listed) => rowsFrom(listed, offset)[0]);
 
 /** One page of the ascending listing after the last dated ruling. */
 const fetchTailPage = async (
@@ -2240,33 +2174,15 @@ const fetchTailPage = async (
   const rows = rowsFrom(listed.value, start);
   const position = (index: number) =>
     encodePlKioCursor({ ...parked, tail: parked.tail + index });
-  const locateAfter = async (index: number): Promise<KioSuccessor> => {
-    const offset = start + index + 1;
-    if (offset >= listed.value.total) {
-      return Result.ok(undefined);
-    }
-    const onPage = rows.at(index + 1);
-    const row =
-      onPage === undefined
-        ? await nextKioListedRow({ cursor, offset, signal })
-        : Result.ok(onPage);
-    return row.map((item) =>
-      item === undefined
-        ? undefined
-        : { row: item, nextCursor: position(index + 2) },
-    );
-  };
-  const built = await buildRows({ rows, cursor, prior, locateAfter, signal });
+  const built = await buildRows({ rows, cursor, prior, signal });
   return built.map((walk) => ({
-    ...kioPageRows(walk),
+    ...kioPageRows(walk, position),
     sourceUrl: listed.value.url,
     ...(walk.heldIndex === undefined
       ? {}
       : { unreadItemsHoldCursor: position(walk.heldIndex) }),
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-    nextCursor: walk.aborted
-      ? cursor
-      : (walk.probeCursor ?? position(walk.heldIndex ?? rows.length)),
+    nextCursor: walk.aborted ? cursor : position(walk.heldIndex ?? rows.length),
   }));
 };
 
@@ -2299,44 +2215,7 @@ const plKioFetchPage = async (
   }
   const label = encodePlKioCursor(cursor);
   const position = (offset: number) => encodePlKioCursor({ ...cursor, offset });
-  const locateAfter = async (index: number): Promise<KioSuccessor> => {
-    const offset = cursor.offset + index + 1;
-    const onPage = rows.at(index + 1);
-    if (onPage !== undefined) {
-      return Result.ok({ row: onPage, nextCursor: position(offset + 1) });
-    }
-    const month =
-      offset < listed.total ? cursor.month : monthAfter(cursor.month);
-    if (month === null) {
-      return Result.ok(undefined);
-    }
-    const successorOffset = month === cursor.month ? offset : 0;
-    const next = await nextKioListedRow({
-      cursor: label,
-      offset: successorOffset,
-      month,
-      signal,
-    });
-    return next.map((row) =>
-      row === undefined
-        ? undefined
-        : {
-            row,
-            nextCursor: encodePlKioCursor({
-              ...cursor,
-              month,
-              offset: successorOffset + 1,
-            }),
-          },
-    );
-  };
-  const built = await buildRows({
-    rows,
-    cursor: label,
-    prior,
-    locateAfter,
-    signal,
-  });
+  const built = await buildRows({ rows, cursor: label, prior, signal });
   if (built.isErr()) {
     return built;
   }
@@ -2352,13 +2231,11 @@ const plKioFetchPage = async (
       ? undefined
       : position(cursor.offset + walk.heldIndex);
   return Result.ok({
-    ...kioPageRows(walk),
+    ...kioPageRows(walk, (index) => position(cursor.offset + index)),
     sourceUrl: listed.url,
     ...(holdCursor === undefined ? {} : { unreadItemsHoldCursor: holdCursor }),
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-    nextCursor: walk.aborted
-      ? label
-      : (walk.probeCursor ?? holdCursor ?? ordinaryNext),
+    nextCursor: walk.aborted ? label : (holdCursor ?? ordinaryNext),
   });
 };
 
@@ -2419,8 +2296,17 @@ const buildPlKioFromPayload = async (
   const built = attempted.value;
   switch (built.type) {
     case "built":
-      return { type: "built", decision: built.decision };
+      return {
+        type: "built",
+        decision: built.decision,
+        ...(built.permanentlyUnavailable === true
+          ? { permanentlyUnavailable: true as const }
+          : {}),
+      };
     case "detail-unavailable":
+      return built.permanentlyUnavailable === true
+        ? { type: "detail-unavailable", permanentlyUnavailable: true }
+        : { type: "detail-unavailable" };
     case "document-unavailable":
       return { type: "detail-unavailable" };
     default: {

@@ -12,38 +12,24 @@ import {
 import type { IngestionResult } from "./ingestion-types";
 import { PublisherPageError } from "./publisher-page";
 import { PublisherRateLimitRefusalError } from "./publisher-transport-internal";
-import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "./read-outcome";
+import {
+  heldDocumentMarker,
+  UNAVAILABLE_CYCLES_BEFORE_MARKING,
+} from "./read-outcome";
+
+export { type HeldDocumentMarker } from "./read-outcome";
 
 export const ORDERED_DOCUMENT_HOLD_KEY = "orderedDocumentHold";
 
-const heldDocumentMarker = v.object({
-  type: v.literal("document-held"),
-  scope: v.literal("document"),
-  stopKind: v.picklist([
-    INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-    INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-    INGESTION_STOP_KIND.ADAPTER_ERROR,
-  ]),
-  consecutiveCycles: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  reason: v.string(),
-  status: v.optional(v.number()),
-  retryAfter: v.optional(v.string()),
-  cooldownUntil: v.optional(v.string()),
-});
-
-export type HeldDocumentMarker = v.InferOutput<typeof heldDocumentMarker>;
-
-export const readHeldDocumentMarker = (
-  value: unknown,
-): HeldDocumentMarker | undefined => {
-  const parsed = v.safeParse(heldDocumentMarker, value);
-  return parsed.success ? parsed.output : undefined;
-};
+export const MAX_DOCUMENT_CANARY_SKIPS = 32;
 
 const holdState = v.object({
   documentId: v.string(),
   marker: heldDocumentMarker,
-  probeAttempted: v.optional(v.boolean()),
+  canaryAttempted: v.optional(v.boolean()),
+  removedCanaryIds: v.optional(
+    v.pipe(v.array(v.string()), v.maxLength(MAX_DOCUMENT_CANARY_SKIPS)),
+  ),
 });
 
 export type OrderedDocumentHoldState = v.InferOutput<typeof holdState>;
@@ -51,9 +37,8 @@ export type OrderedDocumentHoldState = v.InferOutput<typeof holdState>;
 export type OrderedDocumentHold = {
   state: OrderedDocumentHoldState;
   listing: IngestionResult;
-  successor?: IngestionResult;
-  /** A failed successor probe controls the halt, while the marker stays on the held row. */
-  probeFailure?: AdapterFetchError;
+  /** Adapter position immediately after the held row. */
+  resumeCursor?: string;
 };
 
 export const orderedDocumentHoldState = (
@@ -125,6 +110,10 @@ export const orderedDocumentFailure = ({
     listing,
     state: {
       documentId,
+      ...(prior?.documentId === documentId &&
+      prior.removedCanaryIds !== undefined
+        ? { removedCanaryIds: prior.removedCanaryIds }
+        : {}),
       marker: {
         type: "document-held",
         scope: "document",
@@ -149,76 +138,26 @@ const cooldownElapsed = (value: string | undefined, now: number): boolean => {
   return expiry.isOk() && expiry.value <= now;
 };
 
-export const mayProbeAfterDocumentRefusal = (
+export const isHeldRefusalDueForCanary = (
   prior: OrderedDocumentHoldState | undefined,
   listing: IngestionResult,
   now: number,
 ): prior is OrderedDocumentHoldState =>
   prior !== undefined &&
   prior.documentId === listing.sourceDocumentId &&
-  prior.probeAttempted !== true &&
   prior.marker.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
-  prior.marker.consecutiveCycles >= UNAVAILABLE_CYCLES_BEFORE_MARKING &&
-  cooldownElapsed(prior.marker.cooldownUntil, now);
+  mayReadDocumentCanary(prior, now);
 
-export const mayProbeAfterDocumentFailure = ({
-  state: { marker },
-}: OrderedDocumentHold): boolean =>
-  marker.stopKind !== INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
-  marker.consecutiveCycles >= UNAVAILABLE_CYCLES_BEFORE_MARKING;
+export const mayReadDocumentCanary = (
+  { marker, canaryAttempted }: OrderedDocumentHoldState,
+  now: number,
+): boolean =>
+  marker.consecutiveCycles >= UNAVAILABLE_CYCLES_BEFORE_MARKING &&
+  canaryAttempted !== true &&
+  cooldownElapsed(marker.cooldownUntil, now);
 
 /** These document walks require usable decision text beyond the listing and detail. */
 export const hasFullyReadDocument = (decision: IngestionResult): boolean =>
   decision.isListingOnly !== true &&
   decision.plainTextOutcome.type === "accepted" &&
   Boolean(decision.fulltext?.trim());
-
-export const provedSuccessorOf = (
-  { state }: OrderedDocumentHold,
-  successor: IngestionResult | undefined,
-): IngestionResult | undefined =>
-  state.marker.consecutiveCycles >= UNAVAILABLE_CYCLES_BEFORE_MARKING &&
-  successor !== undefined &&
-  successor.sourceDocumentId !== undefined &&
-  successor.sourceDocumentId !== state.documentId &&
-  hasFullyReadDocument(successor)
-    ? successor
-    : undefined;
-
-export type DocumentSuccessor<Row> = { row: Row; nextCursor: string };
-
-/** Probe one next listing position and read at most that position's document. */
-export const probeOrderedDocument = async <Row>({
-  hold,
-  locate,
-  read,
-}: {
-  hold: OrderedDocumentHold;
-  locate: () => Promise<
-    Result<DocumentSuccessor<Row> | undefined, AdapterFetchError>
-  >;
-  read: (
-    row: Row,
-  ) => Promise<Result<IngestionResult | undefined, AdapterFetchError>>;
-}): Promise<{ hold: OrderedDocumentHold; nextCursor?: string }> => {
-  const probed = { ...hold, state: { ...hold.state, probeAttempted: true } };
-  const located = await locate();
-  if (located.isErr()) {
-    return { hold: { ...probed, probeFailure: located.error } };
-  }
-  if (located.value === undefined) {
-    return { hold: probed };
-  }
-  const readResult = await read(located.value.row);
-  if (readResult.isErr()) {
-    return { hold: { ...probed, probeFailure: readResult.error } };
-  }
-  const successor = provedSuccessorOf(hold, readResult.value);
-  if (successor === undefined) {
-    return { hold: probed };
-  }
-  return {
-    hold: { ...probed, successor },
-    nextCursor: located.value.nextCursor,
-  };
-};

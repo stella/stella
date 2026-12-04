@@ -63,6 +63,7 @@ type PagePath = `${AdapterKey}/${Surface}`;
 
 type ValidZero = {
   response: () => Response;
+  normalRequests: number;
   accepted: object;
   refused: object;
   prerequisite?: CheckedPageFixture["prerequisite"];
@@ -188,16 +189,20 @@ const emptyCrawl = { decisions: [] };
 const zeroPage = (
   response: () => Response,
   accepted: object = emptyCrawl,
+  normalRequests = 1,
 ): ValidZero => ({
   response,
+  normalRequests,
   accepted,
   refused: { stopKind: "publisher_refusal", retryAfter: "60" },
 });
 const zeroCount = (
   response: () => Response,
   refusalTag: string,
+  normalRequests = 1,
 ): ValidZero => ({
   response,
+  normalRequests,
   // Corpus-wide totals remain positive-only after an otherwise valid zero reply.
   accepted: { type: "probe-failed", errorTag: "unreadable-payload" },
   refused: { type: "probe-failed", errorTag: refusalTag },
@@ -245,8 +250,10 @@ const expectFormexOutcome = (
     expectPageFailure(value, fault);
     return;
   }
-  expect(value).toBeInstanceOf(AdapterFetchError);
-  expect(value).toMatchObject({ adapterKey: "eu-ecj" });
+  expect(value).toMatchObject({
+    observationDetail: "secondary-pending",
+    sourceRaw: expect.stringContaining("formex:pending"),
+  });
 };
 
 const formexCase = (type: "xml" | "zip", mime: string): PageCase => ({
@@ -328,7 +335,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     DAY,
   ),
   count("pl-courts", saosSearch, zeroCount(saosZero, "http-status")),
-  crawl("pl-kio", kioList, zeroPage(kioZero), "2025-09:0+0"),
+  crawl("pl-kio", kioList, zeroPage(kioZero, emptyCrawl, 13), "2025-09:0+0"),
   reconciliation(
     "pl-kio",
     kioList,
@@ -350,7 +357,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     enrolled: true,
     run: plKioFixture().buildDecision,
   },
-  crawl("pl-sn", snSearch, zeroPage(snZero)),
+  crawl("pl-sn", snSearch, zeroPage(snZero, emptyCrawl, 13)),
   reconciliation("pl-sn", snSearch, zeroPage(snZero, emptyListing), DAY),
   {
     path: "pl-sn/detail",
@@ -378,7 +385,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   reconciliation("pl-tk", tkEntry, "no-zero"),
   count("pl-tk", tkEntry, "no-zero"),
   {
-    ...count("pl-tk", tkListing, zeroCount(tkZero, "AdapterFetchError")),
+    ...count("pl-tk", tkListing, zeroCount(tkZero, "AdapterFetchError", 3)),
     path: "pl-tk/count-listing",
     prerequisite: tkPrerequisite,
   },
@@ -422,7 +429,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   count(
     "at-findok",
     findokManifest,
-    zeroCount(findokZero, "AdapterFetchError"),
+    zeroCount(findokZero, "AdapterFetchError", 2),
   ),
   {
     path: "at-findok/document",
@@ -1071,7 +1078,7 @@ for (const fixture of CHECKED_PUBLISHER_PAGES) {
       zero.response,
     );
     expect(answered.unexpected).toEqual([]);
-    expect(answered.hits.length).toBeGreaterThan(0);
+    expect(answered.hits).toHaveLength(zero.normalRequests);
     expect(answered.value).toMatchObject(zero.accepted);
   });
   test(`${fixture.path} / valid zero with Retry-After`, async () => {

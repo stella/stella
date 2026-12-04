@@ -19,6 +19,9 @@
  */
 
 import { panic } from "better-result";
+import * as v from "valibot";
+
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import { isIngestionRecord } from "./internal-helpers";
 import { liveReadRefusals } from "./owned-adapter-failure";
@@ -42,6 +45,30 @@ export type ReadUnavailableCause =
   /** The served body exceeded the reader's byte ceiling; reading stopped. */
   | { readonly kind: "too-large"; readonly maxBytes: number }
   | { readonly kind: "thrown"; readonly error: unknown };
+
+export const heldDocumentMarker = v.object({
+  type: v.literal("document-held"),
+  scope: v.literal("document"),
+  stopKind: v.picklist([
+    INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+    INGESTION_STOP_KIND.ADAPTER_ERROR,
+  ]),
+  consecutiveCycles: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  reason: v.string(),
+  status: v.optional(v.number()),
+  retryAfter: v.optional(v.string()),
+  cooldownUntil: v.optional(v.string()),
+});
+
+export type HeldDocumentMarker = v.InferOutput<typeof heldDocumentMarker>;
+
+export const readHeldDocumentMarker = (
+  value: unknown,
+): HeldDocumentMarker | undefined => {
+  const parsed = v.safeParse(heldDocumentMarker, value);
+  return parsed.success ? parsed.output : undefined;
+};
 
 /** The statuses by which a source refuses a read. */
 const READ_REFUSAL_STATUSES = [401, 403, 451] as const;

@@ -99,7 +99,7 @@ describe("runner cycle and loop wiring", () => {
     },
   );
 
-  test("listing-only passes keep the sustained no-progress signal until a complete document settles", async () => {
+  test("escalating new listings while the publisher serves old documents still alarms", async () => {
     const sixHours = 6 * 60 * 60 * 1000;
     let now = Date.parse("2026-12-04T12:00:00.000Z");
     const health = createIngestionAlertHealth({
@@ -112,22 +112,40 @@ describe("runner cycle and loop wiring", () => {
         runPipeline: async () => ({
           ...emptyPipelineCounts,
           pagesProcessed: 1,
-          outcome: CYCLE_OUTCOME.FAILED,
-          nextCursor: "advanced-listing-only",
-          stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
-          haltReason: "Listed document held",
-          documentProgress: attempt === 6,
+          outcome: CYCLE_OUTCOME.COMPLETED,
+          nextCursor: `after-listing-${attempt}`,
+          haltReason: null,
+          ...(attempt === 6
+            ? {}
+            : {
+                escalatedListingStopKind:
+                  INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+              }),
         }),
-        cursorBefore: "before-listed-document",
+        cursorBefore: `before-listing-${attempt}`,
         recordPages: () => undefined,
         describeFailure: () => {
-          throw new Error("Expected a reported hold");
+          throw new Error("Escalation completed the listing page");
         },
       });
       const healthStep = health.step("pl-kio", cycle);
       expect(cycleMadeProgress(cycle)).toBe(attempt === 6);
       expect(healthStep.stall.sustained).toBe(attempt === 5 ? 5 : null);
       now += sixHours;
+    }
+  });
+
+  test("an ordinary listing-only cycle and caught-up NSS keep their normal progress", async () => {
+    for (const cursorAdvanced of [true, false]) {
+      expect(
+        cycleMadeProgress({
+          outcome: CYCLE_OUTCOME.COMPLETED,
+          pagesProcessed: 1,
+          inserted: cursorAdvanced ? 1 : 0,
+          skipped: 0,
+          cursorAdvanced,
+        }),
+      ).toBe(true);
     }
   });
 

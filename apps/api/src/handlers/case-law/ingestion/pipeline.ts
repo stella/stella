@@ -12,10 +12,11 @@ import {
 import type { SyncPage } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   cooldownOf,
-  hasFullyReadDocument,
   heldDocumentReason,
+  MAX_DOCUMENT_CANARY_SKIPS,
+  mayReadDocumentCanary,
+  type OrderedDocumentHoldState,
   orderedDocumentHoldState,
-  provedSuccessorOf,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import type { DocumentStageObserver } from "@stll/legal-atlas/document-fetch-diagnostics";
@@ -28,6 +29,7 @@ import {
   type IngestionPipelineResult,
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
+import { Temporal } from "@stll/time";
 
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import type { caseLawSources } from "@/api/db/schema";
@@ -47,6 +49,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/batch-types";
 import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import {
+  type DocumentCanaryOutcome,
+  readDocumentCanary,
+} from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
 import {
   captureFailureEvidence,
   ingestionFailureRecordIdentity,
@@ -302,6 +308,14 @@ const publisherErrorReason = (
     ? message
     : `${message} (cooldown until ${cooldown})`;
 
+const cursorAfterPage = (
+  page: SyncPage,
+  canary: DocumentCanaryOutcome | undefined,
+): string | null =>
+  canary?.type === "served"
+    ? (page.orderedDocumentHold?.resumeCursor ?? page.nextCursor)
+    : page.nextCursor;
+
 /**
  * What a page asks the database to write: its decisions, supplements and
  * unread items.
@@ -315,9 +329,7 @@ const pageItemCount = ({
   decisions.length +
   (supplements?.length ?? 0) +
   (unreadItems?.length ?? 0) +
-  (orderedDocumentHold === undefined
-    ? 0
-    : 1 + (orderedDocumentHold.successor === undefined ? 0 : 1));
+  (orderedDocumentHold === undefined ? 0 : 1);
 
 /** An aggregate count cannot certify records the adapter omitted. */
 const unsettledBuildFailureCount = ({
@@ -384,7 +396,7 @@ const runScopedIngestionPipeline = async ({
     config: source.config,
   });
   let orderedHold = orderedDocumentHoldState(source.config);
-  const progress: { documentProgress?: boolean } = {};
+  const progress: { escalatedListingStopKind?: IngestionStopKind } = {};
   let inserted = 0;
   let skipped = 0;
   let searchVectorFailures = 0;
@@ -636,156 +648,126 @@ const runScopedIngestionPipeline = async ({
     }
   };
 
-  const commitOrderedDocumentPair = async (
-    held: NonNullable<SyncPage["orderedDocumentHold"]> & {
-      successor: SyncPage["decisions"][number];
-    },
-    observation: { order: bigint; observedAt: Date },
+  const persistDocumentHold = async (
+    nextHold: OrderedDocumentHoldState | null,
   ): Promise<string | null> => {
-    if (
-      deadline?.signal.aborted ||
-      (await acquireBatchAdmission?.()) === "paused"
-    ) {
-      termination = failedCycleTermination(INGESTION_STOP_KIND.DEADLINE);
-      return CYCLE_HALT_REASON.TIMEOUT;
+    if (nextHold === null && orderedHold === undefined) {
+      return null;
     }
     await sourceLease.beforeDatabaseMark();
-    const listing = withStoredReadOutcome(held.listing, held.state.marker);
-    const summary = { inserted: 0, skipped: 0, searchVectorFailures: 0 };
-    const stopped: { halt?: DecisionBatchHalt } = {};
-    const applied = await Result.tryPromise({
-      try: async () =>
-        await scopedDb(async (tx) => {
-          const writeWithinPair: IngestionScopedDb = async (operation) =>
-            await operation(tx);
-          const resolvePairSource =
-            createSourceContractResolver(writeWithinPair);
-          for (const batch of admitPageDecisions(
-            [held.successor, listing],
-            batchRecordLimit,
-          )) {
-            // db-await-in-loop: each admitted part runs inside the same pair transaction
-            const settled = await applyDecisionBatch(
-              {
-                batch,
-                sourceId: source.id,
-                scopedDb: writeWithinPair,
-                observation,
-                refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
-                corpus,
-                polarityRules,
-                context: { adapterKey: adapter.key, cursor },
-                signal: deadline?.signal,
-                insertLimit:
-                  maxDecisions === undefined
-                    ? undefined
-                    : maxDecisions - inserted - summary.inserted,
-                concurrency: 1,
-              },
-              resolvePairSource,
-            );
-            if (
-              settled.halt !== null ||
-              settled.corpusWriteFailures > 0 ||
-              settled.settlements.length !== batch.batchRecords.length ||
-              settled.settlements.some(({ type }) => type === "unsettled")
-            ) {
-              if (settled.halt !== null) {
-                stopped.halt = settled.halt;
-              }
-              return tx.rollback();
-            }
-            summary.inserted += settled.inserted;
-            summary.skipped += settled.skipped;
-            summary.searchVectorFailures += settled.searchVectorFailures;
-          }
-        }),
-      catch: (cause) => cause,
-    });
-    if (applied.isErr()) {
-      if (stopped.halt?.type === "insert-limit") {
-        termination = {
-          outcome: CYCLE_OUTCOME.PAUSED,
-          pauseReason: INGESTION_PAUSE_REASON.DECISION_ALLOWANCE_EXHAUSTED,
-        };
-        return batchHaltReason(stopped.halt, maxDecisions);
-      }
-      termination = failedCycleTermination(
-        deadline?.signal.aborted === true
-          ? INGESTION_STOP_KIND.DEADLINE
-          : INGESTION_STOP_KIND.INTERNAL_ERROR,
-      );
-      return `Could not persist the proved document pair for ${held.state.documentId}; cursor held for retry`;
+    if (
+      !(await writeOrderedDocumentHold({
+        scopedDb,
+        sourceId: source.id,
+        leaseToken: sourceLease.leaseToken,
+        state: nextHold,
+      }))
+    ) {
+      termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
+      return "Source ingestion lease was lost; cursor held for retry";
     }
-    inserted += summary.inserted;
-    skipped += summary.skipped;
-    searchVectorFailures += summary.searchVectorFailures;
-    progress.documentProgress = true;
+    orderedHold = nextHold ?? undefined;
     return null;
   };
 
-  const settleOrderedDocumentHold = async (
+  const inspectDocumentCanary = async (
     page: SyncPage,
-    observation: { order: bigint; observedAt: Date },
-  ): Promise<string | null> => {
+  ): Promise<DocumentCanaryOutcome | undefined> => {
     const held = page.orderedDocumentHold;
-    const successor =
-      held === undefined ? undefined : provedSuccessorOf(held, held.successor);
-    if (held !== undefined && successor !== undefined) {
-      const stopped = await commitOrderedDocumentPair(
-        { ...held, successor },
-        observation,
-      );
-      if (stopped !== null) {
-        return stopped;
-      }
+    if (
+      held === undefined ||
+      held.resumeCursor === undefined ||
+      !mayReadDocumentCanary(
+        held.state,
+        Temporal.Now.instant().epochMilliseconds,
+      )
+    ) {
+      return undefined;
     }
-    const nextHold =
-      held !== undefined && successor === undefined ? held.state : null;
-    if (nextHold !== null || orderedHold !== undefined) {
-      await sourceLease.beforeDatabaseMark();
-      if (
-        !(await writeOrderedDocumentHold({
-          scopedDb,
-          sourceId: source.id,
-          leaseToken: sourceLease.leaseToken,
-          state: nextHold,
-        }))
-      ) {
-        termination = failedCycleTermination(
-          INGESTION_STOP_KIND.INTERNAL_ERROR,
-        );
-        return "Source ingestion lease was lost; cursor held for retry";
-      }
-      orderedHold = nextHold ?? undefined;
-    }
-    if (held === undefined || successor !== undefined) {
-      return null;
+    const timeout = AbortSignal.timeout(pageTimeout);
+    return await readDocumentCanary({
+      scopedDb,
+      sourceId: source.id,
+      state: held.state,
+      buildDecision: adapter.reconciliation.buildDecision,
+      withRemoteEffect: sourceLease.beforeRemoteEffect,
+      signal:
+        deadline === undefined
+          ? timeout
+          : AbortSignal.any([deadline.signal, timeout]),
+    });
+  };
+
+  const settleOrderedDocumentHold = async ({
+    page,
+    observation,
+    canary,
+  }: {
+    page: SyncPage;
+    observation: { order: bigint; observedAt: Date };
+    canary: DocumentCanaryOutcome | undefined;
+  }): Promise<string | null> => {
+    const held = page.orderedDocumentHold;
+    if (held === undefined) {
+      return await persistDocumentHold(null);
     }
     cursor = page.unreadItemsHoldCursor ?? cursor;
-    const { marker } = held.state;
-    const failure = held.probeFailure;
+    if (canary?.type === "served") {
+      const failures = s3UploadFailures;
+      const halted = await applyPageDecisions({
+        decisions: [withStoredReadOutcome(held.listing, held.state.marker)],
+        observation,
+        requireStoredDecisions: true,
+      });
+      if (halted !== null) {
+        return (await persistDocumentHold(held.state)) ?? halted;
+      }
+      if (s3UploadFailures === failures) {
+        const failed = await persistDocumentHold(null);
+        if (
+          failed === null &&
+          pagesProcessed === 0 &&
+          page.decisions.length === 0
+        ) {
+          progress.escalatedListingStopKind = held.state.marker.stopKind;
+        }
+        return failed;
+      }
+      termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
+      return "Could not store the held listing; cursor held for retry";
+    }
+
+    const state = {
+      ...held.state,
+      ...(canary === undefined ? {} : { canaryAttempted: true }),
+      ...(canary?.type === "removed"
+        ? {
+            removedCanaryIds: [
+              ...(held.state.removedCanaryIds ?? []),
+              canary.id,
+            ],
+          }
+        : {}),
+    };
+    const persistFailed = await persistDocumentHold(state);
+    if (persistFailed !== null) {
+      return persistFailed;
+    }
+    const { marker } = state;
+    const failure = canary?.type === "unavailable" ? canary.error : undefined;
     termination = failedCycleTermination(failure?.stopKind ?? marker.stopKind);
     const cooldown =
       failure === undefined ? marker.cooldownUntil : cooldownOf(failure);
-    const detail = publisherErrorReason(
-      failure?.message ?? marker.reason,
-      cooldown,
+    return heldDocumentReason(
+      state,
+      publisherErrorReason(
+        canary?.type === "none" ||
+          (state.removedCanaryIds?.length ?? 0) >= MAX_DOCUMENT_CANARY_SKIPS
+          ? "no servable canary"
+          : (failure?.message ?? marker.reason),
+        cooldown,
+      ),
     );
-    return heldDocumentReason(held.state, detail);
-  };
-
-  const noteDocumentProgress = (page: SyncPage, nextCursor: string | null) => {
-    if (page.decisions.length > 0) {
-      progress.documentProgress =
-        progress.documentProgress === true ||
-        (cursor !== nextCursor && page.decisions.some(hasFullyReadDocument));
-    } else if (
-      page.unreadItems?.length ||
-      page.orderedDocumentHold !== undefined
-    ) {
-      progress.documentProgress ??= false;
-    }
   };
 
   /**
@@ -802,7 +784,9 @@ const runScopedIngestionPipeline = async ({
   const applyPageDecisions = async ({
     decisions,
     observation,
+    requireStoredDecisions = false,
   }: {
+    requireStoredDecisions?: boolean;
     decisions: SyncPage["decisions"];
     observation: { order: bigint; observedAt: Date };
   }): Promise<string | null> => {
@@ -881,6 +865,14 @@ const runScopedIngestionPipeline = async ({
             : batchStopKind(applied.halt),
         );
         return batchHalt;
+      }
+      if (
+        requireStoredDecisions &&
+        (applied.settlements.length !== batch.batchRecords.length ||
+          applied.settlements.some(({ type }) => type === "unsettled"))
+      ) {
+        termination = failedCycleTermination(INGESTION_STOP_KIND.ADAPTER_ERROR);
+        return "The held listing was not stored; cursor held for retry";
       }
     }
     return null;
@@ -1064,9 +1056,11 @@ const runScopedIngestionPipeline = async ({
   const applyPage = async ({
     page,
     observation,
+    canary,
   }: {
     page: SyncPage;
     observation: { order: bigint; observedAt: Date };
+    canary: DocumentCanaryOutcome | undefined;
   }): Promise<string | null> => {
     const s3FailuresBefore = s3UploadFailures;
     const halted = await applyPageDecisions({
@@ -1090,8 +1084,7 @@ const runScopedIngestionPipeline = async ({
       return `${unsettled} adapter item build failure(s) lack replayable per-item outcomes; cursor held for retry`;
     }
     if (page.orderedDocumentHold !== undefined) {
-      noteDocumentProgress(page, page.unreadItemsHoldCursor ?? cursor);
-      return await settleOrderedDocumentHold(page, observation);
+      return await settleOrderedDocumentHold({ page, observation, canary });
     }
     if (
       orderedHold !== undefined &&
@@ -1099,20 +1092,16 @@ const runScopedIngestionPipeline = async ({
         ({ sourceDocumentId }) => sourceDocumentId === orderedHold?.documentId,
       )
     ) {
-      const cleared = await settleOrderedDocumentHold(page, observation);
+      const cleared = await persistDocumentHold(null);
       if (cleared !== null) {
         return cleared;
       }
     }
-    const pending = await settlePageUnreadItems({
+    return await settlePageUnreadItems({
       unreadItems: page.unreadItems,
       holdCursor: page.unreadItemsHoldCursor,
       observation,
     });
-    if (pending === null) {
-      noteDocumentProgress(page, page.nextCursor);
-    }
-    return pending;
   };
 
   const endsCycle = (page: SyncPage): boolean =>
@@ -1133,6 +1122,7 @@ const runScopedIngestionPipeline = async ({
     // dominate a newer one. The source lease prevents those fetches from
     // overlapping; this durable token orders the resulting database writes.
     const { observationOrder, page } = observedPage;
+    const canary = await inspectDocumentCanary(page);
     checkpointObservationOrder = observationOrder;
     publisherAnsweredPages += publisherAnsweredCount(page);
     const observedAt = new Date();
@@ -1154,6 +1144,7 @@ const runScopedIngestionPipeline = async ({
       haltReason = await applyPage({
         page,
         observation: { order: observationOrder, observedAt },
+        canary,
       });
 
       const pageInserted = inserted - insertedBefore;
@@ -1197,7 +1188,7 @@ const runScopedIngestionPipeline = async ({
         applyHoldCheckpoint(page.holdCheckpoint, page.nextCursor);
         break;
       }
-      cursor = page.nextCursor;
+      cursor = cursorAfterPage(page, canary);
       pagesProcessed++;
     } finally {
       if (dbSlot && pageSlot === PAGE_SLOT.HELD) {

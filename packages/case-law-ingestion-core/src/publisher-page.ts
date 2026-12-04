@@ -24,13 +24,15 @@ import {
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
-import { Temporal } from "@stll/time";
+import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { AdapterFetchError, ingestionStopKindOf } from "./adapter-fetch-error";
-import type { AdapterKey } from "./ingestion-constants";
+import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { OWNER_STOP_KIND } from "./owned-adapter-failure";
 import {
+  ADAPTER_PUBLISHER_GATES,
   deferPublisherGate,
+  PUBLISHER_GATES,
   type PublisherGateId,
   publisherRunControls,
   readPublisherCooldown,
@@ -38,7 +40,6 @@ import {
 import {
   getPublisherRequestGate,
   type PublisherRequestGateConfig,
-  type PublisherRequestGateDependencies,
   type PublisherRequestGateImplementation,
   type PublisherRequestSlot,
 } from "./publisher-request-gate-hook";
@@ -237,16 +238,14 @@ const publisherSessionCooldownError = ({
 };
 
 /** Read or record a session hold through the current runtime's gate. */
-export const createPublisherSessionGate = ({
+const createPublisherSessionGate = ({
   adapterKey,
   config,
   fallbackMs,
-  dependencies,
 }: {
   adapterKey: string;
   config: PublisherRequestGateConfig;
   fallbackMs: number;
-  dependencies?: PublisherRequestGateDependencies | undefined;
 }) => {
   const slots = new WeakMap<
     PublisherRequestGateImplementation,
@@ -258,10 +257,7 @@ export const createPublisherSessionGate = ({
     if (cached !== undefined) {
       return cached;
     }
-    const bound = implementation.createPublisherRequestSlot(
-      config,
-      dependencies,
-    );
+    const bound = implementation.createPublisherRequestSlot(config);
     slots.set(implementation, bound);
     return bound;
   };
@@ -330,6 +326,21 @@ export const createPublisherSessionGate = ({
     },
   };
 };
+
+/** A refusal without Retry-After pauses new sessions for a day. */
+export const PL_TK_SESSION_REFUSAL_COOLDOWN_MS = DAY_IN_MS;
+const TK_SESSION_PUBLISHER = ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.PL_TK];
+const tkGate = PUBLISHER_GATES[TK_SESSION_PUBLISHER];
+export const plTkSessionCooldown = createPublisherSessionGate({
+  adapterKey: ADAPTER_KEYS.PL_TK,
+  config: {
+    key: TK_SESSION_PUBLISHER,
+    publisherCode: TK_SESSION_PUBLISHER,
+    intervalMs: tkGate.intervalMs,
+    publisher: tkGate.publisher,
+  },
+  fallbackMs: PL_TK_SESSION_REFUSAL_COOLDOWN_MS,
+});
 
 /** Hold a publisher after evidence from its checked reader or live HTTP response. */
 export const parkPublisherReadRefusal = async (

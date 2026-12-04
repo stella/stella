@@ -95,6 +95,7 @@ import {
   META_URL_DIAGNOSTICS,
   rehydrateMetadataUrls,
 } from "@stll/case-law-ingestion-core/metadata-urls";
+import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
 import type { ParseEcjDecisionInput } from "@stll/case-law-parsers/eu-ecj";
@@ -149,7 +150,13 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
-import { isReadRefusal, type ReadOutcome } from "@/api/lib/errors/read-outcome";
+import {
+  isReadRefusal,
+  isStoredReadUnavailable,
+  READ_OUTCOME_METADATA_KEY,
+  type ReadOutcome,
+  storedReadUnavailable,
+} from "@/api/lib/errors/read-outcome";
 import {
   AdapterFetchError,
   TelemetryError,
@@ -1551,6 +1558,7 @@ const RAW_PART = {
   FORMEX: "formex",
   FORMEX_ORIGINAL_ZIP: "formex-original-zip",
   FORMEX_STATE: "formex-state",
+  FORMEX_PENDING_CAUSE: "formex-pending-cause",
 } as const;
 
 /** Cellar's addressing for a work's notice, negotiated per language. */
@@ -1878,6 +1886,62 @@ const ecjStatedCourt = ({
     .find((name) => name !== undefined) ??
   court;
 
+const formexObservationDetail = (parts: SourceRawParts) => {
+  const state = parts[RAW_PART.FORMEX_STATE];
+  if (parts[RAW_PART.FORMEX] === undefined && state === "formex:pending") {
+    return OBSERVATION_DETAIL.SECONDARY_PENDING;
+  }
+  if (
+    (parts[RAW_PART.NOTICE] === undefined &&
+      parts[RAW_PART.NOTICE_STATE]?.startsWith("notice:refused:") === true) ||
+    (parts[RAW_PART.FORMEX] === undefined &&
+      (state?.startsWith("formex:refused:") === true ||
+        state === "formex:unreadable"))
+  ) {
+    return OBSERVATION_DETAIL.SECONDARY_REFUSED;
+  }
+  return OBSERVATION_DETAIL.COMPLETE;
+};
+
+const attachPendingFormexOutcome = (
+  decision: IngestionResult,
+  parts: SourceRawParts,
+) => {
+  if (decision.observationDetail !== OBSERVATION_DETAIL.SECONDARY_PENDING) {
+    return decision;
+  }
+  const cause = Result.try((): unknown =>
+    JSON.parse(parts[RAW_PART.FORMEX_PENDING_CAUSE] ?? "null"),
+  ).unwrapOr(null);
+  if (!isStoredReadUnavailable(cause) || cause.scope !== "part") {
+    return decision;
+  }
+  const metadata = toPlainTextMetadataObject({
+    [READ_OUTCOME_METADATA_KEY]: cause,
+  }).unwrap();
+  return { ...decision, metadata: { ...decision.metadata, ...metadata } };
+};
+
+const ecjReplayMetadata = (
+  metadata: Record<string, unknown>,
+  parts: SourceRawParts,
+): Record<string, unknown> => {
+  const outcome = metadata[READ_OUTCOME_METADATA_KEY];
+  if (
+    parts[RAW_PART.FORMEX_STATE] !== "formex:completed" ||
+    parts[RAW_PART.FORMEX] === undefined ||
+    !isStoredReadUnavailable(outcome) ||
+    outcome.scope !== "part"
+  ) {
+    return metadata;
+  }
+  return Object.fromEntries(
+    Object.entries(metadata).filter(
+      ([key]) => key !== READ_OUTCOME_METADATA_KEY,
+    ),
+  );
+};
+
 /**
  * Build the ingestion result for one stored envelope.
  *
@@ -1952,19 +2016,20 @@ const ecjDecisionFromParts = ({
   const publisherMetadata = ecjPublisherMetadata(parts, facts);
   // HTML-only legacy payloads have no publisher URL source to rebuild; their
   // bounded stored projection keeps omitted-address diagnostics across replay.
+  const retainedMetadata = ecjReplayMetadata(metadata, parts);
   const replayMetadata =
     publisherMetadata.ownedUrlKeys.size === 0
-      ? rehydrateMetadataUrls(metadata, EU_ECJ_METADATA_URL_SCHEMA)
+      ? rehydrateMetadataUrls(retainedMetadata, EU_ECJ_METADATA_URL_SCHEMA)
       : checkedDecisionMetadata(
           Object.fromEntries(
-            Object.entries(metadata).filter(
+            Object.entries(retainedMetadata).filter(
               ([key]) =>
                 key !== META_URL_DIAGNOSTICS &&
                 !publisherMetadata.ownedUrlKeys.has(key),
             ),
           ),
         );
-  return plainTextIngestionResult(
+  const decision = plainTextIngestionResult(
     {
       caseNumber,
       sourceDocumentId: ecjSourceDocumentId(celex, language),
@@ -1991,16 +2056,7 @@ const ecjDecisionFromParts = ({
       // Refused secondary reads carry less detail than a complete observation.
       // Derive quality from the envelope so stored replay preserves the same
       // pipeline protection; authoritative absence remains a full observation.
-      observationDetail:
-        (noticeXml === undefined &&
-          parts[RAW_PART.NOTICE_STATE]?.startsWith("notice:refused:") ===
-            true) ||
-        (formexXml === undefined &&
-          (parts[RAW_PART.FORMEX_STATE]?.startsWith("formex:refused:") ===
-            true ||
-            parts[RAW_PART.FORMEX_STATE] === "formex:unreadable"))
-          ? OBSERVATION_DETAIL.SECONDARY_REFUSED
-          : OBSERVATION_DETAIL.COMPLETE,
+      observationDetail: formexObservationDetail(parts),
       sourceUrl,
       documentUrl,
       // Absent, not empty, where no notice was read: an empty list is a
@@ -2060,6 +2116,7 @@ const ecjDecisionFromParts = ({
     },
     EU_ECJ_METADATA_URL_SCHEMA,
   );
+  return attachPendingFormexOutcome(decision, parts);
 };
 
 /**
@@ -2385,6 +2442,9 @@ export const refreshEcjStoredFormex = async ({
 
   const nextRaw = encodeSourceRawEnvelope({
     ...parts,
+    ...(parts[RAW_PART.FORMEX_STATE] === "formex:pending"
+      ? { [RAW_PART.FORMEX_STATE]: "formex:completed" }
+      : {}),
     [RAW_PART.FORMEX]: fetched.formex,
     ...(fetched.formexOriginalZip === undefined
       ? {}
@@ -2611,21 +2671,6 @@ const formexPageFailure = async (
     ? Result.ok({ type: "unreadable" })
     : Result.err(error);
 };
-
-class EcjFormexPartError extends AdapterFetchError {
-  override readonly name = "EcjFormexPartError";
-  constructor(cause: unknown) {
-    super({
-      ...FORMEX_READ_CONTEXT,
-      message:
-        cause instanceof Error ? cause.message : "Cellar Formex read failed",
-      cause,
-      ...(cause instanceof AdapterFetchError && cause.httpStatus !== undefined
-        ? { httpStatus: cause.httpStatus }
-        : {}),
-    });
-  }
-}
 
 const formexReadError = (message: string, cause: unknown): AdapterFetchError =>
   new AdapterFetchError({ ...FORMEX_READ_CONTEXT, message, cause });
@@ -2898,21 +2943,33 @@ export const buildDecision = async (
                 catch: (cause) => cause,
               })
             ).andThen((result) => result);
-      if (formexRead !== undefined && Result.isError(formexRead)) {
-        const failure = formexRead.error;
-        return Result.err(
-          failure instanceof AdapterFetchError &&
-            failure.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-            ? failure
-            : new EcjFormexPartError(failure),
-        );
+      if (
+        formexRead?.status === "error" &&
+        formexRead.error instanceof AdapterFetchError &&
+        formexRead.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+      ) {
+        return Result.err(formexRead.error);
       }
       signal.throwIfAborted();
       return Result.ok({
         served,
         noticeRead,
         notice,
-        formexResult: formexRead?.value,
+        formexResult:
+          formexRead?.status === "error"
+            ? ({
+                type: "pending",
+                cause: storedReadUnavailable({
+                  cause:
+                    formexRead.error instanceof AdapterFetchError &&
+                    formexRead.error.httpStatus !== undefined
+                      ? { kind: "status", status: formexRead.error.httpStatus }
+                      : { kind: "thrown" },
+                  scope: "part",
+                  consecutiveCycles: 1,
+                }),
+              } as const)
+            : formexRead?.value,
       });
     },
     catch: (error) => error,
@@ -2948,6 +3005,9 @@ export const buildDecision = async (
           ? formexResult.formexOriginalZip
           : undefined,
     }),
+    ...(formexResult?.type === "pending"
+      ? { [RAW_PART.FORMEX_PENDING_CAUSE]: JSON.stringify(formexResult.cause) }
+      : {}),
     ...(noticeRead.type === "refused"
       ? { [RAW_PART.NOTICE_STATE]: `notice:refused:${noticeRead.status}` }
       : {}),
@@ -3908,8 +3968,7 @@ const ecjUnreadVariant = (
 ): UnreadListedItem | undefined => {
   if (
     !(error instanceof AdapterFetchError) ||
-    error instanceof PublisherRateLimitRefusalError ||
-    error instanceof EcjFormexPartError
+    error instanceof PublisherRateLimitRefusalError
   ) {
     return undefined;
   }

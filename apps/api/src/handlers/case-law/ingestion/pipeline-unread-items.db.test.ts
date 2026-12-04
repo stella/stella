@@ -11,15 +11,22 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
-import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
+import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  encodeSourceRawEnvelope,
+  PUBLISHER_REQUEST,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   IngestionResult,
   SyncPage,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
+  MAX_DOCUMENT_CANARY_SKIPS,
   ORDERED_DOCUMENT_HOLD_KEY,
   type OrderedDocumentHold,
+  orderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 
@@ -27,8 +34,11 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources, relations } from "@/api/db/schema";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
+import { readPlKioListing } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
+import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { selectDocumentCanary } from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -45,7 +55,8 @@ import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // A listed item whose read stays unavailable holds its page for a bounded
@@ -77,9 +88,11 @@ afterAll(async () => {
 });
 
 const originalFetchPage = czNsAdapter.fetchPage;
+const testFetchState = createTestFetch();
 
 afterEach(() => {
   czNsAdapter.fetchPage = originalFetchPage;
+  testFetchState.restore();
 });
 
 const corpus: CaseLawCorpusDependencies = {
@@ -91,17 +104,20 @@ const corpus: CaseLawCorpusDependencies = {
 };
 
 /** A fresh source under the registered adapter key the tests drive. */
-const crawlSource = async (): Promise<SafeId<"caseLawSource">> => {
+const crawlSource = async (
+  adapterKey: AdapterKey = ADAPTER_KEYS.CZ_NS,
+  cursor = "page-1",
+): Promise<SafeId<"caseLawSource">> => {
   await db
     .update(caseLawSources)
     .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
-    .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.CZ_NS));
+    .where(eq(caseLawSources.adapterKey, adapterKey));
   const sourceId = createSafeId<"caseLawSource">();
   await db.insert(caseLawSources).values({
     id: sourceId,
-    adapterKey: ADAPTER_KEYS.CZ_NS,
+    adapterKey,
     name: "unread items fixture",
-    syncCursor: "page-1",
+    syncCursor: cursor,
   });
   return sourceId;
 };
@@ -167,29 +183,75 @@ const cycle = async (
   maxDecisions?: number,
   dbSlot?: Parameters<typeof runIngestionPipeline>[0]["dbSlot"],
 ) => {
+  czNsAdapter.fetchPage = async () =>
+    Result.ok({
+      ...page,
+      publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+      nextCursor: "page-2",
+    });
+  return await runSourceCycle(sourceId, maxDecisions, dbSlot);
+};
+
+const runSourceCycle = async (
+  sourceId: SafeId<"caseLawSource">,
+  maxDecisions?: number,
+  dbSlot?: Parameters<typeof runIngestionPipeline>[0]["dbSlot"],
+) => {
   const sourceLease =
     (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
     panic("expected the source lease to be free");
-  czNsAdapter.fetchPage = async () =>
-    await Promise.resolve(
-      Result.ok({
-        ...page,
-        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-        nextCursor: "page-2",
-      }),
-    );
-  const run = await runIngestionPipeline({
-    acquireStoredTotalAdmission: async () => "held",
-    source: sourceLease.source,
-    sourceLease,
-    scopedDb,
-    maxPages: 1,
-    ...(maxDecisions === undefined ? {} : { maxDecisions }),
-    ...(dbSlot === undefined ? {} : { dbSlot }),
-    corpus,
+  try {
+    return await runIngestionPipeline({
+      acquireStoredTotalAdmission: async () => "held",
+      source: sourceLease.source,
+      sourceLease,
+      scopedDb,
+      maxPages: 1,
+      ...(maxDecisions === undefined ? {} : { maxDecisions }),
+      ...(dbSlot === undefined ? {} : { dbSlot }),
+      corpus,
+    });
+  } finally {
+    await sourceLease.release();
+  }
+};
+
+const fixtureText = async (
+  name: string,
+  directory = "adapters",
+): Promise<string> => {
+  const file = Bun.file(
+    new URL(`${directory}/__fixtures__/${name}`, import.meta.url),
+  );
+  return name.endsWith(".gz")
+    ? new TextDecoder().decode(Bun.gunzipSync(await file.bytes()))
+    : await file.text();
+};
+
+const insertCanary = async ({
+  sourceId,
+  documentId,
+  payload,
+  createdAt,
+}: {
+  sourceId: SafeId<"caseLawSource">;
+  documentId: string;
+  payload: unknown;
+  createdAt: Date;
+}) => {
+  await db.insert(caseLawDecisions).values({
+    id: createSafeId<"caseLawDecision">(),
+    sourceId,
+    sourceDocumentId: documentId,
+    country: "POL",
+    language: "pl",
+    court: "Fixture court",
+    caseNumber: `Decision ${documentId}`,
+    fulltext: "The stored ruling is preserved byte for byte.",
+    sourceRaw: encodeSourceRawEnvelope({ listing: JSON.stringify(payload) }),
+    sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    createdAt,
   });
-  await sourceLease.release();
-  return run;
 };
 
 const sourceState = async (sourceId: SafeId<"caseLawSource">) =>
@@ -287,76 +349,276 @@ describe("a listed item whose read stays unavailable", () => {
     ).toMatchObject({ consecutiveCycles: UNAVAILABLE_CYCLES_BEFORE_MARKING });
   });
 
-  test("an ordered outage keeps both rows unwritten until a successor proves the isolated failure", async () => {
+  test("a held first document stays before the same cursor without a stored canary", async () => {
     const sourceId = await crawlSource();
-    const held = (attempt: number): OrderedDocumentHold => ({
+    const held: OrderedDocumentHold = {
       listing: listingOf("first"),
+      resumeCursor: "page-2",
       state: {
         documentId: "first",
         marker: {
           type: "document-held",
           scope: "document",
           stopKind: "source_unreachable",
-          consecutiveCycles: Math.min(attempt, 3),
+          consecutiveCycles: 3,
           reason: "Publisher page rejected: unexpected-format",
         },
       },
-    });
-    for (const attempt of [1, 2, 3, 4, 5]) {
-      const page = await cycle(sourceId, {
-        decisions: [],
-        unreadItemsHoldCursor: "page-1",
-        orderedDocumentHold: held(attempt),
-      });
-      expect(page).toMatchObject({
-        nextCursor: "page-1",
-        outcome: "failed",
-        stopKind: "source_unreachable",
-        documentProgress: false,
-        pagesProcessed: 0,
-      });
-      expect(page.haltReason).toContain(
-        `Listed document first held (source_unreachable, ${Math.min(attempt, 3)} consecutive cycles)`,
-      );
-      expect(await decisionRow(sourceId, "first")).toBeUndefined();
-      expect(await decisionRow(sourceId, "next")).toBeUndefined();
-      expect(
-        (await sourceState(sourceId)).config?.[ORDERED_DOCUMENT_HOLD_KEY],
-      ).toEqual(held(attempt).state);
-    }
-    const pair = {
+    };
+    const page = await cycle(sourceId, {
       decisions: [],
       unreadItemsHoldCursor: "page-1",
-      orderedDocumentHold: { ...held(3), successor: fullDecision("next") },
-    };
-    const paused = await cycle(sourceId, pair, 1);
-    expect(paused).toMatchObject({ outcome: "paused", nextCursor: "page-1" });
+      orderedDocumentHold: held,
+    });
+    expect(page).toMatchObject({
+      nextCursor: "page-1",
+      outcome: "failed",
+      stopKind: "source_unreachable",
+      pagesProcessed: 0,
+    });
+    expect(page.haltReason).toContain("Listed document first held");
     expect(await decisionRow(sourceId, "first")).toBeUndefined();
-    expect(await decisionRow(sourceId, "next")).toBeUndefined();
-    const slotEvents: string[] = [];
-    const paired = await cycle(sourceId, pair, undefined, {
-      acquire: async () => {
-        slotEvents.push("acquire");
-      },
-      release: () => {
-        slotEvents.push("release");
-      },
-    });
-    expect(slotEvents).toEqual(["acquire", "release"]);
-    expect(paired).toMatchObject({
-      nextCursor: "page-2",
-      outcome: "completed",
-      documentProgress: true,
-    });
-    expect(
-      (await decisionRow(sourceId, "first"))?.metadata?.[
-        READ_OUTCOME_METADATA_KEY
-      ],
-    ).toEqual(held(3).state.marker);
-    expect((await decisionRow(sourceId, "next"))?.contentHash).toBeTruthy();
     expect(
       (await sourceState(sourceId)).config?.[ORDERED_DOCUMENT_HOLD_KEY],
-    ).toBeUndefined();
+    ).toMatchObject({ ...held.state, canaryAttempted: true });
+  });
+
+  test("a hold at the canary cap reports that no canary is servable", async () => {
+    const sourceId = await crawlSource();
+    const removedCanaryIds = Array.from(
+      { length: MAX_DOCUMENT_CANARY_SKIPS },
+      () => createSafeId<"caseLawDecision">(),
+    );
+    const page = await cycle(sourceId, {
+      decisions: [],
+      unreadItemsHoldCursor: "page-1",
+      orderedDocumentHold: {
+        listing: listingOf("first"),
+        resumeCursor: "page-2",
+        state: {
+          documentId: "first",
+          removedCanaryIds,
+          marker: {
+            type: "document-held",
+            scope: "document",
+            stopKind: "source_unreachable",
+            consecutiveCycles: 3,
+            reason: "Document request unavailable",
+          },
+        },
+      },
+    });
+    expect(page).toMatchObject({ nextCursor: "page-1", outcome: "failed" });
+    expect(page.haltReason).toContain("no servable canary");
+    expect(await decisionRow(sourceId, "first")).toBeUndefined();
+  });
+
+  test("real KIO cycles read one stored canary while the publisher withholds new decisions", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    const listing = await fixtureText("pl-kio-listing-2025-09-01-p1.html");
+    const detail = await fixtureText("pl-kio-detail-30308.html");
+    const document = await fixtureText("pl-kio-content-30308.html.gz");
+    const rows = readPlKioListing(listing)?.rows;
+    if (rows === undefined) {
+      panic("Expected the recorded listing");
+    }
+    await insertCanary({
+      sourceId,
+      documentId: "30316",
+      payload: rows[8],
+      createdAt: new Date("2025-09-02"),
+    });
+    const removed = await decisionRow(sourceId, "30316");
+    const seen: string[] = [];
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname === "/Home/GetResults") {
+          return new Response(listing);
+        }
+        if (url.pathname.startsWith("/Home/Details/")) {
+          return new Response(detail);
+        }
+        if (url.pathname.startsWith("/Home/ContentHtml/")) {
+          seen.push(url.pathname);
+          if (url.pathname.endsWith("/30316")) {
+            return new Response(null, { status: 404 });
+          }
+          return new Response(
+            url.pathname.endsWith("/30317")
+              ? document
+              : "<h1>Przerwa techniczna</h1>",
+          );
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+    for (let attempt = 0; attempt < 3; attempt++) {
+      expect(await runSourceCycle(sourceId)).toMatchObject({
+        nextCursor: cursor,
+        outcome: "failed",
+      });
+    }
+    expect(seen).toEqual([
+      "/Home/ContentHtml/30306",
+      "/Home/ContentHtml/30306",
+      "/Home/ContentHtml/30306",
+      "/Home/ContentHtml/30316",
+    ]);
+    expect(
+      (await sourceState(sourceId)).config?.[ORDERED_DOCUMENT_HOLD_KEY],
+    ).toMatchObject({ removedCanaryIds: [removed?.id] });
+    const storedSource = await sourceState(sourceId);
+    const hold =
+      orderedDocumentHoldState(storedSource.config) ??
+      panic("Expected the durable canary position");
+    for (const state of [
+      hold,
+      { documentId: hold.documentId, marker: hold.marker },
+    ]) {
+      const plan = await scopedDb(
+        async (tx) =>
+          await tx.execute(
+            sql`EXPLAIN (COSTS OFF) ${selectDocumentCanary(tx, { sourceId, state })}`,
+          ),
+      );
+      const lines = JSON.stringify(plan);
+      expect(lines).toContain(
+        "Index Scan Backward using case_law_decisions_source_generation_cursor_idx",
+      );
+      expect(lines).not.toContain("Seq Scan");
+    }
+    seen.length = 0;
+    const exhausted = await runSourceCycle(sourceId);
+    expect(exhausted).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+    expect(exhausted.haltReason).toContain("no servable canary");
+    expect(seen).toEqual(["/Home/ContentHtml/30306"]);
+    await insertCanary({
+      sourceId,
+      documentId: "30317",
+      payload: rows[9],
+      createdAt: new Date("2025-09-03"),
+    });
+    const before = await decisionRow(sourceId, "30317");
+    seen.length = 0;
+    expect(await runSourceCycle(sourceId)).toMatchObject({
+      nextCursor: "2025-09:1+0",
+      outcome: "completed",
+      escalatedListingStopKind: "source_unreachable",
+    });
+    expect(seen).toEqual([
+      "/Home/ContentHtml/30306",
+      "/Home/ContentHtml/30317",
+    ]);
+    expect(await decisionRow(sourceId, "30317")).toEqual(before);
+    expect(
+      (await decisionRow(sourceId, "30306"))?.metadata?.[
+        READ_OUTCOME_METADATA_KEY
+      ],
+    ).toMatchObject({ consecutiveCycles: 3 });
+  });
+
+  test("real TK cycles keep an unusable case and escalate only after a stored ruling reads fully", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "merits:0,0,0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_TK, cursor);
+    await insertCanary({
+      sourceId,
+      documentId: "25564",
+      payload: {
+        stage: "merits",
+        caseId: "29150",
+        documentId: "25564",
+        caseNumber: "K 2/26",
+        decisionForm: "Wyrok",
+        decisionDate: "2026-06-25",
+      },
+      createdAt: new Date("2026-06-26"),
+    });
+    const before = await decisionRow(sourceId, "25564");
+    const good = await fixtureText("pl-tk-case-k-2-26.html.gz", "parsers");
+    const row = `<tr data-ri="0"><td><div id="wyszukiwanie:dataTable:0:dokument_:dokument"><a href="/ipo/Sprawa?cid=1&amp;dokument=25565&amp;sprawa=25565"><span class="sygnatura">Ts 3/26</span></a><br />Postanowienie o odmowie z dnia 26 czerwca 2026 r.<br /></div></td></tr>`;
+    const listing = `<html><body><span>Strona wyników: 1 z 1</span><table><tbody id="wyszukiwanie:dataTable_data">${row}</tbody></table></body></html>`;
+    const seen: string[] = [];
+    testFetchState.set(
+      asFetchMock(async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        switch (url.pathname) {
+          case "/ipo/":
+            return new Response("<html></html>", {
+              headers: { "Set-Cookie": "JSESSIONID=fixture; Path=/ipo" },
+            });
+          case "/ipo/Szukaj": {
+            const headers = new Headers();
+            for (const field of new Headers(init?.headers)
+              .get("Cookie")
+              ?.split(";") ?? []) {
+              const value = field.trim();
+              if (/^(Okres|RodzajRozstrzygniecia)=/u.test(value)) {
+                headers.append("Set-Cookie", value);
+              }
+            }
+            return new Response("<html></html>", { headers });
+          }
+          case "/ipo/SzukajDrukuj":
+            return new Response(listing);
+          case "/ipo/Sprawa": {
+            const documentId = url.searchParams.get("dokument") ?? "";
+            seen.push(documentId);
+            return new Response(
+              documentId === "25564" ? good : "<h1>Przerwa techniczna</h1>",
+            );
+          }
+          default:
+            return new Response(null, { status: 404 });
+        }
+      }),
+    );
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await runSourceCycle(sourceId)).toMatchObject({
+        nextCursor: cursor,
+        outcome: "failed",
+      });
+    }
+    expect(await runSourceCycle(sourceId)).toMatchObject({
+      nextCursor: "merits:1,0,0",
+      outcome: "completed",
+      escalatedListingStopKind: "source_unreachable",
+    });
+    expect(seen).toEqual(["25565", "25565", "25565", "25564"]);
+    expect(await decisionRow(sourceId, "25564")).toEqual(before);
+    expect(
+      (await decisionRow(sourceId, "25565"))?.metadata?.[
+        READ_OUTCOME_METADATA_KEY
+      ],
+    ).toMatchObject({ consecutiveCycles: 3 });
+  });
+
+  test("a pending secondary part can create a decision and cannot replace a stored one", async () => {
+    const sourceId = await crawlSource();
+    await cycle(sourceId, { decisions: [fullDecision("complete")] });
+    const before = await decisionRow(sourceId, "complete");
+    const pending = (id: string): IngestionResult => ({
+      ...fullDecision(id),
+      observationDetail: OBSERVATION_DETAIL.SECONDARY_PENDING,
+      fulltext: fullDecision("incomplete").fulltext,
+      rawHash: `pending-${id}`,
+    });
+    const result = await cycle(sourceId, {
+      decisions: [pending("complete"), pending("new")],
+    });
+    expect(result.outcome).toBe("completed");
+    const after = await decisionRow(sourceId, "complete");
+    expect(after?.contentHash).toBe(before?.contentHash);
+    expect(after?.sourceRawS3Key).toBe(before?.sourceRawS3Key);
+    expect(after?.metadata).toEqual(before?.metadata);
+    const created = await decisionRow(sourceId, "new");
+    expect(created?.contentHash).not.toBeNull();
+    expect(partialObservationFromMetadata(created?.metadata).detail).toBe(
+      OBSERVATION_DETAIL.SECONDARY_PENDING,
+    );
   });
 
   test("a stored row keeps its detail byte for byte and records the outcome", async () => {

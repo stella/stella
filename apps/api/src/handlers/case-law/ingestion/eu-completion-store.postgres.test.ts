@@ -19,6 +19,7 @@ import {
   systemAuditRuns,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { escapeLike } from "@/api/lib/escape-like";
 import {
   openGatedTestDatabase,
@@ -32,6 +33,7 @@ import {
   EU_COMPLETION_STORE_LIMITS,
   type EuCompletionReceipt,
 } from "./eu-completion-store";
+import { selectDocumentCanary } from "./pipeline/document-canary";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -136,6 +138,40 @@ if (!databaseUrl || !enabled) {
         currentTime: () => time,
       };
     };
+    test("the stored canary query uses the source-led index with and without exclusions", async () => {
+      const { sourceId, ids } = await fixture();
+      const lastId = ids.at(-1);
+      if (lastId === undefined) {
+        throw new TypeError("Expected fixture decisions");
+      }
+      const marker = {
+        type: "document-held",
+        scope: "document",
+        stopKind: "source_unreachable",
+        consecutiveCycles: 3,
+        reason: "Fixture document is unavailable",
+      } as const;
+      await db.transaction(async (tx) => {
+        for (const removedCanaryIds of [[], [lastId]]) {
+          const query = selectDocumentCanary(tx, {
+            sourceId,
+            state: {
+              documentId: "held",
+              marker,
+              removedCanaryIds,
+            },
+          });
+          const plan = JSON.stringify(
+            executedRows(await tx.execute(sql`EXPLAIN (COSTS OFF) ${query}`)),
+          );
+          expect(plan).toContain(
+            "Index Scan Backward using case_law_decisions_source_generation_cursor_idx",
+          );
+          expect(plan).not.toContain("Seq Scan");
+        }
+      });
+    });
+
     const fetched = async (
       store: ReturnType<typeof createEuCompletionStore>,
       receipt: EuCompletionReceipt,
