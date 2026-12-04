@@ -1052,6 +1052,42 @@ describe("copies on different release lines each take their own patch", () => {
     expect(plan.acceptanceDrafts).toEqual([]);
   });
 
+  test("installable scoped pins win over a quarantined package-wide pin", () => {
+    // The two copies share only 8.23.1, which is still quarantined, while each
+    // accepts an installable patch of its own.
+    const assessments = assessAdvisories({
+      advisories: [ws],
+      accepted: [],
+      lockfile: JSON.stringify({
+        packages: {
+          one: [
+            "one@1.0.0",
+            "",
+            { dependencies: { ws: "8.22.1 || 8.23.0 || 8.23.1" } },
+          ],
+          two: [
+            "two@1.0.0",
+            "",
+            { dependencies: { ws: "8.22.1 || 8.23.2 || 8.23.1" } },
+          ],
+          "one/ws": ["ws@8.22.1", "", {}],
+          "two/ws": ["ws@8.22.1", "", {}],
+        },
+      }),
+      manifest: {},
+      versions: new Map([["ws", ["8.22.1", "8.23.0", "8.23.2"]]]),
+      quarantinedReleases,
+    });
+
+    const plan = planDependencyAuditRemediation({ assessments, now });
+    expect(Object.fromEntries(plan.pins)).toEqual({
+      "one/ws": "8.23.0",
+      "two/ws": "8.23.2",
+    });
+    expect(plan.quarantineExclusions).toEqual([]);
+    expect(plan.acceptanceDrafts).toEqual([]);
+  });
+
   test("the plan never pins a release one copy's requirements reject", () => {
     // `parent` lists example twice; its peer range rejects 1.4.1, which the
     // other copy needs and the union of patches still offers.

@@ -258,48 +258,62 @@ const selectReleases = ({
     );
   };
 
-  const shared = pick(
-    targetedCopies,
-    commonTo(targetedCopies).filter((version) =>
-      resolutionPaths.every(({ requirement }) => accepts(version, requirement)),
-    ),
-  );
-  if (
-    shared !== undefined &&
+  const scopedSelection = (): ReleaseSelection => {
+    const scopedPins = new Map<string, string>();
+    for (const component of connectedCopies(targetedCopies, (copyPath) =>
+      pathsOf(copyPath).map(({ resolution }) => resolution),
+    )) {
+      const version = pick(component, commonTo(component));
+      if (
+        version === undefined ||
+        component.some((copyPath) => pathsOf(copyPath).length === 0)
+      ) {
+        return { status: "unwritable" };
+      }
+      for (const copyPath of component) {
+        for (const { resolution } of pathsOf(copyPath)) {
+          scopedPins.set(resolution, version);
+        }
+      }
+    }
+    return {
+      status: "selected",
+      pins: scopedPins,
+      versions: new Set(scopedPins.values()),
+    };
+  };
+
+  const shared =
     [...allCopies].every((path) => targeted.has(path)) &&
     resolutionPaths.every(
       ({ repositoryResolution }) => repositoryResolution !== true,
     )
-  ) {
-    return {
-      status: "selected",
-      pins: new Map([[packageName, shared]]),
-      versions: new Set([shared]),
-    };
+      ? pick(
+          targetedCopies,
+          commonTo(targetedCopies).filter((version) =>
+            resolutionPaths.every(({ requirement }) =>
+              accepts(version, requirement),
+            ),
+          ),
+        )
+      : undefined;
+  if (shared === undefined) {
+    return scopedSelection();
   }
-
-  const scopedPins = new Map<string, string>();
-  for (const component of connectedCopies(targetedCopies, (copyPath) =>
-    pathsOf(copyPath).map(({ resolution }) => resolution),
-  )) {
-    const version = pick(component, commonTo(component));
-    if (
-      version === undefined ||
-      component.some((copyPath) => pathsOf(copyPath).length === 0)
-    ) {
-      return { status: "unwritable" };
-    }
-    for (const copyPath of component) {
-      for (const { resolution } of pathsOf(copyPath)) {
-        scopedPins.set(resolution, version);
-      }
-    }
-  }
-  return {
+  const packageWide: ReleaseSelection = {
     status: "selected",
-    pins: scopedPins,
-    versions: new Set(scopedPins.values()),
+    pins: new Map([[packageName, shared]]),
+    versions: new Set([shared]),
   };
+  if (!quarantined.has(shared)) {
+    return packageWide;
+  }
+  // Installable scoped pins beat a package-wide pin on a quarantined release.
+  const scoped = scopedSelection();
+  return scoped.status === "selected" &&
+    [...scoped.versions].every((version) => !quarantined.has(version))
+    ? scoped
+    : packageWide;
 };
 
 export const planDependencyAuditRemediation = ({
