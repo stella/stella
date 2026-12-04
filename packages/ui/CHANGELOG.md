@@ -1,5 +1,23 @@
 # @stll/ui
 
+## 0.104.0
+
+### Minor Changes
+
+- [#10105](https://github.com/stella/stella/pull/10105) [`b631e5a`](https://github.com/stella/stella/commit/b631e5a49b23bfab65d5342eec5578f7814d3f89) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ContactMark` from `@stll/ui/contact-mark` draws a contact beside its name: initials on a neutral tile, a circle for a person and a rounded square for an organization, with a React Native renderer. A person is marked by first and last name with titles dropped, an organization by its first two words with the legal form dropped; a name without letters or digits shows the type's glyph.
+
+- [#10063](https://github.com/stella/stella/pull/10063) [`0c55d1f`](https://github.com/stella/stella/commit/0c55d1fbc913e6092e77625510b661b3566044c2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Give every control one coarse-pointer touch reach, at most 2px past its box on every side, from the new `@stll/ui/touch-target` export (`TOUCH_TARGET_CLASS`, `TOUCH_TARGET_REACH_PX`), so a control's touch area never covers a neighbouring control. `BUTTON_BASE_CLASS`, `FIELD_TRIGGER_CLASS_NAME` and `KANBAN_CHROME_TOGGLE_COARSE_TARGET_CLASS` now compose it, and plain buttons draw it too. An `icon-2xs` button is drawn at 24px under a coarse pointer. `@stll/ui/tap-targets` gives browser tests `findTapCollisions` and `expectDisjointTapTargets`.
+
+- [#10104](https://github.com/stella/stella/pull/10104) [`3f52b3b`](https://github.com/stella/stella/commit/3f52b3beda035d86398ee389195913577f206133) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `Sparkline` (`@stll/ui/sparkline`), a small line of activity over time with a light fill under it, in the muted text colour. An all-zero series draws a fainter flat line, and the time axis mirrors in right-to-left layouts.
+
+- [#9996](https://github.com/stella/stella/pull/9996) [`6820bd6`](https://github.com/stella/stella/commit/6820bd62adbb4a2366467df443d15c75d5e0312b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `TOOLBAR_ROW_TEXT` to `@stll/ui/layout-tokens`, the one type size of the breadcrumb and the view tabs, so view tabs read at the breadcrumb's size on phones too. On phones, only the view tab that carries an action menu keeps room for it; from `sm` up every tab still does. `WorkspaceViewTabFace` takes `actionSpace` and `WorkspaceViewSwitcherFace` takes `actionMenus` in place of `reserveActionSpace`.
+
+- [#10130](https://github.com/stella/stella/pull/10130) [`35b7dd7`](https://github.com/stella/stella/commit/35b7dd78a8980f438f2c4d89dc84a03566939e15) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `COMPOSER_TEXT_CLASS` sets the composer's text in 16px below the `sm` breakpoint, like every other field, so iOS no longer zooms the page when the composer takes focus. The composer placeholder stops at the text's end inset instead of running to the box's edge. In an iPhone browser tab, `--safe-area-bottom` is `0px`: the browser's toolbar already covers the home indicator.
+
+### Patch Changes
+
+- [#10102](https://github.com/stella/stella/pull/10102) [`175277c`](https://github.com/stella/stella/commit/175277c116d03eb0286ad85c8c005bd1b6f307c1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Ship the third-party notices for the Arabic fold tables, the hex color picker and the ref composition helpers.
+
 ## 0.103.0
 
 ### Minor Changes
