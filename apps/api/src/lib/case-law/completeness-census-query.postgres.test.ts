@@ -106,7 +106,7 @@ describe.skipIf(!enabled)("census query plans", () => {
         (await readCompletenessCensusQuery(db, [{ id, scope }])).get(id),
       ).toMatchObject({
         verdict: "incomplete",
-        worstSlices: [{ slice: "2024-02", year: 2024 }],
+        worstSlices: [{ slice: "2024-02", year: 2024, basis: "publication" }],
       });
     });
   }, 120_000);

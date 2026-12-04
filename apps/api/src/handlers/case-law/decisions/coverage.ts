@@ -1015,7 +1015,11 @@ const withCurrentCensusYearBasis = (
       worstSlices: isUnknownArray(worstSlices)
         ? worstSlices.map((row: unknown) =>
             isRecord(row) && typeof row["slice"] === "string"
-              ? { ...row, slice: publicationRangeLabel(row["slice"]) }
+              ? {
+                  ...row,
+                  slice: publicationRangeLabel(row["slice"]),
+                  basis: row["basis"] ?? basis,
+                }
               : row,
           )
         : worstSlices,

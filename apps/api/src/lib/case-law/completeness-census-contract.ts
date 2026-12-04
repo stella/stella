@@ -19,12 +19,14 @@ export const CENSUS_YEAR_SUMMARIES_LIMIT = 300;
 
 const integer = v.pipe(v.number(), v.integer());
 const nonNegativeInteger = v.pipe(integer, v.minValue(0));
+const censusYearBasis = v.picklist(["publication", "decision"]);
 const createCensusSliceSchema = <TText extends v.GenericSchema<string, string>>(
   text: (maxBytes: number) => TText,
 ) =>
   v.strictObject({
     slice: text(256),
     year: v.nullable(integer),
+    basis: censusYearBasis,
     outcome: v.picklist(CENSUS_OUTCOMES),
     publisher: v.nullable(nonNegativeInteger),
     stored: nonNegativeInteger,
@@ -57,7 +59,7 @@ const createSourceCensusSchema = <
       v.array(
         v.strictObject({
           year: integer,
-          basis: v.picklist(["publication", "decision"]),
+          basis: censusYearBasis,
           slices: integer,
           publisher: integer,
           stored: integer,

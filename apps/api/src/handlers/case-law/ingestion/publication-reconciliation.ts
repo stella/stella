@@ -20,7 +20,6 @@ import {
   RECONCILIATION_SETTLED_RECHECK_MS,
   RECONCILIATION_SLICE_STALE_MS,
   selectReconciliationWorkUnit,
-  SLICE_WALK_REASON,
   tipWindowSlices,
 } from "./reconciliation-plan";
 
@@ -94,14 +93,6 @@ export const planPublicationUnit = async ({
       }
     }
   }
-  if (wideRetry !== undefined) {
-    return {
-      type: "slice",
-      slice: wideRetry.slice,
-      reason: SLICE_WALK_REASON.RETRY,
-      publicationWideListing: true,
-    } as const;
-  }
   const tips = publicationCoverageLeaves(tipWindowSlices(walk, now), rows);
   const tipSlices = new Set(tips.map(({ slice }) => slice));
   const attempted = leaves.flatMap(({ row, slice, recheck }) =>
@@ -143,6 +134,7 @@ export const planPublicationUnit = async ({
     tipCheckedAt: new Map(
       attempted.map(({ slice, checkedAt }) => [slice, checkedAt]),
     ),
+    wideRetrySlice: wideRetry?.slice,
     unsettledShortSlices: shorts.flatMap((row) => {
       const retired = terminal.get(row.slice) ?? 0;
       return row.collected + retired < row.reported
@@ -166,7 +158,7 @@ export const planPublicationUnit = async ({
     failedRetryAfterMs: RECONCILIATION_FAILED_SLICE_RETRY_MS,
     recheckAfterMs: RECONCILIATION_SETTLED_RECHECK_MS,
   });
-  if (unit.type !== "slice") {
+  if (unit.type !== "slice" || unit.publicationWideListing === true) {
     return unit;
   }
   return {

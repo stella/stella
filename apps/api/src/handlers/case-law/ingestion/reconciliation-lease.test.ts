@@ -672,6 +672,50 @@ test("a failed wide listing keeps the range out of the ordinary arms", async () 
   }
 });
 
+test("the publication tip precedes a wide retry and the historical sweep", async () => {
+  const fixture = leaseFixture(true);
+  const tip = publicationMonthKey("2025-12");
+  const paused = publicationMonthKey("2025-11");
+  const checkedAt = new Date(`${SLICE}T00:00:00Z`);
+  const list = mock(async () => ({ items: [], totalPages: 0 }));
+  try {
+    fixture.state.publicationRows = [
+      {
+        slice: paused,
+        reported: null,
+        collected: null,
+        checkedAt,
+        walkError: "needs-wider-budget",
+      },
+      {
+        slice: `${paused}:recheck`,
+        reported: 2,
+        collected: 2,
+        checkedAt,
+        proofObservedAt: checkedAt,
+      },
+    ];
+    expect(await fixture.run(list)).toMatchObject({
+      type: "worked",
+      summary: { slice: tip, reason: "tip" },
+    });
+    expect(list).toHaveBeenCalledTimes(1);
+    fixture.state.publicationRows.push({
+      slice: tip,
+      reported: 0,
+      collected: 0,
+      checkedAt,
+    });
+    expect(await fixture.run(list)).toMatchObject({
+      type: "worked",
+      summary: { slice: paused, reason: "retry" },
+    });
+    expect(list).toHaveBeenCalledTimes(2);
+  } finally {
+    fixture.clock.mockRestore();
+  }
+});
+
 test("an oversized publication day gets a bounded full proof turn", async () => {
   const fixture = leaseFixture(true);
   const month = publicationMonthKey("2025-12");

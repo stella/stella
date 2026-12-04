@@ -117,7 +117,9 @@ describe.skipIf(!enabled)("overlapping publisher slices (postgres)", () => {
           aggregateUnit: "slice-memberships",
           verdict: "incomplete",
           shortSlices: 1,
-          worstSlices: [{ slice: scope.last, stored: 1, withText: 0 }],
+          worstSlices: [
+            { slice: scope.last, basis: "decision", stored: 1, withText: 0 },
+          ],
         });
       } finally {
         await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));

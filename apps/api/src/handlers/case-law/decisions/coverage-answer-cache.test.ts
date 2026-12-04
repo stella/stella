@@ -398,7 +398,9 @@ describe("publisher census remains independent of the gap ledger", () => {
         restored.countries.at(0)?.sources.at(0)?.publisherCensus.measurement,
       ).toMatchObject({
         years: [{ year: 2026, basis }],
-        worstSlices: [{ slice: basis === "publication" ? "2026-09" : "2026" }],
+        worstSlices: [
+          { slice: basis === "publication" ? "2026-09" : "2026", basis },
+        ],
       });
     },
   );

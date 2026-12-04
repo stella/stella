@@ -30,7 +30,10 @@ import {
   CENSUS_YEAR_SUMMARIES_LIMIT,
   censusVerdictFromSummary,
 } from "@/api/lib/case-law/completeness-census-contract";
-import type { SourceCensus } from "@/api/lib/case-law/completeness-census-contract";
+import type {
+  CensusSlice,
+  SourceCensus,
+} from "@/api/lib/case-law/completeness-census-contract";
 import {
   CENSUS_AGGREGATE_UNIT,
   CENSUS_MEASURED_OUTCOMES,
@@ -403,17 +406,21 @@ export const readCompletenessCensusQuery = async (
               ({ sourceId, year }) =>
                 sourceId === row.sourceId && year !== null,
             )
-            .flatMap(({ year, sourceId: _, ...rest }) =>
-              year === null ? [] : [{ year, basis, ...rest }],
+            .flatMap<SourceCensus["years"][number]>(
+              ({ year, sourceId: _, ...rest }) =>
+                year === null ? [] : [{ year, basis, ...rest }],
             )
             .slice(0, CENSUS_YEAR_SUMMARIES_LIMIT),
           worstSlices: worst
             .filter(({ sourceId }) => sourceId === row.sourceId)
-            .map(({ sourceId: _, rank: __, observedAt, slice, ...rest }) => ({
-              ...rest,
-              slice: publicationRangeLabel(slice),
-              observedAt: new Date(observedAt).toISOString(),
-            })),
+            .map<CensusSlice>(
+              ({ sourceId: _, rank: __, observedAt, slice, ...rest }) => ({
+                ...rest,
+                slice: publicationRangeLabel(slice),
+                basis,
+                observedAt: new Date(observedAt).toISOString(),
+              }),
+            ),
         } satisfies SourceCensus,
       ] as const;
     }),

@@ -754,8 +754,14 @@ describe("MCP hosted-client policy guard self-tests", () => {
 // it and fails these checks' property access at the type level.
 const defaultTools: readonly McpToolDefinition[] = DEFAULT_MCP_TOOL_DEFINITIONS;
 
-test("case-law coverage describes the publication year basis", () => {
+test("case-law coverage describes the publication year basis and coverage limits", () => {
   const tool = defaultTools.find(({ name }) => name === "case_law_coverage");
+  expect(tool?.description).toContain(
+    "Check held years and reconciled knownGaps before claiming missing data.",
+  );
+  expect(tool?.description).toContain(
+    "Unadmitted countries return unavailable.",
+  );
   expect(tool?.description).toContain(
     "publication year (the year the court published the decision), not the decision's year",
   );

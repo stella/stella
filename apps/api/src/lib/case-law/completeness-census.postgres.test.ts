@@ -162,6 +162,7 @@ describe.skipIf(!enabled)(
           expect((await read()).years).toEqual([
             {
               year: 2026,
+              basis: "decision",
               slices: 1,
               publisher: 1000,
               stored: 1000,
