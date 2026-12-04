@@ -1,8 +1,11 @@
-import type { assembleCatalog } from "@/i18n/langs/loaders.gen";
+import type enCatalog from "@/i18n/langs/en.json";
 import enCore from "@/i18n/namespaces/en/core.json";
 
-/** One locale's total catalog: every domain, typed by the English files. */
-export type LocaleMessages = Awaited<ReturnType<typeof assembleCatalog>>;
+/**
+ * One locale's total catalog, typed by the merged English catalog the
+ * generator builds from every domain (a type-only import: nothing loads).
+ */
+export type LocaleMessages = typeof enCatalog;
 
 /**
  * The English `core` domain, the only catalog in the startup bundle. It
