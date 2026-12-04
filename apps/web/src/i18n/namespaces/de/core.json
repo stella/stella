@@ -662,6 +662,7 @@
   "navigation": {
     "chat": "Chat",
     "contacts": "Kontakte",
+    "goToMatters": "Zu Akten",
     "inbox": "Posteingang",
     "knowledge": "Analytik",
     "openClipboardHistory": "Zwischenablageverlauf öffnen",
@@ -789,6 +790,16 @@
       "month": "Letzte 30 Tage",
       "week": "Letzte 7 Tage",
       "year": "Letztes Jahr"
+    }
+  },
+  "session": {
+    "expired": "Ihre Sitzung ist abgelaufen",
+    "expiredDescription": "Melden Sie sich in einem neuen Tab an. Ihre Eingaben bleiben auf dieser Seite erhalten.",
+    "signIn": "Anmelden",
+    "sso": {
+      "continueWithSso": "Mit SSO fortfahren",
+      "signInRequiredDescription": "Diese Organisation erfordert die Anmeldung über ihren Identitätsanbieter. Ihre Sitzungen in anderen Organisationen bleiben aktiv.",
+      "signInRequiredTitle": "SSO-Anmeldung erforderlich"
     }
   },
   "success": {

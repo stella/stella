@@ -340,6 +340,7 @@ const installNativeBoundary = async ({
             stoppedReason: day.stoppedReason,
             retention: day.retention,
             excludedApps: day.excludedApps,
+            scopedExclusions: [],
             otherAccountHistoryDays: day.otherAccountHistoryDays,
             captureDetails: day.captureDetails,
             detectCalls: day.detectCalls,

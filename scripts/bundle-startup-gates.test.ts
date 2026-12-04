@@ -10,6 +10,8 @@ import {
   PENDING_MODULE_LIMIT_BYTES,
   PENDING_SLACK_BYTES,
   pendingLayer,
+  SHELL_CATALOG_MODULE,
+  startupCatalogs,
   type StartupGraph,
   startupPageCode,
   startupSummary,
@@ -524,6 +526,58 @@ describe("page code and hops", () => {
     expect(summary).toContain(
       "| `/cases` loads `src/routes/cases/-cases-page.tsx` | cold-load hop | 58.6 KiB |",
     );
+  });
+});
+
+describe("message catalogs at startup", () => {
+  const catalogs = graphOf(
+    [
+      chunk("vendor-a.js", {
+        [SHELL_CATALOG_MODULE]: 4000,
+        "src/i18n/namespaces/en/billing.json": 3000,
+        "src/i18n/langs/en.json": 90_000,
+        "src/components/docx/citation-check/i18n/langs/en.json": 500,
+      }),
+    ],
+    [chunk("lazy-b.js", { "src/i18n/namespaces/cs/chat.json": 7000 })],
+  );
+
+  test("flags every eager catalog but the English shell", () => {
+    expect(startupCatalogs(catalogs)).toEqual([
+      { module: "src/i18n/langs/en.json", bytes: 90_000 },
+      { module: "src/i18n/namespaces/en/billing.json", bytes: 3000 },
+    ]);
+  });
+
+  test("an eager catalog fails the run and shows in the summary", () => {
+    const evaluation = evaluateStartup(
+      catalogs,
+      { initial: 0, pending: 0 },
+      "rebaseline",
+    );
+
+    expect(evaluation.failures.map((f) => f.title)).toEqual([
+      "Message catalog at startup: src/i18n/langs/en.json",
+      "Message catalog at startup: src/i18n/namespaces/en/billing.json",
+    ]);
+    const summary = startupSummary(evaluation);
+    expect(summary).toContain(
+      "| Message catalogs at startup | 2 | 0 | **fail** |",
+    );
+    expect(summary).toContain(
+      "| `src/i18n/langs/en.json` | message catalog | 87.9 KiB |",
+    );
+  });
+
+  test("the shell alone, and catalogs in lazy chunks, pass", () => {
+    const shell = graphOf(
+      [chunk("vendor-a.js", { [SHELL_CATALOG_MODULE]: 4000 })],
+      [chunk("lazy-b.js", { "src/i18n/langs/cs.json": 90_000 })],
+    );
+
+    expect(
+      evaluateStartup(shell, { initial: 0, pending: 0 }, "rebaseline").failures,
+    ).toEqual([]);
   });
 });
 

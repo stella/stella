@@ -1,8 +1,15 @@
 # Web i18n
 
-The app's strings live in `langs/<locale>.json`. English is imported
-statically (`i18n-store.ts`), so every key in `langs/en.json` is part of the
-initial bundle; the other locales load as whole catalogs when chosen.
+The app's strings live in `namespaces/<locale>/<domain>.json`;
+`namespaces.json` files each top-level key under a domain. The build merges
+them into `langs/<locale>.json` for the checks and generates
+`langs/loaders.gen.ts`, one dynamic import per locale and domain. Only the
+English `core` domain is in the startup bundle (`shell-messages.ts`); the
+root loads every domain of the reader's locale before it renders
+(`loadLocaleMessages` in `i18n-store.ts`). A key whose domain is not loaded
+panics in development and tests and is reported in production
+(`intl-errors.ts`). `no-eager-message-catalog` and the startup bundle gate
+keep other catalogs out of the startup bundle.
 
 ## Feature catalogs
 

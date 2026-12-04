@@ -23,7 +23,7 @@
   {
     "access": "read",
     "command": ["matter", "lookup-court-proceeding"],
-    "description": "Look up a specific Czech court proceeding by file number. Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Give the court code or full Czech court name. Use cz-isir for a specific insolvency proceeding. Include the court prefix in the file number or supply its court code separately. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
     "name": "lookup_court_proceeding",
     "title": "Look up a Czech court proceeding"
   },
@@ -219,14 +219,14 @@
   {
     "access": "read",
     "command": ["contact", "lookup-registry"],
-    "description": "Look up a company in a public business register. Returned IDs identify register records. Full KRS records include representation, filing mentions and recent history. Use save_contact before read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs are register IDs. Use save_contact before read_contact.",
     "name": "lookup_business_registry",
     "title": "Look up business registry"
   },
   {
     "access": "read",
     "command": ["contact", "check-counterparty"],
-    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
     "name": "check_counterparty",
     "title": "Check counterparty"
   },

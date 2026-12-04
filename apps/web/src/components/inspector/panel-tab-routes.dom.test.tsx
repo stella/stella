@@ -32,7 +32,8 @@ const {
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { bundledEnglishMessages } = await import("@/i18n/i18n-store");
+const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+const englishMessages = await loadLocaleMessages("en");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
@@ -271,7 +272,7 @@ for (const family of families) {
             >
               <IntlProvider
                 locale="en"
-                messages={bundledEnglishMessages}
+                messages={englishMessages}
                 timeZone="UTC"
               >
                 <FormattingProvider locale="en" timeZone="UTC">
@@ -325,7 +326,7 @@ for (const family of families) {
         ).toBeGreaterThan(0);
         expect(
           getByRole(mounted.container, "button", {
-            name: bundledEnglishMessages.common.close,
+            name: englishMessages.common.close,
           }),
         ).toBeDefined();
       }
