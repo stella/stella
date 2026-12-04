@@ -584,6 +584,30 @@ describe("fetchWithResolvedAddress", () => {
     );
   });
 
+  test("rejects an oversized streaming response once", async () => {
+    await withHttpServer(
+      (_request, response) => {
+        response.writeHead(200);
+        response.end("oversized");
+      },
+      async (port) => {
+        const result = await fetchStreamWithResolvedAddress({
+          permit: grantThirdPartyOutboundPermit(),
+          addresses: [{ address: "127.0.0.1", family: 4 }],
+          maxBytes: 2,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          url: new URL(`http://example.test:${port}/events`),
+        });
+        const reader = result.unwrap().body.getReader();
+        const read = await Result.tryPromise(async () => await reader.read());
+        expect(read).toMatchObject({
+          error: { cause: { message: "Response body exceeded size limit" } },
+        });
+        reader.releaseLock();
+      },
+    );
+  });
+
   test("streams through a reachable fallback address", async () => {
     await withHttpServer(
       (_request, response) => {

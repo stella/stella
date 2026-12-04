@@ -2172,6 +2172,56 @@ describe("OpenAI-compatible MCP tools", () => {
         detail: "full",
       });
     });
+
+    test.each([
+      {
+        args: {
+          registry: "gleif",
+          query: "Apple Inc.",
+          legal_jurisdiction: "US-CA",
+        },
+        filters: { legalJurisdiction: "US-CA" },
+      },
+      {
+        args: {
+          registry: "us-fdic",
+          query: "Wells Fargo",
+          location: "Sioux Falls, SD",
+        },
+        filters: { location: "Sioux Falls, SD" },
+      },
+    ])(
+      "accepts the source's name-search filter for $args.registry",
+      async ({ args, filters }) => {
+        const baseContext = createContext();
+        const executeRegistryLookupMock = mock(
+          async ({ handler }: Parameters<typeof executeRegistryLookup>[0]) => ({
+            type: "search" as const,
+            registry: handler.slug,
+            hits: [],
+          }),
+        );
+        const result = await handleMcpToolCall({
+          args,
+          context: {
+            ...baseContext,
+            testDependencies: {
+              ...baseContext.testDependencies,
+              executeRegistryLookup: executeRegistryLookupMock,
+            },
+          },
+          toolName: "lookup_business_registry",
+        });
+        expect(result.isError).toBeUndefined();
+        expect(executeRegistryLookupMock.mock.calls.at(0)?.at(0)).toMatchObject(
+          {
+            handler: { slug: args.registry },
+            query: args.query,
+            searchFilters: filters,
+          },
+        );
+      },
+    );
   });
 
   test("looks up an InfoSoud proceeding through the registered tool", async () => {
