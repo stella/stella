@@ -250,12 +250,11 @@ const readReconciledDocument = async (
     return await Promise.reject(result.error);
   }
   const read = result.value;
-  return read.type === "decision" &&
-    (!read.decision.isListingOnly ||
-      HUDOC_ACCEPTED_ABSENCE.some(
-        (state) =>
-          state === read.decision.metadata[HUDOC_TEXT_STATE_METADATA_KEY],
-      ))
+  // A served document is one observation and is stored even when the parser
+  // cannot read it, so a parser fix can replay its bytes. The row stays
+  // listing-only and is not held, and the textless recheck asks again. Only a
+  // read that obtained nothing leaves nothing to store.
+  return read.type === "decision"
     ? { type: "built", decision: read.decision }
     : { type: "detail-unavailable" };
 };
@@ -455,7 +454,7 @@ export const coeEchrAdapter = defineSourceAdapter({
     },
     textlessHeldRecheck: {
       metadataKey: HUDOC_TEXT_STATE_METADATA_KEY,
-      values: HUDOC_ACCEPTED_ABSENCE,
+      values: [...HUDOC_ACCEPTED_ABSENCE, HUDOC_TEXT_STATE.UNREADABLE],
       minimumAgeDays: HUDOC_DETAIL_RECHECK_AGE_DAYS,
       perWorkUnitLimit: HUDOC_DETAIL_RECHECK_LIMIT,
       buildDecisionFromStored: recheckStoredHudocDocument,

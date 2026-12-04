@@ -29,7 +29,9 @@ import type {
   SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createSha256 } from "@stll/sha256/node";
@@ -50,6 +52,7 @@ import {
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
+import { HUDOC_RAW_PART } from "@/api/handlers/case-law/ingestion/adapters/coe-echr-record";
 import { reserveWholeSourceDocumentRequests } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
@@ -59,6 +62,7 @@ import {
   MAX_SLICE_INGEST_BUDGET,
   RECONCILIATION_INGEST_BUDGET_MS,
   runReconciliationWorkUnit,
+  textlessHeldRecheckSelection,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   RECONCILIATION_FAILED_SLICE_RETRY_MS,
@@ -3512,6 +3516,140 @@ test("a confirmed HUDOC document absence does not spend the next slice's repair 
     },
   });
   expect(builds).toEqual([available]);
+});
+
+/** A well-formed ZIP the HUDOC conversion route accepts, without a Word body. */
+const unreadableHudocDocx = async () => {
+  const archive = new ZipArchive();
+  archive.set("unrelated.xml", new TextEncoder().encode("<root/>"));
+  return await archive.generate();
+};
+
+test("a HUDOC document the parser rejects is stored for replay and stays due for a recheck", async () => {
+  const fake = startFakeS3();
+  const sourceId = await seedSource();
+  const row = hudocListing("001-181821");
+  const docx = await unreadableHudocDocx();
+  const recheck =
+    coeEchrAdapter.reconciliation.textlessHeldRecheck ??
+    panic("HUDOC declares a textless recheck");
+  try {
+    await seedWalkableSlice(sourceId);
+    testFetchState.set(asFetchMock(async () => new Response(docx)));
+    const outcome = await runUnit(sourceId, {
+      ...hudocReviewWalk([row]),
+      buildDecision: coeEchrAdapter.reconciliation.buildDecision,
+    }).finally(() => testFetchState.restore());
+    expect(outcome).toMatchObject({
+      type: "worked",
+      summary: { written: 1, parked: 0 },
+    });
+    const stored = (
+      await db
+        .select({
+          fulltext: caseLawDecisions.fulltext,
+          metadata: caseLawDecisions.metadata,
+          sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+          updatedAt: caseLawDecisions.updatedAt,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId))
+    ).at(0);
+    expect(stored).toMatchObject({
+      fulltext: null,
+      metadata: { hudocTextState: "document-unreadable" },
+    });
+    const storedObject = (key: string | null | undefined) =>
+      [...fake.objects.entries()]
+        .find(
+          ([path]) =>
+            key !== null && key !== undefined && path.endsWith(`/${key}`),
+        )
+        ?.at(1);
+    const envelope = storedObject(stored?.sourceRawS3Key);
+    if (envelope === undefined || typeof envelope === "string") {
+      panic("Expected the stored HUDOC envelope");
+    }
+    const document = decodeSourceRawEnvelopeObjects(
+      new TextDecoder().decode(envelope.bytes),
+    )[HUDOC_RAW_PART.DOCUMENT];
+    expect(document).toMatchObject({
+      sha256: createSha256().update(docx).digest("hex"),
+      byteLength: docx.byteLength,
+    });
+    expect({ value: storedObject(document?.location) }).toHaveProperty(
+      "value.bytes",
+      docx,
+    );
+    expect(
+      await db
+        .select({ id: caseLawReconciliationItems.identityKey })
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+    ).toEqual([]);
+    const updatedAt =
+      stored?.updatedAt ?? panic("Expected the stored HUDOC row");
+    const dueBefore = async (before: Date) =>
+      await scopedDb(
+        async (tx) =>
+          await textlessHeldRecheckSelection({
+            tx,
+            sourceId,
+            recheck,
+            before,
+            limit: 1,
+          }),
+      );
+    expect(await dueBefore(updatedAt)).toEqual([]);
+    expect(await dueBefore(new Date(updatedAt.getTime() + 1))).toHaveLength(1);
+  } finally {
+    fake.stop();
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
+});
+
+test("an unreadable HUDOC document never replaces a stored readable judgment", async () => {
+  const fake = startFakeS3();
+  const sourceId = await seedSource();
+  const revised = hudocListing("001-181821");
+  const docx = await unreadableHudocDocx();
+  try {
+    await seedWalkableSlice(sourceId);
+    await seedDecision({
+      sourceId,
+      sourceDocumentId: revised.columns.itemid,
+      caseNumber: revised.columns.itemid,
+      fulltext: "Published judgment",
+      isListingOnly: false,
+      stated: { hudoc: { ...revised.columns, docname: "EARLIER TITLE" } },
+    });
+    let requests = 0;
+    testFetchState.set(
+      asFetchMock(async () => {
+        requests++;
+        return new Response(docx);
+      }),
+    );
+    await runUnit(sourceId, {
+      ...hudocReviewWalk([revised]),
+      buildDecision: coeEchrAdapter.reconciliation.buildDecision,
+    }).finally(() => testFetchState.restore());
+    expect(requests).toBe(1);
+    const stored = (
+      await db
+        .select({
+          fulltext: caseLawDecisions.fulltext,
+          metadata: caseLawDecisions.metadata,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId))
+    ).at(0);
+    expect(stored?.fulltext).toBe("Published judgment");
+    expect(stored?.metadata).not.toHaveProperty("hudocTextState");
+  } finally {
+    fake.stop();
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
 });
 
 test("a matching HUDOC document absence resolves a due item without fetching it again", async () => {

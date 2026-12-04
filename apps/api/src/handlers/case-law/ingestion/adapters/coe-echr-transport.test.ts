@@ -32,7 +32,12 @@ test("the bounded HUDOC recheck can recover a stored placeholder without a listi
   expect(recheck).toMatchObject({
     minimumAgeDays: 7,
     perWorkUnitLimit: 12,
-    values: ["publisher-placeholder", "publisher-non-docx", "document-absent"],
+    values: [
+      "publisher-placeholder",
+      "publisher-non-docx",
+      "document-absent",
+      "document-unreadable",
+    ],
   });
   const placeholder = {
     ...english,
