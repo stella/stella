@@ -426,7 +426,12 @@ const MatterMetadataForm = ({
         {/* Parties */}
         <PartiesSection workspaceId={workspaceId} />
 
-        <div className="mt-auto">
+        {/* The actions run edge to edge, so their coarse-pointer touch
+            reach (`TOUCH_TARGET_CLASS`) lies past the sheet's sides, where
+            no tap lands, and would widen the scroller above into a sideways
+            scroll. Clipping the inline axis alone leaves their reach above
+            and below. */}
+        <div className="mt-auto overflow-x-clip">
           {/* Actions */}
           {canCreateWorkspace && (
             <div className="flex flex-col">
