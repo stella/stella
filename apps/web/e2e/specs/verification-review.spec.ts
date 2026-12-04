@@ -418,6 +418,7 @@ test("the original PDF draws each claim's box, selects a claim by its box, and b
             unscannedContent: [],
             stampable: false,
             presignedUrl: new URL(pdfPath, route.request().url()).href,
+            expiresAt: "2099-01-01T00:00:00.000Z",
           }),
         );
       },

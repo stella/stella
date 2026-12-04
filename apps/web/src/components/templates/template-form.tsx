@@ -1999,6 +1999,9 @@ export const TemplateForm = ({
         return;
       }
 
+      if (response.data instanceof Response) {
+        panic("TemplateForm: template fill returned a raw response");
+      }
       const { download, diagnostics } = response.data;
       const bytes = await fetchStorageArrayBuffer(download.downloadUrl, {
         signal: AbortSignal.timeout(FILL_DOWNLOAD_TIMEOUT_MS),
