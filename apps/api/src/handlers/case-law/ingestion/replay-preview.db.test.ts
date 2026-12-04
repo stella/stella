@@ -40,6 +40,7 @@ import {
 } from "@/api/db/schema";
 import {
   CASE_LAW_REPLAY_SCOPE,
+  REPLAY_NOT_COMPARED,
   REPLAY_ROW_OUTCOME,
   replayCaseLawSource,
   replayResultLine,
@@ -839,6 +840,9 @@ describe("a dry run's preview equals what the write then changes", () => {
       } = await previewThenWrite(seeded, state.reparse);
       expect(report.outcome).toBe(REPLAY_ROW_OUTCOME.WOULD_APPLY);
       expect(written.outcome).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+      // The dry run states what it does not compare; the write has no need.
+      expect(report.notCompared).toEqual(REPLAY_NOT_COMPARED);
+      expect(written.notCompared).toBeUndefined();
       const preview = previewed(report);
       expect(preview).toMatchObject(state.shows);
       expect(preview).toMatchObject(previewOfDifference(before, after));
@@ -985,6 +989,8 @@ test("a row that holds no document, re-parsed with none, is unchanged", async ()
   // would store exactly that.
   const report = await replay({ seeded, reparse: NO_DOCUMENT, write: false });
   expect(report.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+  // Unchanged in what replay compares, which the row says is not all.
+  expect(report.notCompared).toEqual(REPLAY_NOT_COMPARED);
 });
 
 describe("what a preview costs, and when it is given", () => {
@@ -1072,6 +1078,7 @@ describe("what a preview costs, and when it is given", () => {
       rejection: null,
       detail: null,
       fieldPreview: report.fieldPreview,
+      notCompared: [...REPLAY_NOT_COMPARED],
     });
     expect(line).not.toContain("Alpha.");
     expect(line).not.toContain("Gamma.");

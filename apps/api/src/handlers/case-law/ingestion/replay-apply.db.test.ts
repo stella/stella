@@ -1019,10 +1019,7 @@ test("a corpus object that outlives its delete leaves the row alone", async () =
   await sourceLease.release();
 });
 
-/**
- * The identifier rows an ingest of `result` stores, through the writer's own
- * owners: a fixture that stands for an ingested row holds them too.
- */
+/** A source with one ingested row that holds `text` at parser 4. */
 const replayConvergenceFixture = async (text: string) => {
   const sourceId = createSafeId<"caseLawSource">();
   const id = createSafeId<"caseLawDecision">();

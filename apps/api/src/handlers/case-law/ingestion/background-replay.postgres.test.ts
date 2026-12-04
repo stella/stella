@@ -49,6 +49,7 @@ import {
 import { createBackgroundReplayRunner } from "@/api/handlers/case-law/ingestion/background-replay-runner";
 import { createBackgroundReplayStore } from "@/api/handlers/case-law/ingestion/background-replay-store";
 import {
+  REPLAY_NOT_COMPARED,
   REPLAY_ROW_OUTCOME,
   type ReplayRunReport,
 } from "@/api/handlers/case-law/ingestion/replay";
@@ -835,6 +836,7 @@ if (!databaseUrl || !enabled) {
                   type: "previewed",
                   document: { textChanged: true },
                 },
+                notCompared: REPLAY_NOT_COMPARED,
               });
               expect(JSON.stringify(event)).not.toContain(
                 "Fixture judgment rederived",

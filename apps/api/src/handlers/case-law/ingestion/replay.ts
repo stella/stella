@@ -879,6 +879,19 @@ export const replayCapability = (adapter: SourceAdapter): ReplayCapability =>
     ? { type: "unsupported", adapterKey: adapter.key }
     : { type: "supported", reparse: adapter.reparseStoredRaw };
 
+/**
+ * What a write may change that replay does not compare, so a dry run's
+ * `unchanged` is never "nothing would change": the host claims on the
+ * decision's identifier rows, its judge rows, and its corpus object
+ * pointers when the stored content hash already matches.
+ */
+export const REPLAY_NOT_COMPARED = [
+  "host-identifier-claims",
+  "judge-rows",
+  "corpus-object-pointers",
+] as const;
+export type ReplayNotCompared = (typeof REPLAY_NOT_COMPARED)[number];
+
 export type ReplayRowReport = {
   id: SafeId<"caseLawDecision">;
   caseNumber: string;
@@ -891,6 +904,8 @@ export type ReplayRowReport = {
   rejection?: StoredRawReparseRejection | undefined;
   /** Present on a dry run's `would-apply`: what the write would change. */
   fieldPreview?: ReplayFieldPreview | undefined;
+  /** Present on every dry-run row, whatever its outcome. */
+  notCompared?: typeof REPLAY_NOT_COMPARED | undefined;
 };
 
 /**
@@ -935,7 +950,10 @@ export type ReplayFieldPreview =
   | { type: "row-changed" }
   | {
       type: "previewed";
-      /** A less detailed observation: no described column, metadata or source hash is written. */
+      /**
+       * A less detailed observation: no described column or source hash is
+       * written; a read outcome it carries is (`metadataChanged`).
+       */
       keepsExistingDetail: boolean;
       /** The row's corpus mirror is not settled, which the write settles. */
       mirrorPending: boolean;
@@ -989,6 +1007,7 @@ export const replayResultLine = (row: ReplayRowReport): string =>
     rejection: row.rejection ?? null,
     detail: row.detail ?? null,
     fieldPreview: row.fieldPreview ?? null,
+    notCompared: row.notCompared ?? null,
   })}\n`;
 
 /** Content-free terminal result for a receipt at one parser generation. */
@@ -2891,7 +2910,12 @@ export const replayCaseLawSource = async ({
     if (attempted === undefined) {
       return { type: "complete" };
     }
-    const { row, report: rowReport } = attempted;
+    const { row } = attempted;
+    // A dry run states, on every row, what its outcome does not cover.
+    const rowReport =
+      sourceLease === null
+        ? { ...attempted.report, notCompared: REPLAY_NOT_COMPARED }
+        : attempted.report;
     await onRow?.({ row, report: rowReport });
 
     visited += 1;

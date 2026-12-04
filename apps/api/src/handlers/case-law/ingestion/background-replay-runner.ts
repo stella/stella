@@ -19,6 +19,7 @@ import type { BackgroundReplayDependencies } from "./background-replay";
 import type { createBackgroundReplayStore } from "./background-replay-store";
 import {
   parsedReplayInputPredicate,
+  REPLAY_NOT_COMPARED,
   REPLAY_REJECTION_POLICY,
   REPLAY_ROW_OUTCOME,
   replayCaseLawSource,
@@ -272,6 +273,8 @@ export const createBackgroundReplayRunner = ({
           rejections: preview.report.rejections,
           // What the write would change: flags and lengths, never text.
           fieldPreview: fieldPreviewOf(reports.get(reportKey(batch))),
+          // What the outcome does not cover, on every row.
+          notCompared: REPLAY_NOT_COMPARED,
         });
         return preview.report;
       }
