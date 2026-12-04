@@ -153,6 +153,7 @@ export const CZ_UOHS_LISTING_TIMEOUT_MS = 90_000;
  * budget at the publisher's one-request-per-second pace.
  */
 const CZ_UOHS_WHOLE_SOURCE_INGEST_BUDGET = 1000;
+// parser-output-unchanged: [cz-uohs] the daily document request ceiling paces reconciliation walks only; parsed output is unchanged.
 /**
  * Document requests the export's reconciliation walks make in one UTC day: at
  * the one-a-second gate, about three and a third hours of the office's day.
