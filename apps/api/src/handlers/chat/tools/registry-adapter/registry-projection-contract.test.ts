@@ -682,6 +682,10 @@ const CONTRACT_CORPUS = {
             }),
           },
         },
+        // The download records the template's use.
+        update: () => ({
+          set: () => ({ where: async () => await Promise.resolve() }),
+        }),
       }),
       testDependencies: {
         reformatIntoTemplateDownload: {
