@@ -307,6 +307,12 @@ const OUTPUT_CURSOR_NAME = /^next(?:[A-Z][a-z]+)*Cursor$/u;
  */
 const SNAKE_CASE_OUTPUT_KEY = "source_url";
 
+/** Other spellings of that publisher link; a payload never carries them. */
+const PUBLISHER_LINK_SYNONYMS: ReadonlySet<string> = new Set([
+  "sourceUrl",
+  "publisherUrl",
+]);
+
 /**
  * Output subtrees that are the next call's input, echoed so the caller copies
  * rather than infers. They are input-shaped, so they keep input casing; each
@@ -692,6 +698,18 @@ describe("MCP surface consistency", () => {
     expect(
       outputs,
       "A paging output is not `nextCursor` or `next<Stream>Cursor`. The caller passes it back as `cursor` or `<stream>_cursor`, and the pairing only works when the names follow the rule.",
+    ).toEqual([]);
+  });
+
+  test("a publisher link is `source_url`", () => {
+    const publisherLinks = uniqueSorted(
+      outputProperties
+        .filter(({ name }) => PUBLISHER_LINK_SYNONYMS.has(name))
+        .map(({ path }) => path),
+    );
+    expect(
+      publisherLinks,
+      "An output names the publisher link other than `source_url`. Every payload states it under that one key, so a caller reads it the same way from every tool.",
     ).toEqual([]);
   });
 
