@@ -1,4 +1,4 @@
-import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import { resetPublisherGateFixtures } from "./publisher-request-gate";
 import "@/api/lib/case-law/ingestion-user-agent";
 import { panic, Result } from "better-result";
 /**
@@ -222,6 +222,7 @@ const originalSleep = Bun.sleep;
 const fixtureClock = Temporal.Now.instant().epochMilliseconds;
 
 beforeEach(() => {
+  resetPublisherGateFixtures();
   setSystemTime(fixtureClock);
   Bun.sleep = async () => {
     // Nothing here is live.
@@ -361,7 +362,8 @@ describe("portal session outcomes", () => {
       { header: "invalid", wait: DAY_IN_MS },
       { header: "-1", wait: DAY_IN_MS },
       { header: "999999999999999999999", wait: DAY_IN_MS },
-      { header: "86401", wait: DAY_IN_MS },
+      { header: "86401", wait: DAY_IN_MS + 1000 },
+      { header: "172800", wait: 2 * DAY_IN_MS },
       { header: "0", wait: intervalMs },
       { header: "3", wait: 3000 },
       {
@@ -988,44 +990,89 @@ describe("a crawl page against the portal", () => {
     );
   });
 
-  test("a case refusal advances the listing and retains its state on replay", async () => {
+  test("a case refusal holds the row visibly for a 72-hour Retry-After", async () => {
     const seen = installPortal({
       listingPage: () =>
-        printViewPage([{ id: "16940", date: "2026-03-01" }], 1, 1),
+        printViewPage(
+          [
+            { id: "16941", date: "2026-03-02" },
+            { id: "16940", date: "2026-03-01" },
+          ],
+          1,
+          1,
+        ),
       casePage: () =>
-        new Response(null, { headers: { "cf-mitigated": "challenge" } }),
+        new Response(null, {
+          headers: { "cf-mitigated": "challenge", "Retry-After": "259200" },
+        }),
     });
     const cursor = "preliminary:0,0,0";
-    const page = (await plTkAdapter.fetchPage(cursor, {})).unwrap();
-    const decision = page.decisions[0];
-    if (decision === undefined) {
-      throw new TypeError("Expected the retained case listing");
-    }
-    expect(page.nextCursor).not.toBe(cursor);
-    expect(decision).toMatchObject({
-      sourceDocumentId: "16940",
-      isListingOnly: true,
-      metadata: { documentStatus: "publisher-refused" },
+    const startedAt = Temporal.Now.instant().epochMilliseconds;
+    const expiresAt = startedAt + 3 * DAY_IN_MS;
+    const cooldownUntil = new Date(expiresAt).toISOString();
+    const page = await plTkAdapter.fetchPage(cursor, {});
+    expect(page.isErr() && page.error).toMatchObject({
+      cursor,
+      classification: "refusal",
+      refusalScope: "document",
+      retryAfter: "259200",
+      stopKind: "publisher_refusal",
+      cooldownUntil,
     });
+    expect((await plTkSessionCooldown.read(cursor)).unwrap()).toBe(expiresAt);
+    expect(page.isErr() ? page.error.message : "").toContain(
+      `Publisher refusal holds the session until ${cooldownUntil} (Retry-After: 259200)`,
+    );
+    setSystemTime(startedAt + 2 * DAY_IN_MS);
+    const parked = await plTkAdapter.fetchPage(cursor, {});
+    expect(parked.isErr() && parked.error).toMatchObject({
+      stopKind: "publisher_refusal",
+      cooldownUntil,
+      message: `Publisher refusal holds the session until ${cooldownUntil}`,
+    });
+    setSystemTime(expiresAt - 1);
+    expect((await plTkAdapter.fetchPage(cursor, {})).isErr()).toBe(true);
     expect(
       seen.filter(({ url }) => url.pathname === "/ipo/Sprawa"),
     ).toHaveLength(1);
-    expect((await plTkSessionCooldown.read(cursor)).unwrap()).toBeNull();
-    const replayed = await plTkAdapter.reparseStoredRaw?.({
-      raw: new TextEncoder().encode(decision.sourceRaw ?? ""),
-      contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-      caseNumber: decision.caseNumber,
-      sourceDocumentId: "16940",
-      language: "pl",
-      court: decision.court,
-      ecli: null,
-      decisionDate: decision.decisionDate ?? null,
-      decisionType: decision.decisionType ?? null,
-      sourceUrl: decision.sourceUrl ?? null,
-      documentUrl: decision.documentUrl ?? null,
-      metadata: {},
+    expect(seen.filter(({ url }) => url.pathname === "/ipo/")).toHaveLength(1);
+    setSystemTime(expiresAt);
+    await plTkAdapter.fetchPage(cursor, {});
+    expect(
+      seen.filter(({ url }) => url.pathname === "/ipo/Sprawa"),
+    ).toHaveLength(2);
+  });
+
+  test("a case maintenance page sends the current row through unread escalation only", async () => {
+    const seen = installPortal({
+      listingPage: () =>
+        printViewPage(
+          [
+            { id: "16941", date: "2026-03-02" },
+            { id: "16940", date: "2026-03-01" },
+          ],
+          1,
+          1,
+        ),
+      casePage: () => html("<html><h1>Przerwa techniczna</h1></html>"),
     });
-    expect(replayed).toEqual({ type: "parsed", result: decision });
+    const page = (
+      await plTkAdapter.fetchPage("preliminary:0,0,0", {})
+    ).unwrap();
+    expect(page.decisions).toEqual([]);
+    expect(page.nextCursor).toBe("preliminary:0,0,1");
+    expect(page.unreadItems).toMatchObject([
+      {
+        listing: { sourceDocumentId: "16940", isListingOnly: true },
+        outcome: {
+          type: "unavailable",
+          cause: { kind: "publisher-page", reason: "unexpected-format" },
+        },
+      },
+    ]);
+    expect(
+      seen.filter(({ url }) => url.pathname === "/ipo/Sprawa"),
+    ).toHaveLength(1);
   });
 });
 

@@ -7,6 +7,7 @@ import {
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SyncPage } from "@stll/case-law-ingestion-core/ingestion-types";
+import { PublisherPageError } from "@stll/case-law-ingestion-core/publisher-page";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import type { DocumentStageObserver } from "@stll/legal-atlas/document-fetch-diagnostics";
 import {
@@ -253,6 +254,7 @@ type LogCycleTerminationOptions = {
     adapterKey: string;
     cursor: string;
     reason: string;
+    cooldownUntil?: string | undefined;
     inserted: number;
     skipped: number;
   };
@@ -389,6 +391,32 @@ const runScopedIngestionPipeline = async ({
   const maxPages = maxPagesOverride ?? adapter.maxSyncPages ?? MAX_SYNC_PAGES;
   const pageTimeout = adapter.pageTimeoutMs ?? ADAPTER_TIMEOUT.PAGE;
 
+  const applyHoldCheckpoint = (
+    held: NonNullable<SyncPage["holdCheckpoint"]>,
+    nextCursor: string | null,
+  ): void => {
+    if (held.reason === undefined) {
+      heldCheckpoint = {
+        holdCheckpoint: { stopKind: held.stopKind, cursorBefore: cursor },
+      };
+    } else {
+      haltReason = held.reason;
+      termination = failedCycleTermination(held.stopKind);
+      logCycleTermination({
+        termination,
+        attributes: {
+          adapterKey: adapter.key,
+          cursor: nextCursor ?? "",
+          reason: haltReason,
+          cooldownUntil: held.cooldownUntil,
+          inserted,
+          skipped,
+        },
+      });
+    }
+    cursor = nextCursor;
+  };
+
   const fetchObservedPage = async (
     fetchCursor: string | null,
     pageSignal: AbortSignal,
@@ -513,12 +541,17 @@ const runScopedIngestionPipeline = async ({
       // publisher failure, while the page waited on the database, does not
       // turn that failure into our deadline.
       const pageStopKind = observedPageResult.value.stopKind;
+      const error = observedPageResult.value.error;
       STOP_LOGGER[pageStopKind](
         "case_law.ingestion.adapter_halted",
         sanitizeErrorAttributesForOutput({
           adapterKey: adapter.key,
           cursor: cursor ?? "",
-          httpStatus: String(observedPageResult.value.error.httpStatus ?? ""),
+          httpStatus: String(error.httpStatus ?? ""),
+          ...(error instanceof PublisherPageError &&
+          error.cooldownUntil !== undefined
+            ? { cooldownUntil: error.cooldownUntil }
+            : {}),
           reason,
           stopKind: pageStopKind,
           inserted,
@@ -786,9 +819,11 @@ const runScopedIngestionPipeline = async ({
    */
   const settlePageUnreadItems = async ({
     unreadItems,
+    holdCursor,
     observation,
   }: {
     unreadItems: SyncPage["unreadItems"];
+    holdCursor: SyncPage["unreadItemsHoldCursor"];
     observation: { order: bigint; observedAt: Date };
   }): Promise<string | null> => {
     if (
@@ -838,6 +873,9 @@ const runScopedIngestionPipeline = async ({
       }
       return null;
     }
+    if (holdCursor !== undefined) {
+      cursor = holdCursor;
+    }
     termination = failedCycleTermination(
       INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
     );
@@ -879,6 +917,7 @@ const runScopedIngestionPipeline = async ({
     }
     return await settlePageUnreadItems({
       unreadItems: page.unreadItems,
+      holdCursor: page.unreadItemsHoldCursor,
       observation,
     });
   };
@@ -957,10 +996,7 @@ const runScopedIngestionPipeline = async ({
       }
 
       if (page.holdCheckpoint !== undefined) {
-        heldCheckpoint = {
-          holdCheckpoint: { ...page.holdCheckpoint, cursorBefore: cursor },
-        };
-        cursor = page.nextCursor;
+        applyHoldCheckpoint(page.holdCheckpoint, page.nextCursor);
         break;
       }
       cursor = page.nextCursor;

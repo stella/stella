@@ -157,7 +157,9 @@ const createPublisherGateSlotAtInterval = ({
       key: gateId,
       publisherCode: gateId,
       publisher,
-      ...(gateId === "cellar-eu" ? { cooldown: "shared" as const } : {}),
+      ...(gateId === "cellar-eu" || gateId === "uzp-pl"
+        ? { cooldown: "shared" as const }
+        : {}),
     },
     dependencies,
   );

@@ -1,6 +1,6 @@
 // parser-output-unchanged: Read errors derive their existing stop kinds from transport evidence.
 // parser-output-unchanged: AdapterFetchError extracted unchanged into @stll/case-law-ingestion-core; stop kinds and parsed records are identical.
-import { panic, Result, TaggedError } from "better-result";
+import { panic, TaggedError } from "better-result";
 
 import { TimeoutError } from "@stll/concurrency/with-timeout";
 import {
@@ -14,12 +14,10 @@ import {
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
 
-import type { AdapterKey } from "./ingestion-constants";
-import { OWNER_STOP_KIND } from "./owned-adapter-failure";
-import type { PublisherGateId } from "./publisher-gates";
+import { ownedStatusErrors, OWNER_STOP_KIND } from "./owned-adapter-failure";
 import { isLiveReadRefusal } from "./read-outcome";
 
-type AdapterFetchErrorOptions = {
+export type AdapterFetchErrorOptions = {
   message: string;
   adapterKey: string;
   cursor: string | null;
@@ -108,104 +106,6 @@ export class AdapterFetchError extends TaggedError(
   }
 }
 
-/** Gate failures describe an operation on our own pacing infrastructure. */
-export const runPublisherGateOperation = async <TValue>(
-  operation: () => Promise<TValue>,
-  context: Omit<
-    AdapterFetchErrorOptions,
-    "cause" | "httpStatus" | "retryAfter"
-  >,
-): Promise<Result<TValue, AdapterFetchError>> =>
-  await Result.tryPromise({
-    try: operation,
-    catch: (cause) =>
-      new AdapterFetchError({
-        ...context,
-        cause,
-        [OWNER_STOP_KIND]: INGESTION_STOP_KIND.INTERNAL_ERROR,
-      }),
-  });
-
-const STOP_STATUSES = {
-  "return-response": [],
-  "stop-rate-limit": [429],
-  "stop-refusal": [401, 403, 429],
-} as const satisfies Record<string, readonly number[]>;
-
-export type PublisherRefusalMode = keyof typeof STOP_STATUSES;
-
-/** Classify a transport refusal from its actual response and request policy. */
-export const publisherTransportRefusalOf = (
-  response: Response,
-  {
-    adapterKey,
-    refusalMode = "return-response",
-    isRateLimitRedirect,
-  }: {
-    adapterKey: AdapterKey;
-    refusalMode?: PublisherRefusalMode | undefined;
-    isRateLimitRedirect?: ((response: Response) => boolean) | undefined;
-  },
-): AdapterFetchError | undefined => {
-  if (
-    !STOP_STATUSES[refusalMode].some((status) => status === response.status) &&
-    !(
-      response.status >= 300 &&
-      response.status < 400 &&
-      isRateLimitRedirect?.(response)
-    )
-  ) {
-    return undefined;
-  }
-  const retryAfter = response.headers.get("Retry-After");
-  return new AdapterFetchError({
-    message: `Publisher request refused: ${response.status}`,
-    adapterKey,
-    cursor: null,
-    httpStatus: response.status,
-    ...(retryAfter === null ? {} : { retryAfter }),
-    [OWNER_STOP_KIND]: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-  });
-};
-
-type PublisherRateLimitRefusalErrorOptions = {
-  cursor: string | null;
-  publisherKey: PublisherGateId;
-  status: number;
-  cooldownUntilEpochMs: number;
-  retryAfter?: string | null;
-  adapterKey: AdapterKey;
-};
-
-/** The publisher gate recorded a shared retry deadline. */
-export class PublisherRateLimitRefusalError extends AdapterFetchError {
-  override readonly name = "PublisherRateLimitRefusalError";
-  readonly publisherKey: PublisherGateId;
-  readonly status: number;
-  readonly cooldownUntilEpochMs: number;
-
-  constructor({
-    publisherKey,
-    status,
-    cooldownUntilEpochMs,
-    retryAfter,
-    adapterKey,
-    cursor,
-  }: PublisherRateLimitRefusalErrorOptions) {
-    super({
-      message: `Publisher rate limit refused: ${status}`,
-      adapterKey,
-      cursor,
-      httpStatus: status,
-      ...(typeof retryAfter === "string" ? { retryAfter } : {}),
-      [OWNER_STOP_KIND]: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-    });
-    this.publisherKey = publisherKey;
-    this.status = status;
-    this.cooldownUntilEpochMs = cooldownUntilEpochMs;
-  }
-}
-
 /** Add request context without replacing an earlier classified failure. */
 export const relayAdapterFetchError = (
   cause: AdapterFetchError,
@@ -250,10 +150,11 @@ const ingestionFailureOf = (
     }
     if (fallback === "adapter") {
       if (current instanceof FetchBoundaryError) {
-        if (current.status !== undefined) {
-          return { type: "publisher-response", httpStatus: current.status };
+        const status = ownedStatusErrors.get(current);
+        if (status !== undefined) {
+          return { type: "publisher-response", httpStatus: status };
         }
-        fetchBoundary = true;
+        fetchBoundary ||= current.status === undefined;
       }
       if (isConnectionFailure(current)) {
         return { type: "connection" };

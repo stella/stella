@@ -1,4 +1,5 @@
-import { panic, Result } from "better-result";
+// parser-output-unchanged: The read-outcome hash keeps its existing field order and document parsing is unchanged.
+import { panic } from "better-result";
 /**
  * Listed items whose read did not produce them, and what each costs the page.
  *
@@ -20,21 +21,17 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import type {
-  IngestionResult,
-  UnreadListedItem,
-  UnreadOutcome,
+import {
+  type IngestionResult,
+  type UnreadListedItem,
+  type UnreadOutcome,
+  withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-// parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
-import { createSha256 } from "@stll/sha256/bun";
 
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  type PlainTextMetadataValue,
-  toPlainTextMetadataObject,
-} from "@/api/lib/case-law/plain-text";
+import type { PlainTextMetadataValue } from "@/api/lib/case-law/plain-text";
 import {
   READ_OUTCOME_METADATA_KEY,
   type StoredReadOutcome,
@@ -124,33 +121,11 @@ const storedOutcome = (
   }
 };
 
-const contentHash = (input: string): string =>
-  createSha256().update(input).digest("hex");
-
-/**
- * The listing-only row an unread item stores: the adapter's listing with the
- * typed outcome in its metadata. The outcome joins the hash, so a row an
- * earlier listing-only observation stored is rewritten to carry it.
- */
 const terminalListing = (
   { listing, outcome }: UnreadListedItem,
   consecutiveCycles: number,
-): IngestionResult => {
-  const stored = storedOutcome(outcome, consecutiveCycles);
-  const metadata = toPlainTextMetadataObject({
-    [READ_OUTCOME_METADATA_KEY]: stored,
-  });
-  if (Result.isError(metadata)) {
-    return panic(
-      `Unread outcome is not plain metadata: ${metadata.error.message}`,
-    );
-  }
-  return {
-    ...listing,
-    metadata: { ...listing.metadata, ...metadata.value },
-    rawHash: contentHash(`${listing.rawHash}|${JSON.stringify(stored)}`),
-  };
-};
+): IngestionResult =>
+  withStoredReadOutcome(listing, storedOutcome(outcome, consecutiveCycles));
 
 const EMPTY_UNREAD_ITEMS: readonly UnreadListedItem[] = [];
 

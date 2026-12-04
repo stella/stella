@@ -470,6 +470,15 @@ const fetchCompletionCandidate = async (
             cause: null,
           }),
         );
+      case "formex-unreadable":
+        return Result.err(
+          new CompletionStageFailure({
+            message: "Selected Formex manifestation could not be read",
+            code: "publisher",
+            scope: "row",
+            cause: null,
+          }),
+        );
       case "formex-gone":
         return Result.err(
           new CompletionPublisherGone({

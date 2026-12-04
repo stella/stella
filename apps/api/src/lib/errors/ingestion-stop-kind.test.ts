@@ -5,12 +5,13 @@ import {
   PublisherPageError,
   readPublisherTextPage,
 } from "@stll/case-law-adapters/publisher-page";
+import { publisherReadStatusError } from "@stll/case-law-adapters/publisher-read";
 import {
-  publisherTransportRefusalOf,
-  relayAdapterFetchError,
-  runPublisherGateOperation,
-} from "@stll/case-law-ingestion-core/adapter-fetch-error";
-import { readOutcomeOfStatus } from "@stll/case-law-ingestion-core/read-outcome";
+  testPublisherGateOperation,
+  testPublisherReadOutcome,
+  testPublisherRefusal,
+} from "@stll/case-law-adapters/publisher-transport-test-helper";
+import { relayAdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { FetchBoundaryError } from "@stll/errors";
 import type { FailureGrade, FailureReason } from "@stll/errors";
 import {
@@ -81,7 +82,7 @@ describe("ingestion failure kinds", () => {
       cause: { kind: "http-status", retryAfter: null },
     };
     expect(adapterError(forged).stopKind).toBe("adapter_error");
-    expect(adapterError(readOutcomeOfStatus(403, "source")).stopKind).toBe(
+    expect(adapterError(testPublisherReadOutcome(403, "source")).stopKind).toBe(
       "publisher_refusal",
     );
     class AttemptedOverrideError extends AdapterFetchError {
@@ -108,8 +109,10 @@ describe("ingestion failure kinds", () => {
   });
 
   test("a failed publisher gate operation is internal", async () => {
-    const gate = await runPublisherGateOperation(
-      () => Promise.reject(new Error("Gate operation failed")),
+    const gate = await testPublisherGateOperation(
+      async () => {
+        throw new Error("Gate operation failed");
+      },
       { adapterKey: "pl-tk", cursor: null, message: "Gate operation failed" },
     );
     const error = gate.isErr() ? gate.error : panic("Expected a gate failure");
@@ -121,11 +124,7 @@ describe("ingestion failure kinds", () => {
     source_unreachable: adapterError(
       new DOMException("Timeout", "TimeoutError"),
     ),
-    publisher_refusal:
-      publisherTransportRefusalOf(new Response(null, { status: 429 }), {
-        adapterKey: "pl-tk",
-        refusalMode: "stop-rate-limit",
-      }) ?? panic("Expected a recognized publisher refusal"),
+    publisher_refusal: testPublisherRefusal(429, "pl-tk"),
     adapter_error: adapterError(new SyntaxError("Invalid source row")),
     deadline: adapterError(new DOMException("Canceled", "AbortError")),
   } satisfies Record<
@@ -133,7 +132,13 @@ describe("ingestion failure kinds", () => {
     AdapterFetchError
   >;
 
-  for (const [stopKind, error] of Object.entries(examples)) {
+  for (const stopKind of [
+    "source_unreachable",
+    "publisher_refusal",
+    "adapter_error",
+    "deadline",
+  ] as const satisfies readonly (keyof typeof examples)[]) {
+    const error = examples[stopKind];
     test(`grades declared ${stopKind} outcomes through the real grader`, () => {
       expect(error.stopKind).toBe(stopKind);
       expectGrading(error);
@@ -167,9 +172,7 @@ describe("ingestion failure kinds", () => {
             message: "Response failed",
           }),
         ).stopKind,
-      ).toBe(
-        [401, 403, 429].includes(httpStatus) ? "publisher_refusal" : expected,
-      );
+      ).toBe("adapter_error");
     });
   }
 
@@ -202,6 +205,21 @@ describe("ingestion failure kinds", () => {
     );
     expect(ingestionStopKindOf(cause, "adapter")).toBe("source_unreachable");
     expect(ingestionStopKindOf(cause)).toBe("internal_error");
+  });
+
+  test("transport grading keeps the observed status if diagnostic fields change", () => {
+    const response = testPublisherReadOutcome(503, "source");
+    if (response.type !== "unavailable" || response.cause.kind !== "status") {
+      return panic("Expected a status read from transport");
+    }
+    const error = publisherReadStatusError(
+      Object.assign(response.cause, { status: 429 }),
+      "https://example.com",
+      "Response unavailable",
+    );
+    expect(error.status).toBe(503);
+    Object.assign(error, { status: 429 });
+    expect(adapterError(error).stopKind).toBe("source_unreachable");
   });
 
   test("a body-read connection reset is a source failure", () => {
@@ -255,8 +273,10 @@ describe("ingestion failure kinds", () => {
   });
 
   test("relays a typed cause through the CJEU SPARQL request context", async () => {
-    const gated = await runPublisherGateOperation(
-      () => Promise.reject(new Error("Gate operation failed")),
+    const gated = await testPublisherGateOperation(
+      async () => {
+        throw new Error("Gate operation failed");
+      },
       { adapterKey: "eu-ecj", cursor: null, message: "Gate operation failed" },
     );
     const cause = gated.isErr()

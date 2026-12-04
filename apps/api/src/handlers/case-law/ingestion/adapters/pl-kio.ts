@@ -21,16 +21,21 @@ import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day
 import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
-  PublisherPageError,
+  type PublisherPageError,
   type PublisherPageEvidence,
   readPublisherTextPage,
+  unavailablePublisherPageCause,
 } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisher,
+  unavailablePublisherStatus,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
-import { rethrowCycleStop } from "@stll/case-law-adapters/retry";
+import {
+  parkPublisherReadRefusal,
+  rethrowCycleStop,
+} from "@stll/case-law-adapters/retry";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
@@ -47,6 +52,7 @@ import {
   isPersistableSourceDocumentId,
   PUBLISHER_REQUEST,
   readStoredRawListing,
+  replayUnavailableListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   SOURCE_TOTAL_PROBE_FAILURE,
   sourceTotalProbeFailed,
@@ -70,6 +76,7 @@ import type {
   StoredRawReparseInput,
   StoredRawReparseOutcome,
   SyncPage,
+  UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
@@ -89,6 +96,7 @@ import {
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
 import { readCappedBytes } from "@stll/skills/streaming";
@@ -100,11 +108,11 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import {
-  READ_OUTCOME_METADATA_KEY,
   type ReadOutcome,
   readPresent,
   readUnavailable,
-  storedReadUnavailable,
+  type ReadUnavailableCause,
+  type UnavailablePublisherPageCause,
 } from "@/api/lib/errors/read-outcome";
 import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
@@ -754,7 +762,6 @@ const RAW_PART = {
   DETAIL: "detail",
   DOCUMENT: "document",
   DOCUMENT_REJECTION: "document-rejection",
-  DOCUMENT_READ_STATE: "document-read-state",
 } as const;
 
 const listPlKioSourceFields = (parts: SourceRawParts): readonly string[] => {
@@ -919,7 +926,8 @@ type PlKioFetchResult =
   | {
       type: "document-unavailable";
       decision: IngestionResult;
-      error: PublisherPageError;
+      error: AdapterFetchError;
+      unreadItem: UnreadListedItem;
     };
 
 type LoadedPlKioHtml = ReturnType<typeof loadPlKioHtml>;
@@ -940,7 +948,6 @@ type AssemblePlKioDecisionOptions = {
     | { type: typeof PL_KIO_DOCUMENT_REJECTION.OVERSIZED };
   /** A replay can retain its decoded envelope without serializing it again. */
   sourceRaw?: string;
-  documentReadState?: "publisher-unavailable" | "publisher-refused" | undefined;
 };
 
 type PlKioDocumentReadState = {
@@ -1127,22 +1134,6 @@ const plKioDecisionDate = (
   };
 };
 
-const plKioReadOutcomeMetadata = (
-  checkedRead: AssemblePlKioDecisionOptions["documentReadState"],
-  rejection: PlKioDocumentReadState["rejection"],
-) => ({
-  documentStatus: checkedRead ?? rejection,
-  ...(checkedRead === "publisher-unavailable"
-    ? {
-        [READ_OUTCOME_METADATA_KEY]: storedReadUnavailable({
-          scope: "document",
-          cause: { kind: "thrown", error: undefined },
-          consecutiveCycles: 1,
-        }),
-      }
-    : {}),
-});
-
 const plKioIdentifiersOf = (dockets: readonly string[]) =>
   dockets.map((value) => ({
     type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
@@ -1157,7 +1148,6 @@ const plKioIdentifiersOf = (dockets: readonly string[]) =>
 export const assemblePlKioDecision = ({
   detailHtml,
   document: documentRead,
-  documentReadState: checkedRead,
   item,
   sourceRaw: replaySourceRaw,
 }: AssemblePlKioDecisionOptions): PlKioBuildResult => {
@@ -1217,8 +1207,7 @@ export const assemblePlKioDecision = ({
       decisionType,
       sourceDocumentId,
     });
-  const listingOnly =
-    detail === null || unavailableCourt || checkedRead !== undefined;
+  const listingOnly = detail === null || unavailableCourt;
   const publishedDate =
     plKioIsoDate(fieldOf(detail, "Data wydania rozstrzygnięcia")) ??
     plKioIsoDate(item.issueDate);
@@ -1294,12 +1283,7 @@ export const assemblePlKioDecision = ({
     replaySourceRaw ??
     plKioSourceRawOf({
       detailHtml,
-      documentParts: {
-        ...documentReadState.rawParts,
-        ...(checkedRead === undefined
-          ? {}
-          : { [RAW_PART.DOCUMENT_READ_STATE]: checkedRead }),
-      },
+      documentParts: documentReadState.rawParts,
       item,
     });
 
@@ -1342,7 +1326,7 @@ export const assemblePlKioDecision = ({
       decisionDate,
       decisionType,
       decisionForm,
-      ...plKioReadOutcomeMetadata(checkedRead, documentReadState.rejection),
+      documentStatus: documentReadState.rejection,
       documentId: id,
       quarantineReason,
       ...(courtTooLong ? { courtAsStated: statedCourt } : {}),
@@ -1415,23 +1399,50 @@ const receive = async ({
     return panic(`uzp request escaped the publisher origin: ${cursor}`);
   }
   const url = target.toString();
-  const responseOutcome = await readPublisher(url, {
-    method: form === undefined ? "GET" : "POST",
-    ...(form === undefined ? {} : { body: form.toString() }),
-    headers:
-      form === undefined
-        ? {}
-        : {
-            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-          },
-    redirect: "error",
-    fetchStage,
-    refusalScope: fetchStage === "listing" ? "source" : "document",
-    adapterKey: ADAPTER_KEYS.PL_KIO,
-    retryPolicy: "publisher-backoff",
-    signal,
-    timeoutMs,
+  const requested = await Result.tryPromise({
+    try: async () =>
+      await readPublisher(url, {
+        method: form === undefined ? "GET" : "POST",
+        ...(form === undefined ? {} : { body: form.toString() }),
+        headers:
+          form === undefined
+            ? {}
+            : {
+                "Content-Type":
+                  "application/x-www-form-urlencoded; charset=UTF-8",
+              },
+        redirect: "error",
+        fetchStage,
+        refusalScope: fetchStage === "listing" ? "source" : "document",
+        adapterKey: ADAPTER_KEYS.PL_KIO,
+        retryPolicy: "publisher-backoff",
+        signal,
+        timeoutMs,
+      }),
+    catch: (error) => error,
   });
+  if (requested.isErr()) {
+    rethrowCycleStop(requested.error, signal);
+    const cause =
+      fetchStage === "document"
+        ? unavailablePublisherStatus(requested.error)
+        : undefined;
+    return {
+      outcome: readUnavailable(
+        cause ?? { kind: "thrown", error: requested.error },
+      ),
+      url,
+    };
+  }
+  const outcome = requested.value;
+  const exhausted =
+    fetchStage === "document" &&
+    outcome.type === "unavailable" &&
+    outcome.cause.kind === "thrown"
+      ? unavailablePublisherStatus(outcome.cause.error)
+      : undefined;
+  const responseOutcome =
+    exhausted === undefined ? outcome : readUnavailable<Response>(exhausted);
   if (responseOutcome.type !== "present") {
     return { outcome: responseOutcome, url };
   }
@@ -1634,6 +1645,55 @@ const inspectPlKioDocument = (
   return Result.ok({ type: "read", html, loaded });
 };
 
+const checkedKioDocumentFailure = async (
+  error: PublisherPageError,
+  item: PlKioListingItem,
+  detailHtml: string | undefined,
+  signal?: AbortSignal,
+): Promise<Result<PlKioFetchResult, AdapterFetchError>> => {
+  if (error.classification === "refusal") {
+    return Result.err(
+      await parkPublisherReadRefusal(
+        "uzp-pl",
+        error,
+        { adapterKey: ADAPTER_KEYS.PL_KIO, cursor: error.cursor },
+        signal,
+      ),
+    );
+  }
+  const cause = unavailablePublisherPageCause(error);
+  if (cause === undefined) {
+    return Result.err(error);
+  }
+  return unreadKioDocument(error, cause, item, detailHtml);
+};
+
+const unreadKioDocument = (
+  error: AdapterFetchError,
+  cause: ReadUnavailableCause | UnavailablePublisherPageCause,
+  item: PlKioListingItem,
+  detailHtml: string | undefined,
+): Result<PlKioFetchResult, AdapterFetchError> => {
+  const { decision } = assemblePlKioDecision({
+    item,
+    detailHtml,
+    document: { type: "unavailable" },
+  });
+  const { sourceDocumentId } = decision;
+  if (sourceDocumentId === undefined) {
+    return Result.err(error);
+  }
+  return Result.ok({
+    type: "document-unavailable",
+    decision,
+    error,
+    unreadItem: {
+      listing: { ...decision, sourceDocumentId, isListingOnly: true },
+      outcome: { type: "unavailable", cause },
+    },
+  });
+};
+
 /**
  * Fetch the record and the document of a listed ruling, then assemble it. A
  * refused request is the item's failure, never its absence; only the
@@ -1674,15 +1734,28 @@ export const fetchPlKioDecision = async ({
       }),
     );
   }
-  if (detailRequested.outcome.type !== "present") {
+  if (detailRequested.outcome.type === "refused") {
     return Result.err(
-      unreadPublisherError({
-        outcome: detailRequested.outcome,
-        message: `orzeczenia.uzp.gov.pl: record ${id} failed`,
-        adapterKey: ADAPTER_KEYS.PL_KIO,
-        cursor,
-      }),
+      await parkPublisherReadRefusal(
+        "uzp-pl",
+        detailRequested.outcome,
+        { adapterKey: ADAPTER_KEYS.PL_KIO, cursor },
+        signal,
+      ),
     );
+  }
+  if (detailRequested.outcome.type !== "present") {
+    const error = unreadPublisherError({
+      outcome: detailRequested.outcome,
+      message: `orzeczenia.uzp.gov.pl: record ${id} failed`,
+      adapterKey: ADAPTER_KEYS.PL_KIO,
+      cursor,
+    });
+    return detailRequested.outcome.type === "unavailable" &&
+      detailRequested.outcome.cause.kind === "status" &&
+      error.stopKind === INGESTION_STOP_KIND.SOURCE_UNREACHABLE
+      ? unreadKioDocument(error, detailRequested.outcome.cause, item, undefined)
+      : Result.err(error);
   }
   const detail = readPublisherTextPage({
     ...detailRequested.outcome.value,
@@ -1701,7 +1774,12 @@ export const fetchPlKioDecision = async ({
     },
   });
   if (detail.isErr()) {
-    return detail;
+    return await checkedKioDocumentFailure(
+      detail.error,
+      item,
+      undefined,
+      signal,
+    );
   }
   const { record, body: detailBody } = detail.value;
   const content = await receive({
@@ -1735,15 +1813,28 @@ export const fetchPlKioDecision = async ({
       }),
     );
   }
-  if (content.outcome.type !== "present") {
+  if (content.outcome.type === "refused") {
     return Result.err(
-      unreadPublisherError({
-        outcome: content.outcome,
-        message: `orzeczenia.uzp.gov.pl: document ${id} failed`,
-        adapterKey: ADAPTER_KEYS.PL_KIO,
-        cursor,
-      }),
+      await parkPublisherReadRefusal(
+        "uzp-pl",
+        content.outcome,
+        { adapterKey: ADAPTER_KEYS.PL_KIO, cursor },
+        signal,
+      ),
     );
+  }
+  if (content.outcome.type !== "present") {
+    const error = unreadPublisherError({
+      outcome: content.outcome,
+      message: `orzeczenia.uzp.gov.pl: document ${id} failed`,
+      adapterKey: ADAPTER_KEYS.PL_KIO,
+      cursor,
+    });
+    return content.outcome.type === "unavailable" &&
+      content.outcome.cause.kind === "status" &&
+      error.stopKind === INGESTION_STOP_KIND.SOURCE_UNREACHABLE
+      ? unreadKioDocument(error, content.outcome.cause, item, detailBody)
+      : Result.err(error);
   }
   const { bytes, headers, httpStatus } = content.outcome.value;
   const document = readPublisherTextPage<Required<PlKioDocumentHtml>>({
@@ -1757,13 +1848,12 @@ export const fetchPlKioDecision = async ({
     inspect: inspectPlKioDocument,
   });
   if (document.isErr()) {
-    return document.error.classification === "unusable"
-      ? document
-      : Result.ok({
-          type: "document-unavailable",
-          decision: withheldKioDocument(item, detailBody, document.error),
-          error: document.error,
-        });
+    return await checkedKioDocumentFailure(
+      document.error,
+      item,
+      detailBody,
+      signal,
+    );
   }
   return Result.ok(
     assemblePlKioDecision({
@@ -1800,21 +1890,18 @@ const reparsePlKioStoredRaw = (
   } else {
     document = { type: "unavailable" };
   }
-  const checkedRead = read.parts[RAW_PART.DOCUMENT_READ_STATE];
-  const documentReadState =
-    storedDocument === undefined &&
-    (checkedRead === "publisher-refused" ||
-      checkedRead === "publisher-unavailable")
-      ? checkedRead
-      : undefined;
   const built = assemblePlKioDecision({
     item: normalizePlKioListingItem(read.listing),
-    documentReadState,
     detailHtml: read.parts[RAW_PART.DETAIL],
     document,
     sourceRaw: read.sourceRaw,
   });
-  return { type: "parsed", result: built.decision };
+  return {
+    type: "parsed",
+    result: replayUnavailableListing(built.decision, stored, {
+      hasDocument: storedDocument !== undefined,
+    }),
+  };
 };
 
 // ── Crawl cursor ─────────────────────────────────────────
@@ -1924,29 +2011,9 @@ type Built = {
   decisions: IngestionResult[];
   itemBuildFailures: number;
   aborted: boolean;
+  unreadItem?: UnreadListedItem;
+  refusal?: AdapterFetchError;
 };
-
-const isCheckedKioDetailRefusal = (
-  error: AdapterFetchError,
-): error is PublisherPageError =>
-  error instanceof PublisherPageError &&
-  error.refusalScope === "document" &&
-  error.classification === "refusal";
-
-const withheldKioDocument = (
-  item: PlKioListingItem,
-  detailHtml: string | undefined,
-  error: PublisherPageError,
-): IngestionResult =>
-  assemblePlKioDecision({
-    item,
-    detailHtml,
-    document: { type: "unavailable" },
-    documentReadState:
-      error.classification === "unavailable"
-        ? "publisher-unavailable"
-        : "publisher-refused",
-  }).decision;
 
 const buildRows = async (
   rows: readonly PlKioListingItem[],
@@ -1965,7 +2032,13 @@ const buildRows = async (
       rawListing: JSON.stringify(item),
       decisionOf: (result) =>
         result.isOk() ? result.value.decision : undefined,
-      build: async () => await fetchPlKioDecision({ cursor, item, signal }),
+      build: async () =>
+        Result.flatten(
+          await Result.tryPromise({
+            try: async () => await fetchPlKioDecision({ cursor, item, signal }),
+            catch: adapterCatch(ADAPTER_KEYS.PL_KIO, cursor),
+          }),
+        ),
     });
     if (captured.type === "item_build_failed") {
       itemBuildFailures += 1;
@@ -1974,15 +2047,28 @@ const buildRows = async (
     }
     const attempted = captured.value;
     if (Result.isError(attempted)) {
-      if (isCheckedKioDetailRefusal(attempted.error)) {
-        decisions.push(withheldKioDocument(item, undefined, attempted.error));
-        continue;
+      if (
+        attempted.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
+        decisions.length > 0
+      ) {
+        return Result.ok({
+          decisions,
+          itemBuildFailures,
+          aborted: false,
+          refusal: attempted.error,
+        });
       }
       return attempted;
     }
     const built = attempted.value;
     switch (built.type) {
       case "document-unavailable":
+        return Result.ok({
+          decisions,
+          itemBuildFailures,
+          aborted: false,
+          unreadItem: built.unreadItem,
+        });
       case "detail-unavailable":
       case "built":
         decisions.push(built.decision);
@@ -1995,6 +2081,33 @@ const buildRows = async (
   }
   return Result.ok({ decisions, itemBuildFailures, aborted: false });
 };
+
+const kioPageRows = ({
+  decisions,
+  itemBuildFailures,
+  unreadItem,
+  refusal,
+}: Built): Pick<
+  SyncPage,
+  "decisions" | "itemBuildFailures" | "unreadItems" | "holdCheckpoint"
+> => ({
+  decisions,
+  ...(itemBuildFailures === 0
+    ? {}
+    : {
+        itemBuildFailures: {
+          type: "item_build_failed",
+          count: itemBuildFailures,
+        },
+      }),
+  ...(unreadItem === undefined ? {} : { unreadItems: [unreadItem] }),
+  ...(refusal === undefined
+    ? {}
+    : { holdCheckpoint: { stopKind: refusal.stopKind } }),
+});
+
+const consumedKioRows = (built: Built): number =>
+  built.decisions.length + (built.unreadItem === undefined ? 0 : 1);
 
 /**
  * One page of the tail: the unfiltered ascending listing past every row
@@ -2032,22 +2145,24 @@ const fetchTailPage = async (
   if (Result.isError(built)) {
     return built;
   }
-  const { decisions, itemBuildFailures, aborted } = built.value;
   return Result.ok({
-    decisions,
-    ...(itemBuildFailures === 0
+    ...kioPageRows(built.value),
+    sourceUrl: listed.value.url,
+    ...(built.value.unreadItem === undefined
       ? {}
       : {
-          itemBuildFailures: {
-            type: "item_build_failed" as const,
-            count: itemBuildFailures,
-          },
+          unreadItemsHoldCursor: encodePlKioCursor({
+            ...parked,
+            tail: parked.tail + built.value.decisions.length,
+          }),
         }),
-    sourceUrl: listed.value.url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-    nextCursor: aborted
+    nextCursor: built.value.aborted
       ? cursor
-      : encodePlKioCursor({ ...parked, tail: parked.tail + rows.length }),
+      : encodePlKioCursor({
+          ...parked,
+          tail: parked.tail + consumedKioRows(built.value),
+        }),
   });
 };
 
@@ -2071,58 +2186,29 @@ const plKioFetchPage = async (
   if (Result.isError(built)) {
     return built;
   }
-  const { decisions, itemBuildFailures, aborted } = built.value;
-  if (aborted) {
-    // Replay the page rather than checkpoint past rows never reached.
-    return Result.ok({
-      decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
-      sourceUrl: listed.url,
-      publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-      nextCursor: encodePlKioCursor(cursor),
-    });
-  }
-  const reached = cursor.offset + rows.length;
-  if (reached < listed.total) {
-    return Result.ok({
-      decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
-      sourceUrl: listed.url,
-      publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-      nextCursor: encodePlKioCursor({ ...cursor, offset: reached }),
-    });
-  }
-  const next = monthAfter(cursor.month);
+  const reached = cursor.offset + consumedKioRows(built.value);
+  const next =
+    reached < listed.total || built.value.refusal !== undefined
+      ? null
+      : monthAfter(cursor.month);
+  const advancedCursor =
+    next === null
+      ? { ...cursor, offset: reached }
+      : { month: next, offset: 0, tail: cursor.tail };
   return Result.ok({
-    decisions,
-    ...(itemBuildFailures === 0
+    ...kioPageRows(built.value),
+    sourceUrl: listed.url,
+    ...(built.value.unreadItem === undefined
       ? {}
       : {
-          itemBuildFailures: {
-            type: "item_build_failed" as const,
-            count: itemBuildFailures,
-          },
+          unreadItemsHoldCursor: encodePlKioCursor({
+            ...cursor,
+            offset: cursor.offset + built.value.decisions.length,
+          }),
         }),
-    sourceUrl: listed.url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: encodePlKioCursor(
-      next === null
-        ? { ...cursor, offset: reached }
-        : { month: next, offset: 0, tail: cursor.tail },
+      built.value.aborted ? cursor : advancedCursor,
     ),
   });
 };
@@ -2179,9 +2265,6 @@ const buildPlKioFromPayload = async (
     signal,
   });
   if (Result.isError(attempted)) {
-    if (isCheckedKioDetailRefusal(attempted.error)) {
-      return { type: "detail-unavailable" };
-    }
     return await Promise.reject(attempted.error);
   }
   const built = attempted.value;

@@ -115,6 +115,10 @@
       "types": "./src/publisher-page.ts",
       "import": "./src/publisher-page.ts"
     },
+    "./internal/publisher-transport": {
+      "types": "./src/publisher-transport-internal.ts",
+      "import": "./src/publisher-transport-internal.ts"
+    },
     "./publisher-request-gate-hook": {
       "types": "./src/publisher-request-gate-hook.ts",
       "import": "./src/publisher-request-gate-hook.ts"

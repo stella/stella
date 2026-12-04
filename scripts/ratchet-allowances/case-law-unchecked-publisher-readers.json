@@ -1,5 +1,0 @@
-{
-  "metric": "case-law-unchecked-publisher-readers",
-  "delta": 98,
-  "reason": "Introduce the audited list of existing publisher reader and response gaps alongside the registry fixtures. Once on main, this allowance is inert and the measured list can shrink as paths are checked."
-}

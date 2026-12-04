@@ -13,6 +13,7 @@ import {
   DECISION_DOCUMENT_ROLE,
   DECISION_DOCUMENT_ROLE_METADATA_KEY,
 } from "@stll/api-contract/decision-document-role";
+import { testPublisherRefusal } from "@stll/case-law-adapters/publisher-transport-test-helper";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -28,7 +29,6 @@ import type {
   RawIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
-import { FetchBoundaryError } from "@stll/errors";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -1583,6 +1583,41 @@ describe("runIngestionPipeline — cycle deadline", () => {
     });
   });
 
+  test("records the publisher deadline when a settled prefix is checkpointed", async () => {
+    const source = caseLawSourceRow({ name: "Publisher cooldown" });
+    const cooldownUntil = "2026-12-07T12:00:00.000Z";
+    const reason = `Publisher refusal holds the session until ${cooldownUntil} (Retry-After: 259200)`;
+    czNsAdapter.fetchPage = async () =>
+      Result.ok({
+        decisions: [],
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        nextCursor: "before-refused-row",
+        holdCheckpoint: {
+          stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+          reason,
+          cooldownUntil,
+        },
+      });
+    let persistedCursor: string | null | undefined;
+    const result = await runIngestionPipeline({
+      source,
+      sourceLease: testSourceLease(source),
+      acquireStoredTotalAdmission: async () => "held",
+      scopedDb: cursorOnlyDb((cursor) => {
+        persistedCursor = cursor;
+      }),
+      maxPages: 3,
+    });
+    expect(result).toMatchObject({
+      outcome: CYCLE_OUTCOME.FAILED,
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      nextCursor: "before-refused-row",
+      haltReason: reason,
+      pagesProcessed: 0,
+    });
+    expect(persistedCursor).toBe("before-refused-row");
+  });
+
   for (const [stopKind, httpStatus] of [
     ["source_unreachable", 503],
     ["publisher_refusal", 429],
@@ -1597,11 +1632,9 @@ describe("runIngestionPipeline — cycle deadline", () => {
             adapterKey: "cz-ns",
             cursor: source.syncCursor,
             httpStatus,
-            cause: new FetchBoundaryError({
-              url: "https://example.com",
-              status: httpStatus,
-              message: "Publisher response",
-            }),
+            ...(stopKind === "publisher_refusal"
+              ? { cause: testPublisherRefusal(httpStatus, "cz-ns") }
+              : {}),
           }),
         );
       let persistedCursor: string | null | undefined;

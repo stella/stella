@@ -5,6 +5,7 @@ import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-e
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { assertProperty } from "@stll/property-testing";
 
+import { testPublisherRefusal } from "./publisher-transport-test-helper";
 import {
   PublisherRateLimitRefusalError,
   publisherRetryDelay,
@@ -64,12 +65,7 @@ describe("publisher throttling and transient failures", () => {
 
   for (const httpStatus of [401, 403, 429]) {
     test(`${httpStatus} is a publisher refusal even through a cause wrapper`, () => {
-      const cause = new AdapterFetchError({
-        message: "Refused",
-        adapterKey: INIT.adapterKey,
-        cursor: null,
-        httpStatus,
-      });
+      const cause = testPublisherRefusal(httpStatus, INIT.adapterKey);
       expect(
         new AdapterFetchError({
           message: "Page failed",

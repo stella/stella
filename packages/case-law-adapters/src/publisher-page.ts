@@ -6,5 +6,6 @@ export {
   publisherSessionLandingFailure,
   readPublisherBytesPage,
   readPublisherTextPage,
+  unavailablePublisherPageCause,
   validatePublisherPage,
 } from "@stll/case-law-ingestion-core/publisher-page";

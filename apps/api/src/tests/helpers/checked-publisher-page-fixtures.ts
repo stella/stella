@@ -10,12 +10,11 @@ export const PUBLISHER_PAGE_FAULTS = [
   "challenge-body",
   "challenge-header",
   "unavailable",
+  "retry-after-empty",
+  "empty-shell",
+  "truncated-json",
 ] as const;
-export type PublisherPageFault =
-  | (typeof PUBLISHER_PAGE_FAULTS)[number]
-  | "retry-after-empty"
-  | "empty-shell"
-  | "truncated-json";
+export type PublisherPageFault = (typeof PUBLISHER_PAGE_FAULTS)[number];
 
 export const isPublisherRefusalFault = (fault: PublisherPageFault): boolean =>
   fault === "challenge-body" ||
@@ -74,6 +73,8 @@ export type CheckedPageFixture = {
 export const runCheckedPageFixture = async (
   fixture: CheckedPageFixture,
   fault: PublisherPageFault,
+  makeTargetResponse: () => Response = () =>
+    standInResponse({ fault, mime: fixture.mime }),
 ) => {
   const hits: PageRequest[] = [];
   const unexpected: PageRequest[] = [];
@@ -84,13 +85,13 @@ export const runCheckedPageFixture = async (
         async (input, init, delegate) => {
           const request = input instanceof Request ? input : undefined;
           const page = {
-            url: new URL(request?.url ?? String(input)),
+            url: new URL(input instanceof Request ? input.url : input),
             method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
             headers: new Headers(init?.headers ?? request?.headers),
           };
           if (fixture.matches(page)) {
             hits.push(page);
-            return standInResponse({ fault, mime: fixture.mime });
+            return makeTargetResponse();
           }
           const served = fixture.prerequisite?.(page);
           if (served !== undefined) {

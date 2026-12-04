@@ -173,7 +173,7 @@ const expectFormexOutcome = (
   value: unknown,
   fault: PublisherPageFault,
 ): void => {
-  if (!isPublisherRefusalFault(fault)) {
+  if (isPublisherRefusalFault(fault)) {
     expectPageFailure(value, fault);
     return;
   }
@@ -183,10 +183,10 @@ const expectFormexOutcome = (
     !("sourceRaw" in value) ||
     typeof value.sourceRaw !== "string"
   ) {
-    return panic("Expected the retained XHTML decision after a Formex refusal");
+    return panic("Expected the retained XHTML decision with its Formex status");
   }
   const parts = decodeSourceRawEnvelope(value.sourceRaw);
-  expect(parts?.["formex-state"]).toBe("formex:refused:publisher-page");
+  expect(parts?.["formex-state"]).toBe("formex:unreadable");
   expect(parts?.["formex"]).toBeUndefined();
 };
 
@@ -237,7 +237,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   crawl("sk-courts", endpoint(/\/rozhodnutie\?/u)),
   {
     ...crawl("pl-courts", saosDump),
-    requests: (fault) => (fault === "unavailable" ? 2 : 1),
+    requests: (fault) => (isPublisherRefusalFault(fault) ? 1 : 2),
   },
   reconciliation("pl-courts", saosSearch, DAY),
   count("pl-courts", saosSearch),
@@ -335,9 +335,13 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   formexCase("zip", "application/zip"),
 ];
 
-const expectPageFailure = (value: unknown, fault: PublisherPageFault): void => {
+const expectPageFailure = (
+  value: unknown,
+  fault: PublisherPageFault,
+  expectsJson = false,
+): void => {
   expect(value).toBeInstanceOf(PublisherPageError);
-  if (fault === "truncated-json") {
+  if (fault === "truncated-json" && expectsJson) {
     expect(value).toMatchObject({
       classification: "unusable",
       reason: "invalid-syntax",
@@ -564,7 +568,7 @@ const UNCHECKED_PUBLISHER_PAGES = [
   ),
   ...allowedRead(
     "eu-ecj",
-    "Cellar manifestation challenge and stand-in-as-absence paths need recorded responses for genuinely missing language versions",
+    "Cellar manifestation challenge and absence paths await recorded answers for missing language versions",
     [apiReader("eu-ecj", "readDocumentResponse", "readBodyText")],
     "manifestation",
   ),
@@ -699,6 +703,7 @@ const CHECKED_SCOPES_IN_ALLOWANCE_MODULES: Readonly<
   [`${ADAPTER_SOURCE_ROOT}eu-ecj.ts`]: [
     "fetchFormex/checked",
     "fetchFormex/checked",
+    "hasFormexArchiveDocument",
   ],
 };
 
@@ -806,6 +811,22 @@ const UNCHECKED_PAGE_FAULTS: readonly PartialPageAllowance[] = [
     reason:
       "Manifest returns the empty-body read before forwarding Retry-After",
   },
+  {
+    path: "at-findok/reconciliation",
+    fault: "retry-after-empty",
+    reason:
+      "Manifest returns the empty-body read before forwarding Retry-After",
+  },
+  {
+    path: "at-findok/count",
+    fault: "retry-after-empty",
+    reason: "Count shares the manifest reader's early empty-body branch",
+  },
+  {
+    path: "at-findok/document",
+    fault: "retry-after-empty",
+    reason: "Archive returns the empty-body read before forwarding Retry-After",
+  },
 ];
 
 const REGISTERED_ENTRYPOINTS = [
@@ -857,22 +878,26 @@ afterEach(() => {
   setSystemTime();
 });
 
-const EXTRA_FAULTS: Partial<Record<PagePath, readonly PublisherPageFault[]>> = {
-  "at-findok/crawl": ["retry-after-empty"],
-  "cz-nss/listing": ["empty-shell"],
-  "eu-ecj/formex-xml": ["retry-after-empty"],
-  "pl-courts/reconciliation": ["truncated-json"],
-  "pl-kio/attachment": ["retry-after-empty", "empty-shell"],
-  "pl-tk/listing": ["retry-after-empty", "empty-shell"],
-  "pl-uokik/crawl": ["truncated-json"],
-  "uk-fcl/removal": ["empty-shell"],
-};
+const INVALID_JSON_PATHS = new Set<PagePath>([
+  "at-findok/crawl",
+  "at-findok/reconciliation",
+  "cz-ns/crawl",
+  "cz-regional/crawl",
+  "cz-regional/document",
+  "cz-regional/reconciliation",
+  "sk-courts/crawl",
+  "pl-courts/crawl",
+  "pl-courts/reconciliation",
+  "pl-sn/crawl",
+  "pl-sn/reconciliation",
+  "pl-sn/detail",
+  "pl-sn/document",
+  "pl-uokik/crawl",
+  "pl-uokik/reconciliation",
+]);
 
 for (const fixture of CHECKED_PUBLISHER_PAGES) {
-  for (const fault of [
-    ...PUBLISHER_PAGE_FAULTS,
-    ...(EXTRA_FAULTS[fixture.path] ?? []),
-  ]) {
+  for (const fault of PUBLISHER_PAGE_FAULTS) {
     const allowance = UNCHECKED_PAGE_FAULTS.find(
       (entry) => entry.path === fixture.path && entry.fault === fault,
     );
@@ -886,7 +911,10 @@ for (const fixture of CHECKED_PUBLISHER_PAGES) {
       if (allowance !== undefined) {
         expect(value, allowance.reason).not.toBeInstanceOf(PublisherPageError);
         if (fixture.path.endsWith("/count")) {
-          expect(value).toMatchObject({ type: "probe-failed" });
+          expect(value).toMatchObject({
+            type: "probe-failed",
+            errorTag: "AdapterFetchError",
+          });
         } else {
           expect(value).toBeInstanceOf(AdapterFetchError);
           expect(value).toMatchObject({
@@ -896,7 +924,37 @@ for (const fixture of CHECKED_PUBLISHER_PAGES) {
         }
         return;
       }
-      (fixture.expectOutcome ?? expectPageFailure)(value, fault);
+      if (fixture.expectOutcome !== undefined) {
+        fixture.expectOutcome(value, fault);
+      } else {
+        expectPageFailure(value, fault, INVALID_JSON_PATHS.has(fixture.path));
+      }
     });
   }
 }
+
+test("Retry-After on a valid zero is classified before the listing settles", async () => {
+  const fixture = reconciliation("pl-kio", kioList, "2025-09-01");
+  const zero = '<input type="hidden" value="0,0,0,0,0" id="resultCounts" />';
+  const answered = await runCheckedPageFixture(fixture, "unavailable", () =>
+    publisherHtml(zero),
+  );
+  expect(answered.unexpected).toEqual([]);
+  expect(answered.hits).toHaveLength(1);
+  expect(answered.value).toMatchObject({ items: [], publisherCount: 0 });
+  const held = await runCheckedPageFixture(
+    fixture,
+    "retry-after-empty",
+    () =>
+      new Response(zero, {
+        headers: { "content-type": "text/html", "Retry-After": "60" },
+      }),
+  );
+  expect(held.unexpected).toEqual([]);
+  expect(held.hits).toHaveLength(1);
+  expect(held.value).toBeInstanceOf(PublisherPageError);
+  expect(held.value).toMatchObject({
+    classification: "refusal",
+    retryAfter: "60",
+  });
+});

@@ -3,14 +3,14 @@ import { panic } from "better-result";
 import {
   readAbsent,
   type ReadOutcome,
-  readOutcomeOfStatus,
+  readOutcomeForHttpStatus,
   readPresent,
   readUnavailable,
 } from "@/api/lib/errors/read-outcome";
 
 /** A stubbed response as `readPublisher` types it, by its status alone. */
 export const readOfResponse = (response: Response): ReadOutcome<Response> => {
-  const outcome = readOutcomeOfStatus(
+  const outcome = readOutcomeForHttpStatus(
     response.status,
     "document",
     response.headers.get("Retry-After"),

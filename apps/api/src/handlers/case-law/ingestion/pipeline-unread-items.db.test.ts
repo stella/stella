@@ -250,6 +250,35 @@ describe("a listed item whose read stays unavailable", () => {
     expect(await decisionRow(sourceId, "ok-1")).toBeDefined();
   });
 
+  test("persists the settled prefix while an unread row keeps its own cursor", async () => {
+    const sourceId = await crawlSource();
+    const unavailable = [noContent("unread")];
+    const held = await cycle(sourceId, {
+      decisions: [fullDecision("prefix")],
+      unreadItems: unavailable,
+      unreadItemsHoldCursor: "before-unread",
+    });
+
+    expect(held.haltReason).toContain("unavailable");
+    expect((await sourceState(sourceId)).cursor).toBe("before-unread");
+    expect(await decisionRow(sourceId, "prefix")).toBeDefined();
+    expect(await decisionRow(sourceId, "unread")).toBeUndefined();
+
+    for (let count = 1; count < UNAVAILABLE_CYCLES_BEFORE_MARKING; count += 1) {
+      await cycle(sourceId, {
+        decisions: [],
+        unreadItems: unavailable,
+        unreadItemsHoldCursor: "before-unread",
+      });
+    }
+    expect((await sourceState(sourceId)).cursor).toBe("page-2");
+    expect(
+      (await decisionRow(sourceId, "unread"))?.metadata?.[
+        READ_OUTCOME_METADATA_KEY
+      ],
+    ).toMatchObject({ consecutiveCycles: UNAVAILABLE_CYCLES_BEFORE_MARKING });
+  });
+
   test("a stored row keeps its detail byte for byte and records the outcome", async () => {
     const sourceId = await crawlSource();
     await cycle(sourceId, { decisions: [fullDecision("held-1")] });

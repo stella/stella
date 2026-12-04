@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 
-import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
+import { testPublisherRateLimitRefusal } from "@stll/case-law-adapters/publisher-transport-test-helper";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import {
   EMPTY_AST,
@@ -729,7 +729,7 @@ if (!databaseUrl || !runPostgresTests) {
         ...options,
         refreshStoredFormex: async ({ stored }) => {
           visits += 1;
-          throw new PublisherRateLimitRefusalError({
+          throw testPublisherRateLimitRefusal({
             adapterKey: ADAPTER_KEYS.EU_ECJ,
             cursor: stored.sourceDocumentId,
             publisherKey: "cellar-eu",

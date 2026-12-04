@@ -2799,6 +2799,9 @@ export const plTkFixture = (): EnrolledAdapterFixture => ({
         if (Result.isError(built)) {
           return await Promise.reject(built.error);
         }
+        if (built.value.type === "document-unavailable") {
+          return await Promise.reject(built.value.error);
+        }
         return built.value.type === "unkeyable"
           ? panic("pl-tk fixture did not build")
           : built.value.decision;

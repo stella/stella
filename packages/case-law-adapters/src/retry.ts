@@ -53,12 +53,7 @@ import { panic, Result } from "better-result";
  * `publisher-policy.ts` never saw, and neither can forget to.
  */
 
-import {
-  AdapterFetchError,
-  PublisherRateLimitRefusalError,
-  type PublisherRefusalMode,
-  publisherTransportRefusalOf,
-} from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/case-law-consts";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
 import {
@@ -66,6 +61,14 @@ import {
   type AdapterKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
+import {
+  publisherRateLimitRefusal,
+  PublisherRateLimitRefusalError,
+  type PublisherRefusalMode,
+  publisherRequestStatusError,
+  publisherTransportRefusalOf,
+  relayPublisherRateLimitRefusal,
+} from "@stll/case-law-ingestion-core/internal/publisher-transport";
 import { withPublisherReadIo } from "@stll/case-law-ingestion-core/public-read-io-hook";
 import { abortableSleep } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import {
@@ -141,7 +144,7 @@ export const fetchPublisher = async (
   return limitPublisherResponse(response);
 };
 
-export { PublisherRateLimitRefusalError };
+export { PublisherRateLimitRefusalError, relayPublisherRateLimitRefusal };
 
 const PUBLISHER_MAX_ATTEMPTS = 6;
 const PUBLISHER_BASE_DELAY_MS = 2000;
@@ -202,22 +205,19 @@ export const publisherRetryDelay = ({
   return Math.max(jitter, Math.min(Math.max(0, parsed), retryAfterMaxMs));
 };
 
-/** Use the durable run's publisher hold when a checked read detects refusal. */
-export const deferPublisherReadRefusal = async (
+/** Park a publisher after a checked page or typed transport refuses a read. */
+const deferPublisherReadRefusal = async (
   gateId: PublisherGateId,
   refusal: PublisherPageError | ReadRefusal,
-  signal: AbortSignal,
-): Promise<boolean> => {
+  signal?: AbortSignal,
+): Promise<number> => {
   const controls = publisherRunControls(gateId);
-  if (
-    controls === undefined ||
-    !(
-      isLiveReadRefusal(refusal) ||
-      (refusal instanceof PublisherPageError &&
-        refusal.classification === "refusal")
-    )
-  ) {
-    return false;
+  if (!(
+    isLiveReadRefusal(refusal) ||
+    (refusal instanceof PublisherPageError &&
+      refusal.classification === "refusal")
+  )) {
+    return panic("Publisher cooldown requires a checked refusal");
   }
   const retryAfter =
     refusal instanceof PublisherPageError
@@ -233,9 +233,31 @@ export const deferPublisherReadRefusal = async (
       retryAfterMaxMs: MAX_DATE_EPOCH_MS - now,
     }),
   );
-  controls.onRefusal?.(now + delay);
-  await deferPublisherGate(gateId, Math.min(delay, RETRY_AFTER_MAX_MS), signal);
-  return true;
+  controls?.onRefusal?.(now + delay);
+  return await deferPublisherGate(gateId, delay, signal);
+};
+
+/** Turn a checked refusal into the cycle stop after recording its cooldown. */
+export const parkPublisherReadRefusal = async (
+  gateId: PublisherGateId,
+  refusal: PublisherPageError | ReadRefusal,
+  context: { adapterKey: AdapterKey; cursor: string | null },
+  signal?: AbortSignal,
+): Promise<AdapterFetchError> => {
+  const cooldownUntilEpochMs = await deferPublisherReadRefusal(
+    gateId,
+    refusal,
+    signal,
+  );
+  return refusal instanceof PublisherPageError
+    ? refusal
+    : publisherRateLimitRefusal({
+        ...context,
+        publisherKey: gateId,
+        status: refusal.status,
+        retryAfter: refusal.cause.retryAfter,
+        cooldownUntilEpochMs,
+      });
 };
 
 const fetchPublisherRequest = async (
@@ -353,7 +375,7 @@ const fetchPublisherRequest = async (
           }),
         );
         return Result.err(
-          new PublisherRateLimitRefusalError({
+          publisherRateLimitRefusal({
             publisherKey: gateId,
             status: response.status,
             retryAfter,
@@ -686,7 +708,7 @@ export const retryPublisherRequest = async (
         Math.min(delay, RETRY_AFTER_MAX_MS),
         init.signal,
       );
-      throw new PublisherRateLimitRefusalError({
+      throw publisherRateLimitRefusal({
         cursor: null,
         publisherKey: gateId,
         status: fetched.value.status,
@@ -709,11 +731,10 @@ export const retryPublisherRequest = async (
         throw fetched.error;
       }
       await fetched.value.body?.cancel();
-      throw new AdapterFetchError({
+      throw publisherRequestStatusError(fetched.value, {
         message: `Publisher retry budget exhausted: ${fetched.value.status}`,
         adapterKey: init.adapterKey,
         cursor: null,
-        httpStatus: fetched.value.status,
       });
     }
     const delay = Math.ceil(

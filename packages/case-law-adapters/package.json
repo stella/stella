@@ -163,6 +163,10 @@
       "types": "./src/publisher-policy.ts",
       "import": "./src/publisher-policy.ts"
     },
+    "./publisher-transport-test-helper": {
+      "types": "./src/publisher-transport-test-helper.ts",
+      "import": "./src/publisher-transport-test-helper.ts"
+    },
     "./publisher-read": {
       "types": "./src/publisher-read.ts",
       "import": "./src/publisher-read.ts"

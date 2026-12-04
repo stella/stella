@@ -25,12 +25,13 @@ import {
 } from "@stll/legal-atlas/ingestion-cycle";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 
-import { AdapterFetchError } from "./adapter-fetch-error";
+import { AdapterFetchError, ingestionStopKindOf } from "./adapter-fetch-error";
 import { OWNER_STOP_KIND } from "./owned-adapter-failure";
 import {
   type ReadOutcome,
-  readOutcomeOfStatus,
+  readOutcomeForHttpStatus,
   type ReadRefusalScope,
+  type UnavailablePublisherPageCause,
 } from "./read-outcome";
 
 type PublisherPageReason =
@@ -100,6 +101,8 @@ type PublisherPageFailureOptions = PublisherPageContext & {
   message?: string | undefined;
   httpStatus?: number | undefined;
   diagnostic?: PageDiagnostic | undefined;
+  failure?: AdapterFetchError | undefined;
+  cooldownUntil?: string | undefined;
 };
 
 let pageFailure: (options: PublisherPageFailureOptions) => PublisherPageError;
@@ -115,6 +118,7 @@ export class PublisherPageError extends AdapterFetchError {
   readonly #classification: (typeof PUBLISHER_PAGE_CLASSIFICATION)[PublisherPageReason];
   readonly refusalScope: ReadRefusalScope;
   readonly diagnostic: PageDiagnostic | undefined;
+  readonly cooldownUntil: string | undefined;
 
   private constructor(
     owner: typeof PAGE_CLASSIFIER,
@@ -127,13 +131,15 @@ export class PublisherPageError extends AdapterFetchError {
       message,
       httpStatus,
       diagnostic,
+      failure,
+      cooldownUntil,
     }: PublisherPageFailureOptions,
   ) {
     if (owner !== PAGE_CLASSIFIER) {
       panic("Publisher page failures require the shared classifier");
     }
     const classification = PUBLISHER_PAGE_CLASSIFICATION[reason];
-    const retryAfter = headers?.get("Retry-After") ?? undefined;
+    const retryAfter = headers?.get("Retry-After") ?? failure?.retryAfter;
     const failedStatus =
       httpStatus !== undefined && (httpStatus < 200 || httpStatus >= 300)
         ? httpStatus
@@ -144,12 +150,14 @@ export class PublisherPageError extends AdapterFetchError {
       message: message ?? `Publisher page rejected: ${reason}`,
       ...(failedStatus === undefined ? {} : { httpStatus: failedStatus }),
       ...(retryAfter === undefined ? {} : { retryAfter }),
+      ...(failure === undefined ? {} : { cause: failure }),
       [OWNER_STOP_KIND]: PUBLISHER_PAGE_STOP_KIND[classification],
     });
     this.reason = reason;
     this.#classification = classification;
     this.refusalScope = refusalScope;
     this.diagnostic = diagnostic;
+    this.cooldownUntil = cooldownUntil;
   }
 
   get classification() {
@@ -157,20 +165,60 @@ export class PublisherPageError extends AdapterFetchError {
   }
 }
 
-/** A publisher gate still records a refusal from an earlier session read. */
+/** Preserve the checked page reason in the listed item's unavailable outcome. */
+export const unavailablePublisherPageCause = (
+  error: PublisherPageError,
+): UnavailablePublisherPageCause | undefined => {
+  switch (error.reason) {
+    case "too-small":
+    case "content-type":
+    case "unexpected-format":
+      return { kind: "publisher-page", reason: error.reason };
+    default:
+      return undefined;
+  }
+};
+
+/** Expose the actual deadline written by the publisher gate on both sides of a retry. */
 export const publisherSessionCooldownError = ({
   cooldownUntilEpochMs,
+  failure,
   ...context
 }: {
   adapterKey: string;
   cursor: string | null;
-  message: string;
   cooldownUntilEpochMs: number;
+  failure?: AdapterFetchError | undefined;
 }): PublisherPageError => {
-  if (!Number.isFinite(cooldownUntilEpochMs) || cooldownUntilEpochMs <= 0) {
+  const expiry = new Date(cooldownUntilEpochMs);
+  if (!Number.isFinite(expiry.getTime()) || cooldownUntilEpochMs <= 0) {
     return panic("Publisher session cooldown has no expiry");
   }
-  return pageFailure({ ...context, reason: "interstitial" });
+  if (
+    failure !== undefined &&
+    ingestionStopKindOf(failure, "adapter") !==
+      INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+  ) {
+    return panic("Publisher session cooldown requires a classified refusal");
+  }
+  const cooldownUntil = expiry.toISOString();
+  const reason =
+    failure instanceof PublisherPageError ? failure.reason : "interstitial";
+  const detail = failure === undefined ? "" : `: ${failure.message}`;
+  const retryAfter =
+    failure?.retryAfter !== undefined
+      ? ` (Retry-After: ${failure.retryAfter})`
+      : "";
+  return pageFailure({
+    ...context,
+    failure,
+    cooldownUntil,
+    reason,
+    message: `Publisher refusal holds the session until ${cooldownUntil}${retryAfter}${detail}`,
+    refusalScope:
+      failure instanceof PublisherPageError ? failure.refusalScope : undefined,
+    httpStatus: failure?.httpStatus,
+  });
 };
 
 /** A portal-entry status can withhold the session without stating a refusal. */
@@ -194,7 +242,7 @@ export const publisherSessionLandingFailure = (
   return pageFailure({
     ...context,
     reason: "unexpected-format",
-    message: `Publisher portal opened no session (${httpStatus})`,
+    message: `Publisher session request failed: the portal opened no session (${httpStatus})`,
     httpStatus,
   });
 };
@@ -295,7 +343,7 @@ const relayedErrorReason = ({
     refusalEvidence === "documented" ||
     status === 429 ||
     (status !== undefined &&
-      readOutcomeOfStatus(status, "source", null).type === "refused")
+      readOutcomeForHttpStatus(status, "source", null).type === "refused")
   ) {
     return "relayed-refusal";
   }

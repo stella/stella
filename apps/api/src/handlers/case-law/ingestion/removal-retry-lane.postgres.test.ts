@@ -6,7 +6,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, getTableName, isNull, sql } from "drizzle-orm";
 
-import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
+import { testPublisherRateLimitRefusal } from "@stll/case-law-adapters/publisher-transport-test-helper";
 
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/root";
@@ -984,7 +984,7 @@ if (!databaseUrl || !runPostgresTests) {
         sourceId,
         now: attemptAt,
         probe: publisherRemovalProbe(async () => {
-          throw new PublisherRateLimitRefusalError({
+          throw testPublisherRateLimitRefusal({
             adapterKey: "uk-fcl",
             publisherKey: "fcl-uk",
             status: 429,

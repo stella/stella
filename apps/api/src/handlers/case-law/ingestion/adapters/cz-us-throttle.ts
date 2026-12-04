@@ -15,10 +15,13 @@ import {
 } from "@stll/case-law-adapters/publisher-policy";
 import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
 import { limitPublisherResponse } from "@stll/case-law-adapters/publisher-response-limit";
-import { publisherTransportRefusalOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/case-law-consts";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  publisherTransportRefusalOf,
+  readOutcomeOfStatus,
+} from "@stll/case-law-ingestion-core/internal/publisher-transport";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { fetchWithTimeout } from "@stll/fetch";
 import {
@@ -31,7 +34,6 @@ import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagno
 import type { PublisherRequestGateDependencies } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import type { ReadRefusalScope } from "@/api/lib/errors/read-outcome";
-import { readOutcomeOfStatus } from "@/api/lib/errors/read-outcome";
 import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 
 /**
@@ -166,9 +168,8 @@ export const createNalusFetch = (
                 : documentFetchResponseOutcome(ADAPTER_KEYS.CZ_US, candidate),
           });
     const outcome = readOutcomeOfStatus(
-      response.status,
+      response,
       init.refusalScope ?? "source",
-      response.headers.get("Retry-After"),
     );
     if (outcome.type === "refused") {
       return Result.err(

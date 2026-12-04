@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 /**
  * pl-kio against pages orzeczenia.uzp.gov.pl actually served.
  *
@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { buildPlDecision } from "@stll/case-law-adapters/pl-courts";
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
+import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
 import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -19,11 +20,11 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { sha256Hex as hashContent } from "@stll/sha256/node";
+import { Temporal } from "@stll/time";
 
 import {
   assemblePlKioDecision as uncheckedAssemblePlKioDecision,
   encodePlKioCursor,
-  fetchPlKioDecision,
   normalizeProcurementDocket,
   parsePlKioCursor,
   plKioAdapter,
@@ -34,6 +35,7 @@ import {
   readPlKioDetail,
   readPlKioListing,
 } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
+import { planUnreadItems } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { CITATION_STORAGE_WIDTHS } from "@/api/lib/case-law/citation-storage-bounds";
 import { UNPERSISTABLE_DECISION_FIELDS } from "@/api/lib/errors/tagged-errors";
 import {
@@ -49,6 +51,7 @@ import {
   PL_KIO_HTML_BUDGET,
   PL_KIO_RESPONSE_BYTE_CAP,
 } from "./pl-kio-response-budget";
+import { resetPublisherGateFixtures } from "./publisher-request-gate";
 
 const assemblePlKioDecision = guardParser(uncheckedAssemblePlKioDecision);
 const testFetchState = createTestFetch();
@@ -77,6 +80,7 @@ const gzFixtureText = async (
 const originalSleep = Bun.sleep;
 
 beforeEach(() => {
+  resetPublisherGateFixtures();
   // These fixtures prove retry outcomes; backoff timing is covered by retry.test.ts.
   Bun.sleep = async () => {};
 });
@@ -182,7 +186,10 @@ describe("reading a listing page", () => {
   test("a row is keyed by the database id, never by its signature", () => {
     expect(
       plKioListingIdentity({ id: "30308", signature: "KIO 2845/25" }),
-    ).toEqual({ type: "document", sourceDocumentId: "30308" });
+    ).toEqual({
+      type: "document",
+      sourceDocumentId: "30308",
+    });
     expect(
       plKioListingIdentity({ signature: "KIO 2845/25" }).type === "document" &&
         plKioListingIdentity({ signature: "KIO 2845/25" }),
@@ -705,14 +712,6 @@ describe("the same ruling in both sources", () => {
 
 type Seen = { url: string; body: string };
 
-const listedKioRuling = {
-  id: "30308",
-  signature: "KIO 2845/25",
-  court: "Krajowa Izba Odwoławcza",
-  documentType: "wyrok",
-  issueDate: "01-09-2025",
-};
-
 type StubOverrides = {
   detailStatus?: number;
   detailHtml?: string;
@@ -888,7 +887,9 @@ describe("walking a month", () => {
       () =>
         new Response(
           listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
-          { headers: { "cf-mitigated": "challenge" } },
+          {
+            headers: { "cf-mitigated": "challenge" },
+          },
         ),
     ],
   ] as const)(
@@ -950,10 +951,7 @@ describe("walking a month", () => {
           headers: { "cf-mitigated": "challenge" },
         }),
     });
-    const result = await fetchPlKioDecision({
-      cursor: "2025-09:0+0",
-      item: listedKioRuling,
-    });
+    const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
     const error = result.isErr() ? result.error : undefined;
     expect(error).toBeInstanceOf(PublisherPageError);
     expect(error).toMatchObject({
@@ -1009,11 +1007,7 @@ describe("walking a month", () => {
           }),
       });
 
-      const result = await fetchPlKioDecision({
-        cursor: "2025-09:0+0",
-        item: listedKioRuling,
-      });
-
+      const result = await plKioAdapter.fetchPage("2025-09:0+0", {});
       expect(result.isErr() && result.error).toMatchObject({
         classification,
         refusalScope: "document",
@@ -1076,7 +1070,7 @@ describe("walking a month", () => {
     expect(Result.isError(refused)).toBe(true);
   });
 
-  test("a document answering 404 keeps the record with no document; a 503 fails the page", async () => {
+  test("a document answering 404 keeps the record; a 503 holds it for the unread-item policy", async () => {
     await stubPublisher({ contentStatus: 404 });
     const gone = await plKioAdapter.fetchPage("2025-09:10+0", {});
     expect(Result.isOk(gone)).toBe(true);
@@ -1090,9 +1084,18 @@ describe("walking a month", () => {
     }
 
     await stubPublisher({ contentStatus: 503 });
-    expect(
-      Result.isError(await plKioAdapter.fetchPage("2025-09:10+0", {})),
-    ).toBe(true);
+    const unavailable = (
+      await plKioAdapter.fetchPage("2025-09:10+0", {})
+    ).unwrap();
+    expect(unavailable.decisions).toEqual([]);
+    expect(unavailable.unreadItems).toMatchObject([
+      {
+        outcome: {
+          type: "unavailable",
+          cause: { kind: "status", status: 503 },
+        },
+      },
+    ]);
   });
 
   test.each([
@@ -1115,71 +1118,155 @@ describe("walking a month", () => {
       classification: "refusal",
       stopKind: "publisher_refusal",
     },
-    {
-      label: "a substituted maintenance page",
-      response: () =>
-        html("<html><body><h1>Przerwa techniczna</h1></body></html>"),
-      classification: "unavailable",
-      stopKind: "source_unreachable",
-    },
   ])(
-    "records a document-scoped failure and keeps walking for $label",
-    async ({ response, classification, stopKind }) => {
+    "stops at the document on $label",
+    async ({ response, classification, stopKind, label }) => {
+      const cursor = "2025-09:0+0";
       const seen = await stubPublisher({
         monthPages: {
-          "1": listingPage(1, [
+          "1": listingPage(2, [
             listingRow("30308", "KIO 2845/25", "01-09-2025"),
+            listingRow("30309", "KIO 2846/25", "02-09-2025"),
           ]),
         },
         contentResponse: response,
       });
-
-      const cursor = "2025-09:0+0";
-      const document = await fetchPlKioDecision({
+      const now = Temporal.Now.instant().epochMilliseconds;
+      const result = await plKioAdapter.fetchPage(cursor, {});
+      expect(result.isErr() ? result.error : undefined).toMatchObject({
+        classification,
+        refusalScope: "document",
+        stopKind,
         cursor,
-        item: listedKioRuling,
-      });
-      expect(document.unwrap()).toMatchObject({
-        type: "document-unavailable",
-        error: { classification, refusalScope: "document", stopKind, cursor },
       });
       expect(
         seen.filter(({ url }) => url.includes("/Home/ContentHtml/")),
       ).toHaveLength(1);
-      const page = (await plKioAdapter.fetchPage(cursor, {})).unwrap();
-      expect(page.nextCursor).not.toBe(cursor);
-      expect(page.decisions[0]).toMatchObject({
-        sourceDocumentId: "30308",
-        isListingOnly: true,
-        metadata: {
-          presiding: "Ewa Sikorska",
-          documentStatus:
-            classification === "refusal"
-              ? "publisher-refused"
-              : "publisher-unavailable",
-        },
-      });
-      const decision = page.decisions[0];
-      if (decision === undefined) {
-        throw new TypeError("Expected the retained listing and detail");
+      expect(
+        seen.filter(({ url }) => url.includes("/Home/Details/")),
+      ).toHaveLength(1);
+      if (label.startsWith("Retry-After")) {
+        expect(await readPublisherCooldown("uzp-pl")).toBeGreaterThanOrEqual(
+          now + 30_000,
+        );
       }
-      const replayed = await plKioAdapter.reparseStoredRaw?.({
-        raw: new TextEncoder().encode(decision.sourceRaw ?? ""),
-        contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-        caseNumber: decision.caseNumber,
-        sourceDocumentId: "30308",
-        language: "pl",
-        court: decision.court,
-        ecli: null,
-        decisionDate: decision.decisionDate ?? null,
-        decisionType: decision.decisionType ?? null,
-        sourceUrl: decision.sourceUrl ?? null,
-        documentUrl: decision.documentUrl ?? null,
-        metadata: {},
-      });
-      expect(replayed).toEqual({ type: "parsed", result: decision });
     },
   );
+
+  test("a refusal after one settled decision checkpoints immediately before the refused row", async () => {
+    const document = await gzFixtureText("pl-kio-content-30308.html.gz");
+    let attachments = 0;
+    const seen = await stubPublisher({
+      monthPages: {
+        "1": listingPage(3, [
+          listingRow("30308", "KIO 2845/25", "01-09-2025"),
+          listingRow("30309", "KIO 2846/25", "02-09-2025"),
+          listingRow("30310", "KIO 2847/25", "03-09-2025"),
+        ]),
+      },
+      contentResponse: () =>
+        ++attachments === 1
+          ? html(document)
+          : new Response(null, { headers: { "cf-mitigated": "challenge" } }),
+    });
+
+    const page = (await plKioAdapter.fetchPage("2025-09:0+0", {})).unwrap();
+    expect(page.decisions.map((decision) => decision.sourceDocumentId)).toEqual(
+      ["30308"],
+    );
+    expect(page.unreadItems).toBeUndefined();
+    expect(page.nextCursor).toBe("2025-09:1+0");
+    expect(page.holdCheckpoint).toEqual({ stopKind: "publisher_refusal" });
+    expect(
+      seen.filter(({ url }) => url.includes("/Home/ContentHtml/")),
+    ).toHaveLength(2);
+  });
+
+  test("a substituted attachment holds the cursor until the existing item threshold", async () => {
+    const seen = await stubPublisher({
+      monthPages: {
+        "1": listingPage(2, [
+          listingRow("30308", "KIO 2845/25", "01-09-2025"),
+          listingRow("30309", "KIO 2846/25", "02-09-2025"),
+        ]),
+      },
+      contentResponse: () =>
+        html("<html><body><h1>Przerwa techniczna</h1></body></html>"),
+    });
+
+    const page = (await plKioAdapter.fetchPage("2025-09:0+0", {})).unwrap();
+    expect(page.decisions).toEqual([]);
+    expect(page.nextCursor).toBe("2025-09:1+0");
+    expect(
+      seen.filter(({ url }) => url.includes("/Home/ContentHtml/")),
+    ).toHaveLength(1);
+    expect(page.unreadItems).toMatchObject([
+      {
+        listing: { sourceDocumentId: "30308", isListingOnly: true },
+        outcome: {
+          type: "unavailable",
+          cause: { kind: "publisher-page", reason: "unexpected-format" },
+        },
+      },
+    ]);
+
+    const first = planUnreadItems(page.unreadItems, {});
+    expect(first).toMatchObject({
+      terminal: [],
+      holding: 1,
+      streaks: { "30308": 1 },
+    });
+    const second = planUnreadItems(page.unreadItems, first.streaks);
+    expect(second).toMatchObject({
+      terminal: [],
+      holding: 1,
+      streaks: { "30308": 2 },
+    });
+    const third = planUnreadItems(page.unreadItems, second.streaks);
+    expect(third).toMatchObject({
+      holding: 0,
+      streaks: {},
+      terminal: [
+        {
+          sourceDocumentId: "30308",
+          isListingOnly: true,
+          metadata: {
+            readOutcome: {
+              type: "unavailable",
+              scope: "document",
+              consecutiveCycles: 3,
+              cause: { kind: "publisher-page", reason: "unexpected-format" },
+            },
+          },
+        },
+      ],
+    });
+    const decision =
+      third.terminal[0] ?? panic("Expected an escalated decision");
+    const replay = await plKioAdapter.reparseStoredRaw?.({
+      raw: new TextEncoder().encode(decision.sourceRaw ?? ""),
+      contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+      caseNumber: decision.caseNumber,
+      sourceDocumentId: "30308",
+      language: "pl",
+      court: decision.court,
+      ecli: null,
+      decisionDate: decision.decisionDate ?? null,
+      decisionType: decision.decisionType ?? null,
+      sourceUrl: decision.sourceUrl ?? null,
+      documentUrl: decision.documentUrl ?? null,
+      metadata: {
+        ...decision.metadata,
+        readOutcome: {
+          consecutiveCycles: 3,
+          cause: { reason: "unexpected-format", kind: "publisher-page" },
+          scope: "document",
+          type: "unavailable",
+        },
+      },
+    });
+    expect(replay).toEqual({ type: "parsed", result: decision });
+  });
 
   test("retains a short ruling attachment carrying a vendor script", async () => {
     const document = `<!DOCTYPE html><html><head><script src="/_Incapsula_Resource"></script></head>
@@ -1602,7 +1689,9 @@ describe("listing one issue date for reconciliation", () => {
       listingResponse: () =>
         new Response(
           listingPage(1, [listingRow("30308", "KIO 2845/25", "01-09-2025")]),
-          { headers: { "Retry-After": "30" } },
+          {
+            headers: { "Retry-After": "30" },
+          },
         ),
     });
 
@@ -1656,7 +1745,11 @@ describe("listing one issue date for reconciliation", () => {
       ),
     );
     expect(await plKioAdapter.getTotalCount(AbortSignal.timeout(5000))).toEqual(
-      { type: "count", total: 35_720, basis: "publisher-stated" },
+      {
+        type: "count",
+        total: 35_720,
+        basis: "publisher-stated",
+      },
     );
   });
 });

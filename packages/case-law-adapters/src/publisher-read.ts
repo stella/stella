@@ -43,17 +43,21 @@ import { panic, Result, TaggedError } from "better-result";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import {
+  ownedPublisherStatusOf,
+  publisherStatusBoundaryError,
+  readOutcomeOfStatus,
+} from "@stll/case-law-ingestion-core/internal/publisher-transport";
+import {
   type AbsenceEvidence,
-  isReadRefusal,
+  isLiveReadRefusal,
   readAbsent,
   type ReadOutcome,
-  readOutcomeOfStatus,
   readPresent,
   type ReadRefusalScope,
-  readRefused,
   readUnavailable,
   type ReadUnavailableCause,
 } from "@stll/case-law-ingestion-core/read-outcome";
+import type { FetchBoundaryError } from "@stll/errors";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
 import { readCappedBytes } from "@stll/skills/streaming";
 
@@ -85,7 +89,7 @@ const readStep = async <T>(
   rethrowCycleStop(error, signal);
   if (
     error instanceof AdapterFetchError &&
-    isReadRefusal(error.cause) &&
+    isLiveReadRefusal(error.cause) &&
     error.cause.scope !== "source"
   ) {
     return Result.err(error.cause);
@@ -127,7 +131,7 @@ type GatedReadOptions = {
  * established. {@link readPublisher} is this read over the shared gate; an
  * adapter whose publisher has a gate of its own passes that gate's request.
  */
-const readGatedResponse = async ({
+export const readGatedResponse = async ({
   request,
   signal,
   refusalScope,
@@ -141,11 +145,7 @@ const readGatedResponse = async ({
   if (acceptRedirect === true && REDIRECT_STATUSES.has(response.status)) {
     return readPresent(response);
   }
-  const outcome = readOutcomeOfStatus(
-    response.status,
-    refusalScope,
-    response.headers.get("Retry-After"),
-  );
+  const outcome = readOutcomeOfStatus(response, refusalScope);
   switch (outcome.type) {
     case "present":
       return readPresent(response);
@@ -154,14 +154,10 @@ const readGatedResponse = async ({
       return readAbsent(outcome.evidence);
     case "refused":
       await response.body?.cancel();
-      return readRefused({
-        status: outcome.status,
-        scope: outcome.scope,
-        cause: outcome.cause,
-      });
+      return outcome;
     case "unavailable":
       await response.body?.cancel();
-      return readUnavailable(outcome.cause);
+      return outcome;
     default:
       outcome satisfies never;
       return panic(`Unhandled read outcome: ${String(outcome)}`);
@@ -351,6 +347,41 @@ type UnreadPublisherErrorOptions = {
   message: string;
   adapterKey: string;
   cursor: string | null;
+};
+
+/** Preserve a transport failure's HTTP evidence after its retry budget ends. */
+export const unavailablePublisherStatus = (
+  error: unknown,
+): Extract<ReadUnavailableCause, { kind: "status" }> | undefined => {
+  if (
+    !(error instanceof AdapterFetchError) ||
+    error.stopKind !== "source_unreachable"
+  ) {
+    return undefined;
+  }
+  const status =
+    ownedPublisherStatusOf(error) ??
+    (error.cause instanceof Error
+      ? ownedPublisherStatusOf(error.cause)
+      : undefined);
+  return status === undefined ? undefined : { kind: "status", status };
+};
+
+/** Keep a failed transport read's status at the boundary that observed it. */
+export const publisherReadStatusError = (
+  read:
+    | Extract<ReadUnavailableCause, { status: number }>
+    | Extract<ReadOutcome<never>, { type: "absent" }>,
+  url: string,
+  label: string,
+): FetchBoundaryError => {
+  const status =
+    "status" in read ? read.status : ABSENCE_HTTP_STATUS[read.evidence];
+  return publisherStatusBoundaryError(read, {
+    url,
+    ...(status === undefined ? {} : { status }),
+    message: `${label}: ${status ?? "absent"}`,
+  });
 };
 
 const unavailableReadError = ({
