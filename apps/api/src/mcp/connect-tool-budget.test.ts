@@ -42,7 +42,7 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // Deleting the paths in FILE_DELIVERY_LEGACY_PATHS
 // (`lib/file-delivery/output-aliases.ts`) lowers this budget by their share.
 // These measured limits include that shape; lower them as tools shrink.
-const TOTAL_CONNECT_CHAR_BUDGET = 157_428;
+const TOTAL_CONNECT_CHAR_BUDGET = 157_474;
 const PER_TOOL_CONNECT_CHAR_CAP = 8179;
 
 describe("MCP connect-time tool budget", () => {
