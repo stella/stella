@@ -13,8 +13,10 @@ import type { StandardJSONSchemaV1 } from "@standard-schema/spec";
  *         account skills named through the served precedence step, all
  *         projected through `toMcpTools`) and the server's connect-time
  *         instructions (`getMcpInstructions("default")`) as its system
- *         prompt. The run ends at the first tool call
- *         (`maxIterations(1)`); no tool executes.
+ *         prompt. A task whose tool is listed only on the advanced
+ *         connection sees that connection's tools and instructions. The
+ *         run ends at the first tool call (`maxIterations(1)`); no tool
+ *         executes.
  *   cli   The model sees the generated agent skill
  *         (`packages/cli/skills/stella-cli/SKILL.md`) as its system prompt
  *         and answers with exactly one shell command in a fenced code
