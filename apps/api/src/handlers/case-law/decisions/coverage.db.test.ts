@@ -294,14 +294,12 @@ test("the completeness snapshot keeps census observations after a ledger SQL fai
     readCensus: async (tx) =>
       await readCompletenessCensusQuery(tx, [{ id: sourceId, scope }]),
   });
-  await db
-    .insert(caseLawSources)
-    .values(
-      caseLawSourceRow({
-        ...source,
-        adapterKey: "snapshot-publication-fixture",
-      }),
-    );
+  await db.insert(caseLawSources).values(
+    caseLawSourceRow({
+      ...source,
+      adapterKey: "snapshot-publication-fixture",
+    }),
+  );
   try {
     await db.insert(caseLawCoverageSlices).values([
       { sourceId, slice: `${month}:split`, walkError: "split", checkedAt: NOW },
