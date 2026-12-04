@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { canonicalModuleId } from "../.oxlint-plugins/module-id.ts";
@@ -102,13 +102,24 @@ const NETWORK_PACKAGE_PREFIXES = [
   "@better-auth/cimd",
   "@better-auth/oauth-provider/resource-client",
   "better-auth",
-  "@stll/business-registries",
   "google-auth-library",
   "openid-client",
   "oauth4webapi",
   "openai",
   "jose",
 ];
+/**
+ * Workspace packages whose subpaths are read one by one: a subpath counts as
+ * a transport only when its module graph inside the package reaches a file
+ * the census lists for the package, or a transport the graph acquires itself.
+ * A subpath that cannot be resolved or read counts as a transport.
+ */
+const GRAPH_CLASSIFIED_PACKAGES = [
+  {
+    name: "@stll/business-registries",
+    directory: "packages/business-registries",
+  },
+] as const;
 const PERMIT_MODULE = "apps/api/src/lib/auth/third-party-outbound-permit";
 const PERMIT_GRANT = "grantThirdPartyOutboundPermit";
 const CLASSES = new Set<string>(OUTBOUND_TRANSPORT_CLASSES);
@@ -267,7 +278,16 @@ const dynamicLoadNames = (
   return null;
 };
 
-type OutboundTransportReferencesOptions = { file: string; text: string };
+type OutboundTransportReferencesOptions = {
+  file: string;
+  text: string;
+  /**
+   * The subpaths of the graph-classified packages that reach no transport.
+   * Defaults to this repository's; any other subpath of such a package is a
+   * transport.
+   */
+  transportFreeSubpaths?: ReadonlySet<string>;
+};
 type BindingScopes = {
   // oxc nodes carry no parent links.
   readonly parents: ReadonlyMap<Node, Node>;
@@ -526,6 +546,7 @@ type RegisterModuleOptions = {
   file: string;
   specifier: string;
   names: readonly string[] | null;
+  transportFreeSubpaths: ReadonlySet<string>;
 };
 
 const registerModule = ({
@@ -533,6 +554,7 @@ const registerModule = ({
   file,
   specifier,
   names,
+  transportFreeSubpaths,
 }: RegisterModuleOptions): void => {
   const module = canonicalModuleId(specifier, file);
   if (
@@ -579,6 +601,16 @@ const registerModule = ({
     return;
   }
   if (LOCAL_BETTER_AUTH_MODULES.has(module)) {
+    return;
+  }
+  if (
+    GRAPH_CLASSIFIED_PACKAGES.some(
+      ({ name }) => module === name || module.startsWith(`${name}/`),
+    )
+  ) {
+    if (!transportFreeSubpaths.has(module)) {
+      capabilities.add(`module:${module}`);
+    }
     return;
   }
   const isNetworkModule = NETWORK_MODULES.has(module);
@@ -946,6 +978,7 @@ type VisitContext = {
   capabilities: Set<string>;
   file: string;
   scopes: BindingScopes;
+  transportFreeSubpaths: ReadonlySet<string>;
 };
 
 const visitSource = (source: ParsedSource, context: VisitContext): void => {
@@ -955,6 +988,7 @@ const visitSource = (source: ParsedSource, context: VisitContext): void => {
       file: context.file,
       specifier,
       names,
+      transportFreeSubpaths: context.transportFreeSubpaths,
     });
   };
   // A class's `extends` expression is a heritage clause, a type position.
@@ -990,13 +1024,216 @@ const visitSource = (source: ParsedSource, context: VisitContext): void => {
 export const outboundTransportReferences = ({
   file,
   text,
+  transportFreeSubpaths = repositoryTransportFreeSubpaths(),
 }: OutboundTransportReferencesOptions): string[] => {
   const source = parseSyntax({ fileName: file, text });
   const scopes = collectBindings(source);
   const capabilities = new Set<string>();
-  visitSource(source, { capabilities, file, scopes });
+  visitSource(source, { capabilities, file, scopes, transportFreeSubpaths });
   return [...capabilities].toSorted();
 };
+
+/** A repository file's text, or undefined when there is none to read. */
+export type ReadRepositoryFile = (file: string) => string | undefined;
+
+const NO_TRANSPORT_FREE_SUBPATHS: ReadonlySet<string> = new Set();
+
+// Whether a file acquires a transport of its own: anything but the permit,
+// the local module owner, or its own package, whose subpaths the graph
+// follows instead.
+const acquiresTransport = (
+  file: string,
+  text: string,
+  packageName: string,
+): boolean =>
+  outboundTransportReferences({
+    file,
+    text,
+    transportFreeSubpaths: NO_TRANSPORT_FREE_SUBPATHS,
+  }).some(
+    (capability) =>
+      capability !== "permit:grant" &&
+      !LOCAL_MODULE_CAPABILITIES.has(capability) &&
+      capability !== `module:${packageName}` &&
+      !capability.startsWith(`module:${packageName}/`),
+  );
+
+// The specifiers a module loads at run time, or undefined when one of them
+// is not a literal and so cannot be followed.
+const loadedSpecifiers = (file: string, text: string): string[] | undefined => {
+  const source = parseSyntax({ fileName: file, text });
+  const scopes = collectBindings(source);
+  const capabilities = new Set<string>();
+  const specifiers: string[] = [];
+  walkSyntax(source.program, (node) => {
+    if (isTypeNode(node)) {
+      return "skip-children";
+    }
+    visitModuleLoad({
+      node,
+      scopes,
+      register: (specifier) => {
+        specifiers.push(specifier);
+      },
+      file,
+      source,
+      capabilities,
+    });
+    return undefined;
+  });
+  return capabilities.has(INDIRECT_TRANSPORT) ? undefined : specifiers;
+};
+
+const RELATIVE_SOURCE_EXTENSIONS: readonly (readonly [string, string])[] = [
+  [".js", ".ts"],
+  [".js", ".tsx"],
+  [".mjs", ".mts"],
+  [".cjs", ".cts"],
+];
+
+// The package file a relative specifier names, as the bundler resolves it.
+const resolveRelative = (
+  from: string,
+  specifier: string,
+  readFile: ReadRepositoryFile,
+): string | undefined => {
+  const target = path.posix.join(path.posix.dirname(from), specifier);
+  const candidates = [
+    target,
+    ...RELATIVE_SOURCE_EXTENSIONS.flatMap(([emitted, source]) =>
+      target.endsWith(emitted)
+        ? [`${target.slice(0, -emitted.length)}${source}`]
+        : [],
+    ),
+    `${target}.ts`,
+    `${target}.tsx`,
+    `${target}/index.ts`,
+  ];
+  return candidates.find((candidate) => readFile(candidate) !== undefined);
+};
+
+type GraphClassifiedPackage = (typeof GRAPH_CLASSIFIED_PACKAGES)[number];
+
+// Each export of a package as the specifier an importer writes and the
+// source file it names; undefined when the manifest cannot be read.
+const packageExports = (
+  { name, directory }: GraphClassifiedPackage,
+  readFile: ReadRepositoryFile,
+): Map<string, string | undefined> | undefined => {
+  const manifest = readFile(`${directory}/package.json`);
+  if (manifest === undefined) {
+    return undefined;
+  }
+  const parsed: unknown = JSON.parse(manifest);
+  const exports: unknown =
+    typeof parsed === "object" && parsed !== null
+      ? Reflect.get(parsed, "exports")
+      : undefined;
+  if (typeof exports !== "object" || exports === null) {
+    return undefined;
+  }
+  return new Map(
+    Object.entries(exports).map(([key, target]: [string, unknown]) => [
+      key === "." ? name : `${name}/${key.replace(/^\.\//u, "")}`,
+      // A pattern or a conditional export names no single file to follow.
+      typeof target === "string" && !key.includes("*")
+        ? path.posix.join(directory, target)
+        : undefined,
+    ]),
+  );
+};
+
+type TransportFreeSubpathsOptions = {
+  readFile: ReadRepositoryFile;
+  census?: readonly Pick<OutboundTransportCensusEntry, "path">[];
+};
+
+/**
+ * The subpaths of each graph-classified package whose module graph inside
+ * the package reaches no transport. A graph that leaves the package by a
+ * relative path, names a file or export that is not there, or loads a module
+ * by a computed name is not followed, and its subpath counts as a transport.
+ */
+export const readTransportFreeSubpaths = ({
+  readFile,
+  census = OUTBOUND_TRANSPORT_CENSUS,
+}: TransportFreeSubpathsOptions): ReadonlySet<string> => {
+  const free = new Set<string>();
+  for (const pkg of GRAPH_CLASSIFIED_PACKAGES) {
+    const exports = packageExports(pkg, readFile);
+    if (exports === undefined) {
+      continue;
+    }
+    const listed = new Set<string>(
+      census
+        .map(({ path: owner }) => owner)
+        .filter((owner) => owner.startsWith(`${pkg.directory}/`)),
+    );
+    const reaches = new Map<string, boolean>();
+    const reachesTransport = (file: string): boolean => {
+      const known = reaches.get(file);
+      if (known !== undefined) {
+        return known;
+      }
+      // A cycle back to a file being read adds nothing the first visit does
+      // not already follow.
+      reaches.set(file, false);
+      const text = readFile(file);
+      const specifiers =
+        text === undefined ? undefined : loadedSpecifiers(file, text);
+      const result =
+        listed.has(file) ||
+        text === undefined ||
+        specifiers === undefined ||
+        acquiresTransport(file, text, pkg.name) ||
+        specifiers.some((specifier) => {
+          if (specifier.startsWith(".")) {
+            const target = resolveRelative(file, specifier, readFile);
+            return (
+              target === undefined ||
+              !target.startsWith(`${pkg.directory}/`) ||
+              reachesTransport(target)
+            );
+          }
+          if (specifier === pkg.name || specifier.startsWith(`${pkg.name}/`)) {
+            const target = exports.get(specifier);
+            return target === undefined || reachesTransport(target);
+          }
+          // Another module's own transports are read by the rules above.
+          return false;
+        });
+      reaches.set(file, result);
+      return result;
+    };
+    for (const [specifier, file] of exports) {
+      if (file !== undefined && !reachesTransport(file)) {
+        free.add(specifier);
+      }
+    }
+  }
+  return free;
+};
+
+const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
+let repositoryFreeSubpaths: ReadonlySet<string> | undefined;
+
+/** This repository's transport-free subpaths, read once per process. */
+export const repositoryTransportFreeSubpaths = (): ReadonlySet<string> => {
+  repositoryFreeSubpaths ??= readTransportFreeSubpaths({
+    readFile: repositoryFileReader(REPOSITORY_ROOT),
+  });
+  return repositoryFreeSubpaths;
+};
+
+/** Reads files under `root`; a missing one reads as undefined. */
+export const repositoryFileReader =
+  (root: string): ReadRepositoryFile =>
+  (file) => {
+    const absolute = path.join(root, file);
+    return existsSync(absolute) && statSync(absolute).isFile()
+      ? readFileSync(absolute, "utf-8")
+      : undefined;
+  };
 
 type ValidateOutboundTransportCensusOptions = {
   sources: ReadonlyMap<string, string>;
