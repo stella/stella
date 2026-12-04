@@ -449,7 +449,7 @@ describe("a listed item whose read stays unavailable", () => {
       documentId: "30313",
       payload: rows[5],
       createdAt: new Date("2025-09-05"),
-      fulltext: "",
+      fulltext: " \t\n\u00a0",
     });
     const mismatched = await decisionRow(sourceId, "30315");
     const oldestRemoved = await decisionRow(sourceId, "30314");

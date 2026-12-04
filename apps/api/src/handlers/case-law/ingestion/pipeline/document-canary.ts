@@ -20,6 +20,9 @@ import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { isRecord } from "@/api/lib/type-guards";
 
 const MAX_CANARY_REMOVALS_PER_CYCLE = 3;
+// Match the whitespace trimmed by hasFullyReadDocument.
+const FULLTEXT_WHITESPACE =
+  " \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
 
 type CanaryOptions = {
   sourceId: SafeId<"caseLawSource">;
@@ -44,7 +47,7 @@ export const selectDocumentCanary = (
       and(
         eq(row.sourceId, sourceId),
         isNotNull(row.fulltext),
-        sql`length(${row.fulltext}) > 0`,
+        sql`btrim(${row.fulltext}, ${FULLTEXT_WHITESPACE}) <> ''`,
         isNull(row.redactedAt),
         ne(row.sourceDocumentId, state.documentId),
         removedCanaryIds.length === 0
