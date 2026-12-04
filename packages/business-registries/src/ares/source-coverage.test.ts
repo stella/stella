@@ -121,10 +121,11 @@ const serveAres = (
     }
     const match = /\/(ekonomicke-subjekty(?:-res|-vr)?)\/(\d{8})$/u.exec(url);
     const subject = subjects.find((entry) => entry.ico === match?.[2]);
-    if (!match || !subject) {
+    const endpoint = match?.[1];
+    if (endpoint === undefined || !subject) {
       return notFound();
     }
-    switch (match[1]) {
+    switch (endpoint) {
       case "ekonomicke-subjekty":
         return (
           subjectRecordFor?.(subject) ?? Response.json(subjectRecord(subject))
