@@ -2199,7 +2199,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Configure template fields can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Configure template fields is confined to the private workspace or a bounded computation."
     },
-    "description": "Configure a template's field owner, input control, options and validation. Rewrites its field markers and affected {% if %} or registry markers, then publishes. Entries name existing field paths; omitted properties keep their marker settings. Read stella://reference/template-fields first. Returns the configuration and unapplied entries.",
+    "description": "Configure a template's field owner, input control, options and validation. Rewrites its field markers and affected {% if %} or registry markers, then publishes. Entries name existing field paths; omitted keys stay as marked. Read stella://reference/template-fields first. Returns the configuration and unapplied entries.",
     "annotations": {
       "title": "Configure template fields",
       "destructiveHint": true,
@@ -10333,7 +10333,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Configure template fields can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Configure template fields is confined to the private workspace or a bounded computation."
     },
-    "description": "Configure a template's field owner, input control, options and validation. Rewrites its field markers and affected {% if %} or registry markers, then publishes. Entries name existing field paths; omitted properties keep their marker settings. Read stella://reference/template-fields first. Returns the configuration and unapplied entries.",
+    "description": "Configure a template's field owner, input control, options and validation. Rewrites its field markers and affected {% if %} or registry markers, then publishes. Entries name existing field paths; omitted keys stay as marked. Read stella://reference/template-fields first. Returns the configuration and unapplied entries.",
     "annotations": {
       "title": "Configure template fields",
       "destructiveHint": true,

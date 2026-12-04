@@ -27,8 +27,8 @@
       "documents": {"title": 25, "description": 506, "inputSchema": 3326, "outputSchema": 1300, "annotations": 126, "payloadUtf8Bytes": 5430}
     },
     "configure_template_fields": {
-      "advanced": {"title": 25, "description": 338, "inputSchema": 5279, "outputSchema": 2529, "annotations": 125, "payloadUtf8Bytes": 8451},
-      "default": {"title": 25, "description": 338, "inputSchema": 5279, "outputSchema": 2529, "annotations": 125, "payloadUtf8Bytes": 8451}
+      "advanced": {"title": 25, "description": 320, "inputSchema": 5279, "outputSchema": 2529, "annotations": 125, "payloadUtf8Bytes": 8433},
+      "default": {"title": 25, "description": 320, "inputSchema": 5279, "outputSchema": 2529, "annotations": 125, "payloadUtf8Bytes": 8433}
     },
     "create_organization": {
       "advanced": {"title": 19, "description": 275, "inputSchema": 513, "outputSchema": 667, "annotations": 121, "payloadUtf8Bytes": 1744}
