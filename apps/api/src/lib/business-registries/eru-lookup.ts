@@ -114,7 +114,9 @@ const send = async (
     permit: call.options.permit,
     signal: call.deadline,
     maxBytes: ERU_MAX_PAGE_BYTES,
-    timeoutMs: remainingMs,
+    // The call's deadline signal bounds the whole read; this bounds the wait
+    // for the answer to start.
+    timeout: { type: "headers", ms: remainingMs },
     redirect: "manual",
   });
   if (response.isErr()) {

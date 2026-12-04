@@ -160,7 +160,7 @@ export type EruHolder =
   | { status: "withheld" };
 
 /** A holder the register publishes; a licence is returned only with one. */
-export type EruPublishedHolder = Extract<EruHolder, { status: "published" }>;
+type EruPublishedHolder = Extract<EruHolder, { status: "published" }>;
 
 export type EruCapacityValue = {
   /** Column heading as the register prints it ("Elektrický", "Tepelný"). */

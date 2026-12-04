@@ -435,7 +435,7 @@ describe("the Czech energy licence register", () => {
   test("has no facility filter and refuses one with ERÚ enabled", async () => {
     const calls: unknown[] = [];
     const { tool } = executeWith([recordingAres(calls), recordingEru(calls)]);
-    const inputSchema = tool.inputSchema ?? panic("Expected an input schema");
+    const { inputSchema } = tool;
     if (!("~standard" in inputSchema)) {
       return panic("Expected a validating input schema");
     }
