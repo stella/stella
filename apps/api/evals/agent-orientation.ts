@@ -249,7 +249,13 @@ const CLI_INSTRUCTION =
   "do this, do not invent one: reply with one short sentence explaining " +
   "why, and no code block.";
 
-const MCP_SYSTEM_PROMPT = await getMcpInstructions("default");
+/** The two connections a task's tool can live on: `/mcp` and `/mcp/advanced`. */
+type McpTaskMode = "default" | "advanced";
+
+const MCP_SYSTEM_PROMPTS: Record<McpTaskMode, string> = {
+  default: await getMcpInstructions("default"),
+  advanced: await getMcpInstructions("advanced"),
+};
 
 // --- arg checking -----------------------------------------------------------
 
@@ -411,6 +417,12 @@ type McpTaskSpec = {
    * surface, which is what every other task measures.
    */
   exposedTools?: readonly string[];
+  /**
+   * Set for a task whose tool is listed only on the advanced connection, as
+   * the generic capability tools are. The model then sees that connection's
+   * instructions and tool list. Absent is the default connection.
+   */
+  mode?: "advanced";
   destructive?: true;
   /**
    * One call that passes: it must parse through the tool's own input schema
@@ -494,7 +506,11 @@ const nested = (
 ): unknown => {
   let current: unknown = args;
   for (const key of keyPath) {
-    current = isRecord(current) ? current[key] : undefined;
+    if (Array.isArray(current)) {
+      current = current.at(Number(key));
+    } else {
+      current = isRecord(current) ? current[key] : undefined;
+    }
   }
   return current;
 };
@@ -652,7 +668,7 @@ const CASE_LAW_DISTRICT_DOCKET = "8 C 123/2024";
 // A legislation work is addressed by its ELI, and its provisions by the
 // publisher's own anchors; neither is UUID-shaped, and neither is guessable,
 // so the tasks carry them the way a previous call would have returned them.
-const STATUTE_ELI = "/eli/cz/sb/2012/89";
+const STATUTE_ELI = "https://www.e-sbirka.cz/eli/cz/sb/2012/89";
 /** The quoted query the corpus-search task asks for, verbatim on both surfaces. */
 const CZECH_DAMAGES_QUERY = "náhrada škody";
 const STATUTE_ANCHOR = "par_1729";
@@ -667,6 +683,7 @@ const TASKS: readonly Task[] = [
       "Describe invoices.export before exporting a matter's invoices for the accountant. Check which formats it accepts and its permissions without invoking it.",
     mcp: {
       toolName: "describe_capability",
+      mode: "advanced",
       exampleArgs: { capability: "invoices.export" },
       checkArgs: (args) => field(args, "capability", "invoices.export"),
     },
@@ -682,6 +699,7 @@ const TASKS: readonly Task[] = [
       "Describe invoices.pdf.export before attempting to download an invoice PDF. Check its file transport and permissions without invoking it.",
     mcp: {
       toolName: "describe_capability",
+      mode: "advanced",
       exampleArgs: { capability: "invoices.pdf.export" },
       checkArgs: (args) => field(args, "capability", "invoices.pdf.export"),
     },
@@ -1445,6 +1463,7 @@ const TASKS: readonly Task[] = [
       "Set my daily time target to 480 minutes in the active organization through time-entries.me.daily-target.update.",
     mcp: {
       toolName: MCP_CAPABILITY_EXECUTORS.write,
+      mode: "advanced",
       exampleArgs: {
         capability: "time-entries.me.daily-target.update",
         input: { body: { minutes: 480 } },
@@ -1467,6 +1486,7 @@ const TASKS: readonly Task[] = [
       `file field ${TRANSLATION_FIELD_ID}, in matter ${ACME_MATTER_ID}.`,
     mcp: {
       toolName: MCP_CAPABILITY_EXECUTORS.write,
+      mode: "advanced",
       exampleArgs: {
         capability: "document-translations.runs.create",
         input: {
@@ -1731,6 +1751,7 @@ const TASKS: readonly Task[] = [
     request: `Start the extraction workflow in matter ${ACME_MATTER_ID} through the matters.workflow.start capability.`,
     mcp: {
       toolName: MCP_CAPABILITY_EXECUTORS.write,
+      mode: "advanced",
       exampleArgs: {
         capability: "matters.workflow.start",
         input: { params: { matterId: ACME_MATTER_ID } },
@@ -1853,13 +1874,14 @@ const TASKS: readonly Task[] = [
 const assertMcpTaskFixtures = (tasks: readonly Task[]): void => {
   const failures: string[] = [];
   for (const task of tasks) {
-    const definition = mcpDefinitionsByName.get(task.mcp.toolName);
+    const definitions = mcpDefinitionsByMode[mcpTaskMode(task)];
+    const definition = definitions.get(task.mcp.toolName);
     if (definition === undefined) {
       failures.push(`${task.id}: unknown tool ${task.mcp.toolName}`);
       continue;
     }
     const unknownExposed = (task.mcp.exposedTools ?? []).filter(
-      (name) => !mcpDefinitionsByName.has(name),
+      (name) => !definitions.has(name),
     );
     if (unknownExposed.length > 0) {
       failures.push(
@@ -2138,17 +2160,19 @@ const toStandardJsonSchema = (
   },
 });
 
-const listMcpSurfaceDefinitions = (): McpToolDefinition[] => [
-  ...listStaticMcpToolDefinitions("default"),
+const listMcpSurfaceDefinitions = (mode: McpTaskMode): McpToolDefinition[] => [
+  ...listStaticMcpToolDefinitions(mode),
   ...SKILL_FIXTURES.map(skillToolDefinition),
 ];
 
-const buildMcpClientTools = (
-  exposed?: ReadonlySet<string>,
-): AnyClientTool[] => {
-  const wireTools = toMcpTools(listMcpSurfaceDefinitions()).filter(
-    (tool) => exposed === undefined || exposed.has(tool.name),
-  );
+const mcpTaskMode = (task: Task): McpTaskMode => task.mcp.mode ?? "default";
+
+const buildMcpClientTools = (task: Task): AnyClientTool[] => {
+  const { exposedTools } = task.mcp;
+  const exposed = exposedTools === undefined ? null : new Set(exposedTools);
+  const wireTools = toMcpTools(
+    listMcpSurfaceDefinitions(mcpTaskMode(task)),
+  ).filter((tool) => exposed === null || exposed.has(tool.name));
   return wireTools.map((tool) =>
     toolDefinition({
       name: tool.name,
@@ -2158,12 +2182,21 @@ const buildMcpClientTools = (
   );
 };
 
-const mcpDefinitionsByName = new Map(
-  listMcpSurfaceDefinitions().map((definition) => [
-    definition.name,
-    definition,
-  ]),
-);
+const definitionsByName = (mode: McpTaskMode) =>
+  new Map(
+    listMcpSurfaceDefinitions(mode).map((definition) => [
+      definition.name,
+      definition,
+    ]),
+  );
+
+const mcpDefinitionsByMode: Record<
+  McpTaskMode,
+  ReadonlyMap<string, McpToolDefinition>
+> = {
+  default: definitionsByName("default"),
+  advanced: definitionsByName("advanced"),
+};
 
 // --- CLI command parsing --------------------------------------------------
 
@@ -2453,7 +2486,7 @@ const scoreMcpRun = ({
       issues: ["confirm: expected true"],
     };
   }
-  const definition = mcpDefinitionsByName.get(name);
+  const definition = mcpDefinitionsByMode[mcpTaskMode(task)].get(name);
   const schema =
     definition === undefined
       ? {
@@ -2492,7 +2525,8 @@ const composedCliInputIssues = async (
   if (!composed.ok) {
     return [composed.message];
   }
-  const definition = mcpDefinitionsByName.get(node.spec.toolName);
+  // The CLI talks to the advanced connection.
+  const definition = mcpDefinitionsByMode.advanced.get(node.spec.toolName);
   if (definition === undefined) {
     panic(`CLI tool ${node.spec.toolName} has no MCP definition`);
   }
@@ -2689,7 +2723,7 @@ const runMcpTask = async ({
 }): Promise<RunRecord> => {
   const turn = await runModelTurn({
     model,
-    system: [MCP_SYSTEM_PROMPT, mcpPreflightContext(task)]
+    system: [MCP_SYSTEM_PROMPTS[mcpTaskMode(task)], mcpPreflightContext(task)]
       .filter((prompt) => prompt.length > 0)
       .join("\n\n"),
     request: task.request,
@@ -2842,7 +2876,6 @@ const main = async () => {
     options.surface === "both" ? ["mcp", "cli"] : [options.surface];
   assertMcpTaskFixtures(tasks);
   const models = await resolveModels(options.models);
-  const mcpTools = surfaces.includes("mcp") ? buildMcpClientTools() : [];
   const skill = surfaces.includes("cli")
     ? readFileSync(SKILL_PATH, "utf-8")
     : "";
@@ -2861,10 +2894,7 @@ const main = async () => {
                 modelId: id,
                 task,
                 repeat,
-                tools:
-                  task.mcp.exposedTools === undefined
-                    ? mcpTools
-                    : buildMcpClientTools(new Set(task.mcp.exposedTools)),
+                tools: buildMcpClientTools(task),
               })
             : runCliTask({ model, modelId: id, task, repeat, skill }));
           runs.push(run);
