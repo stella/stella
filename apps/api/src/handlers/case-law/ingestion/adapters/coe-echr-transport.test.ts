@@ -138,6 +138,26 @@ test("the conversion route reads an intact DOCX despite its content type", async
   });
 });
 
+test.each([401, 403])(
+  "a %i on the conversion route fails the build as a typed publisher refusal",
+  async (status) => {
+    fetchState.set(asFetchMock(async () => new Response(null, { status })));
+    const built = await Result.tryPromise(
+      async () => await coeEchrAdapter.reconciliation.buildDecision(english),
+    );
+    expect(built).toMatchObject({
+      status: "error",
+      error: {
+        cause: {
+          _tag: "AdapterFetchError",
+          stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+          httpStatus: status,
+        },
+      },
+    });
+  },
+);
+
 test("the publisher total preserves refusal classification and does not retry", async () => {
   let requests = 0;
   fetchState.set(

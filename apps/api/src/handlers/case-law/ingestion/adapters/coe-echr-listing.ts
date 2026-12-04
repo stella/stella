@@ -7,6 +7,7 @@ import {
   readPublisher,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
+import { adapterCatch } from "@stll/case-law-adapters/utils";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
@@ -95,19 +96,30 @@ export const readHudoc = async (url: URL, signal?: AbortSignal) => {
     return panic("HUDOC URL is outside the publisher origin");
   }
   const isDocument = url.pathname === HUDOC_DOCUMENT_PATH;
-  const outcome = await readPublisher(target, {
-    adapterKey: ECHR_KEY,
-    fetchStage: isDocument ? "document" : "listing",
-    refusalMode: "stop-refusal",
-    refusalScope: "source",
-    isRateLimitRedirect: (response) =>
-      response.headers.get("cf-mitigated") === "challenge",
-    redirect: "error",
-    timeoutMs: HUDOC_TIMEOUT_MS,
-    signal,
-    headers: { "User-Agent": INGESTION_USER_AGENT },
+  // A stopping refusal is thrown by the publisher read; it is this read's
+  // typed failure, not an exception its callers must catch.
+  const read = await Result.tryPromise({
+    try: async () => {
+      const outcome = await readPublisher(target, {
+        adapterKey: ECHR_KEY,
+        fetchStage: isDocument ? "document" : "listing",
+        refusalMode: "stop-refusal",
+        refusalScope: "source",
+        isRateLimitRedirect: (response) =>
+          response.headers.get("cf-mitigated") === "challenge",
+        redirect: "error",
+        timeoutMs: HUDOC_TIMEOUT_MS,
+        signal,
+        headers: { "User-Agent": INGESTION_USER_AGENT },
+      });
+      return { outcome, bytes: await readBodyBytes(outcome, signal) };
+    },
+    catch: adapterCatch(ECHR_KEY, null),
   });
-  const bytes = await readBodyBytes(outcome, signal);
+  if (read.isErr()) {
+    return Result.err(read.error);
+  }
+  const { outcome, bytes } = read.value;
   if (bytes.type === "refused") {
     return Result.err(
       unreadPublisherError({
