@@ -28,6 +28,8 @@ export const RECONCILIATION_TURN = {
   IDLE: "idle",
   /** Another writer holds the source. Not an error; asked again next turn. */
   LEASED: "leased",
+  /** The unit stopped after losing or failing to confirm its source lease. */
+  LEASE_LOST: "lease-lost",
   /**
    * The source states something no unit can act on. Nothing was asked of the
    * publisher and nothing will be until an operator changes the row, so the
@@ -73,6 +75,8 @@ export type ReconciliationTurnResult = {
   turn: ReconciliationTurn;
   /** Present only on a worked turn. */
   counts?: ReconciliationCounts | undefined;
+  /** A renewal failed to confirm ownership and should back off this source. */
+  leaseRenewalUnconfirmed?: boolean;
 };
 
 /** One source the loop takes turns over. */
@@ -89,6 +93,8 @@ export type ReconciliationSweepSummary = ReconciliationCounts & {
   idle: number;
   /** Turns that found the source held by another writer. */
   leased: number;
+  /** Turns that stopped after losing ownership. */
+  leaseLost: number;
   /** Turns that found the source stating something no unit can act on. */
   misconfigured: number;
   /** Turns cancelled by a deadline or process drain. */
@@ -115,6 +121,7 @@ const emptySummary = (): ReconciliationSweepSummary => ({
   worked: 0,
   idle: 0,
   leased: 0,
+  leaseLost: 0,
   misconfigured: 0,
   aborted: 0,
   errored: 0,
@@ -141,10 +148,15 @@ const emptySummary = (): ReconciliationSweepSummary => ({
 const summaryIsEmpty = ({
   aborted,
   errored,
+  leaseLost,
   misconfigured,
   worked,
 }: ReconciliationSweepSummary): boolean =>
-  worked === 0 && aborted === 0 && errored === 0 && misconfigured === 0;
+  worked === 0 &&
+  aborted === 0 &&
+  errored === 0 &&
+  leaseLost === 0 &&
+  misconfigured === 0;
 
 const addCounts = (
   summary: ReconciliationSweepSummary,
@@ -254,6 +266,19 @@ export const runCaseLawReconciliationLoop = async ({
   // waited out a penalty earned by a publisher it has nothing to do with.
   const retryAtMs = new Map<number, number>();
 
+  const deferFailedSource = (index: number): void => {
+    const streak = (failureStreaks.get(index) ?? 0) + 1;
+    failureStreaks.set(index, streak);
+    retryAtMs.set(
+      index,
+      now() +
+        backoffDelay(streak, {
+          baseMs: timing.unitDelayMs,
+          maxMs: timing.failureBackoffMaxMs,
+        }),
+    );
+  };
+
   const flushSummary = (): void => {
     if (!summaryIsEmpty(summary)) {
       report(summary);
@@ -283,7 +308,7 @@ export const runCaseLawReconciliationLoop = async ({
       delayMs = 0;
     } else {
       try {
-        const result = await (source?.runWorkUnit() ??
+        const result: ReconciliationTurnResult = await (source?.runWorkUnit() ??
           Promise.resolve({ turn: RECONCILIATION_TURN.IDLE }));
         const turn = result.turn;
         switch (turn) {
@@ -300,6 +325,9 @@ export const runCaseLawReconciliationLoop = async ({
           case RECONCILIATION_TURN.LEASED:
             summary.leased += 1;
             break;
+          case RECONCILIATION_TURN.LEASE_LOST:
+            summary.leaseLost += 1;
+            break;
           case RECONCILIATION_TURN.MISCONFIGURED:
             summary.misconfigured += 1;
             break;
@@ -313,11 +341,15 @@ export const runCaseLawReconciliationLoop = async ({
             );
           }
         }
-        failureStreaks.delete(sourceIndex);
-        retryAtMs.delete(sourceIndex);
+        if (result.leaseRenewalUnconfirmed === true) {
+          deferFailedSource(sourceIndex);
+          worked = true;
+        } else {
+          failureStreaks.delete(sourceIndex);
+          retryAtMs.delete(sourceIndex);
+        }
       } catch (error) {
-        const streak = (failureStreaks.get(sourceIndex) ?? 0) + 1;
-        failureStreaks.set(sourceIndex, streak);
+        deferFailedSource(sourceIndex);
         summary.errored += 1;
         summary.lastError = error;
         if (
@@ -327,14 +359,6 @@ export const runCaseLawReconciliationLoop = async ({
           summary.erroredSources.push(source.adapterKey);
         }
         worked = true;
-        retryAtMs.set(
-          sourceIndex,
-          now() +
-            backoffDelay(streak, {
-              baseMs: timing.unitDelayMs,
-              maxMs: timing.failureBackoffMaxMs,
-            }),
-        );
       }
     }
 

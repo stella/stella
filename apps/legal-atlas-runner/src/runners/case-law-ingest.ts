@@ -1578,7 +1578,13 @@ export const runCaseLawIngest = async (
             case "misconfigured":
               return { turn: RECONCILIATION_TURN.MISCONFIGURED };
             case "aborted":
-              return { turn: RECONCILIATION_TURN.ABORTED };
+              return outcome.cause?.type === "lease-lost"
+                ? {
+                    turn: RECONCILIATION_TURN.LEASE_LOST,
+                    leaseRenewalUnconfirmed:
+                      outcome.cause.reason === "unconfirmed",
+                  }
+                : { turn: RECONCILIATION_TURN.ABORTED };
             default: {
               outcome satisfies never;
               return panic(
@@ -1607,6 +1613,7 @@ export const runCaseLawIngest = async (
             `worked=${summary.worked} ` +
             `idle=${summary.idle} ` +
             `leased=${summary.leased} ` +
+            `leaseLost=${summary.leaseLost} ` +
             `misconfigured=${summary.misconfigured} ` +
             `listed=${summary.listed} ` +
             `keyable=${summary.keyable} ` +

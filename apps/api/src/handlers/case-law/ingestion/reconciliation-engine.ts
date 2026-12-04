@@ -130,8 +130,14 @@ import {
   errorSystemFields,
   errorTag,
 } from "@/api/lib/errors/utils";
-import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import type {
+  RenewingCaseLawSourceIngestionLease as ReconciliationLease,
+  WaitForSourceLeaseTimer,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  SOURCE_LEASE_LOSS_MESSAGE,
+  withRenewingCaseLawSourceIngestionLease,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   storedObservationHasDetail,
   storedObservationIsListingOnly,
@@ -300,7 +306,17 @@ export type ReconciliationUnitOutcome =
   | { type: "worked"; summary: ReconciliationUnitSummary }
   | { type: "idle" }
   | { type: "leased" }
-  | { type: "aborted" }
+  | {
+      type: "aborted";
+      cause?: {
+        type: "lease-lost";
+        reason: keyof typeof SOURCE_LEASE_LOSS_MESSAGE;
+        adapterKey: string;
+        sourceId: SafeId<"caseLawSource">;
+        slice: string | null;
+        message: string;
+      };
+    }
   /**
    * The source states something no unit can act on — today, a sweep floor
    * that is no slice of this source. Nothing was walked, and nothing will be
@@ -368,6 +384,7 @@ export type ReconciliationWorkUnitOptions = {
   /** Stored-raw reader; injectable for bounded repair work. */
   readStoredRaw?: StoredRawResultReader | undefined;
   signal?: AbortSignal | undefined;
+  waitForLeaseTimer?: WaitForSourceLeaseTimer | undefined;
 };
 
 const isSignalAborted = (signal: AbortSignal | undefined): boolean =>
@@ -1320,7 +1337,7 @@ const writeInOrder = async (
 type IngestItemOptions = {
   adapterKey: string;
   item: KeyedListingItem;
-  lease: CaseLawSourceIngestionLease;
+  lease: ReconciliationLease;
   now: Date;
   buildDecision: SourceReconciliation["buildDecision"];
   reconciliation: SourceReconciliation;
@@ -1331,12 +1348,12 @@ type IngestItemOptions = {
   sourceId: SafeId<"caseLawSource">;
   summary: ReconciliationUnitSummary;
   failureDisposition?: "park" | "hold";
-  signal?: AbortSignal | undefined;
+  signal: AbortSignal;
 };
 
 type WriteListedDecisionOptions = Pick<
   IngestItemOptions,
-  "lease" | "scopedDb" | "sourceId" | "now" | "resolveSourceContract"
+  "lease" | "scopedDb" | "sourceId" | "now" | "resolveSourceContract" | "signal"
 > & { input: IngestionResult };
 
 const writeListedDecision = async ({
@@ -1346,15 +1363,16 @@ const writeListedDecision = async ({
   sourceId,
   now,
   resolveSourceContract,
+  signal,
 }: WriteListedDecisionOptions): Promise<Processed> => {
   await lease.beforeDatabaseMark();
   const observationOrder = await allocateSourceObservationOrder({
     leaseToken: lease.leaseToken,
-    scopedDb,
+    scopedDb: lease.fencedDb,
     sourceId,
   });
   return await processDecision(
-    { input, sourceId, scopedDb, observedAt: now, observationOrder },
+    { input, sourceId, scopedDb, observedAt: now, observationOrder, signal },
     resolveSourceContract,
   );
 };
@@ -1389,7 +1407,7 @@ const ingestListedItem = async ({
       return;
     }
     await lease.beforeDatabaseMark();
-    const parked = await parkReconciliationItem(scopedDb, {
+    const parked = await parkReconciliationItem(lease.fencedDb, {
       revisionOf: reconciliation.revisionOf,
       sourceId,
       leaseToken: lease.leaseToken,
@@ -1411,7 +1429,7 @@ const ingestListedItem = async ({
   };
 
   const failed = async (error: unknown) => {
-    if (signal?.aborted === true) {
+    if (signal.aborted) {
       throw error;
     }
     summary.failed += 1;
@@ -1445,12 +1463,11 @@ const ingestListedItem = async ({
   };
 
   try {
-    const timeoutSignal = AbortSignal.timeout(ITEM_FETCH_TIMEOUT_MS);
+    await lease.beforePublisherRequest();
+    signal.throwIfAborted();
     const built = await buildDecision(
       item.payload,
-      signal === undefined
-        ? timeoutSignal
-        : AbortSignal.any([signal, timeoutSignal]),
+      AbortSignal.any([signal, AbortSignal.timeout(ITEM_FETCH_TIMEOUT_MS)]),
     );
     switch (built.type) {
       case "unkeyable": {
@@ -1462,7 +1479,7 @@ const ingestListedItem = async ({
         // disagree, and no retry resolves that, so it is retired straight
         // away rather than spending the whole schedule proving it.
         await lease.beforeDatabaseMark();
-        const retired = await retireReconciliationItem(scopedDb, {
+        const retired = await retireReconciliationItem(lease.fencedDb, {
           revisionOf: reconciliation.revisionOf,
           sourceId,
           leaseToken: lease.leaseToken,
@@ -1495,6 +1512,7 @@ const ingestListedItem = async ({
             sourceId,
             now,
             resolveSourceContract,
+            signal,
           });
         // The decision first, then what its page states beside it. A
         // companion that cannot be written parks the item: a rebuild writes
@@ -1515,7 +1533,7 @@ const ingestListedItem = async ({
         }
         summary.written += 1;
         await lease.beforeDatabaseMark();
-        await resolveReconciliationItem(scopedDb, {
+        await resolveReconciliationItem(lease.fencedDb, {
           sourceId,
           leaseToken: lease.leaseToken,
           payload: item.payload,
@@ -1533,7 +1551,7 @@ const ingestListedItem = async ({
           await lease.beforeDatabaseMark();
           return await allocateSourceObservationOrder({
             leaseToken: lease.leaseToken,
-            scopedDb,
+            scopedDb: lease.fencedDb,
             sourceId,
           });
         };
@@ -1541,7 +1559,7 @@ const ingestListedItem = async ({
           {
             supplement: built.supplement,
             sourceId,
-            scopedDb,
+            scopedDb: lease.fencedDb,
             observedAt: now,
             nextObservationOrder,
             reparseStoredRaw,
@@ -1575,7 +1593,7 @@ const ingestListedItem = async ({
         }
         summary.written += 1;
         await lease.beforeDatabaseMark();
-        await resolveReconciliationItem(scopedDb, {
+        await resolveReconciliationItem(lease.fencedDb, {
           sourceId,
           leaseToken: lease.leaseToken,
           payload: item.payload,
@@ -1610,10 +1628,9 @@ type ItemRequestReservation =
   | { type: "spent" };
 
 type ReserveItemDocumentRequestsOptions = {
-  lease: CaseLawSourceIngestionLease;
+  lease: ReconciliationLease;
   now: () => Date;
   payload: unknown;
-  scopedDb: ScopedDb;
   slice: string;
   sourceId: SafeId<"caseLawSource">;
   /** The source's whole-source declaration when the item is of that slice. */
@@ -1629,7 +1646,6 @@ const reserveItemDocumentRequests = async ({
   lease,
   now,
   payload,
-  scopedDb,
   slice,
   sourceId,
   wholeSource,
@@ -1650,12 +1666,15 @@ const reserveItemDocumentRequests = async ({
   };
   await lease.beforeDatabaseMark();
   if (
-    await reserveWholeSourceDocumentRequests(scopedDb, { ...request, cost })
+    await reserveWholeSourceDocumentRequests(lease.fencedDb, {
+      ...request,
+      cost,
+    })
   ) {
     return { type: "reserved", cost, day, slice, sourceId };
   }
   await lease.beforeDatabaseMark();
-  await closeWholeSourceRequestDay(scopedDb, request);
+  await closeWholeSourceRequestDay(lease.fencedDb, request);
   return { type: "spent" };
 };
 
@@ -1682,7 +1701,7 @@ const ingestWithinRequestDay = async ({
   adapterKey: string;
   ingest: () => Promise<void>;
 }): Promise<"spent" | "ingested"> => {
-  const { lease, now, scopedDb } = request;
+  const { lease, now } = request;
   const reservation = await reserveItemDocumentRequests(request);
   if (reservation.type === "spent") {
     return "spent";
@@ -1695,8 +1714,7 @@ const ingestWithinRequestDay = async ({
   if (reservation.type === "reserved" && day !== reservation.day) {
     const charged = await Result.tryPromise({
       try: async () => {
-        await lease.beforeDatabaseMark();
-        await chargeWholeSourceDocumentRequests(scopedDb, {
+        await chargeWholeSourceDocumentRequests(lease.settlementDb, {
           cost: reservation.cost,
           day,
           slice: reservation.slice,
@@ -1729,7 +1747,7 @@ type WalkSliceOptions = {
   adapterKey: string;
   fetchDelayMs: number;
   ingestBudget: number;
-  lease: CaseLawSourceIngestionLease;
+  lease: ReconciliationLease;
   now: () => Date;
   reason: SliceWalkReason;
   reconciliation: SourceReconciliation;
@@ -1739,7 +1757,7 @@ type WalkSliceOptions = {
   slice: string;
   sleep: (ms: number) => Promise<void>;
   sourceId: SafeId<"caseLawSource">;
-  signal?: AbortSignal | undefined;
+  signal: AbortSignal;
 };
 
 /**
@@ -1766,7 +1784,7 @@ const walkSlice = async ({
   sleep,
   sourceId,
   signal,
-}: WalkSliceOptions): Promise<ReconciliationUnitSummary> => {
+}: WalkSliceOptions): Promise<Result<ReconciliationUnitSummary, unknown>> => {
   const summary = emptySummary("slice");
   summary.reason = reason;
   summary.slice = slice;
@@ -1776,7 +1794,11 @@ const walkSlice = async ({
   const listing = await listReconciliationSlice({
     adapterKey,
     proof: SLICE_LISTING_PROOF.IDENTITIES,
-    listSlicePage: reconciliation.listSlicePage,
+    listSlicePage: async (options) => {
+      await lease.beforePublisherRequest();
+      options.signal?.throwIfAborted();
+      return await reconciliation.listSlicePage(options);
+    },
     pageDelayMs: LIST_DELAY_MS,
     pageTimeoutMs: LIST_TIMEOUT_MS,
     slice,
@@ -1784,9 +1806,7 @@ const walkSlice = async ({
     signal,
   });
   if (Result.isError(listing)) {
-    // A walk fails by throwing: the unit's caller records it on the ledger as
-    // a failed slice, exactly as a rejected page request is.
-    throw listing.error;
+    return Result.err(listing.error);
   }
   const { keyed } = listing.value;
   summary.listed = listing.value.listed;
@@ -1802,7 +1822,7 @@ const walkSlice = async ({
   summary.keyable = items.length;
   const ingestEndsAtMs = now().getTime() + RECONCILIATION_INGEST_BUDGET_MS;
   await lease.beforeDatabaseMark();
-  const refresh = await refreshTrackedReconciliationItems(scopedDb, {
+  const refresh = await refreshTrackedReconciliationItems(lease.fencedDb, {
     revisionOf: reconciliation.revisionOf,
     sourceId,
     leaseToken: lease.leaseToken,
@@ -1811,7 +1831,7 @@ const walkSlice = async ({
   });
   if (refresh.outcome === "superseded") {
     summary.deferred = items.length;
-    return summary;
+    return Result.ok(summary);
   }
   const tracked = refresh.trackedIdentityKeys;
   const held = await selectHeldIdentityKeys(scopedDb, {
@@ -1847,7 +1867,7 @@ const walkSlice = async ({
       ? reconciliation.wholeSource
       : undefined;
   for (const [index, item] of fillable.entries()) {
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     if (index > 0) {
       await abortableSleep(sleep, fetchDelayMs, signal);
     }
@@ -1866,7 +1886,6 @@ const walkSlice = async ({
       lease,
       now,
       payload: item.payload,
-      scopedDb,
       slice,
       sourceId,
       wholeSource,
@@ -1909,7 +1928,7 @@ const walkSlice = async ({
   while (batchRemoved === PRUNE_ROW_LIMIT) {
     await lease.beforeDatabaseMark();
     // db-await-in-loop: bounded delete batches under the lease, until the slice holds no unlisted row
-    const prune = await pruneUnlistedReconciliationItems(scopedDb, {
+    const prune = await pruneUnlistedReconciliationItems(lease.fencedDb, {
       sourceId,
       leaseToken: lease.leaseToken,
       slice,
@@ -1917,7 +1936,7 @@ const walkSlice = async ({
       limit: PRUNE_ROW_LIMIT,
     });
     if (prune.outcome === "superseded") {
-      return summary;
+      return Result.ok(summary);
     }
     batchRemoved = prune.removed;
     pruned += batchRemoved;
@@ -1930,7 +1949,7 @@ const walkSlice = async ({
     summary.written === 0
   ) {
     await lease.beforeDatabaseMark();
-    await closeWholeSourceRequestDay(scopedDb, {
+    await closeWholeSourceRequestDay(lease.fencedDb, {
       ceiling: wholeSource.dailyDocumentRequests,
       day: utcDayOf(now()),
       slice,
@@ -1938,7 +1957,7 @@ const walkSlice = async ({
     });
   }
 
-  await recordSliceCoverage(scopedDb, {
+  await recordSliceCoverage(lease.fencedDb, {
     sourceId,
     coverage: {
       slice,
@@ -1951,7 +1970,7 @@ const walkSlice = async ({
   if (reconciliation.wholeSource?.slice === slice && summary.keyable > 0) {
     await lease.beforeDatabaseMark();
     await setSourceReportedTotal({
-      scopedDb,
+      scopedDb: lease.fencedDb,
       adapterKey,
       total: summary.keyable,
       asOf: now(),
@@ -1959,17 +1978,21 @@ const walkSlice = async ({
     });
   }
   await lease.beforeDatabaseMark();
-  await recordCompletenessCensus(scopedDb, {
-    adapterKey,
-    sourceId,
-    leaseToken: lease.leaseToken,
-    slice,
-    scope: publisherScope,
-    identities: listing.value.censusIdentities,
-    publisherCount: listing.value.publisherCount,
-    observedAt: now(),
-  });
-  return summary;
+  await recordCompletenessCensus(
+    scopedDb,
+    {
+      adapterKey,
+      sourceId,
+      leaseToken: lease.leaseToken,
+      slice,
+      scope: publisherScope,
+      identities: listing.value.censusIdentities,
+      publisherCount: listing.value.publisherCount,
+      observedAt: now(),
+    },
+    lease.fencedDb,
+  );
+  return Result.ok(summary);
 };
 
 const TEXTLESS_RECHECK_RAW_FAILURE_SINK = failureSink({
@@ -1980,7 +2003,7 @@ const TEXTLESS_RECHECK_RAW_FAILURE_SINK = failureSink({
 type RecheckTextlessHeldOptions = {
   adapterKey: string;
   fetchDelayMs: number;
-  lease: CaseLawSourceIngestionLease;
+  lease: ReconciliationLease;
   now: () => Date;
   readStoredRaw: StoredRawResultReader;
   reconciliation: SourceReconciliation;
@@ -1989,7 +2012,7 @@ type RecheckTextlessHeldOptions = {
   resolveSourceContract: SourceContractResolver;
   sleep: (ms: number) => Promise<void>;
   sourceId: SafeId<"caseLawSource">;
-  signal?: AbortSignal | undefined;
+  signal: AbortSignal;
 };
 
 const recheckTextlessHeldRows = async ({
@@ -2023,7 +2046,7 @@ const recheckTextlessHeldRows = async ({
   // a claimed row, that row retries after the seven-day backoff; this delay
   // is acceptable for a completeness sweep and prevents rapid retry loops.
   const claimed = await claimTextlessHeldRechecks({
-    scopedDb,
+    scopedDb: lease.fencedDb,
     sourceId,
     now: now(),
     recheck,
@@ -2033,7 +2056,7 @@ const recheckTextlessHeldRows = async ({
   const rows = candidates.filter(({ id }) => claimed.has(id));
   const ingestEndsAtMs = now().getTime() + RECONCILIATION_INGEST_BUDGET_MS;
   for (const [index, row] of rows.entries()) {
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     if (index > 0) {
       await abortableSleep(sleep, fetchDelayMs, signal);
     }
@@ -2132,7 +2155,7 @@ const recheckTextlessHeldRows = async ({
 type RetryParkedOptions = {
   adapterKey: string;
   fetchDelayMs: number;
-  lease: CaseLawSourceIngestionLease;
+  lease: ReconciliationLease;
   now: () => Date;
   reconciliation: SourceReconciliation;
   reparseStoredRaw: SourceAdapter["reparseStoredRaw"];
@@ -2140,7 +2163,7 @@ type RetryParkedOptions = {
   resolveSourceContract: SourceContractResolver;
   sleep: (ms: number) => Promise<void>;
   sourceId: SafeId<"caseLawSource">;
-  signal?: AbortSignal | undefined;
+  signal: AbortSignal;
   /**
    * The whole-source slice when its UTC day has no document requests left:
    * its due items wait, still due, for the next day.
@@ -2202,7 +2225,7 @@ const retryParkedItems = async ({
   summary.heldBefore = heldItems.length;
   if (heldItems.length > 0) {
     await lease.beforeDatabaseMark();
-    const resolved = await resolveReconciliationItems(scopedDb, {
+    const resolved = await resolveReconciliationItems(lease.fencedDb, {
       sourceId,
       leaseToken: lease.leaseToken,
       items: heldItems,
@@ -2226,7 +2249,7 @@ const retryParkedItems = async ({
   const wholeSource = reconciliation.wholeSource;
   let wholeSourceSpent = false;
   for (const [index, item] of outstanding.entries()) {
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     if (fetched > 0) {
       await abortableSleep(sleep, fetchDelayMs, signal);
     }
@@ -2257,7 +2280,6 @@ const retryParkedItems = async ({
       lease,
       now,
       payload: item.payload,
-      scopedDb,
       slice: item.slice,
       sourceId,
       wholeSource: itemWholeSource,
@@ -2300,6 +2322,7 @@ type ExecuteReconciliationUnitOptions = Pick<
   | "sleep"
   | "sourceId"
   | "signal"
+  | "waitForLeaseTimer"
 > & {
   publisherScope: ReturnType<typeof censusScope>;
   readStoredRaw: StoredRawResultReader;
@@ -2325,18 +2348,29 @@ const executeReconciliationUnit = async ({
   sourceId,
   spentWholeSourceSlice,
   unit,
-  signal,
-}: ExecuteReconciliationUnitOptions): Promise<ReconciliationUnitOutcome> => {
+  signal: callerSignal,
+  waitForLeaseTimer,
+}: ExecuteReconciliationUnitOptions): Promise<
+  Result<ReconciliationUnitOutcome, unknown>
+> => {
   if (unit.type === "idle") {
-    return { type: "idle" };
+    return Result.ok({ type: "idle" });
   }
-  const outcome = await withCaseLawSourceIngestionLease(
-    { scopedDb, sourceId },
-    async (lease): Promise<ReconciliationUnitOutcome> => {
+  const outcome = await withRenewingCaseLawSourceIngestionLease(
+    {
+      scopedDb,
+      sourceId,
+      signal: callerSignal,
+      waitForTimer: waitForLeaseTimer,
+    },
+    async ({
+      lease,
+      signal,
+    }): Promise<Result<ReconciliationUnitOutcome, unknown>> => {
       const resolveSourceContract = createSourceContractResolver(scopedDb);
       switch (unit.type) {
         case "parked-retries":
-          return {
+          return Result.ok({
             type: "worked",
             summary: await retryParkedItems({
               adapterKey,
@@ -2352,9 +2386,9 @@ const executeReconciliationUnit = async ({
               signal,
               spentWholeSourceSlice,
             }),
-          };
+          });
         case "textless-detail-rechecks":
-          return {
+          return Result.ok({
             type: "worked",
             summary: await recheckTextlessHeldRows({
               adapterKey,
@@ -2370,69 +2404,80 @@ const executeReconciliationUnit = async ({
               sourceId,
               signal,
             }),
-          };
-        case "slice":
-          return {
-            type: "worked",
-            summary: await walkSlice({
-              publisherScope,
-              adapterKey,
-              fetchDelayMs,
-              ingestBudget:
-                reconciliation.wholeSource?.slice === unit.slice
-                  ? reconciliation.wholeSource.ingestBudget
-                  : sliceIngestBudget,
-              lease,
-              now,
-              reason: unit.reason,
-              reconciliation,
-              reparseStoredRaw,
-              scopedDb,
-              resolveSourceContract,
-              slice: unit.slice,
-              sleep,
-              sourceId,
-              signal,
-            }).catch(async (error: unknown) => {
-              if (signal?.aborted === true) {
-                throw error;
-              }
-              // The walk is all-or-nothing by design: a listing that failed part
-              // way through writes no counts, so the slice is owed exactly as
-              // much as before. Recorded as failed, so the sweep's frontier and
-              // the backlog move past it and the retry arm owns it; and held in
-              // this process for its retry, because the tip is re-derived from
-              // the clock and would otherwise be handed straight back. Named
-              // here because the loop's window tally reports how many turns
-              // threw without saying over what; the slice a source cannot walk
-              // is the one fact that turns a standing error rate into something
-              // an operator can reproduce. Measured from the failure, not from
-              // the unit's start: a slice is several paginated requests and a
-              // walk can spend most of the runner's deadline before it throws,
-              // which would leave the hold shorter than it says or already
-              // expired.
-              sliceRetries.set(
-                unit.slice,
-                now().getTime() + RECONCILIATION_SLICE_RETRY_MS,
-              );
-              await recordSliceWalkFailure(scopedDb, {
+          });
+        case "slice": {
+          const walked = Result.flatten(
+            await Result.tryPromise({
+              try: async () =>
+                await walkSlice({
+                  publisherScope,
+                  adapterKey,
+                  fetchDelayMs,
+                  ingestBudget:
+                    reconciliation.wholeSource?.slice === unit.slice
+                      ? reconciliation.wholeSource.ingestBudget
+                      : sliceIngestBudget,
+                  lease,
+                  now,
+                  reason: unit.reason,
+                  reconciliation,
+                  reparseStoredRaw,
+                  scopedDb,
+                  resolveSourceContract,
+                  slice: unit.slice,
+                  sleep,
+                  sourceId,
+                  signal,
+                }),
+              catch: (error) => error,
+            }),
+          );
+          if (Result.isOk(walked)) {
+            return Result.ok({ type: "worked", summary: walked.value });
+          }
+          if (!isSignalAborted(signal)) {
+            const { error } = walked;
+            // The walk is all-or-nothing by design: a listing that failed part
+            // way through writes no counts, so the slice is owed exactly as
+            // much as before. Recorded as failed, so the sweep's frontier and
+            // the backlog move past it and the retry arm owns it; and held in
+            // this process for its retry, because the tip is re-derived from
+            // the clock and would otherwise be handed straight back. Named
+            // here because the loop's window tally reports how many turns
+            // threw without saying over what; the slice a source cannot walk
+            // is the one fact that turns a standing error rate into something
+            // an operator can reproduce. Measured from the failure, not from
+            // the unit's start: a slice is several paginated requests and a
+            // walk can spend most of the runner's deadline before it throws,
+            // which would leave the hold shorter than it says or already
+            // expired.
+            try {
+              await recordSliceWalkFailure(lease.fencedDb, {
                 sourceId,
                 slice: unit.slice,
                 walkError: describeWalkError(error),
               });
-              logger.warn("case_law.reconciliation.slice_failed", {
-                adapterKey,
-                slice: unit.slice,
-                reason: unit.reason,
-                // Same reason as the item sink above: a walk that throws
-                // without a code is otherwise reported as a bare tag.
-                ...errorFingerprint(error),
-                ...errorSystemFields(error),
-                ...pgErrorFields(error),
-              });
-              throw error;
-            }),
-          };
+            } finally {
+              if (!isSignalAborted(signal)) {
+                sliceRetries.set(
+                  unit.slice,
+                  now().getTime() + RECONCILIATION_SLICE_RETRY_MS,
+                );
+              }
+            }
+            logger.warn("case_law.reconciliation.slice_failed", {
+              adapterKey,
+              slice: unit.slice,
+              reason: unit.reason,
+              // Same reason as the item sink above: a walk that throws
+              // without a code is otherwise reported as a bare tag.
+              ...errorFingerprint(error),
+              ...errorSystemFields(error),
+              ...pgErrorFields(error),
+            });
+          }
+          return Result.err(walked.error);
+        }
         default: {
           unit satisfies never;
           return panic(
@@ -2442,7 +2487,30 @@ const executeReconciliationUnit = async ({
       }
     },
   );
-  return outcome ?? { type: "leased" };
+  if (outcome === null) {
+    return Result.ok({ type: "leased" });
+  }
+  if (outcome.type === "finished") {
+    return outcome.value;
+  }
+  if (outcome.type === "failed") {
+    return Result.err(outcome.error);
+  }
+  const slice = unit.type === "slice" ? unit.slice : null;
+  if (slice !== null) {
+    sliceRetries.set(slice, now().getTime() + RECONCILIATION_SLICE_RETRY_MS);
+  }
+  logger.info("case_law.reconciliation.lease_lost", {
+    adapterKey,
+    sourceId,
+    slice,
+    reason: outcome.reason,
+    detail: SOURCE_LEASE_LOSS_MESSAGE[outcome.reason],
+  });
+  return Result.ok({
+    type: "aborted",
+    cause: { ...outcome, adapterKey, sourceId, slice },
+  });
 };
 
 /**
@@ -2559,6 +2627,7 @@ export const runReconciliationWorkUnit = async ({
   sliceRetries,
   sourceId,
   signal,
+  waitForLeaseTimer,
 }: ReconciliationWorkUnitOptions): Promise<ReconciliationUnitOutcome> => {
   if (isSignalAborted(signal)) {
     return { type: "aborted" };
@@ -2732,33 +2801,37 @@ export const runReconciliationWorkUnit = async ({
     return { type: "idle" };
   }
 
-  const executed = await Result.tryPromise({
-    try: async () =>
-      await executeReconciliationUnit({
-        publisherScope: censusScope(adapterReconciliation, startedAt),
-        adapterKey,
-        fetchDelayMs,
-        now,
-        reparseStoredRaw,
-        readStoredRaw,
-        reconciliation,
-        scopedDb,
-        signal,
-        sliceIngestBudget,
-        sliceRetries,
-        sleep,
-        sourceId,
-        spentWholeSourceSlice,
-        unit,
-      }),
-    catch: (error) => error,
-  });
+  const executed = Result.flatten(
+    await Result.tryPromise({
+      try: async () =>
+        await executeReconciliationUnit({
+          publisherScope: censusScope(adapterReconciliation, startedAt),
+          adapterKey,
+          fetchDelayMs,
+          now,
+          reparseStoredRaw,
+          readStoredRaw,
+          reconciliation,
+          scopedDb,
+          signal,
+          waitForLeaseTimer,
+          sliceIngestBudget,
+          sliceRetries,
+          sleep,
+          sourceId,
+          spentWholeSourceSlice,
+          unit,
+        }),
+      catch: (error) => error,
+    }),
+  );
   if (Result.isError(executed)) {
     if (isSignalAborted(signal)) {
       return { type: "aborted" };
     }
-    await Promise.reject.bind(Promise, executed.error)();
-    return panic("Promise rejection unexpectedly resolved");
+    // Work-unit boundary: the runner treats a rejected turn as a failure
+    // and applies its per-source backoff.
+    throw executed.error;
   }
   return executed.value;
 };
