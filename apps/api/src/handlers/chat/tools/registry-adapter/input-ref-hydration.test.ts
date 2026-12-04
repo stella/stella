@@ -171,6 +171,34 @@ describe("registry tool input ref hydration", () => {
     expect(hydrate(conflicting)).toMatchObject({ entity_id: TASK_UUID });
   });
 
+  test.each([
+    CHAT_REF_INPUT_STATE.PERSISTED_RESOURCE_IDS_V1,
+    CHAT_REF_INPUT_STATE.PERSISTED_RESOURCE_REFS_V2,
+  ])(
+    "keeps a ref stored unresolved under an earlier input name unresolved (%s)",
+    (inputState) => {
+      const stored = { matter_id: WS_UUID, entity_id: "ent_9" };
+      const hydrated = hydrateRegistryToolInputRefs({
+        input: stored,
+        inputState,
+        refRegistry: createChatRefRegistry(),
+        toolName: "list_time_entries",
+        unresolvedInputRefs: [
+          {
+            kind: "entity",
+            param: "entity_id",
+            ref: "ent_9",
+            toolCallId: "tool-1",
+          },
+        ],
+      });
+
+      // The token is the one the model wrote; no ref is minted for it.
+      expect(hydrated).toMatchObject({ document_id: "ent_9" });
+      expect(hydrated).not.toHaveProperty("entity_id");
+    },
+  );
+
   test("reuses the ref a matter already has this turn", () => {
     const registry = createChatRefRegistry();
     const existingRef = registry.toMatterRef(toSafeId<"workspace">(WS_UUID));
