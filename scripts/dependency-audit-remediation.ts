@@ -264,16 +264,25 @@ const selectReleases = ({
       pathsOf(copyPath).map(({ resolution }) => resolution),
     )) {
       const version = pick(component, commonTo(component));
+      const keys = new Set(
+        component.flatMap((copyPath) =>
+          pathsOf(copyPath).map(({ resolution }) => resolution),
+        ),
+      );
+      // Bun applies a key to every copy it reaches, so a key that also
+      // reaches a copy outside the fix would move that copy too.
       if (
         version === undefined ||
-        component.some((copyPath) => pathsOf(copyPath).length === 0)
+        component.some((copyPath) => pathsOf(copyPath).length === 0) ||
+        resolutionPaths.some(
+          ({ copyPath, resolution }) =>
+            keys.has(resolution) && !targeted.has(copyPath),
+        )
       ) {
         return { status: "unwritable" };
       }
-      for (const copyPath of component) {
-        for (const { resolution } of pathsOf(copyPath)) {
-          scopedPins.set(resolution, version);
-        }
+      for (const key of keys) {
+        scopedPins.set(key, version);
       }
     }
     return {

@@ -1052,6 +1052,46 @@ describe("copies on different release lines each take their own patch", () => {
     expect(plan.acceptanceDrafts).toEqual([]);
   });
 
+  test("a resolution key that also reaches a safe copy is never written", () => {
+    // Both nested `parent` copies resolve example through `parent/example`;
+    // pinning it for the vulnerable copy would move the safe one too.
+    const assessments = assessAdvisories({
+      advisories: [
+        { ...ws, package: "example", vulnerableVersions: "<=1.4.0" },
+      ],
+      accepted: [],
+      lockfile: JSON.stringify({
+        packages: {
+          one: ["one@1.0.0", "", { dependencies: { parent: "1.0.0" } }],
+          two: ["two@1.0.0", "", { dependencies: { parent: "1.1.0" } }],
+          "one/parent": [
+            "parent@1.0.0",
+            "",
+            { dependencies: { example: "^1.0.0" } },
+          ],
+          "two/parent": [
+            "parent@1.1.0",
+            "",
+            { dependencies: { example: "^1.0.0" } },
+          ],
+          "one/parent/example": ["example@1.4.0", "", {}],
+          "two/parent/example": ["example@1.4.5", "", {}],
+        },
+      }),
+      manifest: {},
+      versions: new Map([["example", ["1.4.0", "1.4.1", "1.4.5"]]]),
+    });
+    expect(
+      assessments.at(0)?.resolutionPaths.map(({ resolution }) => resolution),
+    ).toEqual(["parent/example", "parent/example"]);
+
+    const plan = planDependencyAuditRemediation({ assessments, now });
+    expect([...plan.pins]).toEqual([]);
+    expect(
+      plan.acceptanceDrafts.map(({ affectedPaths }) => affectedPaths),
+    ).toEqual([["one/parent/example"]]);
+  });
+
   test("installable scoped pins win over a quarantined package-wide pin", () => {
     // The two copies share only 8.23.1, which is still quarantined, while each
     // accepts an installable patch of its own.

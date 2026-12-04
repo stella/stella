@@ -381,7 +381,7 @@ describe("remediation verifies the resolver result", () => {
     affectedPaths: ["parent/example"],
     copies: [
       { path: "parent/example", version: "1.4.0" },
-      { path: "parent@2/example", version: "2.0.0" },
+      { path: "other/example", version: "2.0.0" },
     ],
     copyCandidates: [{ copyPath: "parent/example", versions: ["1.4.1"] }],
     resolutionPaths: [
@@ -391,8 +391,8 @@ describe("remediation verifies the resolver result", () => {
         requirement: "^1.0.0",
       },
       {
-        copyPath: "parent@2/example",
-        resolution: "parent/example",
+        copyPath: "other/example",
+        resolution: "other/example",
         requirement: "^2.0.0",
       },
     ],
@@ -518,18 +518,14 @@ describe("remediation verifies the resolver result", () => {
     ]);
   });
 
-  test("rejects a shared resolution key that also changes a safe copy", async () => {
+  test("rejects a proposal that also moves a safe copy out of its range", async () => {
     let reverted = false;
     const beforeLockfile = JSON.stringify({
       packages: {
         parent: ["parent@1.0.0", "", { dependencies: { example: "^1.0.0" } }],
         "parent/example": ["example@1.4.0", "", {}],
-        "parent@2": [
-          "parent@2.0.0",
-          "",
-          { dependencies: { example: "^2.0.0" } },
-        ],
-        "parent@2/example": ["example@2.0.0", "", {}],
+        other: ["other@2.0.0", "", { dependencies: { example: "^2.0.0" } }],
+        "other/example": ["example@2.0.0", "", {}],
       },
     });
     const afterLockfile = beforeLockfile
@@ -558,7 +554,7 @@ describe("remediation verifies the resolver result", () => {
     const beforeLockfile = JSON.stringify({
       packages: {
         "parent/example": ["example@1.4.0", "", {}],
-        "parent@2/example": ["example@2.0.0", "", {}],
+        "other/example": ["example@2.0.0", "", {}],
       },
     });
     const plan = await verifyDependencyAuditRemediation({
