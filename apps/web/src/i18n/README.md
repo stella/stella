@@ -15,7 +15,7 @@ locale, or a switch with the previous locale still rendering. Code outside
 React that can run before a locale is ready (transport errors, session and
 sign-in toasts) translates with `getCoreTranslator()`, which accepts only
 `core` keys; everything else uses `getTranslator()`, which reads the whole
-catalog once a locale is ready. `no-eager-message-catalog` and the startup bundle gate
+catalog once a locale is ready and, before that, resolves only `core` keys. `no-eager-message-catalog` and the startup bundle gate
 keep other catalogs out of the startup bundle.
 
 ## Feature catalogs

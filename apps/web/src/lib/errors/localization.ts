@@ -1,11 +1,7 @@
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import type { ActionAdmissionCode } from "@stll/api-contract/action-admission";
 
-import {
-  coreTranslationKeyOf,
-  getCoreTranslator,
-  getTranslator,
-} from "@/i18n/translator";
+import { getTranslator } from "@/i18n/translator";
 import type { CoreTranslationKey, TranslationKey } from "@/i18n/types";
 
 export const STATUS_ERROR_KEYS = {
@@ -42,14 +38,12 @@ export const STATUS_TO_KEY: Readonly<
 };
 
 /**
- * A `core` message resolves before the root has loaded a locale, so a
- * transport or session failure can reach the reader then; any other domain
- * needs the whole catalog.
+ * A `core` message resolves before the root has loaded a locale (see
+ * `getTranslator`), so a transport or session failure can reach the reader
+ * then; any other domain needs the whole catalog.
  */
-export const translateError = (key: TranslationKey): string => {
-  const coreKey = coreTranslationKeyOf(key);
-  return coreKey === null ? getTranslator()(key) : getCoreTranslator()(coreKey);
-};
+export const translateError = (key: TranslationKey): string =>
+  getTranslator()(key);
 
 export const ACTION_ADMISSION_ERROR_KEYS = {
   [ACTION_ADMISSION_CODES.periodExhausted]:

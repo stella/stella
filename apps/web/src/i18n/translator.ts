@@ -1,6 +1,14 @@
+import type { ReactNode } from "react";
+
 import { panic } from "better-result";
 import { createTranslator } from "use-intl/core";
-import type { IntlConfig } from "use-intl/core";
+import type {
+  Formats,
+  IntlConfig,
+  MarkupTranslationValues,
+  RichTranslationValues,
+  TranslationValues,
+} from "use-intl/core";
 
 import { MESSAGE_DOMAIN_OF_TOP_KEY } from "@/i18n/langs/loaders.gen";
 import type { MessageDomain } from "@/i18n/langs/loaders.gen";
@@ -30,28 +38,101 @@ const createCoreTranslator = ({
 }: CoreTranslatorOptions) =>
   createTranslator({ locale, messages, ...handlers });
 
-type FullTranslatorOptions = {
-  locale: string;
-  // No messages is the shell: the full catalog is not loaded yet.
-  catalog: { messages: LocaleMessages } | { messages?: never };
-  handlers: IntlErrorHandlers;
-};
-
 const createFullTranslator = ({
   locale,
-  catalog,
+  messages,
   handlers,
-}: FullTranslatorOptions) =>
-  createTranslator({ locale, ...catalog, ...handlers });
+}: {
+  locale: string;
+  messages: LocaleMessages;
+  handlers: IntlErrorHandlers;
+}) => createTranslator({ locale, messages, ...handlers });
+
+type CoreTranslator = ReturnType<typeof createCoreTranslator>;
+type FullTranslator = ReturnType<typeof createFullTranslator>;
+type FullTranslationKey = Parameters<FullTranslator>[0];
+
+const DOMAIN_OF_TOP_KEY: Readonly<Record<string, MessageDomain>> =
+  MESSAGE_DOMAIN_OF_TOP_KEY;
+
+/** The catalog domain a message key belongs to, read from namespaces.json. */
+export const messageDomainOf = (key: string): MessageDomain | "unmapped" =>
+  DOMAIN_OF_TOP_KEY[key.split(".", 1).at(0) ?? ""] ?? "unmapped";
+
+const isCoreKeyName = (name: string): name is CoreTranslationKey =>
+  messageDomainOf(name) === "core";
+
+/** The key as a `core` key, or null when it belongs to another domain. */
+const coreTranslationKeyOf = (
+  key: FullTranslationKey,
+): CoreTranslationKey | null => {
+  // Narrowing the whole-catalog key union would make the checker filter every
+  // key of the catalog; narrowing its name as a string costs nothing.
+  const name: string = key;
+  return isCoreKeyName(name) ? name : null;
+};
+
+/**
+ * The full translator before a locale is ready: a `core` key resolves from
+ * the shell's `core` domain, any other key is a missing message (`missing`
+ * has no catalog), which panics in development and tests and is reported in
+ * production (`@/i18n/intl-errors`).
+ */
+const createShellFullTranslator = (
+  core: CoreTranslator,
+  missing: FullTranslator,
+): FullTranslator =>
+  Object.assign(
+    (
+      key: FullTranslationKey,
+      values?: TranslationValues,
+      formats?: Formats,
+    ): string => {
+      const coreKey = coreTranslationKeyOf(key);
+      return coreKey === null
+        ? missing(key, values, formats)
+        : core(coreKey, values, formats);
+    },
+    {
+      rich: (
+        key: FullTranslationKey,
+        values?: RichTranslationValues,
+        formats?: Formats,
+      ): ReactNode => {
+        const coreKey = coreTranslationKeyOf(key);
+        return coreKey === null
+          ? missing.rich(key, values, formats)
+          : core.rich(coreKey, values, formats);
+      },
+      markup: (
+        key: FullTranslationKey,
+        values?: MarkupTranslationValues,
+        formats?: Formats,
+      ): string => {
+        const coreKey = coreTranslationKeyOf(key);
+        return coreKey === null
+          ? missing.markup(key, values, formats)
+          : core.markup(coreKey, values, formats);
+      },
+      raw: (key: FullTranslationKey): unknown => {
+        const coreKey = coreTranslationKeyOf(key);
+        return coreKey === null ? missing.raw(key) : core.raw(coreKey);
+      },
+      has: (key: FullTranslationKey): boolean => {
+        const coreKey = coreTranslationKeyOf(key);
+        return coreKey === null ? missing.has(key) : core.has(coreKey);
+      },
+    },
+  );
 
 /**
  * The translators for one catalog state. The core translator reads the
  * `core` domain, which the shell holds, so it is valid before any locale
  * loads; a key outside `core` does not compile against it. The full
- * translator reads the whole catalog: on the shell it has none, so every
- * lookup is a missing message, which panics in development and tests and is
- * reported in production (`@/i18n/intl-errors`). Code that may run before
- * the root has loaded a locale uses the core translator.
+ * translator reads the whole catalog; before a locale is ready it resolves
+ * only `core` keys (`createShellFullTranslator`). Code that may run before
+ * the root has loaded a locale uses the core translator, so a key outside
+ * `core` fails to compile instead of at runtime.
  *
  * The handlers come from the caller: their telemetry owner imports modules
  * that import this one, so importing them here would close a cycle.
@@ -61,15 +142,19 @@ export const createTranslators = (
   handlers: IntlErrorHandlers,
 ) => {
   switch (catalog.status) {
-    case "shell":
-      return {
-        core: createCoreTranslator({
-          locale: "en",
-          messages: shellMessages,
-          handlers,
-        }),
-        full: createFullTranslator({ locale: "en", catalog: {}, handlers }),
-      };
+    case "shell": {
+      const core = createCoreTranslator({
+        locale: "en",
+        messages: shellMessages,
+        handlers,
+      });
+      // No messages: every lookup through it is a missing message.
+      const missing: FullTranslator = createTranslator({
+        locale: "en",
+        ...handlers,
+      });
+      return { core, full: createShellFullTranslator(core, missing) };
+    }
     case "ready":
       return {
         core: createCoreTranslator({
@@ -79,7 +164,7 @@ export const createTranslators = (
         }),
         full: createFullTranslator({
           locale: catalog.locale,
-          catalog: { messages: catalog.messages },
+          messages: catalog.messages,
           handlers,
         }),
       };
@@ -103,29 +188,11 @@ const installedTranslators = (): Translators =>
 export const getCoreTranslator = () => installedTranslators().core;
 
 /**
- * Translates any key of the whole catalog. Valid once the root has loaded a
- * locale; before that every lookup is a reported missing message.
+ * Translates any key of the whole catalog. Before the root has loaded a
+ * locale only `core` keys resolve; any other is a reported missing message.
  */
 export const getTranslator = () => installedTranslators().full;
 
 export const setTranslators = (next: Translators): void => {
   installed = next;
 };
-
-const DOMAIN_OF_TOP_KEY: Readonly<Record<string, MessageDomain>> =
-  MESSAGE_DOMAIN_OF_TOP_KEY;
-
-/** The catalog domain a message key belongs to, read from namespaces.json. */
-export const messageDomainOf = (key: string): MessageDomain | "unmapped" =>
-  DOMAIN_OF_TOP_KEY[key.split(".", 1).at(0) ?? ""] ?? "unmapped";
-
-const isCoreTranslationKey = (key: string): key is CoreTranslationKey =>
-  messageDomainOf(key) === "core";
-
-/**
- * The key as a `core` key, which resolves before a locale is ready, or null
- * when it belongs to another domain. Narrowing a whole-catalog key directly
- * would make the checker filter every key of the catalog.
- */
-export const coreTranslationKeyOf = (key: string): CoreTranslationKey | null =>
-  isCoreTranslationKey(key) ? key : null;
