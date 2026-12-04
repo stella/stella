@@ -18,8 +18,8 @@
       "law": {"title": 22, "description": 295, "inputSchema": 457, "outputSchema": 1339, "annotations": 100, "payloadUtf8Bytes": 2360}
     },
     "check_counterparty": {
-      "advanced": {"title": 18, "description": 400, "inputSchema": 4242, "outputSchema": 4473, "annotations": 95, "payloadUtf8Bytes": 9382},
-      "default": {"title": 18, "description": 400, "inputSchema": 4242, "outputSchema": 4473, "annotations": 95, "payloadUtf8Bytes": 9382}
+      "advanced": {"title": 18, "description": 400, "inputSchema": 4246, "outputSchema": 4504, "annotations": 95, "payloadUtf8Bytes": 9417},
+      "default": {"title": 18, "description": 400, "inputSchema": 4246, "outputSchema": 4504, "annotations": 95, "payloadUtf8Bytes": 9417}
     },
     "compare_documents": {
       "advanced": {"title": 25, "description": 506, "inputSchema": 3326, "outputSchema": 1300, "annotations": 126, "payloadUtf8Bytes": 5430},
@@ -162,13 +162,13 @@
       "default": {"title": 17, "description": 587, "inputSchema": 1522, "outputSchema": 2111, "annotations": 95, "payloadUtf8Bytes": 4479}
     },
     "lookup_business_registry": {
-      "advanced": {"title": 25, "description": 126, "inputSchema": 1154, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2884},
-      "anonymized": {"title": 25, "description": 88, "inputSchema": 1154, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2846},
-      "default": {"title": 25, "description": 126, "inputSchema": 1154, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2884}
+      "advanced": {"title": 25, "description": 117, "inputSchema": 1168, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2889},
+      "anonymized": {"title": 25, "description": 79, "inputSchema": 1168, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2851},
+      "default": {"title": 25, "description": 117, "inputSchema": 1168, "outputSchema": 1321, "annotations": 102, "payloadUtf8Bytes": 2889}
     },
     "lookup_court_proceeding": {
-      "advanced": {"title": 32, "description": 310, "inputSchema": 1358, "outputSchema": 1210, "annotations": 109, "payloadUtf8Bytes": 3177},
-      "default": {"title": 32, "description": 310, "inputSchema": 1358, "outputSchema": 1210, "annotations": 109, "payloadUtf8Bytes": 3177}
+      "advanced": {"title": 32, "description": 304, "inputSchema": 1358, "outputSchema": 1210, "annotations": 109, "payloadUtf8Bytes": 3171},
+      "default": {"title": 32, "description": 304, "inputSchema": 1358, "outputSchema": 1210, "annotations": 109, "payloadUtf8Bytes": 3171}
     },
     "mint_web_handoff": {
       "advanced": {"title": 13, "description": 110, "inputSchema": 169, "outputSchema": 343, "annotations": 115, "payloadUtf8Bytes": 924},

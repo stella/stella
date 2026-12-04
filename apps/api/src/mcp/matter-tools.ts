@@ -1154,22 +1154,20 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
     query: v.pipe(
       businessRegistryQuerySchema,
       v.description(
-        "Register ID (company/VAT number, LEI, FDIC certificate) or company name; KRS names are verified",
+        "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified",
       ),
     ),
     legal_jurisdiction: v.optional(
       v.pipe(
         businessRegistryQuerySchema,
-        v.description(
-          "GLEIF name search only: ISO country or subdivision code.",
-        ),
+        v.description("GLEIF name search: ISO country or subdivision code."),
       ),
     ),
     location: v.optional(
       v.pipe(
         businessRegistryQuerySchema,
         v.description(
-          "FDIC name search only: headquarters city, state code or both.",
+          "FDIC name search: headquarters city, state code or both.",
         ),
       ),
     ),
@@ -1273,7 +1271,7 @@ const checkCounterpartySubjectSchema = v.variant("type", [
     ),
     country: v.optional(
       countryInputSchema(
-        "ID country: CZ (default), SK or PL; Polish sanctions screening takes a 10-digit KRS number.",
+        "ID country: CZ (default), SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number.",
       ),
     ),
   }),
@@ -1385,7 +1383,7 @@ export const toCounterpartyCheckSubject = (
           })
         : invalidCounterpartySubject(
             `Company IDs from ${country} are not read`,
-            "Send a CZ, SK or PL company ID, or the company's name as an organization subject.",
+            "Send a CZ, SK, PL or GB company ID, or the company's name as an organization subject.",
           );
     }
     case "tax-id": {
@@ -2854,7 +2852,7 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: true,
     },
     description:
-      "Look up a company in a public business register. Returned IDs identify register records. " +
+      "Look up a company in a public business register. Returned IDs are register IDs. " +
       "Use save_contact before read_contact.",
     inputSchema: lookupBusinessRegistryArgsSchema,
     access: "read",

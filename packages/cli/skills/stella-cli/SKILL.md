@@ -243,7 +243,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --query, --type (person|organization)
 - `stella contact lookup-registry`
   - `--registry` — Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). (enum: ares, brreg, companies-house, denue, edgar, gcis, gleif, krs, orsr, prh, recherche-entreprises, rpo, us-fdic, vies)
-  - `--query` — Register ID (company/VAT number, LEI, FDIC certificate) or company name; KRS names are verified (string)
+  - `--query` — Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified (string)
   - optional: --legal-jurisdiction, --location, --detail (standard|full)
 - `stella contact read`
   - `--contact-id` — Contact ID (string)

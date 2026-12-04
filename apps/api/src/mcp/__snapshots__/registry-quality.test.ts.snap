@@ -4680,7 +4680,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Returned IDs identify register records. Use save_contact before read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs are register IDs. Use save_contact before read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -4719,19 +4719,19 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or company name; KRS names are verified"
+          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified"
         },
         "legal_jurisdiction": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search only: ISO country or subdivision code."
+          "description": "GLEIF name search: ISO country or subdivision code."
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search only: headquarters city, state code or both."
+          "description": "FDIC name search: headquarters city, state code or both."
         },
         "detail": {
           "enum": [
@@ -4739,7 +4739,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "full"
           ],
           "type": "string",
-          "description": "Full adds available history, filings, linked people, KRS representation, RPO NBS licences, ARES trade licences (RŽP), GLEIF accounting parents, FDIC history and regulator. Default: standard."
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator. Default: standard."
         }
       }
     }
@@ -4753,7 +4753,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Look up a Czech court proceeding does not change state.",
       "openWorldHint": "Look up a Czech court proceeding can access public or external entities outside the private workspace."
     },
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
     "annotations": {
       "title": "Look up a Czech court proceeding",
       "destructiveHint": false,
@@ -4895,7 +4895,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default), SK or PL; Polish sanctions screening takes a 10-digit KRS number. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default), SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -12748,7 +12748,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Returned IDs identify register records. Use save_contact before read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs are register IDs. Use save_contact before read_contact.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -12787,19 +12787,19 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or company name; KRS names are verified"
+          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified"
         },
         "legal_jurisdiction": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search only: ISO country or subdivision code."
+          "description": "GLEIF name search: ISO country or subdivision code."
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search only: headquarters city, state code or both."
+          "description": "FDIC name search: headquarters city, state code or both."
         },
         "detail": {
           "enum": [
@@ -12807,7 +12807,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "full"
           ],
           "type": "string",
-          "description": "Full adds available history, filings, linked people, KRS representation, RPO NBS licences, ARES trade licences (RŽP), GLEIF accounting parents, FDIC history and regulator. Default: standard."
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator. Default: standard."
         }
       }
     }
@@ -12821,7 +12821,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Look up a Czech court proceeding does not change state.",
       "openWorldHint": "Look up a Czech court proceeding can access public or external entities outside the private workspace."
     },
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
     "annotations": {
       "title": "Look up a Czech court proceeding",
       "destructiveHint": false,
@@ -12963,7 +12963,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default), SK or PL; Polish sanctions screening takes a 10-digit KRS number. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default), SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -18716,7 +18716,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Look up business registry does not change state.",
       "openWorldHint": "Look up business registry can access public or external entities outside the private workspace."
     },
-    "description": "Look up a company in a public business register. Returned IDs identify register records.",
+    "description": "Look up a company in a public business register. Returned IDs are register IDs.",
     "annotations": {
       "title": "Look up business registry",
       "destructiveHint": false,
@@ -18755,19 +18755,19 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or company name; KRS names are verified"
+          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified"
         },
         "legal_jurisdiction": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search only: ISO country or subdivision code."
+          "description": "GLEIF name search: ISO country or subdivision code."
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search only: headquarters city, state code or both."
+          "description": "FDIC name search: headquarters city, state code or both."
         },
         "detail": {
           "enum": [
@@ -18775,7 +18775,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "full"
           ],
           "type": "string",
-          "description": "Full adds available history, filings, linked people, KRS representation, RPO NBS licences, ARES trade licences (RŽP), GLEIF accounting parents, FDIC history and regulator. Default: standard."
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator. Default: standard."
         }
       }
     }

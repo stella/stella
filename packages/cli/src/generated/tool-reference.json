@@ -23,7 +23,7 @@
   {
     "access": "read",
     "command": ["matter", "lookup-court-proceeding"],
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
     "name": "lookup_court_proceeding",
     "title": "Look up a Czech court proceeding"
   },
@@ -205,7 +205,7 @@
   {
     "access": "read",
     "command": ["contact", "lookup-registry"],
-    "description": "Look up a company in a public business register. Returned IDs identify register records. Use save_contact before read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs are register IDs. Use save_contact before read_contact.",
     "name": "lookup_business_registry",
     "title": "Look up business registry"
   },

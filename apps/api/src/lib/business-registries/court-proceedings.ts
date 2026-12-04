@@ -18,7 +18,7 @@ export const COURT_PROCEEDING_TOOL = "lookup_court_proceeding";
 
 const INFO_SOUD_LOOKUP_DESCRIPTION =
   "Look up a Czech court proceeding by file number. " +
-  "Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases.";
+  "Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases.";
 
 export const COURT_PROCEEDING_DESCRIPTION =
   `${INFO_SOUD_LOOKUP_DESCRIPTION} ` +
