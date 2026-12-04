@@ -2699,7 +2699,7 @@ export const caseLawReconciliationItems = p.pgTable(
     lastError: p.text("last_error"),
     firstSeenAt: timestamptz("first_seen_at").defaultNow().notNull(),
     lastAttemptAt: timestamptz("last_attempt_at"),
-    /** Latest verified publication listing observation, nullable for legacy rows. */
+    /** First-page time of the listing that last wrote the row, nullable for legacy rows. */
     listingObservedAt: timestamptz("listing_observed_at"),
   },
   (t) => [

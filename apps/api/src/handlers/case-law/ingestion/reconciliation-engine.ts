@@ -1936,6 +1936,8 @@ const settleListedSlice = async ({
   summary,
   wholeSource,
   proofObservedAt,
+  listingObservedAt,
+  accountedByOwner,
 }: Pick<
   WalkSliceOptions,
   | "publisherScope"
@@ -1952,20 +1954,19 @@ const settleListedSlice = async ({
   summary: ReconciliationUnitSummary;
   wholeSource: WholeSourceSlice | undefined;
   proofObservedAt: Date | undefined;
+  listingObservedAt: Date;
+  accountedByOwner: number;
 }): Promise<ReconciliationUnitSummary> => {
-  // Only a completed listing is authoritative about withdrawals. Remove
-  // unlisted parked rows before they can retry a withdrawn payload, and
-  // unlisted terminal rows before they can vouch for this slice's shortfall.
-  // A partial or failed listing never reaches this boundary. Each prune is a
-  // bounded batch; keep pruning until a batch comes back short, so no
-  // withdrawn row survives to a later retry and coverage is recorded only
-  // once the slice holds no unlisted row.
+  // Only a complete identity listing can prove withdrawal. A stand-in or
+  // short enumeration can reach settlement, but leaves ownership intact.
+  // Publisher counts may include repeats, so compare them with the raw list.
+  // When absence is proved, prune in bounded batches before storing coverage.
   let pruned = 0;
   const canProveAbsence =
     listing.standIn !== true &&
     listing.unidentifiable === 0 &&
     (listing.publisherCount === undefined ||
-      listing.keyed.size >= listing.publisherCount);
+      listing.listed >= listing.publisherCount);
   let batchRemoved = canProveAbsence ? PRUNE_ROW_LIMIT : 0;
   while (batchRemoved === PRUNE_ROW_LIMIT) {
     await lease.beforeDatabaseMark();
@@ -1976,7 +1977,7 @@ const settleListedSlice = async ({
       slice,
       listedIdentityKeys,
       limit: PRUNE_ROW_LIMIT,
-      proofObservedAt,
+      proofObservedAt: listingObservedAt,
     });
     if (prune.outcome === "superseded") {
       return summary;
@@ -2033,7 +2034,7 @@ const settleListedSlice = async ({
         coverage: {
           slice,
           reported: summary.keyable,
-          collected: summary.heldBefore + summary.written,
+          collected: summary.heldBefore + accountedByOwner + summary.written,
         },
       }),
   );
@@ -2123,6 +2124,9 @@ const walkSlice = async ({
     summary.deferred = items.length;
     return Result.ok(summary);
   }
+  if (refresh.outcome === "revision-conflict") {
+    return Result.err(refresh.error);
+  }
   const tracked = refresh.trackedIdentityKeys;
   const held = await selectHeldIdentityKeys(scopedDb, {
     sourceId,
@@ -2136,14 +2140,16 @@ const walkSlice = async ({
   });
   const missing = items.filter(({ identityKey }) => !held.has(identityKey));
   summary.heldBefore = items.length - missing.length;
+  const owed = missing.filter(
+    ({ identityKey }) => !refresh.accountedByOwnerIdentityKeys.has(identityKey),
+  );
+  const accountedByOwner = missing.length - owed.length;
 
   // A tracked revision keeps its backoff; a changed revision was reopened
   // above and belongs to the bounded due-retry path, even when this walk's
   // ingest budget is exhausted.
-  const untracked = missing.filter(
-    ({ identityKey }) => !tracked.has(identityKey),
-  );
-  summary.scheduled = missing.length - untracked.length;
+  const untracked = owed.filter(({ identityKey }) => !tracked.has(identityKey));
+  summary.scheduled = owed.length - untracked.length;
 
   const buildDecision =
     reconciliation.createSliceBuildDecision?.() ?? reconciliation.buildDecision;
@@ -2205,7 +2211,7 @@ const walkSlice = async ({
               sourceId,
               summary,
               signal: ingestSignal,
-              listingObservedAt: proofObservedAt,
+              listingObservedAt,
             });
           },
         }),
@@ -2241,6 +2247,8 @@ const walkSlice = async ({
       summary,
       wholeSource,
       proofObservedAt,
+      listingObservedAt,
+      accountedByOwner,
     }),
   );
 };

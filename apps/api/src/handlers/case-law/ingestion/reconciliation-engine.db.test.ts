@@ -1260,6 +1260,7 @@ const seedItem = async (
     sourceId,
     slice: OWED_SLICE,
     identityKey,
+    firstSeenAt: addUtcDays(NOW, -1),
     ...row,
     payload: row.payload ?? {},
   });
@@ -1466,6 +1467,124 @@ test.each(Object.values(RECONCILIATION_ITEM_STATUS))(
   },
 );
 
+test("a complete listing with repeated docket rows still prunes a withdrawn identity", async () => {
+  const sourceId = await seedSource();
+  const slice = "2026-09-10";
+  const startedAt = new Date("2026-09-11T12:00:00Z");
+  const later = new Date("2026-09-11T12:01:00Z");
+  const repeated = {
+    identity: {
+      type: "document" as const,
+      sourceDocumentId: "repeated-docket",
+    },
+    payload: { docket: "repeated" },
+  };
+  const withdrawn = {
+    identity: {
+      type: "document" as const,
+      sourceDocumentId: "withdrawn-docket",
+    },
+    payload: { docket: "withdrawn" },
+  };
+  let items = [repeated, withdrawn, repeated];
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    firstSlice: slice,
+    sliceOf: () => slice,
+    nextSlice: () => null,
+    previousSlice: () => null,
+    listSlicePage: async () => ({
+      items,
+      publisherCount: items.length,
+      totalPages: 1,
+    }),
+  };
+  expect(
+    await runUnitWith({ sourceId, now: () => startedAt, reconciliation }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { listed: 3, duplicate: 1, parked: 2 },
+  });
+  items = [repeated, repeated];
+  await db
+    .update(caseLawCoverageSlices)
+    .set({ checkedAt: addUtcDays(startedAt, -2) })
+    .where(
+      and(
+        eq(caseLawCoverageSlices.sourceId, sourceId),
+        eq(caseLawCoverageSlices.slice, slice),
+      ),
+    );
+  expect(
+    await runUnitWith({ sourceId, now: () => later, reconciliation }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { listed: 2, keyable: 1, duplicate: 1, pruned: 1 },
+  });
+  expect(
+    await db
+      .select({ identityKey: caseLawReconciliationItems.identityKey })
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+      .limit(2),
+  ).toEqual([{ identityKey: "document:repeated-docket" }]);
+});
+
+test("a lower-ranked listing accounts for an item through its owning slice", async () => {
+  const sourceId = await seedSource();
+  const slice = "2026-09-10";
+  const owner = "2026-09-11";
+  const now = new Date("2026-09-12T12:00:00Z");
+  const item = {
+    identity: { type: "document" as const, sourceDocumentId: "shared-docket" },
+    payload: { docket: "shared" },
+  };
+  await db.insert(caseLawReconciliationItems).values({
+    sourceId,
+    slice: owner,
+    identityKey: "document:shared-docket",
+    payload: item.payload,
+    firstSeenAt: addUtcDays(now, -1),
+    nextAttemptAt: addUtcDays(now, 1),
+  });
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    firstSlice: slice,
+    sliceOf: () => slice,
+    nextSlice: () => null,
+    previousSlice: () => null,
+    listSlicePage: async () => ({ items: [item], totalPages: 1 }),
+  };
+  expect(
+    await runUnitWith({ sourceId, now: () => now, reconciliation }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { listed: 1, heldBefore: 0, scheduled: 0, written: 0 },
+  });
+  expect(
+    await db
+      .select({
+        collected: caseLawCoverageSlices.collected,
+        reported: caseLawCoverageSlices.reported,
+      })
+      .from(caseLawCoverageSlices)
+      .where(
+        and(
+          eq(caseLawCoverageSlices.sourceId, sourceId),
+          eq(caseLawCoverageSlices.slice, slice),
+        ),
+      )
+      .limit(1),
+  ).toEqual([{ collected: 1, reported: 1 }]);
+  expect(
+    await db
+      .select({ slice: caseLawReconciliationItems.slice })
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+      .limit(1),
+  ).toEqual([{ slice: owner }]);
+});
+
 test("a completed walk drops every withdrawn parked row past one prune batch", async () => {
   // Pruning deletes in bounded batches. One batch more than the bound proves
   // the walk keeps pruning instead of leaving the remainder due for a retry.
@@ -1488,6 +1607,7 @@ test("a completed walk drops every withdrawn parked row past one prune batch", a
       identityKey: `document:withdrawn-${index}`,
       status: RECONCILIATION_ITEM_STATUS.PARKED,
       attempts: 2,
+      firstSeenAt: addUtcDays(NOW, -1),
       nextAttemptAt: dueAt,
       payload: { withdrawn: index },
     })),

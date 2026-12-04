@@ -37,6 +37,7 @@ import {
   defineScopedTransitions,
   transitionScopedCount,
 } from "@/api/lib/db/transitions";
+import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -710,10 +711,12 @@ type RefreshTrackedReconciliationItemsOptions = ReconciliationLease &
 
 type RefreshTrackedReconciliationItemsResult =
   | { outcome: "superseded" }
+  | { outcome: "revision-conflict"; error: ConcurrentModificationError }
   | {
       outcome: "refreshed";
       trackedIdentityKeys: Set<string>;
       refreshedIdentityKeys: Set<string>;
+      accountedByOwnerIdentityKeys: Set<string>;
     };
 
 /** Reopen corrected input before item budgets; unchanged revisions keep their schedule. */
@@ -730,6 +733,7 @@ export const refreshTrackedReconciliationItems = async (
 ): Promise<RefreshTrackedReconciliationItemsResult> => {
   const trackedIdentityKeys = new Set<string>();
   const refreshedIdentityKeys = new Set<string>();
+  const accountedByOwnerIdentityKeys = new Set<string>();
   for (const page of chunkItems(items, LISTING_REVISION_BATCH_SIZE)) {
     const result = await scopedDb(async (tx) => {
       if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
@@ -765,6 +769,7 @@ export const refreshTrackedReconciliationItems = async (
         .limit(page.length);
       const updates = [];
       const refreshed: string[] = [];
+      const accountedByOwner: string[] = [];
       for (const row of rows) {
         const item = incoming.get(row.identityKey);
         if (item === undefined) {
@@ -772,11 +777,19 @@ export const refreshTrackedReconciliationItems = async (
         }
         const rehomed = row.slice !== item.slice;
         if (rehomed && !takesOverSlice(item.slice, row.slice)) {
+          accountedByOwner.push(row.identityKey);
           continue;
         }
         const payloadHash = fingerprintReconciliationPayload(
           revisionOf(item.payload),
         );
+        if (
+          !rehomed &&
+          row.payloadHash === payloadHash &&
+          !row.rawPayloadChanged
+        ) {
+          continue;
+        }
         const changed =
           (row.payloadHash ??
             fingerprintReconciliationPayload(revisionOf(row.payload))) !==
@@ -800,9 +813,14 @@ export const refreshTrackedReconciliationItems = async (
         });
       }
       if (updates.length > 0) {
-        // The candidates are locked. Replay the evidence without rewriting
-        // an identical row, and advance the prune fence only when it moves.
-        await tx.execute(sql`
+        // Check the entire locked batch before updating. A mismatch must
+        // refuse the batch rather than apply some revisions and skip others.
+        const updated = executedRows(
+          await tx.execute(sql`
+        WITH incoming AS (
+          SELECT * FROM jsonb_to_recordset(${JSON.stringify(updates)}::text::jsonb)
+            AS incoming(id uuid, slice text, payload jsonb, replace_payload boolean, payload_hash text, expected_hash text, disposition text)
+        )
         UPDATE ${caseLawReconciliationItems} AS tracked
         SET slice = incoming.slice, payload_hash = incoming.payload_hash,
           payload = CASE WHEN incoming.replace_payload THEN incoming.payload ELSE tracked.payload END,
@@ -812,27 +830,36 @@ export const refreshTrackedReconciliationItems = async (
           next_attempt_at = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN ${now}::timestamptz ELSE tracked.next_attempt_at END,
           last_error = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_error END,
           last_attempt_at = CASE WHEN incoming.disposition IN ('revived', 'rehomed') THEN NULL ELSE tracked.last_attempt_at END
-        FROM jsonb_to_recordset(${JSON.stringify(updates)}::text::jsonb)
-          AS incoming(id uuid, slice text, payload jsonb, replace_payload boolean, payload_hash text, expected_hash text, disposition text)
+        FROM incoming
         WHERE tracked.id = incoming.id AND tracked.source_id = ${sourceId}
           AND tracked.payload_hash IS NOT DISTINCT FROM incoming.expected_hash
-          AND (
-            tracked.slice IS DISTINCT FROM incoming.slice
-            OR tracked.payload_hash IS DISTINCT FROM incoming.payload_hash
-            OR incoming.replace_payload
-            OR tracked.listing_observed_at IS DISTINCT FROM greatest(
-              tracked.listing_observed_at, ${listingObservedAt}::timestamptz
-            )
+          AND NOT EXISTS (
+            SELECT 1 FROM incoming AS expected
+            LEFT JOIN ${caseLawReconciliationItems} AS locked
+              ON locked.id = expected.id AND locked.source_id = ${sourceId}
+            WHERE locked.id IS NULL OR locked.payload_hash IS DISTINCT FROM expected.expected_hash
           )
-      `);
+        RETURNING tracked.id
+      `),
+        );
+        if (updated.length !== updates.length) {
+          return {
+            outcome: "revision-conflict" as const,
+            error: new ConcurrentModificationError({
+              message:
+                "Locked reconciliation listing revision changed during refresh",
+            }),
+          };
+        }
       }
       return {
         outcome: "refreshed" as const,
         tracked: rows.map(({ identityKey }) => identityKey),
         refreshed,
+        accountedByOwner,
       };
     });
-    if (result.outcome === "superseded") {
+    if (result.outcome !== "refreshed") {
       return result;
     }
     for (const key of result.tracked) {
@@ -841,8 +868,16 @@ export const refreshTrackedReconciliationItems = async (
     for (const key of result.refreshed) {
       refreshedIdentityKeys.add(key);
     }
+    for (const key of result.accountedByOwner) {
+      accountedByOwnerIdentityKeys.add(key);
+    }
   }
-  return { outcome: "refreshed", trackedIdentityKeys, refreshedIdentityKeys };
+  return {
+    outcome: "refreshed",
+    trackedIdentityKeys,
+    refreshedIdentityKeys,
+    accountedByOwnerIdentityKeys,
+  };
 };
 
 export type PruneUnlistedReconciliationItemsInput = ReconciliationLease & {
@@ -851,8 +886,8 @@ export type PruneUnlistedReconciliationItemsInput = ReconciliationLease & {
   listedIdentityKeys: readonly string[];
   /** Rows removed per prune; bounds the mutation on a pathological slice. */
   limit: number;
-  /** Publication proofs cannot remove rows observed at or after their first page. */
-  proofObservedAt?: Date | undefined;
+  /** A verified walk cannot remove rows written at or after its first page. */
+  proofObservedAt: Date;
 };
 
 /**
@@ -884,9 +919,8 @@ export const pruneUnlistedReconciliationItems = async (
     const unlistedInSlice = and(
       eq(caseLawReconciliationItems.sourceId, sourceId),
       eq(caseLawReconciliationItems.slice, slice),
-      proofObservedAt === undefined
-        ? undefined
-        : sql`${caseLawReconciliationItems.listingObservedAt} < ${proofObservedAt.toISOString()}::timestamptz`,
+      sql`coalesce(${caseLawReconciliationItems.listingObservedAt}, ${caseLawReconciliationItems.firstSeenAt})
+        < ${proofObservedAt.toISOString()}::timestamptz`,
       sql`${caseLawReconciliationItems.identityKey} NOT IN (
         SELECT jsonb_array_elements_text(${JSON.stringify(listedIdentityKeys)}::text::jsonb)
       )`,

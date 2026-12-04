@@ -17,6 +17,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import {
   countReconciliationItems,
   countTerminalReconciliationItemsBySlice,
@@ -170,6 +171,7 @@ test("lost source ownership supersedes every reconciliation mutation without cha
       slice: SLICE,
       listedIdentityKeys: [],
       limit: 10,
+      proofObservedAt: now,
     }),
   ).toEqual({ outcome: "superseded" });
   expect(
@@ -209,6 +211,7 @@ test.each(Object.values(RECONCILIATION_ITEM_STATUS))(
       payload: PAYLOAD,
       status,
       attempts: 6,
+      firstSeenAt: new Date(now.getTime() - DAY_IN_MS),
       nextAttemptAt: status === RECONCILIATION_ITEM_STATUS.PARKED ? now : null,
     };
     await db.insert(caseLawReconciliationItems).values([
@@ -257,6 +260,7 @@ test.each(Object.values(RECONCILIATION_ITEM_STATUS))(
       slice: SLICE,
       listedIdentityKeys: ["document:listed"],
       limit: 1,
+      proofObservedAt: now,
     };
     for (const removed of [1, 1, 0]) {
       expect(await pruneUnlistedReconciliationItems(scopedDb, input)).toEqual({
@@ -902,8 +906,9 @@ test("a double listing reopens only the winning slice move and a withdrawn owner
     outcome: "refreshed",
     trackedIdentityKeys: new Set([DOCUMENT_KEY]),
     refreshedIdentityKeys: new Set(),
+    accountedByOwnerIdentityKeys: new Set([DOCUMENT_KEY]),
   });
-  expect(await list(owner, startedAt)).toMatchObject({
+  expect(await list(owner, later)).toMatchObject({
     outcome: "refreshed",
     refreshedIdentityKeys: new Set(),
   });
@@ -929,6 +934,75 @@ test("a double listing reopens only the winning slice move and a withdrawn owner
     slice: peer,
     status: RECONCILIATION_ITEM_STATUS.PARKED,
     listingObservedAt: later,
+  });
+});
+
+test("a locked revision mismatch refuses the entire refresh batch with a typed conflict", async () => {
+  const sourceId = await seedSource();
+  const now = new Date("2026-10-02T12:00:00Z");
+  const lease = { sourceId, leaseToken: LEASE_TOKEN };
+  const revision = { ...lease, revisionOf: contentRevision };
+  const coordinates = [DOCUMENT_KEY, DOCKET_KEY].map((identityKey) => ({
+    identityKey,
+    slice: SLICE,
+    payload: { content: "unchanged" },
+  }));
+  await Promise.all(
+    coordinates.map(
+      async (coordinate) =>
+        await retireReconciliationItem(scopedDb, {
+          ...revision,
+          ...coordinate,
+          now,
+          errorTag: "unkeyable",
+        }),
+    ),
+  );
+  const mismatch: ScopedDb = async (work) =>
+    await scopedDb(
+      async (tx) =>
+        await work(
+          new Proxy(tx, {
+            get(target, property, receiver) {
+              if (property === "execute") {
+                return async (query: Parameters<Transaction["execute"]>[0]) => {
+                  await target
+                    .update(caseLawReconciliationItems)
+                    .set({ payloadHash: "f".repeat(64) })
+                    .where(
+                      and(
+                        eq(caseLawReconciliationItems.sourceId, sourceId),
+                        eq(
+                          caseLawReconciliationItems.identityKey,
+                          DOCUMENT_KEY,
+                        ),
+                      ),
+                    );
+                  return await target.execute(query);
+                };
+              }
+              const value: unknown = Reflect.get(target, property, receiver);
+              return value;
+            },
+          }),
+        ),
+    );
+  const result = await refreshTrackedReconciliationItems(mismatch, {
+    ...revision,
+    now,
+    listingObservedAt: now,
+    items: coordinates.map((coordinate) => ({
+      ...coordinate,
+      payload: { content: "corrected" },
+    })),
+  });
+  expect(result).toMatchObject({
+    outcome: "revision-conflict",
+    error: expect.any(ConcurrentModificationError),
+  });
+  expect(await readRow(sourceId, DOCKET_KEY)).toMatchObject({
+    payload: { content: "unchanged" },
+    status: RECONCILIATION_ITEM_STATUS.TERMINAL,
   });
 });
 

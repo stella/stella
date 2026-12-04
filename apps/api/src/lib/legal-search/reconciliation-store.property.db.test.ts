@@ -160,7 +160,7 @@ const assertRevisionSequence = async ({
         : RECONCILIATION_ITEM_STATUS.PARKED,
     );
     if (action === "unchanged") {
-      expect(row).toEqual({ ...previous, listingObservedAt: now });
+      expect(row).toEqual(previous);
     } else if (revived) {
       expect(row.lastError).toBeNull();
       expect(row.lastAttemptAt).toBeNull();
@@ -274,10 +274,7 @@ test(
             expect(unchanged.refreshedIdentityKeys.has(identityKey)).toBe(
               false,
             );
-            expect(await readItem(sourceId, identityKey)).toEqual({
-              ...missed,
-              listingObservedAt: now,
-            });
+            expect(await readItem(sourceId, identityKey)).toEqual(missed);
 
             const refreshed = await refreshTrackedReconciliationItems(
               scopedDb,
